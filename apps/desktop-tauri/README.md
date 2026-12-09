@@ -4,7 +4,7 @@ A local-first Tauri 2 app: everything it stores lives on the device, and it make
 calls (except the release-build update check). It is the Tauri counterpart of
 [`apps/desktop-electron`](../desktop-electron/README.md) — same screens, same port, a different
 split between the privileged side and the UI. Why both exist:
-[ADR 0002](../../docs/adr/0002-desktop-tauri-alongside-electron.md).
+[ADR 0002](../../docs/template/adr/0002-desktop-tauri-alongside-electron.md).
 
 Built with Tauri 2.12, Rust (rusqlite, bundled SQLite), React 19, Vite and CSS Modules.
 
@@ -31,7 +31,7 @@ bun run bundle         # tauri build: release binary + .app/.dmg (repo root: bun
 ### Where the checks run
 
 `verify:rust` is the Rust half of "verified". It runs in three places, always the same script
-([ADR 0003](../../docs/adr/0003-desktop-ci-pipelines.md)):
+([ADR 0003](../../docs/template/adr/0003-desktop-ci-pipelines.md)):
 
 - **pre-push** (Lefthook), when the push touches `src-tauri/` or `packages/i18n/messages/`;
 - **the release gate** — the Linux `verify` job that `release-desktop-tauri.yml`'s macOS jobs
@@ -54,7 +54,7 @@ In Tauri the privileged side is Rust, where the TypeScript use cases cannot run.
 ```
 webview (TypeScript)                                   Rust core (src-tauri/)
 features/todos ─► window.api.todos                      todos.rs
-                   └─ @monorepo-template/application      #[tauri::command] todos_* ─► rusqlite
+                   └─ @rumik/application      #[tauri::command] todos_* ─► rusqlite
                         createTodo / listTodos / …          fixed, parameterized SQL
                         └─ TauriTodoRepository ─invoke─►    transactions, migrations
 features/settings ─► window.api.settings ──invoke──►   settings.rs ─► settings.json
@@ -112,7 +112,7 @@ stale file.
 | `domain`      | webview        | the `ITodoRepository` port, Zod schemas validated before each use case |
 | `application` | webview        | the use cases, given `TauriTodoRepository`                             |
 | `i18n`        | webview + Rust | `I18nProvider` in the UI; the JSON catalogs embedded for the tray      |
-| `tokens`      | webview        | `@import "@monorepo-template/tokens/css/desktop"` in `base.css`        |
+| `tokens`      | webview        | `@import "@rumik/tokens/css/desktop"` in `base.css`                    |
 
 They are `devDependencies`: Vite bundles them into `dist/`, and nothing ships as a Node module.
 
@@ -144,14 +144,14 @@ schema is an ordered list of steps in `db.rs`, each run once in its own transact
 
 ## Signing, release and auto-update
 
-Replace the placeholders before shipping:
+Already set for Rumik: `identifier` (`dev.rumik.workspace`), `productName` and the window `title`
+(`Rumik`), and the updater endpoint. The `identifier` keys the data directory and the update
+channel — changing it after the first release orphans existing installs' data.
 
-- `identifier` in `tauri.conf.json` (`com.example.desktop-tauri`). It keys the data directory and
-  the update channel — changing it after the first release orphans existing installs' data.
-- `productName` and the window `title`.
+Replace the remaining placeholder before shipping:
+
 - `plugins.updater.pubkey` — generate a key pair with `bun run tauri signer generate`, put the
   public key here, keep the private key secret.
-- `plugins.updater.endpoints` — `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`.
 
 **In CI:** `.github/workflows/release-desktop-tauri.yml` runs `verify` and `verify:rust` on Linux
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),

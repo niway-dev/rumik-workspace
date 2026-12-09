@@ -1,5 +1,5 @@
-import type { ITodoRepository } from "@monorepo-template/domain/repositories";
-import type { CreateTodo, TodoBase, UpdateTodo } from "@monorepo-template/domain/schemas";
+import type { ITodoRepository } from "@rumik/domain/repositories";
+import type { CreateTodo, TodoBase, UpdateTodo } from "@rumik/domain/schemas";
 import { commands, type CategoryPatch, type TodoDto } from "../bindings";
 
 /** The subset of the generated bindings this adapter needs — injectable for tests. */
@@ -45,7 +45,7 @@ function toCategoryPatch(categoryId: UpdateTodo["categoryId"]): CategoryPatch {
  *
  * It runs in the webview and owns no SQL: each method is one typed command in
  * `src-tauri/src/todos.rs`, which holds the connection and the statements. The
- * use cases in `@monorepo-template/application` call it without knowing that.
+ * use cases in `@rumik/application` call it without knowing that.
  */
 export class TauriTodoRepository implements ITodoRepository {
   constructor(private readonly native: TodoCommands = commands) {}

@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES, isLocale, useTranslations } from "@monorepo-template/i18n";
+import { SUPPORTED_LOCALES, isLocale, useTranslations } from "@rumik/i18n";
 import { THEME_PREFERENCES, isThemePreference } from "@/api/types";
 import { useSettings } from "@/app/settings-context";
 import { Card } from "@/ui/card";

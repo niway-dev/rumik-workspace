@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { ApiResponse } from "@monorepo-template/domain/types";
-import type { TodoBase, PaginationQuery } from "@monorepo-template/domain/schemas";
-import { paginationQuerySchema } from "@monorepo-template/domain/schemas";
-import { createDatabaseClient } from "@monorepo-template/infra-db/client";
-import { TodoRepository } from "@monorepo-template/infra-db/repositories";
-import { listTodos as listTodosUseCase } from "@monorepo-template/application";
+import type { ApiResponse } from "@rumik/domain/types";
+import type { TodoBase, PaginationQuery } from "@rumik/domain/schemas";
+import { paginationQuerySchema } from "@rumik/domain/schemas";
+import { createDatabaseClient } from "@rumik/infra-db/client";
+import { TodoRepository } from "@rumik/infra-db/repositories";
+import { listTodos as listTodosUseCase } from "@rumik/application";
 import { getAuthSession } from "@/lib/auth/get-auth-session";
 import { env } from "@/env/server";
 

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Locale } from "@monorepo-template/i18n";
+import type { Locale } from "@rumik/i18n";
 import type { AppSettings, ThemePreference } from "@/api/types";
 
 interface SettingsContextValue {

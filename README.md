@@ -1,242 +1,90 @@
-# Monorepo Template
+# Rumik (`rumik-workspace`)
 
-A production-ready **multi-pattern** monorepo template with DDD + Hexagonal Architecture, authentication, Cloudflare deployment configs, and a Todo CRUD example. Built with TypeScript, Bun, and Turborepo.
+A local-first, keyboard-first workspace for docs, specs and issues, built for human and AI agent
+teams on Convex. Open-source core under the [MIT License](LICENSE)
+([ADR-0007](docs/adr/0007-open-source-license-and-commercial-boundary.md)).
 
-It ships **six interchangeable architecture patterns** side by side — four web stacks, a backend-only service, and a local-first desktop app. You pick one with `bun run customize` (see [Choose your pattern](#choose-your-pattern)), which strips the repo down to just that pattern.
+> **Status:** pre-implementation. The architecture is ~90% specified and waiting for an external
+> audit. The code in `apps/` and `packages/` is still the starter Todo app from
+> [`niway-dev/monorepo-template`](https://github.com/niway-dev/monorepo-template); none of the Rumik
+> architecture below is implemented yet.
 
-## Knowledge Documentation
+Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 
-Reusable, product-agnostic knowledge (architecture, stacks, error handling, monorepos,
-packages, conventions) lives in a central hub instead of being copy-pasted into every
-project: **[general-knowledge](https://github.com/csdev19/general-knowledge)**.
+## Architecture and decisions
 
-Start from the **stack recipe** that matches this project — each one is a linked reading
-list into the flat knowledge docs plus the assembly notes for that stack:
+- [Architecture invariants](docs/architecture.md): the repo-wide rules.
+- [Architecture audit brief](docs/audits/rumik-architecture-audit-brief.md): the decision map and
+  the audit prompt.
+- Master spec: [docs/specs/2026-12-08-open-linear-architecture-design.md](docs/specs/2026-12-08-open-linear-architecture-design.md),
+  plus the [layered stack and tools](docs/specs/2026-12-08-layered-stack-and-tools.md) and the
+  [brand and design system](docs/specs/2026-12-08-brand-and-design-system.md).
+- Plans: [docs/plans/](docs/plans/), starting with the
+  [Phase 0 validation and MVP roadmap](docs/plans/2026-12-08-validation-and-mvp-roadmap.md).
+- Design brief: [docs/design/rumik-design-system-and-dashboard-prompt.md](docs/design/rumik-design-system-and-dashboard-prompt.md).
+- Visual: [tiered sync and private drafts flow](docs/visuals/sync-and-drafts-flow.html).
 
-| Stack                     | Recipe                                                                                                                 |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **Hono + oRPC** (default) | [stacks/fullstack-hono-orpc](https://github.com/csdev19/general-knowledge/blob/main/stacks/fullstack-hono-orpc.md)     |
-| **Elysia + Eden**         | [stacks/fullstack-elysia-eden](https://github.com/csdev19/general-knowledge/blob/main/stacks/fullstack-elysia-eden.md) |
-| **Convex** (realtime)     | [stacks/fullstack-convex](https://github.com/csdev19/general-knowledge/blob/main/stacks/fullstack-convex.md)           |
-| **Backend only**          | [stacks/service-only-hono](https://github.com/csdev19/general-knowledge/blob/main/stacks/service-only-hono.md)         |
-| **Mobile (Expo)**         | [stacks/mobile-expo](https://github.com/csdev19/general-knowledge/blob/main/stacks/mobile-expo.md)                     |
-| **Desktop (Electron)**    | [stacks/desktop-electron](https://github.com/csdev19/general-knowledge/blob/main/stacks/desktop-electron.md)           |
-| **Desktop (Tauri)**       | [stacks/desktop-tauri](https://github.com/csdev19/general-knowledge/blob/main/stacks/desktop-tauri.md)                 |
+### ADRs (`docs/adr/`)
 
-Deferred work and ideas for this project go in the **Backlog** section of the docs site
-([`apps/documentation/src/content/docs/backlog/`](./apps/documentation/src/content/docs/backlog/index.mdx))
-— see the [backlog pattern](https://github.com/csdev19/general-knowledge/blob/main/conventions/backlog-pattern.md).
+Each file declares its own status.
 
-## Choose your pattern
+1. [0001: Stable logical IDs, revision model and operation log](docs/adr/0001-logical-ids-and-operation-model.md)
+2. [0002: Tiered local-first sync over Convex](docs/adr/0002-tiered-local-first-sync-over-convex.md)
+3. [0003: Private drafts and agent changesets](docs/adr/0003-confluence-style-private-drafts-and-changesets.md)
+4. [0004: Shared core SDK, CLI + MCP surfaces and agent playbooks](docs/adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)
+5. [0005: Decentralized auth, enterprise OIDC/SAML and BYOC isolation](docs/adr/0005-decentralized-auth-better-auth-and-byoc.md)
+6. [0006: Zero-write-amplification metering, multi-tenancy and tenant migration](docs/adr/0006-zero-write-amplification-metering-and-tenancy.md)
+7. [0007: MIT open-source core and commercial services boundary](docs/adr/0007-open-source-license-and-commercial-boundary.md)
+8. [0008: Frontend, desktop/mobile shell, editor and SQLite drivers](docs/adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md)
 
-This is the **first thing to run on a fresh clone**. The template contains six patterns; `customize` keeps the one you choose and deletes the rest (apps, packages, scripts, catalog entries, CI, and env schemas), then optionally renames the `@monorepo-template` scope.
+Decisions inherited from the template (Tauri desktop app, CI tiers, StyleX, Varlock) are kept in
+[docs/template/adr/](docs/template/adr/).
 
-```bash
-bun run customize
-```
+### Product context (`docs/01`–`docs/11`, Spanish)
 
-| Pattern                  | Apps kept                               | Data access       | Web dev port |
-| ------------------------ | --------------------------------------- | ----------------- | ------------ |
-| **Client-Server Elysia** | `web-elysia` + `server-elysia`          | Eden Treaty → API | 3003         |
-| **Client-Server Hono**   | `web-hono` + `server-hono`              | oRPC → API        | 3001         |
-| **Backend only**         | `server-hono`                           | oRPC → API        | — (no web)   |
-| **Fullstack serverFn**   | `fullstack-fn-only`                     | TanStack serverFn | 3002         |
-| **Fullstack + Convex**   | `fullstack-fn-and-convex`               | serverFn + Convex | 3004         |
-| **Desktop local-first**  | `desktop-electron` _or_ `desktop-tauri` | on-device SQLite  | — (desktop)  |
+[Vision](docs/01-product-vision.md) ·
+[Market research](docs/02-market-research.md) ·
+[Requirements](docs/03-product-requirements.md) ·
+[System architecture](docs/04-system-architecture.md) ·
+[Local-first and sync](docs/05-local-first-and-sync.md) ·
+[Agent-native design](docs/06-agent-native-design.md) ·
+[Hosting and tenancy](docs/07-hosting-and-tenancy.md) ·
+[Pricing and unit economics](docs/08-pricing-and-unit-economics.md) ·
+[Usage metering](docs/09-usage-metering.md) ·
+[Roadmap](docs/10-roadmap.md) ·
+[Decisions and open questions](docs/11-decisions-and-open-questions.md)
 
-In the **client-server** patterns the web app is a pure proxy client: it forwards all `/api/auth/*` and `/api/v1/*` requests to a separate backend Worker and never touches the database or runs Better Auth itself. In the **fullstack** patterns the TanStack Start app is the backend — its serverFns talk to the database directly.
+The raw October–December 2026 conversation notes are in [notes/](notes/).
 
-**Backend only** is for a service consumed by products in _other repositories_ — a centralized auth, billing, or notification service. There is no web app, so there is no proxy: every consumer calls it cross-origin, and `customize` rewires CORS and Better Auth's `trustedOrigins` to the `CORS_ORIGIN` allowlist accordingly. It keeps `i18n` (a headless service still renders localized email and push copy) and drops `web-ui` and `tokens`. See the [service-only-hono recipe](https://github.com/csdev19/general-knowledge/blob/main/stacks/service-only-hono.md).
+## Stack
 
-**Desktop local-first** is a desktop app with no server and no network calls: state lives in an on-device SQLite database. It comes in two runtimes, and `customize` keeps one (`--desktop=electron`, the default, or `--desktop=tauri`):
+Bun + Turborepo monorepo, DDD + Hexagonal Architecture:
 
-- **Electron** ([`apps/desktop-electron`](./apps/desktop-electron/README.md)) — the main process opens SQLite and runs the use cases; the renderer calls them over IPC.
-- **Tauri** ([`apps/desktop-tauri`](./apps/desktop-tauri/README.md)) — a Rust core owns SQLite behind typed commands; the use cases run in the webview over a `TauriTodoRepository` adapter. A ~4 MB installer instead of Electron's bundled Chromium. Needs a Rust toolchain.
+- `apps/fullstack-fn-and-convex`: web app (TanStack Start server functions + Convex, StyleX).
+- `apps/desktop-tauri`: Tauri v2 desktop app; the Rust core owns an on-device SQLite database.
+- `apps/documentation`: docs site (Astro Starlight).
+- `packages/`: application, config, convex-api, domain, i18n, infra-auth, infra-db, tokens, web-ui.
 
-Either way it is the template's clearest demonstration of the dependency rule: each app implements the very same `ITodoRepository` port that `infra-db` implements with Drizzle/Postgres, so the use cases in `application` run unchanged on all three. Why there are two runtimes: [ADR 0002](./docs/adr/0002-desktop-tauri-alongside-electron.md).
+The dependency rule is strict: `domain <- application <- infra-*`, and only apps wire them
+together. See [CLAUDE.md](CLAUDE.md) and [.claude/architecture.md](.claude/architecture.md).
 
-A desktop app is **also available as an add-on to any other pattern** (`customize` asks, like it does for mobile and docs) — a web stack plus a desktop client sharing `domain`, `application`, `i18n` and `tokens`.
-
-`customize` self-deletes when done. If you only need to rename the package scope, run `bun run rename <scope>` instead.
-
-## Getting Started
-
-### Prerequisites
-
-- [Bun](https://bun.sh) v1.3.4 or higher
-- PostgreSQL database (e.g., [Neon](https://neon.tech))
-
-### Installation
-
-1. Clone and pick a pattern:
-
-   ```bash
-   git clone <repository-url>
-   cd monorepo-template
-   bun install
-   bun run customize   # keep one pattern, delete the rest
-   ```
-
-2. Set up environment variables:
-
-   Each kept Cloudflare app declares its variables in a committed `.env.schema` (types, required, sensitive; read by [Varlock](https://varlock.dev)). Create `.env` or `.env.local` next to it and fill in the values, or run `bun run env:pull`. `varlock load` in the app checks them. After editing a schema run `bun run env:generate` in that app and commit `src/env.generated.ts` (`bun run env:check` fails when it is stale). Which vars you need depends on the pattern:
-
-   | Variable             | Where                   | Description                       |
-   | -------------------- | ----------------------- | --------------------------------- |
-   | `DATABASE_URL`       | backend / fullstack app | Neon PostgreSQL connection string |
-   | `BETTER_AUTH_SECRET` | backend / fullstack app | `openssl rand -base64 32`         |
-   | `CORS_ORIGIN`        | backend app             | Web app origin (mobile CORS)      |
-   | `VITE_SERVER_URL`    | web app (client-server) | Backend URL the web proxies to    |
-
-   > The client-server **web** apps only need `VITE_SERVER_URL` — no DB URL or auth secret, since they proxy everything to the backend.
-
-3. Push the database schema and start dev:
-
-   ```bash
-   bun run db:push
-   bun run dev
-   ```
-
-## Project Structure
-
-```
-monorepo-template/
-├── apps/
-│   ├── web-elysia/               # Client-Server frontend (Eden Treaty)
-│   ├── server-elysia/            # Elysia API (Cloudflare Workers)
-│   ├── web-hono/                 # Client-Server frontend (oRPC)
-│   ├── server-hono/              # Hono + oRPC API (Cloudflare Workers)
-│   ├── fullstack-fn-only/        # TanStack Start fullstack (serverFn)
-│   ├── fullstack-fn-and-convex/  # TanStack Start + Convex realtime
-│   ├── desktop-electron/         # Local-first Electron app (electron-vite + SQLite)
-│   ├── desktop-tauri/            # Local-first Tauri app (Rust core + SQLite, React webview)
-│   ├── mobile/                   # Mobile app (Expo / React Native)
-│   └── documentation/            # Documentation site (Astro Starlight)
-│
-├── packages/
-│   ├── domain/            # Pure business logic: schemas, types, repository interfaces
-│   ├── application/       # Use cases (depends only on domain interfaces)
-│   ├── infra-db/          # Drizzle schemas, repositories, mappers
-│   ├── infra-auth/        # Better Auth configuration
-│   ├── infra-cloudflare/  # Worker-to-Worker proxy + Service Binding fetch (client-server)
-│   ├── web-ui/            # Shared React UI components (shadcn-cssinjs on StyleX)
-│   ├── i18n/              # Message catalogs + React provider + non-React core
-│   ├── tokens/            # Design tokens -> CSS custom properties (web + desktop)
-│   └── config/            # Shared TypeScript configuration
-```
-
-Only the apps/packages for your chosen pattern remain after `customize`.
-
-## Available Scripts
-
-### Development
-
-- `bun run dev` — Start the kept application(s) in development mode
-- `bun run dev:web-elysia` / `dev:server-elysia` — Elysia pattern
-- `bun run dev:web-hono` / `dev:server-hono` — Hono pattern
-- `bun run dev:fullstack-fn` / `dev:fullstack-convex` — fullstack patterns
-- `bun run dev:native` — Start the Expo mobile app
-- `bun run dev:desktop-electron` — Start the Electron desktop app
-- `bun run dev:desktop-tauri` — Start the Tauri desktop app (`bundle:desktop-tauri` builds installers)
-
-### Verifying
-
-- `bun run verify` — lint, format check, package builds, type-check and tests: the one definition
-  of "green". The pre-push hook and every release gate run it
-  ([ADR 0003](./docs/adr/0003-desktop-ci-pipelines.md)).
-
-### Building
-
-- `bun run build` — Build all applications for production
-
-### Database
-
-- `bun run db:push` — Push schema changes to the database
-- `bun run db:studio` — Open Drizzle Studio (database GUI)
-- `bun run db:generate` — Generate migration files
-- `bun run db:migrate` — Run database migrations
-
-### Code Quality
-
-- `bun run check-types` — Check TypeScript types across all packages
-- `bun run lint` — Lint all files with oxlint
-- `bun run format` — Format all files with oxfmt
-- `bun run check` — Run both lint and format
-
-## Architecture
-
-This template follows DDD + Hexagonal Architecture with a layer-first package structure. The dependency rule is strict: inner layers never depend on outer layers.
-
-```
-                ┌─────────────────┐
-                │     domain      │  Pure. No dependencies.
-                │  schemas, types │  Schemas, types, repository interfaces.
-                │  repo interfaces│
-                └────────┬────────┘
-                         │
-             ┌───────────┼───────────┐
-             v                       v
-      ┌──────────────┐       ┌──────────────┐
-      │  application │       │   infra-db   │
-      │  (use cases) │       │   infra-auth │
-      │              │       │              │
-      │  imports     │       │  implements  │
-      │  from domain │       │  domain      │
-      └──────┬───────┘       └──────┬───────┘
-             │                      │
-             └──────────┬───────────┘
-                        v
-                 ┌─────────────┐
-                 │    apps     │  Wire everything together.
-                 │             │  Dependency injection happens here.
-                 └─────────────┘
-```
-
-The Todo CRUD example demonstrates this architecture end-to-end:
-
-1. **Domain** — Zod schemas (`TodoBase`, `CreateTodo`, `UpdateTodo`) and repository interface (`ITodoRepository`)
-2. **Application** — Use cases (`createTodo`, `listTodos`, `updateTodo`, `deleteTodo`)
-3. **Infrastructure** — Drizzle table definition, `TodoRepository` implementation, `mapTodoToDomain` mapper
-4. **Backend** — REST/oRPC routes at `/todos` (client-server) or serverFns (fullstack) wiring repositories to use cases
-5. **Web** — TanStack Start pages under `/_authenticated/todos/`
-
-## Tech Stack
-
-| Layer         | Technology                                                |
-| ------------- | --------------------------------------------------------- |
-| Runtime       | Bun                                                       |
-| Language      | TypeScript                                                |
-| Monorepo      | Turborepo + Bun Workspaces                                |
-| Frontend      | TanStack Start, React, TanStack Router                    |
-| Backend       | Elysia (Eden) or Hono (oRPC), or serverFns                |
-| Realtime      | Convex (optional pattern)                                 |
-| Mobile        | Expo (React Native)                                       |
-| Database      | Neon PostgreSQL, Drizzle ORM                              |
-| Auth          | Better Auth                                               |
-| UI Components | shadcn-cssinjs (shadcn/ui on StyleX + Base UI)            |
-| Styling       | StyleX, Niway design tokens (`@monorepo-template/tokens`) |
-| Linting       | oxlint                                                    |
-| Formatting    | oxfmt                                                     |
-| Deployment    | Cloudflare Workers (Wrangler)                             |
-| Documentation | Astro Starlight                                           |
-
-## Deployment
-
-Apps deploy to Cloudflare Workers via Wrangler. Each app has a `deploy` script:
+## Local development
 
 ```bash
-# Deploy a kept app (example: the Elysia pattern)
-cd apps/web-elysia && bun run deploy
-cd apps/server-elysia && bun run deploy
+bun install
+# fill in each app's .env (or .env.local) next to its .env.schema, or run `bun run env:pull`
+bun run dev:convex:setup   # first run: link a local Convex deployment
+bun run dev:fullstack-convex
+bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system libraries
 ```
 
-CI (`.github/workflows/deploy-production.yml`) deploys via `cloudflare/wrangler-action`. Set Worker secrets with:
+## Scripts
 
-```bash
-wrangler secret put DATABASE_URL
-wrangler secret put BETTER_AUTH_SECRET
-```
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+- `bun run dev`: start the apps in development
+- `bun run build`: build for production
+- `bun run check-types`: type-check · `bun run test`: tests
+- `bun run lint` / `bun run format`: lint / format
+- `bun run verify`: the one definition of green (lint, format check, env check, package builds,
+  types, tests); the Lefthook pre-push runs it
+- `bun run db:push` / `db:studio` / `db:generate` / `db:migrate`: database
+- `bun run bundle:desktop-tauri`: build the desktop bundle

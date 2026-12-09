@@ -8,7 +8,7 @@ export default defineConfig({
   integrations: [
     mermaid(),
     starlight({
-      title: "Monorepo Template",
+      title: "Rumik",
       lastUpdated: true,
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/withastro/starlight" }],
       sidebar: [

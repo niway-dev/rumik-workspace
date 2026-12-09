@@ -1,13 +1,7 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@monorepo-template/web-ui";
-import { tokens } from "@monorepo-template/tokens/tokens.stylex";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@rumik/web-ui";
+import { tokens } from "@rumik/tokens/tokens.stylex";
 
 import SignInForm from "@/components/sign-in-form";
 

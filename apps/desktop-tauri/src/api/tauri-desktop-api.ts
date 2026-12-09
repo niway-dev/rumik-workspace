@@ -1,7 +1,7 @@
-import { createTodo, deleteTodo, listTodos, updateTodo } from "@monorepo-template/application";
-import type { ITodoRepository } from "@monorepo-template/domain/repositories";
-import { createTodoSchema, updateTodoSchema } from "@monorepo-template/domain/schemas";
-import { unwrap } from "@monorepo-template/domain/types";
+import { createTodo, deleteTodo, listTodos, updateTodo } from "@rumik/application";
+import type { ITodoRepository } from "@rumik/domain/repositories";
+import { createTodoSchema, updateTodoSchema } from "@rumik/domain/schemas";
+import { unwrap } from "@rumik/domain/types";
 import { commands, events } from "../bindings";
 import { TauriTodoRepository } from "../infrastructure/tauri-todo.repository";
 import { LOCAL_USER_ID } from "./local-user";

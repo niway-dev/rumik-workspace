@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: { "@": resolve(import.meta.dirname, "src") },
-    // Workspace packages (e.g. @monorepo-template/i18n via use-intl) can resolve
+    // Workspace packages (e.g. @rumik/i18n via use-intl) can resolve
     // their own React copy; two Reacts break every hook with "dispatcher is
     // null" and the window renders blank. Force a single instance.
     dedupe: ["react", "react-dom"],

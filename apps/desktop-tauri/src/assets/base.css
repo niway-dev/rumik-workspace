@@ -1,11 +1,11 @@
 /*
- * Design tokens come from @monorepo-template/tokens — the single source of truth
+ * Design tokens come from @rumik/tokens — the single source of truth
  * shared with the web apps. This app imports the unprefixed sheet (`--background`
  * rather than `--mt-background`) because there is no shadcn here to collide with.
  * Light lives in :root; the `.dark` class re-declares the colors, and the theme
  * provider toggles that class on <html>.
  */
-@import "@monorepo-template/tokens/css/desktop";
+@import "@rumik/tokens/css/desktop";
 
 *,
 *::before,

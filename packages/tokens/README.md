@@ -1,4 +1,4 @@
-# @monorepo-template/tokens
+# @rumik/tokens
 
 Design tokens for the monorepo, in two forms:
 
@@ -14,13 +14,13 @@ not wired into the apps.
 
 ## Exports
 
-| Import                                    | Resolves to                        |
-| ----------------------------------------- | ---------------------------------- |
-| `@monorepo-template/tokens/tokens.stylex` | `stylex/tokens.stylex.ts`          |
-| `@monorepo-template/tokens/stylex`        | same file as above                 |
-| `@monorepo-template/tokens/css/theme.css` | shadcn variables (light + `.dark`) |
-| `@monorepo-template/tokens/css`           | `--mt-*` stylesheet (generated)    |
-| `@monorepo-template/tokens`               | `--mt-*` TS objects                |
+| Import                        | Resolves to                        |
+| ----------------------------- | ---------------------------------- |
+| `@rumik/tokens/tokens.stylex` | `stylex/tokens.stylex.ts`          |
+| `@rumik/tokens/stylex`        | same file as above                 |
+| `@rumik/tokens/css/theme.css` | shadcn variables (light + `.dark`) |
+| `@rumik/tokens/css`           | `--mt-*` stylesheet (generated)    |
+| `@rumik/tokens`               | `--mt-*` TS objects                |
 
 The `files` list publishes `css`, `dist`, `src` and `stylex`.
 

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import { Button, Card, CardContent } from "@monorepo-template/web-ui";
-import { tokens } from "@monorepo-template/tokens/tokens.stylex";
+import { Button, Card, CardContent } from "@rumik/web-ui";
+import { tokens } from "@rumik/tokens/tokens.stylex";
 import { CheckCircle2, ArrowRight, Layers, Shield, Smartphone } from "lucide-react";
 
 export const Route = createFileRoute("/")({

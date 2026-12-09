@@ -15,7 +15,7 @@ use tauri_specta::Event;
 use crate::error::{to_message, Result};
 use crate::tray;
 
-/// Mirrors `SUPPORTED_LOCALES` in `@monorepo-template/i18n`. The renderer
+/// Mirrors `SUPPORTED_LOCALES` in `@rumik/i18n`. The renderer
 /// asserts at compile time that the generated type and the package's `Locale`
 /// agree, so adding a locale there without adding it here fails `check-types`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

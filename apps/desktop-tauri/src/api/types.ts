@@ -1,5 +1,5 @@
-import type { CreateTodo, TodoBase, UpdateTodo } from "@monorepo-template/domain/schemas";
-import type { Locale } from "@monorepo-template/i18n";
+import type { CreateTodo, TodoBase, UpdateTodo } from "@rumik/domain/schemas";
+import type { Locale } from "@rumik/i18n";
 import type { AppSettings, Locale as NativeLocale, ThemePreference } from "../bindings";
 
 export type { AppSettings, ThemePreference };
@@ -17,7 +17,7 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 
 /**
  * The Rust core keeps its own `Locale` enum (the tray needs it). These two
- * checks fail `check-types` the moment it and `@monorepo-template/i18n` disagree.
+ * checks fail `check-types` the moment it and `@rumik/i18n` disagree.
  */
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const localesAgree: Equal<Locale, NativeLocale> = true;

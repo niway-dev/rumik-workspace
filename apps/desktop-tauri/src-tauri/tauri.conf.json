@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Desktop Tauri",
+  "productName": "Rumik",
   "version": "0.1.0",
-  "identifier": "com.example.desktop-tauri",
+  "identifier": "dev.rumik.workspace",
   "build": {
     "beforeDevCommand": "bun run dev:renderer",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Desktop Tauri",
+        "title": "Rumik",
         "width": 1000,
         "height": 720,
         "minWidth": 640,
@@ -43,7 +43,9 @@
   "plugins": {
     "updater": {
       "pubkey": "REPLACE_WITH_THE_PUBLIC_KEY_FROM_tauri_signer_generate",
-      "endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"]
+      "endpoints": [
+        "https://github.com/niway-dev/rumik-workspace/releases/latest/download/latest.json"
+      ]
     }
   }
 }

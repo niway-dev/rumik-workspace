@@ -1,6 +1,6 @@
 name: Desktop CI (Tauri)
 
-# Tier: candidate on demand (docs/adr/0003-desktop-ci-pipelines.md).
+# Tier: candidate on demand (docs/template/adr/0003-desktop-ci-pipelines.md).
 #
 # Not triggered by pull requests. The Lefthook pre-push runs `bun run verify` (~3 s warm)
 # and, when the push touches the Rust core or the i18n catalogs, `verify:rust` (~7 s

@@ -8,7 +8,7 @@ description: How each app declares, validates and receives its environment varia
 ## How Env Vars Are Loaded
 
 Every Cloudflare app declares its variables in a committed `.env.schema` read by
-[Varlock](https://varlock.dev) (decision: `docs/adr/0005-varlock-for-environment-config.md`). The
+[Varlock](https://varlock.dev) (decision: `docs/template/adr/0005-varlock-for-environment-config.md`). The
 schema gives each variable a type, says whether it is required and whether it is sensitive, and
 generates the typed `ENV` object in `src/env.generated.ts` (committed; `bun run env:check`, part of
 `bun run verify`, fails when it is stale). Values come from `process.env`, then `.env.local`, then

@@ -1,6 +1,6 @@
-# AI Assistant Context — Monorepo Template
+# AI Assistant Context — Rumik
 
-Working notes for the template. The reusable patterns (auth, data loading, caching) differ per
+Working notes inherited from the template (Fullstack serverFn + Convex pattern). The reusable patterns (auth, data loading, caching) differ per
 chosen pattern and live in the [general-knowledge hub](https://github.com/csdev19/general-knowledge) —
 link out, don't re-document.
 

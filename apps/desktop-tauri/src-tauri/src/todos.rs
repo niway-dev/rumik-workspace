@@ -1,6 +1,6 @@
 //! The storage half of `ITodoRepository`.
 //!
-//! The use cases live in TypeScript (`@monorepo-template/application`) and run in
+//! The use cases live in TypeScript (`@rumik/application`) and run in
 //! the renderer. `src/infrastructure/tauri-todo.repository.ts` implements the port
 //! by calling the commands below, one per port method. Every statement here is
 //! fixed and parameterized: the webview never sends SQL.

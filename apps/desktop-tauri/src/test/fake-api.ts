@@ -1,6 +1,6 @@
-import type { CreateTodo, TodoBase, UpdateTodo } from "@monorepo-template/domain/schemas";
+import type { CreateTodo, TodoBase, UpdateTodo } from "@rumik/domain/schemas";
 import type { AppSettings, DesktopApi, ThemePreference } from "@/api/types";
-import type { Locale } from "@monorepo-template/i18n";
+import type { Locale } from "@rumik/i18n";
 
 /**
  * An in-memory stand-in for the Tauri-backed `window.api`.

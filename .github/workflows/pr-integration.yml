@@ -1,6 +1,6 @@
 name: PR Integration Tests
 
-# Tier: on demand only (docs/adr/0003-desktop-ci-pipelines.md; hub:
+# Tier: on demand only (docs/template/adr/0003-desktop-ci-pipelines.md; hub:
 # monorepos/release-gated-verification.md). Not triggered by pull requests: with a single
 # owner and no branch protection a PR check is advisory — it bills every push and verifies
 # nothing the Lefthook pre-push (`bun run verify`: lint, format, package builds, types,

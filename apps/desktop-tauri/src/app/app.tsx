@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useTranslations } from "@monorepo-template/i18n";
+import { useTranslations } from "@rumik/i18n";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { TodosPage } from "@/features/todos/todos-page";
 import styles from "./app.module.css";

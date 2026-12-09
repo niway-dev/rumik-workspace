@@ -53,7 +53,7 @@ export type AppSettings = {
 export type CategoryPatch = { kind: "keep" } | { kind: "set"; value: string | null };
 
 /**
- *  Mirrors `SUPPORTED_LOCALES` in `@monorepo-template/i18n`. The renderer
+ *  Mirrors `SUPPORTED_LOCALES` in `@rumik/i18n`. The renderer
  *  asserts at compile time that the generated type and the package's `Locale`
  *  agree, so adding a locale there without adding it here fails `check-types`.
  */

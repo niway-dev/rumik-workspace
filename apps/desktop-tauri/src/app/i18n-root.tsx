@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { I18nProvider, messages, type Locale } from "@monorepo-template/i18n";
+import { I18nProvider, messages, type Locale } from "@rumik/i18n";
 import { useSettings } from "./settings-context";
 
 /**

@@ -1,6 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { createTodo, listTodos, updateTodo } from "@monorepo-template/application";
-import { unwrap } from "@monorepo-template/domain/types";
+import { createTodo, listTodos, updateTodo } from "@rumik/application";
+import { unwrap } from "@rumik/domain/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NewTodo, TodoDto, TodoPatch } from "../bindings";
 import { TauriTodoRepository } from "./tauri-todo.repository";

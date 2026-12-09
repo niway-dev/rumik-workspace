@@ -1,5 +1,5 @@
-import type { ITodoRepository } from "@monorepo-template/domain/repositories";
-import type { CreateTodo, TodoBase } from "@monorepo-template/domain/schemas";
+import type { ITodoRepository } from "@rumik/domain/repositories";
+import type { CreateTodo, TodoBase } from "@rumik/domain/schemas";
 
 export async function createTodo(
   repository: ITodoRepository,

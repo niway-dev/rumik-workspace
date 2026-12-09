@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CreateTodo, TodoBase, UpdateTodo } from "@monorepo-template/domain/schemas";
+import type { CreateTodo, TodoBase, UpdateTodo } from "@rumik/domain/schemas";
 
 interface TodosState {
   todos: TodoBase[];

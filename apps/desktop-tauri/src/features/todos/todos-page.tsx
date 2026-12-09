@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useTranslations } from "@monorepo-template/i18n";
+import { useTranslations } from "@rumik/i18n";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";

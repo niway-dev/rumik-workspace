@@ -1,6 +1,6 @@
-# @monorepo-template/web-ui
+# @rumik/web-ui
 
-Shared UI component library for the monorepo-template monorepo.
+Shared UI component library for the rumik monorepo.
 
 ## Installation
 
@@ -52,7 +52,7 @@ The components are shadcn-cssinjs registry components, stored in `src/components
 bunx shadcn@latest add https://shadcn-cssinjs.com/r/<name>.json
 ```
 
-Their colors come from the shadcn CSS variables in `@monorepo-template/tokens/css/theme.css`
+Their colors come from the shadcn CSS variables in `@rumik/tokens/css/theme.css`
 (Niway values, dark mode via the `.dark` class). To rebrand, change the values in
 `packages/tokens/stylex/tokens.stylex.ts` and `packages/tokens/css/theme.css`.
 
@@ -61,13 +61,13 @@ Their colors come from the shadcn CSS variables in `@monorepo-template/tokens/cs
 ### Import Components
 
 ```tsx
-import { Button, Card } from "@monorepo-template/web-ui";
+import { Button, Card } from "@rumik/web-ui";
 ```
 
 ### Import Styles
 
 ```tsx
-import "@monorepo-template/web-ui/styles.css";
+import "@rumik/web-ui/styles.css";
 ```
 
 ## Components

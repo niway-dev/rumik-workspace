@@ -28,7 +28,7 @@ commit-msg:
         echo "release-please derives versions and changelogs from these prefixes."
         exit 1
 
-# pre-push is the first of the three verification tiers (docs/adr/0003-desktop-ci-pipelines.md):
+# pre-push is the first of the three verification tiers (docs/template/adr/0003-desktop-ci-pipelines.md):
 # the same `bun run verify` every release gate runs on the tagged SHA. Measured 2026-09-26
 # on the owner's machine: ~10 s cold, ~3 s with a warm Turbo cache.
 pre-push:
