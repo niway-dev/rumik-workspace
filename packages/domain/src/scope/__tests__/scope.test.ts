@@ -1,16 +1,34 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { actorSchema } from "../actor";
-import { LOGICAL_ID_PATTERN, newLogicalId } from "../ids";
-import { OPERATION_KINDS, OPERATION_SOURCES, operationEnvelopeSchema } from "../operation";
-import type { OperationEnvelope } from "../operation";
-import { ScopeKeyError, isScopeKey, parseScopeKey, scopeKey, scopeKeySchema } from "../scope-key";
-import type { ScopeKey } from "../scope-key";
+import {
+  LOGICAL_ID_PATTERN,
+  OPERATION_KINDS,
+  OPERATION_SOURCES,
+  ScopeKeyError,
+  actorSchema,
+  isScopeKey,
+  newLogicalId,
+  operationEnvelopeSchema,
+  parseScopeKey,
+  scopeKey,
+  scopeKeySchema,
+} from "../index";
+import type { OperationEnvelope, ScopeKey } from "../index";
 
 const TEAM_ID = "01900000-0000-7000-8000-000000000002";
 const MEMBER_ID = "01900000-0000-7000-8000-000000000003";
 // Contains hex letters, so its uppercase form differs from the original.
 const HEX_ID = "0190abcd-ef01-7abc-9def-0123456789ab";
 const UUID_V4 = "550e8400-e29b-41d4-a716-446655440000";
+
+// Returns what `fn` throws, or undefined when it does not throw, so the caller's expects always run.
+function thrownBy(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
 
 describe("logical ids", () => {
   it("newLogicalId is a monotonic UUIDv7", () => {
@@ -88,12 +106,7 @@ describe("scope keys", () => {
 
   it("ScopeKeyError carries the message and the unchanged input", () => {
     const value = ` team:${HEX_ID.toUpperCase()} `;
-    let caught: unknown;
-    try {
-      parseScopeKey(value);
-    } catch (error) {
-      caught = error;
-    }
+    const caught = thrownBy(() => parseScopeKey(value));
 
     expect(caught).toBeInstanceOf(ScopeKeyError);
     expect(caught).toBeInstanceOf(Error);
@@ -102,12 +115,10 @@ describe("scope keys", () => {
     expect(error.value).toBe(value);
     expect(error.name).toBe("ScopeKeyError");
 
-    try {
-      scopeKey.team("abc");
-    } catch (builderError) {
-      expect((builderError as ScopeKeyError).message).toBe("Invalid scope key: team:abc");
-      expect((builderError as ScopeKeyError).value).toBe("team:abc");
-    }
+    const builderError = thrownBy(() => scopeKey.team("abc"));
+    expect(builderError).toBeInstanceOf(ScopeKeyError);
+    expect((builderError as ScopeKeyError).message).toBe("Invalid scope key: team:abc");
+    expect((builderError as ScopeKeyError).value).toBe("team:abc");
   });
 });
 
@@ -157,6 +168,17 @@ describe("operation envelope", () => {
     // A bad scope key surfaces on its own path.
     expect(issuePaths({ ...validCreate, scopeKey: "org:x" })).toEqual([["scopeKey"]]);
     expect(issuePaths({ ...validCreate, kind: "delete" })).toEqual([["kind"]]);
+
+    // Ids must be UUIDv7: a UUIDv4 or a free-form string fails on its own path.
+    expect(issuePaths({ ...validCreate, rootId: UUID_V4 })).toEqual([["rootId"]]);
+    expect(issuePaths({ ...validCreate, entityId: "abc" })).toEqual([["entityId"]]);
+    expect(
+      operationEnvelopeSchema.safeParse({
+        ...validCreate,
+        rootId: newLogicalId(),
+        entityId: newLogicalId(),
+      }).success,
+    ).toBe(true);
   });
 
   it("OperationEnvelope types scopeKey as ScopeKey", () => {
