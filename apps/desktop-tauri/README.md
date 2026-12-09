@@ -30,7 +30,7 @@ bun run bundle         # tauri build: release binary + .app/.dmg (repo root: bun
 ### Where the checks run
 
 `verify:rust` is the Rust half of "verified". It runs in three places, always the same script
-([ADR 0003](../../docs/template/adr/0003-desktop-ci-pipelines.md)):
+([ci-and-release](../../docs/features/ci-and-release.md)):
 
 - **pre-push** (Lefthook), when the push touches `src-tauri/` or `packages/i18n/messages/`;
 - **the release gate** — the Linux `verify` job that `release-desktop-tauri.yml`'s macOS jobs

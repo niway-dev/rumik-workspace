@@ -1,6 +1,6 @@
 name: PR Validation
 
-# Tier: on demand only (the template's ADR 0003; hub: monorepos/release-gated-verification.md).
+# Tier: on demand only (docs/features/ci-and-release.md; hub: monorepos/release-gated-verification.md).
 # Not triggered by pull requests: with a single owner and no branch protection a PR check is
 # advisory — it bills every push and verifies nothing the Lefthook pre-push
 # (`bun run verify`) has not already verified for free. Dispatch it from the Actions tab

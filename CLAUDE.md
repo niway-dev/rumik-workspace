@@ -69,7 +69,7 @@ here):
   differs; it needs no dotenv file or secret. oxlint and oxfmt skip these files on purpose.
 - **No lifecycle scripts — `bun install` never downloads or compiles (sharp gotcha):** there is no
   `postinstall` anywhere, by the hub rule in `desktop/native-dependencies.md`. A native step needs
-  an explicit script, never a `postinstall` (`docs/template/adr/0003-desktop-ci-pipelines.md`).
+  an explicit script, never a `postinstall` (`docs/features/ci-and-release.md`).
 - **`bun run verify` is the one definition of green:** lint, format check, package builds,
   type-check, tests. The Lefthook pre-push runs it (plus the Tauri app's `verify:rust` when a push
   touches its Rust core or the i18n catalogs), and the desktop release workflow runs the same
