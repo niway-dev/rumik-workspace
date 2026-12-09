@@ -9,10 +9,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@convex-dev/better-auth": "0.13.1",
+    "better-auth": "catalog:",
     "convex": "catalog:"
   },
   "devDependencies": {
+    "@edge-runtime/vm": "5.0.0",
     "@rumik/config": "workspace:*",
+    "convex-test": "0.0.76",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
