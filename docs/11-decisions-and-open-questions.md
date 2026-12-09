@@ -16,7 +16,6 @@
 
 ## Propuestas arquitectónicas al 90% (ADRs en `docs/adr/`, pendientes de aprobación final)
 
-- [ADR-0001](adr/0001-logical-ids-and-operation-model.md): UUIDv7 `logicalId` + `workspaceSeq` + `headRev` + operation log + tombstones.
 - [ADR-0002](adr/0002-tiered-local-first-sync-over-convex.md): Suscripciones en 3 niveles (HOT / WARM / COLD con Version-Hinted SWR) + Yjs acotado solo a cuerpos de documentos colaborativos.
 - [ADR-0003](adr/0003-confluence-style-private-drafts-and-changesets.md): Changesets privados en servidor (`ownerId` + delegación de agentes) con diff overlay y `Publish` atómico/por lotes.
 - [ADR-0004](adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md): `@rumik/core` compartido + CLI primero + MCP + Claim Leases + skills/playbooks como datos no confiables.

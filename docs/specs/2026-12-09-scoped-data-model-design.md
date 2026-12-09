@@ -170,7 +170,7 @@ implemented: the apps and packages are still the template's Todo starter.
 | Root      | A row that carries a `scopeKey`: issue, doc, project, view, sprint, status, label, changeset.                 |
 | Child     | A row that belongs to a root and inherits its scope: comment, attachment, body, revision, link, relation.     |
 | Actor     | Who performs an operation: a member, an agent, the GitHub integration or `system`. Written as `{ kind, id }`. |
-| Operation | One entry of the log from the [logical IDs ADR](../adr/0001-logical-ids-and-operation-model.md).              |
+| Operation | One entry of the operation log (section 4).                                                                   |
 | Changeset | A private draft from the [drafts ADR](../adr/0003-confluence-style-private-drafts-and-changesets.md).         |
 | Sprint    | A time box of one team. The same concept other tools call cycle or iteration.                                 |
 
@@ -620,14 +620,13 @@ choice. All of them except the license and frontend ones are `proposed`, and non
 This spec takes precedence where they disagree. Migrating them (most would be deleted, as nothing
 they describe exists in code) is a separate change that needs the owner's approval of a manifest.
 
-| Existing ADR                                                                                    | Where this design differs                                                                                                       |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [Logical IDs and operation model](../adr/0001-logical-ids-and-operation-model.md)               | Adds Member, Team, View, Sprint; operations gain `scopeKey` and `operationId`; one sequence per scope instead of `workspaceSeq` |
-| [Tiered sync](../adr/0002-tiered-local-first-sync-over-convex.md)                               | The feed is filtered by scope, with exit and enter events and an access version; Yjs deferred                                   |
-| [Private drafts](../adr/0003-confluence-style-private-drafts-and-changesets.md)                 | `reviewerIds` deferred; file edits are a changeset source                                                                       |
-| [Agent interfaces](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)                        | Markdown is a working mirror, not only an export                                                                                |
-| [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                                                 |
-| [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7                                |
+| Existing ADR                                                                                    | Where this design differs                                                                        |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Tiered sync](../adr/0002-tiered-local-first-sync-over-convex.md)                               | The feed is filtered by scope, with exit and enter events and an access version; Yjs deferred    |
+| [Private drafts](../adr/0003-confluence-style-private-drafts-and-changesets.md)                 | `reviewerIds` deferred; file edits are a changeset source                                        |
+| [Agent interfaces](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)                        | Markdown is a working mirror, not only an export                                                 |
+| [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                  |
+| [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7 |
 
 ## 13. Decision records
 
