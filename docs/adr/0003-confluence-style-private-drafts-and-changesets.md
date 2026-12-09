@@ -1,6 +1,6 @@
 # ADR-0003: Confluence-Style Private Drafts and Agent Changesets
 
-- **Status:** proposed (2026-12-08 — 90% ready for Fable review)
+- **Status:** proposed (2026-12-08 — 90% ready for Fable review). Amendment pending implementation: the [scoped data model spec](../specs/2026-12-09-scoped-data-model-design.md) defers `reviewerIds`, and the [document truth ADR](0011-convex-holds-document-truth-with-a-file-mirror.md) adds file edits as a changeset source.
 - **Decides:** Visibility, lifecycle, cross-device sync, and publication semantics of drafts and batch agent proposals.
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0002: Tiered Local-First Sync Over Convex
 
-- **Status:** proposed (2026-12-08 — 90% ready for Fable review)
+- **Status:** proposed (2026-12-08 — 90% ready for Fable review). Amendment pending implementation: [one scope per row](0009-one-scope-per-row-drives-permissions-and-sync.md) filters the metadata feed by scope, with a cursor per scope, exit and enter events and an access version.
 - **Decides:** How clients achieve instant UX and offline persistence on top of Convex without exploding reactive subscription fanout and I/O costs.
 
 ## Context

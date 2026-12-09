@@ -1,6 +1,6 @@
 # ADR-0004: Shared Core SDK, Dual CLI + MCP Surfaces, and Safe Agent Playbooks
 
-- **Status:** proposed (2026-12-08 — 90% ready for Fable review)
+- **Status:** proposed (2026-12-08 — 90% ready for Fable review). Amendment pending implementation: the [document truth ADR](0011-convex-holds-document-truth-with-a-file-mirror.md) makes Markdown a working mirror, not only an export.
 - **Decides:** Code sharing across Web/Desktop/Mobile/CLI/MCP, agent concurrency safety, and security boundaries for workspace skills/playbooks.
 
 ## Context
