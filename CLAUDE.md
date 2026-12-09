@@ -44,7 +44,7 @@ here):
 - The desktop app is the other adapter of `ITodoRepository`, and runs the same `application`
   use cases the server does: in `apps/desktop-tauri/` the use cases run in the webview over
   `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
-  and the webview never sends SQL. See `docs/template/adr/0002-desktop-tauri-alongside-electron.md`.
+  and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
 
 ## Project-specific rules
 

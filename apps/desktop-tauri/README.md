@@ -1,10 +1,9 @@
 # desktop-tauri
 
 A local-first Tauri 2 app: everything it stores lives on the device, and it makes no network
-calls (except the release-build update check). It is the Tauri counterpart of
-[`apps/desktop-electron`](../desktop-electron/README.md) — same screens, same port, a different
-split between the privileged side and the UI. Why both exist:
-[ADR 0002](../../docs/template/adr/0002-desktop-tauri-alongside-electron.md).
+calls (except the release-build update check). The use cases run in the webview and the Rust core
+owns storage. How it works, what it decides and its traps:
+[docs/features/desktop-tauri.md](../../docs/features/desktop-tauri.md).
 
 Built with Tauri 2.12, Rust (rusqlite, bundled SQLite), React 19, Vite and CSS Modules.
 
@@ -46,8 +45,7 @@ classic way a change passes locally and fails clippy on Linux.
 ## Why this app exists
 
 `packages/domain` declares the `ITodoRepository` port. `packages/infra-db` implements it against
-Postgres for the server, and the Electron app implements it against SQLite in its main process.
-This app is the **third adapter**: `src/infrastructure/tauri-todo.repository.ts`.
+Postgres for the server. This app is the second adapter: `src/infrastructure/tauri-todo.repository.ts`.
 
 In Tauri the privileged side is Rust, where the TypeScript use cases cannot run. So the split is:
 
@@ -67,7 +65,7 @@ command. `tauri-todo.repository.test.ts` drives the real use cases through it, w
 keys that go over the wire.
 
 The trade-off and the alternatives (SQL from the webview, everything in Rust, a Node sidecar) are
-in the ADR and in the hub's
+in the feature doc and in the hub's
 [tauri-architecture](https://github.com/csdev19/general-knowledge/blob/main/desktop/tauri-architecture.md).
 
 ## Layout
@@ -85,7 +83,7 @@ src/
 ├── bindings.ts                               # GENERATED — do not edit
 ├── api/                                      # DesktopApi: use cases + settings over the bindings
 ├── infrastructure/tauri-todo.repository.ts  # the ITodoRepository adapter
-├── app/, features/, ui/                      # screens, ported from desktop-electron
+├── app/, features/, ui/                      # screens and components
 └── test/                                     # fake window.api + render helpers
 ```
 
@@ -157,8 +155,7 @@ Replace the remaining placeholder before shipping:
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),
 then builds macOS arm64 and x64,
 signs with a Developer ID, notarizes, and attaches the DMGs, the signed updater bundles and
-`latest.json` to a draft GitHub Release. The workflow header lists the secrets; the Apple ones are
-the same as the Electron release's. Updates reach users once the release is published (not draft,
+`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets. Updates reach users once the release is published (not draft,
 not prerelease).
 
 **Locally:** `bun run bundle` builds an unsigned `.app` and `.dmg`. Updater artifacts are off in
