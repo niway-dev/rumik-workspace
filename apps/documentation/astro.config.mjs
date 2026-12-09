@@ -26,7 +26,6 @@ export default defineConfig({
             { slug: "authentication" },
             { slug: "authentication/overview" },
             { slug: "authentication/implementation" },
-            { slug: "authentication/quick-reference" },
           ],
         },
         {
