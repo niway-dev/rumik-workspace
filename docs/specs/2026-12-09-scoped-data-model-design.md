@@ -100,7 +100,7 @@ Each has a default that applies unless the owner changes it.
 - Notifications and the Inbox model.
 - Workspace-level views and views shared by link.
 - Live multi-cursor co-editing (see open question 7).
-- Migrating the existing ADRs to feature docs (section 12).
+- Migrating the legacy documents this design does not depend on (section 12).
 
 ## Failures this must protect against
 
@@ -612,15 +612,25 @@ its own writes optimistically and accepts the server's verdict.
   pages apply: scope every mutating query, verify through the membership id, keep `MemberId`
   distinct from `UserId`.
 
-## 12. Existing ADRs this design contradicts
+## 12. Recorded decisions this design touches
 
-The repository keeps feature docs instead of ADRs; the existing `docs/adr/` files predate that
-choice. All of them except the license and frontend ones are `proposed`, and none is implemented.
-This spec takes precedence where they disagree. Migrating them (most would be deleted, as nothing
-they describe exists in code) is a separate change that needs the owner's approval of a manifest.
+The six ADRs this design used to cite (logical IDs, tiered sync, private drafts, agent interfaces,
+auth, frontend and editor) are deleted in this pull request, one commit each from `ca1425d` to
+`9a42feb`, because nothing they describe exists in code. What survives of them is in section 13.
+The other legacy documents (metering, license, the template ADRs and the older specs) wait for a
+separate migration the owner approves.
 
-| Existing ADR | Where this design differs |
-| ------------ | ------------------------- |
+This design contradicts none of the invariants in `docs/architecture.md`. It narrows three, and the
+layer that ships each one rewrites that bullet in place:
+
+| Invariant                   | What this design adds                                                                       | Rewritten by layer |
+| --------------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
+| Stable logical IDs          | Members, teams, views and sprints get logical IDs; operations carry `operationId`           | 2                  |
+| Tiered subscriptions        | The live feed is filtered per scope, with exit and enter events; bodies stay off it         | 3b                 |
+| Privacy boundary for drafts | The private scope is `user:<memberId>`; `reviewerIds` stays deferred, so it is not reopened | 3a                 |
+
+Several of those invariants name an enforcement (`Enforced by:`) that does not exist in code yet.
+Correcting that is outside this design.
 
 ## 13. Decision records
 
@@ -701,7 +711,7 @@ _Consequences:_ one GitHub API call per delivery, inside the 5,000 requests per 
 gets. _Reopen when:_ a team needs GitHub issues or fields kept in step with Rumik.
 
 **13. Bodies off the live feed.** The repository's architecture invariant already keeps long-form
-bodies unsubscribed until opened. The first version of this spec had body and comment operations
+bodies unsubscribed until opened. The first version of this spec (`7f555a9`) had body and comment operations
 ride the scoped feed, which would push every edit of every document to every connected client.
 _Rejected:_ full bodies on the feed; no bodies on the desktop at all, which would break offline
 search and the mirror. _Reopen when:_ Convex stops metering reactive reads.
@@ -752,12 +762,13 @@ re-reading the pull request (invariant 3) makes the answer irrelevant to correct
 ## 16. Reviews this design had
 
 - **First review** (gpt-6.1-sol, high effort, decisions 1 to 8, given only the claims and the
-  repository facts). Nine of its ten points changed the design: no automatic publish from files,
+  repository facts; applied in `7f555a9`). Nine of its ten points changed the design: no automatic publish from files,
   agents as delegated actors, audience on the event, children inheriting scope, the access version,
   the manifest as the base revision, no derived counts on shared rows, status and label mapping on
   move, one guard for every function. The tenth, offline key allocation, was already answered by
   the `DRAFT` state.
-- **Second review** (Gemini 4 Neon, high effort, the whole spec after the owner's changes): 8
+- **Second review** (Gemini 4 Neon, high effort, the whole spec after the owner's changes;
+  applied in `b8ce218`): 8
   blockers, 11 should-fix, 4 nits. All 8 blockers were accepted: exit naming its scope (B1),
   re-reading pull requests instead of trusting order (B2), link aggregation and edge-triggered rules
   (B3), no governance for agents (B4), publishing without draft history and with a target folder
