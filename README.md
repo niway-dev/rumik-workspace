@@ -30,7 +30,6 @@ Each file declares its own status.
 
 6. [0006: Zero-write-amplification metering, multi-tenancy and tenant migration](docs/adr/0006-zero-write-amplification-metering-and-tenancy.md)
 7. [0007: MIT open-source core and commercial services boundary](docs/adr/0007-open-source-license-and-commercial-boundary.md)
-8. [0008: Frontend, desktop/mobile shell, editor and SQLite drivers](docs/adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md)
 
 Decisions inherited from the template (Tauri desktop app, CI tiers, StyleX, Varlock) are kept in
 [docs/template/adr/](docs/template/adr/).

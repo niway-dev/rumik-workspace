@@ -85,7 +85,7 @@ Each has a default that applies unless the owner changes it.
 4. **Who approves a join request.** Default: the team's lead or a workspace admin.
 5. **Managed cloud.** Default: the operator of a shared deployment registers one GitHub App for it, and each workspace installs that app, bound as in section 9.1.
 6. **Who writes in the workspace scope.** Default: any active member can publish a document to `ws` and propose edits to `ws` documents through changesets; owners and admins manage `ws` projects, labels and top-level folders.
-7. **How bodies are stored.** The editor ADR names Tiptap with Yjs. Default: a body is a ProseMirror JSON snapshot with an integer revision, which is what changesets and the Markdown mirror need; live co-editing with Yjs comes later and saves to a revision. Layer 1 confirms or changes this.
+7. **How bodies are stored.** The planned editor is Tiptap with Yjs. Default: a body is a ProseMirror JSON snapshot with an integer revision, which is what changesets and the Markdown mirror need; live co-editing with Yjs comes later and saves to a revision. Layer 1 confirms or changes this.
 8. **Time zone of a sprint.** Default: each team has an IANA time zone, inherited from the workspace, `UTC` when unset.
 
 ## Out of scope
@@ -456,8 +456,7 @@ Pull request links stay; section 9 decides whether they still fire rules.
 
 Layer 1 exists because decision 6 depends on a claim nobody has tested: that the editor's schema
 round-trips through Markdown. If it does not, the alternative is a narrower editor schema with
-Markdown as the stored form, which would reopen the editor choice in the
-[frontend and editor ADR](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md). Layer 1
+Markdown as the stored form, which would reopen the editor choice (Tiptap). Layer 1
 also settles open question 7.
 
 ## 7. Agents
@@ -606,7 +605,7 @@ its own writes optimistically and accepts the server's verdict.
 - Auth: Better Auth stores users in Postgres (`packages/infra-auth`, `packages/infra-db`), while
   this design needs them in Convex. Layer 0 moves them.
 - Desktop: one `todos` table through `rusqlite` and typed Tauri commands, single user, one fixed
-  `app.db` (`apps/desktop-tauri/src-tauri/src/lib.rs`). The frontend ADR names `tauri-plugin-sql`;
+  `app.db` (`apps/desktop-tauri/src-tauri/src/lib.rs`). An earlier plan named `tauri-plugin-sql`;
   layer 0 decides. The default is to keep `rusqlite` behind typed commands, which matches the
   repository rule that the webview never sends SQL.
 - The hub has no page on multi-tenant teams and roles. Its security-hardening and domain-modeling
@@ -620,9 +619,8 @@ choice. All of them except the license and frontend ones are `proposed`, and non
 This spec takes precedence where they disagree. Migrating them (most would be deleted, as nothing
 they describe exists in code) is a separate change that needs the owner's approval of a manifest.
 
-| Existing ADR                                                                                    | Where this design differs                                                                        |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7 |
+| Existing ADR | Where this design differs |
+| ------------ | ------------------------- |
 
 ## 13. Decision records
 
