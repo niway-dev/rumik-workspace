@@ -370,8 +370,8 @@ the owner's scopes fails with `ACCESS_LOST` and shows nothing of the target.
 
 ## 4. Scoped sync
 
-This changes the [tiered sync ADR](../adr/0002-tiered-local-first-sync-over-convex.md), whose feed
-is `workspaceSeq > lastSeq` for the whole workspace.
+The earlier plan, never built, had one feed for the whole workspace (`workspaceSeq > lastSeq`).
+This design replaces it.
 
 1. **Audience and sequence per scope.** Each operation stores the scope that may read it and takes
    the next number of that scope's sequence. A child's operation copies its root's scope at write
@@ -622,7 +622,6 @@ they describe exists in code) is a separate change that needs the owner's approv
 
 | Existing ADR                                                                                    | Where this design differs                                                                        |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Tiered sync](../adr/0002-tiered-local-first-sync-over-convex.md)                               | The feed is filtered by scope, with exit and enter events and an access version; Yjs deferred    |
 | [Private drafts](../adr/0003-confluence-style-private-drafts-and-changesets.md)                 | `reviewerIds` deferred; file edits are a changeset source                                        |
 | [Agent interfaces](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)                        | Markdown is a working mirror, not only an export                                                 |
 | [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                  |

@@ -28,7 +28,6 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 
 Each file declares its own status.
 
-2. [0002: Tiered local-first sync over Convex](docs/adr/0002-tiered-local-first-sync-over-convex.md)
 3. [0003: Private drafts and agent changesets](docs/adr/0003-confluence-style-private-drafts-and-changesets.md)
 4. [0004: Shared core SDK, CLI + MCP surfaces and agent playbooks](docs/adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)
 5. [0005: Decentralized auth, enterprise OIDC/SAML and BYOC isolation](docs/adr/0005-decentralized-auth-better-auth-and-byoc.md)
