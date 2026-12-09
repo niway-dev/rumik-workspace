@@ -1,20 +1,15 @@
 ---
-title: Monorepo Template Documentation
-description: Documentation for the Monorepo Template full-stack application
+title: Rumik Documentation
+description: Developer documentation for the Rumik workspace monorepo
 ---
 
 ## Welcome
 
-Welcome to the **Monorepo Template** documentation. This is a modern full-stack monorepo with multiple API stack options, all sharing the same DDD + Hexagonal Architecture packages.
+Welcome to the **Rumik** developer documentation: a monorepo whose apps share the same DDD + Hexagonal Architecture packages. Product and architecture docs live in `docs/` at the repository root.
 
-### Stack Options
+### Stack
 
-| Stack           | Web App           | API Server           | Type-Safe Client | Docs                                       |
-| --------------- | ----------------- | -------------------- | ---------------- | ------------------------------------------ |
-| **Elysia**      | `apps/web-elysia` | `apps/server-elysia` | Eden Treaty      | [Elysia Stack](/fullstack-tanstack-elysia) |
-| **Hono + oRPC** | `apps/web-hono`   | `apps/server-hono`   | oRPC OpenAPILink | [Hono Stack](/fullstack-tanstack-hono)     |
-
-Both stacks deploy as two Cloudflare Workers (web + API) connected via Service Bindings. The web Worker proxies API requests for same-origin cookie auth.
+One web app, `apps/fullstack-fn-and-convex` (TanStack Start server functions with Convex), and one desktop app, `apps/desktop-tauri` (Tauri v2 with SQLite). Both run the same use cases from the shared `domain` and `application` packages. The web app deploys as a Cloudflare Worker.
 
 ---
 
@@ -42,23 +37,17 @@ bun install
 bun run db:push
 
 # Start development servers
-bun run dev                # Start all apps
-bun run dev:web-elysia     # Elysia web app
-bun run dev:server-elysia  # Elysia API server
-bun run dev:web-hono       # Hono web app
-bun run dev:server-hono    # Hono API server
+bun run dev                    # Start all apps
+bun run dev:fullstack-convex   # Web app
+bun run dev:convex             # Convex backend
+bun run dev:desktop-tauri      # Desktop app
 ```
 
 ### Development
 
 ```bash
 # Web app
-cd apps/web
-bun run dev
-
-# Backend
-cd apps/server
-bun run dev
+bun run dev:fullstack-convex
 
 # Documentation
 cd apps/documentation
@@ -84,10 +73,9 @@ bun run dev
 - **Forms**: React Hook Form with Zod resolver
 - **Validation**: Zod v4
 
-### Backend (choose one)
+### Backend
 
-- **Elysia stack**: Elysia + Eden Treaty (type-safe client via `App` type export)
-- **Hono + oRPC stack**: Hono + oRPC with contract-first approach (OpenAPILink client)
+- **Convex**: reactive data (`packages/convex-api`)
 - **Database**: PostgreSQL with Drizzle ORM
 - **Authentication**: Better Auth
 - **Validation**: Zod v4
@@ -103,10 +91,8 @@ bun run dev
 ```
 rumik/
 ├── apps/
-│   ├── web-elysia/            # Web app (TanStack Start + Eden Treaty)
-│   ├── server-elysia/         # API server (Elysia)
-│   ├── web-hono/              # Web app (TanStack Start + oRPC client)
-│   ├── server-hono/           # API server (Hono + oRPC)
+│   ├── fullstack-fn-and-convex/  # Web app (TanStack Start + Convex)
+│   ├── desktop-tauri/         # Desktop app (Tauri v2 + SQLite)
 │   └── documentation/         # Documentation site (Astro Starlight)
 │
 ├── packages/
@@ -209,9 +195,6 @@ bun test path/to/test.ts
 - [Better Auth Docs](https://better-auth.com)
 - [TanStack Router Docs](https://tanstack.com/router)
 - [TanStack Start Docs](https://tanstack.com/start)
-- [Elysia Docs](https://elysiajs.com)
-- [Hono Docs](https://hono.dev)
-- [oRPC Docs](https://orpc.dev)
 - [Drizzle ORM Docs](https://orm.drizzle.team)
 
 ---
