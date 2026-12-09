@@ -16,11 +16,6 @@
 
 ## Propuestas arquitectónicas al 90% (ADRs en `docs/adr/`, pendientes de aprobación final)
 
-- [ADR-0001](adr/0001-logical-ids-and-operation-model.md): UUIDv7 `logicalId` + `workspaceSeq` + `headRev` + operation log + tombstones.
-- [ADR-0002](adr/0002-tiered-local-first-sync-over-convex.md): Suscripciones en 3 niveles (HOT / WARM / COLD con Version-Hinted SWR) + Yjs acotado solo a cuerpos de documentos colaborativos.
-- [ADR-0003](adr/0003-confluence-style-private-drafts-and-changesets.md): Changesets privados en servidor (`ownerId` + delegación de agentes) con diff overlay y `Publish` atómico/por lotes.
-- [ADR-0004](adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md): `@rumik/core` compartido + CLI primero + MCP + Claim Leases + skills/playbooks como datos no confiables.
-- [ADR-0005](adr/0005-decentralized-auth-better-auth-and-byoc.md): `@convex-dev/better-auth` local al deployment + `@better-auth/sso` (Okta/OIDC/SAML) + `@better-auth/api-key` + CLI Device Flow + Convex OAuth Platform APIs para BYOC.
 - [ADR-0006](adr/0006-zero-write-amplification-metering-and-tenancy.md): Metering con cero write amplification vía Convex Log Streams (`function_execution` metrics) + Bridge Model + migración por `routingEpoch`.
 - [ADR-0007](adr/0007-open-source-license-and-commercial-boundary.md): Recomendación Apache-2.0 Core + Control Plane comercial (con alternativa híbrida AGPL-3.0 + Apache-2.0 SDK documentada).
 

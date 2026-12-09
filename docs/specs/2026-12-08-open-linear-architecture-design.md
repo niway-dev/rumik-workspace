@@ -1,10 +1,5 @@
 - **Status:** proposed (2026-12-08 — 90% architecture baseline ready for Fable review). Tracker: TBD (repo: `niway-dev/rumik-workspace`).
 - **ADRs:**
-  - [ADR-0001: Stable Logical IDs & Operation Model](../adr/0001-logical-ids-and-operation-model.md)
-  - [ADR-0002: Tiered Local-First Sync Over Convex](../adr/0002-tiered-local-first-sync-over-convex.md)
-  - [ADR-0003: Confluence-Style Private Drafts & Changesets](../adr/0003-confluence-style-private-drafts-and-changesets.md)
-  - [ADR-0004: Shared Core SDK, CLI + MCP & Playbooks](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)
-  - [ADR-0005: Decentralized Auth (`@convex-dev/better-auth`) & BYOC](../adr/0005-decentralized-auth-better-auth-and-byoc.md)
   - [ADR-0006: Zero-Write Metering & Bridge Multi-Tenancy](../adr/0006-zero-write-amplification-metering-and-tenancy.md)
   - [ADR-0007: Open-Source Licensing & Commercial Boundary](../adr/0007-open-source-license-and-commercial-boundary.md)
 
