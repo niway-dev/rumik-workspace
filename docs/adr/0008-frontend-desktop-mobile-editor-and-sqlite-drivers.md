@@ -1,6 +1,6 @@
 # ADR-0008: Frontend Stack, Desktop/Mobile Shell, Hybrid Editor, and Runtime SQLite Drivers
 
-- **Status:** accepted by owner — ready for Fable deep-dive & contract detailing (2026-12-08). Amendment pending implementation: the [document truth ADR](0011-convex-holds-document-truth-with-a-file-mirror.md) turns the "future local `.md` folder sync" into a file mirror that feeds private drafts.
+- **Status:** accepted by owner — ready for Fable deep-dive & contract detailing (2026-12-08)
 - **Decides:** UI framework, styling system, cross-platform desktop/mobile runtime, Markdown/block editor, and SQLite drivers across Web, Desktop/Mobile, and CLI.
 
 ## Context

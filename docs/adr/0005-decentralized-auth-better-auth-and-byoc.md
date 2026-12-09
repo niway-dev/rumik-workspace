@@ -1,6 +1,6 @@
 # ADR-0005: Decentralized Auth (`@convex-dev/better-auth`), Enterprise OIDC/SAML, and BYOC Isolation
 
-- **Status:** proposed (2026-12-08 — 90% ready for Fable review). Detailed by the [membership and delegated agents ADR](0012-membership-in-app-tables-and-agents-as-delegated-actors.md), pending implementation.
+- **Status:** proposed (2026-12-08 — 90% ready for Fable review)
 - **Decides:** Authentication architecture, identity ownership, agent credentials, CLI login, and BYOC deployment independence without a central vendor user database.
 
 ## Context

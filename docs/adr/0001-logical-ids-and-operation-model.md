@@ -1,6 +1,6 @@
 # ADR-0001: Stable Logical IDs, Revision Model, and Operation Log
 
-- **Status:** proposed (2026-12-08 — 90% ready for Fable review). Amendment pending implementation: [one scope per row](0009-one-scope-per-row-drives-permissions-and-sync.md) adds `scopeKey` to operations and Member, Team, View and Sprint to the entity list; [workspace-wide issue keys](0010-issue-keys-are-workspace-wide-and-survive-team-moves.md) index human keys per workspace only.
+- **Status:** proposed (2026-12-08 — 90% ready for Fable review)
 - **Decides:** Entity identity, ordering authority, revision tracking, soft deletes, and idempotency across offline clients and Convex deployments.
 
 ## Context
