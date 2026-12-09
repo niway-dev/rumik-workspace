@@ -16,13 +16,12 @@ A **Fullstack serverFn + Convex (apps/fullstack-fn-and-convex)** project (DDD + 
 - `infra-auth/` — Better Auth base config
 - `convex-api/` — Convex functions for the web app (Convex pattern)
 - `web-ui/` — Shared React UI (shadcn-cssinjs on StyleX) — exports built dist/
-- `i18n/` — Message catalogs + React provider; the non-React core export serves email, push and the Electron main process, and the Tauri core embeds the JSON catalogs for its tray
-- `tokens/` — Design tokens: one TS source generating the prefixed (web) and unprefixed (desktop) stylesheets
+- `i18n/` — Message catalogs + React provider; the non-React core export is for non-React consumers, and the Tauri core embeds the JSON catalogs for its tray
+- `tokens/` — Design tokens: the Niway StyleX tokens and shadcn variables the web uses, plus a generator for the desktop stylesheet (see `docs/features/web-ui-and-tokens.md`)
 - `config/` — Shared tsconfig
 
 **Dependency rule (strict):** `domain <- application <- infra-*`; only apps wire them together.
-`domain` is a leaf, so importing it can never transitively pull in server code. Mobile apps import
-only `@rumik/domain`.
+`domain` is a leaf, so importing it can never transitively pull in server code.
 
 ## Apps
 

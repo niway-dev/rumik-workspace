@@ -1,6 +1,6 @@
 # Pricing y unit economics
 
-Decisión: no cobrar por seats. Open source permite uso comercial según licencia elegida; cobrar servicios o extensiones, no prohibir uso empresarial del núcleo. Licencia aún pendiente (evaluar Apache/MIT/AGPL y open core).
+Decisión: no cobrar por seats. El núcleo es open source bajo licencia MIT (ver `LICENSE`), que permite uso comercial; se cobran servicios (managed cloud, managed BYOC) y un pack enterprise opcional fuera del núcleo, sin prohibir el uso empresarial del núcleo.
 
 Propuestas no aprobadas: Community $0 + infraestructura propia; managed shared $9/$29/$99 base + consumo; enterprise flat-rate por organización; managed BYOC $149/mes de ejemplo + factura directa del proveedor; setup/migración y SLA cotizables. No publicar precios antes de medir.
 

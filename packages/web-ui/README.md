@@ -31,18 +31,7 @@ The build process uses Vite to:
 - Inject CSS automatically
 - Create source maps
 
-### Adding Components with shadcn/ui
-
-This package uses shadcn/ui for component management. To add new components:
-
-```bash
-# From the package directory
-cd packages/web-ui
-npx shadcn@latest add button
-
-# Or use --cwd flag from root
-npx shadcn@latest add button --cwd packages/web-ui
-```
+### Adding Components
 
 The components are shadcn-cssinjs registry components, stored in `src/components/ui/`
 (`aliases.ui` in `components.json`). Add one from the registry, then export it from

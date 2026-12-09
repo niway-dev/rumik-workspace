@@ -1,14 +1,72 @@
-# Architecture invariants — Rumik (`rumik-workspace`)
+# Architecture invariants: Rumik (`rumik-workspace`)
 
-> Last verified: 2026-12-09. Repo-wide rules spanning 3+ features (brand locked: **Rumik**, repo `rumik-workspace`, license **MIT**). Edited in place; Git holds history.
+> Last verified: 2026-12-09. Repo-wide rules that span 3 or more features. Edited in place; Git holds
+> the history. The code is still the template's Todo starter (the Convex schema has only
+> `categories` and `todos`), so most product rules below are planned, not built. The data model they
+> belong to is in the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md).
 
 ## Invariants
 
-- **Server is always authority:** UI, CLI, and MCP share client validation and commands via `@rumik/core`, but authentication, workspace RBAC, invariants, conflict checks, and canonical timestamps are enforced exclusively on the Convex server. _Enforced by:_ Convex mutations/queries + `@rumik/core` contract tests. _Rejected:_ client-trusted writes or client clocks. _Reopen when:_ never (core security invariant).
-- **Zero mandatory Niway coupling:** The MIT core, local store, sync engine, CLI, MCP, and auth run standalone on self-hosted Docker or BYOC Convex (`./rumik setup`) with zero calls to any Niway service or central user DB. _Enforced by:_ `packages/core` and `convex/` import boundaries + standalone self-hosted CI test. _Rejected:_ central Niway auth/routing database. _Reopen when:_ never (product positioning invariant).
-- **Open formats & BYO-AI interoperability:** Context is never trapped behind proprietary-only cloud APIs. Workspaces expose standard `.md` (with YAML frontmatter), `.json` (changesets/playbooks/schemas), and local SQLite (`.sqlite` / `.sql` via Reylo/FTS5) alongside CLI (`rumik`), MCP, and APIs so **any AI** (Claude, Codex, Gemini, Cursor, local models, scripts) works directly without vendor lock-in. _Enforced by:_ `@rumik/core` export/mirror contracts + CLI/MCP parity tests. _Rejected:_ proprietary cloud-only context silos. _Reopen when:_ never (product thesis invariant).
-- **Stable logical IDs everywhere:** Every domain entity (`workspace`, `project`, `issue`, `doc`, `changeset`, `operation`) uses a portable UUIDv7 `logicalId` independent of Convex internal `_id`, enabling offline creation, idempotent retries, exports, and cross-deployment tenant migrations. _Enforced by:_ shared ID schema in `@rumik/core` + Convex schema indexes. _Rejected:_ exposing Convex `_id` as external/foreign key. _Reopen when:_ never (portability invariant).
-- **Tiered subscriptions prevent fanout blowup:** Only the active board/view holds a live lightweight metadata subscription (`headRev` pointers); closed long-form docs stay unsubscribed (Cold) until opened (Version-Hinted Adaptive: `0 ms` if fresh, max `150 ms` wait if stale & online, `0 ms` offline fallback) and unsubscribe automatically on close. _Enforced by:_ Sync Engine subscription manager + Phase 0 fanout benchmark. _Rejected:_ subscribing every connected user to all workspace docs. _Reopen when:_ Convex pricing eliminates reactive read/I/O metering.
-- **Confluence privacy boundary for drafts:** Drafts and agent changesets live in a private `(workspaceId, ownerId)` scope (synced across the owner's devices/agents) and never leak into workspace live views or public links until explicit `Publish` passes server revalidation. _Enforced by:_ Convex query authorization filters + publish mutation tests. _Rejected:_ local-only device drafts or auto-publishing agent mutations. _Reopen when:_ opt-in collaborative draft rooms are added via explicit `reviewerIds`.
-- **Zero write amplification for metering:** Usage attribution per tenant/actor uses Convex Log Streams (`function_execution` I/O & call metrics + lightweight structured correlation tags) reconciled against provider invoices, never an extra DB write per read query. _Enforced by:_ Metering pipeline spec (`docs/adr/0006`). _Rejected:_ per-query counter writes inside Convex tables. _Reopen when:_ Convex ships native per-tenant billing attribution APIs.
-- **Workspace instructions are untrusted data:** Skills, playbooks, and issue bodies are treated as data with explicit tool permission boundaries and human publish/approval gates, never auto-executed as privileged code. _Enforced by:_ CLI/MCP capability scopes + agent API key permissions. _Rejected:_ implicit full-access agent execution of workspace markdown. _Reopen when:_ never (security invariant).
+Rules that hold on this branch today.
+
+- **The dependency rule is strict:** `domain <- application <- infra-*`, and only the apps wire
+  them together. `domain` imports no workspace package, `application` imports only `domain`,
+  `infra-*` never imports `application`. _Enforced by:_ the `dependencies` and
+  `devDependencies` of `packages/domain/package.json`, `packages/application/package.json`,
+  `packages/infra-db/package.json` and `packages/infra-auth/package.json`, with `linker = "isolated"`
+  in `bunfig.toml` (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_ letting `infra-*` call use cases. _Reopen when:_ never (it keeps the
+  desktop app and the server running the same use cases).
+- **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
+  `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
+  BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
+  MIT code never imports commercial code. Convex's self-hosted backend has its own license
+  (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
+  field of `package.json` (the boundary itself is a rule for reviewers; no `ee/` exists yet).
+  _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
+  when:_ never for the core; the commercial pack's license is open.
+
+## Planned invariants
+
+Not built yet. Each names the layer of the design that builds it, and that layer rewrites the bullet
+in place into an invariant with a real _Enforced by:_.
+
+- **The server is the authority:** UI, CLI and MCP share validation, but sessions, membership,
+  scope, conflicts and timestamps are decided on the Convex server. _Not built yet:_ layer 2 (the
+  guard and its public allowlist). _Rejected:_ trusting client writes or client clocks. _Reopen
+  when:_ never.
+- **No mandatory Niway service:** the core, the sync engine, the CLI, the MCP server and auth run
+  on a self-hosted or customer-owned Convex deployment without calling a Niway service or a central
+  user database. _Not built yet:_ layers 0 and 2 (auth inside each deployment). _Rejected:_ a
+  central auth or routing database. _Reopen when:_ never.
+- **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
+  mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
+  and MCP expose the same contract, so any AI or script works. _Not built yet:_ layer 1 (Markdown
+  round trip) and layer 7 (the file mirror). _Rejected:_ a cloud-only context silo. _Reopen when:_
+  never.
+- **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
+  sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
+  carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
+  _Not built yet:_ layer 2 (the schema convention, workspaces, members, teams), layer 3a (projects, issues), layers 5 to 7 (views, sprints, docs).
+  _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
+- **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
+  `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)
+  with exit and enter events, and document bodies and comments never ride it: they load on open.
+  This prevents both leaks across teams and fanout blowup. _Not built yet:_ layer 3b (scoped sync).
+  _Rejected:_ one workspace-wide feed, and subscribing everyone to every body. _Reopen when:_
+  Convex stops metering reactive reads.
+- **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
+  syncs across their devices and agents, and is visible to nobody else until an explicit publish
+  passes server revalidation. _Not built yet:_ layer 3a (private drafts), layer 7 (publishing).
+  _Rejected:_ device-local drafts, and auto-publishing agent changes. _Reopen when:_ shared draft
+  rooms are needed (`reviewerIds` stays deferred).
+- **Untrusted workspace instructions, and agents never govern:** skills, playbooks and issue bodies
+  are data with explicit tool permissions and human approval gates, never privileged code. An agent
+  acts with its delegator's current access cut down by its key, and never performs a governance
+  action (membership, roles, keys) whatever its delegator's role. _Not built yet:_ layer 8
+  (delegated keys and the governance block). _Rejected:_ implicit full access for agents. _Reopen
+  when:_ automation must outlive any one person.
+- **Metering without write amplification:** usage per tenant and actor comes from Convex Log
+  Streams plus a compact correlation tag, reconciled against the provider invoice, never from a
+  counter write per read. _Not built yet:_ no layer of the design covers it; the plan is in
+  [usage metering](09-usage-metering.md). _Rejected:_ a counter row per query. _Reopen when:_ Convex
+  ships native per-tenant attribution, or Log Stream egress exceeds 2% of a tenant's Convex spend.

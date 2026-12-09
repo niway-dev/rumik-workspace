@@ -28,16 +28,15 @@ commit-msg:
         echo "release-please derives versions and changelogs from these prefixes."
         exit 1
 
-# pre-push is the first of the three verification tiers (docs/template/adr/0003-desktop-ci-pipelines.md):
+# pre-push is the first of the three verification tiers (docs/features/ci-and-release.md):
 # the same `bun run verify` every release gate runs on the tagged SHA. Measured 2026-09-26
 # on the owner's machine: ~10 s cold, ~3 s with a warm Turbo cache.
 pre-push:
   jobs:
     - name: verify
       run: bun run verify
-    # >>> desktop-tauri (customize.ts removes this block with the app)
+    # desktop-tauri:
     # Only when the push touches the Rust core, or the i18n catalogs its tray embeds.
     - name: verify-rust
       glob: "{apps/desktop-tauri/src-tauri/**,packages/i18n/messages/**}"
       run: bun run --cwd apps/desktop-tauri verify:rust
-    # <<< desktop-tauri

@@ -8,7 +8,7 @@
     "types",
     "typescript"
   ],
-  "license": "ISC",
+  "license": "MIT",
   "author": "",
   "files": [
     "dist",

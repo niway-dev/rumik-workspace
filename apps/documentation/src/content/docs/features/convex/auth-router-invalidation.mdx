@@ -50,7 +50,7 @@ The root route's `beforeLoad` calls `getAuthSession()` and sets `isAuthenticated
 
 - `beforeLoad` runs on EVERY route tree evaluation, unlike `loader` which respects `staleTime`. During `router.invalidate()`, a redirect from the login page to `/todos` creates a new route tree, causing `beforeLoad` to run twice. This double session fetch is inherent to TanStack Router and only happens on auth transitions.
 - `routerWithQueryClient` ties router invalidation to React Query cache invalidation. Attempting to dedup `beforeLoad` fetches via `fetchQuery` with `staleTime` does not work because the cache gets wiped during `router.invalidate()`.
-- This fix applies only to `fullstack-fn-and-convex`. The `fullstack-fn-only` and `web` apps have the same pattern but do NOT yet use `router.invalidate()` — the header also won't update there after auth actions.
+- This fix applies to `fullstack-fn-and-convex`, the only web app.
 
 ## Dependencies
 

@@ -9,8 +9,8 @@ name: Release Desktop (Tauri)
 # component-prefixed so the app versions independently of everything else.
 #
 # ---------------------------------------------------------------------------
-# Secrets — store these in a GitHub Environment named `production`. The Apple
-# ones are the same secrets the Electron release uses:
+# Secrets — store these in a GitHub Environment named `production`. The first five
+# are the Apple signing and notarization credentials:
 #   CSC_LINK                             base64 of the Developer ID .p12
 #   CSC_KEY_PASSWORD                     the password set when the .p12 was exported
 #   APPLE_API_KEY                        base64 (or raw contents) of the App Store Connect .p8
@@ -27,7 +27,7 @@ name: Release Desktop (Tauri)
 # this workflow uploads latest.json to the release — and updates reach users once
 # the release is published (not draft, not prerelease).
 #
-# Tier: release (docs/template/adr/0003-desktop-ci-pipelines.md). A Linux `verify` job — `bun run
+# Tier: release (docs/features/ci-and-release.md). A Linux `verify` job — `bun run
 # verify` plus `verify:rust` — gates both macOS jobs with `needs:`, and checks the tag
 # against the version in tauri.conf.json once, before any macOS minute is spent.
 # ---------------------------------------------------------------------------
@@ -46,7 +46,7 @@ permissions:
   contents: write # create the GitHub Release and upload assets
 
 jobs:
-  # Release gate (R1 of the hub's release-gated-verification; docs/template/adr/0003-desktop-ci-pipelines.md):
+  # Release gate (R1 of the hub's release-gated-verification; docs/features/ci-and-release.md):
   # the same `bun run verify` the Lefthook pre-push runs, on the exact SHA being released,
   # in a clean Linux environment. Nothing on the macOS runner (~10x the price of Linux)
   # starts until it passes, so a red gate signs and publishes nothing. If it fails after
@@ -170,7 +170,7 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Tauri's names differ from electron-builder's; the values are the same.
+          # The secret names predate Tauri's: the workflow maps them to the names tauri-action reads.
           APPLE_CERTIFICATE: ${{ secrets.CSC_LINK }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }} # Tauri calls the key *id* APPLE_API_KEY
@@ -195,9 +195,8 @@ jobs:
           uploadWorkflowArtifacts: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 # ---------------------------------------------------------------------------
-# Windows and Linux are NOT built here, for the same reason as the Electron
-# release: their signing story is not validated in this template. tauri-action
-# builds both from the same step — add `windows-latest` / `ubuntu-22.04` runners
+# Windows and Linux are NOT built here, because their signing story is not validated.
+# tauri-action builds both from the same step — add `windows-latest` / `ubuntu-22.04` runners
 # to a matrix keyed on the OS, install the Linux webview packages on Ubuntu (see
 # ci-desktop-tauri.yml), and add the Windows signing configuration
 # (bundle.windows.certificateThumbprint or a custom sign command).

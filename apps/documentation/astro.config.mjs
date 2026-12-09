@@ -22,12 +22,7 @@ export default defineConfig({
         },
         {
           label: "Authentication",
-          items: [
-            { slug: "authentication" },
-            { slug: "authentication/overview" },
-            { slug: "authentication/implementation" },
-            { slug: "authentication/quick-reference" },
-          ],
+          items: [{ slug: "authentication" }, { slug: "authentication/implementation" }],
         },
         {
           label: "Backend",
@@ -54,9 +49,7 @@ export default defineConfig({
             { slug: "constants-pattern" },
             { slug: "domain-architecture-patterns" },
             { slug: "environment-variables" },
-            { slug: "fullstack-tanstack-elysia" },
             { slug: "infrastructure-naming" },
-            { slug: "mobile-app" },
             { slug: "schemas-implementation" },
             { slug: "web-ui-package" },
           ],
