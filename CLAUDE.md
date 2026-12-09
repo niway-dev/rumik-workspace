@@ -95,7 +95,7 @@ here):
   Drop the `lib` glob and the `defineConsts` that registry components read are never compiled:
   their rules point at undefined variables, and buttons and inputs render unstyled, while build,
   type-check and tests stay green. A new web app copies these globs. Reasoning in
-  `docs/template/adr/0004-stylex-and-shadcn-cssinjs-for-web-styling.md`.
+  `docs/features/web-ui-and-tokens.md`.
 - **Global CSS goes inside `@layer` (sharp gotcha):** the StyleX PostCSS plugin writes its rules
   into CSS layers, and unlayered CSS beats every layer. A plain global rule (`a { color: inherit }`,
   `* { border-color }`) silently overrides component styles. Put base rules in the `reset` layer of
