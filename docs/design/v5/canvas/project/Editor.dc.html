@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rumik full page editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+.rk{font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4}
+.rk *{box-sizing:border-box}
+.rk button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.rk a{color:inherit;text-decoration:none}
+.rk .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.rk svg{flex:none}
+.rk svg.i{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rk .row{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:6px}
+.rk .row:hover,.rk .ghost:hover,.rk .opt:hover{background:var(--hov)}
+.rk .ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--ink2);white-space:nowrap}
+.rk .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--chip);font-size:12px;line-height:1.4;color:var(--ink2);white-space:nowrap}
+.rk button.chip:hover{border-color:var(--line2);color:var(--ink)}
+.rk .cap{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.rk .pop{position:absolute;z-index:20;display:flex;flex-direction:column;gap:1px;padding:5px;border-radius:10px;background:var(--surf);border:1px solid var(--line2);box-shadow:var(--sheen),var(--shadow);font-size:13px;line-height:1.4}
+.rk .opt{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;background:transparent;text-align:left}
+.rk .badge{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 8px 0 6px;border-radius:999px;border:1px solid var(--dline);background:linear-gradient(var(--dbadge),var(--dbadge)),var(--surf);font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1;color:var(--dink);white-space:nowrap}
+.rk .ic{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;padding:1px 5px;border-radius:4px;background:var(--surf);border:1px solid var(--line)}
+.rk .wl{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;padding:1px 6px;border-radius:4px;background:var(--acc-soft);color:var(--acc)}
+.rk h2{margin:22px 0 0;font-size:21px;line-height:1.3;font-weight:600;letter-spacing:-.015em}
+.rk .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:8.5px;font-weight:500}
+.rk .guide{position:absolute;top:-1px;bottom:0;width:1px;background:var(--line)}
+.rk input.fld{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit}
+.rk input.fld::placeholder{color:var(--ink3);opacity:1}
+.rk :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.t-obsidian{--side:#050505;--bg:#0A0A09;--surf:#131312;--hov:#1C1C1B;--chip:#191918;--line:rgba(255,255,250,.08);--line2:rgba(255,255,250,.16);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dwash:rgba(217,160,74,.045);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.04);--shadow:0 18px 48px rgba(0,0,0,.7)}
+.t-pitch{--side:#000000;--bg:#000000;--surf:#0E0E0E;--hov:#1B1B1B;--chip:#161616;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.18);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dwash:rgba(217,160,74,.05);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.05);--shadow:0 18px 48px rgba(0,0,0,.8)}
+.t-paper{--side:#F2F1ED;--bg:#F7F6F3;--surf:#FFFFFF;--hov:#ECEAE4;--chip:#F6F5F1;--line:rgba(24,24,22,.10);--line2:rgba(24,24,22,.20);--ink:#181816;--ink2:#5C5C55;--ink3:#6A6A63;--live:#1D734E;--pub:#1D734E;--pub-ink:#FFFFFF;--dline:rgba(165,105,20,.55);--dbadge:rgba(217,160,74,.16);--dwash:rgba(217,160,74,.08);--dink:#8A570C;--agent:#17717D;--agent-bg:rgba(23,113,125,.10);--urgent:#C84B1F;--urgent-ink:#FFFFFF;--danger:#B93A3A;--sheen:0 0 transparent;--shadow:0 18px 48px rgba(24,24,22,.16)}
+.a-slate{--acc:#6C8EEF;--acc-soft:rgba(108,142,239,.14)}.a-copper{--acc:#D4825A;--acc-soft:rgba(212,130,90,.14)}.a-jade{--acc:#3FB984;--acc-soft:rgba(63,185,132,.14)}.a-mono{--acc:#E6E6E3;--acc-soft:rgba(230,230,227,.10)}
+.t-paper.a-slate{--acc:#3B5FC0;--acc-soft:rgba(59,95,192,.10)}.t-paper.a-copper{--acc:#A2512A;--acc-soft:rgba(162,81,42,.10)}.t-paper.a-jade{--acc:#1D734E;--acc-soft:rgba(29,115,78,.10)}.t-paper.a-mono{--acc:#181816;--acc-soft:rgba(24,24,22,.07)}
+</style>
+</helmet>
+<div class="rk {{themeClass}} {{accentClass}}" style="display: flex; flex-wrap: wrap; min-height: 2360px; background: var(--bg); color: var(--ink)">
+
+<nav aria-label="Workspace" style="flex: 1 1 240px; max-width: 256px; display: flex; flex-direction: column; gap: 14px; padding: 10px 8px; background: var(--side); border-right: 1px solid var(--line)">
+  <button class="row" aria-label="Switch workspace" style="border: 0; background: transparent; height: 32px">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2.5 8 2l1 1.5L15 3l1 4-1.5 1 1 6L11 15.5 10 14l-6 1.5L2 11l1.5-2z" style="fill: var(--acc)"/></svg>
+    <span style="font-weight: 600; letter-spacing: -.01em">Rumik Core</span>
+    <svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="margin-left: auto; color: var(--ink3)"><path d="m4 6 4 4 4-4"/></svg>
+  </button>
+  <button class="row" style="height: 30px; border: 1px solid var(--line); background: var(--bg); color: var(--ink3)">
+    <svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.5 10.5 14 14"/></svg>
+    <span>Search or jump to…</span>
+    <span class="mono" style="margin-left: auto; font-size: 11px">⌘K</span>
+  </button>
+  <sc-for list="{{nav}}" as="sec" hint-placeholder-count="5">
+    <div style="display: flex; flex-direction: column; gap: 1px">
+      <sc-if value="{{sec.label}}" hint-placeholder-val="{{true}}"><div class="cap" style="padding: 0 8px 6px">{{sec.label}}</div></sc-if>
+      <sc-for list="{{sec.items}}" as="it" hint-placeholder-count="3">
+        <a class="row" href="{{it.href}}" style="position: relative; padding-left: {{it.pad}}; background: {{it.bg}}; color: {{it.fg}}; font-weight: {{it.weight}}">
+          <sc-if value="{{it.g1}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 16px"></span></sc-if>
+          <sc-if value="{{it.g2}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 32px"></span></sc-if>
+          <sc-if value="{{it.g3}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 48px"></span></sc-if>
+          <sc-if value="{{it.mark}}" hint-placeholder-val="{{false}}"><span class="mark" aria-hidden="true" style="background: {{it.mbg}}; color: {{it.mfg}}">{{it.mark}}</span></sc-if>
+          <sc-if value="{{it.d}}" hint-placeholder-val="{{true}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{it.ic}}"><path d="{{it.d}}"/></svg></sc-if>
+          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: {{it.font}}; font-size: {{it.size}}">{{it.label}}</span>
+          <span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{it.count}}</span>
+          <sc-if value="{{it.chev}}" hint-placeholder-val="{{false}}"><svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink3)"><path d="{{it.chev}}"/></svg></sc-if>
+        </a>
+      </sc-for>
+    </div>
+  </sc-for>
+  <div style="position: relative; margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; border-top: 1px solid var(--line)">
+    <span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--live)"></span>
+    <span class="mono" style="font-size: 11px; color: var(--ink2)">Synced · r5 · 0 ms</span>
+    <button class="ghost" aria-label="Appearance" aria-haspopup="dialog" aria-expanded="{{lookOpen}}" onClick="{{toggleLook}}" style="margin-left: auto; width: 28px; padding: 0; background: {{lookBg}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" style="fill: currentColor; stroke: none"/></svg></button>
+    <sc-if value="{{lookOpen}}" hint-placeholder-val="{{false}}">
+      <div class="pop" role="dialog" aria-label="Appearance" style="bottom: 36px; left: 0; right: 0; gap: 14px; padding: 14px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Theme</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px">
+            <sc-for list="{{themes}}" as="th" hint-placeholder-count="3"><button class="chip" onClick="{{th.pick}}" aria-pressed="{{th.on}}" style="height: 26px; color: {{th.fg}}; border-color: {{th.bd}}">{{th.label}}</button></sc-for>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Workspace accent</span>
+          <div style="display: flex; align-items: center; gap: 10px">
+            <sc-for list="{{accents}}" as="ac" hint-placeholder-count="4"><button aria-label="{{ac.label}}" aria-pressed="{{ac.on}}" onClick="{{ac.pick}}" style="width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: {{ac.color}}; box-shadow: {{ac.ring}}"></button></sc-for>
+            <span style="margin-left: auto; font-size: 12px; color: var(--ink2)">{{accentName}}</span>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--line)">
+    <span class="mark" aria-hidden="true" style="background: var(--acc-soft); color: var(--acc)">DV</span>
+    <a href="Main.dc.html" style="color: var(--ink2)">Dev</a>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span style="color: var(--ink2)">Docs</span>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span style="color: var(--ink2)">Specs</span>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span class="mono" style="font-size: 12px">RMK-11-tiered-sync.md</span>
+    <span style="flex: 1"></span>
+    <div role="region" aria-label="Private draft" style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px 2px 2px 4px; border: 1px dashed var(--dline); border-radius: 8px">
+      <span class="badge"><svg class="i" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.5h7V13h-7z M6 7.5V5.5a2 2 0 0 1 4 0v2"/></svg>Private draft</span>
+      <span class="mono" style="font-size: 11px; color: var(--ink2); padding: 0 6px">1 edit</span>
+      <button class="ghost" onClick="{{toggleDiff}}" aria-pressed="{{diffOn}}" style="height: 24px; color: var(--ink); background: {{diffBg}}">Review diff</button>
+      <button class="ghost" style="height: 24px">Discard</button>
+      <button style="height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--pub); color: var(--pub-ink); font-weight: 600">Publish</button>
+    </div>
+    <span aria-hidden="true" style="width: 1px; height: 16px; margin: 0 4px; background: var(--line2)"></span>
+    <span class="mono" style="font-size: 11px; color: var(--ink3)">1 / 4</span>
+    <button class="ghost" aria-label="Previous issue" style="width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3 M4 7l4-4 4 4"/></svg></button>
+    <button class="ghost" aria-label="Next issue" style="width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M4 9l4 4 4-4"/></svg></button>
+    <a class="ghost" href="Main.dc.html" aria-label="Back to side peek on the board"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2z M9.5 3v10"/></svg>Peek</a>
+    <button class="ghost" aria-label="Toggle details rail" aria-pressed="{{railOn}}" onClick="{{toggleRail}}" style="width: 28px; padding: 0; background: {{railBg}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2z M10.5 3v10"/></svg></button>
+  </header>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap">
+    <div style="flex: 999 1 480px; min-width: 0; display: flex; justify-content: center; align-items: flex-start; padding: 64px 32px 96px">
+      <article style="flex: 1 1 480px; max-width: 720px; min-width: 0; display: flex; flex-direction: column; gap: 18px; font-size: 15px; line-height: 1.65">
+        <h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em">Tiered local-first sync over Convex</h1>
+
+        <sc-if value="{{railOn}}" hint-placeholder-val="{{true}}">
+          <div class="mono" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.4; color: var(--ink3)"><a href="Main.dc.html" style="color: var(--ink2)">RMK-11</a><span aria-hidden="true">·</span><span>Core Sync</span><span aria-hidden="true">·</span><span>Updated 14m ago</span></div>
+        </sc-if>
+        <sc-if value="{{railOff}}" hint-placeholder-val="{{false}}">
+        <div style="position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <span class="chip" style="color: var(--ink)"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="color: #7C9BEA"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 4.8a3.2 3.2 0 0 1 0 6.4z" style="fill: #7C9BEA; stroke: none"/></svg>In Progress</span>
+          <button class="chip" aria-haspopup="menu" onClick="{{toggleStripMenu}}" style="color: var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{cur.p1}}" style="fill: {{cur.c1}}"/><path d="{{cur.p2}}" style="fill: {{cur.c2}}"/><path d="{{cur.p3}}" style="fill: {{cur.c3}}"/></svg>{{cur.name}}</button>
+          <span class="chip"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: #6E93C4"><path d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"/></svg>Core Sync</span>
+          <a class="chip mono" href="Main.dc.html" style="font-size: 11px">RMK-11</a>
+          <span class="chip mono" style="font-size: 11px; color: var(--agent); background: var(--agent-bg); border-color: transparent"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11"/></svg>Claude · 14m</span>
+          <button class="ghost" onClick="{{toggleRail}}" aria-expanded="{{railOn}}" style="margin-left: auto; height: 24px">Details<svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="{{railChevron}}"/></svg></button>
+          <sc-if value="{{stripMenu}}" hint-placeholder-val="{{false}}">
+            <div class="pop" role="menu" aria-label="Change priority" style="top: 26px; left: 0; width: 216px">
+              <div style="display: flex; align-items: center; padding: 4px 8px 6px; color: var(--ink3)">Change priority to…<span class="mono" style="margin-left: auto; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px">P</span></div>
+              <sc-for list="{{opts}}" as="o" hint-placeholder-count="5">
+                <button class="opt" role="menuitemradio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="background: {{o.bg}}">
+                  <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{o.p1}}" style="fill: {{o.c1}}"/><path d="{{o.p2}}" style="fill: {{o.c2}}"/><path d="{{o.p3}}" style="fill: {{o.c3}}"/></svg>
+                  <span>{{o.name}}</span>
+                  <span style="margin-left: auto; color: var(--acc)">{{o.check}}</span>
+                  <span class="mono" style="width: 10px; font-size: 11px; color: var(--ink3)">{{o.n}}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+        </div>
+        </sc-if>
+
+        <p style="margin: 0">Rumik keeps every workspace usable offline without subscribing to all of it. Data is split into three tiers by how soon the user needs it, and each tier syncs with the cheapest mechanism that still feels instant.</p>
+
+        <h2 id="tiers">Tiers</h2>
+        <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px 16px; margin: 0">
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink)">HOT</dt><dd style="margin: 0">The open view. A reactive Convex subscription, so edits from people and agents land without a refresh.</dd>
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink2)">WARM</dt><dd style="margin: 0">Everything listed in the sidebar and on boards. A compact index of 80–150 B per item, pulled as a delta where <span class="ic">workspaceSeq &gt; lastSeq</span>.</dd>
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink3)">COLD</dt><dd style="margin: 0">Full bodies of closed docs and old issues. Fetched on demand and cached in local SQLite.</dd>
+        </dl>
+
+        <div role="note" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 8px; background: var(--surf); border: 1px solid var(--line2); box-shadow: var(--sheen)">
+          <svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="margin-top: 4px; color: var(--acc)"><path d="M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4z M5.8 8 7.4 9.6 10.4 6.4"/></svg>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span class="cap">Invariant</span>
+            <span>A client never subscribes to the whole workspace. Only what is on screen is HOT, and Yjs is scoped to open docs.</span>
+          </div>
+        </div>
+
+        <h2 id="lifecycle">Subscription lifecycle</h2>
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">1</span><span>Opening a doc promotes it to HOT and starts its Yjs provider.</span></li>
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">2</span><span>If <span class="ic">localRev &lt; headRev</span>, the editor waits up to 150 ms for the version-hinted update before it paints.</span></li>
+          <li style="position: relative; display: flex; gap: 14px; border-radius: 2px; background: var(--dwash); box-shadow: 0 0 0 8px var(--dwash)">
+            <span aria-hidden="true" style="position: absolute; left: -22px; top: -8px; bottom: -8px; border-left: 2px dashed var(--dline)"></span>
+            <span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">3</span>
+            <span style="flex: 1">Closing a doc keeps its subscription for a <sc-if value="{{diffOn}}" hint-placeholder-val="{{true}}"><span style="color: var(--danger); text-decoration: line-through">15 s</span> </sc-if><span style="color: {{insInk}}; font-weight: 500">30 s</span> grace window, so switching back is instant.</span>
+            <span class="badge" title="Only you can see this until you publish" style="flex: none; margin-top: 3px"><svg class="i" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z M8.5 4.5l3 3"/></svg>Edited</span>
+          </li>
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">4</span><span>After the grace window the doc drops to COLD and only its index row stays in memory.</span></li>
+        </ol>
+
+        <h2 id="delta">Delta pull</h2>
+        <p style="margin: 0">On reconnect the WARM tier asks one question: what changed after my cursor. The answer is a page of index rows, never document bodies.</p>
+        <figure style="margin: 0; border-radius: 8px; border: 1px solid var(--line); background: var(--surf); box-shadow: var(--sheen); overflow: hidden">
+          <figcaption style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px">
+            <span class="mono" style="font-size: 11px; color: var(--ink2)">convex/sync.ts</span>
+            <button class="ghost" style="margin-left: auto; height: 24px; font-size: 12px"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5h8v8h-8z M10.5 5.5v-3h-8v8h3"/></svg>Copy</button>
+          </figcaption>
+          <div class="mono" style="padding: 12px 0; font-size: 12.5px; line-height: 1.7; overflow-x: auto">
+            <sc-for list="{{code}}" as="l" hint-placeholder-count="8">
+              <div style="display: flex; white-space: pre"><span aria-hidden="true" style="flex: none; width: 40px; padding-right: 14px; text-align: right; color: var(--ink3); opacity: .7">{{l.n}}</span><span style="padding-left: {{l.pad}}; padding-right: 14px; color: {{l.ink}}">{{l.text}}</span></div>
+            </sc-for>
+          </div>
+        </figure>
+
+        <h2 id="questions">Open questions</h2>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+          <li style="display: flex; gap: 12px; color: var(--ink3)"><span aria-hidden="true" style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; background: var(--live); color: var(--pub-ink)"><svg class="i" width="10" height="10" viewBox="0 0 16 16" style="stroke-width: 2.4"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></span><span><span style="text-decoration: line-through">One cursor per workspace, not per collection.</span> Decided in <a class="wl" href="Main.dc.html">[[RMK-9]]</a></span></li>
+          <li style="display: flex; gap: 12px"><span aria-hidden="true" style="flex: none; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; border: 1.5px solid var(--line2)"></span><span>Snapshot export for a cold start on desktop, tracked in <a class="wl" href="Main.dc.html">[[RMK-12]]</a></span></li>
+          <li style="display: flex; gap: 12px"><span aria-hidden="true" style="flex: none; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; border: 1.5px solid var(--line2)"></span><span>Should an agent hold HOT subscriptions for the whole lease?</span></li>
+        </ul>
+
+        <div style="position: relative; margin-top: 6px; min-height: 250px">
+          <div><span class="mono" style="font-size: 14px">/</span><span aria-hidden="true" style="display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -3px; background: var(--acc)"></span></div>
+          <div class="pop" role="listbox" aria-label="Insert block" style="left: 0; top: 32px; width: 300px; max-width: 100%; padding: 6px">
+            <div class="cap" style="padding: 4px 8px 6px">Insert block</div>
+            <sc-for list="{{blocks}}" as="b" hint-placeholder-count="4">
+              <button role="option" aria-selected="{{b.on}}" onClick="{{b.pick}}" class="opt" style="height: 42px; background: {{b.bg}}">
+                <span aria-hidden="true" style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line2); color: {{b.ic}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16"><path d="{{b.d}}"/></svg></span>
+                <span style="display: flex; flex-direction: column"><span style="color: var(--ink)">{{b.label}}</span><span style="font-size: 12px; color: var(--ink3)">{{b.hint}}</span></span>
+                <span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{b.key}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+
+        <section aria-label="Sub-issues" style="display: flex; flex-direction: column; gap: 6px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span class="cap">Sub-issues</span>
+            <span class="mono" style="font-size: 11px; color: var(--ink3)">2 of 4</span>
+            <button class="ghost" aria-label="Add sub-issue" style="margin-left: auto; width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M3 8h10"/></svg></button>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px">
+            <sc-for list="{{subs}}" as="sb" hint-placeholder-count="4">
+              <li class="row" style="min-height: 32px; margin: 0 -8px"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{sb.sc}}"><path d="{{sb.sd}}"/></svg><span style="color: {{sb.fg}}; text-decoration: {{sb.deco}}">{{sb.label}}</span></li>
+            </sc-for>
+          </ul>
+        </section>
+
+        <section aria-label="Activity" style="display: flex; flex-direction: column; gap: 10px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <span class="cap">Activity</span>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{activity}}" as="ev" hint-placeholder-count="3">
+              <li style="display: flex; align-items: center; gap: 10px; color: var(--ink2)"><span aria-hidden="true" style="flex: none; width: 5px; height: 5px; margin: 0 4px; border-radius: 50%; background: var(--line2)"></span><span>{{ev.text}}</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{ev.at}}</span></li>
+            </sc-for>
+          </ul>
+          <input class="fld" aria-label="Comment" placeholder="Leave a comment…" />
+        </section>
+      </article>
+    </div>
+
+    <sc-if value="{{railOn}}" hint-placeholder-val="{{true}}">
+      <aside aria-label="Issue details" style="flex: 0 1 260px; display: flex; flex-direction: column; gap: 20px; padding: 12px 16px 20px; border-left: 1px solid var(--line)">
+        <div role="tablist" aria-label="Rail" style="display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px">
+          <sc-for list="{{rtabs}}" as="rt" hint-placeholder-count="2"><button role="tab" aria-selected="{{rt.on}}" class="ghost" onClick="{{rt.pick}}" style="flex: 1; height: 24px; background: {{rt.bg}}; color: {{rt.fg}}">{{rt.label}}</button></sc-for>
+        </div>
+        <sc-if value="{{detailsOn}}" hint-placeholder-val="{{true}}">
+        <section style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Properties</span>
+          <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 4px 10px; margin: 0">
+            <dt style="color: var(--ink3)">Status</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center; gap: 7px"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: #7C9BEA"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 4.8a3.2 3.2 0 0 1 0 6.4z" style="fill: #7C9BEA; stroke: none"/></svg>In Progress</dd>
+            <dt style="color: var(--ink3)">Priority</dt>
+            <dd style="position: relative; margin: 0; min-height: 26px; display: flex; align-items: center">
+              <button class="chip" aria-haspopup="menu" onClick="{{toggleRailMenu}}" style="color: var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{cur.p1}}" style="fill: {{cur.c1}}"/><path d="{{cur.p2}}" style="fill: {{cur.c2}}"/><path d="{{cur.p3}}" style="fill: {{cur.c3}}"/></svg>{{cur.name}}</button>
+              <sc-if value="{{railMenu}}" hint-placeholder-val="{{false}}">
+                <div class="pop" role="menu" aria-label="Change priority" style="top: 28px; right: 0; width: 216px">
+                  <div style="display: flex; align-items: center; padding: 4px 8px 6px; color: var(--ink3)">Change priority to…<span class="mono" style="margin-left: auto; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px">P</span></div>
+                  <sc-for list="{{opts}}" as="o" hint-placeholder-count="5">
+                    <button class="opt" role="menuitemradio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="background: {{o.bg}}">
+                      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{o.p1}}" style="fill: {{o.c1}}"/><path d="{{o.p2}}" style="fill: {{o.c2}}"/><path d="{{o.p3}}" style="fill: {{o.c3}}"/></svg>
+                      <span>{{o.name}}</span>
+                      <span style="margin-left: auto; color: var(--acc)">{{o.check}}</span>
+                      <span class="mono" style="width: 10px; font-size: 11px; color: var(--ink3)">{{o.n}}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </dd>
+            <dt style="color: var(--ink3)">Assignee</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center"><span class="chip mono" style="font-size: 11px; color: var(--agent); background: var(--agent-bg); border-color: transparent"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11"/></svg>Claude · 14m</span></dd>
+            <dt style="color: var(--ink3)">Owner</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center; gap: 7px"><span class="mono" style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--hov); border: 1px solid var(--line); font-size: 9.5px; color: var(--ink2)">CS</span>Cris S.</dd>
+            <dt style="color: var(--ink3)">Estimate</dt>
+            <dd class="mono" style="margin: 0; min-height: 26px; display: flex; align-items: center; font-size: 12px">5 pt</dd>
+          </dl>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Labels</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <span class="chip"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: #9A8BC4"></span>sync</span>
+            <span class="chip"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: #5EA8B0"></span>architecture</span>
+            <button class="chip" aria-label="Add label" style="padding: 0 5px"><svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M3 8h10"/></svg></button>
+          </div>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Project</span>
+          <a class="chip" href="Main.dc.html" style="align-self: flex-start; color: var(--ink)"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: #6E93C4"><path d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"/></svg>Core Sync</a>
+          <div style="display: flex; align-items: center; gap: 7px; color: var(--ink2)"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 8 8 14 2 8z"/></svg>Sync v2<span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">3 of 7</span></div>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Related</span>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--acc)">RMK-11 · linked issue</a>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--ink2)">RMK-9 · In Review</a>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--ink2)">RMK-12 · In Review</a>
+          <a class="mono" href="#" style="font-size: 12px; color: var(--ink2)">ADR · Tiered local-first sync</a>
+        </section>
+        </sc-if>
+        <sc-if value="{{outlineOn}}" hint-placeholder-val="{{false}}">
+        <nav aria-label="On this page" style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">On this page</span>
+          <a href="#tiers" style="color: var(--ink2)">Tiers</a>
+          <a href="#lifecycle" style="display: flex; align-items: center; gap: 8px; color: var(--ink)">Subscription lifecycle<span aria-hidden="true" title="Edited in your draft" style="width: 8px; height: 8px; border-radius: 2px; border: 1.5px dashed var(--dink)"></span></a>
+          <a href="#delta" style="color: var(--ink2)">Delta pull</a>
+          <a href="#questions" style="color: var(--ink2)">Open questions</a>
+        </nav>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Document</span>
+          <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px 10px; margin: 0">
+            <dt style="color: var(--ink3)">Revision</dt><dd class="mono" style="margin: 0; font-size: 12px">head r5 · base r5</dd>
+            <dt style="color: var(--ink3)">Tier</dt><dd class="mono" style="margin: 0; font-size: 12px">HOT · Yjs attached</dd>
+            <dt style="color: var(--ink3)">Draft</dt><dd style="margin: 0; color: var(--dink)">1 block, only you see it</dd>
+          </dl>
+        </section>
+        </sc-if>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["obsidian","pitch","paper"],"default":"obsidian"},"accent":{"editor":"enum","options":["slate","copper","jade","mono"],"default":"slate"},"$preview":{"width":1440,"height":2360}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { theme: null, accent: null, look: false, rail: true, rtab: 'details', diff: true, block: 0, prio: 1, menu: null };
+  }
+  renderVals() {
+    const s = this.state;
+    const order = ['obsidian', 'pitch', 'paper'];
+    const names = { obsidian: 'Deep Obsidian', pitch: 'Pitch', paper: 'Paper' };
+    const theme = s.theme || this.props.theme || 'obsidian';
+    const accent = s.accent || this.props.accent || 'slate';
+    const accentNames = { slate: 'Andean Slate', copper: 'Copper', jade: 'Jade', mono: 'Ink Mono' };
+    const accentHex = { slate: '#6C8EEF', copper: '#D4825A', jade: '#3FB984', mono: '#B9B9B4' };
+    const chipOn = (yes) => ({ fg: yes ? 'var(--ink)' : 'var(--ink3)', bd: yes ? 'var(--line2)' : 'var(--line)' });
+    const mono = "'JetBrains Mono', ui-monospace, monospace";
+
+    const RING = 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z';
+    const CUBE = 'M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2';
+    const FOLDER = 'M2 4.5h4l1.5 1.5H14v6.5H2z';
+    const FILE = 'M4 2h5l3 3v9H4z M9 2v3h3';
+    const item = (label, count, d, o) => Object.assign({ label, count, d, href: '#', pad: '8px', g1: false, g2: false, g3: false, mark: '', mbg: 'var(--hov)', mfg: 'var(--ink2)', chev: '', bg: 'transparent', fg: 'var(--ink2)', weight: 400, ic: 'var(--ink3)', font: 'inherit', size: '13px' }, o || {});
+    const file = (label, o) => item(label, '', '', Object.assign({ pad: '64px', g1: true, g2: true, g3: true, font: mono, size: '11px' }, o || {}));
+    const team = (mark, label, open) => item(label, '', '', { mark, chev: open ? 'm4 6 4 4 4-4' : 'm6 4 4 4-4 4', fg: open ? 'var(--ink)' : 'var(--ink2)', weight: open ? 500 : 400, mbg: open ? 'var(--acc-soft)' : 'var(--hov)', mfg: open ? 'var(--acc)' : 'var(--ink2)' });
+    const EYE = 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z M8 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4z';
+    const nav = [
+      { label: '', items: [
+        item('Inbox', '2', 'M2 9.5 4 3h8l2 6.5V13H2z M2 9.5h3.5l1 1.5h3l1-1.5H14'),
+        item('My issues', '5', RING + ' M8 6.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z'),
+        item('Agents', '1', 'M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11')
+      ] },
+      { label: 'Pinned', items: [
+        item('My active work', 'DEV', EYE, { href: 'Views.dc.html' }),
+        item('Urgent across teams', 'ALL', EYE)
+      ] },
+      { label: 'Teams', items: [
+        team('DV', 'Dev', true),
+        item('Issues', '22', 'M8 2 14 5 8 8 2 5z M2 8l6 3 6-3 M2 11l6 3 6-3', { pad: '26px', g1: true, href: 'Main.dc.html' }),
+        item('Projects', '3', 'M2.5 2.5h3v11h-3z M6.5 2.5h3v7h-3z M10.5 2.5h3v9h-3z', { pad: '26px', g1: true }),
+        item('Views', '8', EYE, { pad: '26px', g1: true, href: 'ViewsIndex.dc.html' }),
+        item('Docs', '', FILE, { pad: '26px', g1: true, fg: 'var(--ink)' }),
+        item('Architecture', '', FOLDER, { pad: '42px', g1: true, g2: true }),
+        item('Specs', '6', FOLDER, { pad: '42px', g1: true, g2: true, fg: 'var(--ink)' }),
+        file('RMK-11-tiered-sync.md', { bg: 'var(--hov)', fg: 'var(--ink)', ic: 'var(--acc)', weight: 500 }),
+        file('RMK-14-yjs-scope.md'),
+        file('RMK-16-draft-overlay.md'),
+        item('Playbooks', '', FOLDER, { pad: '42px', g1: true, g2: true }),
+        team('DS', 'Design', false),
+        team('MR', 'Marketing', false),
+        team('DO', 'Dev Onboarding', false),
+        team('DF', 'Dev Finance', false)
+      ] },
+      { label: 'Private drafts', items: [
+        item('Auth & sync refactor', '3', 'M10.5 2.5 13.5 5.5 6 13H3v-3z M8.5 4.5l3 3', { href: 'Main.dc.html', ic: 'var(--dink)', fg: 'var(--ink)' })
+      ] }
+    ];
+
+    const full = 'var(--ink2)', dim = 'var(--line2)';
+    const B1 = 'M2 10h3v4H2z', B2 = 'M6.5 6h3v8h-3z', B3 = 'M11 2h3v12h-3z';
+    const PR = [
+      { n: 0, name: 'No priority', p1: 'M2 7.2h3v1.6H2z', p2: 'M6.5 7.2h3v1.6h-3z', p3: 'M11 7.2h3v1.6h-3z', c1: 'var(--ink3)', c2: 'var(--ink3)', c3: 'var(--ink3)' },
+      { n: 1, name: 'Urgent', p1: 'M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', p2: 'M7.1 4h1.8l-.35 5h-1.1z', p3: 'M7.1 10.4h1.8v1.8H7.1z', c1: 'var(--urgent)', c2: 'var(--urgent-ink)', c3: 'var(--urgent-ink)' },
+      { n: 2, name: 'High', p1: B1, p2: B2, p3: B3, c1: full, c2: full, c3: full },
+      { n: 3, name: 'Medium', p1: B1, p2: B2, p3: B3, c1: full, c2: full, c3: dim },
+      { n: 4, name: 'Low', p1: B1, p2: B2, p3: B3, c1: full, c2: dim, c3: dim }
+    ];
+    const opts = PR.map((o) => Object.assign({}, o, { on: o.n === s.prio, check: o.n === s.prio ? '✓' : '', bg: o.n === s.prio ? 'var(--hov)' : 'transparent', pick: () => this.setState({ prio: o.n, menu: null }) }));
+
+    const line = (text, pad, dimmed) => ({ text, pad: (pad * 16) + 'px', ink: dimmed ? 'var(--ink3)' : 'var(--ink)' });
+    const code = [
+      line('// WARM tier: pull only what changed after the cursor', 0, true),
+      line('export const pullDelta = query({', 0),
+      line('args: { workspaceId: v.id("workspaces"), lastSeq: v.number() },', 1),
+      line('handler: async (ctx, { workspaceId, lastSeq }) =>', 1),
+      line('ctx.db', 2),
+      line('.query("itemIndex")', 3),
+      line('.withIndex("by_workspace_seq", (q) =>', 3),
+      line('q.eq("workspaceId", workspaceId).gt("workspaceSeq", lastSeq))', 4),
+      line('.take(500),', 3),
+      line('});', 0)
+    ].map((l, i) => Object.assign(l, { n: String(i + 1) }));
+    const blocks = [
+      { d: 'M8 2.5v5 M5.5 5h5 M5.5 12h5', label: 'Diff block', hint: 'Show a before and after', key: '/diff' },
+      { d: 'M2.5 3.5h11v9h-11z M5 6.5h6 M5 9.5h4', label: 'Callout', hint: 'An invariant, a warning or a note', key: '/callout' },
+      { d: 'M6 4.5 2.5 8 6 11.5 M10 4.5 13.5 8 10 11.5', label: 'Code block', hint: 'Fenced, with a file name', key: '/code' },
+      { d: RING + ' M5.5 8.2 7.2 9.9 10.5 6.3', label: 'Issue link', hint: 'Reference an issue as [[RMK-N]]', key: '[[' }
+    ].map((b, i) => Object.assign(b, { on: i === s.block, bg: i === s.block ? 'var(--hov)' : 'transparent', ic: i === s.block ? 'var(--acc)' : 'var(--ink2)', pick: () => this.setState({ block: i }) }));
+
+    const DONE = RING + ' M5.5 8.2 7.2 9.9 10.5 6.3';
+    const subs = [[true, 'HOT: reactive subscription per open view'], [true, 'WARM: compact index, 80–150 B per item'], [false, 'COLD: fetch on demand, 15 s grace'], [false, 'Delta pull where workspaceSeq > lastSeq']]
+      .map((x) => ({ label: x[1], sd: x[0] ? DONE : RING, sc: x[0] ? 'var(--live)' : 'var(--ink3)', fg: x[0] ? 'var(--ink3)' : 'var(--ink)', deco: x[0] ? 'line-through' : 'none' }));
+    const activity = [{ text: 'Claude checked off 2 sub-issues', at: '9m' }, { text: 'Claude took the lease', at: '14m' }, { text: 'Cris S. linked this spec to RMK-11', at: '2h' }];
+    const rtab = s.rtab === 'outline' ? 'outline' : 'details';
+
+    return {
+      subs, activity, railOff: !s.rail, detailsOn: rtab === 'details', outlineOn: rtab === 'outline',
+      rtabs: [['details', 'Details'], ['outline', 'Outline']].map((x) => ({ label: x[1], on: rtab === x[0], bg: rtab === x[0] ? 'var(--hov)' : 'transparent', fg: rtab === x[0] ? 'var(--ink)' : 'var(--ink2)', pick: () => this.setState({ rtab: x[0], menu: null }) })),
+      themes: order.map((t) => Object.assign({ label: names[t], on: t === theme, pick: () => this.setState({ theme: t }) }, chipOn(t === theme))),
+      accents: Object.keys(accentHex).map((a) => ({ label: accentNames[a], color: accentHex[a], on: a === accent, ring: a === accent ? '0 0 0 2px var(--surf), 0 0 0 3.5px var(--ink)' : 'none', pick: () => this.setState({ accent: a }) })),
+      accentName: accentNames[accent], lookOpen: s.look, lookBg: s.look ? 'var(--hov)' : 'transparent',
+      toggleLook: () => this.setState({ look: !s.look, menu: null }),
+      themeClass: 't-' + theme, accentClass: 'a-' + accent, themeName: names[theme],
+      nav, code, blocks, opts, cur: PR[s.prio],
+      diffOn: s.diff, diffBg: s.diff ? 'var(--hov)' : 'transparent', insInk: s.diff ? 'var(--live)' : 'var(--ink)',
+      railOn: s.rail, railBg: s.rail ? 'var(--hov)' : 'transparent', railChevron: s.rail ? 'm4 10 4-4 4 4' : 'm4 6 4 4 4-4',
+      stripMenu: s.menu === 'strip', railMenu: s.menu === 'rail',
+      toggleStripMenu: () => this.setState({ menu: s.menu === 'strip' ? null : 'strip' }),
+      toggleRailMenu: () => this.setState({ menu: s.menu === 'rail' ? null : 'rail' }),
+      toggleDiff: () => this.setState({ diff: !s.diff }),
+      toggleRail: () => this.setState({ rail: !s.rail, menu: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

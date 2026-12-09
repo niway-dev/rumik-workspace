@@ -1,0 +1,20 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-12-09T18:00:00Z" },
+  "title": "Rumik Workspace v5",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1680, "h": 1040, "title": "Dev team · issues board + peek drawer", "expand": "fill", "is_interactive": true },
+    "List.dc.html": { "x": 0, "y": 1120, "w": 1680, "h": 1040, "title": "Dev team · same view as a list", "expand": "fill", "is_interactive": true },
+    "Views.dc.html": { "x": 0, "y": 2240, "w": 1680, "h": 1040, "title": "My saved view · filters + view settings", "expand": "fill", "is_interactive": true },
+    "ViewsIndex.dc.html": { "x": 0, "y": 3360, "w": 1680, "h": 1040, "title": "Dev team · all views", "expand": "fill", "is_interactive": true },
+    "Editor.dc.html": { "x": 1760, "y": 0, "w": 1440, "h": 2360, "title": "Full page · issue and spec editor", "expand": "fill", "is_interactive": true },
+    "Components.dc.html": { "x": 3280, "y": 0, "w": 1440, "h": 2680, "title": "Design system specimen", "expand": "fill", "is_interactive": true }
+  },
+  "order": ["Main.dc.html", "List.dc.html", "Views.dc.html", "ViewsIndex.dc.html", "Editor.dc.html", "Components.dc.html"],
+  "notes": {
+    "heading": { "x": 0, "y": -300, "text": "Rumik v5 — Teams, views, list and agent leases", "kind": "title1", "maxW": 4720 }
+  },
+  "designSystems": []
+}

@@ -14,6 +14,7 @@
     "**/src-tauri/gen/**",
     "apps/desktop-tauri/src/bindings.ts",
     "**/.source/**",
-    "**/convex/_generated/**"
+    "**/convex/_generated/**",
+    "docs/design/v5/canvas/**"
   ]
 }
