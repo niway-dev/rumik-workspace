@@ -1,8 +1,7 @@
 import type { ConvexQueryClient } from "@convex-dev/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { useEffect } from "react";
-import { ConvexProvider } from "convex/react";
+import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
@@ -13,13 +12,13 @@ import { Toaster } from "@rumik/web-ui";
 import Header from "../components/header";
 import appCss from "../index.css?url";
 import { getAuthSession } from "@/lib/auth/get-auth-session";
-import type { AuthSession } from "@/lib/auth/types";
+import { authClient } from "@/lib/auth/auth-client";
+import { useSession } from "@/hooks/use-session";
 
 export interface RouterAppContext {
   queryClient: QueryClient;
   convexQueryClient: ConvexQueryClient;
   isAuthenticated: boolean;
-  session: AuthSession | null;
 }
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
@@ -51,11 +50,14 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   // inherent to TanStack Router's redirect flow (beforeLoad is not subject to
   // staleTime like loaders). The cost is minimal since it only happens on
   // sign-in/sign-up/sign-out, not during normal navigation.
-  beforeLoad: async () => {
-    const session = await getAuthSession();
+  beforeLoad: async ({ context }) => {
+    const { token } = await getAuthSession();
+    if (token !== null) {
+      context.convexQueryClient.serverHttpClient?.setAuth(token);
+    }
     return {
-      session: session ?? null,
-      isAuthenticated: !!session,
+      token,
+      isAuthenticated: token !== null,
     };
   },
 });
@@ -81,26 +83,15 @@ const criticalStyles = `
 `;
 
 function RootDocument() {
-  const context = Route.useRouteContext();
-  const { isAuthenticated, session, convexQueryClient } = context;
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      convexQueryClient.convexClient.setAuth(async () => {
-        const res = await fetch("/api/auth/token", {
-          credentials: "include",
-        });
-        if (!res.ok) return null;
-        const data = await res.json();
-        return data.token ?? null;
-      });
-    } else {
-      convexQueryClient.convexClient.clearAuth();
-    }
-  }, [isAuthenticated, convexQueryClient]);
+  const { token, isAuthenticated, convexQueryClient } = Route.useRouteContext();
+  const { session } = useSession();
 
   return (
-    <ConvexProvider client={convexQueryClient.convexClient}>
+    <ConvexBetterAuthProvider
+      client={convexQueryClient.convexClient}
+      authClient={authClient}
+      initialToken={token}
+    >
       <html lang="en" className="dark" suppressHydrationWarning>
         <head>
           <style dangerouslySetInnerHTML={{ __html: criticalStyles }} />
@@ -123,6 +114,6 @@ function RootDocument() {
           <Scripts />
         </body>
       </html>
-    </ConvexProvider>
+    </ConvexBetterAuthProvider>
   );
 }
