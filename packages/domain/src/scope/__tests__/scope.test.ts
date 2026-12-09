@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { actorSchema } from "../actor";
 import { LOGICAL_ID_PATTERN, newLogicalId } from "../ids";
+import { OPERATION_KINDS, OPERATION_SOURCES, operationEnvelopeSchema } from "../operation";
+import type { OperationEnvelope } from "../operation";
 import { ScopeKeyError, isScopeKey, parseScopeKey, scopeKey, scopeKeySchema } from "../scope-key";
+import type { ScopeKey } from "../scope-key";
 
 const TEAM_ID = "01900000-0000-7000-8000-000000000002";
 const MEMBER_ID = "01900000-0000-7000-8000-000000000003";
@@ -104,5 +108,74 @@ describe("scope keys", () => {
       expect((builderError as ScopeKeyError).message).toBe("Invalid scope key: team:abc");
       expect((builderError as ScopeKeyError).value).toBe("team:abc");
     }
+  });
+});
+
+const validCreate = {
+  operationId: "op-1",
+  kind: "create",
+  rootKind: "issue",
+  rootId: "01900000-0000-7000-8000-000000000001",
+  entityKind: "issue",
+  entityId: "01900000-0000-7000-8000-000000000001",
+  scopeKey: "team:01900000-0000-7000-8000-000000000002",
+  patch: { title: "A" },
+  actor: { kind: "member", id: "01900000-0000-7000-8000-000000000003" },
+  source: "app",
+};
+const exit = { ...validCreate, kind: "exit", fromScopeKey: "ws" };
+
+function issuePaths(input: unknown): string[][] {
+  const result = operationEnvelopeSchema.safeParse(input);
+  if (result.success) return [];
+  return result.error.issues.map((issue) => issue.path.map(String));
+}
+
+describe("operation envelope", () => {
+  it("operationEnvelopeSchema enforces exit and ids", () => {
+    expect(operationEnvelopeSchema.safeParse(validCreate).success).toBe(true);
+    expect(operationEnvelopeSchema.safeParse(exit).success).toBe(true);
+
+    const { fromScopeKey: _omitted, ...exitWithoutFrom } = exit;
+    expect(issuePaths(exitWithoutFrom)).toEqual([["fromScopeKey"]]);
+
+    // fromScopeKey on a non-exit kind is allowed.
+    expect(operationEnvelopeSchema.safeParse({ ...validCreate, fromScopeKey: "ws" }).success).toBe(
+      true,
+    );
+
+    expect(issuePaths({ ...validCreate, operationId: "" })).toEqual([["operationId"]]);
+    expect(issuePaths({ ...validCreate, operationId: "a".repeat(201) })).toEqual([["operationId"]]);
+    expect(
+      operationEnvelopeSchema.safeParse({ ...validCreate, operationId: "a".repeat(200) }).success,
+    ).toBe(true);
+    expect(
+      operationEnvelopeSchema.safeParse({ ...validCreate, operationId: `${newLogicalId()}:3` })
+        .success,
+    ).toBe(true);
+
+    // A bad scope key surfaces on its own path.
+    expect(issuePaths({ ...validCreate, scopeKey: "org:x" })).toEqual([["scopeKey"]]);
+    expect(issuePaths({ ...validCreate, kind: "delete" })).toEqual([["kind"]]);
+  });
+
+  it("OperationEnvelope types scopeKey as ScopeKey", () => {
+    expectTypeOf<OperationEnvelope["scopeKey"]>().toEqualTypeOf<ScopeKey>();
+    expectTypeOf<NonNullable<OperationEnvelope["fromScopeKey"]>>().toEqualTypeOf<ScopeKey>();
+    expect(OPERATION_KINDS).toContain("exit");
+    expect(OPERATION_SOURCES).toContain("system");
+  });
+
+  it("actorSchema accepts the four actors and rejects bad ones", () => {
+    const memberId = "01900000-0000-7000-8000-000000000003";
+    expect(actorSchema.safeParse({ kind: "member", id: memberId }).success).toBe(true);
+    expect(actorSchema.safeParse({ kind: "agent", id: memberId }).success).toBe(true);
+    expect(actorSchema.safeParse({ kind: "integration", id: "github" }).success).toBe(true);
+    expect(actorSchema.safeParse({ kind: "system", id: "system" }).success).toBe(true);
+
+    expect(actorSchema.safeParse({ kind: "integration", id: "gitlab" }).success).toBe(false);
+    expect(actorSchema.safeParse({ kind: "system", id: "other" }).success).toBe(false);
+    expect(actorSchema.safeParse({ kind: "member", id: "" }).success).toBe(false);
+    expect(actorSchema.safeParse({ kind: "robot", id: "x" }).success).toBe(false);
   });
 });
