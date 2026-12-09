@@ -43,6 +43,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "uuidv7": "1.2.1",
     "zod": "catalog:"
   },
   "devDependencies": {
