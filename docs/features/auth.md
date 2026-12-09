@@ -9,13 +9,20 @@ paths:
   - packages/convex-api/convex/http.ts
   - packages/convex-api/convex/lib/errors.ts
   - packages/convex-api/convex/lib/identity.ts
+  - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
+  - apps/fullstack-fn-and-convex/src/lib/auth/auth-client.ts
+  - apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts
+  - apps/fullstack-fn-and-convex/src/lib/auth/types.ts
+  - apps/fullstack-fn-and-convex/src/routes/api/auth/$.ts
+  - apps/fullstack-fn-and-convex/src/routes/__root.tsx
+  - apps/fullstack-fn-and-convex/src/router.tsx
 ---
 
 # Auth
 
 Users sign up and sign in with an email and a password. Better Auth runs as a Convex component inside the deployment, so the web Worker holds no auth database and Convex functions see the same identity the browser holds. Sign-in is refused until the email is verified, and the verification link is printed to the Convex logs because no mail provider exists yet.
 
-> The web half (the Worker proxy, the auth client, the provider in the root route and the sign-in and sign-up forms) lands in the same PR and is documented here when it does. This page describes the Convex side only.
+The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the deployment's `.convex.site` host, so the browser only calls the web origin.
 
 ## What it does
 
@@ -33,6 +40,12 @@ Users sign up and sign in with an email and a password. Better Auth runs as a Co
 - `lib/identity.ts` has `verifiedIdentityFrom`, a pure function over a Convex `UserIdentity`, and `requireVerifiedIdentity(ctx)`, which feeds it `ctx.auth.getUserIdentity()`. `verifiedIdentityFrom` is the only code that reads `emailVerified`. It throws `UNAUTHENTICATED` for no identity, for `emailVerified` not `true` and for no `email`, and returns the email lowercased with `name ?? null`.
 - `lib/errors.ts` has `appError(code, message)`, which returns a `ConvexError({ code, message })`. Only `UNAUTHENTICATED` is defined so far.
 - `tests/identity.test.ts` covers `verifiedIdentityFrom` with plain Vitest and object literals; it loads no component and no `convexTest`.
+- Web app, `lib/auth/auth-server.ts`: `convexBetterAuthReactStart({ convexUrl, convexSiteUrl })` from `@convex-dev/better-auth/react-start` exports `handler` and `getToken`. `handler` forwards each request with the browser's headers to `convexSiteUrl` and returns Convex's response unchanged, `Set-Cookie` included. `getToken` forwards the request cookies to `<convexSiteUrl>/api/auth/convex/token`.
+- `routes/api/auth/$.ts` sends the five HTTP methods to `handler`.
+- `lib/auth/get-auth-session.ts` is a server function returning `{ token }`, `null` when signed out. `routes/__root.tsx` calls it in `beforeLoad`, sets the token on the server Convex client, and returns `isAuthenticated`.
+- `lib/auth/auth-client.ts` uses `convexClient()` from `@convex-dev/better-auth/client/plugins`. `RootDocument` wraps the app in `ConvexBetterAuthProvider` with `initialToken` from the route context, which gives the browser Convex client its auth token.
+- `router.tsx` creates the `ConvexQueryClient` with `expectAuth: true`.
+- The sign-up form tells the user to check their email, and stays on the page. The sign-in form shows the server message on any failure, including the `403` for an unverified email.
 
 ## Setup
 
@@ -43,7 +56,7 @@ bunx convex env set SITE_URL http://localhost:3004
 bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 ```
 
-`bunx convex dev --once` creates or reuses an anonymous local deployment and regenerates `convex/_generated/`; run `bun run dev:convex:setup` first on a machine that has none. The web app's own variables are documented with the web half.
+`bunx convex dev --once` creates or reuses an anonymous local deployment and regenerates `convex/_generated/`; run `bun run dev:convex:setup` first on a machine that has none. The web app reads two variables from `apps/fullstack-fn-and-convex/.env.local` (git-ignored): `VITE_CONVEX_URL` (the `.convex.cloud` host) and `VITE_CONVEX_SITE_URL` (the `.convex.site` host). Copy both from the output of `bunx convex dev --once`. After editing the app's `.env.schema`, run `bun run env:generate` in that app and commit the result.
 
 ## Decisions
 
