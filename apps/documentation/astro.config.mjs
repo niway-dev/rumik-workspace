@@ -22,11 +22,7 @@ export default defineConfig({
         },
         {
           label: "Authentication",
-          items: [
-            { slug: "authentication" },
-            { slug: "authentication/overview" },
-            { slug: "authentication/implementation" },
-          ],
+          items: [{ slug: "authentication" }, { slug: "authentication/implementation" }],
         },
         {
           label: "Backend",
