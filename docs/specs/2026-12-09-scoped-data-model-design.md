@@ -171,7 +171,7 @@ implemented: the apps and packages are still the template's Todo starter.
 | Child     | A row that belongs to a root and inherits its scope: comment, attachment, body, revision, link, relation.     |
 | Actor     | Who performs an operation: a member, an agent, the GitHub integration or `system`. Written as `{ kind, id }`. |
 | Operation | One entry of the operation log (section 4).                                                                   |
-| Changeset | A private draft from the [drafts ADR](../adr/0003-confluence-style-private-drafts-and-changesets.md).         |
+| Changeset | A private draft of operations, published or discarded as a whole (section 3.5).                               |
 | Sprint    | A time box of one team. The same concept other tools call cycle or iteration.                                 |
 
 ## 2. Who reads and who writes
@@ -355,7 +355,7 @@ is derived from `parentId` and `name`, so renaming a folder writes one row.
 | `changesetOps` | child          | `seq`, `opType` (create, update, delete, move), `targetKind`, `targetId`, `targetScopeKey`, `baseRev` or `unknownBase`, the patch |
 
 A changeset is always in its owner's user scope. Publish re-checks every operation against the
-owner's access at that moment, as the drafts ADR already requires. An operation whose target left
+owner's access at that moment, as the private drafts invariant in `docs/architecture.md` requires. An operation whose target left
 the owner's scopes fails with `ACCESS_LOST` and shows nothing of the target.
 
 ### 3.6 Sync and integration tables
@@ -622,7 +622,6 @@ they describe exists in code) is a separate change that needs the owner's approv
 
 | Existing ADR                                                                                    | Where this design differs                                                                        |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Private drafts](../adr/0003-confluence-style-private-drafts-and-changesets.md)                 | `reviewerIds` deferred; file edits are a changeset source                                        |
 | [Agent interfaces](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)                        | Markdown is a working mirror, not only an export                                                 |
 | [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                  |
 | [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7 |

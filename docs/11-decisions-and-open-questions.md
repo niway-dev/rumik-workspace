@@ -16,7 +16,6 @@
 
 ## Propuestas arquitectónicas al 90% (ADRs en `docs/adr/`, pendientes de aprobación final)
 
-- [ADR-0003](adr/0003-confluence-style-private-drafts-and-changesets.md): Changesets privados en servidor (`ownerId` + delegación de agentes) con diff overlay y `Publish` atómico/por lotes.
 - [ADR-0004](adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md): `@rumik/core` compartido + CLI primero + MCP + Claim Leases + skills/playbooks como datos no confiables.
 - [ADR-0005](adr/0005-decentralized-auth-better-auth-and-byoc.md): `@convex-dev/better-auth` local al deployment + `@better-auth/sso` (Okta/OIDC/SAML) + `@better-auth/api-key` + CLI Device Flow + Convex OAuth Platform APIs para BYOC.
 - [ADR-0006](adr/0006-zero-write-amplification-metering-and-tenancy.md): Metering con cero write amplification vía Convex Log Streams (`function_execution` metrics) + Bridge Model + migración por `routingEpoch`.
