@@ -101,7 +101,9 @@ here):
 - **Global CSS goes inside `@layer` (sharp gotcha):** the StyleX PostCSS plugin writes its rules
   into CSS layers, and unlayered CSS beats every layer. A plain global rule (`a { color: inherit }`,
   `* { border-color }`) silently overrides component styles. Put base rules in the `reset` layer of
-  `packages/web-ui/src/styles.css`, which is declared before StyleX's layers.
+  `packages/web-ui/src/styles.css`, which is declared before StyleX's layers. Known exception:
+  `apps/fullstack-fn-and-convex/src/index.css:7-18` still has unlayered `*` and `body` rules (see
+  the gotcha in `docs/features/web-ui-and-tokens.md`).
 - **Do not re-run `shadcn add` over an existing web-ui component:** the registry files in
   `packages/web-ui/src/components/ui` are vendored and carry our fixes, so regenerating one
   overwrites them. Add new components with

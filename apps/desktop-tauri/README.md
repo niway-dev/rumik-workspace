@@ -163,7 +163,7 @@ not prerelease).
 release workflow turns them on.
 
 In release builds the app checks for an update on launch, downloads and installs it in the
-background, and runs the new version from the next launch. With the placeholder endpoint the check
+background, and runs the new version from the next launch. With the placeholder `pubkey` the check
 fails and is logged — never fatal. Dev builds skip it.
 
 Windows and Linux are not released; the workflow ends with notes on adding them.

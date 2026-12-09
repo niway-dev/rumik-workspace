@@ -36,8 +36,8 @@ A desktop app that keeps everything on the device: todos in a SQLite file, setti
 - **Hybrid split, use cases in TypeScript and storage in Rust:** reuses the domain the server shares and keeps the port honest. _Rejected:_ SQL from the webview via `@tauri-apps/plugin-sql` (arbitrary SQL crosses the trust boundary and the plugin has no transaction API); everything in Rust (duplicates the TS domain); a Node or Bun sidecar (ships a JS runtime, the cost Tauri avoids). _Reopen when:_ a second non-TypeScript consumer of the domain appears, or integrity rules must hold against a hostile webview (multi-user data, licensing).
 - **tauri-specta for typed IPC, pinned:** command wrappers cannot drift from Rust signatures. `specta`, `specta-typescript` and `tauri-specta` are release candidates pinned with `=` and bumped together. _Rejected:_ `ts-rs` (types only, hand-written wrappers). _Reopen when:_ tauri-specta ships a stable 2.x.
 - **Updates from GitHub Releases:** the endpoint is `releases/latest/download/latest.json`, so no bucket or extra secret. _Rejected:_ mirroring the feed to object storage. _Reopen when:_ releases move off GitHub.
-- **Updater key separate from Apple signing:** `createUpdaterArtifacts` is false in `tauri.conf.json` so a local bundle works without the private key; the release workflow turns it on.
-- **Local single user:** `LOCAL_USER_ID` is a TS constant while Rust still takes `user_id`, keeping the port's shape. _Reopen when:_ the app gains accounts or sync.
+- **Updater key separate from Apple signing:** `createUpdaterArtifacts` is false in `tauri.conf.json` so a local bundle works without the private key; the release workflow turns it on. _Rejected:_ artifacts on for every build (each local bundle would need the private key). _Reopen when:_ bundles are built anywhere but the release workflow.
+- **Local single user:** `LOCAL_USER_ID` is a TS constant while Rust still takes `user_id`, keeping the port's shape. _Rejected:_ dropping `user_id` from the Rust commands (changes the port and forces a rewrite when accounts arrive). _Reopen when:_ the app gains accounts or sync.
 
 ## Gotchas
 

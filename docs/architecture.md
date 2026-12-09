@@ -11,13 +11,13 @@ Rules that hold on this branch today.
 
 - **The dependency rule is strict:** `domain <- application <- infra-*`, and only the apps wire
   them together. `domain` imports no workspace package, `application` imports only `domain`,
-  `infra-*` never imports `application`. _Enforced by:_ the `dependencies` of
-  `packages/domain/package.json`, `packages/application/package.json`, `packages/infra-db/package.json`
-  and `packages/infra-auth/package.json` (a forbidden import does not resolve); there is no lint
-  rule for it yet. _Rejected:_ letting `infra-*` call use cases. _Reopen when:_ never (it keeps the
+  `infra-*` never imports `application`. _Enforced by:_ the `dependencies` and
+  `devDependencies` of `packages/domain/package.json`, `packages/application/package.json`,
+  `packages/infra-db/package.json` and `packages/infra-auth/package.json`, with `linker = "isolated"`
+  in `bunfig.toml` (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_ letting `infra-*` call use cases. _Reopen when:_ never (it keeps the
   desktop app and the server running the same use cases).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
-  `apps/*`, the Convex functions, CLI and MCP) is MIT. Commercial services (managed cloud, managed
+  `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
   MIT code never imports commercial code. Convex's self-hosted backend has its own license
   (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
@@ -46,7 +46,7 @@ in place into an invariant with a real _Enforced by:_.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
-  _Not built yet:_ layer 2 (members, teams, views and sprints get logical IDs), layer 3a (issues).
+  _Not built yet:_ layer 2 (the schema convention, workspaces, members, teams), layer 3a (projects, issues), layers 5 to 7 (views, sprints, docs).
   _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)

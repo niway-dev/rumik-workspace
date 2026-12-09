@@ -35,10 +35,10 @@ Every variable a Cloudflare app reads is declared once, in a committed `.env.sch
 ## Decisions
 
 - **Varlock instead of Zod schemas:** the Zod package validated at startup but could not mark a value secret, redact it, keep it out of a client bundle or deliver it to a deploy. _Rejected:_ keeping Zod; Varlock beside Zod (two declarations drift). _Reopen when:_ Varlock's Cloudflare integration stops supporting the Vite shape or a release breaks `verify` with no fix in a release cycle, Cloudflare ships typed, sensitivity-aware env config, or maintenance cost exceeds what redaction and leak checks catch.
-- **One schema per app, not a shared package:** Varlock loads from the working directory and `@import` takes relative paths only, so a shared package would couple every app to a folder path. _Rejected:_ a shared `packages/env`.
-- **Generated types are local, per app:** a global exposure would let one app's keys type-check in another. _Rejected:_ `exposeEnv=global`.
-- **`env:pull` stays a script:** it writes `.env`, which Varlock reads. _Reopen when:_ moving to the Varlock Infisical plugin is worth the change.
-- **Versions pinned exactly** in the root catalog; check the installed source, not the website, before adding a decorator, because the docs lag the code.
+- **One schema per app, not a shared package:** Varlock loads from the working directory and `@import` takes relative paths only, so a shared package would couple every app to a folder path. _Rejected:_ a shared `packages/env`. _Reopen when:_ Varlock accepts non-relative `@import` paths, or a second app needs most of the same variables.
+- **Generated types are local, per app:** a global exposure would let one app's keys type-check in another. _Rejected:_ `exposeEnv=global`. _Reopen when:_ shared library code must read several apps' keys with types.
+- **`env:pull` stays a script:** it writes `.env`, which Varlock reads. _Rejected:_ the Varlock Infisical plugin, deferred and not evaluated. _Reopen when:_ moving to the Varlock Infisical plugin is worth the change.
+- **Versions pinned exactly** in the root catalog, because Varlock is young and a breaking release lands in every app at once. Check the installed source, not the website, before adding a decorator, because the docs lag the code. _Rejected:_ caret ranges. _Reopen when:_ Varlock's release cadence settles and `env:check` plus `verify` catch breaks before they ship.
 
 ## Gotchas
 
@@ -48,4 +48,3 @@ Every variable a Cloudflare app reads is declared once, in a committed `.env.sch
 - **Listing both `cloudflare()` and the Varlock plugin** makes the plugin throw; keep one.
 - **`.env.local` may belong to another tool** (the Convex CLI writes it there), which can hide a pulled key; `env:pull` warns about it.
 - `pr-validation.yml` does not run `env:check`; see [ci-and-release](ci-and-release.md).
-- `apps/documentation/src/content/docs/environment-variables.mdx` still describes apps that no longer exist.
