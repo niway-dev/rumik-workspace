@@ -471,7 +471,7 @@ also settles open question 7.
 - The guard refuses every governance function to an agent, whatever its delegator's role: members,
   roles, invitations, teams, join requests, integrations, repository links, rules and agent keys.
 - Agent writes go to changesets owned by the delegating member unless the key has `publish`.
-- A lease is a field of the issue, as in the [agent interface ADR](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md).
+- A lease is a field of the issue.
   The human assignee stays; the lease shows who is working now. An expired lease counts as none,
   and the team's lead or an admin can release one.
 - An agent that must outlive any one person is a service account. That is not modeled here.
@@ -622,7 +622,6 @@ they describe exists in code) is a separate change that needs the owner's approv
 
 | Existing ADR                                                                                    | Where this design differs                                                                        |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Agent interfaces](../adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)                        | Markdown is a working mirror, not only an export                                                 |
 | [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                  |
 | [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7 |
 

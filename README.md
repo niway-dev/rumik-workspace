@@ -28,7 +28,6 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 
 Each file declares its own status.
 
-4. [0004: Shared core SDK, CLI + MCP surfaces and agent playbooks](docs/adr/0004-shared-core-sdk-cli-mcp-and-playbooks.md)
 5. [0005: Decentralized auth, enterprise OIDC/SAML and BYOC isolation](docs/adr/0005-decentralized-auth-better-auth-and-byoc.md)
 6. [0006: Zero-write-amplification metering, multi-tenancy and tenant migration](docs/adr/0006-zero-write-amplification-metering-and-tenancy.md)
 7. [0007: MIT open-source core and commercial services boundary](docs/adr/0007-open-source-license-and-commercial-boundary.md)
