@@ -1,38 +1,29 @@
 # Rumik (`rumik-workspace`)
 
 A local-first, keyboard-first workspace for docs, specs and issues, built for human and AI agent
-teams on Convex. Open-source core under the [MIT License](LICENSE)
-([ADR-0007](docs/adr/0007-open-source-license-and-commercial-boundary.md)).
+teams on Convex. Open-source core under the [MIT License](LICENSE).
 
-> **Status:** pre-implementation. The architecture is ~90% specified and waiting for an external
-> audit. The code in `apps/` and `packages/` is still the starter Todo app from
-> [`niway-dev/monorepo-template`](https://github.com/niway-dev/monorepo-template); none of the Rumik
-> architecture below is implemented yet.
+> **Status:** pre-implementation. The data model is designed and approved (see the
+> [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md)), and the UI is
+> designed ([v5](docs/design/v5/README.md)). The code in `apps/` and `packages/` is still the
+> starter Todo app from [`niway-dev/monorepo-template`](https://github.com/niway-dev/monorepo-template);
+> none of the Rumik data model is implemented yet.
 
 Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 
 ## Architecture and decisions
 
-- [Architecture invariants](docs/architecture.md): the repo-wide rules.
-- [Architecture audit brief](docs/audits/rumik-architecture-audit-brief.md): the decision map and
-  the audit prompt.
-- Master spec: [docs/specs/2026-12-08-open-linear-architecture-design.md](docs/specs/2026-12-08-open-linear-architecture-design.md),
-  plus the [layered stack and tools](docs/specs/2026-12-08-layered-stack-and-tools.md) and the
-  [brand and design system](docs/specs/2026-12-08-brand-and-design-system.md).
-- Plans: [docs/plans/](docs/plans/), starting with the
-  [Phase 0 validation and MVP roadmap](docs/plans/2026-12-08-validation-and-mvp-roadmap.md).
-- Design brief: [docs/design/rumik-design-system-and-dashboard-prompt.md](docs/design/rumik-design-system-and-dashboard-prompt.md).
-- Visual: [tiered sync and private drafts flow](docs/visuals/sync-and-drafts-flow.html).
-
-### ADRs (`docs/adr/`)
-
-Each file declares its own status.
-
-6. [0006: Zero-write-amplification metering, multi-tenancy and tenant migration](docs/adr/0006-zero-write-amplification-metering-and-tenancy.md)
-7. [0007: MIT open-source core and commercial services boundary](docs/adr/0007-open-source-license-and-commercial-boundary.md)
-
-Decisions inherited from the template (Tauri desktop app, CI tiers, StyleX, Varlock) are kept in
-[docs/template/adr/](docs/template/adr/).
+- [Architecture invariants](docs/architecture.md): the repo-wide rules, split into what holds today
+  and what is planned.
+- [Scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md): the approved
+  design (scopes, teams, sync, documents, agents, GitHub) and the layers that build it.
+- [Design v5](docs/design/v5/README.md): the approved interface design. The earlier
+  [design brief](docs/design/rumik-design-system-and-dashboard-prompt.md) is kept for context.
+- [Feature docs](docs/features/): how each part works today, with its decisions:
+  [desktop-tauri](docs/features/desktop-tauri.md),
+  [ci-and-release](docs/features/ci-and-release.md),
+  [web-ui-and-tokens](docs/features/web-ui-and-tokens.md) and
+  [env-config](docs/features/env-config.md).
 
 ### Product context (`docs/01`–`docs/11`, Spanish)
 

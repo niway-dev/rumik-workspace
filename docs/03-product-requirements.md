@@ -2,12 +2,12 @@
 
 ## MVP personal
 
-- Workspaces, equipos/proyectos, issues/subissues, labels, prioridades, estados configurables, responsables, dependencias, comentarios, lista y kanban.
+- Workspaces, equipos (con visibilidad por equipo: cada miembro ve los equipos a los que fue añadido y los admins ven todos), proyectos, issues/subissues, labels, prioridades, estados configurables, responsables, dependencias, comentarios, lista y kanban.
 - Edición rápida, búsqueda y filtros locales, shortcuts, navegación accesible, vistas configurables.
 - Historial y drafts con diff, publish y discard; edición cotidiana live sin publicar manualmente.
 - SDK, CLI, MCP, importación desde Linear, API y webhooks básicos.
 - Persistencia local y sincronización incremental; indicadores offline, pending, conflict, synced.
-- Autenticación y autorización por workspace, onboarding BYOC, exportación de datos.
+- Autenticación y autorización por workspace y por equipo, verificadas en el servidor; onboarding BYOC, exportación de datos.
 - Metering básico desde el primer día.
 
 ## Flujo de trabajo inicial (configurable)
@@ -20,4 +20,4 @@ Crear/editar issues sin red y recuperar cambios tras reiniciar; dos clientes con
 
 ## Después del MVP
 
-Cycles, roadmap, GitHub profundo, documentos colaborativos, SSO/SCIM, auditoría empresarial, hosting administrado dedicado. No construir chat, IDE ni ejecución de agentes generalista inicialmente.
+Sprints por equipo, banco de documentos con espejo de archivos `.md` y estado de pull requests de GitHub ya están en el [diseño de datos aprobado](specs/2026-12-09-scoped-data-model-design.md) (capas 6, 7 y 9), no en esta lista. Después: edición colaborativa en vivo, sincronización de issues y campos con GitHub, roadmaps e iniciativas, invitados, SSO/SCIM, auditoría empresarial, hosting administrado dedicado. No construir chat, IDE ni ejecución de agentes generalista inicialmente.
