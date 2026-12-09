@@ -1,6 +1,5 @@
 - **Status:** proposed (2026-12-08 — 90% architecture baseline ready for Fable review). Tracker: TBD (repo: `niway-dev/rumik-workspace`).
 - **ADRs:**
-  - [ADR-0005: Decentralized Auth (`@convex-dev/better-auth`) & BYOC](../adr/0005-decentralized-auth-better-auth-and-byoc.md)
   - [ADR-0006: Zero-Write Metering & Bridge Multi-Tenancy](../adr/0006-zero-write-amplification-metering-and-tenancy.md)
   - [ADR-0007: Open-Source Licensing & Commercial Boundary](../adr/0007-open-source-license-and-commercial-boundary.md)
 

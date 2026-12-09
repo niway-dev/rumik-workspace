@@ -604,7 +604,7 @@ its own writes optimistically and accepts the server's verdict.
 
 - Convex schema: only `categories` and `todos` (`packages/convex-api/convex/schema.ts`).
 - Auth: Better Auth stores users in Postgres (`packages/infra-auth`, `packages/infra-db`), while
-  the auth ADR places them in Convex. Layer 0 moves it.
+  this design needs them in Convex. Layer 0 moves them.
 - Desktop: one `todos` table through `rusqlite` and typed Tauri commands, single user, one fixed
   `app.db` (`apps/desktop-tauri/src-tauri/src/lib.rs`). The frontend ADR names `tauri-plugin-sql`;
   layer 0 decides. The default is to keep `rusqlite` behind typed commands, which matches the
@@ -622,7 +622,6 @@ they describe exists in code) is a separate change that needs the owner's approv
 
 | Existing ADR                                                                                    | Where this design differs                                                                        |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [Auth](../adr/0005-decentralized-auth-better-auth-and-byoc.md)                                  | Applied as written; membership tables and the delegation rule are now specified                  |
 | [Frontend, editor and SQLite](../adr/0008-frontend-desktop-mobile-editor-and-sqlite-drivers.md) | Bodies as revision snapshots first, Yjs later; `rusqlite` kept by default; the mirror of layer 7 |
 
 ## 13. Decision records
@@ -671,8 +670,8 @@ would become a live writer with the human's session; publishing with the draft h
 readers would see what the author deleted. _Reopen when:_ the layer 1 spike shows the editor's schema
 cannot round-trip through Markdown.
 
-**8. App-owned membership; agents as delegated actors without governance.** The auth ADR already
-puts memberships in Convex tables and binds agent keys to a delegating user. Better Auth's
+**8. App-owned membership; agents as delegated actors without governance.** Memberships live in
+Convex tables, and each agent key binds to a delegating user. Better Auth's
 organization plugin has teams and invitations
 ([Better Auth](https://www.better-auth.com/docs/plugins/organization)), but in the Convex component
 its tables live apart from the app's ([maintainer, 2025](https://github.com/get-convex/better-auth/issues/30),

@@ -16,7 +16,6 @@
 
 ## Propuestas arquitectónicas al 90% (ADRs en `docs/adr/`, pendientes de aprobación final)
 
-- [ADR-0005](adr/0005-decentralized-auth-better-auth-and-byoc.md): `@convex-dev/better-auth` local al deployment + `@better-auth/sso` (Okta/OIDC/SAML) + `@better-auth/api-key` + CLI Device Flow + Convex OAuth Platform APIs para BYOC.
 - [ADR-0006](adr/0006-zero-write-amplification-metering-and-tenancy.md): Metering con cero write amplification vía Convex Log Streams (`function_execution` metrics) + Bridge Model + migración por `routingEpoch`.
 - [ADR-0007](adr/0007-open-source-license-and-commercial-boundary.md): Recomendación Apache-2.0 Core + Control Plane comercial (con alternativa híbrida AGPL-3.0 + Apache-2.0 SDK documentada).
 
