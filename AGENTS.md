@@ -13,5 +13,5 @@ template; both files apply.
 - Do not trade security or integrity for UX or cost.
 - When the owner approves a change, record the decision in place in the owning
   `docs/features/<slug>.md` (`## Decisions`), or in `docs/architecture.md` when it spans 3 or more
-  features. `docs/adr/` is legacy input: never add to it. Record evidence from tests and benchmarks.
+  features; never create ADR files. Record evidence from tests and benchmarks.
 - Do not deploy or contract external services without authorization.

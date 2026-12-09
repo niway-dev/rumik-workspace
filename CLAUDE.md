@@ -8,8 +8,8 @@ Architecture, TypeScript, Bun, Turborepo).
 
 Read `AGENTS.md` first. Repo-wide invariants live in `docs/architecture.md`; each feature's
 current behavior and its decisions live in `docs/features/<slug>.md` (`## Decisions`). Record a new
-decision there, or in `docs/architecture.md` when it spans 3 or more features; never add to
-`docs/adr/`, which is legacy input being migrated. The apps and packages are still the template's
+decision there, or in `docs/architecture.md` when it spans 3 or more features; never create
+ADR files (there are none left). The apps and packages are still the template's
 Todo starter: the Rumik architecture is not implemented yet.
 
 ## Knowledge lives in the hub, not here

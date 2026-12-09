@@ -373,7 +373,7 @@ Where the files do not match these statements literally:
 
 ## 10. Differences from the earlier brand spec
 
-Source: `docs/specs/2026-12-08-brand-and-design-system.md`. v5 is the newer source. The spec has NOT been updated and is not edited by this change. The spec is a naming and reference bank with a few visual principles; it defines no token table, so differences are limited to what it states.
+Source: the earlier brand spec, deleted as superseded by v5 (it lives in git history before the legacy docs migration). v5 is the newer source. The spec is a naming and reference bank with a few visual principles; it defines no token table, so differences are limited to what it states.
 
 | Topic            | Spec                                            | v5                                                                                            |
 | ---------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
