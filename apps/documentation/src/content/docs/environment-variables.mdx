@@ -7,33 +7,27 @@ description: How each app declares, validates and receives its environment varia
 
 ## How Env Vars Are Loaded
 
-Every Cloudflare app declares its variables in a committed `.env.schema` read by
-[Varlock](https://varlock.dev) (decision: `docs/template/adr/0005-varlock-for-environment-config.md`). The
+The Cloudflare app declares its variables in a committed `.env.schema` read by
+[Varlock](https://varlock.dev) (feature doc: `docs/features/env-config.md`). The
 schema gives each variable a type, says whether it is required and whether it is sensitive, and
 generates the typed `ENV` object in `src/env.generated.ts` (committed; `bun run env:check`, part of
 `bun run verify`, fails when it is stale). Values come from `process.env`, then `.env.local`, then
 `.env` next to the schema.
 
-| App/Package                       | Method                                                            | Source                                         | When                                   |
-| --------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| **Plain Workers** (servers)       | `@varlock/cloudflare-integration/init`, run by `varlock-wrangler` | `.env` (dev), `varlock-wrangler deploy` (prod) | Runtime                                |
-| **Vite apps** (web, fullstack)    | `varlockCloudflareVitePlugin`; client code reads `ENV.X`          | `.env`; `@public` values are inlined at build  | Build-time (client) / Runtime (server) |
-| **Mobile**                        | Expo `EXPO_PUBLIC_` prefix + Zod validation                       | `.env`                                         | Build-time                             |
-| **Infra-DB** (drizzle migrations) | root `db:*` scripts run `varlock run --filter=DATABASE_URL`       | The owning app's `.env` / `.env.local`         | Migration-time                         |
+| App/Package                       | Method                                                      | Source                                        | When                                   |
+| --------------------------------- | ----------------------------------------------------------- | --------------------------------------------- | -------------------------------------- |
+| **Vite app** (fullstack)          | `varlockCloudflareVitePlugin`; client code reads `ENV.X`    | `.env`; `@public` values are inlined at build | Build-time (client) / Runtime (server) |
+| **Infra-DB** (drizzle migrations) | root `db:*` scripts run `varlock run --filter=DATABASE_URL` | The owning app's `.env` / `.env.local`        | Migration-time                         |
 
 ---
 
 ## Variables by App
 
-Each app's `.env.schema` is the full list. Today they declare:
+The app's `.env.schema` is the full list. Today it declares:
 
-| App                            | Variables                                                                                                | Public (`@public`)                   |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `server-hono`, `server-elysia` | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CORS_ORIGIN`                                                      | `CORS_ORIGIN`                        |
-| `web-hono`, `web-elysia`       | `VITE_SERVER_URL`                                                                                        | `VITE_SERVER_URL`                    |
-| `fullstack-fn-only`            | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`                                                  | `BETTER_AUTH_URL`                    |
-| `fullstack-fn-and-convex`      | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `VITE_CONVEX_URL`, `JWT_PRIVATE_JWK`, `JWT_KID` | `BETTER_AUTH_URL`, `VITE_CONVEX_URL` |
-| `mobile`, `mobile-convex`      | `EXPO_PUBLIC_*` (Expo, not Varlock)                                                                      | all                                  |
+| App                       | Variables                                                                                                | Public (`@public`)                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `fullstack-fn-and-convex` | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `VITE_CONVEX_URL`, `JWT_PRIVATE_JWK`, `JWT_KID` | `BETTER_AUTH_URL`, `VITE_CONVEX_URL` |
 
 Everything not marked `@public` is sensitive: Varlock redacts it from logs, never inlines it into a
 client bundle, and uploads it as a Cloudflare secret on deploy.

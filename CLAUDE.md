@@ -6,10 +6,11 @@ issues, built for human and AI agent teams on Convex. The repository was generat
 (TanStack Start, StyleX) with the **Tauri v2** desktop app and the docs site (DDD + Hexagonal
 Architecture, TypeScript, Bun, Turborepo).
 
-Read `AGENTS.md` first. The product architecture lives in `docs/architecture.md` and the Rumik ADRs
-in `docs/adr/`. The apps and packages are still the template's Todo starter: the Rumik
-architecture is not implemented yet. Decisions inherited from the template live in
-`docs/template/adr/`.
+Read `AGENTS.md` first. Repo-wide invariants live in `docs/architecture.md`; each feature's
+current behavior and its decisions live in `docs/features/<slug>.md` (`## Decisions`). Record a new
+decision there, or in `docs/architecture.md` when it spans 3 or more features; never add to
+`docs/adr/`, which is legacy input being migrated. The apps and packages are still the template's
+Todo starter: the Rumik architecture is not implemented yet.
 
 ## Knowledge lives in the hub, not here
 
@@ -52,7 +53,7 @@ here):
   (e.g. `DOCS_BASE`). If a skill's configured path no longer matches the actual project path, update
   the skill's Configuration table directly so future sessions don't re-discover it.
 - **Env / Varlock (sharp gotcha):** every Cloudflare app owns a committed `.env.schema`, read by
-  Varlock (`docs/template/adr/0005-varlock-for-environment-config.md`). Varlock, not Wrangler, reads the
+  Varlock (`docs/features/env-config.md`). Varlock, not Wrangler, reads the
   dotenv files: `.env`, then `.env.local` (the later one wins), next to each app's
   `wrangler.jsonc`; `process.env` beats both. NEVER create a `.dev.vars` file (Varlock refuses to
   run when one exists) and NEVER add a `vars` / `[vars]` / `[env.*]` block to `wrangler.jsonc`: it
@@ -60,9 +61,8 @@ here):
   bare `wrangler deploy` ships a Worker without `__VARLOCK_ENV` and the first `ENV` read throws.
   Vite apps use `varlockCloudflareVitePlugin` instead of `cloudflare()` (never both); client code
   reads `ENV.X` (not `import.meta.env`) so `@public` values are inlined. Wrangler is pinned in the
-  root catalog; keep `compatibility_date` current and identical across all `wrangler.jsonc`, and run
-  `bunx varlock-wrangler types` in that app after editing one (the servers wrap it as
-  `cf:gen-types`, the web apps as `wrangler:types`). Full rules in the hub link above.
+  root catalog; keep `compatibility_date` current in `wrangler.jsonc` (today one app has it). Full
+  rules in `docs/features/env-config.md` and the hub link above.
 - **`src/env.generated.ts` is generated and committed (sharp gotcha):** after editing an app's
   `.env.schema`, run `bun run env:generate` in that app and commit the result. Never edit it by
   hand. `bun run env:check` (part of `verify`) regenerates every app's file and fails when it
@@ -70,11 +70,13 @@ here):
 - **No lifecycle scripts — `bun install` never downloads or compiles (sharp gotcha):** there is no
   `postinstall` anywhere, by the hub rule in `desktop/native-dependencies.md`. A native step needs
   an explicit script, never a `postinstall` (`docs/features/ci-and-release.md`).
-- **`bun run verify` is the one definition of green:** lint, format check, package builds,
-  type-check, tests. The Lefthook pre-push runs it (plus the Tauri app's `verify:rust` when a push
+- **`bun run verify` is the one definition of green:** lint, format check, `env:check`, package
+  builds, type-check, tests. The Lefthook pre-push runs it (plus the Tauri app's `verify:rust` when a push
   touches its Rust core or the i18n catalogs), and the desktop release workflow runs the same
-  commands in a Linux `verify` job that the macOS job `needs:`. No workflow runs on pull requests;
-  they are all `workflow_dispatch`, for rehearsing a risky change in a clean environment.
+  commands in a Linux `verify` job that the macOS job `needs:`. No workflow runs on pull requests:
+  the CI workflows are `workflow_dispatch`, the desktop release also runs on a `desktop-tauri-v*`
+  tag push, and `deploy-production.yml` runs on a push to `production`. See
+  `docs/features/ci-and-release.md`.
   Change the checks in `verify`, never in one caller.
 - **Tauri bindings are generated and committed:** `apps/desktop-tauri/src/bindings.ts` comes from
   the Rust command signatures (tauri-specta). After changing a command, run `bun run bindings` in

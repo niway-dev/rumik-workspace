@@ -1,4 +1,4 @@
-# Varlock is the only loader of dotenv files (docs/template/adr/0005-varlock-for-environment-config.md).
+# Varlock is the only loader of dotenv files (docs/features/env-config.md).
 # Bun's own loading would be a second one that can disagree with it.
 env = false
 
