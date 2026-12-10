@@ -22,8 +22,9 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 - [Feature docs](docs/features/): how each part works today, with its decisions:
   [desktop-tauri](docs/features/desktop-tauri.md),
   [ci-and-release](docs/features/ci-and-release.md),
-  [web-ui-and-tokens](docs/features/web-ui-and-tokens.md) and
-  [env-config](docs/features/env-config.md).
+  [web-ui-and-tokens](docs/features/web-ui-and-tokens.md),
+  [env-config](docs/features/env-config.md) and
+  [docs-bank](docs/features/docs-bank.md).
 
 ### Product context (`docs/01`–`docs/11`, Spanish)
 
