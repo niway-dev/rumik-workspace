@@ -30,6 +30,8 @@ A paragraph with **bold**, *italic* and a [[RUM-1]] link.
 > A callout.
 `;
 
+const SAMPLE_CONTENT = markdownToProsemirror(SAMPLE).content;
+
 type Failure = { line: number; construct: string; message: string };
 
 function MarkdownRoundTrip() {
@@ -42,7 +44,7 @@ function MarkdownRoundTrip() {
     extensions: editorExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
-    content: markdownToProsemirror(SAMPLE).content,
+    content: SAMPLE_CONTENT,
     onUpdate: ({ editor: current }) => {
       setMarkdown(
         prosemirrorToMarkdown({ frontmatter: frontmatter.current, content: current.getJSON() }),
