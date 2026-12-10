@@ -39,5 +39,5 @@ Gives the web app one styling system (StyleX, no Tailwind), a library of ready c
 - **StyleX has no descendant selectors:** set icon sizes inside Alert, Empty and similar components at the call site.
 - **Two disconnected palettes:** web uses v5 from `stylex/v5.stylex.ts` and `css/theme.css`; desktop keeps a grayscale `oklch` palette from `src/themes/*` via `tokens.desktop.css` until the desktop app adopts v5. The comment at `apps/desktop-tauri/src/assets/base.css:2-3` wrongly calls the latter the source shared with the web apps. Editing `src/themes/*` does not change the web.
 - **`css/tokens.css` and the `--mt-*` exports (`@rumik/tokens/css`, `@rumik/tokens`) are unwired:** `packages/tokens/README.md` says so; nothing imports them. The `@rumik/tokens/css/desktop` sheet from the same generator is wired, into the desktop app only.
-- **Rebranding the web means editing two files and keeping them equal:** `stylex/v5.stylex.ts` and `css/theme.css`, then updating the values pinned by `src/theme.test.ts` and `src/v5.test.ts`.
+- **Rebranding the web means editing two files and keeping them equal:** `stylex/v5.stylex.ts` and `css/theme.css`, then updating the values `src/theme.test.ts` pins for the shadcn tokens; `src/v5.test.ts` pins only the key set, so it changes when a key is added or removed.
 - See [desktop-tauri](desktop-tauri.md) for the desktop consumer.
