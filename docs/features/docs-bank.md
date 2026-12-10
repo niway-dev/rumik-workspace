@@ -59,6 +59,7 @@ These raise `UnsupportedMarkdownError` and nothing is imported. The first group 
 | `listItemStart`                                 | a list item that starts with anything but a paragraph, such as `- # h`                                 |
 | `codeMeta`                                      | a code fence with an info string after the language (` ```js title=x `)                                |
 | `codeWithMarks`                                 | inline code inside bold, italic, strike or a link (the schema's `code` mark excludes every other mark) |
+| `emptyLink`                                     | a link with no text (`[](https://x.com)`): a link is a mark on text, so the url has nowhere to go      |
 | `tableInCallout`, `calloutInCallout`            | a table or another alert inside an alert (the callout schema holds neither)                            |
 
 ### Result table

@@ -97,11 +97,15 @@ function phrasingNode(node: PhrasingContent, marks: readonly Mark[]): JSONConten
       return phrasing(node.children, withMark(marks, { type: "bold" }));
     case "delete":
       return phrasing(node.children, withMark(marks, { type: "strike" }));
-    case "link":
-      return phrasing(
+    case "link": {
+      const linked = phrasing(
         node.children,
         withMark(marks, { type: "link", attrs: { href: node.url, title: node.title ?? null } }),
       );
+      // A link is a mark on text: with no text there is nowhere to keep the url and title.
+      if (linked.length === 0) fail("emptyLink", node);
+      return linked;
+    }
     case "inlineCode":
       // The code mark excludes every other mark in the schema.
       if (marks.length > 0) fail("codeWithMarks", node);

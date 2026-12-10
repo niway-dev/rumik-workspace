@@ -316,7 +316,7 @@ describe("markdown round trip", () => {
       });
     });
 
-    describe.skip("an empty link", () => {
+    describe("an empty link", () => {
       it("does not drop an empty link", () => {
         for (const md of ["See [](https://example.com) here.\n", "**[](https://example.com)**\n"]) {
           let error: unknown;
@@ -326,6 +326,7 @@ describe("markdown round trip", () => {
             error = caught;
           }
           expect(error, md).toBeInstanceOf(UnsupportedMarkdownError);
+          expect(error, md).toMatchObject({ construct: "emptyLink", line: 1 });
         }
       });
     });
