@@ -185,7 +185,14 @@ function callout(node: Callout): JSONContent {
   return {
     type: "callout",
     attrs: { kind: kind.toLowerCase(), title: node.title },
-    content: atLeastOneBlock(blocks(node.children)),
+    content: atLeastOneBlock(
+      node.children.map((child) => {
+        // The callout schema holds neither a table nor another callout.
+        if (child.type === "table") fail("tableInCallout", child);
+        if (child.type === "callout") fail("calloutInCallout", child);
+        return block(child);
+      }),
+    ),
   };
 }
 

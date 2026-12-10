@@ -131,6 +131,14 @@ describe("markdown round trip", () => {
     ["a list item that starts with a heading", "a\n\n- # h\n", "listItemStart", 3],
     ["a code fence with an info string", "a\n\n```js title=x\ncode\n```\n", "codeMeta", 3],
     ["inline code inside bold", "a\n\n**b `c`**\n", "codeWithMarks", 3],
+    // The callout schema holds neither a table nor another callout.
+    [
+      "a table inside a callout",
+      "a\n\n> [!NOTE]\n>\n> | a |\n> | --- |\n> | 1 |\n",
+      "tableInCallout",
+      5,
+    ],
+    ["a callout inside a callout", "a\n\n> [!NOTE]\n>\n> > [!TIP]\n> > x\n", "calloutInCallout", 5],
   ];
 
   it("unsupported constructs raise a typed import error", () => {

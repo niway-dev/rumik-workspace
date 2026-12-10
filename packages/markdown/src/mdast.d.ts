@@ -5,7 +5,7 @@ export interface Callout extends Parent {
   type: "callout";
   kind: string;
   title: string | null;
-  children: BlockContent[];
+  children: (BlockContent | Callout)[]; // a quote nested in a callout is already a callout here
 }
 
 export interface WikiLink extends Omit<Break, "type"> {
