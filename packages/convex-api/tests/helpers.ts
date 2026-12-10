@@ -23,6 +23,18 @@ export const identityOf = (tokenIdentifier: string = USER_1): VerifiedIdentity =
   name: null,
 });
 
+/** The object `t.withIdentity` takes; `tokenIdentifier` is explicit because convex-test keeps a given value. */
+export function identityFor(email: string) {
+  return {
+    tokenIdentifier: `test|${email}`,
+    subject: `test|${email}`,
+    issuer: "test",
+    email,
+    emailVerified: true,
+    name: email.split("@")[0],
+  };
+}
+
 const root = {
   rev: 1,
   createdAt: 0,
