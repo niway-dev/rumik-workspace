@@ -81,7 +81,8 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     .map((team) => ({
       label: team.name,
       icon: <TeamMark teamKey={team.key} open />,
-      selected: pathname.startsWith(`${base}/team/${team.key}`),
+      selected:
+        pathname === `${base}/team/${team.key}` || pathname.startsWith(`${base}/team/${team.key}/`),
       render: <Link to="/w/$slug/team/$teamKey/settings" params={{ slug, teamKey: team.key }} />,
     }));
 

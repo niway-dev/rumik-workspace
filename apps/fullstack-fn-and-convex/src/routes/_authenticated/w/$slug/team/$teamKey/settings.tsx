@@ -61,6 +61,7 @@ function TeamLoader(props: {
   const canManage = props.isAdmin || team.myRole === "lead";
   return (
     <TeamSettings
+      key={team.teamId}
       slug={props.slug}
       workspaceId={props.workspaceId}
       team={team}

@@ -37,6 +37,13 @@ function InvitePage() {
   const accept = useMutation(api.invitations.acceptInvitation);
   const [accepting, setAccepting] = useState(false);
 
+  if (preview.isError) {
+    return (
+      <Notice>
+        <p>Could not load this invitation. Check your connection and reload.</p>
+      </Notice>
+    );
+  }
   if (preview.data === undefined || isPending) return <Loader />;
   if (preview.data === null) {
     return (

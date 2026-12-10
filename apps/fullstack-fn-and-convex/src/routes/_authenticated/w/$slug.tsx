@@ -20,16 +20,17 @@ function WorkspaceLayout() {
   const navigate = useNavigate();
   const workspace = useWorkspaceBySlug(slug);
   // A slug that was found on this mount and then disappeared means access was lost while open.
-  const wasReady = useRef(false);
+  const readySlug = useRef<string | null>(null);
+  const wasReady = readySlug.current === slug;
 
   useEffect(() => {
-    if (workspace.status === "ready") wasReady.current = true;
-    if (workspace.status === "missing" && wasReady.current) void navigate({ to: "/" });
-  }, [workspace.status, navigate]);
+    if (workspace.status === "ready") readySlug.current = slug;
+    if (workspace.status === "missing" && readySlug.current === slug) void navigate({ to: "/" });
+  }, [workspace.status, slug, navigate]);
 
   if (workspace.status === "loading") return <Loader />;
   if (workspace.status === "missing") {
-    if (wasReady.current) return null;
+    if (wasReady) return null;
     return (
       <Notice>
         <p>Workspace not found</p>
@@ -58,8 +59,9 @@ function ReadyLayout({
 
   useEffect(() => {
     // `/` re-reads `listMyWorkspaces`, which no longer lists a suspended or removed workspace.
-    if (revoked) void navigate({ to: "/" });
-  }, [revoked, navigate]);
+    // A cached error from an earlier visit is not a revocation until the refetch confirms it.
+    if (revoked && !details.isFetching && !teams.isFetching) void navigate({ to: "/" });
+  }, [revoked, details.isFetching, teams.isFetching, navigate]);
 
   return (
     <AppShell

@@ -44,7 +44,13 @@ function MembersPage() {
   const { slug } = Route.useParams();
   const workspace = useWorkspaceBySlug(slug);
   if (workspace.status !== "ready") return null;
-  return <Members workspaceId={workspace.workspaceId} role={workspace.role} />;
+  return (
+    <Members
+      key={workspace.workspaceId}
+      workspaceId={workspace.workspaceId}
+      role={workspace.role}
+    />
+  );
 }
 
 async function run(action: () => Promise<unknown>) {
@@ -118,7 +124,7 @@ function Members({ workspaceId, role }: { workspaceId: string; role: Role }) {
                     </TableCell>
                     {isAdmin ? (
                       <TableCell>
-                        {isSelf ? null : (
+                        {isSelf || (member.role === "owner" && !isOwner) ? null : (
                           <Actions>
                             {member.status === "suspended" ? (
                               <Button
@@ -161,13 +167,13 @@ function Members({ workspaceId, role }: { workspaceId: string; role: Role }) {
           </Table>
         </Section>
 
-        {isAdmin ? <Invitations workspaceId={workspaceId} /> : null}
+        {isAdmin ? <Invitations workspaceId={workspaceId} isOwner={isOwner} /> : null}
       </PageBody>
     </>
   );
 }
 
-function Invitations({ workspaceId }: { workspaceId: string }) {
+function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: boolean }) {
   const invitations = useQuery(convexQuery(api.invitations.listInvitations, { workspaceId }));
   const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const create = useMutation(api.invitations.createInvitation);
@@ -211,7 +217,7 @@ function Invitations({ workspaceId }: { workspaceId: string }) {
           onChange={(event) => setInviteRole(event.target.value as "admin" | "member")}
         >
           <option value="member">Member</option>
-          <option value="admin">Admin</option>
+          {isOwner ? <option value="admin">Admin</option> : null}
         </NativeSelect>
         <Button type="submit" size="sm">
           Create invite link
