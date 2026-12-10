@@ -1,42 +1,46 @@
 import { describe, expect, it } from "vitest";
+import { internalQuery, mutation, query } from "../convex/_generated/server";
 import { PUBLIC_ALLOWLIST } from "../convex/lib/publicAllowlist";
+import { idMutation, idQuery, wsMutation, wsQuery } from "./fixtures/guardedFns";
 
 type RegisteredFunction = ((...args: never[]) => unknown) & {
   isPublic?: boolean;
-  isInternal?: boolean;
   __rumikGuard?: "workspace" | "identity";
 };
 
-/** Convex stamps `isPublic` or `isInternal` on every registered function; nothing else carries them. */
-function isRegisteredFunction(value: unknown): value is RegisteredFunction {
-  if (typeof value !== "function") return false;
-  const fn = value as RegisteredFunction;
-  return typeof fn.isPublic === "boolean" || typeof fn.isInternal === "boolean";
+/**
+ * Only public registered functions matter here: Convex stamps `isPublic` on `query`, `mutation` and
+ * `action`, and `isInternal` on their internal variants (ignored). `httpAction` stamps `isHttp`,
+ * neither flag, so routes registered on `convex/http.ts` are NOT covered by this check.
+ */
+function isPublicFunction(value: unknown): value is RegisteredFunction {
+  return typeof value === "function" && (value as RegisteredFunction).isPublic === true;
 }
 
 /**
  * `mods` is keyed by module name (`workspaces`, `lib/x`), `allow` by `module:export`. An export is
  * unguarded when it is public and neither marked `"workspace"` by the guard nor allowlisted (an
- * `"identity"` function must be allowlisted). A key is stale when it names no public registered
- * function: renamed, deleted, internal or not a function at all.
+ * `"identity"` function must be allowlisted). A key is stale unless it names a public registered
+ * function that is not `"workspace"`-guarded: renamed, deleted, internal, not a function, or
+ * migrated to the guard. `blankReasons` lists allowlist keys whose reason is empty or whitespace.
  */
 export function findOffenders(
   mods: Record<string, Record<string, unknown>>,
   allow: Record<string, string>,
-): { unguarded: string[]; staleKeys: string[] } {
+): { unguarded: string[]; staleKeys: string[]; blankReasons: string[] } {
   const unguarded: string[] = [];
-  const publicKeys = new Set<string>();
+  const needsAllowlist = new Set<string>();
   for (const [moduleName, exports] of Object.entries(mods)) {
     for (const [name, value] of Object.entries(exports)) {
-      if (!isRegisteredFunction(value) || value.isPublic !== true) continue;
+      if (!isPublicFunction(value) || value.__rumikGuard === "workspace") continue;
       const key = `${moduleName}:${name}`;
-      publicKeys.add(key);
-      if (value.__rumikGuard === "workspace" || Object.hasOwn(allow, key)) continue;
-      unguarded.push(key);
+      needsAllowlist.add(key);
+      if (!Object.hasOwn(allow, key)) unguarded.push(key);
     }
   }
-  const staleKeys = Object.keys(allow).filter((key) => !publicKeys.has(key));
-  return { unguarded, staleKeys };
+  const staleKeys = Object.keys(allow).filter((key) => !needsAllowlist.has(key));
+  const blankReasons = Object.keys(allow).filter((key) => allow[key].trim() === "");
+  return { unguarded, staleKeys, blankReasons };
 }
 
 /** A synthetic registered function: a plain function carrying what Convex and the guard set on it. */
@@ -103,7 +107,68 @@ describe("guard coverage", () => {
 
   it("findOffenders returns empty lists for a clean tree", () => {
     const mods = { a: { f: registered({ isPublic: true, __rumikGuard: "workspace" }) } };
-    expect(findOffenders(mods, {})).toEqual({ unguarded: [], staleKeys: [] });
+    expect(findOffenders(mods, {})).toEqual({ unguarded: [], staleKeys: [], blankReasons: [] });
+  });
+
+  it("findOffenders flags an allowlist key whose function is now guarded as stale", () => {
+    const mods = {
+      workspaces: { list: registered({ isPublic: true, __rumikGuard: "workspace" }) },
+    };
+    expect(findOffenders(mods, { "workspaces:list": "legacy" })).toEqual({
+      unguarded: [],
+      staleKeys: ["workspaces:list"],
+      blankReasons: [],
+    });
+  });
+
+  it("findOffenders reports an allowlist entry with an empty or whitespace-only reason", () => {
+    const mods = {
+      a: {
+        empty: registered({ isPublic: true, __rumikGuard: "identity" }),
+        blank: registered({ isPublic: true, __rumikGuard: "identity" }),
+        reasoned: registered({ isPublic: true, __rumikGuard: "identity" }),
+      },
+    };
+    const allow = {
+      "a:empty": "",
+      "a:blank": " \t\n",
+      "a:reasoned": "returns the caller's own row",
+    };
+    expect(findOffenders(mods, allow)).toEqual({
+      unguarded: [],
+      staleKeys: [],
+      blankReasons: ["a:empty", "a:blank"],
+    });
+  });
+
+  it("findOffenders classifies functions registered through the real wrappers and builders", () => {
+    const mods = {
+      guardFixture: { wsQuery, wsMutation, idQuery, idMutation },
+      raw: {
+        rawQuery: query({ args: {}, handler: async () => 1 }),
+        rawMutation: mutation({ args: {}, handler: async () => 1 }),
+        hiddenQuery: internalQuery({ args: {}, handler: async () => 1 }),
+        notAFunction: "query",
+      },
+    };
+    // Guarded passes; the identity wrappers and the raw builders offend unless allowlisted;
+    // an internal builder is ignored.
+    expect(findOffenders(mods, {}).unguarded).toEqual([
+      "guardFixture:idQuery",
+      "guardFixture:idMutation",
+      "raw:rawQuery",
+      "raw:rawMutation",
+    ]);
+    const allow = {
+      "guardFixture:idQuery": "identity-only fixture",
+      "guardFixture:idMutation": "identity-only fixture",
+      "raw:rawQuery": "reviewed raw query",
+    };
+    expect(findOffenders(mods, allow)).toEqual({
+      unguarded: ["raw:rawMutation"],
+      staleKeys: [],
+      blankReasons: [],
+    });
   });
 });
 
@@ -135,8 +200,9 @@ describe("guard coverage on the real tree", () => {
       mods[moduleName] = loaded[key];
     }
 
-    const { unguarded, staleKeys } = findOffenders(mods, PUBLIC_ALLOWLIST);
+    const { unguarded, staleKeys, blankReasons } = findOffenders(mods, PUBLIC_ALLOWLIST);
     expect(unguarded).toEqual([]);
     expect(staleKeys).toEqual([]);
+    expect(blankReasons).toEqual([]);
   });
 });
