@@ -13,7 +13,6 @@ paths:
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-client.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts
-  - apps/fullstack-fn-and-convex/src/lib/auth/types.ts
   - apps/fullstack-fn-and-convex/src/routes/api/auth/$.ts
   - apps/fullstack-fn-and-convex/src/routes/__root.tsx
   - apps/fullstack-fn-and-convex/src/router.tsx

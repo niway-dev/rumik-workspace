@@ -43,6 +43,7 @@ import {
 const styles = stylex.create({
   page: {
     marginInline: "auto",
+    width: "100%",
     maxWidth: "1152px",
     paddingInline: tokens.space4,
     paddingBlock: tokens.space8,

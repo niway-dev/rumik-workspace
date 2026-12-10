@@ -24,6 +24,16 @@ export * from "./components/ui/textarea";
 export * from "./components/ui/tooltip";
 export * from "./components/markdown-content";
 
+// Rumik v5 components. The shadcn `Sidebar` is already exported above, so ours is aliased.
+export { AppShell } from "./components/rumik/app-shell";
+export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
+export type { SidebarSection } from "./components/rumik/sidebar";
+export { SidebarItem } from "./components/rumik/sidebar-item";
+export type { SidebarItemProps } from "./components/rumik/sidebar-item";
+export { TeamMark } from "./components/rumik/team-mark";
+export { PageHeader } from "./components/rumik/page-header";
+export { SyncStatus } from "./components/rumik/sync-status";
+
 // Export utilities
 export * from "./lib/utils";
 export * from "./lib/normalize-markdown";

@@ -31,7 +31,7 @@ const styles = stylex.create({
 
 function LoginPage() {
   return (
-    <div {...stylex.props(styles.page)}>
+    <main {...stylex.props(styles.page)}>
       <Card style={styles.card}>
         <CardHeader>
           <CardTitle>Welcome back</CardTitle>
@@ -47,7 +47,7 @@ function LoginPage() {
           Sign Up
         </Link>
       </p>
-    </div>
+    </main>
   );
 }
 

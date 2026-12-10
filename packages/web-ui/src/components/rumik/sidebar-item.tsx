@@ -1,0 +1,116 @@
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
+import * as stylex from "@stylexjs/stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import type { ReactNode } from "react";
+
+const styles = stylex.create({
+  item: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    boxSizing: "border-box",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    fontFamily: "inherit",
+    fontSize: "13px",
+    fontWeight: 400,
+    gap: "8px",
+    minHeight: "28px",
+    paddingBlock: 0,
+    paddingRight: "8px",
+    position: "relative",
+    textAlign: "left",
+    textDecoration: "none",
+    width: "100%",
+  },
+  selected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  level0: { paddingLeft: "10px" },
+  level1: { paddingLeft: "26px" },
+  level2: { paddingLeft: "42px" },
+  icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
+  iconSelected: { color: v5Accent.acc },
+  label: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  guide: {
+    backgroundColor: v5.line,
+    bottom: 0,
+    position: "absolute",
+    top: 0,
+    width: "1px",
+  },
+  guide1: { left: "16px" },
+  guide2: { left: "32px" },
+});
+
+const levelStyles = [styles.level0, styles.level1, styles.level2] as const;
+
+export type SidebarItemProps = {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  icon?: ReactNode;
+  count?: number;
+  level?: 0 | 1 | 2;
+  selected?: boolean;
+  trailing?: ReactNode;
+  render?: useRender.RenderProp;
+};
+
+/**
+ * One sidebar row. `render` wins; else `href` renders an anchor; else a button.
+ * The selected row carries `aria-current="page"`.
+ */
+export function SidebarItem({
+  label,
+  href,
+  onClick,
+  icon,
+  count,
+  level = 0,
+  selected = false,
+  trailing,
+  render,
+}: SidebarItemProps) {
+  const styleProps = stylex.props(styles.item, levelStyles[level], selected && styles.selected);
+  const guides = [level >= 1 ? styles.guide1 : null, level >= 2 ? styles.guide2 : null];
+
+  const children = (
+    <>
+      {guides.map((guide, index) =>
+        guide ? <span key={index} aria-hidden {...stylex.props(styles.guide, guide)} /> : null,
+      )}
+      {icon ? (
+        <span aria-hidden {...stylex.props(styles.icon, selected && styles.iconSelected)}>
+          {icon}
+        </span>
+      ) : null}
+      <span {...stylex.props(styles.label)}>{label}</span>
+      {count ? <span {...stylex.props(styles.count)}>{count}</span> : null}
+      {trailing}
+    </>
+  );
+
+  const base = {
+    "aria-current": selected ? ("page" as const) : undefined,
+    children,
+    className: styleProps.className,
+    style: styleProps.style,
+  };
+
+  const isButton = !href && !render;
+  const defaultProps = {
+    ...base,
+    ...(href ? { href } : {}),
+    ...(isButton ? { type: "button" as const } : {}),
+    onClick,
+  };
+
+  return useRender({
+    defaultTagName: href ? "a" : "button",
+    props: mergeProps(defaultProps, {}),
+    render,
+  });
+}

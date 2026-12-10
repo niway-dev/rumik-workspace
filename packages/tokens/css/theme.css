@@ -1,76 +1,78 @@
 /*
- * shadcn CSS variables for the shadcn-cssinjs components in web-ui.
+ * shadcn CSS variables for the shadcn-cssinjs components in web-ui, from the
+ * v5 StyleX tokens in ../stylex/v5.stylex.ts.
  *
- * Values come from the Niway StyleX tokens in ../stylex/tokens.stylex.ts (light)
- * and its `darkTheme` (dark). The mapping is:
- *   background -> --background        text -> --foreground
- *   surface -> --card, --popover      textOnPrimary -> --primary-foreground
- *   surfaceMuted -> --muted, --secondary
- *   textMuted -> --muted-foreground   surfaceHover -> --accent
- *   danger -> --destructive (light: dangerFill, same value)
- *   border -> --border, --input (borderStrong is not mapped)
- *   focus -> --ring                   radiusControl -> --radius
- *   sidebar: surfaceMuted, text, primary, textOnPrimary, surfaceHover, border, focus
+ * `:root` is v5 paper (paperTheme, slate accent slatePaper); `.dark` is v5
+ * obsidian (the base v5 values, slate accent v5Accent). The mapping is:
+ *   bg -> --background                  ink -> --foreground, --card-foreground,
+ *   surf -> --card, --popover            --popover-foreground, --accent-foreground,
+ *   chip -> --secondary, --muted          --secondary-foreground, --sidebar-accent-foreground
+ *   ink3 -> --muted-foreground          ink2 -> --sidebar-foreground
+ *   hov -> --accent, --sidebar-accent   cta -> --primary, --sidebar-primary (ink, not accent)
+ *   ctaInk -> --primary-foreground, --sidebar-primary-foreground
+ *   danger -> --destructive             line -> --border, --sidebar-border
+ *   line2 -> --input                    acc -> --ring, --sidebar-ring
+ *   side -> --sidebar                   radius 6px -> --radius (v5 README:134)
  *
  * Dark mode is the `.dark` class, as the registry expects. Change a value here
  * and every component follows, because the components only read these variables.
  */
 :root {
-  --background: #ffffff;
-  --foreground: #111111;
+  --background: #f7f6f3;
+  --foreground: #181816;
   --card: #ffffff;
-  --card-foreground: #111111;
+  --card-foreground: #181816;
   --popover: #ffffff;
-  --popover-foreground: #111111;
-  --primary: #6c2bff;
-  --primary-foreground: #ffffff;
-  --secondary: #f5f5f7;
-  --secondary-foreground: #111111;
-  --muted: #f5f5f7;
-  --muted-foreground: #6e6e73;
-  --accent: #f2f2f2;
-  --accent-foreground: #111111;
-  --destructive: #c62a2f;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: rgba(108, 43, 255, 0.2);
-  --radius: 8px;
-  --sidebar: #f5f5f7;
-  --sidebar-foreground: #111111;
-  --sidebar-primary: #6c2bff;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f2f2f2;
-  --sidebar-accent-foreground: #111111;
-  --sidebar-border: #e5e5e5;
-  --sidebar-ring: rgba(108, 43, 255, 0.2);
+  --popover-foreground: #181816;
+  --primary: #181816;
+  --primary-foreground: #f7f6f3;
+  --secondary: #f6f5f1;
+  --secondary-foreground: #181816;
+  --muted: #f6f5f1;
+  --muted-foreground: #6a6a63;
+  --accent: #eceae4;
+  --accent-foreground: #181816;
+  --destructive: #b93a3a;
+  --border: rgba(24, 24, 22, 0.1);
+  --input: rgba(24, 24, 22, 0.2);
+  --ring: #3b5fc0;
+  --radius: 6px;
+  --sidebar: #f2f1ed;
+  --sidebar-foreground: #5c5c55;
+  --sidebar-primary: #181816;
+  --sidebar-primary-foreground: #f7f6f3;
+  --sidebar-accent: #eceae4;
+  --sidebar-accent-foreground: #181816;
+  --sidebar-border: rgba(24, 24, 22, 0.1);
+  --sidebar-ring: #3b5fc0;
 }
 
 .dark {
-  --background: #0b0b0d;
-  --foreground: #f4f4f6;
-  --card: #151518;
-  --card-foreground: #f4f4f6;
-  --popover: #151518;
-  --popover-foreground: #f4f4f6;
-  --primary: #6c2bff;
-  --primary-foreground: #ffffff;
-  --secondary: #1c1c21;
-  --secondary-foreground: #f4f4f6;
-  --muted: #1c1c21;
-  --muted-foreground: #a1a1aa;
-  --accent: #232329;
-  --accent-foreground: #f4f4f6;
-  --destructive: #ff8a8d;
-  --border: #2a2a30;
-  --input: #2a2a30;
-  --ring: rgba(169, 139, 255, 0.35);
-  --radius: 8px;
-  --sidebar: #1c1c21;
-  --sidebar-foreground: #f4f4f6;
-  --sidebar-primary: #6c2bff;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #232329;
-  --sidebar-accent-foreground: #f4f4f6;
-  --sidebar-border: #2a2a30;
-  --sidebar-ring: rgba(169, 139, 255, 0.35);
+  --background: #0a0a09;
+  --foreground: #e6e6e3;
+  --card: #131312;
+  --card-foreground: #e6e6e3;
+  --popover: #131312;
+  --popover-foreground: #e6e6e3;
+  --primary: #e6e6e3;
+  --primary-foreground: #0a0a09;
+  --secondary: #191918;
+  --secondary-foreground: #e6e6e3;
+  --muted: #191918;
+  --muted-foreground: #85857d;
+  --accent: #1c1c1b;
+  --accent-foreground: #e6e6e3;
+  --destructive: #e07a7a;
+  --border: rgba(255, 255, 250, 0.08);
+  --input: rgba(255, 255, 250, 0.16);
+  --ring: #6c8eef;
+  --radius: 6px;
+  --sidebar: #050505;
+  --sidebar-foreground: #a1a19a;
+  --sidebar-primary: #e6e6e3;
+  --sidebar-primary-foreground: #0a0a09;
+  --sidebar-accent: #1c1c1b;
+  --sidebar-accent-foreground: #e6e6e3;
+  --sidebar-border: rgba(255, 255, 250, 0.08);
+  --sidebar-ring: #6c8eef;
 }

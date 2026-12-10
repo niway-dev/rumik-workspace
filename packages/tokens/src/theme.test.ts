@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * `css/theme.css` maps the Niway StyleX tokens onto the shadcn CSS variables
+ * `css/theme.css` maps the Rumik StyleX tokens onto the shadcn CSS variables
  * that the shadcn-cssinjs components read. Every variable the registry
  * components reference must be defined for both `:root` (light) and `.dark`.
  */
@@ -58,18 +58,18 @@ describe("theme.css", () => {
     expect(valueOf(dark, name), `${name} in .dark`).toBeDefined();
   });
 
-  it("takes light and dark values from the Niway tokens", () => {
-    expect(valueOf(light, "--background")).toBe("#ffffff");
-    expect(valueOf(light, "--foreground")).toBe("#111111");
-    expect(valueOf(light, "--destructive")).toBe("#c62a2f");
-    expect(valueOf(light, "--radius")).toBe("8px");
-    expect(valueOf(dark, "--background")).toBe("#0b0b0d");
-    expect(valueOf(dark, "--foreground")).toBe("#f4f4f6");
+  it("takes light and dark values from v5 paper and obsidian", () => {
+    expect(valueOf(light, "--background")).toBe("#f7f6f3");
+    expect(valueOf(light, "--foreground")).toBe("#181816");
+    expect(valueOf(light, "--destructive")).toBe("#b93a3a");
+    expect(valueOf(light, "--radius")).toBe("6px");
+    expect(valueOf(dark, "--background")).toBe("#0a0a09");
+    expect(valueOf(dark, "--foreground")).toBe("#e6e6e3");
   });
 
-  it("uses the text-safe danger color for dark --destructive", () => {
-    // web-ui reads --destructive as text color (alerts, field errors), so dark
-    // mode needs the readable `danger` token, not the darker `dangerFill` fill.
-    expect(valueOf(dark, "--destructive")).toBe("#ff8a8d");
+  it("uses the v5 danger color for dark --destructive", () => {
+    // v5 has one danger value per theme, and it is readable as text on both
+    // backgrounds, so web-ui's text uses of --destructive need no separate fill.
+    expect(valueOf(dark, "--destructive")).toBe("#e07a7a");
   });
 });

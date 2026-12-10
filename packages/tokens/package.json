@@ -22,6 +22,7 @@
     "./css/desktop": "./css/tokens.desktop.css",
     "./stylex": "./stylex/tokens.stylex.ts",
     "./tokens.stylex": "./stylex/tokens.stylex.ts",
+    "./v5.stylex": "./stylex/v5.stylex.ts",
     "./css/theme.css": "./css/theme.css"
   },
   "publishConfig": {
@@ -32,6 +33,7 @@
       "./css/desktop": "./css/tokens.desktop.css",
       "./stylex": "./stylex/tokens.stylex.ts",
       "./tokens.stylex": "./stylex/tokens.stylex.ts",
+      "./v5.stylex": "./stylex/v5.stylex.ts",
       "./css/theme.css": "./css/theme.css"
     }
   },
