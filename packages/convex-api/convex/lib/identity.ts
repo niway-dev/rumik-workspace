@@ -20,7 +20,12 @@ export function jwtPayloadFromUser({ user }: { user: JwtUser }) {
  * Throws UNAUTHENTICATED for no identity, an unverified email, or no email.
  */
 export function verifiedIdentityFrom(identity: UserIdentity | null): VerifiedIdentity {
-  if (identity === null || identity.emailVerified !== true || !identity.email) {
+  if (
+    identity === null ||
+    identity.emailVerified !== true ||
+    typeof identity.email !== "string" ||
+    identity.email.trim() === ""
+  ) {
     throw appError("UNAUTHENTICATED", "Sign in with a verified email");
   }
   return {

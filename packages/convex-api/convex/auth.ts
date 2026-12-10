@@ -1,4 +1,4 @@
-// First statement: `convex/tsconfig.json` loads no Node types, so `process.env.SITE_URL` needs this
+// First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
 // module-scoped declaration.
 declare const process: { env: Record<string, string | undefined> };
 
@@ -9,15 +9,33 @@ import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
+import { requireAuthEnv } from "./lib/authEnv";
 import { jwtPayloadFromUser } from "./lib/identity";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
-export const createAuth = (ctx: GenericCtx<DataModel>, { optionsOnly } = { optionsOnly: false }) =>
-  betterAuth({
+/**
+ * `registerRoutes` calls `createAuth({})` while `http.ts` loads, before any deployment variable can
+ * be set on a fresh deployment, and only reads `options` from it. That call (and `optionsOnly`) must
+ * not throw; every real request gets a context and so a validated secret and site URL.
+ */
+function authEnvFor(ctx: GenericCtx<DataModel>, optionsOnly: boolean) {
+  if (optionsOnly || Object.keys(ctx).length === 0) {
+    return { secret: process.env.BETTER_AUTH_SECRET, siteUrl: process.env.SITE_URL };
+  }
+  return requireAuthEnv(process.env);
+}
+
+export const createAuth = (
+  ctx: GenericCtx<DataModel>,
+  { optionsOnly } = { optionsOnly: false },
+) => {
+  const { secret, siteUrl } = authEnvFor(ctx, optionsOnly);
+  return betterAuth({
     logger: { disabled: optionsOnly },
-    baseURL: process.env.SITE_URL,
-    trustedOrigins: [process.env.SITE_URL!],
+    secret,
+    baseURL: siteUrl,
+    trustedOrigins: siteUrl ? [siteUrl] : [],
     database: authComponent.adapter(ctx),
     emailAndPassword: { enabled: true, requireEmailVerification: true },
     emailVerification: {
@@ -36,6 +54,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>, { optionsOnly } = { optio
       }),
     ],
   });
+};
 
 export const getCurrentUser = query({
   args: {},

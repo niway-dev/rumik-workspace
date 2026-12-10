@@ -7,6 +7,7 @@ paths:
   - packages/convex-api/convex/auth.config.ts
   - packages/convex-api/convex/auth.ts
   - packages/convex-api/convex/http.ts
+  - packages/convex-api/convex/lib/authEnv.ts
   - packages/convex-api/convex/lib/errors.ts
   - packages/convex-api/convex/lib/identity.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
@@ -67,6 +68,6 @@ bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 
 ## Gotchas
 
-- **`SITE_URL` unset on the deployment:** sign-up fails with a Better Auth base URL error. Run the `convex env set SITE_URL` command above.
+- **`SITE_URL` or `BETTER_AUTH_SECRET` unset on the deployment:** `createAuth` throws an error naming the missing variable on every real request, so sign-up and sign-in fail closed. Without a secret Better Auth would sign tokens with a public default; without `SITE_URL` it would build verification links on the `.convex.site` origin. The check lives in `requireAuthEnv` (`convex/lib/authEnv.ts`). It is skipped for the registration call in `http.ts` and for `optionsOnly`, so the first `convex dev --once` still pushes before the variables exist. A trailing slash on `SITE_URL` is stripped, not rejected.
 - **Claims are verbatim, so `definePayload` must emit `emailVerified`:** `getAuthConfigProvider()` makes a `customJwt` provider, and Convex does not rename claims. A token with `email_verified` yields an identity with `email_verified` and no `emailVerified`, so `verifiedIdentityFrom` would refuse every user. `jwtPayloadFromUser` writes the camel-case name, and the round-trip test in `tests/identity.test.ts` fails if the two drift apart. Observed on a live deployment: the identity carries `emailVerified: true`.
-- **Sign-out goes to `/auth/login`:** `/` would hand a signed-out visitor to the `_authenticated` redirect anyway, which shows a second navigation.
+- **Sign-out goes to `/auth/login`:** the starter's sign-out used `navigate("/")`, which is a public route. It now goes to the login page, which is where the sign-out acceptance criterion says the user lands.

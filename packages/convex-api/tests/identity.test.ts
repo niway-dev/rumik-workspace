@@ -46,6 +46,9 @@ describe("verifiedIdentityFrom", () => {
 
     const { email: _email, ...withoutEmail } = verified;
     expectUnauthenticated(withoutEmail);
+
+    expectUnauthenticated({ ...verified, email: "   " });
+    expectUnauthenticated({ ...verified, email: 42 as unknown as string });
   });
 
   it("verifiedIdentityFrom lowercases the email", () => {
