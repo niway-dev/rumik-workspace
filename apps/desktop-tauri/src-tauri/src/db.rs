@@ -9,8 +9,8 @@ use crate::error::Result;
 /// leaves the database exactly as it was. Append new steps; never edit a shipped
 /// one.
 ///
-/// Column shapes mirror `packages/infra-db`'s Drizzle table and the Electron
-/// adapter, so every `ITodoRepository` adapter stays comparable: timestamps are
+/// Column shapes are this app's todo table, so every `ITodoRepository` adapter
+/// stays comparable: timestamps are
 /// epoch milliseconds, and `completed` is 0/1 because SQLite has no boolean type.
 const MIGRATIONS: &[&str] = &[
     // 1 — todos

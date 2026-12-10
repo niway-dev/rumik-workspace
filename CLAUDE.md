@@ -42,9 +42,8 @@ here):
 - `domain` never imports from `application` or `infra-*`
 - `application` never imports from `infra-*` (uses domain interfaces)
 - `infra-*` never imports from `application`
-- The desktop app is the other adapter of `ITodoRepository`, and runs the same `application`
-  use cases the server does: in `apps/desktop-tauri/` the use cases run in the webview over
-  `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
+- The desktop app is the adapter of `ITodoRepository`: in `apps/desktop-tauri/` the `application`
+  use cases run in the webview over `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
   and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
 
 ## Project-specific rules
@@ -116,6 +115,4 @@ here):
 
 ## Common Commands
 
-- `bun run db:push` — Push Drizzle schema to DB (run from monorepo root, NOT from `packages/infra-db/`). The `db:*` scripts wrap `varlock run --path apps/fullstack-fn-and-convex/ --filter=DATABASE_URL`, so DATABASE_URL resolves exactly as the app does (dotenv files, then `.env.local`, then process env) and no other variable is validated
-- `bun run db:studio` — Open Drizzle Studio to inspect DB
 - `bun run env:pull [--app=apps/<name>]` — generate that app's local dotenv file from Infisical `dev` (set `workspaceId` in `.infisical.json` first; refuses `--env=prod`; never writes the `.env.local` file)

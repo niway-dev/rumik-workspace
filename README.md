@@ -48,7 +48,7 @@ Bun + Turborepo monorepo, DDD + Hexagonal Architecture:
 - `apps/fullstack-fn-and-convex`: web app (TanStack Start server functions + Convex, StyleX).
 - `apps/desktop-tauri`: Tauri v2 desktop app; the Rust core owns an on-device SQLite database.
 - `apps/documentation`: docs site (Astro Starlight).
-- `packages/`: application, config, convex-api, domain, i18n, infra-auth, infra-db, tokens, web-ui.
+- `packages/`: application, config, convex-api, domain, i18n, tokens, web-ui.
 
 The dependency rule is strict: `domain <- application <- infra-*`, and only apps wire them
 together. See [CLAUDE.md](CLAUDE.md) and [.claude/architecture.md](.claude/architecture.md).
@@ -71,5 +71,4 @@ bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system librari
 - `bun run lint` / `bun run format`: lint / format
 - `bun run verify`: the one definition of green (lint, format check, env check, package builds,
   types, tests); the Lefthook pre-push runs it
-- `bun run db:push` / `db:studio` / `db:generate` / `db:migrate`: database
 - `bun run bundle:desktop-tauri`: build the desktop bundle

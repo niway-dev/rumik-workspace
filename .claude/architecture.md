@@ -12,8 +12,6 @@ A **Fullstack serverFn + Convex (apps/fullstack-fn-and-convex)** project (DDD + 
 
 - `domain/` — Pure: Zod schemas, types, constants, repository interfaces (leaf, no deps)
 - `application/` — Use cases (depend only on domain interfaces)
-- `infra-db/` — Drizzle schemas, repositories, mappers, Neon client
-- `infra-auth/` — Better Auth base config
 - `convex-api/` — Convex functions for the web app (Convex pattern)
 - `web-ui/` — Shared React UI (shadcn-cssinjs on StyleX) — exports built dist/
 - `i18n/` — Message catalogs + React provider; the non-React core export is for non-React consumers, and the Tauri core embeds the JSON catalogs for its tray

@@ -12,10 +12,11 @@ Rules that hold on this branch today.
 - **The dependency rule is strict:** `domain <- application <- infra-*`, and only the apps wire
   them together. `domain` imports no workspace package, `application` imports only `domain`,
   `infra-*` never imports `application`. _Enforced by:_ the `dependencies` and
-  `devDependencies` of `packages/domain/package.json`, `packages/application/package.json`,
-  `packages/infra-db/package.json` and `packages/infra-auth/package.json`, with `linker = "isolated"`
-  in `bunfig.toml` (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_ letting `infra-*` call use cases. _Reopen when:_ never (it keeps the
-  desktop app and the server running the same use cases).
+  `devDependencies` of `packages/domain/package.json` and `packages/application/package.json` (and
+  the `package.json` of any future `infra-*` package), with `linker = "isolated"` in `bunfig.toml`
+  (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_
+  letting `infra-*` call use cases. _Reopen when:_ never (it keeps the desktop app and any future
+  server adapter running the same use cases).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
   `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
@@ -24,6 +25,12 @@ Rules that hold on this branch today.
   field of `package.json` (the boundary itself is a rule for reviewers; no `ee/` exists yet).
   _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
   when:_ never for the core; the commercial pack's license is open.
+- **No mandatory Niway service:** the core runs on a self-hosted or customer-owned Convex
+  deployment without calling a Niway service or a central user database; the sync engine, the CLI
+  and the MCP server must keep that property when they are built. _Enforced by:_ auth runs in the
+  deployment's Better Auth component (`packages/convex-api/convex/auth.ts`) and Convex is the only
+  store; no package calls an external user service. _Rejected:_ a central auth or routing
+  database. _Reopen when:_ never.
 
 ## Planned invariants
 
@@ -34,10 +41,6 @@ in place into an invariant with a real _Enforced by:_.
   scope, conflicts and timestamps are decided on the Convex server. _Not built yet:_ layer 2 (the
   guard and its public allowlist). _Rejected:_ trusting client writes or client clocks. _Reopen
   when:_ never.
-- **No mandatory Niway service:** the core, the sync engine, the CLI, the MCP server and auth run
-  on a self-hosted or customer-owned Convex deployment without calling a Niway service or a central
-  user database. _Not built yet:_ layers 0 and 2 (auth inside each deployment). _Rejected:_ a
-  central auth or routing database. _Reopen when:_ never.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Not built yet:_ layer 1 (Markdown

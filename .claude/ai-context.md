@@ -5,10 +5,8 @@ link out, don't re-document.
 
 ## Auth today
 
-Better Auth runs inside the TanStack Start server functions of `apps/fullstack-fn-and-convex`
-(`src/lib/auth/`), backed by `packages/infra-auth` and `packages/infra-db` (Postgres). Convex holds
-the todos and categories data only. Moving auth into each Convex deployment is planned in layer 0 of
-the [scoped data model design](../docs/specs/2026-12-09-scoped-data-model-design.md), not built.
+Better Auth runs inside the Convex deployment (`packages/convex-api/convex/auth.ts`), and Convex is
+the only data store of the app.
 The reusable pattern notes are in the [general-knowledge hub](https://github.com/csdev19/general-knowledge).
 
 ## Data loading
