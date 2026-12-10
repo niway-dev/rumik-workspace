@@ -217,7 +217,7 @@ describe("issues", () => {
   });
 
   it("issue mutations write one operation and replay cleanly", async () => {
-    const { t, s, w, olivia, statuses, create, update } = await setup();
+    const { t, s, w, olivia, statuses, update } = await setup();
     const st = await statuses(s.teamA);
     const rowRev = (table: "statuses" | "labels" | "projects" | "issues", id: string) =>
       t.run(
