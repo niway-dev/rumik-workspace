@@ -1,19 +1,57 @@
 name: Deploy to Production
 
+# Gates, then deploys the Convex functions and the web app (Cloudflare Worker
+# `rumik-fullstack-fn-convex`) to production.
+#
+# Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
+# Trigger: called by release.yml when a release is created (ref = the release tag),
+# or run by hand from the Actions tab to redeploy a ref (default: the branch run on).
+# There is no push trigger.
+#
+# Order: `bun run verify` gates everything; Convex deploys before the Worker so the
+# new client never calls functions that are not there yet.
+#
+# ---------------------------------------------------------------------------
+# GitHub Environment `production` secrets:
+#   CONVEX_DEPLOY_KEY      production deploy key of the Convex deployment
+#   CLOUDFLARE_API_TOKEN   token allowed to edit Workers on the account
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
+# Repository variables:
+#   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
+#   VITE_CONVEX_SITE_URL   production Convex site URL (@public in the app schema)
+# Convex-side variables (SITE_URL, BETTER_AUTH_SECRET) live in the Convex
+# deployment, not here. Full table: docs/features/production-deploy.md.
+# ---------------------------------------------------------------------------
+
 on:
-  push:
-    branches:
-      - production
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to deploy
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to deploy (empty = the ref this run was started on)
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy-production:
-    name: Deploy to production
+    name: Verify and deploy to production
     runs-on: ubuntu-latest
     environment: production
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -23,8 +61,17 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify
+        run: bun run verify
+
       - name: Build packages only
         run: bun run build --filter='@rumik/*'
+
+      - name: Deploy Convex functions
+        working-directory: packages/convex-api
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: bunx convex deploy --yes
 
       - name: Build app
         working-directory: apps/fullstack-fn-and-convex

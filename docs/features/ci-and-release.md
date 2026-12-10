@@ -7,12 +7,13 @@ paths:
   - lefthook.yml
   - turbo.json
   - .github/workflows
+  - release-please-config.json
   - apps/desktop-tauri/scripts/verify-rust.sh
 ---
 
 ## What it does
 
-Decides where checks run and what blocks a release. The owner's machine runs the checks before every push; for a desktop release a Linux gate re-runs them on the exact tagged commit before anything is signed or published. No workflow reacts to a pull request, and the production deploy has no gate.
+Decides where checks run and what blocks a release. The owner's machine runs the checks before every push; for a desktop release a Linux gate re-runs them on the exact tagged commit before anything is signed or published. No workflow reacts to a pull request. `release.yml` versions the web app and Convex with release-please, and the production deploy it chains is gated by the same `verify` (see [production-deploy](production-deploy.md)).
 
 ## How it works
 
@@ -20,9 +21,9 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - The desktop app adds `verify:rust` (cargo fmt, clippy with warnings denied, cargo test, then a stale-`bindings.ts` check). The pre-push runs it only when a push touches `apps/desktop-tauri/src-tauri/` or `packages/i18n/messages/` (the tray embeds them).
 - `release-desktop-tauri.yml` runs on a `desktop-tauri-v*.*.*` tag or by dispatch. Its first job is a Linux gate: the tag-matches-`tauri.conf.json`-version check, `verify`, `verify:rust`. The macOS arm64 and x64 jobs `need` it, so a red gate spends no macOS minute and publishes nothing. They sign, notarize and attach DMGs, updater bundles and `latest.json` to a draft prerelease.
 - `ci-desktop-tauri.yml` and `pr-validation.yml` are `workflow_dispatch` only, for rehearsing a risky change (lockfile, workflows, `scripts/`, build config) in a clean environment.
-- `deploy-production.yml` deploys the app to Cloudflare on a push to the `production` branch, with no tag and no `verify` (see Gotchas).
+- `release.yml` runs on a push to `main`: release-please keeps a release pull request open, and merging it creates the `v<version>` tag and calls `deploy-production.yml` as a job. `deploy-production.yml` (callable, or dispatched by hand to redeploy a ref) runs `verify`, deploys Convex, then the Worker. It has no push trigger.
 - Callers of the checks: `lefthook.yml` and `release-desktop-tauri.yml` call `verify` and `verify:rust`; `ci-desktop-tauri.yml` calls `verify:rust` plus the app's own build and test; `pr-validation.yml` copies individual commands instead (see Gotchas).
-- Workflow headers name their tier, except `deploy-production.yml` (no header) and `release-desktop-tauri.yml` (a tier, no reopen condition).
+- Workflow headers name their tier; `release-desktop-tauri.yml` has a tier but no reopen condition.
 - Cache keys use inputs (`bun.lock`, `turbo.json`), never the commit SHA. Release jobs only restore. The Rust cache is saved only when `ci-desktop-tauri.yml` runs on `main`, so dispatch it there after a `Cargo.lock` change to warm the release gate.
 
 ## Decisions
@@ -36,7 +37,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 
 - **`bun run verify` is the one definition of green:** lint, format check, `env:check`, package builds, type-check, tests. A pre-push can be bypassed with `LEFTHOOK=0`.
 - **`pr-validation.yml` is not `verify`:** it runs lint, format, builds, types and tests but skips `env:check` (`.github/workflows/pr-validation.yml:54-68`), and its comment (`:33`) names a `cache-cleanup.yml` that does not exist.
-- **`deploy-production.yml` has no tier header and no `verify` gate:** a push to `production` builds and deploys without running tests.
+- **Tags made with `GITHUB_TOKEN` start no workflow:** that is why the deploy is a job in `release.yml`, and why `desktop-tauri-v*` tags are pushed by hand.
 - **Linux-only failures** (for example `cfg(target_os)` code that compiles on macOS) surface only on a release or a dispatch of `ci-desktop-tauri.yml`; run `bun run verify:rust` or dispatch it before pushing macOS-only Rust.
 - Release secrets live in the GitHub Environment `production`; the workflow header lists them. Without them the release fails on purpose. Windows and Linux are not released.
 - See also [desktop-tauri](desktop-tauri.md) for the updater and signing keys.

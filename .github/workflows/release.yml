@@ -1,0 +1,58 @@
+name: Release
+
+# Opens and maintains a release pull request from conventional commits on `main`
+# (release-please, manifest mode, root product only: the web app and Convex).
+# Merging that pull request creates the `v<version>` tag, the GitHub Release and
+# CHANGELOG.md, and this same workflow then calls the production deploy.
+#
+# Why the deploy is a job here and not triggered by the tag: a tag or release
+# created with the default GITHUB_TOKEN does not start other workflows. The
+# desktop app is not part of this flow; it keeps its own `desktop-tauri-v*` tag
+# (release-desktop-tauri.yml), pushed by hand for the same reason.
+#
+# Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
+# Trigger: push to `main`.
+# Secrets/variables: optional repository secret RELEASE_PLEASE_TOKEN (see the step);
+# the deploy job inherits what deploy-production.yml
+# reads from the `production` environment.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    name: Release PR and tag
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v4.4.1
+        with:
+          # The organization forbids GITHUB_TOKEN from creating pull requests, so the
+          # release pull request needs a personal access token (repository secret
+          # RELEASE_PLEASE_TOKEN: contents and pull requests write). Without it the
+          # step falls back to GITHUB_TOKEN and fails until the organization setting
+          # "Allow GitHub Actions to create and approve pull requests" is turned on.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  deploy:
+    name: Deploy release to production
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy-production.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
