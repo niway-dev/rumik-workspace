@@ -24,7 +24,6 @@ Every variable a Cloudflare app reads is declared once, in a committed `.env.sch
 - Varlock reads the dotenv files next to `wrangler.jsonc`: `.env`, then `.env.local` (later wins), and `process.env` beats both. `bunfig.toml` sets `env = false` so Bun does not load them a second time.
 - `bun run env:check` (part of `verify`) runs each app's `env:generate` (`varlock codegen`, schema only, no values) and fails when the committed generated file is stale or untracked; it restores the file it checked.
 - `bun run env:pull [--app=apps/<name>]` writes the app's `.env` from the Infisical `dev` environment, filtered by the app's tag across fixed folders. It writes atomically with mode 600, never touches `.env.local`, never pulls production, and prints key names and counts only.
-- The root `db:*` scripts run `varlock run --filter=DATABASE_URL` against this app's schema so Drizzle commands resolve `DATABASE_URL` the way the app does.
 
 ## Contracts
 

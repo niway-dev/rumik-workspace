@@ -19,7 +19,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - Root `verify` runs lint, `oxfmt --check`, `env:check`, the package builds (`@rumik/*`), type-check and tests (`turbo run test` plus the Bun script tests in `scripts/`). The Lefthook pre-push runs it on every push.
 - The desktop app adds `verify:rust` (cargo fmt, clippy with warnings denied, cargo test, then a stale-`bindings.ts` check). The pre-push runs it only when a push touches `apps/desktop-tauri/src-tauri/` or `packages/i18n/messages/` (the tray embeds them).
 - `release-desktop-tauri.yml` runs on a `desktop-tauri-v*.*.*` tag or by dispatch. Its first job is a Linux gate: the tag-matches-`tauri.conf.json`-version check, `verify`, `verify:rust`. The macOS arm64 and x64 jobs `need` it, so a red gate spends no macOS minute and publishes nothing. They sign, notarize and attach DMGs, updater bundles and `latest.json` to a draft prerelease.
-- `ci-desktop-tauri.yml`, `pr-validation.yml` and `pr-integration.yml` are `workflow_dispatch` only, for rehearsing a risky change (lockfile, workflows, `scripts/`, build config) in a clean environment. `pr-integration.yml` is also opt-in on a repository variable and a Neon test-branch secret.
+- `ci-desktop-tauri.yml` and `pr-validation.yml` are `workflow_dispatch` only, for rehearsing a risky change (lockfile, workflows, `scripts/`, build config) in a clean environment.
 - `deploy-production.yml` deploys the app to Cloudflare on a push to the `production` branch, with no tag and no `verify` (see Gotchas).
 - Callers of the checks: `lefthook.yml` and `release-desktop-tauri.yml` call `verify` and `verify:rust`; `ci-desktop-tauri.yml` calls `verify:rust` plus the app's own build and test; `pr-validation.yml` copies individual commands instead (see Gotchas).
 - Workflow headers name their tier, except `deploy-production.yml` (no header) and `release-desktop-tauri.yml` (a tier, no reopen condition).
@@ -36,7 +36,6 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 
 - **`bun run verify` is the one definition of green:** lint, format check, `env:check`, package builds, type-check, tests. A pre-push can be bypassed with `LEFTHOOK=0`.
 - **`pr-validation.yml` is not `verify`:** it runs lint, format, builds, types and tests but skips `env:check` (`.github/workflows/pr-validation.yml:54-68`), and its comment (`:33`) names a `cache-cleanup.yml` that does not exist.
-- **`pr-integration.yml` cannot pass as written:** line 58 runs `bun run test:integration:ci`, a script in no `package.json`; only `turbo.json` declares the task.
 - **`deploy-production.yml` has no tier header and no `verify` gate:** a push to `production` builds and deploys without running tests.
 - **Linux-only failures** (for example `cfg(target_os)` code that compiles on macOS) surface only on a release or a dispatch of `ci-desktop-tauri.yml`; run `bun run verify:rust` or dispatch it before pushing macOS-only Rust.
 - Release secrets live in the GitHub Environment `production`; the workflow header lists them. Without them the release fails on purpose. Windows and Linux are not released.

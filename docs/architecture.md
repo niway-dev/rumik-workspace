@@ -12,10 +12,11 @@ Rules that hold on this branch today.
 - **The dependency rule is strict:** `domain <- application <- infra-*`, and only the apps wire
   them together. `domain` imports no workspace package, `application` imports only `domain`,
   `infra-*` never imports `application`. _Enforced by:_ the `dependencies` and
-  `devDependencies` of `packages/domain/package.json`, `packages/application/package.json`,
-  `packages/infra-db/package.json` and `packages/infra-auth/package.json`, with `linker = "isolated"`
-  in `bunfig.toml` (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_ letting `infra-*` call use cases. _Reopen when:_ never (it keeps the
-  desktop app and the server running the same use cases).
+  `devDependencies` of `packages/domain/package.json` and `packages/application/package.json` (and
+  the `package.json` of any future `infra-*` package), with `linker = "isolated"` in `bunfig.toml`
+  (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_
+  letting `infra-*` call use cases. _Reopen when:_ never (it keeps the desktop app and any future
+  server adapter running the same use cases).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
   `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
@@ -36,7 +37,7 @@ in place into an invariant with a real _Enforced by:_.
   when:_ never.
 - **No mandatory Niway service:** the core, the sync engine, the CLI, the MCP server and auth run
   on a self-hosted or customer-owned Convex deployment without calling a Niway service or a central
-  user database. _Not built yet:_ layers 0 and 2 (auth inside each deployment). _Rejected:_ a
+  user database. _Enforced by:_ auth runs in the deployment's Better Auth component (`packages/convex-api/convex/auth.ts`) and Convex is the only store; no package calls an external user service. _Rejected:_ a
   central auth or routing database. _Reopen when:_ never.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI

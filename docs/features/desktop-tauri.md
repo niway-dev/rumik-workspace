@@ -12,7 +12,7 @@ paths:
 
 ## What it does
 
-A desktop app that keeps everything on the device: todos in a SQLite file, settings (locale and theme) in a JSON file, a translated tray menu, close-to-tray, and a background update check in release builds. It makes no network calls except that update check. It is the second adapter of the `ITodoRepository` port, next to the Postgres one in `packages/infra-db`.
+A desktop app that keeps everything on the device: todos in a SQLite file, settings (locale and theme) in a JSON file, a translated tray menu, close-to-tray, and a background update check in release builds. It makes no network calls except that update check. It is the app's own adapter of the `ITodoRepository` port in `packages/domain`; the server has no adapter of it.
 
 ## How it works
 
