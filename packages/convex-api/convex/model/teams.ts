@@ -89,7 +89,11 @@ export async function createTeamRows(
 }
 
 /** The team of this workspace, else `NOT_FOUND`. */
-async function loadTeam(ctx: ReadCtx, access: Access, teamId: string): Promise<Doc<"teams">> {
+export async function loadTeam(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+): Promise<Doc<"teams">> {
   const team = await ctx.db
     .query("teams")
     .withIndex("by_logical_id", (q) => q.eq("id", teamId))
@@ -113,7 +117,7 @@ async function loadLiveMember(ctx: ReadCtx, access: Access, memberId: string) {
 }
 
 /** The row of this member in this team, archived or not. */
-function findTeamMember(ctx: ReadCtx, access: Access, teamId: string, memberId: string) {
+export function findTeamMember(ctx: ReadCtx, access: Access, teamId: string, memberId: string) {
   return ctx.db
     .query("teamMembers")
     .withIndex("by_ws_team_member", (q) =>
@@ -134,7 +138,7 @@ async function assertKeyFree(ctx: ReadCtx, access: Access, key: string): Promise
  * Raises the member's access version and appends the one `member update` operation that carries
  * it. `member` is the row as read before the bump, so the new `rev` is `member.rev + 1`.
  */
-async function bumpMember(ctx: WriteCtx, member: Doc<"members">): Promise<void> {
+export async function bumpMember(ctx: WriteCtx, member: Doc<"members">): Promise<void> {
   const accessVersion = await ctx.sys.bumpAccessVersion(member.id);
   await ctx.sys.appendOperation({
     kind: "update",
@@ -254,6 +258,61 @@ export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { tea
   );
 }
 
+/**
+ * Inserts the `teamMembers` row for a member, or revives their archived one, and appends its one
+ * operation. `existing` is the row as read (archived or not found); it does not bump the member's
+ * access version: the caller does that with `bumpMember`.
+ */
+export async function writeTeamMember(
+  ctx: Pick<WriteCtx, "db" | "sys">,
+  access: Access,
+  teamId: string,
+  memberId: string,
+  existing: Doc<"teamMembers"> | null,
+  role: TeamRole,
+): Promise<void> {
+  const now = Date.now();
+  if (existing === null) {
+    const id = newLogicalId();
+    const row = {
+      id,
+      workspaceId: access.workspaceId,
+      scopeKey: scopeKey.team(teamId),
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: access.actor,
+      teamId,
+      memberId,
+      role,
+    };
+    await ctx.db.insert("teamMembers", row);
+    await ctx.sys.appendOperation({
+      kind: "create",
+      scopeKey: row.scopeKey,
+      rootKind: "teamMember",
+      rootId: id,
+      rootRev: 1,
+      entityKind: "teamMember",
+      entityId: id,
+      patch: { teamId, memberId, role },
+    });
+  } else {
+    const rev = existing.rev + 1;
+    await ctx.db.patch(existing._id, { archivedAt: undefined, role, rev, updatedAt: now });
+    await ctx.sys.appendOperation({
+      kind: "update",
+      scopeKey: scopeKey.team(teamId),
+      rootKind: "teamMember",
+      rootId: existing.id,
+      rootRev: rev,
+      entityKind: "teamMember",
+      entityId: existing.id,
+      patch: { archivedAt: null, role },
+    });
+  }
+}
+
 /** Lead or admin. An archived row is revived rather than inserted again. */
 export async function addTeamMember(
   ctx: WriteCtx,
@@ -268,48 +327,7 @@ export async function addTeamMember(
   if (existing !== null && existing.archivedAt === undefined) {
     throw appError("ALREADY_MEMBER", "The member is already in this team");
   }
-  const role = input.role ?? "member";
-  const now = Date.now();
-
-  if (existing === null) {
-    const id = newLogicalId();
-    const row = {
-      id,
-      workspaceId: access.workspaceId,
-      scopeKey: scopeKey.team(team.id),
-      rev: 1,
-      createdAt: now,
-      updatedAt: now,
-      createdBy: access.actor,
-      teamId: team.id,
-      memberId: target.id,
-      role,
-    };
-    await ctx.db.insert("teamMembers", row);
-    await ctx.sys.appendOperation({
-      kind: "create",
-      scopeKey: row.scopeKey,
-      rootKind: "teamMember",
-      rootId: id,
-      rootRev: 1,
-      entityKind: "teamMember",
-      entityId: id,
-      patch: { teamId: team.id, memberId: target.id, role },
-    });
-  } else {
-    const rev = existing.rev + 1;
-    await ctx.db.patch(existing._id, { archivedAt: undefined, role, rev, updatedAt: now });
-    await ctx.sys.appendOperation({
-      kind: "update",
-      scopeKey: scopeKey.team(team.id),
-      rootKind: "teamMember",
-      rootId: existing.id,
-      rootRev: rev,
-      entityKind: "teamMember",
-      entityId: existing.id,
-      patch: { archivedAt: null, role },
-    });
-  }
+  await writeTeamMember(ctx, access, team.id, target.id, existing, input.role ?? "member");
   await bumpMember(ctx, target);
   return null;
 }

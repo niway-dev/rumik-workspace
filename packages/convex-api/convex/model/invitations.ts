@@ -1,0 +1,297 @@
+import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
+import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import type { DataModel, Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import { appendOperationWith, type Access } from "../lib/guard";
+import type { VerifiedIdentity } from "../lib/identity";
+import { hashToken, newInviteToken } from "../lib/tokens";
+import { requireAdmin, requireOwner } from "./access";
+
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_TEAMS = 20;
+const MAX_DISPLAY_NAME = 80;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+type ReadCtx = {
+  db: GenericDatabaseReader<DataModel>;
+  sys: { db: GenericDatabaseReader<DataModel> };
+};
+type WriteCtx = {
+  db: GenericDatabaseWriter<DataModel>;
+  sys: { db: GenericDatabaseWriter<DataModel> };
+};
+
+const pending = (row: Doc<"invitations">) =>
+  row.acceptedAt === undefined && row.revokedAt === undefined;
+
+function loadTeamById(db: GenericDatabaseReader<DataModel>, teamId: string) {
+  return db
+    .query("teams")
+    .withIndex("by_logical_id", (q) => q.eq("id", teamId))
+    .first();
+}
+
+/** Admin only; an `admin` invitation needs an owner. Returns the token once; only its hash is stored. */
+export async function createInvitation(
+  ctx: WriteCtx,
+  access: Access,
+  input: { email: string; role: "admin" | "member"; teamIds: string[] },
+): Promise<{ invitationId: string; token: string }> {
+  requireAdmin(access);
+  if (input.role === "admin") requireOwner(access);
+  const email = input.email.trim().toLowerCase();
+  if (!EMAIL.test(email)) throw appError("VALIDATION", "email is not valid", { field: "email" });
+  const teamIds = [...new Set(input.teamIds)];
+  if (teamIds.length > MAX_TEAMS) {
+    throw appError("VALIDATION", `an invitation names at most ${MAX_TEAMS} teams`, {
+      field: "teamIds",
+    });
+  }
+  for (const teamId of teamIds) {
+    const team = await loadTeamById(ctx.db, teamId);
+    if (team === null || team.workspaceId !== access.workspaceId || team.archivedAt !== undefined) {
+      throw appError("NOT_FOUND", "Team not found");
+    }
+  }
+
+  // The member-by-email lookup has no index: a workspace has few members.
+  for (const status of ["active", "suspended"] as const) {
+    const members = await ctx.db
+      .query("members")
+      .withIndex("by_ws_status", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("status", status),
+      )
+      .collect();
+    if (members.some((member) => member.email.toLowerCase() === email)) {
+      throw appError("ALREADY_MEMBER", "That email already belongs to a member");
+    }
+  }
+
+  const now = Date.now();
+  const earlier = await ctx.sys.db
+    .query("invitations")
+    .withIndex("by_ws_email", (q) => q.eq("workspaceId", access.workspaceId).eq("email", email))
+    .collect();
+  for (const row of earlier) {
+    if (pending(row)) await ctx.sys.db.patch(row._id, { revokedAt: now });
+  }
+
+  const token = newInviteToken();
+  const id = newLogicalId();
+  await ctx.sys.db.insert("invitations", {
+    id,
+    workspaceId: access.workspaceId,
+    email,
+    role: input.role,
+    teamIds,
+    tokenHash: await hashToken(token),
+    invitedBy: access.member.id,
+    expiresAt: now + INVITATION_TTL_MS,
+    createdAt: now,
+  });
+  return { invitationId: id, token };
+}
+
+/** Admin only. Pending means not accepted and not revoked, so an expired one is listed. */
+export async function listInvitations(ctx: ReadCtx, access: Access) {
+  requireAdmin(access);
+  const rows = (
+    await ctx.sys.db
+      .query("invitations")
+      .withIndex("by_ws_email", (q) => q.eq("workspaceId", access.workspaceId))
+      .collect()
+  ).filter(pending);
+  const now = Date.now();
+  const result = [];
+  for (const row of rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
+    const teams: { teamId: string; name: string; archived: boolean }[] = [];
+    for (const teamId of row.teamIds) {
+      const team = await loadTeamById(ctx.db, teamId);
+      if (team === null) continue;
+      teams.push({ teamId, name: team.name, archived: team.archivedAt !== undefined });
+    }
+    result.push({
+      invitationId: row.id,
+      email: row.email,
+      role: row.role,
+      teamIds: row.teamIds,
+      teams,
+      expiresAt: row.expiresAt,
+      expired: row.expiresAt < now,
+      invitedBy: row.invitedBy,
+    });
+  }
+  return result;
+}
+
+/** Admin only. An unknown or foreign id is `NOT_FOUND`, an accepted one `CONFLICT`, a revoked one a no-op. */
+export async function revokeInvitation(
+  ctx: WriteCtx,
+  access: Access,
+  input: { invitationId: string },
+): Promise<null> {
+  const row = await ctx.sys.db
+    .query("invitations")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.invitationId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Invitation not found");
+  }
+  requireAdmin(access);
+  if (row.acceptedAt !== undefined) throw appError("CONFLICT", "Invitation was already accepted");
+  if (row.revokedAt !== undefined) return null;
+  await ctx.sys.db.patch(row._id, { revokedAt: Date.now() });
+  return null;
+}
+
+/** `a***@example.com`; a one-character local part keeps that character. */
+function emailHint(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
+async function findByToken(db: GenericDatabaseReader<DataModel>, token: string) {
+  const tokenHash = await hashToken(token);
+  return await db
+    .query("invitations")
+    .withIndex("by_token_hash", (q) => q.eq("tokenHash", tokenHash))
+    .first();
+}
+
+/**
+ * Runs for a caller who is not a member yet, through the raw reader: the holder of the token sees
+ * the workspace name, the role, the inviter's display name, an email hint and the expired flag.
+ * An unknown, revoked or accepted token is `null`.
+ */
+export async function previewInvitation(
+  ctx: { db: GenericDatabaseReader<DataModel> },
+  input: { token: string },
+) {
+  const invitation = await findByToken(ctx.db, input.token);
+  if (invitation === null || !pending(invitation)) return null;
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", invitation.workspaceId))
+    .first();
+  const inviter = await ctx.db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", invitation.invitedBy))
+    .first();
+  if (workspace === null) return null;
+  return {
+    workspaceName: workspace.name,
+    role: invitation.role,
+    invitedByName: inviter?.displayName ?? "",
+    emailHint: emailHint(invitation.email),
+    expired: invitation.expiresAt < Date.now(),
+  };
+}
+
+function displayNameFor(identity: VerifiedIdentity, email: string): string {
+  const name = identity.name?.trim() ?? "";
+  return (name === "" ? email.split("@")[0] : name).slice(0, MAX_DISPLAY_NAME);
+}
+
+/**
+ * Runs before the caller is a member, so `ctx.db` is the raw writer and every table is read and
+ * written through it. Checks in order: unknown, revoked or accepted token (`NOT_FOUND`), expired
+ * and email mismatch (`FORBIDDEN`), an active member row (`ALREADY_MEMBER`, nothing written), a
+ * suspended one (`MEMBER_REVOKED`). A `removed` row never blocks: a new member row is inserted.
+ */
+export async function acceptInvitation(
+  ctx: { db: GenericDatabaseWriter<DataModel> },
+  identity: VerifiedIdentity,
+  input: { token: string },
+): Promise<{ workspaceId: string; slug: string }> {
+  const invitation = await findByToken(ctx.db, input.token);
+  if (invitation === null || !pending(invitation)) {
+    throw appError("NOT_FOUND", "Invitation not found");
+  }
+  const now = Date.now();
+  if (invitation.expiresAt < now) throw appError("FORBIDDEN", "Invitation expired");
+  if (identity.email.toLowerCase() !== invitation.email.toLowerCase()) {
+    throw appError("FORBIDDEN", "This invitation was issued to another email");
+  }
+
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", invitation.workspaceId))
+    .first();
+  if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
+
+  const existing = (
+    await ctx.db
+      .query("members")
+      .withIndex("by_ws_user", (q) =>
+        q.eq("workspaceId", invitation.workspaceId).eq("userId", identity.tokenIdentifier),
+      )
+      .collect()
+  ).filter((member) => member.status !== "removed");
+  if (existing.some((member) => member.status === "active")) {
+    throw appError("ALREADY_MEMBER", "You are already a member of this workspace");
+  }
+  if (existing.length > 0) throw appError("MEMBER_REVOKED", "Membership is suspended");
+
+  const memberId = newLogicalId();
+  const actor: Actor = { kind: "member", id: memberId };
+  const displayName = displayNameFor(identity, invitation.email);
+  await ctx.db.insert("members", {
+    id: memberId,
+    workspaceId: invitation.workspaceId,
+    scopeKey: scopeKey.ws(),
+    rev: 1,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: actor,
+    userId: identity.tokenIdentifier,
+    email: invitation.email,
+    role: invitation.role,
+    status: "active",
+    accessVersion: 1,
+    displayName,
+  });
+  await appendOperationWith(ctx.db, invitation.workspaceId, actor, {
+    kind: "create",
+    scopeKey: scopeKey.ws(),
+    rootKind: "member",
+    rootId: memberId,
+    rootRev: 1,
+    entityKind: "member",
+    entityId: memberId,
+    // Member privacy: the feed reaches every reader of `ws`, so `email` and `userId` stay out.
+    patch: { role: invitation.role, status: "active", accessVersion: 1, displayName },
+  });
+
+  for (const teamId of invitation.teamIds) {
+    const team = await loadTeamById(ctx.db, teamId);
+    if (team === null || team.workspaceId !== invitation.workspaceId) continue;
+    if (team.archivedAt !== undefined) continue;
+    const id = newLogicalId();
+    const row = {
+      id,
+      workspaceId: invitation.workspaceId,
+      scopeKey: scopeKey.team(teamId),
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: actor,
+      teamId,
+      memberId,
+      role: "member" as const,
+    };
+    await ctx.db.insert("teamMembers", row);
+    await appendOperationWith(ctx.db, invitation.workspaceId, actor, {
+      kind: "create",
+      scopeKey: row.scopeKey,
+      rootKind: "teamMember",
+      rootId: id,
+      rootRev: 1,
+      entityKind: "teamMember",
+      entityId: id,
+      patch: { teamId, memberId, role: "member" },
+    });
+  }
+
+  await ctx.db.patch(invitation._id, { acceptedAt: now });
+  return { workspaceId: workspace.id, slug: workspace.slug };
+}
