@@ -77,7 +77,7 @@ const characterReference = (char: string) =>
  * the inner whitespace as a character reference and asks the neighbouring text to encode a
  * letter outside (`state.attentionEncodeSurroundingInfo`).
  */
-const strike: Handle = (node, _parent, state, info) => {
+const strike: Handle & { peek?: () => string } = (node, _parent, state, info) => {
   const tracker = state.createTracker(info);
   const exit = state.enter("strikethrough" as ConstructName);
   const open = tracker.move("~~");
@@ -105,6 +105,10 @@ const strike: Handle = (node, _parent, state, info) => {
   state.attentionEncodeSurroundingInfo = { before: head.outside, after: tail.outside };
   return open + between + "~~";
 };
+
+// Without a peek, mdast-util-to-markdown runs the handler on the next sibling with an empty
+// `before`/`after` to learn its first character, and that run leaves its encode request behind.
+strike.peek = () => "~";
 
 const serializer = unified()
   .use(remarkGfm)
@@ -341,5 +345,15 @@ export function prosemirrorToMarkdown(doc: MarkdownDocument): string {
       ...(isEmptyBody ? [] : content.map(block)),
     ],
   };
-  return serializer.stringify(root);
+  // The parser classifies a neighbour one UTF-16 unit at a time, so `strike` may ask for half of a
+  // surrogate pair to be encoded, and upstream writes `\uD83C&#xDF89;`. Join the halves back into
+  // one character reference.
+  return serializer
+    .stringify(root)
+    .replace(/([\uD800-\uDBFF])&#x(D[C-F][0-9A-F]{2});/g, (_, high: string, low: string) =>
+      characterReference(String.fromCharCode(high.charCodeAt(0), Number.parseInt(low, 16))),
+    )
+    .replace(/&#x(D[89AB][0-9A-F]{2});([\uDC00-\uDFFF])/g, (_, high: string, low: string) =>
+      characterReference(String.fromCharCode(Number.parseInt(high, 16), low.charCodeAt(0))),
+    );
 }

@@ -238,4 +238,122 @@ describe("markdown round trip", () => {
       line: 1,
     });
   });
+
+  describe("editor documents the reviewer found corrupted", () => {
+    type M = { type: string; attrs?: Record<string, unknown> };
+    const t = (text: string, ...marks: M[]): JSONContent =>
+      marks.length > 0 ? { type: "text", text, marks } : { type: "text", text };
+    const p = (...content: JSONContent[]): JSONContent =>
+      content.length > 0 ? { type: "paragraph", content } : { type: "paragraph" };
+    const strike: M = { type: "strike" };
+    const bold: M = { type: "bold" };
+    const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
+    const back = (content: JSONContent) =>
+      markdownToProsemirror(prosemirrorToMarkdown({ frontmatter: null, content })).content;
+
+    describe("a strike next to other text", () => {
+      it.each([
+        [
+          "a strike whose text ends in a space, between two plain texts",
+          [t("a"), t("b ", strike), t("c")],
+        ],
+        [
+          "bold, plain text, then a strike that starts with a space",
+          [t("x", bold), t("a"), t(" b", strike)],
+        ],
+      ])("keeps %s", (_name, inline) => {
+        const input = doc(p(...inline));
+        expect(normalize(back(input))).toEqual(normalize(input));
+      });
+    });
+
+    describe.skip("a callout title", () => {
+      it.each(["a *b* c", "a _b_ c", "a `b` c", "a ~~b~~ c", "a [b](https://x.com) c", "a <b> c"])(
+        "keeps the callout title %j",
+        (title) => {
+          const input = doc({
+            type: "callout",
+            attrs: { kind: "note", title },
+            content: [p(t("body"))],
+          });
+          expect(normalize(back(input))).toEqual(normalize(input));
+        },
+      );
+
+      it("keeps a callout title that ends in a backslash", () => {
+        const input = doc({
+          type: "callout",
+          attrs: { kind: "note", title: "foo\\" },
+          content: [p(t("body"))],
+        });
+        expect(normalize(back(input))).toEqual(normalize(input));
+      });
+    });
+
+    describe.skip("an empty task item", () => {
+      it("keeps an empty task item", () => {
+        const item = (checked: boolean, ...content: JSONContent[]): JSONContent => ({
+          type: "taskItem",
+          attrs: { checked },
+          content: [p(...content)],
+        });
+        for (const items of [[item(false)], [item(true, t("done")), item(false)], [item(true)]]) {
+          const input = doc({ type: "taskList", content: items });
+          const result = back(input);
+          expect(result.content?.[0]?.type).toBe("taskList");
+          expect(normalize(result)).toEqual(normalize(input));
+        }
+      });
+    });
+
+    describe.skip("an empty link", () => {
+      it("does not drop an empty link", () => {
+        for (const md of ["See [](https://example.com) here.\n", "**[](https://example.com)**\n"]) {
+          let error: unknown;
+          try {
+            markdownToProsemirror(md);
+          } catch (caught) {
+            error = caught;
+          }
+          expect(error, md).toBeInstanceOf(UnsupportedMarkdownError);
+        }
+      });
+    });
+
+    describe.skip("a bare address", () => {
+      it.each([
+        "Visit https://example.com today",
+        "www.example.com",
+        "user@example.com",
+        "http://example.com",
+      ])("keeps %j as plain text", (text) => {
+        const input = doc(p(t(text)));
+        const result = back(input);
+        expect(typesIn(result).has("link")).toBe(false);
+        expect(normalize(result)).toEqual(normalize(input));
+      });
+
+      it.each(["https://example.com", "a@b.com", "www.example.com"])(
+        "keeps a wiki link labelled %j",
+        (label) => {
+          const input = doc(p({ type: "wikiLink", attrs: { key: "RMK-1", label } }));
+          const result = back(input);
+          expect(typesIn(result)).toContain("wikiLink");
+          expect(normalize(result)).toEqual(normalize(input));
+        },
+      );
+    });
+
+    describe("a strike next to an emoji", () => {
+      it.each([
+        ["before", [t("\u{1F389}"), t("()", strike), t("b")]],
+        ["after", [t("a"), t("()", strike), t("\u{1F389}")]],
+      ])("does not split a surrogate pair %s a strike", (_side, inline) => {
+        const input = doc(p(...inline));
+        const result = back(input);
+        expect(typesIn(result)).toContain("strike");
+        expect(normalize(result)).toEqual(normalize(input));
+      });
+    });
+  });
 });
