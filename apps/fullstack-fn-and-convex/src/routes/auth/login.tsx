@@ -35,7 +35,7 @@ function LoginPage() {
       <Card style={styles.card}>
         <CardHeader>
           <CardTitle>Welcome back</CardTitle>
-          <CardDescription>Sign in to manage your todos.</CardDescription>
+          <CardDescription>Sign in to your workspace.</CardDescription>
         </CardHeader>
         <CardContent>
           <SignInForm />
@@ -56,7 +56,7 @@ export const Route = createFileRoute("/auth/login")({
   beforeLoad: async (ctx) => {
     const { isAuthenticated } = ctx.context;
     if (isAuthenticated) {
-      throw redirect({ to: "/todos" });
+      throw redirect({ to: "/" });
     }
   },
 });

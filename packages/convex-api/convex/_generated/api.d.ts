@@ -9,12 +9,13 @@
  */
 
 import type * as auth from "../auth.js";
-import type * as categories from "../categories.js";
 import type * as http from "../http.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_guard from "../lib/guard.js";
 import type * as lib_identity from "../lib/identity.js";
-import type * as todos from "../todos.js";
+import type * as lib_policy from "../lib/policy.js";
+import type * as lib_validators from "../lib/validators.js";
 
 import type {
   ApiFromModules,
@@ -24,12 +25,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
-  categories: typeof categories;
   http: typeof http;
   "lib/authEnv": typeof lib_authEnv;
   "lib/errors": typeof lib_errors;
+  "lib/guard": typeof lib_guard;
   "lib/identity": typeof lib_identity;
-  todos: typeof todos;
+  "lib/policy": typeof lib_policy;
+  "lib/validators": typeof lib_validators;
 }>;
 
 /**

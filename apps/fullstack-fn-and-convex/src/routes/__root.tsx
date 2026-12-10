@@ -43,7 +43,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   component: RootDocument,
   staleTime: 10 * 60 * 1000, // 10 minutes
   // NOTE: beforeLoad runs on every route tree evaluation. After sign-in,
-  // router.invalidate() re-runs this, then the login page's redirect to /todos
+  // router.invalidate() re-runs this, then the login page's redirect to /
   // triggers a second evaluation — resulting in 2 session fetches. This is
   // inherent to TanStack Router's redirect flow (beforeLoad is not subject to
   // staleTime like loaders). The cost is minimal since it only happens on
