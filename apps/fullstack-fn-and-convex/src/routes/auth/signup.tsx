@@ -34,7 +34,7 @@ export const Route = createFileRoute("/auth/signup")({
   beforeLoad: async (ctx) => {
     const { isAuthenticated } = ctx.context;
     if (isAuthenticated) {
-      throw redirect({ to: "/todos" });
+      throw redirect({ to: "/" });
     }
   },
 });
@@ -45,7 +45,7 @@ function SignUpPage() {
       <Card style={styles.card}>
         <CardHeader>
           <CardTitle>Create your account</CardTitle>
-          <CardDescription>Start tracking your todos in a minute.</CardDescription>
+          <CardDescription>Create an account to start or join a workspace.</CardDescription>
         </CardHeader>
         <CardContent>
           <SignUpForm />

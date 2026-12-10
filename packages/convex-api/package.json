@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "convex dev",
     "dev:setup": "convex dev --configure --until-success",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check-types": "tsc --noEmit -p convex"
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
+    "@rumik/domain": "workspace:*",
     "better-auth": "catalog:",
-    "convex": "catalog:"
+    "convex": "catalog:",
+    "convex-helpers": "0.1.139"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

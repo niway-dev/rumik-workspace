@@ -142,7 +142,7 @@ function HomePage() {
           </p>
           <div {...stylex.props(styles.ctas)}>
             {isAuthenticated ? (
-              <Link to="/todos">
+              <Link to="/">
                 <Button size="lg" style={styles.ctaButton}>
                   Go to Dashboard <ArrowRight {...stylex.props(styles.arrow)} />
                 </Button>
@@ -257,10 +257,10 @@ function HomePage() {
             </h2>
             <p {...stylex.props(styles.lead)}>
               {isAuthenticated
-                ? "Head to the dashboard to manage your todos."
-                : "Sign up and explore the Todo CRUD example to see server functions in action."}
+                ? "Head to your workspace."
+                : "Sign up to start a workspace or accept an invitation."}
             </p>
-            <Link to={isAuthenticated ? "/todos" : "/auth/signup"}>
+            <Link to={isAuthenticated ? "/" : "/auth/signup"}>
               <Button size="lg" style={styles.ctaButton}>
                 {isAuthenticated ? "Go to Dashboard" : "Create Free Account"}{" "}
                 <ArrowRight {...stylex.props(styles.arrow)} />
