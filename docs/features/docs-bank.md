@@ -51,6 +51,7 @@ These raise `UnsupportedMarkdownError` and nothing is imported. The first group 
 | `footnoteDefinition`, `footnoteReference`       | footnotes (`[^1]` and `[^1]: note`)                                                                    |
 | `linkReference`, `imageReference`, `definition` | reference links and images, and their definitions (`[c]: http://x`)                                    |
 | `tableAlign`                                    | a table with any aligned column (`:---:`)                                                              |
+| `tableExtraCell`                                | a table row with more cells than the header (a shorter row is padded with empty cells, as GFM says)    |
 | `callout:X`                                     | an alert whose kind `X` is not one of the five, or is lowercase (`callout:INFO`, `callout:note`)       |
 | any other mdast type                            | the `construct` is the node type                                                                       |
 | `callout:markup`                                | a callout title that has marks, links or images                                                        |

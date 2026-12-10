@@ -181,13 +181,21 @@ function list(node: List): JSONContent {
 
 function table(node: Table): JSONContent {
   if (node.align?.some((align) => align !== null)) fail("tableAlign", node);
-  const row = (tableRow: TableRow, index: number): JSONContent => ({
-    type: "tableRow",
-    content: tableRow.children.map((cell) => ({
-      type: index === 0 ? "tableHeader" : "tableCell",
-      content: [withContent({ type: "paragraph" }, inlineContent(cell.children))],
-    })),
-  });
+  const columns = node.children[0]?.children.length ?? 0;
+  const row = (tableRow: TableRow, index: number): JSONContent => {
+    // GFM: a short row is padded with empty cells; the cells past the header would be dropped.
+    const extra = tableRow.children[columns];
+    if (extra) fail("tableExtraCell", extra);
+    const cells = [...tableRow.children];
+    while (cells.length < columns) cells.push({ type: "tableCell", children: [] });
+    return {
+      type: "tableRow",
+      content: cells.map((cell) => ({
+        type: index === 0 ? "tableHeader" : "tableCell",
+        content: [withContent({ type: "paragraph" }, inlineContent(cell.children))],
+      })),
+    };
+  };
   return { type: "table", content: node.children.map(row) };
 }
 

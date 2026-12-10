@@ -181,6 +181,33 @@ describe("markdown round trip", () => {
     expect(typesIn(result).has("callout")).toBe(false);
   });
 
+  describe("a table whose rows differ in width", () => {
+    it("pads a short row with empty cells", () => {
+      const result = markdownToProsemirror("| a | b |\n| --- | --- |\n| 1 |\n").content;
+      const rows = result.content?.[0]?.content ?? [];
+      expect(rows.map((row) => row.content?.length)).toEqual([2, 2]);
+      expect(rows[1]?.content?.map((cell) => `${cell.type}:${textIn(cell)}`)).toEqual([
+        "tableCell:1",
+        "tableCell:",
+      ]);
+      const again = markdownToProsemirror(
+        prosemirrorToMarkdown({ frontmatter: null, content: result }),
+      );
+      expect(again.content).toEqual(result);
+    });
+
+    it("rejects a row with more cells than the header", () => {
+      let error: unknown;
+      try {
+        markdownToProsemirror("| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n");
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(UnsupportedMarkdownError);
+      expect(error).toMatchObject({ construct: "tableExtraCell", line: 3 });
+    });
+  });
+
   it.each(["> **[!NOTE]** x\n", "> `[!NOTE]` x\n"])("imports %j as a plain quote", (md) => {
     expect(markdownToProsemirror(md).content.content?.[0]?.type).toBe("blockquote");
   });
