@@ -22,12 +22,12 @@ A workspace holds members, each with a workspace role (`owner`, `admin` or `memb
 - Adding a suspended member is refused. Adding a member whose team row was archived revives that row.
 - Every role, status or team change bumps the member's `accessVersion` through `ctx.sys.bumpAccessVersion`, and appends one `update` operation that carries the new version. The patch never includes `email` or `userId`.
 - Each mutation appends one operation per root row it writes (`member` or `teamMember`), with that row's new `rev`. A no-op, such as a role change to the current role, writes nothing.
-- Removal archives: `archivedAt` is set on the member and on their team rows. No mutation deletes a row.
+- Removal archives: `removeMember` sets `status: "removed"` on the `members` row and sets `archivedAt` on that member's `teamMembers` rows. `removeTeamMember` sets `archivedAt` on its `teamMembers` row. No mutation deletes a row.
 
 ## Decisions
 
 - **An admin cannot act on an owner**: only an owner may suspend or remove an owner, so an admin cannot lock out the owner. _Rejected:_ spec §2 wording, where an owner or admin acts on any member. _Reopen when:_ the owner overrules it.
 - **A team may have no lead**: removing the last lead is allowed, and the team has no lead until someone adds one; admins can still manage it. _Rejected:_ blocking the last lead's removal. _Reopen when:_ a team needs an owner of record for notifications.
-- **`createWorkspace` creates the first team**: the creator names it and becomes its lead, so the new workspace can be written to at once. _Rejected:_ a workspace without a team until an admin creates one. _Reopen when:_ not recorded in the plan.
-- **An admin writes in a team only after adding themselves**: writes need team membership, while managing the team needs no membership. _Rejected:_ admins write everywhere. _Reopen when:_ not recorded in the plan.
+- **`createWorkspace` creates the first team**: the creator names it and becomes its lead, so the new workspace can be written to at once. _Rejected:_ a workspace without a team until an admin creates one. _Reopen when:_ a workspace without any team is wanted (for example an admin-only setup flow).
+- **An admin writes in a team only after adding themselves**: writes need team membership, while managing the team needs no membership. _Rejected:_ admins write everywhere. _Reopen when:_ the owner chooses admins writing in every team (the rejected alternative in the plan's overview).
 - **Removal archives, never deletes**: the archived row keeps the membership history, and the operations feed keeps pointing at it. _Rejected:_ deleting `teamMembers` rows. _Reopen when:_ log retention compaction exists.

@@ -140,7 +140,7 @@ describe("lastOwner", () => {
   });
 
   it("member changes write one operation each, archive team rows and hide emails", async () => {
-    const { t, workspaceId, oliviaId, add } = await setup();
+    const { t, workspaceId, add } = await setup();
     await add(CARL_ID, CARL, "member", "Carl");
     const teamId = await t.run(async (ctx) => (await ctx.db.query("teams").first())!.id);
     await insertTeamMember(t, {
@@ -174,6 +174,5 @@ describe("lastOwner", () => {
     );
     expect(row?.archivedAt).toBeTypeOf("number");
     expect(await olivia.query(api.members.listMembers, { workspaceId })).toHaveLength(1);
-    expect(oliviaId).toBeTruthy();
   });
 });
