@@ -92,20 +92,30 @@ describe("markdown round trip", () => {
     fc.assert(
       fc.property(documentArbitrary, (doc) => {
         const back = markdownToProsemirror(prosemirrorToMarkdown(doc));
+        expect(back.frontmatter).toBe(doc.frontmatter);
         expect(normalize(back.content)).toEqual(normalize(doc.content));
+        // The imported document is valid for the editor schema, not just equal to the input.
+        expect(() => editorSchema.nodeFromJSON(back.content).check()).not.toThrow();
       }),
-      { numRuns: 500 },
+      { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
     );
   });
 
-  // Round-trip failures the property found in the converters, kept as small cases.
+  // Round-trip failures the property found in the converters, kept as small cases. Each names the
+  // node or mark that must survive, so a case cannot pass by turning into plain paragraphs.
   it.each([
-    ["an ordered list that does not start at 1 after a paragraph", "- a\n\n  2. b\n"],
-    ["a strike-through that closes after punctuation before a letter", "~~a)~~&#x61;\n"],
-    ["a leading rule with no closing frontmatter fence", "---\n\n- a\n"],
-  ])("keeps %s", (_name, md) => {
+    [
+      "an ordered list that does not start at 1 after a paragraph",
+      "- a\n\n  2. b\n",
+      "orderedList",
+    ],
+    ["a strike-through that closes after punctuation before a letter", "~~a)~~&#x61;\n", "strike"],
+    ["a leading rule with no closing frontmatter fence", "---\n\n- a\n", "horizontalRule"],
+  ])("keeps %s", (_name, md, type) => {
     const first = markdownToProsemirror(md);
+    expect(typesIn(first.content)).toContain(type);
     const again = markdownToProsemirror(prosemirrorToMarkdown(first));
+    expect(typesIn(again.content)).toContain(type);
     expect(normalize(again.content)).toEqual(normalize(first.content));
   });
 
@@ -151,9 +161,11 @@ describe("markdown round trip", () => {
       expect(normalize(roundTrip(doc.content))).toEqual(normalize(doc));
     });
 
-    it("keeps the link when the label is empty", () => {
+    it("keeps the link, with no label, when the label is empty", () => {
       const back = roundTrip([paragraph(link(""))]);
-      expect(typesIn(back)).toContain("wikiLink");
+      expect(back.content?.[0]?.content).toEqual([
+        { type: "wikiLink", attrs: { key: "RMK-1", label: null } },
+      ]);
     });
   });
 
