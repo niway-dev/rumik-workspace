@@ -118,6 +118,45 @@ describe("markdown round trip", () => {
     expect(() => editorSchema.nodeFromJSON(doc.content).check()).not.toThrow();
   });
 
+  describe("a wiki link label", () => {
+    const link = (label: string | null): JSONContent => ({
+      type: "wikiLink",
+      attrs: { key: "RMK-1", label },
+    });
+    const paragraph = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+    const roundTrip = (content: JSONContent[]) =>
+      markdownToProsemirror(
+        prosemirrorToMarkdown({ frontmatter: null, content: { type: "doc", content } }),
+      ).content;
+
+    it.each(["a *b* c", "a_b_c", "a `b` c", "a <b> c"])(
+      "keeps the label %j as one link",
+      (label) => {
+        const doc = { type: "doc", content: [paragraph(link(label))] };
+        expect(normalize(roundTrip(doc.content))).toEqual(normalize(doc));
+      },
+    );
+
+    it("keeps a label with a pipe inside a table cell", () => {
+      const cell = (type: string): JSONContent => ({
+        type,
+        content: [paragraph(link("x|y"))],
+      });
+      const doc = {
+        type: "doc",
+        content: [
+          { type: "table", content: [{ type: "tableRow", content: [cell("tableHeader")] }] },
+        ],
+      };
+      expect(normalize(roundTrip(doc.content))).toEqual(normalize(doc));
+    });
+
+    it("keeps the link when the label is empty", () => {
+      const back = roundTrip([paragraph(link(""))]);
+      expect(typesIn(back)).toContain("wikiLink");
+    });
+  });
+
   // A quote is a callout only when the file writes the marker itself, not when the text reads like one.
   it.each(["[!NOTE] x", "[!INFO] x", "[!NOTE]"])("keeps an editor quote that says %s", (text) => {
     const doc = {
