@@ -156,10 +156,11 @@ export async function listTeamJoinRequests(
 }
 
 /**
- * Lead of the request's team or admin. Order: unknown request, not a manager, not pending,
- * requester not active (`MEMBER_REVOKED`), requester already in the team (`ALREADY_MEMBER`, the
- * request stays pending). Approving adds the `teamMembers` row (or revives an archived one) and
- * raises the requester's access version.
+ * Lead of the request's team or admin. Order: unknown request, not a manager, not pending. Approving
+ * then needs the requester to be active (`MEMBER_REVOKED`) and not in the team yet (`ALREADY_MEMBER`,
+ * the request stays pending), adds the `teamMembers` row (or revives an archived one) and raises the
+ * requester's access version. Declining skips those two checks, so a request whose requester was
+ * removed or suspended can still be cleared.
  */
 export async function decideJoinRequest(
   ctx: WriteCtx,
@@ -171,17 +172,16 @@ export async function decideJoinRequest(
   requireTeamManager(access, team.id);
   if (request.status !== "pending") throw appError("CONFLICT", "The request was already decided");
 
-  const requester = await ctx.db
-    .query("members")
-    .withIndex("by_logical_id", (q) => q.eq("id", request.memberId))
-    .first();
-  if (requester === null || requester.status !== "active") {
-    throw appError("MEMBER_REVOKED", "The requester is not an active member");
-  }
-  const { row, inTeam } = await isInTeam(ctx, access, team.id, requester.id);
-  if (inTeam) throw appError("ALREADY_MEMBER", "The requester is already in this team");
-
   if (input.approve) {
+    const requester = await ctx.db
+      .query("members")
+      .withIndex("by_logical_id", (q) => q.eq("id", request.memberId))
+      .first();
+    if (requester === null || requester.status !== "active") {
+      throw appError("MEMBER_REVOKED", "The requester is not an active member");
+    }
+    const { row, inTeam } = await isInTeam(ctx, access, team.id, requester.id);
+    if (inTeam) throw appError("ALREADY_MEMBER", "The requester is already in this team");
     await writeTeamMember(ctx, access, team.id, requester.id, row, "member");
     await bumpMember(ctx, requester);
   }

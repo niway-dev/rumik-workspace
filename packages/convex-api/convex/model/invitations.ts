@@ -40,7 +40,6 @@ export async function createInvitation(
   requireAdmin(access);
   if (input.role === "admin") requireOwner(access);
   const email = input.email.trim().toLowerCase();
-  if (!EMAIL.test(email)) throw appError("VALIDATION", "email is not valid", { field: "email" });
   const teamIds = [...new Set(input.teamIds)];
   if (teamIds.length > MAX_TEAMS) {
     throw appError("VALIDATION", `an invitation names at most ${MAX_TEAMS} teams`, {
@@ -53,6 +52,8 @@ export async function createInvitation(
       throw appError("NOT_FOUND", "Team not found");
     }
   }
+
+  if (!EMAIL.test(email)) throw appError("VALIDATION", "email is not valid", { field: "email" });
 
   // The member-by-email lookup has no index: a workspace has few members.
   for (const status of ["active", "suspended"] as const) {
@@ -219,14 +220,23 @@ export async function acceptInvitation(
     .first();
   if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
 
-  const existing = (
-    await ctx.db
+  // A row of this user, or of this email under another sign-in: neither may get a second member row.
+  const existing: Doc<"members">[] = [];
+  for (const status of ["active", "suspended"] as const) {
+    const rows = await ctx.db
       .query("members")
-      .withIndex("by_ws_user", (q) =>
-        q.eq("workspaceId", invitation.workspaceId).eq("userId", identity.tokenIdentifier),
+      .withIndex("by_ws_status", (q) =>
+        q.eq("workspaceId", invitation.workspaceId).eq("status", status),
       )
-      .collect()
-  ).filter((member) => member.status !== "removed");
+      .collect();
+    existing.push(
+      ...rows.filter(
+        (member) =>
+          member.userId === identity.tokenIdentifier ||
+          member.email.toLowerCase() === invitation.email.toLowerCase(),
+      ),
+    );
+  }
   if (existing.some((member) => member.status === "active")) {
     throw appError("ALREADY_MEMBER", "You are already a member of this workspace");
   }

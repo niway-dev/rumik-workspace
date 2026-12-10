@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 const code = (c: string) => ({ data: { code: c } });
 
@@ -252,5 +252,115 @@ describe("join requests", () => {
         approve: true,
       }),
     ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
+  it("writes no operations for requests, declines and cancels, and clears a removed requester's request", async () => {
+    const { t, s, w, olivia, alice } = await setup();
+    const before = await opCount(t);
+    const a = await alice.mutation(api.joinRequests.requestToJoinTeam, { ...w, teamId: s.teamB });
+    await alice.mutation(api.joinRequests.cancelJoinRequest, { ...w, requestId: a.requestId });
+    const b = await alice.mutation(api.joinRequests.requestToJoinTeam, { ...w, teamId: s.teamB });
+    await olivia.mutation(api.joinRequests.decideJoinRequest, {
+      ...w,
+      requestId: b.requestId,
+      approve: false,
+    });
+    expect(await opCount(t)).toBe(before);
+
+    // A request left by a member who was removed can be declined, but not approved.
+    const c = await alice.mutation(api.joinRequests.requestToJoinTeam, { ...w, teamId: s.teamB });
+    await olivia.mutation(api.members.removeMember, { ...w, memberId: s.alice.memberId });
+    await expect(
+      olivia.mutation(api.joinRequests.decideJoinRequest, {
+        ...w,
+        requestId: c.requestId,
+        approve: true,
+      }),
+    ).rejects.toMatchObject(code("MEMBER_REVOKED"));
+    await olivia.mutation(api.joinRequests.decideJoinRequest, {
+      ...w,
+      requestId: c.requestId,
+      approve: false,
+    });
+    expect(
+      await olivia.query(api.joinRequests.listTeamJoinRequests, { ...w, teamId: s.teamB }),
+    ).toEqual([]);
+
+    // A request of another workspace is NOT_FOUND for cancel and decide.
+    const other = t.withIdentity(identityFor("zed@example.com"));
+    const { workspaceId: otherWs } = await other.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Zed",
+      firstTeam: { name: "Z", key: "ZZ" },
+    });
+    const foreignTeam = await t.run(
+      async (ctx) => (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
+    );
+    const zedMember = await t.run(
+      async (ctx) =>
+        (await ctx.db.query("members").collect()).find((m) => m.workspaceId === otherWs)!,
+    );
+    const foreignRequestId = await t.run(async (ctx) => {
+      await ctx.db.insert("teamJoinRequests", {
+        id: "01900000-0000-7000-8000-00000000f001",
+        workspaceId: otherWs,
+        teamId: foreignTeam.id,
+        memberId: zedMember.id,
+        status: "pending",
+        createdAt: Date.now(),
+      });
+      return "01900000-0000-7000-8000-00000000f001";
+    });
+    await expect(
+      olivia.mutation(api.joinRequests.cancelJoinRequest, { ...w, requestId: foreignRequestId }),
+    ).rejects.toMatchObject(code("NOT_FOUND"));
+    await expect(
+      olivia.mutation(api.joinRequests.decideJoinRequest, {
+        ...w,
+        requestId: foreignRequestId,
+        approve: true,
+      }),
+    ).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+
+  it("approval writes one teamMember operation and one member update with new revs", async () => {
+    const { t, s, w, olivia, bob } = await setup();
+    // Bob is in A and B; drop him from B so his row is archived, then ask again.
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamB,
+      memberId: s.bob.memberId,
+    });
+    const { requestId } = await bob.mutation(api.joinRequests.requestToJoinTeam, {
+      ...w,
+      teamId: s.teamB,
+    });
+    const [archived] = await teamRows(t, s.teamB, s.bob.memberId);
+    const memberBefore = await memberRow(t, s.bob.memberId);
+    const opsBefore = await t.run((ctx) => ctx.db.query("operations").collect());
+    await olivia.mutation(api.joinRequests.decideJoinRequest, { ...w, requestId, approve: true });
+    const fresh = (await t.run((ctx) => ctx.db.query("operations").collect())).filter(
+      (op) => !opsBefore.some((old) => old._id === op._id),
+    );
+    expect(fresh).toHaveLength(2);
+    const teamOp = fresh.find((op) => op.rootKind === "teamMember")!;
+    expect(teamOp).toMatchObject({
+      kind: "update",
+      rootId: archived.id,
+      rootRev: archived.rev + 1,
+      scopeKey: `team:${s.teamB}`,
+      patch: { archivedAt: null, role: "member" },
+    });
+    const memberOp = fresh.find((op) => op.rootKind === "member")!;
+    expect(memberOp).toMatchObject({
+      kind: "update",
+      rootId: s.bob.memberId,
+      rootRev: memberBefore!.rev + 1,
+      scopeKey: "ws",
+      patch: { accessVersion: memberBefore!.accessVersion + 1 },
+    });
   });
 });

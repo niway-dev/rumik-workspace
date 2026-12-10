@@ -264,7 +264,7 @@ export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { tea
  * access version: the caller does that with `bumpMember`.
  */
 export async function writeTeamMember(
-  ctx: Pick<WriteCtx, "db" | "sys">,
+  ctx: WriteCtx,
   access: Access,
   teamId: string,
   memberId: string,

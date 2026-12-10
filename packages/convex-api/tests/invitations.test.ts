@@ -14,11 +14,14 @@ async function setup() {
   return { t, s, olivia, w };
 }
 
+async function setup2() {
+  const base = await setup();
+  return { ...base, alice: base.t.withIdentity(base.s.alice.identity) };
+}
+
 const invitationRows = (t: TestConvex) => t.run((ctx) => ctx.db.query("invitations").collect());
-const operationsOf = (t: TestConvex, rootKind: string) =>
-  t.run(async (ctx) =>
-    (await ctx.db.query("operations").collect()).filter((op) => op.rootKind === rootKind),
-  );
+const opCount = (t: TestConvex) =>
+  t.run(async (ctx) => (await ctx.db.query("operations").collect()).length);
 const memberByEmail = (t: TestConvex, email: string) =>
   t.run(async (ctx) =>
     (await ctx.db.query("members").collect()).filter((member) => member.email === email),
@@ -414,7 +417,6 @@ describe("invitations", () => {
     await expect(
       olivia.mutation(api.invitations.revokeInvitation, { ...w, invitationId: "nope" }),
     ).rejects.toMatchObject(code("NOT_FOUND"));
-    expect(s).toBeDefined();
   });
 
   it("a removed member can be re-invited and gets a new member row", async () => {
@@ -436,5 +438,82 @@ describe("invitations", () => {
     // The new row works through the guard.
     const teams = await t.withIdentity(s.alice.identity).query(api.teams.listTeams, w);
     expect(teams.find((team) => team.teamId === s.teamA)!.isMember).toBe(true);
+  });
+
+  it("writes no operations, refuses strangers and binds to the email under any sign-in", async () => {
+    const { t, s, olivia, alice, w } = await setup2();
+    // Creating and revoking an invitation writes no operation: the table is never synced.
+    const before = await opCount(t);
+    const inv = await olivia.mutation(api.invitations.createInvitation, {
+      ...w,
+      email: "quiet@example.com",
+      role: "member",
+      teamIds: [s.teamA],
+    });
+    await olivia.mutation(api.invitations.revokeInvitation, {
+      ...w,
+      invitationId: inv.invitationId,
+    });
+    expect(await opCount(t)).toBe(before);
+
+    // A plain member cannot revoke; an anonymous or unverified caller cannot accept.
+    const second = await olivia.mutation(api.invitations.createInvitation, {
+      ...w,
+      email: "quiet@example.com",
+      role: "member",
+      teamIds: [],
+    });
+    await expect(
+      alice.mutation(api.invitations.revokeInvitation, { ...w, invitationId: second.invitationId }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(
+      t.mutation(api.invitations.acceptInvitation, { token: second.token }),
+    ).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    await expect(
+      t
+        .withIdentity({ ...identityFor("quiet@example.com"), emailVerified: false })
+        .mutation(api.invitations.acceptInvitation, { token: second.token }),
+    ).rejects.toMatchObject(code("UNAUTHENTICATED"));
+
+    // A team of another workspace is NOT_FOUND.
+    const other = t.withIdentity(identityFor("zed@example.com"));
+    await other.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Zed",
+      firstTeam: { name: "Z", key: "ZZ" },
+    });
+    const foreignTeam = await t.run(
+      async (ctx) => (await ctx.db.query("teams").collect()).find((team) => team.key === "ZZ")!,
+    );
+    await expect(
+      olivia.mutation(api.invitations.createInvitation, {
+        ...w,
+        email: "late@example.com",
+        role: "member",
+        teamIds: [foreignTeam.id],
+      }),
+    ).rejects.toMatchObject(code("NOT_FOUND"));
+
+    // The invited email under another sign-in does not slip past a suspended or active row.
+    await olivia.mutation(api.members.suspendMember, { ...w, memberId: s.alice.memberId });
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("invitations").collect()).find(
+        (invitation) => invitation.id === second.invitationId,
+      )!;
+      await ctx.db.patch(row._id, { email: "alice@example.com" });
+    });
+    await expect(
+      t
+        .withIdentity({
+          ...identityFor("alice@example.com"),
+          tokenIdentifier: "test|another-sign-in",
+          subject: "test|another-sign-in",
+        })
+        .mutation(api.invitations.acceptInvitation, { token: second.token }),
+    ).rejects.toMatchObject(code("MEMBER_REVOKED"));
+    expect(await memberByEmail(t, "alice@example.com")).toHaveLength(1);
   });
 });
