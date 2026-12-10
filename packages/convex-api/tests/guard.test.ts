@@ -1,3 +1,4 @@
+import type { ScopeKey } from "@rumik/domain/scope";
 import { describe, expect, it } from "vitest";
 import type { QueryCtx } from "../convex/_generated/server";
 import {
@@ -387,27 +388,42 @@ describe("Sys", () => {
     expect(pointer).toMatchObject({ seq: 3, kind: "pointer", patch: { child: "c", headRev: 3 } });
 
     // A duplicate operationId is refused, even in another scope, and writes nothing.
+    const snapshot = () =>
+      t.run(async (ctx) => ({
+        operations: (await ctx.db.query("operations").collect()).length,
+        sequences: (await ctx.db.query("scopeSequences").collect())
+          .map((s) => [s.scopeKey, s.lastSeq])
+          .sort(),
+      }));
+    const before = await snapshot();
+    expect(before.operations).toBe(4);
     await expect(
       t.run(async (ctx) => {
         const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
-        await sys.appendOperation({ ...baseOp, operationId: "op-explicit" });
+        await sys.appendOperation({
+          ...baseOp,
+          scopeKey: `team:${TEAM_ID}`,
+          operationId: "op-explicit",
+        });
       }),
     ).rejects.toMatchObject({ data: { code: "CONFLICT" } });
-    expect(await t.run(async (ctx) => (await ctx.db.query("operations").collect()).length)).toBe(4);
+    expect(await snapshot()).toEqual(before);
 
     // A malformed scope key is refused before anything is written.
+    const malformed = "nope" as unknown as ScopeKey;
     await expect(
       t.run(async (ctx) => {
         const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
-        await sys.appendOperation({ ...baseOp, scopeKey: "nope" });
+        await sys.appendOperation({ ...baseOp, scopeKey: malformed });
       }),
     ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
     await expect(
       t.run(async (ctx) => {
         const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
-        await sys.appendOperation({ ...baseOp, kind: "exit", fromScopeKey: "nope" });
+        await sys.appendOperation({ ...baseOp, kind: "exit", fromScopeKey: malformed });
       }),
     ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
+    expect(await snapshot()).toEqual(before);
   });
 
   it("appendOperation refuses an empty or over-long operationId", async () => {
@@ -495,10 +511,12 @@ describe("wrappers", () => {
     const idQuery = identityQuery({ args: {}, handler });
     const idMutation = identityMutation({ args: {}, handler });
 
-    expect(wsQuery.__rumikGuard).toBe("workspace");
-    expect(wsMutation.__rumikGuard).toBe("workspace");
-    expect(idQuery.__rumikGuard).toBe("identity");
-    expect(idMutation.__rumikGuard).toBe("identity");
+    // The marker is read by the coverage test (07b), not part of the wrapper's declared type.
+    const markerOf = (fn: unknown) => (fn as { __rumikGuard?: string }).__rumikGuard;
+    expect(markerOf(wsQuery)).toBe("workspace");
+    expect(markerOf(wsMutation)).toBe("workspace");
+    expect(markerOf(idQuery)).toBe("identity");
+    expect(markerOf(idMutation)).toBe("identity");
 
     for (const fn of [wsQuery, wsMutation, idQuery, idMutation]) {
       expect(fn.isPublic).toBe(true);
