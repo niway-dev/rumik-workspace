@@ -12,7 +12,8 @@ name: Release
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
 # Trigger: push to `main`.
-# Secrets/variables: none here; the deploy job inherits what deploy-production.yml
+# Secrets/variables: optional repository secret RELEASE_PLEASE_TOKEN (see the step);
+# the deploy job inherits what deploy-production.yml
 # reads from the `production` environment.
 
 on:
@@ -36,6 +37,12 @@ jobs:
         id: release
         uses: googleapis/release-please-action@v4.4.1
         with:
+          # The organization forbids GITHUB_TOKEN from creating pull requests, so the
+          # release pull request needs a personal access token (repository secret
+          # RELEASE_PLEASE_TOKEN: contents and pull requests write). Without it the
+          # step falls back to GITHUB_TOKEN and fails until the organization setting
+          # "Allow GitHub Actions to create and approve pull requests" is turned on.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
