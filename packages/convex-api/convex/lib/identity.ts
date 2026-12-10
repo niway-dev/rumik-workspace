@@ -3,9 +3,21 @@ import { appError } from "./errors";
 
 export type VerifiedIdentity = { tokenIdentifier: string; email: string; name: string | null };
 
+/** The user fields Better Auth hands to `definePayload`. */
+type JwtUser = { email: string; emailVerified: boolean; name: string };
+
 /**
- * Pure. The only reader of `emailVerified`: Convex exposes the JWT claim `email_verified` under
- * that camel-case name. Throws UNAUTHENTICATED for no identity, an unverified email, or no email.
+ * Pure. The JWT claims Better Auth writes for a user. The component's `customJwt` provider passes
+ * claims through verbatim, so the camel-case `emailVerified` here is the exact name
+ * `ctx.auth.getUserIdentity()` returns and `verifiedIdentityFrom` reads.
+ */
+export function jwtPayloadFromUser({ user }: { user: JwtUser }) {
+  return { email: user.email, emailVerified: user.emailVerified, name: user.name };
+}
+
+/**
+ * Pure. The only reader of `emailVerified`, which is the claim `jwtPayloadFromUser` writes.
+ * Throws UNAUTHENTICATED for no identity, an unverified email, or no email.
  */
 export function verifiedIdentityFrom(identity: UserIdentity | null): VerifiedIdentity {
   if (identity === null || identity.emailVerified !== true || !identity.email) {

@@ -9,6 +9,7 @@ import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
+import { jwtPayloadFromUser } from "./lib/identity";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
@@ -30,11 +31,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>, { optionsOnly } = { optio
       convex({
         authConfig,
         jwt: {
-          definePayload: ({ user }) => ({
-            email: user.email,
-            email_verified: user.emailVerified,
-            name: user.name,
-          }),
+          definePayload: jwtPayloadFromUser,
         },
       }),
     ],

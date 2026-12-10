@@ -45,7 +45,7 @@ export const useSignOut = () => {
       queryClient.setQueryData(sessionKeys.session(), null);
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       await router.invalidate();
-      navigate({ to: "/" });
+      navigate({ to: "/auth/login" });
     },
   });
 };
