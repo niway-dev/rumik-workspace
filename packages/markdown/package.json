@@ -44,7 +44,6 @@
     "@tiptap/starter-kit": "3.35.2",
     "@types/mdast": "^4.0.4",
     "mdast-util-to-markdown": "2.1.2",
-    "mdast-util-to-string": "4.0.0",
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",

@@ -172,6 +172,15 @@ describe("markdown round trip", () => {
     expect(normalize(back.content)).toEqual(normalize(doc));
   });
 
+  it.each([
+    ["a linked image", "> [![[!x]](https://example.com/a.png)](https://example.com)\n"],
+    ["a marker split by a hard break", "> [!NOTE\\\n> ]\n"],
+  ])("keeps %s as a plain quote", (_name, md) => {
+    const result = markdownToProsemirror(md).content;
+    expect(result.content?.map((node) => node.type)).toEqual(["blockquote"]);
+    expect(typesIn(result).has("callout")).toBe(false);
+  });
+
   it.each(["> **[!NOTE]** x\n", "> `[!NOTE]` x\n"])("imports %j as a plain quote", (md) => {
     expect(markdownToProsemirror(md).content.content?.[0]?.type).toBe("blockquote");
   });
@@ -235,6 +244,19 @@ describe("markdown round trip", () => {
     // The callout kind is checked in document order too, not before every other construct.
     expect(first("> [!INFO]\n\n<div>x</div>\n")).toMatchObject({
       construct: "callout:INFO",
+      line: 1,
+    });
+    // So is a callout title with markup, in a later or an outer callout.
+    expect(first("<div>x</div>\n\n> [!NOTE] **bold**\n")).toMatchObject({
+      construct: "html",
+      line: 1,
+    });
+    expect(first("> [!NOTE] **outer**\n>\n> > [!TIP] **inner**\n")).toMatchObject({
+      construct: "callout:markup",
+      line: 1,
+    });
+    expect(first("> [!NOTE] **x**\n\n<div>x</div>\n")).toMatchObject({
+      construct: "callout:markup",
       line: 1,
     });
   });

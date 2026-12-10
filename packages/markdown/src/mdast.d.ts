@@ -5,6 +5,7 @@ export interface Callout extends Parent {
   type: "callout";
   kind: string;
   title: string | null;
+  markupLine?: number; // set when the marker line holds markup, which a title cannot
   children: (BlockContent | Callout)[]; // a quote nested in a callout is already a callout here
 }
 

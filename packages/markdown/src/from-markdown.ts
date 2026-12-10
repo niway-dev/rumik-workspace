@@ -192,6 +192,9 @@ function table(node: Table): JSONContent {
 }
 
 function callout(node: Callout): JSONContent {
+  if (node.markupLine !== undefined) {
+    throw new UnsupportedMarkdownError("callout:markup", node.markupLine);
+  }
   const kind = node.kind;
   // Case-sensitive: the marker is `[!NOTE]`, never `[!note]`.
   if (!CALLOUT_KINDS.some((known) => known.toUpperCase() === kind)) fail(`callout:${kind}`, node);

@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import fc from "fast-check";
 import type { MarkdownDocument } from "../index";
+import { CALLOUT_KINDS } from "../callout";
 import { markRank } from "../schema";
 
 /**
@@ -200,7 +201,6 @@ const blockquote: fc.Arbitrary<JSONContent> = containerBlocks(0, 1, 3, false).ma
   content,
 }));
 
-const CALLOUT_KINDS = ["note", "tip", "important", "warning", "caution"] as const;
 const callout: fc.Arbitrary<JSONContent> = fc
   .tuple(fc.constantFrom(...CALLOUT_KINDS), optionalWords, containerBlocks(0, 1, 3, false))
   .map(([kind, title, content]) => ({ type: "callout", attrs: { kind, title }, content }));
