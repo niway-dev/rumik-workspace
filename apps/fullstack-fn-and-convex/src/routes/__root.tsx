@@ -9,11 +9,9 @@ import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import * as stylex from "@stylexjs/stylex";
 import { Toaster } from "@rumik/web-ui";
 
-import Header from "../components/header";
 import appCss from "../index.css?url";
 import { getAuthSession } from "@/lib/auth/get-auth-session";
 import { authClient } from "@/lib/auth/auth-client";
-import { useSession } from "@/hooks/use-session";
 
 export interface RouterAppContext {
   queryClient: QueryClient;
@@ -66,10 +64,6 @@ const styles = stylex.create({
   shell: {
     minHeight: "100svh",
   },
-  // Clears the fixed header (48px).
-  main: {
-    paddingTop: "48px",
-  },
 });
 
 // Critical inline styles to prevent flash of unstyled content
@@ -83,8 +77,7 @@ const criticalStyles = `
 `;
 
 function RootDocument() {
-  const { token, isAuthenticated, convexQueryClient } = Route.useRouteContext();
-  const { session } = useSession();
+  const { token, convexQueryClient } = Route.useRouteContext();
 
   return (
     <ConvexBetterAuthProvider
@@ -99,12 +92,7 @@ function RootDocument() {
         </head>
         <body suppressHydrationWarning>
           <div {...stylex.props(styles.shell)}>
-            <Header
-              isAuthenticated={isAuthenticated}
-              userName={session?.user?.name ?? ""}
-              userEmail={session?.user?.email ?? ""}
-            />
-            <main {...stylex.props(styles.main)}>
+            <main>
               <Outlet />
             </main>
           </div>
