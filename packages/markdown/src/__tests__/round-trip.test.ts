@@ -109,6 +109,15 @@ describe("markdown round trip", () => {
     expect(normalize(again.content)).toEqual(normalize(first.content));
   });
 
+  it.each([
+    ["italic inside italic", "*a *b* c*\n"],
+    ["bold inside bold", "**a **b** c**\n"],
+    ["strike inside strike", "~~a ~~b~~ c~~\n"],
+  ])("imports %s as one mark the editor schema accepts", (_name, md) => {
+    const doc = markdownToProsemirror(md);
+    expect(() => editorSchema.nodeFromJSON(doc.content).check()).not.toThrow();
+  });
+
   // Every construct outside the schema, with the 1-based line where it starts.
   const unsupported: ReadonlyArray<readonly [string, string, string, number]> = [
     ["raw html", "a\n\n<div>x</div>\n", "html", 3],

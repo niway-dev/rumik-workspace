@@ -49,6 +49,8 @@ function atLeastOneBlock(blocks: JSONContent[]): JSONContent[] {
 }
 
 function withMark(marks: readonly Mark[], mark: Mark): Mark[] {
+  // `*a *b* c*` nests one emphasis in another; a text node holds each mark type once.
+  if (marks.some((existing) => existing.type === mark.type)) return [...marks];
   return [...marks, mark].sort((a, b) => markRank(a.type) - markRank(b.type));
 }
 
