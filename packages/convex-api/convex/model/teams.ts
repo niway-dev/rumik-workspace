@@ -1,7 +1,23 @@
 import { newLogicalId, scopeKey, type Actor } from "@rumik/domain/scope";
-import type { GenericDatabaseWriter } from "convex/server";
-import type { DataModel } from "../_generated/dataModel";
-import { appendOperationWith } from "../lib/guard";
+import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import type { DataModel, Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
+import { canRead } from "../lib/policy";
+import { requireAdmin, requireTeamManager } from "./access";
+import { validateName, validateUppercaseKey } from "./validation";
+
+type TeamRole = Doc<"teamMembers">["role"];
+
+type ReadCtx = { db: GenericDatabaseReader<DataModel> };
+type WriteCtx = {
+  db: GenericDatabaseWriter<DataModel>;
+  sys: {
+    db: GenericDatabaseWriter<DataModel>;
+    appendOperation: (op: AppendOperationInput) => Promise<unknown>;
+    bumpAccessVersion: (memberId: string) => Promise<number>;
+  };
+};
 
 /**
  * Inserts a team and its lead's `teamMembers` row through `writers.rows`, and their two `create`
@@ -70,4 +86,292 @@ export async function createTeamRows(
   });
 
   return { teamId };
+}
+
+/** The team of this workspace, else `NOT_FOUND`. */
+async function loadTeam(ctx: ReadCtx, access: Access, teamId: string): Promise<Doc<"teams">> {
+  const team = await ctx.db
+    .query("teams")
+    .withIndex("by_logical_id", (q) => q.eq("id", teamId))
+    .first();
+  if (team === null || team.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Team not found");
+  }
+  return team;
+}
+
+/** The member of this workspace that is not removed, else `NOT_FOUND`. */
+async function loadLiveMember(ctx: ReadCtx, access: Access, memberId: string) {
+  const member = await ctx.db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", memberId))
+    .first();
+  if (member === null || member.workspaceId !== access.workspaceId || member.status === "removed") {
+    throw appError("NOT_FOUND", "Member not found");
+  }
+  return member;
+}
+
+/** The row of this member in this team, archived or not. */
+function findTeamMember(ctx: ReadCtx, access: Access, teamId: string, memberId: string) {
+  return ctx.db
+    .query("teamMembers")
+    .withIndex("by_ws_team_member", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("teamId", teamId).eq("memberId", memberId),
+    )
+    .first();
+}
+
+async function assertKeyFree(ctx: ReadCtx, access: Access, key: string): Promise<void> {
+  const taken = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", key))
+    .first();
+  if (taken !== null) throw appError("CONFLICT", "Team key is already taken", { field: "key" });
+}
+
+/**
+ * Raises the member's access version and appends the one `member update` operation that carries
+ * it. `member` is the row as read before the bump, so the new `rev` is `member.rev + 1`.
+ */
+async function bumpMember(ctx: WriteCtx, member: Doc<"members">): Promise<void> {
+  const accessVersion = await ctx.sys.bumpAccessVersion(member.id);
+  await ctx.sys.appendOperation({
+    kind: "update",
+    scopeKey: scopeKey.ws(),
+    rootKind: "member",
+    rootId: member.id,
+    rootRev: member.rev + 1,
+    entityKind: "member",
+    entityId: member.id,
+    patch: { accessVersion },
+  });
+}
+
+/** Every team of the workspace, with the caller's own membership. */
+export async function listTeams(ctx: ReadCtx, access: Access) {
+  const teams = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId))
+    .collect();
+  return teams
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .map((team) => ({
+      teamId: team.id,
+      name: team.name,
+      key: team.key,
+      isMember: access.teamIds.has(team.id),
+      myRole: access.leadTeamIds.has(team.id)
+        ? ("lead" as const)
+        : access.teamIds.has(team.id)
+          ? ("member" as const)
+          : null,
+    }));
+}
+
+/** Admin only. The creator becomes the lead. */
+export async function createTeam(
+  ctx: WriteCtx,
+  access: Access,
+  input: { name: string; key: string },
+): Promise<{ teamId: string }> {
+  requireAdmin(access);
+  const name = validateName(input.name, "name");
+  const key = validateUppercaseKey(input.key, "key");
+  await assertKeyFree(ctx, access, key);
+  const { teamId } = await createTeamRows(
+    { rows: ctx.db, ops: ctx.sys.db },
+    access.workspaceId,
+    access.actor,
+    { name, key, leadMemberId: access.member.id },
+  );
+  await bumpMember(ctx, access.member);
+  return { teamId };
+}
+
+/** Lead or admin. Nothing changed writes nothing. */
+export async function updateTeam(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamId: string; name?: string; key?: string },
+): Promise<null> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  requireTeamManager(access, team.id);
+  const patch: { name?: string; key?: string } = {};
+  if (input.name !== undefined) {
+    const name = validateName(input.name, "name");
+    if (name !== team.name) patch.name = name;
+  }
+  if (input.key !== undefined) {
+    const key = validateUppercaseKey(input.key, "key");
+    if (key !== team.key) {
+      await assertKeyFree(ctx, access, key);
+      patch.key = key;
+    }
+  }
+  if (Object.keys(patch).length === 0) return null;
+
+  const rev = team.rev + 1;
+  await ctx.db.patch(team._id, { ...patch, rev, updatedAt: Date.now() });
+  await ctx.sys.appendOperation({
+    kind: "update",
+    scopeKey: scopeKey.ws(),
+    rootKind: "team",
+    rootId: team.id,
+    rootRev: rev,
+    entityKind: "team",
+    entityId: team.id,
+    patch,
+  });
+  return null;
+}
+
+/** Readers of the team only: the guarded reader would return `[]` silently, so this refuses. */
+export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { teamId: string }) {
+  const team = await loadTeam(ctx, access, input.teamId);
+  if (!access.isAdmin && !canRead(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No read access to this team");
+  }
+  const rows = (
+    await ctx.db
+      .query("teamMembers")
+      .withIndex("by_ws_team_member", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("teamId", team.id),
+      )
+      .collect()
+  ).filter((row) => row.archivedAt === undefined);
+  const result: { memberId: string; displayName: string; role: TeamRole }[] = [];
+  for (const row of rows) {
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_logical_id", (q) => q.eq("id", row.memberId))
+      .first();
+    if (member === null) continue;
+    result.push({ memberId: member.id, displayName: member.displayName, role: row.role });
+  }
+  return result.sort(
+    (a, b) => a.displayName.localeCompare(b.displayName) || a.memberId.localeCompare(b.memberId),
+  );
+}
+
+/** Lead or admin. An archived row is revived rather than inserted again. */
+export async function addTeamMember(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamId: string; memberId: string; role?: TeamRole },
+): Promise<null> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  requireTeamManager(access, team.id);
+  if (target.status === "suspended") throw appError("FORBIDDEN", "The member is suspended");
+  const existing = await findTeamMember(ctx, access, team.id, target.id);
+  if (existing !== null && existing.archivedAt === undefined) {
+    throw appError("ALREADY_MEMBER", "The member is already in this team");
+  }
+  const role = input.role ?? "member";
+  const now = Date.now();
+
+  if (existing === null) {
+    const id = newLogicalId();
+    const row = {
+      id,
+      workspaceId: access.workspaceId,
+      scopeKey: scopeKey.team(team.id),
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: access.actor,
+      teamId: team.id,
+      memberId: target.id,
+      role,
+    };
+    await ctx.db.insert("teamMembers", row);
+    await ctx.sys.appendOperation({
+      kind: "create",
+      scopeKey: row.scopeKey,
+      rootKind: "teamMember",
+      rootId: id,
+      rootRev: 1,
+      entityKind: "teamMember",
+      entityId: id,
+      patch: { teamId: team.id, memberId: target.id, role },
+    });
+  } else {
+    const rev = existing.rev + 1;
+    await ctx.db.patch(existing._id, { archivedAt: undefined, role, rev, updatedAt: now });
+    await ctx.sys.appendOperation({
+      kind: "update",
+      scopeKey: scopeKey.team(team.id),
+      rootKind: "teamMember",
+      rootId: existing.id,
+      rootRev: rev,
+      entityKind: "teamMember",
+      entityId: existing.id,
+      patch: { archivedAt: null, role },
+    });
+  }
+  await bumpMember(ctx, target);
+  return null;
+}
+
+/** Lead, admin, or the member themselves. Archives the row. */
+export async function removeTeamMember(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamId: string; memberId: string },
+): Promise<null> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  const row = await findTeamMember(ctx, access, team.id, target.id);
+  if (row === null || row.archivedAt !== undefined) {
+    throw appError("NOT_FOUND", "The member is not in this team");
+  }
+  if (target.id !== access.member.id) requireTeamManager(access, team.id);
+
+  const now = Date.now();
+  const rev = row.rev + 1;
+  await ctx.db.patch(row._id, { archivedAt: now, rev, updatedAt: now });
+  await ctx.sys.appendOperation({
+    kind: "archive",
+    scopeKey: scopeKey.team(team.id),
+    rootKind: "teamMember",
+    rootId: row.id,
+    rootRev: rev,
+    entityKind: "teamMember",
+    entityId: row.id,
+    patch: { archivedAt: now },
+  });
+  await bumpMember(ctx, target);
+  return null;
+}
+
+/** Lead or admin. The current role is a no-op. */
+export async function setTeamMemberRole(
+  ctx: WriteCtx,
+  access: Access,
+  input: { teamId: string; memberId: string; role: TeamRole },
+): Promise<null> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  const row = await findTeamMember(ctx, access, team.id, target.id);
+  if (row === null || row.archivedAt !== undefined) {
+    throw appError("NOT_FOUND", "The member is not in this team");
+  }
+  requireTeamManager(access, team.id);
+  if (row.role === input.role) return null;
+
+  const rev = row.rev + 1;
+  await ctx.db.patch(row._id, { role: input.role, rev, updatedAt: Date.now() });
+  await ctx.sys.appendOperation({
+    kind: "update",
+    scopeKey: scopeKey.team(team.id),
+    rootKind: "teamMember",
+    rootId: row.id,
+    rootRev: rev,
+    entityKind: "teamMember",
+    entityId: row.id,
+    patch: { role: input.role },
+  });
+  await bumpMember(ctx, target);
+  return null;
 }

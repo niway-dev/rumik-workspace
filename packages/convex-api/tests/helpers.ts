@@ -1,5 +1,7 @@
+import { newLogicalId } from "@rumik/domain/scope";
 import { convexTest } from "convex-test";
 import type { WithoutSystemFields } from "convex/server";
+import { api } from "../convex/_generated/api";
 import type { Doc, TableNames } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import type { VerifiedIdentity } from "../convex/lib/identity";
@@ -114,4 +116,100 @@ export function insertTeamMember(t: TestConvex, overrides: Overrides<"teamMember
     role: "member",
     ...overrides,
   });
+}
+
+type Person = { memberId: string; identity: ReturnType<typeof identityFor> };
+
+/**
+ * Olivia (owner, lead of teams A and B), Alice (member of A), Bob (member of A and B) and Carol
+ * (admin, in no team) in the workspace "Rumik Studio". Alice's, Bob's and Carol's rows are raw
+ * inserts, so no operation exists for them.
+ */
+export async function seedWorkspace(t: TestConvex) {
+  const oliviaIdentity = identityFor("olivia@example.com");
+  const olivia = t.withIdentity(oliviaIdentity);
+  const { workspaceId, slug } = await olivia.mutation(api.workspaces.createWorkspace, {
+    name: "Rumik Studio",
+    slug: "rumik",
+    issuePrefix: "RMK",
+    timezone: "UTC",
+    displayName: "Olivia",
+    firstTeam: { name: "Team A", key: "TMA" },
+  });
+  await olivia.mutation(api.teams.createTeam, { workspaceId, name: "Team B", key: "TMB" });
+
+  const ids = await t.run(async (ctx) => {
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_ws_user", (q) =>
+        q.eq("workspaceId", workspaceId).eq("userId", oliviaIdentity.tokenIdentifier),
+      )
+      .first();
+    const teamA = await ctx.db
+      .query("teams")
+      .withIndex("by_ws_key", (q) => q.eq("workspaceId", workspaceId).eq("key", "TMA"))
+      .first();
+    const teamB = await ctx.db
+      .query("teams")
+      .withIndex("by_ws_key", (q) => q.eq("workspaceId", workspaceId).eq("key", "TMB"))
+      .first();
+    if (member === null || teamA === null || teamB === null) throw new Error("seed rows missing");
+
+    const insert = async (name: string, role: "member" | "admin"): Promise<Person> => {
+      const identity = identityFor(`${name.toLowerCase()}@example.com`);
+      const memberId = newLogicalId();
+      const now = Date.now();
+      await ctx.db.insert("members", {
+        id: memberId,
+        workspaceId,
+        scopeKey: "ws",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: { kind: "system", id: "system" },
+        userId: identity.tokenIdentifier,
+        email: identity.email,
+        role,
+        status: "active",
+        accessVersion: 1,
+        displayName: name,
+      });
+      return { memberId, identity };
+    };
+    return {
+      oliviaMemberId: member.id,
+      teamA: teamA.id,
+      teamB: teamB.id,
+      alice: await insert("Alice", "member"),
+      bob: await insert("Bob", "member"),
+      carol: await insert("Carol", "admin"),
+    };
+  });
+
+  await olivia.mutation(api.teams.addTeamMember, {
+    workspaceId,
+    teamId: ids.teamA,
+    memberId: ids.alice.memberId,
+  });
+  await olivia.mutation(api.teams.addTeamMember, {
+    workspaceId,
+    teamId: ids.teamA,
+    memberId: ids.bob.memberId,
+  });
+  await olivia.mutation(api.teams.addTeamMember, {
+    workspaceId,
+    teamId: ids.teamB,
+    memberId: ids.bob.memberId,
+  });
+
+  return {
+    workspaceId,
+    slug,
+    teamA: ids.teamA,
+    teamB: ids.teamB,
+    olivia: { memberId: ids.oliviaMemberId, identity: oliviaIdentity } as Person,
+    alice: ids.alice,
+    bob: ids.bob,
+    carol: ids.carol,
+  };
 }

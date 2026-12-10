@@ -23,6 +23,7 @@ import type * as model_members from "../model/members.js";
 import type * as model_teams from "../model/teams.js";
 import type * as model_validation from "../model/validation.js";
 import type * as model_workspaces from "../model/workspaces.js";
+import type * as teams from "../teams.js";
 import type * as workspaces from "../workspaces.js";
 
 import type {
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   "model/teams": typeof model_teams;
   "model/validation": typeof model_validation;
   "model/workspaces": typeof model_workspaces;
+  teams: typeof teams;
   workspaces: typeof workspaces;
 }>;
 
