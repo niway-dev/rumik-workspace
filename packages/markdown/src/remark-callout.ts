@@ -1,0 +1,86 @@
+import type { Blockquote, Paragraph, PhrasingContent, Root, RootContent } from "mdast";
+import { toString } from "mdast-util-to-string";
+import type { Plugin } from "unified";
+import { UnsupportedMarkdownError } from "./errors";
+import type { Callout } from "./mdast";
+
+const MARKER = /^\[!([^\]\n]+)\]/;
+
+function mapBlocks(node: Root | RootContent, visit: (node: Blockquote) => RootContent): void {
+  if (!("children" in node)) return;
+  const children = node.children as RootContent[];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    mapBlocks(child, visit);
+    if (child.type === "blockquote") children[i] = visit(child);
+  }
+}
+
+/**
+ * Splits the first paragraph of a callout at its first line break. Returns the header line (the
+ * marker and the title, as text) and the phrasing that follows the break.
+ */
+function splitFirstLine(paragraph: Paragraph): { header: string; rest: PhrasingContent[] } | null {
+  const rest: PhrasingContent[] = [];
+  let header = "";
+  const children = paragraph.children;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!;
+    if (child.type === "break") {
+      rest.push(...children.slice(i + 1));
+      return { header, rest };
+    }
+    if (child.type !== "text") {
+      // Marks, images or links on the marker line: a title is plain text.
+      const at = "position" in child ? child.position : undefined;
+      throw new UnsupportedMarkdownError(
+        "callout:markup",
+        at?.start.line ?? paragraph.position?.start.line ?? 1,
+      );
+    }
+    const newline = child.value.indexOf("\n");
+    if (newline === -1) {
+      header += child.value;
+      continue;
+    }
+    header += child.value.slice(0, newline);
+    const after = child.value.slice(newline + 1);
+    if (after) rest.push({ type: "text", value: after });
+    rest.push(...children.slice(i + 1));
+    return { header, rest };
+  }
+  return { header, rest };
+}
+
+/**
+ * Turns a blockquote whose first paragraph starts with `[!KIND]` into a `callout` node. The kind
+ * is kept as written; `from-markdown.ts` rejects the ones outside the five known kinds, so the
+ * error comes in document order with every other unsupported construct.
+ */
+export const remarkCallout: Plugin<[], Root> = () => (tree) => {
+  mapBlocks(tree, (quote) => {
+    const first = quote.children[0];
+    if (first?.type !== "paragraph") return quote;
+    const match = MARKER.exec(toString(first));
+    if (!match) return quote;
+
+    const split = splitFirstLine(first);
+    if (!split) return quote;
+    const afterMarker = split.header.slice(match[0].length);
+    const title = afterMarker.trim();
+
+    const body: Blockquote["children"] = [];
+    if (split.rest.length > 0) {
+      body.push({ type: "paragraph", children: split.rest, position: first.position });
+    }
+    body.push(...quote.children.slice(1));
+
+    return {
+      type: "callout",
+      kind: match[1]!,
+      title: title === "" ? null : title,
+      children: body as Callout["children"],
+      position: quote.position,
+    };
+  });
+};

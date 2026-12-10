@@ -1,0 +1,224 @@
+import type { JSONContent } from "@tiptap/core";
+import type { ListItem, List, PhrasingContent, Root, RootContent, Table, TableRow } from "mdast";
+import remarkFrontmatter from "remark-frontmatter";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { CALLOUT_KINDS } from "./callout";
+import { UnsupportedMarkdownError } from "./errors";
+import type { Callout } from "./mdast";
+import { remarkCallout } from "./remark-callout";
+import { remarkWikiLink } from "./remark-wiki-link";
+import { markRank } from "./schema";
+
+export type MarkdownDocument = { frontmatter: string | null; content: JSONContent }; // content.type === "doc"
+
+type Mark = { type: string; attrs?: Record<string, unknown> };
+
+const processor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkFrontmatter)
+  .use(remarkCallout)
+  .use(remarkWikiLink);
+
+const emptyParagraph = (): JSONContent => ({ type: "paragraph" });
+
+function fail(construct: string, node: object): never {
+  const position =
+    "position" in node ? (node.position as { start: { line: number } } | undefined) : undefined;
+  throw new UnsupportedMarkdownError(construct, position?.start.line ?? 1);
+}
+
+/** A block container needs at least one block: an empty one gets an empty paragraph. */
+function atLeastOneBlock(blocks: JSONContent[]): JSONContent[] {
+  return blocks.length > 0 ? blocks : [emptyParagraph()];
+}
+
+function withMark(marks: readonly Mark[], mark: Mark): Mark[] {
+  return [...marks, mark].sort((a, b) => markRank(a.type) - markRank(b.type));
+}
+
+function sameMarks(a: readonly Mark[] | undefined, b: readonly Mark[] | undefined): boolean {
+  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+}
+
+function inlineNode(base: JSONContent, marks: readonly Mark[]): JSONContent {
+  return marks.length > 0 ? { ...base, marks: [...marks] } : base;
+}
+
+function phrasing(nodes: readonly PhrasingContent[], marks: readonly Mark[] = []): JSONContent[] {
+  const out: JSONContent[] = [];
+  for (const node of nodes) {
+    for (const item of phrasingNode(node, marks)) {
+      const previous = out[out.length - 1];
+      if (
+        item.type === "text" &&
+        previous?.type === "text" &&
+        sameMarks(previous.marks, item.marks)
+      ) {
+        previous.text = (previous.text ?? "") + (item.text ?? "");
+      } else {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+function phrasingNode(node: PhrasingContent, marks: readonly Mark[]): JSONContent[] {
+  switch (node.type) {
+    case "text":
+      return node.value === "" ? [] : [inlineNode({ type: "text", text: node.value }, marks)];
+    case "emphasis":
+      return phrasing(node.children, withMark(marks, { type: "italic" }));
+    case "strong":
+      return phrasing(node.children, withMark(marks, { type: "bold" }));
+    case "delete":
+      return phrasing(node.children, withMark(marks, { type: "strike" }));
+    case "link":
+      return phrasing(
+        node.children,
+        withMark(marks, { type: "link", attrs: { href: node.url, title: node.title ?? null } }),
+      );
+    case "inlineCode":
+      // The code mark excludes every other mark in the schema.
+      if (marks.length > 0) fail("codeWithMarks", node);
+      return node.value === ""
+        ? []
+        : [{ type: "text", text: node.value, marks: [{ type: "code" }] }];
+    case "break":
+      return [inlineNode({ type: "hardBreak" }, marks)];
+    case "image":
+      return [
+        inlineNode(
+          {
+            type: "image",
+            attrs: { src: node.url, alt: node.alt ?? "", title: node.title ?? null },
+          },
+          marks,
+        ),
+      ];
+    case "wikiLink":
+      return [inlineNode({ type: "wikiLink", attrs: { key: node.key, label: node.label } }, marks)];
+    default:
+      // html, footnoteReference, linkReference, imageReference and anything else.
+      return fail(node.type, node);
+  }
+}
+
+function inlineContent(nodes: readonly PhrasingContent[]): JSONContent[] | undefined {
+  const content = phrasing(nodes);
+  return content.length > 0 ? content : undefined;
+}
+
+function withContent(node: JSONContent, content: JSONContent[] | undefined): JSONContent {
+  return content ? { ...node, content } : node;
+}
+
+function blocks(nodes: readonly RootContent[]): JSONContent[] {
+  return nodes.map(block);
+}
+
+function listItemBlocks(item: ListItem): JSONContent[] {
+  const first = item.children[0];
+  // `paragraph block*`: an item may not start with another block.
+  if (first && first.type !== "paragraph") fail("listItemStart", first);
+  return atLeastOneBlock(blocks(item.children));
+}
+
+function list(node: List): JSONContent {
+  const checks = node.children.map((item) => typeof item.checked === "boolean");
+  if (checks.every(Boolean)) {
+    // A task list has no numbering: keeping it would drop the numbers.
+    if (node.ordered) fail("orderedTaskList", node);
+    return {
+      type: "taskList",
+      content: node.children.map((item) => ({
+        type: "taskItem",
+        attrs: { checked: item.checked === true },
+        content: listItemBlocks(item),
+      })),
+    };
+  }
+  // Some items carry a checkbox and some do not: a bulletList would drop the checkboxes.
+  if (checks.some(Boolean)) fail("taskListMixed", node);
+
+  const content = node.children.map((item) => ({
+    type: "listItem",
+    content: listItemBlocks(item),
+  }));
+  return node.ordered
+    ? { type: "orderedList", attrs: { start: node.start ?? 1 }, content }
+    : { type: "bulletList", content };
+}
+
+function table(node: Table): JSONContent {
+  if (node.align?.some((align) => align !== null)) fail("tableAlign", node);
+  const row = (tableRow: TableRow, index: number): JSONContent => ({
+    type: "tableRow",
+    content: tableRow.children.map((cell) => ({
+      type: index === 0 ? "tableHeader" : "tableCell",
+      content: [withContent({ type: "paragraph" }, inlineContent(cell.children))],
+    })),
+  });
+  return { type: "table", content: node.children.map(row) };
+}
+
+function callout(node: Callout): JSONContent {
+  const kind = node.kind;
+  // Case-sensitive: the marker is `[!NOTE]`, never `[!note]`.
+  if (!CALLOUT_KINDS.some((known) => known.toUpperCase() === kind)) fail(`callout:${kind}`, node);
+  return {
+    type: "callout",
+    attrs: { kind: kind.toLowerCase(), title: node.title },
+    content: atLeastOneBlock(blocks(node.children)),
+  };
+}
+
+function block(node: RootContent): JSONContent {
+  switch (node.type) {
+    case "paragraph":
+      return withContent({ type: "paragraph" }, inlineContent(node.children));
+    case "heading":
+      return withContent(
+        { type: "heading", attrs: { level: node.depth } },
+        inlineContent(node.children),
+      );
+    case "list":
+      return list(node);
+    case "blockquote":
+      return { type: "blockquote", content: atLeastOneBlock(blocks(node.children)) };
+    case "callout":
+      return callout(node);
+    case "code": {
+      // The info string after the language would be dropped.
+      if (node.meta) fail("codeMeta", node);
+      const code: JSONContent = { type: "codeBlock", attrs: { language: node.lang ?? null } };
+      return node.value === "" ? code : { ...code, content: [{ type: "text", text: node.value }] };
+    }
+    case "thematicBreak":
+      return { type: "horizontalRule" };
+    case "table":
+      return table(node);
+    default:
+      // html, footnoteDefinition, definition, math, yaml after the first node, and the rest.
+      return fail(node.type, node);
+  }
+}
+
+/** Throws UnsupportedMarkdownError on the first construct outside the schema. Never drops content. */
+export function markdownToProsemirror(markdown: string): MarkdownDocument {
+  const source = markdown.replace(/\r\n?/g, "\n");
+  const tree = processor.runSync(processor.parse(source)) as Root;
+
+  let frontmatter: string | null = null;
+  let body = tree.children;
+  const head = body[0];
+  if (head?.type === "yaml") {
+    frontmatter = head.value.replace(/\n+$/, "");
+    body = body.slice(1);
+  }
+
+  return { frontmatter, content: { type: "doc", content: atLeastOneBlock(blocks(body)) } };
+}
