@@ -9,6 +9,7 @@ import {
   assertNameFree,
   findReplay,
   parseContentScope,
+  requireLogicalId,
   stripSystem,
   type ReadCtx,
   type WriteCtx,
@@ -51,17 +52,18 @@ export async function createLabel(
   access: Access,
   input: { operationId: string; scopeKey: string; name: string; color: string },
 ): Promise<{ labelId: string }> {
-  const replay = await findReplay(ctx, access, input.operationId, {
-    kind: "create",
-    rootKind: "label",
-  });
-  if (replay !== null) return { labelId: replay.entityId };
-
   const scope = parseContentScope(input.scopeKey);
   if (scope.kind === "team") await loadTeam(ctx, access, scope.teamId);
   if (!canWriteLabel(access, input.scopeKey)) {
     throw appError("FORBIDDEN", "No permission to write this label");
   }
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "label",
+    scopeKey: input.scopeKey,
+  });
+  if (replay !== null) return { labelId: replay.entityId };
+  requireLogicalId(input.operationId, "operationId");
   const name = validateName(input.name, "name");
   const color = validateColor(input.color);
   assertNameFree(
@@ -71,7 +73,7 @@ export async function createLabel(
 
   const now = Date.now();
   const id = newLogicalId();
-  await ctx.db.insert("labels", {
+  const row = {
     id,
     workspaceId: access.workspaceId,
     scopeKey: input.scopeKey,
@@ -81,7 +83,8 @@ export async function createLabel(
     createdBy: access.actor,
     name,
     color,
-  });
+  };
+  await ctx.db.insert("labels", row);
   await ctx.sys.appendOperation({
     operationId: input.operationId,
     kind: "create",
@@ -91,7 +94,7 @@ export async function createLabel(
     rootRev: 1,
     entityKind: "label",
     entityId: id,
-    patch: { name, color },
+    patch: row,
   });
   return { labelId: id };
 }
@@ -101,17 +104,17 @@ export async function updateLabel(
   access: Access,
   input: { operationId: string; labelId: string; name?: string; color?: string },
 ): Promise<null> {
+  const label = await loadLabel(ctx, access, input.labelId);
+  if (!canWriteLabel(access, label.scopeKey)) {
+    throw appError("FORBIDDEN", "No permission to write this label");
+  }
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "label",
     rootId: input.labelId,
   });
   if (replay !== null) return null;
-
-  const label = await loadLabel(ctx, access, input.labelId);
-  if (!canWriteLabel(access, label.scopeKey)) {
-    throw appError("FORBIDDEN", "No permission to write this label");
-  }
+  requireLogicalId(input.operationId, "operationId");
   const patch: { name?: string; color?: string } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");

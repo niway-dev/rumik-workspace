@@ -5,7 +5,14 @@ import type { Access } from "../lib/guard";
 import { canWriteProject } from "../lib/policy";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder, validateName } from "./validation";
-import { findReplay, parseContentScope, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+import {
+  findReplay,
+  parseContentScope,
+  requireLogicalId,
+  stripSystem,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 
 type ProjectState = Doc<"projects">["state"];
 
@@ -58,12 +65,6 @@ export async function createProject(
     targetDate?: string;
   },
 ): Promise<{ projectId: string }> {
-  const replay = await findReplay(ctx, access, input.operationId, {
-    kind: "create",
-    rootKind: "project",
-  });
-  if (replay !== null) return { projectId: replay.entityId };
-
   const scope = parseContentScope(input.scopeKey);
   if (scope.kind === "team") {
     const team = await loadTeam(ctx, access, scope.teamId);
@@ -74,6 +75,13 @@ export async function createProject(
   if (!canWriteProject(access, input.scopeKey)) {
     throw appError("FORBIDDEN", "No permission to write this project");
   }
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "project",
+    scopeKey: input.scopeKey,
+  });
+  if (replay !== null) return { projectId: replay.entityId };
+  requireLogicalId(input.operationId, "operationId");
   const name = validateName(input.name, "name");
   if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
   if (input.targetDate !== undefined) validateDate(input.targetDate, "targetDate");
@@ -92,7 +100,7 @@ export async function createProject(
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
     ...(input.targetDate === undefined ? {} : { targetDate: input.targetDate }),
   };
-  await ctx.db.insert("projects", {
+  const row = {
     id,
     workspaceId: access.workspaceId,
     scopeKey: input.scopeKey,
@@ -101,7 +109,8 @@ export async function createProject(
     updatedAt: now,
     createdBy: access.actor,
     ...fields,
-  });
+  };
+  await ctx.db.insert("projects", row);
   await ctx.sys.appendOperation({
     operationId: input.operationId,
     kind: "create",
@@ -111,7 +120,7 @@ export async function createProject(
     rootRev: 1,
     entityKind: "project",
     entityId: id,
-    patch: fields,
+    patch: row,
   });
   return { projectId: id };
 }
@@ -129,17 +138,17 @@ export async function updateProject(
     targetDate?: string | null;
   },
 ): Promise<null> {
+  const project = await loadProject(ctx, access, input.projectId);
+  if (!canWriteProject(access, project.scopeKey)) {
+    throw appError("FORBIDDEN", "No permission to write this project");
+  }
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "project",
     rootId: input.projectId,
   });
   if (replay !== null) return null;
-
-  const project = await loadProject(ctx, access, input.projectId);
-  if (!canWriteProject(access, project.scopeKey)) {
-    throw appError("FORBIDDEN", "No permission to write this project");
-  }
+  requireLogicalId(input.operationId, "operationId");
 
   const set: Partial<Doc<"projects">> = {};
   const patch: Record<string, string | null> = {};

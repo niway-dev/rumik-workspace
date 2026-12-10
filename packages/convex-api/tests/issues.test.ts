@@ -81,6 +81,8 @@ describe("issues", () => {
     await create(alice, s.teamA, { assigneeMemberId: s.bob.memberId });
     await create(alice, s.teamA, { assigneeMemberId: s.carol.memberId });
     await bad(create(olivia, s.teamA, { assigneeMemberId: newLogicalId() }));
+    // Alice is an active member who is not in team B, so she cannot be assigned there.
+    await bad(create(olivia, s.teamB, { assigneeMemberId: s.alice.memberId }));
     await bad(create(alice, s.teamA, { projectId: newLogicalId() }));
     await bad(create(alice, s.teamA, { operationId: "not-a-uuid" }));
     await bad(create(alice, s.teamA, { issueId: "not-a-uuid" }));
@@ -329,6 +331,8 @@ describe("issues", () => {
       priority: 1,
       projectId: (project.result as { projectId: string }).projectId,
     });
+    // A later update raises the issue to rev 3; the first update's replay still says rev 2.
+    await update(olivia, issueId, { priority: 3 });
     // Replaying an update with another patch returns the first result and writes nothing.
     const opsBefore = (await ops(t)).length;
     const again = await olivia.mutation(api.issues.updateIssue, {
@@ -344,7 +348,19 @@ describe("issues", () => {
       olivia.mutation(api.issues.archiveIssue, { ...w, operationId, issueId }),
     );
 
-    // The same operationId used by another kind, workspace-foreign or another root is CONFLICT.
+    expect(issue.op.patch).toMatchObject({
+      id: issueId,
+      workspaceId: s.workspaceId,
+      scopeKey: `team:${s.teamA}`,
+      rev: 1,
+      createdBy: { kind: "member" },
+      number: 1,
+    });
+    expect(status.op.patch).toMatchObject({ id: status.op.rootId, rev: 1, teamId: s.teamA });
+    expect(label.op.patch).toMatchObject({ id: label.op.rootId, rev: 1, name: "bug" });
+    expect(project.op.patch).toMatchObject({ id: project.op.rootId, rev: 1, name: "Launch" });
+
+    // The same operationId used by another kind or another root is CONFLICT.
     const reused = newLogicalId();
     await olivia.mutation(api.labels.createLabel, {
       ...w,
@@ -361,7 +377,127 @@ describe("issues", () => {
         name: "P",
       }),
     ).rejects.toMatchObject(code("CONFLICT"));
+    // An update operation replayed as an archive (another kind of the same root) is CONFLICT.
+    await expect(
+      olivia.mutation(api.issues.archiveIssue, { ...w, operationId: upd.op.operationId, issueId }),
+    ).rejects.toMatchObject(code("CONFLICT"));
+    // A fresh update of the now archived issue is CONFLICT too.
     await expect(update(olivia, issueId, { title: "x" })).rejects.toMatchObject(code("CONFLICT"));
+  });
+
+  it("a replay never skips the access checks and the error precedence holds", async () => {
+    const { t, s, w, as, olivia, create, update } = await setup();
+    const alice = as(s.alice);
+    const carol = as(s.carol);
+    const inB = { operationId: newLogicalId(), issueId: newLogicalId() };
+    await olivia.mutation(api.issues.createIssue, {
+      ...w,
+      ...inB,
+      teamId: s.teamB,
+      title: "secret",
+    });
+    const statusOp = newLogicalId();
+    await olivia.mutation(api.statuses.createStatus, {
+      ...w,
+      operationId: statusOp,
+      teamId: s.teamB,
+      name: "Hidden",
+      category: "started",
+    });
+    const labelOp = newLogicalId();
+    await olivia.mutation(api.labels.createLabel, {
+      ...w,
+      operationId: labelOp,
+      scopeKey: `team:${s.teamB}`,
+      name: "hidden",
+      color: "#112233",
+    });
+    const before = (await ops(t)).length;
+    const bad = async (p: Promise<unknown>, c: string) =>
+      await expect(p).rejects.toMatchObject(code(c));
+
+    // Team B's operation ids give Alice (team A only) nothing, and another scope is CONFLICT.
+    await bad(create(alice, s.teamB, inB), "FORBIDDEN");
+    await bad(create(alice, s.teamA, inB), "CONFLICT");
+    await bad(
+      alice.mutation(api.statuses.createStatus, {
+        ...w,
+        operationId: statusOp,
+        teamId: s.teamB,
+        name: "Hidden",
+        category: "started",
+      }),
+      "FORBIDDEN",
+    );
+    await bad(
+      olivia.mutation(api.statuses.createStatus, {
+        ...w,
+        operationId: statusOp,
+        teamId: s.teamA,
+        name: "Hidden",
+        category: "started",
+      }),
+      "CONFLICT",
+    );
+    await bad(
+      olivia.mutation(api.labels.createLabel, {
+        ...w,
+        operationId: labelOp,
+        scopeKey: `team:${s.teamA}`,
+        name: "hidden",
+        color: "#112233",
+      }),
+      "CONFLICT",
+    );
+    expect((await ops(t)).length).toBe(before);
+
+    // Losing the team: replaying an old operation is NOT_FOUND, not the stored result.
+    const mine = { operationId: newLogicalId(), issueId: newLogicalId() };
+    await create(alice, s.teamA, mine);
+    const edit = newLogicalId();
+    await alice.mutation(api.issues.updateIssue, {
+      ...w,
+      operationId: edit,
+      issueId: mine.issueId,
+      patch: { title: "edited" },
+    });
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.alice.memberId,
+    });
+    await bad(create(alice, s.teamA, mine), "FORBIDDEN");
+    await bad(
+      alice.mutation(api.issues.updateIssue, {
+        ...w,
+        operationId: edit,
+        issueId: mine.issueId,
+        patch: { title: "edited" },
+      }),
+      "NOT_FOUND",
+    );
+
+    // Precedence: NOT_FOUND, then FORBIDDEN, then VALIDATION (a bad id never hides them).
+    await bad(create(carol, s.teamB, { operationId: "bad", issueId: "bad" }), "FORBIDDEN");
+    await bad(update(alice, inB.issueId, { title: "x" }), "NOT_FOUND");
+    await bad(
+      alice.mutation(api.issues.updateIssue, {
+        ...w,
+        operationId: "bad",
+        issueId: inB.issueId,
+        patch: { title: "x" },
+      }),
+      "NOT_FOUND",
+    );
+    await bad(update(alice, "bad", { title: "x" }), "NOT_FOUND");
+    await bad(
+      alice.mutation(api.issues.archiveIssue, {
+        ...w,
+        operationId: newLogicalId(),
+        issueId: "bad",
+      }),
+      "NOT_FOUND",
+    );
   });
 
   it("scopes writes: FORBIDDEN to readers, NOT_FOUND once the team is lost", async () => {

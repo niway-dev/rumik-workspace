@@ -16,7 +16,7 @@ import { loadProject } from "./projects";
 import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
-import { findReplay, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
 type Issue = Doc<"issues">;
 export type OperationMeta = { operationId: string; source: OperationSource; actor: Actor };
@@ -56,6 +56,13 @@ async function workspaceOf(ctx: ReadCtx, access: Access) {
     .first();
   if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
   return workspace;
+}
+
+/** The issue id is a client-minted UUIDv7 (the operation id is checked by `requireLogicalId`). */
+function requireIssueId(issueId: string): void {
+  if (!isLogicalId(issueId)) {
+    throw appError("VALIDATION", "issueId must be a UUIDv7", { field: "issueId" });
+  }
 }
 
 /** The issue of this workspace the caller can read, else `NOT_FOUND`. */
@@ -250,6 +257,7 @@ export async function applyIssueCreate(
   if (!canWrite(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No write access to this team");
   }
+  requireIssueId(input.issueId);
 
   const title = validateTitle(input.title);
   const priority = validatePriority(input.priority ?? 0);
@@ -273,13 +281,20 @@ export async function applyIssueCreate(
       ? await nextSortKey(ctx, access, team.id)
       : validateSortKey(input.sortKey);
 
-  const known = await ctx.sys.db
+  // Only an issue root counts: another kind of root with this id must not answer `CONFLICT`.
+  const knownOps = await ctx.sys.db
     .query("operations")
     .withIndex("by_ws_root", (q) =>
       q.eq("workspaceId", access.workspaceId).eq("rootId", input.issueId),
     )
+    .collect();
+  const knownRow = await ctx.sys.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.issueId))
     .first();
-  if (known !== null) throw appError("CONFLICT", "issueId is already used", { field: "issueId" });
+  if (knownRow !== null || knownOps.some((op) => op.rootKind === "issue")) {
+    throw appError("CONFLICT", "issueId is already used", { field: "issueId" });
+  }
 
   const workspace = await workspaceOf(ctx, access);
   const number = await ctx.sys.allocateIssueNumber();
@@ -303,7 +318,7 @@ export async function applyIssueCreate(
     ...(completion.canceledAt === undefined ? {} : { canceledAt: completion.canceledAt }),
   };
   const scope = scopeKey.team(team.id);
-  await ctx.db.insert("issues", {
+  const row = {
     id: input.issueId,
     workspaceId: access.workspaceId,
     scopeKey: scope,
@@ -312,7 +327,8 @@ export async function applyIssueCreate(
     updatedAt: now,
     createdBy: meta.actor,
     ...fields,
-  });
+  };
+  await ctx.db.insert("issues", row);
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -323,7 +339,7 @@ export async function applyIssueCreate(
     rootRev: 1,
     entityKind: "issue",
     entityId: input.issueId,
-    patch: fields,
+    patch: row,
   });
   return {
     issueId: input.issueId,
@@ -534,12 +550,17 @@ export async function createIssue(
   input: IssueCreateInput & { operationId: string },
 ): Promise<{ issueId: string; number: number; key: string }> {
   const { operationId, ...rest } = input;
-  requireIssueId(input.issueId);
+  const team = await loadTeam(ctx, access, input.teamId);
+  if (!canWrite(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
   const replay = await findReplay(ctx, access, operationId, {
     kind: "create",
     rootKind: "issue",
     rootId: input.issueId,
+    scopeKey: scopeKey.team(team.id),
   });
+  requireLogicalId(operationId, "operationId");
   if (replay !== null) {
     const workspace = await workspaceOf(ctx, access);
     const number = (replay.patch as { number: number }).number;
@@ -558,24 +579,22 @@ export async function createIssue(
   return { issueId, number, key };
 }
 
-function requireIssueId(issueId: string): void {
-  // `findReplay` validates the operation id; the issue id is the other client-minted id.
-  if (!isLogicalId(issueId))
-    throw appError("VALIDATION", "issueId must be a UUIDv7", { field: "issueId" });
-}
-
 export async function updateIssue(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; issueId: string; patch: IssuePatch },
 ): Promise<{ rev: number }> {
-  requireIssueId(input.issueId);
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "issue",
     rootId: input.issueId,
   });
   if (replay !== null) return { rev: replay.rootRev ?? 0 };
+  requireLogicalId(input.operationId, "operationId");
   return await applyIssueUpdate(ctx, access, input, appMeta(access, input.operationId));
 }
 
@@ -584,13 +603,17 @@ export async function archiveIssue(
   access: Access,
   input: { operationId: string; issueId: string },
 ): Promise<null> {
-  requireIssueId(input.issueId);
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "archive",
     rootKind: "issue",
     rootId: input.issueId,
   });
   if (replay !== null) return null;
+  requireLogicalId(input.operationId, "operationId");
   await applyIssueArchive(ctx, access, input, appMeta(access, input.operationId));
   return null;
 }
@@ -652,7 +675,11 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
     .withIndex("by_ws_root", (q) => q.eq("workspaceId", access.workspaceId).eq("rootId", issue.id))
     .collect();
   const kept = ops
-    .filter((op) => op.kind === "create" || op.kind === "update" || op.kind === "archive")
+    .filter(
+      (op) =>
+        op.rootKind === "issue" &&
+        (op.kind === "create" || op.kind === "update" || op.kind === "archive"),
+    )
     .sort((a, b) => b.seq - a.seq)
     .slice(0, ACTIVITY_LIMIT);
 

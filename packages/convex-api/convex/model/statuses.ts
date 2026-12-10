@@ -6,7 +6,14 @@ import type { Access } from "../lib/guard";
 import { canRead, canWriteStatus } from "../lib/policy";
 import { loadTeam } from "./teams";
 import { validateName } from "./validation";
-import { assertNameFree, findReplay, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+import {
+  assertNameFree,
+  findReplay,
+  requireLogicalId,
+  stripSystem,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 
 async function teamStatuses(ctx: ReadCtx, access: Access, teamId: string) {
   return await ctx.db
@@ -45,14 +52,15 @@ export async function createStatus(
   access: Access,
   input: { operationId: string; teamId: string; name: string; category: StatusCategory },
 ): Promise<{ statusId: string }> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  if (!canWriteStatus(access, team.id)) throw appError("FORBIDDEN", "Team lead role required");
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "create",
     rootKind: "status",
+    scopeKey: scopeKey.team(team.id),
   });
   if (replay !== null) return { statusId: replay.entityId };
-
-  const team = await loadTeam(ctx, access, input.teamId);
-  if (!canWriteStatus(access, team.id)) throw appError("FORBIDDEN", "Team lead role required");
+  requireLogicalId(input.operationId, "operationId");
   const name = validateName(input.name, "name");
   const existing = await teamStatuses(ctx, access, team.id);
   assertNameFree(
@@ -86,7 +94,7 @@ export async function createStatus(
     rootRev: 1,
     entityKind: "status",
     entityId: id,
-    patch: { teamId: team.id, name, category: input.category, position },
+    patch: row,
   });
   return { statusId: id };
 }
@@ -96,17 +104,17 @@ export async function updateStatus(
   access: Access,
   input: { operationId: string; statusId: string; name?: string; position?: number },
 ): Promise<null> {
+  const status = await loadStatus(ctx, access, input.statusId);
+  if (!canWriteStatus(access, status.teamId)) {
+    throw appError("FORBIDDEN", "Team lead role required");
+  }
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "status",
     rootId: input.statusId,
   });
   if (replay !== null) return null;
-
-  const status = await loadStatus(ctx, access, input.statusId);
-  if (!canWriteStatus(access, status.teamId)) {
-    throw appError("FORBIDDEN", "Team lead role required");
-  }
+  requireLogicalId(input.operationId, "operationId");
   const patch: { name?: string; position?: number } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");

@@ -33,15 +33,17 @@ export function stripSystem<T extends { _id: unknown; _creationTime: number }>(
 
 /**
  * The stored operation of an earlier call with this `operationId`, or `null`. A row of another
- * workspace, of another kind or root kind, or (when `rootId` is given) of another root is `CONFLICT`.
+ * workspace, of another kind or root kind, of another scope or (when `rootId` is given) of another
+ * root is `CONFLICT`. Callers run it after the target and write checks, so a replay never skips
+ * `NOT_FOUND` or `FORBIDDEN`; the format of an unknown `operationId` is checked by the caller with
+ * `requireLogicalId` once this returns `null`.
  */
 export async function findReplay(
   ctx: { sys: { db: GenericDatabaseReader<DataModel> } },
   access: Access,
   operationId: string,
-  expected: { kind: string; rootKind: string; rootId?: string },
+  expected: { kind: string; rootKind: string; rootId?: string; scopeKey?: string },
 ): Promise<Doc<"operations"> | null> {
-  requireLogicalId(operationId, "operationId");
   const op = await ctx.sys.db
     .query("operations")
     .withIndex("by_operation_id", (q) => q.eq("operationId", operationId))
@@ -51,7 +53,8 @@ export async function findReplay(
     op.workspaceId !== access.workspaceId ||
     op.kind !== expected.kind ||
     op.rootKind !== expected.rootKind ||
-    (expected.rootId !== undefined && op.rootId !== expected.rootId)
+    (expected.rootId !== undefined && op.rootId !== expected.rootId) ||
+    (expected.scopeKey !== undefined && op.scopeKey !== expected.scopeKey)
   ) {
     throw appError("CONFLICT", "operationId was used by another operation", { operationId });
   }

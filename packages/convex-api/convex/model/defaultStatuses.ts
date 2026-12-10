@@ -56,7 +56,7 @@ export async function insertDefaultStatuses(
       rootRev: 1,
       entityKind: "status",
       entityId: id,
-      patch: { teamId, name: row.name, category: row.category, position },
+      patch: row,
     });
   }
 }
