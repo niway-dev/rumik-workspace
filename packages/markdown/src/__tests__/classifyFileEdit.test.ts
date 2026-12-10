@@ -295,4 +295,147 @@ describe("classifyFileEdit", () => {
       { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
     );
   });
+
+  it("classifyFileEdit edge cases", () => {
+    const ID_C = "01900000-0000-7000-8000-00000000000c";
+    const classify = (input: Omit<MirrorScanInput, "hash">) =>
+      classifyMirrorScan({ ...input, hash });
+
+    // A tracked file whose frontmatter id was edited to another document's id is still classified
+    // by its manifest entry: an edit at head, a conflict when the head moved.
+    const editedAtHead = withId(ID_B, "changed\n");
+    expect(
+      classify({
+        manifest: [
+          entry("a.md", ID_A, 1, withId(ID_A)),
+          entry("b.md", ID_B, 1, withId(ID_B)),
+          entry("c.md", ID_C, 1, withId(ID_C)),
+        ],
+        files: [
+          { path: "a.md", content: editedAtHead },
+          { path: "b.md", content: withId(ID_B) },
+          { path: "c.md", content: editedAtHead },
+        ],
+        heads: new Map([
+          [ID_A, 1],
+          [ID_B, 1],
+          [ID_C, 4],
+        ]),
+      }),
+    ).toEqual([
+      { kind: "edit", path: "a.md", documentId: ID_A, baseRev: 1, doc: doc(editedAtHead) },
+      { kind: "unchanged", path: "b.md", documentId: ID_B },
+      {
+        kind: "conflict",
+        path: "c.md",
+        documentId: ID_C,
+        baseRev: 1,
+        headRev: 4,
+        doc: doc(editedAtHead),
+      },
+    ]);
+
+    // A manifest path that differs only by case from a scanned file is a different path.
+    expect(
+      classify({
+        manifest: [entry("Notes.md", ID_A, 1, PARAGRAPH)],
+        files: [{ path: "notes.md", content: PARAGRAPH }],
+        heads: new Map([[ID_A, 1]]),
+      }),
+    ).toEqual([
+      { kind: "deleted", path: "Notes.md", documentId: ID_A },
+      { kind: "newDocument", path: "notes.md", doc: doc(PARAGRAPH) },
+    ]);
+
+    // A head missing from `heads` (the document is not readable any more) is an edit.
+    expect(
+      classify({
+        manifest: [entry("a.md", ID_A, 3, PARAGRAPH)],
+        files: [{ path: "a.md", content: "changed\n" }],
+        heads: new Map(),
+      }),
+    ).toEqual([
+      { kind: "edit", path: "a.md", documentId: ID_A, baseRev: 3, doc: doc("changed\n") },
+    ]);
+
+    // An untracked file with the id of a missing path but an unparseable body is an importError,
+    // and the missing path is deleted.
+    const results = classify({
+      manifest: [entry("old.md", ID_A, 1, withId(ID_A))],
+      files: [{ path: "new.md", content: withId(ID_A, UNPARSEABLE) }],
+      heads: new Map([[ID_A, 1]]),
+    });
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      kind: "importError",
+      path: "new.md",
+      construct: "callout:INFO",
+    });
+    expect(results[1]).toEqual({ kind: "deleted", path: "old.md", documentId: ID_A });
+
+    // An empty manifest and no files give no results.
+    expect(classify({ manifest: [], files: [], heads: new Map() })).toEqual([]);
+
+    // A UTF-8 BOM before `---` is stripped, so the id is read and the file is the rename (and,
+    // the BOM never reaching the hash, an unchanged one).
+    expect(
+      classify({
+        manifest: [entry("old.md", ID_A, 2, withId(ID_A))],
+        files: [{ path: "new.md", content: `﻿${withId(ID_A)}` }],
+        heads: new Map([[ID_A, 2]]),
+      }),
+    ).toEqual([
+      {
+        kind: "rename",
+        fromPath: "old.md",
+        toPath: "new.md",
+        documentId: ID_A,
+        baseRev: 2,
+        doc: doc(withId(ID_A)),
+        changed: false,
+      },
+    ]);
+
+    // Two top-level `id:` lines are malformed: the untracked file is a newDocument.
+    const twoIds = `---\nid: ${ID_A}\nid: ${ID_B}\n---\n\n${PARAGRAPH}`;
+    expect(
+      classify({
+        manifest: [],
+        files: [{ path: "x.md", content: twoIds }],
+        heads: new Map(),
+      }),
+    ).toEqual([{ kind: "newDocument", path: "x.md", doc: doc(twoIds) }]);
+
+    // A tracked file whose only change is CRLF line endings is unchanged.
+    const multiline = "first\n\nsecond\n";
+    expect(
+      classify({
+        manifest: [entry("a.md", ID_A, 1, multiline)],
+        files: [{ path: "a.md", content: multiline.replace(/\n/g, "\r\n") }],
+        heads: new Map([[ID_A, 9]]),
+      }),
+    ).toEqual([{ kind: "unchanged", path: "a.md", documentId: ID_A }]);
+
+    // Two untracked files claim one missing path and the first by path does not parse: the first
+    // is an importError, the second is the rename, and the tracked path is not deleted.
+    const claimants = classify({
+      manifest: [entry("old.md", ID_A, 1, withId(ID_A))],
+      files: [
+        { path: "a-new.md", content: withId(ID_A, UNPARSEABLE) },
+        { path: "b-new.md", content: withId(ID_A, "moved\n") },
+      ],
+      heads: new Map([[ID_A, 1]]),
+    });
+    expect(claimants).toHaveLength(2);
+    expect(claimants[0]).toMatchObject({ kind: "importError", path: "a-new.md" });
+    expect(claimants[1]).toEqual({
+      kind: "rename",
+      fromPath: "old.md",
+      toPath: "b-new.md",
+      documentId: ID_A,
+      baseRev: 1,
+      doc: doc(withId(ID_A, "moved\n")),
+      changed: true,
+    });
+  });
 });
