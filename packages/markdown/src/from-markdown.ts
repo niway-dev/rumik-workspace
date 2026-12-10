@@ -233,7 +233,7 @@ function block(node: RootContent): JSONContent {
 export function markdownToProsemirror(markdown: string): MarkdownDocument {
   const source = markdown.replace(/\r\n?/g, "\n");
   const pipeline = HAS_FRONTMATTER.test(source) ? processor : bodyProcessor;
-  const tree = pipeline.runSync(pipeline.parse(source)) as Root;
+  const tree = pipeline.runSync(pipeline.parse(source), source) as Root;
 
   let frontmatter: string | null = null;
   let body = tree.children;

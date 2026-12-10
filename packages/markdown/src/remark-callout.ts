@@ -57,10 +57,15 @@ function splitFirstLine(paragraph: Paragraph): { header: string; rest: PhrasingC
  * is kept as written; `from-markdown.ts` rejects the ones outside the five known kinds, so the
  * error comes in document order with every other unsupported construct.
  */
-export const remarkCallout: Plugin<[], Root> = () => (tree) => {
+export const remarkCallout: Plugin<[], Root> = () => (tree, file) => {
+  const source = String(file.value);
   mapBlocks(tree, (quote) => {
     const first = quote.children[0];
     if (first?.type !== "paragraph") return quote;
+    // The marker is the file's own `[!`. Text that reads `[!NOTE]` (escaped as `\[!NOTE]`, or
+    // inside bold or code) is a plain quote: the parser drops the escape, so only the source tells.
+    const offset = first.position?.start.offset;
+    if (offset === undefined || !source.startsWith("[!", offset)) return quote;
     const match = MARKER.exec(toString(first));
     if (!match) return quote;
 

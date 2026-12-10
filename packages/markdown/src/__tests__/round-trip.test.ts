@@ -118,6 +118,25 @@ describe("markdown round trip", () => {
     expect(() => editorSchema.nodeFromJSON(doc.content).check()).not.toThrow();
   });
 
+  // A quote is a callout only when the file writes the marker itself, not when the text reads like one.
+  it.each(["[!NOTE] x", "[!INFO] x", "[!NOTE]"])("keeps an editor quote that says %s", (text) => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          type: "blockquote",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+      ],
+    };
+    const back = markdownToProsemirror(prosemirrorToMarkdown({ frontmatter: null, content: doc }));
+    expect(normalize(back.content)).toEqual(normalize(doc));
+  });
+
+  it.each(["> **[!NOTE]** x\n", "> `[!NOTE]` x\n"])("imports %j as a plain quote", (md) => {
+    expect(markdownToProsemirror(md).content.content?.[0]?.type).toBe("blockquote");
+  });
+
   // Every construct outside the schema, with the 1-based line where it starts.
   const unsupported: ReadonlyArray<readonly [string, string, string, number]> = [
     ["raw html", "a\n\n<div>x</div>\n", "html", 3],
