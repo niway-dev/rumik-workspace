@@ -3,25 +3,12 @@ title: Authentication
 description: How sign-in and sessions work in the app today
 ---
 
-Authentication runs inside the app's own server functions. There is no separate API service and no auth proxy.
+Authentication runs inside the Convex deployment. The app has no separate API service and no auth proxy.
 
-- **Library:** [Better Auth](https://www.better-auth.com), with email and password enabled.
-- **Storage:** Postgres through Drizzle (`packages/infra-db`): the `user`, `account` and `session` tables.
-- **Where it lives:** `apps/fullstack-fn-and-convex/src/lib/auth/` and `packages/infra-auth`.
-- **Convex:** the app issues a short-lived JWT that the Convex client uses as its credential.
+- **Library:** [Better Auth](https://www.better-auth.com), run as a Convex component.
+- **Sign-up:** users sign up with an email and password and must verify the email before they can sign in.
+- **Storage:** sessions live in the Better Auth component inside Convex, next to the app's data.
+- **Where it lives:** `packages/convex-api/convex/auth.ts`; the web app's client code is in `apps/fullstack-fn-and-convex/src/lib/auth/`.
+- **Decision record:** `docs/features/auth.md`.
 
-## Flow
-
-1. The browser calls Better Auth through `authClient` (`auth-client.ts`). Requests go to `/api/auth/*`, a catch-all route that hands the request to `auth.handler`.
-2. Better Auth checks the password and stores a session row in Postgres. The session cookie is `httpOnly`, `secure` and `sameSite: "none"`.
-3. On each page load the root route calls the `getAuthSession` server function. It reads the request headers and calls `auth.api.getSession`. The result (`{ session, user }` or `null`) becomes `isAuthenticated` in the router context.
-4. When the user is authenticated, the root component gives the Convex client a token fetcher that calls `/api/auth/token`.
-5. Todo server functions call `getAuthSession` and return an `Unauthorized` error when there is no session.
-
-Sessions use Better Auth's cookie cache with a 10 minute `maxAge`, so most session reads do not hit the database.
-
-## Later change
-
-The approved [scoped data model design](https://github.com/csdev19/rumik-workspace/blob/main/docs/specs/2026-12-09-scoped-data-model-design.md) (layer 0) moves Better Auth into Convex. That is not built: this page describes the Postgres setup.
-
-See [Implementation](/authentication/implementation) for the files and configuration.
+See [Implementation](/authentication/implementation) for the files and the calls that connect them.

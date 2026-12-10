@@ -5,24 +5,16 @@ description: Files and configuration behind the auth flow
 
 ## Files
 
-| File                                                            | Role                                                                                                                         |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `packages/infra-auth/src/config/base-config.ts`                 | `baseConfig`: app name, Drizzle adapter (`user`, `account`, `session`), cookie cache, email and password, cookie attributes. |
-| `apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts`      | `auth`: `baseConfig` plus the TanStack Start cookies plugin and the `jwt` plugin.                                            |
-| `apps/fullstack-fn-and-convex/src/lib/auth/auth-client.ts`      | `authClient`: Better Auth React client with `jwtClient()`; sends credentials with every request.                             |
-| `apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts` | `getAuthSession` server function.                                                                                            |
-| `apps/fullstack-fn-and-convex/src/routes/api/auth/$.ts`         | Forwards GET, POST, PUT, PATCH and DELETE under `/api/auth/*` to `auth.handler`.                                             |
+| File                                                            | Role                                                                                    |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `packages/convex-api/convex/auth.ts`                            | Better Auth in the Convex deployment: email and password, with email verification.      |
+| `apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts`      | `convexBetterAuthReactStart`, which exports `handler`, `getToken` and `fetchAuthQuery`. |
+| `apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts` | `getAuthSession` server function; it reads the token with `getToken`.                   |
+| `apps/fullstack-fn-and-convex/src/routes/__root.tsx`            | Wraps the app in `ConvexBetterAuthProvider`, which gives the Convex client its auth.    |
 
-## Password hashing
+## Variables
 
-`baseConfig` replaces the default hasher with scrypt from `node:crypto`: a random 16-byte salt, a 64-byte key, stored as `salt:key` in hex. Verification recomputes the key and compares the buffers.
+The web app reads two public variables, both passed to the Convex auth setup:
 
-## JWT for Convex
-
-The `jwt` plugin signs RS256 tokens with issuer `BETTER_AUTH_URL`, audience `convex`, one hour expiry, and a payload of `email` and `name`. The signing key is not stored in the database: `auth-server.ts` builds a fixed key from the `JWT_PRIVATE_JWK` and `JWT_KID` environment variables and returns it from the plugin's `getJwks` and `createJwk` hooks.
-
-Environment variables are declared in the app's `.env.schema` and read through `@/env/server`.
-
-## Session in the root route
-
-`routes/__root.tsx` calls `getAuthSession` once per load, puts `session` and `isAuthenticated` in the router context, and, when authenticated, calls `convexClient.setAuth` with a fetcher for `/api/auth/token`. When not authenticated it calls `clearAuth`.
+- `VITE_CONVEX_URL`: the Convex deployment URL.
+- `VITE_CONVEX_SITE_URL`: the Convex site URL, passed to `convexBetterAuthReactStart` as `convexSiteUrl`.

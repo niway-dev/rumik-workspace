@@ -1,31 +1,23 @@
 ---
 title: Convex Integration
-description: Real-time Convex backend alongside PostgreSQL in the fullstack-fn-and-convex app
+description: Real-time Convex backend of the fullstack-fn-and-convex app
 ---
 
 # Convex Integration
 
 ## Architecture Overview
 
-- Domain: `packages/domain/src/schemas/todo.ts`
-- Infrastructure: `packages/convex-api/convex/` (schema, functions, auth config)
-- Web UI: `apps/fullstack-fn-and-convex/src/routes/_authenticated/todos/`
-- Hooks: `apps/fullstack-fn-and-convex/src/hooks/use-convex-todos.ts`, `use-categories.ts`
+- `packages/convex-api/convex/` (schema, functions, auth)
 
 ## Sub-Features
 
 | Feature                                              | Status | Date       | Summary                                                          |
 | ---------------------------------------------------- | ------ | ---------- | ---------------------------------------------------------------- |
-| [Convex Todos](convex-todos)                         | ✅     | 2026-02-25 | Two-column layout with PostgreSQL todos + real-time Convex todos |
 | [Auth Router Invalidation](auth-router-invalidation) | ✅     | 2026-02-25 | Fix header and Convex auth not refreshing after sign-in/sign-out |
 
 ## Shared Decisions
 
-| Decision                                           | Why                                                                               |
-| -------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Convex runs alongside PostgreSQL, not replacing it | Demonstrates both patterns; PostgreSQL for traditional CRUD, Convex for real-time |
-| Convex auth uses JWT bridge via `/api/auth/token`  | Better Auth manages sessions; Convex verifies identity via signed JWT             |
-| Convex todos scoped by `identity.subject`          | Maps to the userId from the JWT, ensuring per-user data isolation                 |
+Convex is the only backend: data and auth live in the Convex deployment, and auth runs as the Better Auth component (see `docs/features/auth.md`).
 
 ## Shared Gotchas
 

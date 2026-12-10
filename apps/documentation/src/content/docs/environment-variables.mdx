@@ -14,10 +14,9 @@ generates the typed `ENV` object in `src/env.generated.ts` (committed; `bun run 
 `bun run verify`, fails when it is stale). Values come from `process.env`, then `.env.local`, then
 `.env` next to the schema.
 
-| App/Package                       | Method                                                      | Source                                        | When                                   |
-| --------------------------------- | ----------------------------------------------------------- | --------------------------------------------- | -------------------------------------- |
-| **Vite app** (fullstack)          | `varlockCloudflareVitePlugin`; client code reads `ENV.X`    | `.env`; `@public` values are inlined at build | Build-time (client) / Runtime (server) |
-| **Infra-DB** (drizzle migrations) | root `db:*` scripts run `varlock run --filter=DATABASE_URL` | The owning app's `.env` / `.env.local`        | Migration-time                         |
+| App/Package              | Method                                                   | Source                                        | When                                   |
+| ------------------------ | -------------------------------------------------------- | --------------------------------------------- | -------------------------------------- |
+| **Vite app** (fullstack) | `varlockCloudflareVitePlugin`; client code reads `ENV.X` | `.env`; `@public` values are inlined at build | Build-time (client) / Runtime (server) |
 
 ---
 
@@ -25,9 +24,9 @@ generates the typed `ENV` object in `src/env.generated.ts` (committed; `bun run 
 
 The app's `.env.schema` is the full list. Today it declares:
 
-| App                       | Variables                                                                                                | Public (`@public`)                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `fullstack-fn-and-convex` | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `VITE_CONVEX_URL`, `JWT_PRIVATE_JWK`, `JWT_KID` | `BETTER_AUTH_URL`, `VITE_CONVEX_URL` |
+| App                       | Variables                                 | Public (`@public`)                        |
+| ------------------------- | ----------------------------------------- | ----------------------------------------- |
+| `fullstack-fn-and-convex` | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` |
 
 Everything not marked `@public` is sensitive: Varlock redacts it from logs, never inlines it into a
 client bundle, and uploads it as a Cloudflare secret on deploy.
