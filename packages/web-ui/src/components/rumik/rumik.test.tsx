@@ -34,6 +34,11 @@ describe("SidebarItem", () => {
     const el = screen.getByRole("button", { name: "Search" });
     expect(el).toHaveAttribute("type", "button");
   });
+
+  it("does not put type on a rendered anchor without href", () => {
+    render(<SidebarItem label="Docs" render={<a data-testid="anchor" />} />);
+    expect(screen.getByTestId("anchor")).not.toHaveAttribute("type");
+  });
 });
 
 describe("SyncStatus", () => {

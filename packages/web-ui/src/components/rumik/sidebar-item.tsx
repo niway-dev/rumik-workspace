@@ -100,7 +100,13 @@ export function SidebarItem({
     style: styleProps.style,
   };
 
-  const defaultProps = href ? { ...base, href } : { ...base, onClick, type: "button" as const };
+  const isButton = !href && !render;
+  const defaultProps = {
+    ...base,
+    ...(href ? { href } : {}),
+    ...(isButton ? { type: "button" as const } : {}),
+    onClick,
+  };
 
   return useRender({
     defaultTagName: href ? "a" : "button",

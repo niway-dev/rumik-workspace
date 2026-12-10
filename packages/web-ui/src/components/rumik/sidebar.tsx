@@ -73,10 +73,10 @@ export function Sidebar({ workspaceName, header, sections, footer }: SidebarProp
       <div {...stylex.props(styles.header)}>{header ?? workspaceName}</div>
       <div {...stylex.props(styles.body)}>
         {sections.map((section, index) => (
-          <div key={section.label ?? index} {...stylex.props(styles.section)}>
+          <div key={`${section.label ?? "section"}:${index}`} {...stylex.props(styles.section)}>
             {section.label ? <div {...stylex.props(styles.label)}>{section.label}</div> : null}
-            {section.items.map((item) => (
-              <SidebarItem key={item.href ?? item.label} {...item} />
+            {section.items.map((item, itemIndex) => (
+              <SidebarItem key={`${item.href ?? item.label}:${itemIndex}`} {...item} />
             ))}
           </div>
         ))}
