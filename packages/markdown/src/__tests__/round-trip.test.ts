@@ -119,6 +119,23 @@ describe("markdown round trip", () => {
     expect(normalize(again.content)).toEqual(normalize(first.content));
   });
 
+  describe("an empty paragraph", () => {
+    const a: JSONContent = { type: "paragraph", content: [{ type: "text", text: "a" }] };
+    const empty: JSONContent = { type: "paragraph" };
+    const write = (...content: JSONContent[]) =>
+      prosemirrorToMarkdown({ frontmatter: null, content: { type: "doc", content } });
+
+    it("writes a document that is only one as an empty file", () => {
+      expect(write(empty)).toBe("");
+      expect(write()).toBe("");
+    });
+
+    it("ends the file with a blank line when it is the last block, and is not read back", () => {
+      expect(write(a, empty)).toBe("a\n\n");
+      expect(markdownToProsemirror("a\n\n").content.content).toEqual([a]);
+    });
+  });
+
   it.each([
     ["italic inside italic", "*a *b* c*\n"],
     ["bold inside bold", "**a **b** c**\n"],

@@ -251,7 +251,10 @@ function block(node: RootContent): JSONContent {
   }
 }
 
-/** Throws UnsupportedMarkdownError on the first construct outside the schema. Never drops content. */
+/**
+ * Throws UnsupportedMarkdownError on the first construct, by position in the file, that is outside
+ * the schema. No construct is dropped silently; the docs-bank Gotchas list the text that changes.
+ */
 export function markdownToProsemirror(markdown: string): MarkdownDocument {
   const source = markdown.replace(/\r\n?/g, "\n");
   const pipeline = HAS_FRONTMATTER.test(source) ? processor : bodyProcessor;

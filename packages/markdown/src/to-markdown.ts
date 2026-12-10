@@ -357,8 +357,9 @@ function block(node: JSONContent): RootContent {
 }
 
 /**
- * Output ends with exactly one "\n", except the empty doc, which serializes to `""`. An empty
- * document is one empty paragraph (or no content): it writes no body, only the frontmatter.
+ * Output ends with one "\n", except the empty doc, which serializes to `""`, and a doc whose last
+ * block is an empty paragraph, which ends with a blank line more. An empty document is one empty
+ * paragraph (or no content): it writes no body, only the frontmatter.
  */
 export function prosemirrorToMarkdown(doc: MarkdownDocument): string {
   const content = doc.content.content ?? [];
