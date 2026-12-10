@@ -17,6 +17,14 @@ function isPublicFunction(value: unknown): value is RegisteredFunction {
   return typeof value === "function" && (value as RegisteredFunction).isPublic === true;
 }
 
+/** The extensions Convex deploys as entry points (`ENTRY_POINT_EXTENSIONS` in convex's bundler). */
+const ENTRY_POINT_EXTENSION = /\.(?:js|mjs|cjs|ts|tsx|mts|cts|jsx)$/;
+
+/** `../convex/lib/x.mjs` becomes `lib/x`: the module name the allowlist keys use. */
+export function moduleNameOf(globKey: string): string {
+  return globKey.replace(/^\.\.\/convex\//, "").replace(ENTRY_POINT_EXTENSION, "");
+}
+
 /**
  * `mods` is keyed by module name (`workspaces`, `lib/x`), `allow` by `module:export`. An export is
  * unguarded when it is public and neither marked `"workspace"` by the guard nor allowlisted (an
@@ -172,19 +180,38 @@ describe("guard coverage", () => {
   });
 });
 
+describe("moduleNameOf", () => {
+  it("strips the convex directory and any entry point extension", () => {
+    expect(moduleNameOf("../convex/workspaces.ts")).toBe("workspaces");
+    expect(moduleNameOf("../convex/lib/x.ts")).toBe("lib/x");
+    for (const ext of ["js", "mjs", "cjs", "ts", "tsx", "mts", "cts", "jsx"]) {
+      expect(moduleNameOf(`../convex/lib/leak.${ext}`)).toBe("lib/leak");
+    }
+  });
+});
+
 describe("guard coverage on the real tree", () => {
   // `convex.config.ts` declares the app and its components (`app.use(betterAuth)`); Convex's
   // bundler never registers functions from it (it skips every file with more than one dot), and
   // evaluating it outside the Convex runtime throws. It is the only module left out, on purpose.
+  // The extensions are Convex's entry point extensions: a public function in `leak.mjs` deploys.
   const loaded = import.meta.glob(
-    ["../convex/**/*.ts", "!../convex/_generated/**", "!../convex/convex.config.ts"],
+    [
+      "../convex/**/*.{js,mjs,cjs,ts,tsx,mts,cts,jsx}",
+      "!../convex/_generated/**",
+      "!../convex/convex.config.ts",
+    ],
     { eager: true },
   ) as Record<string, Record<string, unknown>>;
-  const everyFile = Object.keys(import.meta.glob("../convex/**/*.ts"));
+  const everyFile = Object.keys(import.meta.glob("../convex/**/*.{js,mjs,cjs,ts,tsx,mts,cts,jsx}"));
 
   it("loads every convex module except _generated and convex.config.ts", () => {
     const loadedKeys = Object.keys(loaded);
     expect(loadedKeys.filter((key) => key.includes("_generated"))).toEqual([]);
+    // A glob that loads nothing, or the wrong files, would pass every check below.
+    const loadedModules = loadedKeys.map(moduleNameOf);
+    expect(loadedModules).toContain("auth");
+    expect(loadedModules).toContain("lib/guard");
     const notLoaded = everyFile.filter((key) => !loadedKeys.includes(key)).sort();
     const expected = everyFile
       .filter((key) => key.includes("/_generated/") || key === "../convex/convex.config.ts")
@@ -195,10 +222,7 @@ describe("guard coverage on the real tree", () => {
 
   it("every public function is guarded or allowlisted", () => {
     const mods: Record<string, Record<string, unknown>> = {};
-    for (const key of Object.keys(loaded)) {
-      const moduleName = key.replace(/^\.\.\/convex\//, "").replace(/\.ts$/, "");
-      mods[moduleName] = loaded[key];
-    }
+    for (const key of Object.keys(loaded)) mods[moduleNameOf(key)] = loaded[key];
 
     const { unguarded, staleKeys, blankReasons } = findOffenders(mods, PUBLIC_ALLOWLIST);
     expect(unguarded).toEqual([]);
