@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthenticatedTodosIndexRouteImport } from './routes/_authenticated/todos/index'
@@ -23,6 +24,11 @@ const AuthenticatedRoute = AuthenticatedRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevMarkdownRoute = DevMarkdownRouteImport.update({
+  id: '/dev/markdown',
+  path: '/dev/markdown',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthSignupRoute = AuthSignupRouteImport.update({
@@ -50,6 +56,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/markdown': typeof DevMarkdownRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/todos/': typeof AuthenticatedTodosIndexRoute
 }
@@ -57,6 +64,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/markdown': typeof DevMarkdownRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/todos': typeof AuthenticatedTodosIndexRoute
 }
@@ -66,20 +74,34 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/markdown': typeof DevMarkdownRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_authenticated/todos/': typeof AuthenticatedTodosIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth/login' | '/auth/signup' | '/api/auth/$' | '/todos/'
+  fullPaths:
+    | '/'
+    | '/auth/login'
+    | '/auth/signup'
+    | '/dev/markdown'
+    | '/api/auth/$'
+    | '/todos/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth/login' | '/auth/signup' | '/api/auth/$' | '/todos'
+  to:
+    | '/'
+    | '/auth/login'
+    | '/auth/signup'
+    | '/dev/markdown'
+    | '/api/auth/$'
+    | '/todos'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth/login'
     | '/auth/signup'
+    | '/dev/markdown'
     | '/api/auth/$'
     | '/_authenticated/todos/'
   fileRoutesById: FileRoutesById
@@ -89,6 +111,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSignupRoute: typeof AuthSignupRoute
+  DevMarkdownRoute: typeof DevMarkdownRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -106,6 +129,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/markdown': {
+      id: '/dev/markdown'
+      path: '/dev/markdown'
+      fullPath: '/dev/markdown'
+      preLoaderRoute: typeof DevMarkdownRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/signup': {
@@ -156,6 +186,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AuthLoginRoute: AuthLoginRoute,
   AuthSignupRoute: AuthSignupRoute,
+  DevMarkdownRoute: DevMarkdownRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
