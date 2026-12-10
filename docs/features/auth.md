@@ -34,17 +34,18 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 ## How it works
 
 - `convex.config.ts` installs the Better Auth component with `app.use(betterAuth)`. The component owns its tables, so none are added to `schema.ts`.
-- `auth.config.ts` trusts the component's JWTs through `getAuthConfigProvider()`. It reads no environment variable.
-- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, the verification mail that logs the link, and the `convex` plugin. The plugin's `definePayload` writes `email`, `email_verified` and `name` into the JWT.
+- `auth.config.ts` trusts the component's JWTs through `getAuthConfigProvider()`, which makes a `customJwt` provider. Convex passes the token's claims through verbatim as the identity's fields, with no renaming. It reads no environment variable.
+- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, the verification mail that logs the link, and the `convex` plugin. The plugin's `definePayload` is `jwtPayloadFromUser` (in `lib/identity.ts`), which writes `email`, `emailVerified` and `name` into the JWT.
 - `http.ts` serves the Better Auth routes with `authComponent.registerRoutes(http, createAuth)`; they live on the deployment's `.convex.site` host.
-- `lib/identity.ts` has `verifiedIdentityFrom`, a pure function over a Convex `UserIdentity`, and `requireVerifiedIdentity(ctx)`, which feeds it `ctx.auth.getUserIdentity()`. `verifiedIdentityFrom` is the only code that reads `emailVerified`. It throws `UNAUTHENTICATED` for no identity, for `emailVerified` not `true` and for no `email`, and returns the email lowercased with `name ?? null`.
+- `lib/identity.ts` has `jwtPayloadFromUser`, a pure function from the Better Auth user to the JWT claims, and `verifiedIdentityFrom`, a pure function over a Convex `UserIdentity`, and `requireVerifiedIdentity(ctx)`, which feeds it `ctx.auth.getUserIdentity()`. `verifiedIdentityFrom` is the only code that reads `emailVerified`, and only the camel-case name. It throws `UNAUTHENTICATED` for no identity, for `emailVerified` not `true` and for no `email`, and returns the email lowercased with `name ?? null`.
 - `lib/errors.ts` has `appError(code, message)`, which returns a `ConvexError({ code, message })`. Only `UNAUTHENTICATED` is defined so far.
-- `tests/identity.test.ts` covers `verifiedIdentityFrom` with plain Vitest and object literals; it loads no component and no `convexTest`.
+- `tests/identity.test.ts` covers `verifiedIdentityFrom` with plain Vitest and object literals, including a round trip from `jwtPayloadFromUser` to the identity; it loads no component and no `convexTest`.
 - Web app, `lib/auth/auth-server.ts`: `convexBetterAuthReactStart({ convexUrl, convexSiteUrl })` from `@convex-dev/better-auth/react-start` exports `handler` and `getToken`. `handler` forwards each request with the browser's headers to `convexSiteUrl` and returns Convex's response unchanged, `Set-Cookie` included. `getToken` forwards the request cookies to `<convexSiteUrl>/api/auth/convex/token`.
 - `routes/api/auth/$.ts` sends the five HTTP methods to `handler`.
 - `lib/auth/get-auth-session.ts` is a server function returning `{ token }`, `null` when signed out. `routes/__root.tsx` calls it in `beforeLoad`, sets the token on the server Convex client, and returns `isAuthenticated`.
 - `lib/auth/auth-client.ts` uses `convexClient()` from `@convex-dev/better-auth/client/plugins`. `RootDocument` wraps the app in `ConvexBetterAuthProvider` with `initialToken` from the route context, which gives the browser Convex client its auth token.
 - `router.tsx` creates the `ConvexQueryClient` with `expectAuth: true`.
+- `useSignOut` (`hooks/use-session.ts`) ends on `/auth/login`. The `_authenticated` route also redirects a signed-out visitor there, so both navigations agree.
 - The sign-up form tells the user to check their email, and stays on the page. The sign-in form shows the server message on any failure, including the `403` for an unverified email.
 
 ## Setup
@@ -62,10 +63,10 @@ bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 
 - **The verification link goes to the Convex logs:** no mail provider exists and the only users are the owner's team. _Rejected:_ a mail provider (cost and setup for no reader). _Reopen when:_ the first user outside the owner's team signs up.
 - **Auth lives inside Convex, not in the web Worker:** one deployment holds the data and the sessions, with no Postgres and no hand-made JWT. _Rejected:_ Postgres plus a custom JWT (two stores and a token handoff). _Reopen when:_ a second service needs sessions.
-- **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the `email_verified` claim name in each function. _Reopen when:_ a second identity provider issues tokens without that claim.
+- **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the claim in each function, or also accepting the snake-case `email_verified` (a second spelling would make a mistyped payload pass silently). _Reopen when:_ a second identity provider issues tokens without that claim.
 
 ## Gotchas
 
 - **`SITE_URL` unset on the deployment:** sign-up fails with a Better Auth base URL error. Run the `convex env set SITE_URL` command above.
-- **`email_verified` versus `emailVerified`:** the JWT claim is snake case (`email_verified`, written only in `definePayload`); Convex exposes it as `identity.emailVerified`. Code reads only the camel-case field, through `verifiedIdentityFrom`.
-- **Not yet checked end to end:** that a token issued by the component carries `emailVerified` once a user signs in has not been observed on a live deployment. The guard depends on it.
+- **Claims are verbatim, so `definePayload` must emit `emailVerified`:** `getAuthConfigProvider()` makes a `customJwt` provider, and Convex does not rename claims. A token with `email_verified` yields an identity with `email_verified` and no `emailVerified`, so `verifiedIdentityFrom` would refuse every user. `jwtPayloadFromUser` writes the camel-case name, and the round-trip test in `tests/identity.test.ts` fails if the two drift apart. Observed on a live deployment: the identity carries `emailVerified: true`.
+- **Sign-out goes to `/auth/login`:** `/` would hand a signed-out visitor to the `_authenticated` redirect anyway, which shows a second navigation.
