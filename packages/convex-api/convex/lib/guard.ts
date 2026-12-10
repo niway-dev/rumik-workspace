@@ -182,15 +182,17 @@ export async function buildGuardedCtx(
   };
 }
 
-function checkedScopeKey(value: string): string {
+function assertScopeKey(value: string): void {
   try {
     parseScopeKey(value);
   } catch (error) {
     if (error instanceof ScopeKeyError) throw appError("VALIDATION", error.message);
     throw error;
   }
-  return value;
 }
+
+/** The plan's `operationEnvelopeSchema` bounds an explicit operation id to 1..200 characters. */
+const MAX_OPERATION_ID_LENGTH = 200;
 
 async function appendOperation(
   sysDb: GenericDatabaseWriter<DataModel>,
@@ -198,9 +200,15 @@ async function appendOperation(
   op: Parameters<Sys["appendOperation"]>[0],
 ): Promise<{ seq: number }> {
   const { rootRev, ...envelope } = op;
-  checkedScopeKey(envelope.scopeKey);
-  if (envelope.fromScopeKey !== undefined) checkedScopeKey(envelope.fromScopeKey);
+  assertScopeKey(envelope.scopeKey);
+  if (envelope.fromScopeKey !== undefined) assertScopeKey(envelope.fromScopeKey);
 
+  if (
+    envelope.operationId !== undefined &&
+    (envelope.operationId === "" || envelope.operationId.length > MAX_OPERATION_ID_LENGTH)
+  ) {
+    throw appError("VALIDATION", "operationId must be 1 to 200 characters");
+  }
   const operationId = envelope.operationId ?? newLogicalId();
   const duplicate = await sysDb
     .query("operations")

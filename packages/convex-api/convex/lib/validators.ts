@@ -2,7 +2,8 @@ import { v, type Infer } from "convex/values";
 import type { Actor } from "@rumik/domain/scope";
 
 // Mirrors `Actor` in `@rumik/domain/scope`; Convex cannot express the `team:${string}` template
-// type, so scope keys are plain strings checked with `parseScopeKey` on the insert paths.
+// type, so scope keys are plain strings. Today only `appendOperation` checks them with
+// `parseScopeKey`; no insert path through `ctx.db` does.
 export const actorValidator = v.union(
   v.object({ kind: v.literal("member"), id: v.string() }),
   v.object({ kind: v.literal("agent"), id: v.string() }),

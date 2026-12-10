@@ -410,6 +410,28 @@ describe("Sys", () => {
     ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
   });
 
+  it("appendOperation refuses an empty or over-long operationId", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+
+    for (const operationId of ["", "x".repeat(201)]) {
+      await expect(
+        t.run(async (ctx) => {
+          const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+          await sys.appendOperation({ ...baseOp, operationId });
+        }),
+      ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
+    }
+    // The longest allowed id is accepted, and nothing was written by the refused calls.
+    const result = await t.run(async (ctx) => {
+      const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+      const appended = await sys.appendOperation({ ...baseOp, operationId: "x".repeat(200) });
+      return { appended, count: (await ctx.db.query("operations").collect()).length };
+    });
+    expect(result).toEqual({ appended: { seq: 1 }, count: 1 });
+  });
+
   it("allocateIssueNumber throws INTERNAL without a counter row", async () => {
     const t = newTest();
     await insertWorkspace(t);
