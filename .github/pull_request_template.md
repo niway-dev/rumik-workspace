@@ -9,7 +9,7 @@
      Rollout: When this reaches users. One of: Direct on deploy (no flag) / New flag `NAME` (default OFF, production OFF) / Existing flag `NAME` (production ON) / Manual step: which / No production effect
      Release: What the release tool will do: No release, patch, minor. Major only if the owner asked for it
      Evidence: What kind exists: Screenshots, Video, Command output, or Not verified: reason. Detail in ## Evidence
-     Decisions: Each decision in a few words with a link to its ADR, or None
+     Decisions: Each decision in a few words with a link to its feature doc Decisions bullet, or None
 -->
 
 |               |     |
@@ -58,7 +58,7 @@
 ## Decisions
 
 <!-- Only decisions a later reader will ask "why this and not that" about. Say what was decided,
-     link the ADR by title, and mark the ones the owner may want to veto. Delete this section when
+     link the decision by what it says, and mark the ones the owner may want to veto. Delete this section when
      there are none (the status table then says None). -->
 
 | Decision | Why | Record | Your call? |
