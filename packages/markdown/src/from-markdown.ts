@@ -22,6 +22,19 @@ const processor = unified()
   .use(remarkCallout)
   .use(remarkWikiLink);
 
+/**
+ * The same pipeline without frontmatter. With the plugin, a document that opens with a `---`
+ * thematic break and never closes a fence (`---\n\n- x`) loses its block structure: the lines
+ * after the break come back as plain paragraphs. So the plugin runs only when the source opens a
+ * fence that a later `---` line closes.
+ */
+const bodyProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkCallout)
+  .use(remarkWikiLink);
+const HAS_FRONTMATTER = /^---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/;
+
 const emptyParagraph = (): JSONContent => ({ type: "paragraph" });
 
 function fail(construct: string, node: object): never {
@@ -210,7 +223,8 @@ function block(node: RootContent): JSONContent {
 /** Throws UnsupportedMarkdownError on the first construct outside the schema. Never drops content. */
 export function markdownToProsemirror(markdown: string): MarkdownDocument {
   const source = markdown.replace(/\r\n?/g, "\n");
-  const tree = processor.runSync(processor.parse(source)) as Root;
+  const pipeline = HAS_FRONTMATTER.test(source) ? processor : bodyProcessor;
+  const tree = pipeline.runSync(pipeline.parse(source)) as Root;
 
   let frontmatter: string | null = null;
   let body = tree.children;

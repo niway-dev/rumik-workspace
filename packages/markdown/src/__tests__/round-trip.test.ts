@@ -2,8 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JSONContent } from "@tiptap/core";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { editorSchema, markdownToProsemirror, prosemirrorToMarkdown } from "../index";
+import { documentArbitrary, normalize } from "./arbitraries";
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const fixtureNames = readdirSync(fixturesDir)
@@ -79,5 +81,26 @@ describe("markdown round trip", () => {
     expect(typesIn(doc.content).has("wikiLink")).toBe(false);
     expect(textIn(doc.content)).toContain("*not bold*");
     expect(textIn(doc.content)).toContain("[[rmk-1]]");
+  });
+
+  it("editor direction round-trips arbitrary documents", () => {
+    fc.assert(
+      fc.property(documentArbitrary, (doc) => {
+        const back = markdownToProsemirror(prosemirrorToMarkdown(doc));
+        expect(normalize(back.content)).toEqual(normalize(doc.content));
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  // Round-trip failures the property found in the converters, kept as small cases.
+  it.each([
+    ["an ordered list that does not start at 1 after a paragraph", "- a\n\n  2. b\n"],
+    ["a strike-through that closes after punctuation before a letter", "~~a)~~&#x61;\n"],
+    ["a leading rule with no closing frontmatter fence", "---\n\n- a\n"],
+  ])("keeps %s", (_name, md) => {
+    const first = markdownToProsemirror(md);
+    const again = markdownToProsemirror(prosemirrorToMarkdown(first));
+    expect(normalize(again.content)).toEqual(normalize(first.content));
   });
 });

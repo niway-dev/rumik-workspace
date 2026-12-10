@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import type {
   BlockContent,
   Code,
+  Delete,
   InlineCode,
   ListItem,
   PhrasingContent,
@@ -11,7 +12,7 @@ import type {
   TableCell,
   TableRow,
 } from "mdast";
-import type { Handle } from "mdast-util-to-markdown";
+import type { ConstructName, Handle } from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
@@ -53,16 +54,66 @@ const wikiLink: Handle = (node: WikiLink, _parent, state) => {
   return node.label === null ? `[[${node.key}]]` : `[[${node.key}${pipe}${node.label}]]`;
 };
 
-const serializer = unified().use(remarkGfm).use(remarkFrontmatter).use(remarkStringify, {
-  bullet: "-",
-  emphasis: "_",
-  strong: "*",
-  rule: "-",
-  fences: true,
-  listItemIndent: "one",
-  incrementListMarker: true,
-  handlers: { callout, wikiLink },
-});
+type CharKind = "whitespace" | "punctuation" | "letter";
+
+/** The classes CommonMark flanking rules tell apart; an empty edge counts as whitespace. */
+function classify(char: string | undefined): CharKind {
+  if (char === undefined || char === "" || /\s/u.test(char)) return "whitespace";
+  return /[\p{P}\p{S}]/u.test(char) ? "punctuation" : "letter";
+}
+
+const characterReference = (char: string) =>
+  `&#x${char.codePointAt(0)!.toString(16).toUpperCase()};`;
+
+/**
+ * `~~` strike-through. `remark-gfm`'s own handler does not do what `emphasis` and `strong` do:
+ * a closing `~~` after punctuation and before a letter (`~~a)~~b`), or an opening one after a letter
+ * and before punctuation, is not a delimiter run that can close or open. As they do, this encodes
+ * the inner whitespace as a character reference and asks the neighbouring text to encode a
+ * letter outside (`state.attentionEncodeSurroundingInfo`).
+ */
+const strike: Handle = (node, _parent, state, info) => {
+  const tracker = state.createTracker(info);
+  const exit = state.enter("strikethrough" as ConstructName);
+  const open = tracker.move("~~");
+  let between = tracker.move(
+    state.containerPhrasing(node as Delete, { ...tracker.current(), before: open, after: "~" }),
+  );
+
+  const edge = (outside: string | undefined, inside: string | undefined) => {
+    const outsideKind = classify(outside);
+    const insideKind = classify(inside);
+    if (insideKind === "punctuation") return { inside: false, outside: outsideKind === "letter" };
+    if (insideKind === "whitespace") {
+      return { inside: true, outside: outsideKind !== "punctuation" };
+    }
+    return { inside: false, outside: false };
+  };
+
+  const head = edge(info.before.slice(-1), between[0]);
+  if (head.inside) between = characterReference(between[0]!) + between.slice(1);
+  const tail = edge(info.after[0], between.slice(-1));
+  if (tail.inside) between = between.slice(0, -1) + characterReference(between.slice(-1));
+
+  tracker.move("~~");
+  exit();
+  state.attentionEncodeSurroundingInfo = { before: head.outside, after: tail.outside };
+  return open + between + "~~";
+};
+
+const serializer = unified()
+  .use(remarkGfm)
+  .use(remarkFrontmatter)
+  .use(remarkStringify, {
+    bullet: "-",
+    emphasis: "_",
+    strong: "*",
+    rule: "-",
+    fences: true,
+    listItemIndent: "one",
+    incrementListMarker: true,
+    handlers: { callout, wikiLink, delete: strike },
+  });
 
 const text = (node: JSONContent): string => node.text ?? (node.content ?? []).map(text).join("");
 
@@ -174,10 +225,16 @@ function children(node: JSONContent): RootContent[] {
   return (node.content ?? []).map(block);
 }
 
-/** A list item stays tight only when it is one paragraph, optionally followed by one list. */
+/**
+ * A list item stays tight only when it is one paragraph, optionally followed by one list. An
+ * ordered list that does not start at 1 cannot interrupt a paragraph (CommonMark), so it needs a
+ * blank line before it or its first marker reads as paragraph text.
+ */
 function isTight(content: readonly JSONContent[]): boolean {
   if (content.length <= 1) return true;
-  return content.length === 2 && (content[1]!.type ?? "").endsWith("List");
+  const second = content[1]!;
+  if (second.type === "orderedList" && Number(second.attrs?.start ?? 1) !== 1) return false;
+  return content.length === 2 && (second.type ?? "").endsWith("List");
 }
 
 function listItem(node: JSONContent, checked?: boolean): ListItem {
