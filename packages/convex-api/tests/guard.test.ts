@@ -310,3 +310,150 @@ describe("buildGuardedCtx", () => {
     });
   });
 });
+
+const ROOT_ID = testId(20);
+const baseOp = {
+  kind: "update",
+  scopeKey: "ws",
+  rootKind: "issue",
+  rootId: ROOT_ID,
+  entityKind: "issue",
+  entityId: ROOT_ID,
+  patch: { title: "x" },
+} as const;
+
+describe("Sys", () => {
+  it("appendOperation sequences per scope", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+
+    const result = await t.run(async (ctx) => {
+      const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+      const ws1 = await sys.appendOperation({ ...baseOp, rootRev: 2 });
+      const ws2 = await sys.appendOperation({
+        ...baseOp,
+        operationId: "op-explicit",
+        source: "cli",
+      });
+      const team1 = await sys.appendOperation({ ...baseOp, scopeKey: `team:${TEAM_ID}` });
+      const pointer = await sys.appendOperation({
+        ...baseOp,
+        kind: "pointer",
+        patch: { child: "c" },
+      });
+      const ops = await ctx.db.query("operations").collect();
+      const sequences = await ctx.db.query("scopeSequences").collect();
+      return {
+        seqs: [ws1.seq, ws2.seq, team1.seq, pointer.seq],
+        ops: ops.map((o) => ({
+          scopeKey: o.scopeKey,
+          seq: o.seq,
+          kind: o.kind,
+          operationId: o.operationId,
+          source: o.source,
+          actor: o.actor,
+          rootRev: o.rootRev,
+          patch: o.patch,
+          workspaceId: o.workspaceId,
+        })),
+        sequences: sequences.map((s) => [s.scopeKey, s.lastSeq]).sort(),
+      };
+    });
+
+    expect(result.seqs).toEqual([1, 2, 1, 3]);
+    expect(result.sequences).toEqual([
+      [`team:${TEAM_ID}`, 1],
+      ["ws", 3],
+    ]);
+    const [first, second, , pointer] = result.ops;
+    expect(first).toMatchObject({
+      seq: 1,
+      source: "app",
+      rootRev: 2,
+      actor: { kind: "member", id: MEMBER_ID },
+      workspaceId: WORKSPACE_ID,
+    });
+    expect(first?.operationId).toMatch(/^[0-9a-f]{8}-/);
+    expect(second).toMatchObject({ operationId: "op-explicit", source: "cli" });
+    expect(second).not.toHaveProperty("rootRev");
+    expect(pointer).toMatchObject({ seq: 3, kind: "pointer", patch: { child: "c", headRev: 3 } });
+
+    // A duplicate operationId is refused, even in another scope, and writes nothing.
+    await expect(
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        await sys.appendOperation({ ...baseOp, operationId: "op-explicit" });
+      }),
+    ).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    expect(await t.run(async (ctx) => (await ctx.db.query("operations").collect()).length)).toBe(4);
+
+    // A malformed scope key is refused before anything is written.
+    await expect(
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        await sys.appendOperation({ ...baseOp, scopeKey: "nope" });
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
+    await expect(
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        await sys.appendOperation({ ...baseOp, kind: "exit", fromScopeKey: "nope" });
+      }),
+    ).rejects.toMatchObject({ data: { code: "VALIDATION" } });
+  });
+
+  it("allocateIssueNumber throws INTERNAL without a counter row", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+
+    await expect(
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        return await sys.allocateIssueNumber();
+      }),
+    ).rejects.toMatchObject({ data: { code: "INTERNAL", message: "Issue counter missing" } });
+
+    // issue 08 creates the row in production; here it is inserted by hand.
+    await t.run((ctx) => ctx.db.insert("issueCounters", { workspaceId: WORKSPACE_ID, next: 7 }));
+    const numbers = await t.run(async (ctx) => {
+      const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+      return [await sys.allocateIssueNumber(), await sys.allocateIssueNumber()];
+    });
+    expect(numbers).toEqual([7, 8]);
+    const next = await t.run(async (ctx) => (await ctx.db.query("issueCounters").first())?.next);
+    expect(next).toBe(9);
+  });
+
+  it("bumpAccessVersion raises accessVersion and rev without writing an operation", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+    // A plain member may not write `members` through `ctx.db`; the bump uses the raw db.
+    const other = await insertMember(t, {
+      id: testId(30),
+      userId: USER_2,
+      accessVersion: 4,
+      rev: 3,
+    });
+
+    const returned = await t.run(async (ctx) => {
+      const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+      return await sys.bumpAccessVersion(other.id);
+    });
+    expect(returned).toBe(5);
+
+    const row = await t.run((ctx) => ctx.db.get(other._id));
+    expect(row).toMatchObject({ accessVersion: 5, rev: 4 });
+    expect(row?.updatedAt).toBeGreaterThan(0);
+    expect(await t.run(async (ctx) => (await ctx.db.query("operations").collect()).length)).toBe(0);
+
+    await expect(
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        await sys.bumpAccessVersion(testId(99));
+      }),
+    ).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+  });
+});
