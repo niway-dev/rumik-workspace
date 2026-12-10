@@ -53,7 +53,8 @@ const wikiLink: Handle = (node: WikiLink, _parent, state) => {
   if (!node.label) return `[[${node.key}]]`;
   // GFM tables escape the pipe; the parser removes the backslash before the text transform runs.
   const pipe = state.stack.includes("tableCell") ? "\\|" : "|";
-  // The label is text to the parser, so its punctuation is escaped like any other text.
+  // The label is text to the parser, so its punctuation is escaped like any other text; a `]` is
+  // the one that cannot be (see the docs-bank Gotchas).
   const label = state.safe(node.label, { before: "|", after: "]" });
   return `[[${node.key}${pipe}${label}]]`;
 };
