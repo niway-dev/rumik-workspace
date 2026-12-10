@@ -11,11 +11,17 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as AuthenticatedWSlugRouteImport } from './routes/_authenticated/w/$slug'
+import { Route as AuthenticatedWSlugIndexRouteImport } from './routes/_authenticated/w/$slug/index'
+import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
+import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
+import { Route as AuthenticatedWSlugTeamTeamKeySettingsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -24,6 +30,11 @@ const AuthenticatedRoute = AuthenticatedRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevMarkdownRoute = DevMarkdownRouteImport.update({
@@ -51,6 +62,33 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedWSlugRoute = AuthenticatedWSlugRouteImport.update({
+  id: '/w/$slug',
+  path: '/w/$slug',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedWSlugIndexRoute = AuthenticatedWSlugIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugTeamsRoute = AuthenticatedWSlugTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugSettingsMembersRoute =
+  AuthenticatedWSlugSettingsMembersRouteImport.update({
+    id: '/settings/members',
+    path: '/settings/members',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
+const AuthenticatedWSlugTeamTeamKeySettingsRoute =
+  AuthenticatedWSlugTeamTeamKeySettingsRouteImport.update({
+    id: '/team/$teamKey/settings',
+    path: '/team/$teamKey/settings',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -58,7 +96,13 @@ export interface FileRoutesByFullPath {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
+  '/w/$slug/': typeof AuthenticatedWSlugIndexRoute
+  '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -66,7 +110,12 @@ export interface FileRoutesByTo {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
+  '/w/$slug': typeof AuthenticatedWSlugIndexRoute
+  '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -76,7 +125,13 @@ export interface FileRoutesById {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authenticated/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
+  '/_authenticated/w/$slug/': typeof AuthenticatedWSlugIndexRoute
+  '/_authenticated/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
+  '/_authenticated/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -86,7 +141,13 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/invite/$token'
+    | '/w/$slug'
     | '/api/auth/$'
+    | '/w/$slug/teams'
+    | '/w/$slug/'
+    | '/w/$slug/settings/members'
+    | '/w/$slug/team/$teamKey/settings'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -94,7 +155,12 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/invite/$token'
     | '/api/auth/$'
+    | '/w/$slug/teams'
+    | '/w/$slug'
+    | '/w/$slug/settings/members'
+    | '/w/$slug/team/$teamKey/settings'
   id:
     | '__root__'
     | '/'
@@ -103,7 +169,13 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
+    | '/invite/$token'
+    | '/_authenticated/w/$slug'
     | '/api/auth/$'
+    | '/_authenticated/w/$slug/teams'
+    | '/_authenticated/w/$slug/'
+    | '/_authenticated/w/$slug/settings/members'
+    | '/_authenticated/w/$slug/team/$teamKey/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -112,6 +184,7 @@ export interface RootRouteChildren {
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSignupRoute: typeof AuthSignupRoute
   DevMarkdownRoute: typeof DevMarkdownRoute
+  InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -129,6 +202,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev/markdown': {
@@ -166,15 +246,71 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/w/$slug': {
+      id: '/_authenticated/w/$slug'
+      path: '/w/$slug'
+      fullPath: '/w/$slug'
+      preLoaderRoute: typeof AuthenticatedWSlugRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/w/$slug/': {
+      id: '/_authenticated/w/$slug/'
+      path: '/'
+      fullPath: '/w/$slug/'
+      preLoaderRoute: typeof AuthenticatedWSlugIndexRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/teams': {
+      id: '/_authenticated/w/$slug/teams'
+      path: '/teams'
+      fullPath: '/w/$slug/teams'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/members': {
+      id: '/_authenticated/w/$slug/settings/members'
+      path: '/settings/members'
+      fullPath: '/w/$slug/settings/members'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsMembersRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/team/$teamKey/settings': {
+      id: '/_authenticated/w/$slug/team/$teamKey/settings'
+      path: '/team/$teamKey/settings'
+      fullPath: '/w/$slug/team/$teamKey/settings'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
   }
 }
 
+interface AuthenticatedWSlugRouteChildren {
+  AuthenticatedWSlugTeamsRoute: typeof AuthenticatedWSlugTeamsRoute
+  AuthenticatedWSlugIndexRoute: typeof AuthenticatedWSlugIndexRoute
+  AuthenticatedWSlugSettingsMembersRoute: typeof AuthenticatedWSlugSettingsMembersRoute
+  AuthenticatedWSlugTeamTeamKeySettingsRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
+}
+
+const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
+  AuthenticatedWSlugTeamsRoute: AuthenticatedWSlugTeamsRoute,
+  AuthenticatedWSlugIndexRoute: AuthenticatedWSlugIndexRoute,
+  AuthenticatedWSlugSettingsMembersRoute:
+    AuthenticatedWSlugSettingsMembersRoute,
+  AuthenticatedWSlugTeamTeamKeySettingsRoute:
+    AuthenticatedWSlugTeamTeamKeySettingsRoute,
+}
+
+const AuthenticatedWSlugRouteWithChildren =
+  AuthenticatedWSlugRoute._addFileChildren(AuthenticatedWSlugRouteChildren)
+
 interface AuthenticatedRouteChildren {
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
+  AuthenticatedWSlugRoute: typeof AuthenticatedWSlugRouteWithChildren
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
+  AuthenticatedWSlugRoute: AuthenticatedWSlugRouteWithChildren,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
@@ -187,6 +323,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthLoginRoute: AuthLoginRoute,
   AuthSignupRoute: AuthSignupRoute,
   DevMarkdownRoute: DevMarkdownRoute,
+  InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

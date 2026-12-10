@@ -1,7 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { Button, Card, CardContent } from "@rumik/web-ui";
 import { tokens } from "@rumik/tokens/tokens.stylex";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { CheckCircle2, ArrowRight, Layers, Shield, Smartphone } from "lucide-react";
 
 export const Route = createFileRoute("/")({
@@ -124,9 +127,20 @@ const styles = stylex.create({
 });
 
 function HomePage() {
-  const context = Route.useRouteContext();
-  const { isAuthenticated } = context;
+  const { isAuthenticated } = Route.useRouteContext();
+  return isAuthenticated ? <WorkspaceRedirect /> : <Landing isAuthenticated={false} />;
+}
 
+/** Signed in: forward to the first workspace by name, or to onboarding when there is none. */
+function WorkspaceRedirect() {
+  const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
+  if (workspaces === undefined) return null;
+  const first = workspaces[0];
+  if (first === undefined) return <Navigate to="/onboarding" replace />;
+  return <Navigate to="/w/$slug" params={{ slug: first.slug }} replace />;
+}
+
+function Landing({ isAuthenticated }: { isAuthenticated: boolean }) {
   return (
     <main {...stylex.props(styles.page)}>
       {/* Hero Section */}

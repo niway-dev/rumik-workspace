@@ -9,6 +9,9 @@ paths:
   - packages/convex-api/convex/teams.ts
   - packages/convex-api/convex/invitations.ts
   - packages/convex-api/convex/joinRequests.ts
+  - apps/fullstack-fn-and-convex/src/routes/_authenticated/w
+  - apps/fullstack-fn-and-convex/src/routes/_authenticated/onboarding.tsx
+  - apps/fullstack-fn-and-convex/src/routes/invite
 ---
 
 ## What it does
@@ -41,6 +44,16 @@ A member asks to join a team they are not in (`joinRequests.ts`, `model/joinRequ
 
 - Only the requester, the team's lead and admins can read a request. The table is `serverOnly` and never synced; `listMyJoinRequests` never returns `decidedBy`.
 - The requester cancels a pending request, which deletes the row. A lead or an admin decides it. Approving inserts the `teamMembers` row (or revives an archived one) and raises the requester's access version by 1; it is refused for a requester who is no longer active or already in the team. Declining skips those two checks, so a request left by a removed member can still be cleared.
+
+## Web screens
+
+The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (create a workspace and its first team), `/w/$slug` (layout with the v5 sidebar, plus the home page), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
+
+- `useWorkspaceBySlug` and `useTeamByKey` (`hooks/use-workspace.ts`) resolve the URL against the live `listMyWorkspaces` and `listTeams` queries, so a role, team or access change shows without a reload.
+- The layout sends the user to `/` when `listTeams` or `getWorkspace` throws `MEMBER_REVOKED`, or when a workspace it already showed leaves `listMyWorkspaces`.
+- Mutations use `useMutation` from `convex/react` and report failures with `errorMessage` (`lib/convex-errors.ts`), which maps each `ErrorCode` to English copy.
+- Sign-in and sign-up accept `?redirect=`; `safeRedirect` (`lib/redirect.ts`) keeps only a same-origin path, so `//host` and `/\host` are dropped.
+- The invitation preview is one HTTP call (`ConvexHttpClient`), not a live query: see the `expectAuth` gotcha in `auth.md`.
 
 ## Decisions
 

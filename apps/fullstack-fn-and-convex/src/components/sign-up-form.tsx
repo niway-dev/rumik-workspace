@@ -18,7 +18,7 @@ const styles = stylex.create({
   },
 });
 
-export default function SignUpForm() {
+export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
 
   const form = useForm({
@@ -33,6 +33,7 @@ export default function SignUpForm() {
           email: value.email,
           password: value.password,
           name: value.name,
+          callbackURL: redirect,
         },
         {
           onSuccess: async () => {
