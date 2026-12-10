@@ -44,8 +44,8 @@ classic way a change passes locally and fails clippy on Linux.
 
 ## Why this app exists
 
-`packages/domain` declares the `ITodoRepository` port. `packages/infra-db` implements it against
-Postgres for the server. This app is the second adapter: `src/infrastructure/tauri-todo.repository.ts`.
+`packages/domain` declares the `ITodoRepository` port. This app is its adapter:
+`src/infrastructure/tauri-todo.repository.ts`. The server has no adapter of it.
 
 In Tauri the privileged side is Rust, where the TypeScript use cases cannot run. So the split is:
 

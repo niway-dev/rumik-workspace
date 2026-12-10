@@ -40,8 +40,8 @@ function toCategoryPatch(categoryId: UpdateTodo["categoryId"]): CategoryPatch {
 }
 
 /**
- * The Tauri adapter for `ITodoRepository` — the third one, after `infra-db`
- * (Postgres, for the server) and the Electron main-process SQLite adapter.
+ * The Tauri adapter for `ITodoRepository`, the only adapter of it in the repository
+ * (the server has none).
  *
  * It runs in the webview and owns no SQL: each method is one typed command in
  * `src-tauri/src/todos.rs`, which holds the connection and the statements. The

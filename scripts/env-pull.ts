@@ -31,7 +31,7 @@ import { basename, join } from "node:path";
 export const FOLDERS = ["/public", "/cloudflare", "/auth", "/database", "/convex"] as const;
 /**
  * Keys `env:pull` insists on (the app cannot start without them). Empty by default: list the
- * names your app needs, for example `["DATABASE_URL", "BETTER_AUTH_SECRET"]`.
+ * names your app needs, for example `["VITE_CONVEX_URL"]`.
  */
 export const REQUIRED_KEYS: readonly string[] = [];
 const ATTEMPTS = 3;
