@@ -25,6 +25,12 @@ Rules that hold on this branch today.
   field of `package.json` (the boundary itself is a rule for reviewers; no `ee/` exists yet).
   _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
   when:_ never for the core; the commercial pack's license is open.
+- **No mandatory Niway service:** the core runs on a self-hosted or customer-owned Convex
+  deployment without calling a Niway service or a central user database; the sync engine, the CLI
+  and the MCP server must keep that property when they are built. _Enforced by:_ auth runs in the
+  deployment's Better Auth component (`packages/convex-api/convex/auth.ts`) and Convex is the only
+  store; no package calls an external user service. _Rejected:_ a central auth or routing
+  database. _Reopen when:_ never.
 
 ## Planned invariants
 
@@ -35,10 +41,6 @@ in place into an invariant with a real _Enforced by:_.
   scope, conflicts and timestamps are decided on the Convex server. _Not built yet:_ layer 2 (the
   guard and its public allowlist). _Rejected:_ trusting client writes or client clocks. _Reopen
   when:_ never.
-- **No mandatory Niway service:** the core, the sync engine, the CLI, the MCP server and auth run
-  on a self-hosted or customer-owned Convex deployment without calling a Niway service or a central
-  user database. _Enforced by:_ auth runs in the deployment's Better Auth component (`packages/convex-api/convex/auth.ts`) and Convex is the only store; no package calls an external user service. _Rejected:_ a
-  central auth or routing database. _Reopen when:_ never.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Not built yet:_ layer 1 (Markdown
