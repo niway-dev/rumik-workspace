@@ -290,7 +290,17 @@ describe("markdown round trip", () => {
       });
     });
 
-    describe.skip("an empty task item", () => {
+    describe("an empty task item", () => {
+      it("keeps a bullet whose text is a checkbox as text", () => {
+        const input = doc({
+          type: "bulletList",
+          content: [{ type: "listItem", content: [p(t("[ ]"))] }],
+        });
+        const result = back(input);
+        expect(typesIn(result).has("taskList")).toBe(false);
+        expect(normalize(result)).toEqual(normalize(input));
+      });
+
       it("keeps an empty task item", () => {
         const item = (checked: boolean, ...content: JSONContent[]): JSONContent => ({
           type: "taskItem",

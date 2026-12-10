@@ -254,12 +254,20 @@ function isTight(content: readonly JSONContent[]): boolean {
 
 function listItem(node: JSONContent, checked?: boolean): ListItem {
   const content = node.content ?? [];
-  return {
+  const result: ListItem = {
     type: "listItem",
     spread: !isTight(content),
     ...(checked === undefined ? {} : { checked }),
     children: children(node) as ListItem["children"],
   };
+  const [first] = result.children;
+  if (checked !== undefined && first?.type === "paragraph" && first.children.length === 0) {
+    // remark-gfm leaves the checkbox out of an empty item, which would write a plain `-`. The
+    // marker is written as raw text instead; the importer reads it back (remark-empty-task.ts).
+    delete result.checked;
+    first.children = [{ type: "html", value: checked ? "[x]" : "[ ]" }];
+  }
+  return result;
 }
 
 function table(node: JSONContent): Table {

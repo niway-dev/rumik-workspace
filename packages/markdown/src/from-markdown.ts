@@ -8,6 +8,7 @@ import { CALLOUT_KINDS } from "./callout";
 import { UnsupportedMarkdownError } from "./errors";
 import type { Callout } from "./mdast";
 import { remarkCallout } from "./remark-callout";
+import { remarkEmptyTask } from "./remark-empty-task";
 import { remarkEscapedAutolink } from "./remark-escaped-autolink";
 import { remarkWikiLink } from "./remark-wiki-link";
 import { markRank } from "./schema";
@@ -21,6 +22,7 @@ const processor = unified()
   .use(remarkGfm)
   .use(remarkFrontmatter)
   .use(remarkEscapedAutolink)
+  .use(remarkEmptyTask)
   .use(remarkCallout)
   .use(remarkWikiLink);
 
@@ -34,6 +36,7 @@ const bodyProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkEscapedAutolink)
+  .use(remarkEmptyTask)
   .use(remarkCallout)
   .use(remarkWikiLink);
 const HAS_FRONTMATTER = /^---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/;
