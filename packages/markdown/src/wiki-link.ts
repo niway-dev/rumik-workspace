@@ -1,8 +1,6 @@
 import { Node } from "@tiptap/core";
 
 /** `[[KEY]]` and `[[KEY|label]]`: a reference to an issue by its key. */
-export const WIKI_LINK_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
-
 export const WikiLink = Node.create({
   name: "wikiLink",
   group: "inline",
