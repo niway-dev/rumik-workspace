@@ -1,14 +1,135 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import {
+  actorValidator,
+  joinStatusValidator,
+  memberStatusValidator,
+  roleValidator,
+  rootFields,
+  teamRoleValidator,
+} from "./lib/validators";
 
 export default defineSchema({
-  categories: defineTable({
+  workspaces: defineTable({
+    ...rootFields,
     name: v.string(),
-    type: v.union(v.literal("general"), v.literal("user-personal")),
-  }).index("by_type", ["type"]),
-  todos: defineTable({
-    title: v.string(),
-    completed: v.boolean(),
-    subject: v.string(),
-  }).index("by_subject", ["subject"]),
+    slug: v.string(),
+    issuePrefix: v.string(),
+    previousPrefixes: v.array(v.string()),
+    timezone: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_slug", ["slug"]),
+
+  issueCounters: defineTable({
+    workspaceId: v.string(),
+    next: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
+  scopeSequences: defineTable({
+    workspaceId: v.string(),
+    scopeKey: v.string(),
+    lastSeq: v.number(),
+  }).index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  members: defineTable({
+    ...rootFields,
+    userId: v.string(),
+    email: v.string(),
+    role: roleValidator,
+    status: memberStatusValidator,
+    accessVersion: v.number(),
+    displayName: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_user", ["workspaceId", "userId"])
+    .index("by_user", ["userId"])
+    .index("by_ws_status", ["workspaceId", "status"]),
+
+  teams: defineTable({
+    ...rootFields,
+    name: v.string(),
+    key: v.string(),
+    timezone: v.optional(v.string()),
+    parentTeamId: v.optional(v.string()),
+    defaultStatusId: v.optional(v.string()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_key", ["workspaceId", "key"]),
+
+  teamMembers: defineTable({
+    ...rootFields,
+    teamId: v.string(),
+    memberId: v.string(),
+    role: teamRoleValidator,
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_team_member", ["workspaceId", "teamId", "memberId"])
+    .index("by_ws_member", ["workspaceId", "memberId"]),
+
+  teamJoinRequests: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    teamId: v.string(),
+    memberId: v.string(),
+    message: v.optional(v.string()),
+    status: joinStatusValidator,
+    decidedBy: v.optional(v.string()),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_team_status", ["workspaceId", "teamId", "status"])
+    .index("by_ws_member", ["workspaceId", "memberId"]),
+
+  invitations: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    email: v.string(),
+    role: roleValidator,
+    teamIds: v.array(v.string()),
+    tokenHash: v.string(),
+    invitedBy: v.string(),
+    expiresAt: v.number(),
+    acceptedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_ws_email", ["workspaceId", "email"]),
+
+  externalIdentities: defineTable({
+    ...rootFields,
+    memberId: v.string(),
+    provider: v.string(),
+    externalUserId: v.string(),
+    login: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_member", ["workspaceId", "memberId"])
+    .index("by_provider_external", ["provider", "externalUserId"]),
+
+  operations: defineTable({
+    workspaceId: v.string(),
+    operationId: v.string(),
+    scopeKey: v.string(),
+    seq: v.number(),
+    kind: v.string(),
+    fromScopeKey: v.optional(v.string()),
+    rootKind: v.string(),
+    rootId: v.string(),
+    rootRev: v.optional(v.number()),
+    entityKind: v.string(),
+    entityId: v.string(),
+    patch: v.any(),
+    actor: actorValidator,
+    onBehalfOf: v.optional(actorValidator),
+    source: v.string(),
+    ruleId: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_operation_id", ["operationId"])
+    .index("by_ws_scope_seq", ["workspaceId", "scopeKey", "seq"])
+    .index("by_ws_root", ["workspaceId", "rootId"]),
 });

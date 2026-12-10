@@ -1,0 +1,43 @@
+import { v, type Infer } from "convex/values";
+import type { Actor } from "@rumik/domain/scope";
+
+// Mirrors `Actor` in `@rumik/domain/scope`; Convex cannot express the `team:${string}` template
+// type, so scope keys are plain strings checked with `parseScopeKey` on the insert paths.
+export const actorValidator = v.union(
+  v.object({ kind: v.literal("member"), id: v.string() }),
+  v.object({ kind: v.literal("agent"), id: v.string() }),
+  v.object({ kind: v.literal("integration"), id: v.literal("github") }),
+  v.object({ kind: v.literal("system"), id: v.literal("system") }),
+);
+
+export const scopeKeyValidator = v.string();
+
+export const roleValidator = v.union(v.literal("owner"), v.literal("admin"), v.literal("member"));
+export const memberStatusValidator = v.union(
+  v.literal("active"),
+  v.literal("suspended"),
+  v.literal("removed"),
+);
+export const teamRoleValidator = v.union(v.literal("lead"), v.literal("member"));
+export const joinStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("approved"),
+  v.literal("declined"),
+);
+
+/** The fields every synced root row carries (overview, "Root fields"). */
+export const rootFields = {
+  id: v.string(),
+  workspaceId: v.string(),
+  scopeKey: scopeKeyValidator,
+  rev: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  archivedAt: v.optional(v.number()),
+  createdBy: actorValidator,
+};
+
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+type Assert<T extends true> = T;
+/** Exported so a drift between the domain `Actor` and `actorValidator` fails `check-types`. */
+export type ActorMatchesDomain = Assert<Equal<Actor, Infer<typeof actorValidator>>>;
