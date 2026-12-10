@@ -17,6 +17,14 @@ import type * as lib_identity from "../lib/identity.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as members from "../members.js";
+import type * as model_access from "../model/access.js";
+import type * as model_members from "../model/members.js";
+import type * as model_teams from "../model/teams.js";
+import type * as model_validation from "../model/validation.js";
+import type * as model_workspaces from "../model/workspaces.js";
+import type * as teams from "../teams.js";
+import type * as workspaces from "../workspaces.js";
 
 import type {
   ApiFromModules,
@@ -34,6 +42,14 @@ declare const fullApi: ApiFromModules<{
   "lib/policy": typeof lib_policy;
   "lib/publicAllowlist": typeof lib_publicAllowlist;
   "lib/validators": typeof lib_validators;
+  members: typeof members;
+  "model/access": typeof model_access;
+  "model/members": typeof model_members;
+  "model/teams": typeof model_teams;
+  "model/validation": typeof model_validation;
+  "model/workspaces": typeof model_workspaces;
+  teams: typeof teams;
+  workspaces: typeof workspaces;
 }>;
 
 /**

@@ -1,0 +1,160 @@
+import { scopeKey } from "@rumik/domain/scope";
+import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import type { DataModel, Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import type { Access, AppendOperationInput } from "../lib/guard";
+import { assertKeepsAnOwner, requireAdmin, requireOwner } from "./access";
+
+type Role = Doc<"members">["role"];
+
+type ReadCtx = { db: GenericDatabaseReader<DataModel> };
+type WriteCtx = {
+  db: GenericDatabaseWriter<DataModel>;
+  sys: {
+    appendOperation: (op: AppendOperationInput) => Promise<unknown>;
+    bumpAccessVersion: (memberId: string) => Promise<number>;
+  };
+};
+
+/** Members of this workspace that are not removed, by display name then id. `email` is admin-only. */
+export async function listMembers(ctx: ReadCtx, access: Access) {
+  const rows: Doc<"members">[] = [];
+  for (const status of ["active", "suspended"] as const) {
+    rows.push(
+      ...(await ctx.db
+        .query("members")
+        .withIndex("by_ws_status", (q) =>
+          q.eq("workspaceId", access.workspaceId).eq("status", status),
+        )
+        .collect()),
+    );
+  }
+  return rows
+    .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id))
+    .map((row) => ({
+      memberId: row.id,
+      displayName: row.displayName,
+      email: access.isAdmin ? row.email : null,
+      role: row.role,
+      status: row.status,
+    }));
+}
+
+/** The member of this workspace that is not removed, else `NOT_FOUND`. */
+async function loadLiveMember(ctx: ReadCtx, access: Access, memberId: string) {
+  const member = await ctx.db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", memberId))
+    .first();
+  if (member === null || member.workspaceId !== access.workspaceId || member.status === "removed") {
+    throw appError("NOT_FOUND", "Member not found");
+  }
+  return member;
+}
+
+/** Admin only, and only an owner may act on an owner. */
+function requireMayActOn(access: Access, target: Doc<"members">): void {
+  requireAdmin(access);
+  if (target.role === "owner") requireOwner(access);
+}
+
+/**
+ * Patches the member without touching `rev`, raises the access version (which raises `rev` once),
+ * and appends the one `member update` operation. The patch never carries `email` or `userId`: the
+ * feed reaches every reader of `ws`.
+ */
+async function changeMember(
+  ctx: WriteCtx,
+  target: Doc<"members">,
+  patch: { role: Role } | { status: Doc<"members">["status"] },
+): Promise<void> {
+  await ctx.db.patch(target._id, { ...patch, updatedAt: Date.now() });
+  const accessVersion = await ctx.sys.bumpAccessVersion(target.id);
+  await ctx.sys.appendOperation({
+    kind: "update",
+    scopeKey: scopeKey.ws(),
+    rootKind: "member",
+    rootId: target.id,
+    rootRev: target.rev + 1,
+    entityKind: "member",
+    entityId: target.id,
+    patch: { ...patch, accessVersion },
+  });
+}
+
+/** Owner only. A change to the current role is a no-op. */
+export async function updateMemberRole(
+  ctx: WriteCtx,
+  access: Access,
+  input: { memberId: string; role: Role },
+): Promise<null> {
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  requireOwner(access);
+  if (target.role === input.role) return null;
+  if (input.role !== "owner") {
+    await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "demote");
+  }
+  await changeMember(ctx, target, { role: input.role });
+  return null;
+}
+
+export async function suspendMember(
+  ctx: WriteCtx,
+  access: Access,
+  input: { memberId: string },
+): Promise<null> {
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  requireMayActOn(access, target);
+  if (target.status === "suspended") return null;
+  await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "suspend");
+  await changeMember(ctx, target, { status: "suspended" });
+  return null;
+}
+
+export async function reactivateMember(
+  ctx: WriteCtx,
+  access: Access,
+  input: { memberId: string },
+): Promise<null> {
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  requireMayActOn(access, target);
+  if (target.status === "active") return null;
+  await changeMember(ctx, target, { status: "active" });
+  return null;
+}
+
+/** Marks the member `removed` and archives each of their live `teamMembers` rows. */
+export async function removeMember(
+  ctx: WriteCtx,
+  access: Access,
+  input: { memberId: string },
+): Promise<null> {
+  const target = await loadLiveMember(ctx, access, input.memberId);
+  requireMayActOn(access, target);
+  await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "remove");
+  await changeMember(ctx, target, { status: "removed" });
+
+  const rows = await ctx.db
+    .query("teamMembers")
+    .withIndex("by_ws_member", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("memberId", target.id),
+    )
+    .collect();
+  for (const row of rows) {
+    if (row.archivedAt !== undefined) continue;
+    const now = Date.now();
+    const rev = row.rev + 1;
+    await ctx.db.patch(row._id, { archivedAt: now, rev, updatedAt: now });
+    await ctx.sys.appendOperation({
+      kind: "archive",
+      scopeKey: scopeKey.team(row.teamId),
+      rootKind: "teamMember",
+      rootId: row.id,
+      rootRev: rev,
+      entityKind: "teamMember",
+      entityId: row.id,
+      patch: { archivedAt: now },
+    });
+  }
+  return null;
+}
