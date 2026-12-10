@@ -15,6 +15,7 @@ import type * as lib_errors from "../lib/errors.js";
 import type * as lib_guard from "../lib/guard.js";
 import type * as lib_identity from "../lib/identity.js";
 import type * as lib_policy from "../lib/policy.js";
+import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
 import type * as lib_validators from "../lib/validators.js";
 
 import type {
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   "lib/guard": typeof lib_guard;
   "lib/identity": typeof lib_identity;
   "lib/policy": typeof lib_policy;
+  "lib/publicAllowlist": typeof lib_publicAllowlist;
   "lib/validators": typeof lib_validators;
 }>;
 

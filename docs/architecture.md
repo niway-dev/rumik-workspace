@@ -38,9 +38,11 @@ Not built yet. Each names the layer of the design that builds it, and that layer
 in place into an invariant with a real _Enforced by:_.
 
 - **The server is the authority:** UI, CLI and MCP share validation, but sessions, membership,
-  scope, conflicts and timestamps are decided on the Convex server. _Not built yet:_ layer 2 (the
-  guard and its public allowlist). _Rejected:_ trusting client writes or client clocks. _Reopen
-  when:_ never.
+  scope, conflicts and timestamps are decided on the Convex server; every public function uses
+  the guard or is listed, with a reason, in the public allowlist. _Enforced by:_
+  `packages/convex-api/convex/lib/guard.ts`, `lib/policy.ts` and `tests/guardCoverage.test.ts`,
+  which fails on a public function that is neither guarded nor allowlisted. _Rejected:_ trusting
+  client writes or client clocks. _Reopen when:_ never.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Not built yet:_ layer 1 (Markdown
@@ -49,8 +51,9 @@ in place into an invariant with a real _Enforced by:_.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
-  _Not built yet:_ layer 2 (the schema convention, workspaces, members, teams), layer 3a (projects, issues), layers 5 to 7 (views, sprints, docs).
-  _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
+  _Built:_ the schema for layers 2–3a (the convention `rootFields` in `convex/lib/validators.ts`);
+  the functions land in issues 08–12. _Not built yet:_ layers 5 to 7 (views, sprints,
+  docs). _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)
   with exit and enter events, and document bodies and comments never ride it: they load on open.
