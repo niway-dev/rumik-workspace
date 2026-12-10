@@ -12,7 +12,7 @@ paths:
 
 Defines the Markdown dialect that Rumik documents use and proves that a document survives editor to `.md` file to editor. The documents design stores a document as ProseMirror JSON and mirrors it to a `.md` file; if a block did not survive that trip, the mirror would corrupt documents. This is the first spike of that design.
 
-**What is built:** the `@rumik/markdown` package (the editor schema, the two converters, the typed import error and the round-trip suite) and the dev screen `/dev/markdown`. **What is not built:** storing documents and revisions, the mirror that writes the `.md` files, and the classifier that tells an edit made in a file from one made in the editor. None of those exist on this branch; this page describes only the spike.
+**What is built:** the `@rumik/markdown` package (the editor schema, the two converters, the typed import error and the round-trip suite) and the dev screen `/dev/markdown`. **What is not built:** storing documents and revisions, and the mirror that reads and writes the `.md` files. Neither exists on this branch. The classifier that tells an edit made in a file from one made in the editor does exist, as the pure function `classifyMirrorScan` (see File mirror classification below); nothing calls it yet. This page describes only the spike.
 
 ## How it works
 
