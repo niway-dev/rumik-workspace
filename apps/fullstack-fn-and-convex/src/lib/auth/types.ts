@@ -1,6 +1,3 @@
-import type { Session, User } from "better-auth";
+import type { authClient } from "./auth-client";
 
-export type AuthSession = {
-  session: Session;
-  user: User;
-};
+export type AuthSession = typeof authClient.$Infer.Session;

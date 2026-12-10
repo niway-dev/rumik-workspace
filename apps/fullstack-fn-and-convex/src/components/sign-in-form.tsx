@@ -1,10 +1,12 @@
 import { useForm } from "@tanstack/react-form";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { tokens } from "@rumik/tokens/tokens.stylex";
+import { sessionKeys } from "@/hooks/use-session";
 import { authClient } from "@/lib/auth/auth-client";
 
 const styles = stylex.create({
@@ -20,6 +22,7 @@ const styles = stylex.create({
 
 export default function SignInForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const form = useForm({
     defaultValues: {
@@ -34,6 +37,8 @@ export default function SignInForm() {
         },
         {
           onSuccess: async () => {
+            // The header reads the name from this cached query, which holds `null` from before sign-in.
+            await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
             await router.invalidate();
             toast.success("Sign in successful");
           },

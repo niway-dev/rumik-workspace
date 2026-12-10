@@ -1,0 +1,62 @@
+// First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
+// module-scoped declaration.
+declare const process: { env: Record<string, string | undefined> };
+
+import { createClient, type GenericCtx } from "@convex-dev/better-auth";
+import { convex } from "@convex-dev/better-auth/plugins";
+import { betterAuth } from "better-auth";
+import { components } from "./_generated/api";
+import type { DataModel } from "./_generated/dataModel";
+import { query } from "./_generated/server";
+import authConfig from "./auth.config";
+import { requireAuthEnv } from "./lib/authEnv";
+import { jwtPayloadFromUser } from "./lib/identity";
+
+export const authComponent = createClient<DataModel>(components.betterAuth);
+
+/**
+ * `registerRoutes` calls `createAuth({})` while `http.ts` loads, before any deployment variable can
+ * be set on a fresh deployment, and only reads `options` from it. That call (and `optionsOnly`) must
+ * not throw; every real request gets a context and so a validated secret and site URL.
+ */
+function authEnvFor(ctx: GenericCtx<DataModel>, optionsOnly: boolean) {
+  if (optionsOnly || Object.keys(ctx).length === 0) {
+    return { secret: process.env.BETTER_AUTH_SECRET, siteUrl: process.env.SITE_URL };
+  }
+  return requireAuthEnv(process.env);
+}
+
+export const createAuth = (
+  ctx: GenericCtx<DataModel>,
+  { optionsOnly } = { optionsOnly: false },
+) => {
+  const { secret, siteUrl } = authEnvFor(ctx, optionsOnly);
+  return betterAuth({
+    logger: { disabled: optionsOnly },
+    secret,
+    baseURL: siteUrl,
+    trustedOrigins: siteUrl ? [siteUrl] : [],
+    database: authComponent.adapter(ctx),
+    emailAndPassword: { enabled: true, requireEmailVerification: true },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        console.log(`[auth] verification link for ${user.email}: ${url}`);
+      },
+    },
+    plugins: [
+      convex({
+        authConfig,
+        jwt: {
+          definePayload: jwtPayloadFromUser,
+        },
+      }),
+    ],
+  });
+};
+
+export const getCurrentUser = query({
+  args: {},
+  handler: (ctx) => authComponent.safeGetAuthUser(ctx),
+});

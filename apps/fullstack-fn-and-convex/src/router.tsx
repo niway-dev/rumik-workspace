@@ -8,7 +8,7 @@ import { createQueryClient } from "./lib/query-client";
 import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
-  const convexQueryClient = new ConvexQueryClient(env.VITE_CONVEX_URL);
+  const convexQueryClient = new ConvexQueryClient(env.VITE_CONVEX_URL, { expectAuth: true });
   const queryClient = createQueryClient(convexQueryClient);
   convexQueryClient.connect(queryClient);
 
@@ -21,7 +21,6 @@ export const getRouter = () => {
         queryClient,
         convexQueryClient,
         isAuthenticated: false,
-        session: null,
       },
       defaultPendingComponent: () => <Loader />,
       defaultNotFoundComponent: () => <div>Not Found</div>,

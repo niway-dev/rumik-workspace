@@ -37,7 +37,7 @@ export default function SignUpForm() {
         {
           onSuccess: async () => {
             await router.invalidate();
-            toast.success("Sign up successful");
+            toast.success("Check your email for a verification link");
           },
           onError: (error) => {
             toast.error(error.error.message || error.error.statusText);
