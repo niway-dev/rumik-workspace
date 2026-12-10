@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 import type { JSONContent } from "@tiptap/core";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { editorSchema, markdownToProsemirror, prosemirrorToMarkdown } from "../index";
+import {
+  editorSchema,
+  markdownToProsemirror,
+  prosemirrorToMarkdown,
+  UnsupportedMarkdownError,
+} from "../index";
 import { documentArbitrary, normalize } from "./arbitraries";
 
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -102,5 +107,60 @@ describe("markdown round trip", () => {
     const first = markdownToProsemirror(md);
     const again = markdownToProsemirror(prosemirrorToMarkdown(first));
     expect(normalize(again.content)).toEqual(normalize(first.content));
+  });
+
+  // Every construct outside the schema, with the 1-based line where it starts.
+  const unsupported: ReadonlyArray<readonly [string, string, string, number]> = [
+    ["raw html", "a\n\n<div>x</div>\n", "html", 3],
+    ["a callout of an unknown kind", "> [!INFO]\n", "callout:INFO", 1],
+    ["a callout of a lowercase kind", "> [!note]\n", "callout:note", 1],
+    ["a callout title with markup", "a\n\n> [!NOTE] **x**\n", "callout:markup", 3],
+    [
+      "a table with aligned columns",
+      "a\n\n| a | b |\n| :---: | --- |\n| 1 | 2 |\n",
+      "tableAlign",
+      3,
+    ],
+    ["a footnote definition", "a\n\n[^1]: note\n", "footnoteDefinition", 3],
+    ["a footnote reference", "a [^1]\n\n[^1]: note\n", "footnoteReference", 1],
+    ["a link reference", "a\n\n[b][c]\n\n[c]: http://x\n", "linkReference", 3],
+    ["an image reference", "a\n\n![b][c]\n\n[c]: http://x\n", "imageReference", 3],
+    ["a link definition", "a\n\n[c]: http://x\n", "definition", 3],
+    ["a task list with a plain item", "a\n\n- [x] a\n- b\n", "taskListMixed", 3],
+    ["an ordered task list", "a\n\n1. [x] a\n2. [ ] b\n", "orderedTaskList", 3],
+    ["a list item that starts with a heading", "a\n\n- # h\n", "listItemStart", 3],
+    ["a code fence with an info string", "a\n\n```js title=x\ncode\n```\n", "codeMeta", 3],
+    ["inline code inside bold", "a\n\n**b `c`**\n", "codeWithMarks", 3],
+  ];
+
+  it("unsupported constructs raise a typed import error", () => {
+    for (const [name, md, construct, line] of unsupported) {
+      try {
+        markdownToProsemirror(md);
+      } catch (error) {
+        expect(error, name).toBeInstanceOf(UnsupportedMarkdownError);
+        expect(error, name).toMatchObject({ construct, line });
+        continue;
+      }
+      expect.fail(`${name} did not throw`);
+    }
+  });
+
+  it("reports the first unsupported construct in document order", () => {
+    const first = (md: string) => {
+      try {
+        markdownToProsemirror(md);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    // Raw html comes first, so the later unknown callout kind is not reported.
+    expect(first("a\n\n<div>x</div>\n\n> [!INFO]\n")).toMatchObject({ construct: "html", line: 3 });
+    // The callout kind is checked in document order too, not before every other construct.
+    expect(first("> [!INFO]\n\n<div>x</div>\n")).toMatchObject({
+      construct: "callout:INFO",
+      line: 1,
+    });
   });
 });
