@@ -1,0 +1,143 @@
+import type { WithoutSystemFields } from "convex/server";
+import type { Rules } from "convex-helpers/server/rowLevelSecurity";
+import type { DataModel, Doc, TableNames } from "../_generated/dataModel";
+import { appError } from "./errors";
+import type { Access } from "./guard";
+
+export function canRead(a: Access, scopeKey: string): boolean {
+  return a.readableScopes.has(scopeKey);
+}
+
+export function canWrite(a: Access, scopeKey: string): boolean {
+  return a.writableScopes.has(scopeKey);
+}
+
+export function requireSameWorkspace(a: Access, row: { workspaceId: string }): void {
+  if (row.workspaceId !== a.workspaceId) {
+    throw appError("FORBIDDEN", "Row belongs to another workspace");
+  }
+}
+
+export async function requireWrite(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string },
+): Promise<true> {
+  requireSameWorkspace(a, row);
+  if (!canWrite(a, row.scopeKey)) throw appError("FORBIDDEN", "No write access to this scope");
+  return true;
+}
+
+/**
+ * How `ctx.db` treats a table. A denied insert or modify must throw `FORBIDDEN` (or return
+ * `true`): convex-helpers turns a `false` into a bare `Error`, which a client cannot tell from a bug.
+ */
+export type TablePolicy<T extends TableNames = TableNames> =
+  // read: canRead(a, row.scopeKey); insert and modify: canWrite(a, row.scopeKey); all in the same workspace.
+  | { mode: "scoped" }
+  | {
+      mode: "rule";
+      read(a: Access, row: Doc<T>): boolean;
+      insert(a: Access, row: WithoutSystemFields<Doc<T>>): true;
+      modify(a: Access, row: Doc<T>): true;
+    }
+  // No rule through `ctx.db`; reachable through `ctx.sys.db` only.
+  | { mode: "serverOnly" };
+
+/** Every table needs an entry: a table added to `schema.ts` without one does not compile. */
+export type Policy = { [T in TableNames]: TablePolicy<T> };
+
+function allow(condition: boolean, message: string): true {
+  if (!condition) throw appError("FORBIDDEN", message);
+  return true;
+}
+
+export const policy: Policy = {
+  workspaces: {
+    mode: "rule",
+    read: (a, row) => row.id === a.workspaceId,
+    insert: () => {
+      throw appError("FORBIDDEN", "A workspace is created by createWorkspace only");
+    },
+    modify: (a) => allow(a.isAdmin, "Admin role required"),
+  },
+  members: {
+    mode: "rule",
+    read: () => true,
+    insert: (a) => allow(a.isAdmin, "Admin role required"),
+    modify: (a) => allow(a.isAdmin, "Admin role required"),
+  },
+  teams: {
+    mode: "rule",
+    read: () => true,
+    insert: (a) => allow(a.isAdmin, "Admin role required"),
+    modify: (a, row) => allow(a.isAdmin || a.leadTeamIds.has(row.id), "Team lead role required"),
+  },
+  teamMembers: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) =>
+      allow(a.isAdmin || a.leadTeamIds.has(row.teamId), "Team lead role required"),
+    // The own-row clause lets a member leave a team; it cannot see which fields change.
+    modify: (a, row) =>
+      allow(
+        a.isAdmin || a.leadTeamIds.has(row.teamId) || row.memberId === a.member.id,
+        "Team lead role required",
+      ),
+  },
+  externalIdentities: {
+    mode: "rule",
+    read: () => true,
+    insert: (a, row) => allow(row.memberId === a.member.id, "Not your external identity"),
+    modify: (a, row) => allow(row.memberId === a.member.id, "Not your external identity"),
+  },
+  issueCounters: { mode: "serverOnly" },
+  scopeSequences: { mode: "serverOnly" },
+  teamJoinRequests: { mode: "serverOnly" },
+  invitations: { mode: "serverOnly" },
+  operations: { mode: "serverOnly" },
+};
+
+/** The `ctx.db` rules of one guarded call (built per call so a later mode can close over the raw `ctx.db`). */
+export function toRules(p: Policy): Rules<Access, DataModel> {
+  const rules: Record<string, object> = {};
+  for (const [table, entry] of Object.entries(p) as [string, TablePolicy<never>][]) {
+    if (entry.mode === "serverOnly") continue; // no entry: defaultPolicy "deny" applies
+    rules[table] =
+      entry.mode === "scoped"
+        ? {
+            read: async (a: Access, row: AnyRow) =>
+              row.workspaceId === a.workspaceId && canRead(a, row.scopeKey),
+            insert: async (a: Access, row: AnyRow) => requireWrite(a, row),
+            modify: async (a: Access, row: AnyRow) => requireWrite(a, row),
+          }
+        : {
+            read: async (a: Access, row: AnyRow) =>
+              row.workspaceId === a.workspaceId && entry.read(a, row as never),
+            insert: async (a: Access, row: AnyRow) => {
+              requireSameWorkspace(a, row);
+              return entry.insert(a, row as never);
+            },
+            modify: async (a: Access, row: AnyRow) => {
+              requireSameWorkspace(a, row);
+              return entry.modify(a, row as never);
+            },
+          };
+  }
+  return rules as Rules<Access, DataModel>;
+}
+
+/** The inverse, for `ctx.sys.db`: every `serverOnly` table is open, every other table is denied. */
+export function serverOnlyRules(p: Policy): Rules<Access, DataModel> {
+  const rules: Record<string, object> = {};
+  for (const [table, entry] of Object.entries(p) as [string, TablePolicy<never>][]) {
+    if (entry.mode !== "serverOnly") continue;
+    rules[table] = {
+      read: async () => true,
+      insert: async () => true,
+      modify: async () => true,
+    };
+  }
+  return rules as Rules<Access, DataModel>;
+}
+
+type AnyRow = { workspaceId: string; scopeKey: string };
