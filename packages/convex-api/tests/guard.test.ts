@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { QueryCtx } from "../convex/_generated/server";
-import { buildGuardedCtx, computeAuth } from "../convex/lib/guard";
+import {
+  buildGuardedCtx,
+  computeAuth,
+  guardedMutation,
+  guardedQuery,
+  identityMutation,
+  identityQuery,
+} from "../convex/lib/guard";
 import {
   MEMBER_ID,
   TEAM_ID,
@@ -455,5 +462,28 @@ describe("Sys", () => {
         await sys.bumpAccessVersion(testId(99));
       }),
     ).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+  });
+});
+
+describe("wrappers", () => {
+  it("wrappers mark the registered function", () => {
+    const handler = async () => null;
+    const wsQuery = guardedQuery({ args: {}, handler });
+    const wsMutation = guardedMutation({ args: {}, handler });
+    const idQuery = identityQuery({ args: {}, handler });
+    const idMutation = identityMutation({ args: {}, handler });
+
+    expect(wsQuery.__rumikGuard).toBe("workspace");
+    expect(wsMutation.__rumikGuard).toBe("workspace");
+    expect(idQuery.__rumikGuard).toBe("identity");
+    expect(idMutation.__rumikGuard).toBe("identity");
+
+    for (const fn of [wsQuery, wsMutation, idQuery, idMutation]) {
+      expect(fn.isPublic).toBe(true);
+    }
+    expect(wsQuery.isQuery).toBe(true);
+    expect(idQuery.isQuery).toBe(true);
+    expect(wsMutation.isMutation).toBe(true);
+    expect(idMutation.isMutation).toBe(true);
   });
 });

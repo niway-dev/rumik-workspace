@@ -8,11 +8,14 @@ import {
   type OperationSource,
 } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import { customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import { wrapDatabaseReader, wrapDatabaseWriter } from "convex-helpers/server/rowLevelSecurity";
+import { v } from "convex/values";
 import type { DataModel, Doc } from "../_generated/dataModel";
+import { mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
-import type { VerifiedIdentity } from "./identity";
+import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { policy, serverOnlyRules, toRules } from "./policy";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
@@ -267,3 +270,44 @@ async function bumpAccessVersion(
   await db.patch(member._id, { accessVersion, rev: member.rev + 1, updatedAt: Date.now() });
   return accessVersion;
 }
+
+// Wrappers (convex-helpers 0.1.139, `server/customFunctions.d.ts`: a `Customization` is `{ args,
+// input(ctx, args, extra) => { ctx, args } }`). Each marks its function `__rumikGuard` (checked by 07b).
+const forWs = { args: { workspaceId: v.string() } }; // added to every guarded function's client args
+const rawGuardedQuery = customQuery(query, {
+  ...forWs,
+  input: async (ctx, { workspaceId }) => ({
+    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
+    args: {},
+  }),
+});
+const rawGuardedMutation = customMutation(mutation, {
+  ...forWs,
+  input: async (ctx, { workspaceId }) => ({
+    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
+    args: {},
+  }),
+});
+const rawIdentityQuery = customQuery(query, {
+  args: {},
+  input: async (ctx) => ({
+    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    args: {},
+  }),
+});
+const rawIdentityMutation = customMutation(mutation, {
+  args: {},
+  input: async (ctx) => ({
+    ctx: { ...ctx, identity: await requireVerifiedIdentity(ctx) },
+    args: {},
+  }),
+});
+const mark = <F extends (...a: any[]) => object>(raw: F, kind: "workspace" | "identity"): F =>
+  ((...a: Parameters<F>) => Object.assign(raw(...a), { __rumikGuard: kind })) as F;
+/** ctx `{ access, db (wrapped reader), sys: { db } }` */
+export const guardedQuery = mark(rawGuardedQuery, "workspace");
+/** ctx `{ access, db (wrapped writer), sys: Sys }` */
+export const guardedMutation = mark(rawGuardedMutation, "workspace");
+/** ctx `{ identity: VerifiedIdentity, db (raw) }`; must be allowlisted (issue 07b) */
+export const identityQuery = mark(rawIdentityQuery, "identity");
+export const identityMutation = mark(rawIdentityMutation, "identity");
