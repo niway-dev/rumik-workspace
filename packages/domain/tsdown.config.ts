@@ -7,6 +7,9 @@ export default defineConfig({
     types: "src/types/index.ts",
     schemas: "src/schemas/index.ts",
     repositories: "src/repositories/index.ts",
+    // Scope primitives (logical ids, scope keys, actors, operation envelope),
+    // consumed as `@rumik/domain/scope`.
+    scope: "src/scope/index.ts",
     // Test fixtures (builders), consumed by other packages' tests as
     // `@rumik/domain/testing`. tsdown owns the exports map via
     // `devExports`, so a subpath only survives if it is an entry here.
