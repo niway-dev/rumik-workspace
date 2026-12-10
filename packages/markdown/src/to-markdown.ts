@@ -30,9 +30,15 @@ const callout: Handle = (node: Callout, _parent, state, info) => {
   tracker.move("> ");
   tracker.shift(2);
 
-  const heading = `[!${node.kind.toUpperCase()}]${
-    node.title ? ` ${state.safe(node.title, { before: " ", after: "", ...tracker.current() })}` : ""
-  }`;
+  // The title is phrasing text on the marker line: it is escaped like any other text, and a line
+  // break would move the rest of it into the body, so it is written as a space.
+  let title = "";
+  if (node.title) {
+    const exitPhrasing = state.enter("phrasing");
+    title = ` ${state.safe(node.title.replace(/\s*\n\s*/g, " "), { before: " ", after: "\n", ...tracker.current() })}`;
+    exitPhrasing();
+  }
+  const heading = `[!${node.kind.toUpperCase()}]${title}`;
   const [first] = node.children;
   const onlyEmptyParagraph =
     node.children.length === 1 && first?.type === "paragraph" && first.children.length === 0;

@@ -267,7 +267,7 @@ describe("markdown round trip", () => {
       });
     });
 
-    describe.skip("a callout title", () => {
+    describe("a callout title", () => {
       it.each(["a *b* c", "a _b_ c", "a `b` c", "a ~~b~~ c", "a [b](https://x.com) c", "a <b> c"])(
         "keeps the callout title %j",
         (title) => {
@@ -320,7 +320,12 @@ describe("markdown round trip", () => {
       });
     });
 
-    describe.skip("a bare address", () => {
+    describe("a bare address", () => {
+      it("is still a link when the author wrote it bare", () => {
+        const result = markdownToProsemirror("Visit https://example.com today\n").content;
+        expect(typesIn(result)).toContain("link");
+      });
+
       it.each([
         "Visit https://example.com today",
         "www.example.com",
