@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   classifyMirrorScan,
@@ -229,5 +230,69 @@ describe("classifyFileEdit", () => {
         new Error(message),
       );
     }
+  });
+
+  it("classifyFileEdit never loses a path", () => {
+    const paths = ["a.md", "b.md", "c.md", "d.md", "e.md", "sub/f.md"];
+    // Ids 0-7 are valid UUIDv7s; the manifest takes the first ids, so the rest are unknown bases.
+    const idAt = (index: number) => `01900000-0000-7000-8000-00000000000${index}`;
+    const idIndex = fc.integer({ min: 0, max: 7 });
+    const contentArbitrary = fc.oneof(
+      fc.constantFrom(
+        PARAGRAPH,
+        "changed\n",
+        UNPARSEABLE,
+        "---\nid: abc\n---\n\nhello\n",
+        "\uFEFFhello\r\n",
+      ),
+      idIndex.map((index) => withId(idAt(index))),
+      idIndex.map((index) => withId(idAt(index), UNPARSEABLE)),
+    );
+    const scanArbitrary = fc.record({
+      // The manifest hash is over a pool content, so a scanned file can match it (unchanged).
+      manifest: fc.uniqueArray(
+        fc.tuple(fc.constantFrom(...paths), contentArbitrary, fc.integer({ min: 1, max: 3 })),
+        { selector: ([path]) => path, maxLength: 6 },
+      ),
+      files: fc.uniqueArray(fc.tuple(fc.constantFrom(...paths), contentArbitrary), {
+        selector: ([path]) => path,
+        maxLength: 6,
+      }),
+      heads: fc.array(fc.tuple(idIndex, fc.integer({ min: 0, max: 4 })), { maxLength: 8 }),
+    });
+
+    fc.assert(
+      fc.property(scanArbitrary, (scan) => {
+        // The manifest id is its index, so ids are unique by construction.
+        const manifest = scan.manifest.map(([path, content, rev], index) =>
+          entry(path, idAt(index), rev, content),
+        );
+        const files = scan.files.map(([path, content]) => ({ path, content }));
+        const heads = new Map(scan.heads.map(([index, rev]) => [idAt(index), rev]));
+
+        const results = classifyMirrorScan({ manifest, files, heads, hash });
+
+        const pathsOf = (result: FileEditResult) =>
+          result.kind === "rename" ? [result.fromPath, result.toPath] : [result.path];
+        const covered = results.flatMap(pathsOf);
+        const expected = [
+          ...new Set([...manifest.map((m) => m.path), ...files.map((f) => f.path)]),
+        ];
+        // Every manifest path and every scanned path appears in exactly one result.
+        expect([...covered].sort()).toEqual([...expected].sort());
+        expect(results).toHaveLength(
+          expected.length - results.filter((result) => result.kind === "rename").length,
+        );
+
+        // A tracked path that is no longer scanned is deleted or renamed, never anything else.
+        const scanned = new Set(files.map((file) => file.path));
+        for (const tracked of manifest.filter((m) => !scanned.has(m.path))) {
+          const result = results.find((r) => pathsOf(r).includes(tracked.path));
+          expect(result?.kind === "deleted" || result?.kind === "rename").toBe(true);
+          if (result?.kind === "rename") expect(result.fromPath).toBe(tracked.path);
+        }
+      }),
+      { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
+    );
   });
 });
