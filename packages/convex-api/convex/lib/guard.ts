@@ -1,8 +1,16 @@
-import { scopeKey, type Actor } from "@rumik/domain/scope";
-import type { Doc } from "../_generated/dataModel";
-import type { DatabaseReader } from "../_generated/server";
+import {
+  scopeKey,
+  type Actor,
+  type OperationEnvelope,
+  type OperationSource,
+} from "@rumik/domain/scope";
+import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import { wrapDatabaseReader, wrapDatabaseWriter } from "convex-helpers/server/rowLevelSecurity";
+import type { DataModel, Doc } from "../_generated/dataModel";
+import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
 import type { VerifiedIdentity } from "./identity";
+import { policy, serverOnlyRules, toRules } from "./policy";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
 export type Access = {
@@ -98,4 +106,70 @@ export async function computeAuth(
     isOwner: member.role === "owner",
     isAdmin,
   };
+}
+
+/** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
+export type Sys = {
+  /** Wrapped: only the `serverOnly` tables are allowed, everything else is denied. */
+  db: GenericDatabaseWriter<DataModel>;
+  appendOperation(
+    op: Omit<OperationEnvelope, "actor" | "operationId" | "source"> & {
+      operationId?: string;
+      source?: OperationSource;
+      rootRev?: number;
+    },
+  ): Promise<{ seq: number }>;
+  allocateIssueNumber(): Promise<number>;
+  bumpAccessVersion(memberId: string): Promise<number>;
+};
+
+const deny = { defaultPolicy: "deny" } as const;
+
+/**
+ * Builds `{ access, db, sys }` for one call: `computeAuth`, then the wrapped `db` and `sys.db`. A
+ * mutation ctx gets the wrapped writer and the full `Sys`; a query ctx gets the wrapped reader and
+ * `{ db }`. The mode is `"insert" in ctx.db`: a query ctx's `db` has no `insert` member.
+ */
+export async function buildGuardedCtx(
+  ctx: MutationCtx,
+  identity: VerifiedIdentity,
+  workspaceId: string,
+): Promise<{ access: Access; db: GenericDatabaseWriter<DataModel>; sys: Sys }>;
+export async function buildGuardedCtx(
+  ctx: QueryCtx,
+  identity: VerifiedIdentity,
+  workspaceId: string,
+): Promise<{
+  access: Access;
+  db: GenericDatabaseReader<DataModel>;
+  sys: { db: GenericDatabaseReader<DataModel> };
+}>;
+export async function buildGuardedCtx(
+  ctx: QueryCtx | MutationCtx,
+  identity: VerifiedIdentity,
+  workspaceId: string,
+): Promise<{ access: Access; db: GenericDatabaseReader<DataModel>; sys: object }> {
+  const access = await computeAuth(ctx.db, identity, workspaceId);
+  if ("insert" in ctx.db) {
+    const db = ctx.db;
+    return {
+      access,
+      db: wrapDatabaseWriter(access, db, toRules(policy), deny),
+      sys: {
+        db: wrapDatabaseWriter(access, db, serverOnlyRules(policy), deny),
+        appendOperation: notImplemented,
+        allocateIssueNumber: notImplemented,
+        bumpAccessVersion: notImplemented,
+      } satisfies Sys,
+    };
+  }
+  return {
+    access,
+    db: wrapDatabaseReader(access, ctx.db, toRules(policy), deny),
+    sys: { db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny) },
+  };
+}
+
+function notImplemented(): never {
+  throw new Error("not implemented");
 }

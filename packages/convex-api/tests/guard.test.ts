@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeAuth } from "../convex/lib/guard";
+import type { QueryCtx } from "../convex/_generated/server";
+import { buildGuardedCtx, computeAuth } from "../convex/lib/guard";
 import {
   MEMBER_ID,
   TEAM_ID,
+  TEAM_MEMBER_ID,
   USER_1,
   USER_2,
   WORKSPACE_ID,
@@ -161,5 +163,150 @@ describe("computeAuth", () => {
         .then((row) => ctx.db.patch(row._id, { status: "active" })),
     );
     await expect(authFor(t)).rejects.toMatchObject({ data: { code: "INTERNAL" } });
+  });
+});
+
+describe("buildGuardedCtx", () => {
+  it("policy denies unreadable scopes and server-only tables", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertTeam(t); // team A, the caller's team
+    await insertTeam(t, { id: TEAM_B, key: "TWO" });
+    await insertMember(t);
+    await insertTeamMember(t);
+    // A row of team B that the caller (not in team B) must not see.
+    await insertTeamMember(t, { id: testId(8), teamId: TEAM_B, memberId: testId(9) });
+
+    const result = await t.run(async (ctx) => {
+      // A raw row in a serverOnly table.
+      await ctx.db.insert("invitations", {
+        id: testId(10),
+        workspaceId: WORKSPACE_ID,
+        email: "b@x.io",
+        role: "member",
+        teamIds: [],
+        tokenHash: "hash",
+        invitedBy: MEMBER_ID,
+        expiresAt: 1,
+        createdAt: 0,
+      });
+      const rawInvitation = await ctx.db.query("invitations").first();
+      const g = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+
+      const teamMembers = await g.db.query("teamMembers").collect();
+      const hiddenTeamMember = await ctx.db
+        .query("teamMembers")
+        .withIndex("by_logical_id", (q) => q.eq("id", testId(8)))
+        .first();
+      const hiddenGet = await g.db.get(hiddenTeamMember!._id);
+
+      const invitationGet = await g.db.get(rawInvitation!._id);
+      const invitationQuery = await g.db.query("invitations").collect();
+      const sysInvitationGet = await g.sys.db.get(rawInvitation!._id);
+      const sysInvitationQuery = await g.sys.db.query("invitations").collect();
+      // The sys reader sees nothing outside the serverOnly tables.
+      const sysMembers = await g.sys.db.query("members").collect();
+
+      const attempt = async (run: () => Promise<unknown>) => {
+        try {
+          await run();
+          return null;
+        } catch (error) {
+          const data = (error as { data?: { code?: string } }).data;
+          return { isAppError: data?.code !== undefined, code: data?.code ?? null };
+        }
+      };
+      const insertMemberRow = {
+        id: testId(11),
+        workspaceId: WORKSPACE_ID,
+        scopeKey: "ws",
+        rev: 1,
+        createdAt: 0,
+        updatedAt: 0,
+        createdBy: { kind: "system", id: "system" },
+        userId: USER_2,
+        email: "c@x.io",
+        role: "member",
+        status: "active",
+        accessVersion: 1,
+        displayName: "C",
+      } as const;
+      return {
+        teamMemberIds: teamMembers.map((r) => r.id),
+        hiddenGet,
+        invitationGet,
+        invitationQuery,
+        sysInvitationId: sysInvitationGet?.id ?? null,
+        sysInvitationQueryIds: sysInvitationQuery.map((r) => r.id),
+        sysMembers,
+        deniedMemberInsert: await attempt(() => g.db.insert("members", insertMemberRow)),
+        deniedWorkspaceInsert: await attempt(() =>
+          g.db.insert("workspaces", {
+            ...insertMemberRow,
+            name: "N",
+            slug: "n",
+            issuePrefix: "NNN",
+            previousPrefixes: [],
+            timezone: "UTC",
+          } as never),
+        ),
+        // A write to a serverOnly table through ctx.db is a bare Error, not an appError.
+        invitationInsert: await attempt(() =>
+          g.db.insert("invitations", {
+            id: testId(12),
+            workspaceId: WORKSPACE_ID,
+            email: "d@x.io",
+            role: "member",
+            teamIds: [],
+            tokenHash: "h2",
+            invitedBy: MEMBER_ID,
+            expiresAt: 1,
+            createdAt: 0,
+          }),
+        ),
+      };
+    });
+
+    // Own team's row kept, team B's row dropped.
+    expect(result.teamMemberIds).toEqual([TEAM_MEMBER_ID]);
+    expect(result.hiddenGet).toBeNull();
+    // serverOnly: nothing through ctx.db, readable through ctx.sys.db.
+    expect(result.invitationGet).toBeNull();
+    expect(result.invitationQuery).toEqual([]);
+    expect(result.sysInvitationId).toBe(testId(10));
+    expect(result.sysInvitationQueryIds).toEqual([testId(10)]);
+    expect(result.sysMembers).toEqual([]);
+    // Denied inserts: FORBIDDEN as an appError, and the bare Error for a serverOnly table.
+    expect(result.deniedMemberInsert).toEqual({ isAppError: true, code: "FORBIDDEN" });
+    expect(result.deniedWorkspaceInsert).toEqual({ isAppError: true, code: "FORBIDDEN" });
+    expect(result.invitationInsert).toEqual({ isAppError: false, code: null });
+  });
+
+  it("builds a reader without insert for a query ctx", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+    await insertTeam(t);
+    await insertTeamMember(t);
+
+    const result = await t.run(async (ctx) => {
+      // The Convex runtime's query ctx has a `db` without `insert` (`setupReader`); build the same shape.
+      const { get, query, normalizeId, system } = ctx.db;
+      const queryCtx = { ...ctx, db: { get, query, normalizeId, system } } as unknown as QueryCtx;
+      const g = await buildGuardedCtx(queryCtx, identityOf(), WORKSPACE_ID);
+      return {
+        dbHasInsert: "insert" in g.db,
+        sysHasInsert: "insert" in g.sys.db,
+        teamMemberIds: (await g.db.query("teamMembers").collect()).map((r) => r.id),
+        sysKeys: Object.keys(g.sys),
+      };
+    });
+
+    expect(result).toEqual({
+      dbHasInsert: false,
+      sysHasInsert: false,
+      teamMemberIds: [TEAM_MEMBER_ID],
+      sysKeys: ["db"],
+    });
   });
 });
