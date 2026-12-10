@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyMirrorScan,
   markdownToProsemirror,
+  readFrontmatterId,
   type FileEditResult,
   type ManifestEntry,
   type MirrorScanInput,
@@ -437,5 +438,25 @@ describe("classifyFileEdit", () => {
       doc: doc(withId(ID_A, "moved\n")),
       changed: true,
     });
+  });
+
+  it("classifyFileEdit readFrontmatterId rules", () => {
+    const block = (...lines: string[]) => `---\n${lines.join("\n")}\n---\n\nbody\n`;
+    // The planned rules: the first line is exactly `---`, only a top-level `id:` counts, and the
+    // block must be closed. Trailing whitespace on a fence is deliberately not covered: it is an
+    // open owner decision (the importer accepts it, the id reader is pinned to "exactly `---`").
+    expect(readFrontmatterId(block(`id: ${ID_A}`))).toBe(ID_A);
+    expect(readFrontmatterId(block(`id: "${ID_A}"`))).toBe(ID_A);
+    expect(readFrontmatterId(block(`id: '${ID_A}'`))).toBe(ID_A);
+    expect(readFrontmatterId(block(`id: "${ID_A}'`))).toBeNull();
+    expect(readFrontmatterId(block("id: abc"))).toBeNull();
+    expect(readFrontmatterId(block(`id: ${ID_A}`, `id: ${ID_B}`))).toBeNull();
+    expect(readFrontmatterId(block("title: x", `  id: ${ID_A}`))).toBeNull();
+    expect(readFrontmatterId(block(`meta:\n  id: ${ID_A}`))).toBeNull();
+    expect(readFrontmatterId(`\n${block(`id: ${ID_A}`)}`)).toBeNull();
+    expect(readFrontmatterId(`---\nid: ${ID_A}\n\nbody\n`)).toBeNull();
+    expect(readFrontmatterId(`---\ntitle: x\n---\n\nid: ${ID_A}\n`)).toBeNull();
+    expect(readFrontmatterId(`\uFEFF${block(`id: ${ID_A}`)}`)).toBe(ID_A);
+    expect(readFrontmatterId(block(`id: ${ID_A}`).replace(/\n/g, "\r\n"))).toBe(ID_A);
   });
 });
