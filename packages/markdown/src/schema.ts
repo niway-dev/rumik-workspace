@@ -2,10 +2,17 @@ import { getSchema, type Extensions } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
-import { TableKit } from "@tiptap/extension-table";
+import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { Callout } from "./callout";
 import { WikiLink } from "./wiki-link";
+
+/**
+ * A Markdown table cell is one line of inline content, so a cell holds one paragraph: the default
+ * `block+` would let the editor build a cell the serializer flattens or cannot write.
+ */
+const OneParagraphCell = TableCell.extend({ content: "paragraph" });
+const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
 
 export const editorExtensions: Extensions = [
   StarterKit.configure({
@@ -16,7 +23,9 @@ export const editorExtensions: Extensions = [
   }),
   TaskList,
   TaskItem.configure({ nested: true }),
-  TableKit,
+  TableKit.configure({ tableCell: false, tableHeader: false }),
+  OneParagraphCell,
+  OneParagraphHeader,
   Image.configure({ inline: true }),
   Callout,
   WikiLink,

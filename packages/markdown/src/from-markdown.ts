@@ -113,7 +113,8 @@ function phrasingNode(node: PhrasingContent, marks: readonly Mark[]): JSONConten
         ? []
         : [{ type: "text", text: node.value, marks: [{ type: "code" }] }];
     case "break":
-      return [inlineNode({ type: "hardBreak" }, marks)];
+      // A line break has no formatting: the schema would keep a mark on it, the file cannot.
+      return [{ type: "hardBreak" }];
     case "image":
       return [
         inlineNode(

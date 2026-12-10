@@ -139,6 +139,20 @@ function orderedMarks(marks: readonly Mark[] | undefined): Mark[] {
   return [...(marks ?? [])].sort((a, b) => rank(a) - rank(b));
 }
 
+/**
+ * The marks of a node that Markdown can write. A line break has no formatting (inside `**` it
+ * would be written as `&#xA;`), `code` cannot wrap an image or a wiki link (it writes an empty code
+ * span), and a link around a wiki link is skipped on import: a wiki link already is a link.
+ */
+function writableMarks(node: JSONContent): Mark[] {
+  const marks = orderedMarks(node.marks as Mark[] | undefined);
+  if (node.type === "text") return marks;
+  if (node.type === "hardBreak") return [];
+  return marks.filter(
+    (mark) => mark.type !== "code" && !(node.type === "wikiLink" && mark.type === "link"),
+  );
+}
+
 const sameMark = (a: Mark, b: Mark) => JSON.stringify(a) === JSON.stringify(b);
 
 function leaf(item: Inline): PhrasingContent {
@@ -221,7 +235,7 @@ function group(items: Inline[]): PhrasingContent[] {
 function inline(nodes: readonly JSONContent[] | undefined): PhrasingContent[] {
   const items: Inline[] = [];
   for (const node of nodes ?? []) {
-    const marks = orderedMarks(node.marks as Mark[] | undefined);
+    const marks = writableMarks(node);
     const previous = items[items.length - 1];
     if (
       node.type === "text" &&

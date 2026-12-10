@@ -247,6 +247,7 @@ describe("markdown round trip", () => {
       content.length > 0 ? { type: "paragraph", content } : { type: "paragraph" };
     const strike: M = { type: "strike" };
     const bold: M = { type: "bold" };
+    const hardBreak: JSONContent = { type: "hardBreak" };
     const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
     const back = (content: JSONContent) =>
       markdownToProsemirror(prosemirrorToMarkdown({ frontmatter: null, content })).content;
@@ -360,6 +361,83 @@ describe("markdown round trip", () => {
       );
     });
 
+    describe("a hard break inside a mark", () => {
+      it.each([
+        ["bold", [t("a", bold), { ...hardBreak, marks: [bold] }, t("b")]],
+        ["bold and code", [t("a"), { ...hardBreak, marks: [{ type: "code" }] }, t("b")]],
+        ["a strike", [t("a", strike), { ...hardBreak, marks: [strike] }, t("b", strike)]],
+      ])("writes a break marked %s as a plain break", (_name, inline) => {
+        const markdown = prosemirrorToMarkdown({
+          frontmatter: null,
+          content: doc(p(...inline)),
+        });
+        expect(markdown).not.toContain("&#x");
+        const kinds = back(doc(p(...inline))).content?.[0]?.content?.map((node) => node.type);
+        expect(kinds).toContain("hardBreak");
+        const result = back(doc(p(...inline)));
+        const breaks = result.content?.[0]?.content?.filter((node) => node.type === "hardBreak");
+        expect(breaks).toEqual([{ type: "hardBreak" }]);
+      });
+    });
+
+    describe("a mark Markdown cannot write on an atom", () => {
+      const wiki: JSONContent = { type: "wikiLink", attrs: { key: "RMK-1", label: null } };
+      const image: JSONContent = {
+        type: "image",
+        attrs: { src: "https://example.com/a.png", alt: "", title: null },
+      };
+      const href: M = { type: "link", attrs: { href: "https://example.com", title: null } };
+      const code: M = { type: "code" };
+
+      it.each([
+        ["code on a wiki link", { ...wiki, marks: [code] }, wiki],
+        ["a link on a wiki link", { ...wiki, marks: [href] }, wiki],
+        ["code on an image", { ...image, marks: [code] }, image],
+      ])("writes %s without the mark", (_name, marked, plain) => {
+        const result = back(doc(p(t("a"), marked, t("b"))));
+        expect(result.content?.[0]?.content?.map((node) => node.type)).toEqual([
+          "text",
+          plain.type,
+          "text",
+        ]);
+        expect(normalize(result)).toEqual(normalize(doc(p(t("a"), plain, t("b")))));
+      });
+
+      it("keeps bold on a wiki link and a link on an image", () => {
+        const input = doc(
+          p(t("a"), { ...wiki, marks: [bold] }, { ...image, marks: [href] }, t("b")),
+        );
+        expect(normalize(back(input))).toEqual(normalize(input));
+      });
+    });
+
+    describe("a table header", () => {
+      it("is always the first row of the file", () => {
+        const cellOf = (type: string, value: string): JSONContent => ({
+          type,
+          content: [p(t(value))],
+        });
+        const input = doc({
+          type: "table",
+          content: [
+            { type: "tableRow", content: [cellOf("tableCell", "a"), cellOf("tableCell", "b")] },
+            {
+              type: "tableRow",
+              content: [cellOf("tableHeader", "c"), cellOf("tableCell", "d")],
+            },
+          ],
+        });
+        const rows = back(input).content?.[0]?.content ?? [];
+        const grid = rows.map((row) =>
+          (row.content ?? []).map((cell) => `${cell.type}:${textIn(cell)}`),
+        );
+        expect(grid).toEqual([
+          ["tableHeader:a", "tableHeader:b"],
+          ["tableCell:c", "tableCell:d"],
+        ]);
+      });
+    });
+
     describe("a strike next to an emoji", () => {
       it.each([
         ["before", [t("\u{1F389}"), t("()", strike), t("b")]],
@@ -381,6 +459,47 @@ describe("markdown round trip", () => {
     it("requires the key of a wiki link", () => {
       expect(check({ type: "doc", content: [para(wikiLink())] })).toThrow();
       expect(check({ type: "doc", content: [para(wikiLink({ key: "RMK-1" }))] })).not.toThrow();
+    });
+
+    const inDoc = (...content: JSONContent[]) => ({ type: "doc", content });
+    const text = (value: string, ...marks: string[]): JSONContent => ({
+      type: "text",
+      text: value,
+      marks: marks.map((type) => ({ type })),
+    });
+    const cell = (...content: JSONContent[]): JSONContent => ({ type: "tableCell", content });
+    const table = (...cells: JSONContent[]) =>
+      inDoc({ type: "table", content: [{ type: "tableRow", content: cells }] });
+
+    it("holds one paragraph in a table cell", () => {
+      expect(check(table(cell(para(text("a")))))).not.toThrow();
+      expect(check(table(cell(para(text("a")), para(text("b")))))).toThrow();
+      const list = {
+        type: "bulletList",
+        content: [{ type: "listItem", content: [para(text("a"))] }],
+      };
+      expect(check(table(cell(list)))).toThrow();
+      expect(check(table(cell({ type: "horizontalRule" })))).toThrow();
+      const header = { type: "tableHeader", content: [para(text("a")), para(text("b"))] };
+      expect(check(table(header))).toThrow();
+    });
+
+    it("imports a linked image, a bold wiki link and a bold break as valid nodes", () => {
+      for (const md of [
+        "[![a](https://example.com/a.png)](https://example.com)\n",
+        "**[[RMK-1]]**\n",
+      ]) {
+        const result = markdownToProsemirror(md).content;
+        expect(() => editorSchema.nodeFromJSON(result).check(), md).not.toThrow();
+      }
+    });
+
+    it("imports a break inside bold without a mark on the break", () => {
+      const result = markdownToProsemirror("**a\\\nb**\n").content;
+      expect(() => editorSchema.nodeFromJSON(result).check()).not.toThrow();
+      const inlines = result.content?.[0]?.content ?? [];
+      expect(inlines.map((node) => node.type)).toEqual(["text", "hardBreak", "text"]);
+      expect(inlines[1]?.marks).toBeUndefined();
     });
   });
 });
