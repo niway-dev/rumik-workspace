@@ -128,7 +128,7 @@ function HomePage() {
   const { isAuthenticated } = context;
 
   return (
-    <div {...stylex.props(styles.page)}>
+    <main {...stylex.props(styles.page)}>
       {/* Hero Section */}
       <div {...stylex.props(styles.section)}>
         <div {...stylex.props(styles.hero)}>
@@ -274,6 +274,6 @@ function HomePage() {
       <footer {...stylex.props(styles.footer)}>
         Fullstack Server Functions — All CRUD via createServerFn
       </footer>
-    </div>
+    </main>
   );
 }

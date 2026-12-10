@@ -41,7 +41,7 @@ export const Route = createFileRoute("/auth/signup")({
 
 function SignUpPage() {
   return (
-    <div {...stylex.props(styles.page)}>
+    <main {...stylex.props(styles.page)}>
       <Card style={styles.card}>
         <CardHeader>
           <CardTitle>Create your account</CardTitle>
@@ -57,6 +57,6 @@ function SignUpPage() {
           Sign In
         </Link>
       </p>
-    </div>
+    </main>
   );
 }

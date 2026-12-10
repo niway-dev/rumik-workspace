@@ -92,9 +92,9 @@ function RootDocument() {
         </head>
         <body suppressHydrationWarning>
           <div {...stylex.props(styles.shell)}>
-            <main>
+            <div>
               <Outlet />
-            </main>
+            </div>
           </div>
           <Toaster richColors />
           <TanStackRouterDevtools position="bottom-left" />
