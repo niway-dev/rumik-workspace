@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * `css/theme.css` maps the Niway StyleX tokens onto the shadcn CSS variables
+ * `css/theme.css` maps the Rumik StyleX tokens onto the shadcn CSS variables
  * that the shadcn-cssinjs components read. Every variable the registry
  * components reference must be defined for both `:root` (light) and `.dark`.
  */
