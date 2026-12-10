@@ -18,7 +18,7 @@ Every variable a Cloudflare app reads is declared once, in a committed `.env.sch
 
 ## How it works
 
-- The schema defaults every item to sensitive and required; client values are marked `@public` (`BETTER_AUTH_URL`, `VITE_CONVEX_URL`). A `@generateTsTypes` header writes `src/env.generated.ts` (local exposure, no icons), which is committed.
+- The schema defaults every item to sensitive and required; client values are marked `@public` (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`). A `@generateTsTypes` header writes `src/env.generated.ts` (local exposure, no icons), which is committed.
 - App code imports `src/env/server.ts` (re-exports `ENV`) or `src/env/client.ts`, which builds an object from explicit `ENV.X` reads so the Vite plugin inlines public values at build time.
 - `vite.config.ts` uses `varlockCloudflareVitePlugin` instead of `cloudflare()`. In dev it merges the resolved values into the worker's vars; `bun run deploy` runs `varlock-wrangler deploy`, which sends non-sensitive values as vars and sensitive ones as secrets.
 - Varlock reads the dotenv files next to `wrangler.jsonc`: `.env`, then `.env.local` (later wins), and `process.env` beats both. `bunfig.toml` sets `env = false` so Bun does not load them a second time.

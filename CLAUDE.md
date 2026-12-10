@@ -42,9 +42,8 @@ here):
 - `domain` never imports from `application` or `infra-*`
 - `application` never imports from `infra-*` (uses domain interfaces)
 - `infra-*` never imports from `application`
-- The desktop app is the other adapter of `ITodoRepository`, and runs the same `application`
-  use cases the server does: in `apps/desktop-tauri/` the use cases run in the webview over
-  `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
+- The desktop app is the adapter of `ITodoRepository`: in `apps/desktop-tauri/` the `application`
+  use cases run in the webview over `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
   and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
 
 ## Project-specific rules

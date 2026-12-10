@@ -3,7 +3,7 @@ title: Authentication
 description: How sign-in and sessions work in the app today
 ---
 
-Authentication runs inside the Convex deployment. The app has no separate API service and no auth proxy.
+Authentication runs inside the Convex deployment. The web Worker only forwards `/api/auth/*` to the Convex site URL (`VITE_CONVEX_SITE_URL`); it has no separate API service.
 
 - **Library:** [Better Auth](https://www.better-auth.com), run as a Convex component.
 - **Sign-up:** users sign up with an email and password and must verify the email before they can sign in.
