@@ -114,17 +114,21 @@ export async function computeAuth(
   };
 }
 
+/**
+ * An operation without its actor. `operationId` defaults to a fresh `newLogicalId()` per call and
+ * `source` to `"app"`.
+ */
+export type AppendOperationInput = Omit<OperationEnvelope, "actor" | "operationId" | "source"> & {
+  operationId?: string;
+  source?: OperationSource;
+  rootRev?: number;
+};
+
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
 export type Sys = {
   /** Wrapped: only the `serverOnly` tables are allowed, everything else is denied. */
   db: GenericDatabaseWriter<DataModel>;
-  appendOperation(
-    op: Omit<OperationEnvelope, "actor" | "operationId" | "source"> & {
-      operationId?: string;
-      source?: OperationSource;
-      rootRev?: number;
-    },
-  ): Promise<{ seq: number }>;
+  appendOperation(op: AppendOperationInput): Promise<{ seq: number }>;
   /** Returns the workspace's next issue number and advances the counter; no counter row is `INTERNAL`. */
   allocateIssueNumber(): Promise<number>;
   /**
@@ -169,7 +173,7 @@ export async function buildGuardedCtx(
       db: wrapDatabaseWriter(access, db, toRules(policy), deny),
       sys: {
         db: sysDb,
-        appendOperation: (op) => appendOperation(sysDb, access, op),
+        appendOperation: (op) => appendOperationWith(sysDb, access.workspaceId, access.actor, op),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
         bumpAccessVersion: (memberId) => bumpAccessVersion(db, access.workspaceId, memberId),
       } satisfies Sys,
@@ -194,10 +198,16 @@ function assertScopeKey(value: string): void {
 /** The plan's `operationEnvelopeSchema` bounds an explicit operation id to 1..200 characters. */
 const MAX_OPERATION_ID_LENGTH = 200;
 
-async function appendOperation(
+/**
+ * Appends one operation through `db`, which must be allowed to write `operations` and
+ * `scopeSequences`: `ctx.sys.db`, or the raw `ctx.db` of a function that runs before the caller is a
+ * member (`createWorkspace`). `ctx.sys.appendOperation` calls this with the caller's actor.
+ */
+export async function appendOperationWith(
   sysDb: GenericDatabaseWriter<DataModel>,
-  access: Access,
-  op: Parameters<Sys["appendOperation"]>[0],
+  workspaceId: string,
+  actor: Actor,
+  op: AppendOperationInput,
 ): Promise<{ seq: number }> {
   const { rootRev, ...envelope } = op;
   assertScopeKey(envelope.scopeKey);
@@ -216,7 +226,6 @@ async function appendOperation(
     .first();
   if (duplicate !== null) throw appError("CONFLICT", "Operation already exists", { operationId });
 
-  const { workspaceId } = access;
   const sequence = await sysDb
     .query("scopeSequences")
     .withIndex("by_ws_scope", (q) =>
@@ -241,7 +250,7 @@ async function appendOperation(
     seq,
     patch: envelope.kind === "pointer" ? { ...envelope.patch, headRev: seq } : envelope.patch,
     ...(rootRev === undefined ? {} : { rootRev }),
-    actor: access.actor,
+    actor,
     source: envelope.source ?? "app",
     createdAt: Date.now(),
   });
