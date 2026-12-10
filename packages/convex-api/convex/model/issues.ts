@@ -49,7 +49,7 @@ export function toIssueView(row: Issue, prefix: string): IssueView {
   };
 }
 
-async function workspaceOf(ctx: ReadCtx, access: Access) {
+export async function workspaceOf(ctx: ReadCtx, access: Access) {
   const workspace = await ctx.db
     .query("workspaces")
     .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))

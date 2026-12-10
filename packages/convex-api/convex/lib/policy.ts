@@ -138,6 +138,8 @@ export const policy: Policy = {
       allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
   },
   issues: { mode: "scoped" },
+  changesets: { mode: "scoped" },
+  changesetOps: { mode: "scoped" },
   externalIdentities: {
     mode: "rule",
     read: () => true,

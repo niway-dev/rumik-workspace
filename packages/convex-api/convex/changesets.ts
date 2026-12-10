@@ -1,0 +1,50 @@
+import { v } from "convex/values";
+import { guardedMutation, guardedQuery } from "./lib/guard";
+import * as model from "./model/changesets";
+
+// `opType`, `targetKind` and `source` stay plain strings so a bad value is the app's `VALIDATION`,
+// not Convex's own argument error.
+const op = v.object({
+  opType: v.string(),
+  targetKind: v.string(),
+  targetId: v.string(),
+  targetScopeKey: v.string(),
+  baseRev: v.optional(v.number()),
+  unknownBase: v.optional(v.boolean()),
+  patch: v.any(),
+});
+
+export const createChangeset = guardedMutation({
+  args: {
+    operationId: v.string(),
+    changesetId: v.string(),
+    name: v.string(),
+    source: v.optional(v.string()),
+  },
+  handler: (ctx, args) => model.createChangeset(ctx, ctx.access, args),
+});
+
+export const appendChangesetOp = guardedMutation({
+  args: { operationId: v.string(), changesetId: v.string(), op },
+  handler: (ctx, args) => model.appendChangesetOp(ctx, ctx.access, args),
+});
+
+export const listMyChangesets = guardedQuery({
+  args: { status: v.optional(v.string()) },
+  handler: (ctx, args) => model.listMyChangesets(ctx, ctx.access, args),
+});
+
+export const getChangeset = guardedQuery({
+  args: { changesetId: v.string() },
+  handler: (ctx, args) => model.getChangeset(ctx, ctx.access, args),
+});
+
+export const discardChangeset = guardedMutation({
+  args: { operationId: v.string(), changesetId: v.string() },
+  handler: (ctx, args) => model.discardChangeset(ctx, ctx.access, args),
+});
+
+export const publishChangeset = guardedMutation({
+  args: { operationId: v.string(), changesetId: v.string() },
+  handler: (ctx, args) => model.publishChangeset(ctx, ctx.access, args),
+});

@@ -62,9 +62,10 @@ in place into an invariant with a real _Enforced by:_.
   Convex stops metering reactive reads.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
-  passes server revalidation. _Not built yet:_ layer 3a (private drafts), layer 7 (publishing).
-  _Rejected:_ device-local drafts, and auto-publishing agent changes. _Reopen when:_ shared draft
-  rooms are needed (`reviewerIds` stays deferred).
+  passes server revalidation. _Enforced by:_ `convex/lib/policy.ts` (user scope) and
+  `convex/model/changesets.ts` (publish re-check) for issue changesets. _Not built yet:_ layer 7
+  (publishing documents). _Rejected:_ device-local drafts, and auto-publishing agent changes.
+  _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Untrusted workspace instructions, and agents never govern:** skills, playbooks and issue bodies
   are data with explicit tool permissions and human approval gates, never privileged code. An agent
   acts with its delegator's current access cut down by its key, and never performs a governance

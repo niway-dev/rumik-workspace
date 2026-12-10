@@ -1,0 +1,600 @@
+import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
+import { ConvexError, type Value } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
+import { appError, type AppErrorData } from "../lib/errors";
+import type { Access } from "../lib/guard";
+import { formatIssueKey } from "../lib/issueKey";
+import { canWrite } from "../lib/policy";
+import {
+  applyIssueArchive,
+  applyIssueCreate,
+  applyIssueUpdate,
+  workspaceOf,
+  type IssueCreateInput,
+  type IssuePatch,
+} from "./issues";
+import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+import { loadTeam } from "./teams";
+
+type Changeset = Doc<"changesets">;
+type ChangesetOp = Doc<"changesetOps">;
+type Status = Changeset["status"];
+
+const MAX_NAME = 120;
+const MAX_OPS = 100;
+const SOURCES = ["app", "cli", "mcp", "file"] as const;
+const STATUSES: readonly Status[] = ["open", "published", "discarded"];
+const OP_TYPES = ["create", "update", "archive"] as const;
+
+export type ChangesetOpInput = {
+  opType: string;
+  targetKind: string;
+  targetId: string;
+  targetScopeKey: string;
+  baseRev?: number;
+  unknownBase?: boolean;
+  patch: unknown;
+};
+
+/** Every read and write of `changesets` and `changesetOps` goes through the guarded `ctx.db`. */
+async function loadChangeset(ctx: ReadCtx, access: Access, changesetId: string) {
+  const row = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", changesetId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Changeset not found");
+  }
+  return row;
+}
+
+async function opsOf(ctx: ReadCtx, changesetId: string): Promise<ChangesetOp[]> {
+  return await ctx.db
+    .query("changesetOps")
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))
+    .collect();
+}
+
+/** The stored operation of an earlier call with this id on this changeset, of the expected entity. */
+async function findChangesetReplay(
+  ctx: ReadCtx,
+  access: Access,
+  operationId: string,
+  changeset: Changeset,
+  expected: { kind: string; entityKind: string },
+) {
+  const op = await findReplay(ctx, access, operationId, {
+    kind: expected.kind,
+    rootKind: "changeset",
+    rootId: changeset.id,
+    scopeKey: changeset.scopeKey,
+  });
+  if (op !== null && op.entityKind !== expected.entityKind) {
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+  return op;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+type FieldType = "string" | "number" | "strings";
+type FieldSpec = { type: FieldType; nullable: boolean };
+
+const CREATE_FIELDS: Record<string, FieldSpec> = {
+  title: { type: "string", nullable: false },
+  statusId: { type: "string", nullable: false },
+  priority: { type: "number", nullable: false },
+  labelIds: { type: "strings", nullable: false },
+  assigneeMemberId: { type: "string", nullable: false },
+  projectId: { type: "string", nullable: false },
+  parentIssueId: { type: "string", nullable: false },
+  estimate: { type: "number", nullable: false },
+  startDate: { type: "string", nullable: false },
+  dueDate: { type: "string", nullable: false },
+  sortKey: { type: "string", nullable: false },
+};
+const CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
+  issueId: { type: "string", nullable: false },
+  teamId: { type: "string", nullable: false },
+  ...CREATE_FIELDS,
+};
+const UPDATE_FIELDS: Record<string, FieldSpec> = {
+  ...CREATE_FIELDS,
+  assigneeMemberId: { type: "string", nullable: true },
+  projectId: { type: "string", nullable: true },
+  parentIssueId: { type: "string", nullable: true },
+  estimate: { type: "number", nullable: true },
+  startDate: { type: "string", nullable: true },
+  dueDate: { type: "string", nullable: true },
+};
+
+function fieldMatches(value: unknown, spec: FieldSpec): boolean {
+  if (value === null) return spec.nullable;
+  if (spec.type === "string") return typeof value === "string";
+  if (spec.type === "number") return typeof value === "number" && Number.isFinite(value);
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/** Shape only: the keys are known and the values have the right type. Values are checked at publish. */
+function checkFields(patch: Record<string, unknown>, fields: Record<string, FieldSpec>): void {
+  for (const [key, value] of Object.entries(patch)) {
+    const spec = fields[key];
+    if (spec === undefined) {
+      throw appError("VALIDATION", `patch has an unknown field "${key}"`, { field: "patch" });
+    }
+    if (!fieldMatches(value, spec)) {
+      throw appError("VALIDATION", `patch.${key} has the wrong type`, { field: "patch" });
+    }
+  }
+}
+
+/** The op's shape and its own rules (no reads); returns the row fields. */
+function checkOpShape(op: ChangesetOpInput): Pick<
+  ChangesetOp,
+  "opType" | "targetId" | "targetScopeKey" | "patch"
+> & {
+  baseRev?: number;
+  unknownBase?: true;
+} {
+  if (!(OP_TYPES as readonly string[]).includes(op.opType)) {
+    throw appError("VALIDATION", "opType must be create, update or archive", { field: "opType" });
+  }
+  if (op.targetKind !== "issue") {
+    throw appError("VALIDATION", 'targetKind must be "issue"', { field: "targetKind" });
+  }
+  if (!isLogicalId(op.targetId)) {
+    throw appError("VALIDATION", "targetId must be a UUIDv7", { field: "targetId" });
+  }
+  const opType = op.opType as (typeof OP_TYPES)[number];
+  if (op.unknownBase !== undefined && op.unknownBase !== true) {
+    throw appError("VALIDATION", "unknownBase must be true when present", { field: "unknownBase" });
+  }
+  if (op.baseRev !== undefined && (!Number.isInteger(op.baseRev) || op.baseRev < 1)) {
+    throw appError("VALIDATION", "baseRev must be a positive integer", { field: "baseRev" });
+  }
+  const hasBase = op.baseRev !== undefined;
+  const hasUnknown = op.unknownBase === true;
+  if (opType === "create") {
+    if (hasBase || hasUnknown) {
+      throw appError("VALIDATION", "A create op has no baseRev or unknownBase", {
+        field: "baseRev",
+      });
+    }
+  } else if (hasBase === hasUnknown) {
+    throw appError(
+      "VALIDATION",
+      "An update or archive op needs exactly one of baseRev or unknownBase",
+      {
+        field: "baseRev",
+      },
+    );
+  }
+
+  const patch = op.patch;
+  if (!isPlainObject(patch))
+    throw appError("VALIDATION", "patch must be an object", { field: "patch" });
+  if (opType === "create") {
+    for (const key of ["issueId", "teamId", "title"]) {
+      if (typeof patch[key] !== "string") {
+        throw appError("VALIDATION", `A create patch needs ${key}`, { field: "patch" });
+      }
+    }
+    checkFields(patch, CREATE_PATCH_FIELDS);
+    if (patch.issueId !== op.targetId) {
+      throw appError("VALIDATION", "patch.issueId must equal targetId", { field: "patch" });
+    }
+    if (op.targetScopeKey !== scopeKey.team(patch.teamId as string)) {
+      throw appError("VALIDATION", "targetScopeKey must be the team scope of patch.teamId", {
+        field: "targetScopeKey",
+      });
+    }
+  } else if (opType === "update") {
+    if (Object.keys(patch).length === 0) {
+      throw appError("VALIDATION", "An update patch must change at least one field", {
+        field: "patch",
+      });
+    }
+    checkFields(patch, UPDATE_FIELDS);
+  } else if (Object.keys(patch).length !== 0) {
+    throw appError("VALIDATION", "An archive patch must be empty", { field: "patch" });
+  }
+  return {
+    opType,
+    targetId: op.targetId,
+    targetScopeKey: op.targetScopeKey,
+    patch,
+    ...(op.baseRev === undefined ? {} : { baseRev: op.baseRev }),
+    ...(hasUnknown ? { unknownBase: true as const } : {}),
+  };
+}
+
+/** The target scope must be a team scope the caller writes; a missing team is `NOT_FOUND`. */
+async function requireWritableTarget(ctx: ReadCtx, access: Access, targetScopeKey: string) {
+  let teamId: string | null = null;
+  try {
+    const parsed = parseScopeKey(targetScopeKey);
+    if (parsed.kind === "team") teamId = parsed.teamId;
+  } catch {
+    teamId = null;
+  }
+  if (teamId === null) {
+    throw appError("VALIDATION", "targetScopeKey must be a team scope", {
+      field: "targetScopeKey",
+    });
+  }
+  const team = await loadTeam(ctx, access, teamId);
+  if (!canWrite(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+}
+
+export async function createChangeset(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string; name: string; source?: string },
+): Promise<{ changesetId: string }> {
+  const scope = scopeKey.user(access.member.id);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "changeset",
+    rootId: input.changesetId,
+    scopeKey: scope,
+  });
+  if (replay !== null) return { changesetId: input.changesetId };
+
+  requireLogicalId(input.operationId, "operationId");
+  requireLogicalId(input.changesetId, "changesetId");
+  const name = input.name.trim();
+  if (name.length < 1 || name.length > MAX_NAME) {
+    throw appError("VALIDATION", `name must be 1 to ${MAX_NAME} characters`, { field: "name" });
+  }
+  const source = input.source ?? "app";
+  if (!(SOURCES as readonly string[]).includes(source)) {
+    throw appError("VALIDATION", "source must be app, cli, mcp or file", { field: "source" });
+  }
+
+  // Only the caller's own row is visible here, so a row of another member is not detected.
+  const existing = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
+    .first();
+  if (existing !== null && existing.workspaceId === access.workspaceId) {
+    return { changesetId: input.changesetId };
+  }
+
+  const now = Date.now();
+  const row = {
+    id: input.changesetId,
+    workspaceId: access.workspaceId,
+    scopeKey: scope,
+    rev: 1,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: access.actor,
+    ownerMemberId: access.member.id,
+    name,
+    status: "open" as const,
+    source: source as (typeof SOURCES)[number],
+    opCount: 0,
+  };
+  await ctx.db.insert("changesets", row);
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    source: row.source,
+    kind: "create",
+    scopeKey: scope,
+    rootKind: "changeset",
+    rootId: row.id,
+    rootRev: 1,
+    entityKind: "changeset",
+    entityId: row.id,
+    patch: row,
+  });
+  return { changesetId: row.id };
+}
+
+export async function appendChangesetOp(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string; op: ChangesetOpInput },
+): Promise<{ seq: number }> {
+  const changeset = await loadChangeset(ctx, access, input.changesetId);
+  await requireWritableTarget(ctx, access, input.op.targetScopeKey);
+  const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
+    kind: "update",
+    entityKind: "changesetOp",
+  });
+  if (replay !== null) return { seq: (replay.patch as { seq: number }).seq };
+
+  requireLogicalId(input.operationId, "operationId");
+  const fields = checkOpShape(input.op);
+  const existing = await opsOf(ctx, changeset.id);
+  if (
+    fields.opType !== "create" &&
+    existing.some((other) => other.opType === "create" && other.targetId === fields.targetId)
+  ) {
+    throw appError(
+      "VALIDATION",
+      "An update or archive cannot target an issue this changeset creates",
+      {
+        field: "targetId",
+      },
+    );
+  }
+  if (existing.length >= MAX_OPS) {
+    throw appError("VALIDATION", `A changeset holds at most ${MAX_OPS} operations`, {
+      field: "op",
+    });
+  }
+  if (changeset.status !== "open") {
+    throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
+  }
+  if (
+    fields.opType === "create" &&
+    existing.some((other) => other.opType === "create" && other.targetId === fields.targetId)
+  ) {
+    throw appError("CONFLICT", "Another create op in this changeset has this targetId", {
+      reason: "duplicateTarget",
+    });
+  }
+
+  const seq = (existing[existing.length - 1]?.seq ?? 0) + 1;
+  const now = Date.now();
+  const opRow = {
+    id: newLogicalId(),
+    workspaceId: access.workspaceId,
+    scopeKey: changeset.scopeKey,
+    changesetId: changeset.id,
+    seq,
+    targetKind: "issue" as const,
+    createdAt: now,
+    ...fields,
+  };
+  await ctx.db.insert("changesetOps", opRow);
+  const rev = changeset.rev + 1;
+  const opCount = changeset.opCount + 1;
+  await ctx.db.patch(changeset._id, { opCount, rev, updatedAt: now });
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    source: changeset.source,
+    kind: "update",
+    scopeKey: changeset.scopeKey as `user:${string}`,
+    rootKind: "changeset",
+    rootId: changeset.id,
+    rootRev: rev,
+    entityKind: "changesetOp",
+    entityId: opRow.id,
+    patch: { ...opRow, opCount },
+  });
+  return { seq };
+}
+
+const teamIdOf = (scope: string): string | null => {
+  try {
+    const parsed = parseScopeKey(scope);
+    return parsed.kind === "team" ? parsed.teamId : null;
+  } catch {
+    return null;
+  }
+};
+
+export async function listMyChangesets(ctx: ReadCtx, access: Access, input: { status?: string }) {
+  if (input.status !== undefined && !(STATUSES as readonly string[]).includes(input.status)) {
+    throw appError("VALIDATION", "status must be open, published or discarded", {
+      field: "status",
+    });
+  }
+  const statuses = input.status === undefined ? STATUSES : [input.status as Status];
+  const rows: Changeset[] = [];
+  for (const status of statuses) {
+    rows.push(
+      ...(await ctx.db
+        .query("changesets")
+        .withIndex("by_ws_owner_status", (q) =>
+          q
+            .eq("workspaceId", access.workspaceId)
+            .eq("ownerMemberId", access.member.id)
+            .eq("status", status),
+        )
+        .collect()),
+    );
+  }
+  rows.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
+  const result = [];
+  for (const row of rows) {
+    const first = await ctx.db
+      .query("changesetOps")
+      .withIndex("by_changeset_seq", (q) => q.eq("changesetId", row.id))
+      .first();
+    result.push({
+      changesetId: row.id,
+      name: row.name,
+      status: row.status,
+      opCount: row.opCount,
+      teamId: first === null ? null : teamIdOf(first.targetScopeKey),
+      updatedAt: row.updatedAt,
+    });
+  }
+  return result;
+}
+
+/** `null` for a missing changeset and for one the caller cannot read: the two look the same. */
+export async function getChangeset(ctx: ReadCtx, access: Access, input: { changesetId: string }) {
+  const row = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) return null;
+  const ops = await opsOf(ctx, row.id);
+  return { ...stripSystem(row), ops: ops.map(stripSystem) };
+}
+
+export async function discardChangeset(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string },
+): Promise<null> {
+  const changeset = await loadChangeset(ctx, access, input.changesetId);
+  const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
+    kind: "archive",
+    entityKind: "changeset",
+  });
+  if (replay !== null) return null;
+  requireLogicalId(input.operationId, "operationId");
+  if (changeset.status !== "open") {
+    throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
+  }
+  const now = Date.now();
+  const rev = changeset.rev + 1;
+  await ctx.db.patch(changeset._id, { status: "discarded", archivedAt: now, rev, updatedAt: now });
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    source: changeset.source,
+    kind: "archive",
+    scopeKey: changeset.scopeKey as `user:${string}`,
+    rootKind: "changeset",
+    rootId: changeset.id,
+    rootRev: rev,
+    entityKind: "changeset",
+    entityId: changeset.id,
+    patch: { archivedAt: now, status: "discarded" },
+  });
+  return null;
+}
+
+/** Rethrows an `appError` with the failing op's `seq`, keeping its code, message and extra fields. */
+function withOpSeq(error: unknown, opSeq: number, extra: Record<string, Value> = {}): unknown {
+  if (!(error instanceof ConvexError)) return error;
+  const data = error.data as Partial<AppErrorData> | undefined;
+  if (data === undefined || typeof data !== "object" || typeof data.code !== "string") return error;
+  const { code, message, ...rest } = data;
+  return appError(code, message ?? "", { ...rest, ...extra, opSeq });
+}
+
+async function applyChangesetOp(
+  ctx: WriteCtx,
+  access: Access,
+  changeset: Changeset,
+  op: ChangesetOp,
+  publishOperationId: string,
+  startRevs: Map<string, number>,
+): Promise<void> {
+  if (!canWrite(access, op.targetScopeKey)) {
+    throw appError("ACCESS_LOST", "You no longer have access to this item's team");
+  }
+  const meta = {
+    operationId: `${publishOperationId}:${op.seq}`,
+    source: changeset.source,
+    actor: access.actor,
+  };
+  if (op.opType === "create") {
+    try {
+      await applyIssueCreate(ctx, access, op.patch as IssueCreateInput, meta);
+    } catch (error) {
+      if (error instanceof ConvexError && (error.data as AppErrorData).code === "CONFLICT") {
+        throw withOpSeq(error, op.seq, { reason: "exists" });
+      }
+      throw error;
+    }
+    return;
+  }
+
+  const issue = await ctx.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
+    .first();
+  if (
+    issue === null ||
+    issue.workspaceId !== access.workspaceId ||
+    issue.scopeKey !== op.targetScopeKey
+  ) {
+    throw appError("ACCESS_LOST", "You no longer have access to this item's team");
+  }
+  if (op.unknownBase === true) {
+    throw appError("CONFLICT", "The issue's base revision is unknown", { reason: "unknownBase" });
+  }
+  // Several ops on one issue carry the same `baseRev`: compare with the rev the publish started from.
+  const startRev = startRevs.get(op.targetId) ?? issue.rev;
+  startRevs.set(op.targetId, startRev);
+  if (op.baseRev !== startRev) {
+    throw appError("CONFLICT", "The issue changed since the draft was made", { reason: "stale" });
+  }
+  if (op.opType === "update") {
+    await applyIssueUpdate(
+      ctx,
+      access,
+      { issueId: op.targetId, patch: op.patch as IssuePatch },
+      meta,
+    );
+  } else {
+    await applyIssueArchive(ctx, access, { issueId: op.targetId }, meta);
+  }
+}
+
+/** `{ seq, targetId, key }` per op; `key` is the target issue's current key, `null` when unreadable. */
+async function publishedResult(ctx: ReadCtx, access: Access, ops: ChangesetOp[]) {
+  const workspace = await workspaceOf(ctx, access);
+  const published = [];
+  for (const op of ops) {
+    const issue = await ctx.db
+      .query("issues")
+      .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
+      .first();
+    const key =
+      issue === null || issue.workspaceId !== access.workspaceId
+        ? null
+        : formatIssueKey(workspace.issuePrefix, issue.number);
+    published.push({ seq: op.seq, targetId: op.targetId, key });
+  }
+  return { published };
+}
+
+export async function publishChangeset(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string },
+) {
+  const changeset = await loadChangeset(ctx, access, input.changesetId);
+  const ops = await opsOf(ctx, changeset.id);
+  const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
+    kind: "update",
+    entityKind: "changeset",
+  });
+  if (replay !== null) return await publishedResult(ctx, access, ops);
+
+  requireLogicalId(input.operationId, "operationId");
+  if (changeset.status !== "open") {
+    throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
+  }
+  if (ops.length === 0)
+    throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
+
+  // Any throw below rolls the whole mutation back, so nothing is published.
+  const startRevs = new Map<string, number>();
+  for (const op of ops) {
+    try {
+      await applyChangesetOp(ctx, access, changeset, op, input.operationId, startRevs);
+    } catch (error) {
+      throw withOpSeq(error, op.seq);
+    }
+  }
+
+  const now = Date.now();
+  const rev = changeset.rev + 1;
+  await ctx.db.patch(changeset._id, { status: "published", publishedAt: now, rev, updatedAt: now });
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    source: changeset.source,
+    kind: "update",
+    scopeKey: changeset.scopeKey as `user:${string}`,
+    rootKind: "changeset",
+    rootId: changeset.id,
+    rootRev: rev,
+    entityKind: "changeset",
+    entityId: changeset.id,
+    patch: { status: "published", publishedAt: now },
+  });
+  return await publishedResult(ctx, access, ops);
+}
