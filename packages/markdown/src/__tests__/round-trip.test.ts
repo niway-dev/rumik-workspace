@@ -372,4 +372,15 @@ describe("markdown round trip", () => {
       });
     });
   });
+  describe("the editor schema", () => {
+    const check = (json: JSONContent) => () => editorSchema.nodeFromJSON(json).check();
+    const wikiLink = (attrs?: Record<string, unknown>): JSONContent =>
+      attrs ? { type: "wikiLink", attrs } : { type: "wikiLink" };
+    const para = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+
+    it("requires the key of a wiki link", () => {
+      expect(check({ type: "doc", content: [para(wikiLink())] })).toThrow();
+      expect(check({ type: "doc", content: [para(wikiLink({ key: "RMK-1" }))] })).not.toThrow();
+    });
+  });
 });

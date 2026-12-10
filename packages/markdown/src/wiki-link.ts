@@ -9,8 +9,16 @@ export const WikiLink = Node.create({
 
   addAttributes() {
     return {
-      // No default: `key` is required, so a wikiLink without one is invalid.
+      // Tiptap gives every attribute a null default unless `isRequired` is set, and ProseMirror
+      // hands `null` to a node created with no attrs at all, so `validate` is what rejects a
+      // wikiLink without a key.
       key: {
+        isRequired: true,
+        validate: (value: unknown) => {
+          if (typeof value !== "string" || value === "") {
+            throw new RangeError("A wikiLink needs a key");
+          }
+        },
         parseHTML: (element) => element.getAttribute("data-wiki-link"),
         renderHTML: (attributes) => ({ "data-wiki-link": attributes.key }),
       },
