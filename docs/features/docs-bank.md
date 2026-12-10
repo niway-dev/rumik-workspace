@@ -1,0 +1,105 @@
+---
+title: Docs bank
+description: The Markdown dialect and the Markdown to editor round trip that the documents design rests on; today a spike package and a dev screen
+lastVerified: 2026-12-09
+paths:
+  - packages/markdown
+  - apps/fullstack-fn-and-convex/src/routes/dev/markdown.tsx
+---
+
+## What it does
+
+Defines the Markdown dialect that Rumik documents use and proves that a document survives editor to `.md` file to editor. The documents design stores a document as ProseMirror JSON and mirrors it to a `.md` file; if a block did not survive that trip, the mirror would corrupt documents. This is the first spike of that design.
+
+**What is built:** the `@rumik/markdown` package (the editor schema, the two converters, the typed import error and the round-trip suite) and the dev screen `/dev/markdown`. **What is not built:** storing documents and revisions, the mirror that writes the `.md` files, and the classifier that tells an edit made in a file from one made in the editor. None of those exist on this branch; this page describes only the spike.
+
+## How it works
+
+- `packages/markdown` exports `markdownToProsemirror(markdown)`, `prosemirrorToMarkdown(doc)`, the Tiptap `editorExtensions`, the ProseMirror `editorSchema` built from them, and `UnsupportedMarkdownError`. A document is `{ frontmatter: string | null, content: JSONContent }`, where `content` is a ProseMirror `doc`.
+- Parsing is `unified` with `remark-parse`, `remark-gfm` and `remark-frontmatter`, plus two small transforms: `remark-callout.ts` turns a GitHub alert blockquote into a `callout` node, and `remark-wiki-link.ts` turns `[[KEY]]` in text into a `wikiLink` node. `from-markdown.ts` maps the resulting tree to ProseMirror JSON. `to-markdown.ts` is the inverse, with fixed `remark-stringify` options (`-` bullets, `_` emphasis, `**` strong, `---` rules, fenced code) so the same document always writes the same bytes.
+- Importing never drops content. The first construct outside the dialect throws `UnsupportedMarkdownError`, which carries the 1-based `line` and a `construct` (the mdast node type or a specific reason such as `callout:INFO`). Errors come in document order.
+- An empty document is exactly one empty paragraph, in both directions: `""` parses to it, and a document that holds only it serializes to `""` (or to the frontmatter block alone). Output ends with exactly one `\n`.
+- Frontmatter is the raw YAML between the two `---` lines, with LF line endings and trailing newlines trimmed. It is not editor content.
+
+### The dialect
+
+| Node or mark                                                                                                | Markdown                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| heading 1 to 6, paragraph, hardBreak                                                                        | `#` to `######`; a hard break is `\` plus a newline                                                                       |
+| bulletList, orderedList (`start`), taskList (`checked`)                                                     | `- `, `1. `, `- [ ] ` and `- [x] `                                                                                        |
+| blockquote                                                                                                  | `> `                                                                                                                      |
+| callout `{ kind, title }` (`kind` is note, tip, important, warning or caution; `title` is a string or null) | `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` or `> [!CAUTION]` on the first line, the title after the marker |
+| codeBlock `{ language }`                                                                                    | fenced with backticks and the language                                                                                    |
+| horizontalRule                                                                                              | `---`                                                                                                                     |
+| table, tableRow, tableHeader, tableCell                                                                     | GFM table; the first row is the header; no alignment                                                                      |
+| image `{ src, alt, title }` (inline)                                                                        | `![alt](src "title")`                                                                                                     |
+| wikiLink `{ key, label }` (inline atom; `key` matches `/^[A-Z][A-Z0-9]*-\d+$/`)                             | `[[KEY]]`, or `[[KEY\|label]]` with a bare pipe (escaped only inside a table cell)                                        |
+| marks bold, italic, strike, code, link `{ href, title }`                                                    | `**`, `_`, `~~`, backticks, `[text](href "title")`                                                                        |
+| frontmatter                                                                                                 | a leading `---`, the YAML, then `---`, kept as the raw YAML string                                                        |
+
+Content rules that the schema enforces: a callout holds paragraphs, headings, lists, quotes, code blocks and rules, but no table and no nested callout; a code block holds plain text with no marks; a list item starts with a paragraph. A callout whose only child is an empty paragraph is written as the marker line alone (`> [!NOTE]`).
+
+A callout is a blockquote whose first line is `[!KIND]`. The kind is case-sensitive: `[!note]` and `[!INFO]` are import errors. The rest of the marker line is the title (plain text only); the lines after it are the body.
+
+### Unsupported constructs
+
+These raise `UnsupportedMarkdownError` and nothing is imported. The first group is the dialect's own list; the second group is constructs the importer also rejects because accepting them would silently drop or change content.
+
+| `construct`                                     | Markdown that raises it                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `html`                                          | raw HTML, such as `<div>x</div>`                                                                       |
+| `footnoteDefinition`, `footnoteReference`       | footnotes (`[^1]` and `[^1]: note`)                                                                    |
+| `linkReference`, `imageReference`, `definition` | reference links and images, and their definitions (`[c]: http://x`)                                    |
+| `tableAlign`                                    | a table with any aligned column (`:---:`)                                                              |
+| `callout:X`                                     | an alert whose kind `X` is not one of the five, or is lowercase (`callout:INFO`, `callout:note`)       |
+| any other mdast type                            | the `construct` is the node type                                                                       |
+| `callout:markup`                                | a callout title that has marks, links or images                                                        |
+| `taskListMixed`                                 | a list where some items have a checkbox and some do not                                                |
+| `orderedTaskList`                               | an ordered list of checkbox items (a task list has no numbering)                                       |
+| `listItemStart`                                 | a list item that starts with anything but a paragraph, such as `- # h`                                 |
+| `codeMeta`                                      | a code fence with an info string after the language (` ```js title=x `)                                |
+| `codeWithMarks`                                 | inline code inside bold, italic, strike or a link (the schema's `code` mark excludes every other mark) |
+
+### Result table
+
+One row per row of the schema table. "Fixture" is the file in `packages/markdown/src/__tests__/fixtures/`; the result is the test `file direction round-trips <fixture>` from `bun run --cwd packages/markdown test --reporter=verbose`, run on this branch (22 tests, all passing). The file direction parses the fixture, writes it, parses it again and checks that both documents are equal, that the written text equals the fixture, and that the fixture produces the node and mark types its row names. The editor direction, `editor direction round-trips arbitrary documents`, also passes: 500 generated documents survive editor to file to editor.
+
+| Schema row                                                                      | Fixture                  | Result |
+| ------------------------------------------------------------------------------- | ------------------------ | ------ |
+| heading, paragraph, hardBreak                                                   | `headings-paragraphs.md` | pass   |
+| bulletList, orderedList (`start: 3`, nested three deep)                         | `lists.md`               | pass   |
+| taskList (checked and unchecked, nested)                                        | `task-list.md`           | pass   |
+| blockquote (a quote holding a list)                                             | `blockquote.md`          | pass   |
+| callout (all five kinds, one with a title)                                      | `callout.md`             | pass   |
+| codeBlock (with and without a language)                                         | `code-block.md`          | pass   |
+| horizontalRule                                                                  | `horizontal-rule.md`     | pass   |
+| table, tableRow, tableHeader, tableCell                                         | `table.md`               | pass   |
+| image (alt and title)                                                           | `image.md`               | pass   |
+| wikiLink (`[[RMK-12]]`, `[[RMK-12\|label]]`, and the table-cell escape)         | `wiki-link.md`           | pass   |
+| marks bold, italic, strike, code, link with title                               | `marks.md`               | pass   |
+| frontmatter (YAML plus a paragraph)                                             | `frontmatter.md`         | pass   |
+| not a schema row: escaped `*` and `_`, a literal `[[x]]`, lowercase `[[rmk-1]]` | `escaping.md`            | pass   |
+
+The typed import error has its own tests, `unsupported constructs raise a typed import error` (every construct in the table above, checked for `line` and `construct`) and `reports the first unsupported construct in document order`; both pass. Three small cases the property test found are kept as regressions: an ordered list that does not start at 1 after a paragraph, a strike-through that closes after punctuation, and a leading rule with no closing frontmatter fence.
+
+### The dev screen
+
+`/dev/markdown` (`apps/fullstack-fn-and-convex/src/routes/dev/markdown.tsx`) shows a Tiptap editor beside a Markdown text area. Editing either side updates the other; an unsupported paste shows the error's `line` and `construct`. It needs no account, so it sits outside `_authenticated`, and its `beforeLoad` throws `notFound()` when `import.meta.env.PROD` is true, so a production build answers 404. To open it, run `bun run dev` in `apps/fullstack-fn-and-convex` and visit `http://localhost:3004/dev/markdown`.
+
+## Decisions
+
+- **GitHub alerts for callouts (`> [!NOTE]`):** the file stays plain Markdown. GitHub and other renderers show an alert or, at worst, an ordinary quote with a visible marker, and no extra syntax needs a parser of its own. _Rejected:_ an HTML wrapper such as `<div data-callout>` (the importer rejects raw HTML, so a file could not carry it), and any custom block syntax (every other Markdown reader would show it as text). _Reopen when:_ the product needs a callout feature the five alert kinds and a one-line plain-text title cannot express, such as a rich title or an icon.
+- **No block ids in the file:** a block has no identity in the `.md` text, so a person editing the file sees only their own words. Anything that must point at a block does it from the stored JSON. _Rejected:_ an HTML comment before each block (`<!-- id -->`), which clutters the file and is lost when someone retypes or moves the block. _Reopen when:_ a feature must link or comment on a block and the stored JSON cannot give the block a stable identity.
+- **Wiki links are `[[KEY]]` or `[[KEY|label]]`:** a key like `RMK-12` is short, readable in the file and typable in any editor, and one pattern (`[A-Z][A-Z0-9]*-\d+`) finds them. A lowercase or malformed key stays plain text instead of becoming a dead link. _Rejected:_ a Markdown link to an internal id URL (unreadable in the file, easy to break when copied). _Reopen when:_ links must point at something that has no key.
+- **Documents are stored as a ProseMirror JSON snapshot plus an integer revision, not a Yjs document:** one writer at a time needs no merge algebra, and the JSON is what this package converts. _Rejected:_ Yjs (a second document format, and a binary state that cannot be read or diffed as text). _Reopen when:_ concurrent editing of one document body is needed. This decision records the design; nothing stores documents yet.
+- **Import fails loudly instead of dropping content:** a file with a construct outside the dialect raises a typed error with its line, so the mirror can refuse the file rather than corrupt the document. _Rejected:_ keeping unknown constructs as raw text or HTML nodes (the editor could not show them, and a later edit could lose them). _Reopen when:_ a construct that people write often needs to be supported.
+- **Output is canonical, not a copy of the input:** the serializer fixes the markers and spacing, so two writes of the same document are identical, and fixtures are written in that form. A hand-written file may change in whitespace and markers after its first save. _Rejected:_ preserving the original text byte for byte (needs a source map beside the JSON). _Reopen when:_ file diffs from the mirror turn out too noisy for the people who edit files.
+
+## Gotchas
+
+- **The `code` mark excludes every other mark:** the editor cannot make bold code, and an import of inline code inside bold, italic, strike or a link raises `codeWithMarks`.
+- **A valid key typed as plain text becomes a wiki link after a round trip:** the serializer writes the text as `\[\[RMK-1]]`, the parser removes the backslash, and the wiki-link transform then sees `[[RMK-1]]`. Text such as `[[rmk-1]]` (not a valid key) and `[[x]]` stays text. Known limit; not fixed.
+- **A leading `---` followed by a later `---` line is read as frontmatter:** `---\n\ntext\n\n---\n\nmore` parses with the frontmatter `\ntext`, and the rule at the top is gone. A `---` that never closes is a rule, as expected. Owner decision pending: write a leading rule as `***`, or treat a `---` followed by a blank line as not frontmatter, or accept it as a limit.
+- **`hardBreak` survives in a level 1 or 2 heading but not in a heading from level 3 to 6 or in a table cell:** the first two are written as a setext heading (`a\` then `b` then `=`), which keeps the break; in the others it is written as a space. Writing `<br>` would be a change to the dialect.
+- **Adjacent blocks of one kind are not generated by the property test:** two bullet lists, two ordered lists, two quotes or two callouts in a row are kept out of the generated documents. A direct check on this branch showed the serializer keeps each pair apart (it alternates the list marker, and a blank line separates quotes), but no test covers it, so treat it as unverified.
+- **`/dev/markdown` is a 404 in a production build, on purpose:** run it with `bun run dev`.
