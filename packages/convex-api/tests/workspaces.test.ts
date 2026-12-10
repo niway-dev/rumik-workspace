@@ -77,8 +77,12 @@ describe("createWorkspace", () => {
       scopeKey: `team:${team.id}`,
     });
 
-    expect(rows.operations).toHaveLength(3);
-    const ops = rows.operations.toSorted((a, b) => a.rootKind.localeCompare(b.rootKind));
+    // 3 roots + the 7 default statuses of the first team (issue 11).
+    expect(rows.operations).toHaveLength(10);
+    expect(rows.operations.filter((o) => o.rootKind === "status")).toHaveLength(7);
+    const ops = rows.operations
+      .filter((o) => o.rootKind !== "status")
+      .toSorted((a, b) => a.rootKind.localeCompare(b.rootKind));
     expect(ops.map((o) => [o.rootKind, o.scopeKey, o.kind, o.rootId, o.rootRev])).toEqual([
       ["member", "ws", "create", member.id, 1],
       ["team", "ws", "create", team.id, 1],
@@ -179,7 +183,7 @@ describe("listMyWorkspaces, getWorkspace and updateWorkspace", () => {
     const opCount = () => t.run(async (ctx) => (await ctx.db.query("operations").collect()).length);
 
     await as.mutation(api.workspaces.updateWorkspace, { workspaceId, name: "Renamed" });
-    expect(await opCount()).toBe(4);
+    expect(await opCount()).toBe(11);
     const op = await t.run(async (ctx) =>
       (await ctx.db.query("operations").collect()).find((o) => o.rootKind === "workspace"),
     );
@@ -192,7 +196,7 @@ describe("listMyWorkspaces, getWorkspace and updateWorkspace", () => {
     });
 
     await as.mutation(api.workspaces.updateWorkspace, { workspaceId, name: "Renamed" });
-    expect(await opCount()).toBe(4);
+    expect(await opCount()).toBe(11);
 
     await expect(
       as.mutation(api.workspaces.updateWorkspace, { workspaceId, timezone: "Mars/Base" }),

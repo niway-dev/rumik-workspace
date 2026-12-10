@@ -1,0 +1,81 @@
+import { isLogicalId, parseScopeKey, ScopeKeyError } from "@rumik/domain/scope";
+import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import type { DataModel, Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import type { Access, AppendOperationInput } from "../lib/guard";
+
+export type ReadCtx = {
+  db: GenericDatabaseReader<DataModel>;
+  sys: { db: GenericDatabaseReader<DataModel> };
+};
+
+export type WriteCtx = {
+  db: GenericDatabaseWriter<DataModel>;
+  sys: {
+    db: GenericDatabaseWriter<DataModel>;
+    appendOperation: (op: AppendOperationInput) => Promise<{ seq: number }>;
+    allocateIssueNumber: () => Promise<number>;
+  };
+};
+
+/** `operationId` and every client-minted id must be a UUIDv7. */
+export function requireLogicalId(value: string, field: string): void {
+  if (!isLogicalId(value)) throw appError("VALIDATION", `${field} must be a UUIDv7`, { field });
+}
+
+/** A row without Convex's system fields, which a client must never see. */
+export function stripSystem<T extends { _id: unknown; _creationTime: number }>(
+  row: T,
+): Omit<T, "_id" | "_creationTime"> {
+  const { _id, _creationTime, ...rest } = row;
+  return rest;
+}
+
+/**
+ * The stored operation of an earlier call with this `operationId`, or `null`. A row of another
+ * workspace, of another kind or root kind, or (when `rootId` is given) of another root is `CONFLICT`.
+ */
+export async function findReplay(
+  ctx: { sys: { db: GenericDatabaseReader<DataModel> } },
+  access: Access,
+  operationId: string,
+  expected: { kind: string; rootKind: string; rootId?: string },
+): Promise<Doc<"operations"> | null> {
+  requireLogicalId(operationId, "operationId");
+  const op = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_operation_id", (q) => q.eq("operationId", operationId))
+    .first();
+  if (op === null) return null;
+  if (
+    op.workspaceId !== access.workspaceId ||
+    op.kind !== expected.kind ||
+    op.rootKind !== expected.rootKind ||
+    (expected.rootId !== undefined && op.rootId !== expected.rootId)
+  ) {
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+  return op;
+}
+
+/** `ws` or `team:<id>`; a malformed key or a `user:` scope is `VALIDATION`. */
+export function parseContentScope(
+  value: string,
+  field = "scopeKey",
+): { kind: "ws" } | { kind: "team"; teamId: string } {
+  try {
+    const parsed = parseScopeKey(value);
+    if (parsed.kind === "ws" || parsed.kind === "team") return parsed;
+  } catch (error) {
+    if (!(error instanceof ScopeKeyError)) throw error;
+  }
+  throw appError("VALIDATION", `${field} must be "ws" or a team scope`, { field });
+}
+
+/** Case-insensitive name uniqueness among `names` (the rows' names, without the row being renamed). */
+export function assertNameFree(names: string[], name: string): void {
+  const wanted = name.toLowerCase();
+  if (names.some((existing) => existing.toLowerCase() === wanted)) {
+    throw appError("VALIDATION", "This name is already taken", { field: "name" });
+  }
+}

@@ -52,7 +52,7 @@ in place into an invariant with a real _Enforced by:_.
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
   _Built:_ the schema for layers 2–3a (the convention `rootFields` in `convex/lib/validators.ts`);
-  the functions land in issues 08–12. _Not built yet:_ layers 5 to 7 (views, sprints,
+  the functions: workspaces, members and teams (issues 08–09), projects and issues (issue 11); private drafts land in issue 12. _Not built yet:_ layers 5 to 7 (views, sprints,
   docs). _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)

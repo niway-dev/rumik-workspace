@@ -3,8 +3,11 @@ import { v } from "convex/values";
 import {
   actorValidator,
   joinStatusValidator,
+  leaseValidator,
   memberStatusValidator,
+  projectStateValidator,
   roleValidator,
+  statusCategoryValidator,
   rootFields,
   teamRoleValidator,
 } from "./lib/validators";
@@ -98,6 +101,59 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_token_hash", ["tokenHash"])
     .index("by_ws_email", ["workspaceId", "email"]),
+
+  statuses: defineTable({
+    ...rootFields,
+    teamId: v.string(),
+    name: v.string(),
+    category: statusCategoryValidator,
+    position: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_team", ["workspaceId", "teamId", "position"]),
+
+  labels: defineTable({
+    ...rootFields,
+    name: v.string(),
+    color: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  projects: defineTable({
+    ...rootFields,
+    name: v.string(),
+    state: projectStateValidator,
+    leadMemberId: v.optional(v.string()),
+    startDate: v.optional(v.string()),
+    targetDate: v.optional(v.string()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  issues: defineTable({
+    ...rootFields,
+    number: v.number(),
+    teamId: v.string(),
+    title: v.string(),
+    statusId: v.string(),
+    priority: v.number(),
+    labelIds: v.array(v.string()),
+    assigneeMemberId: v.optional(v.string()),
+    lease: v.optional(leaseValidator),
+    projectId: v.optional(v.string()),
+    sprintId: v.optional(v.string()),
+    parentIssueId: v.optional(v.string()),
+    estimate: v.optional(v.number()),
+    startDate: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+    sortKey: v.string(),
+    completedAt: v.optional(v.number()),
+    canceledAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_number", ["workspaceId", "number"])
+    .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"]),
 
   externalIdentities: defineTable({
     ...rootFields,

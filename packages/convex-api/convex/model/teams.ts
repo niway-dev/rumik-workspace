@@ -5,6 +5,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
 import { canRead } from "../lib/policy";
 import { requireAdmin, requireTeamManager } from "./access";
+import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
 import { validateName, validateUppercaseKey } from "./validation";
 
 type TeamRole = Doc<"teamMembers">["role"];
@@ -37,6 +38,7 @@ export async function createTeamRows(
   const now = Date.now();
   const teamId = newLogicalId();
   const teamMemberId = newLogicalId();
+  const statusIds = mintDefaultStatusIds();
 
   const team = {
     id: teamId,
@@ -48,6 +50,7 @@ export async function createTeamRows(
     createdBy: actor,
     name: input.name,
     key: input.key,
+    defaultStatusId: statusIds[0]!,
   };
   await writers.rows.insert("teams", team);
   await appendOperationWith(writers.ops, workspaceId, actor, {
@@ -58,7 +61,7 @@ export async function createTeamRows(
     rootRev: 1,
     entityKind: "team",
     entityId: teamId,
-    patch: { name: team.name, key: team.key },
+    patch: { name: team.name, key: team.key, defaultStatusId: team.defaultStatusId },
   });
 
   const teamMember = {
@@ -84,6 +87,8 @@ export async function createTeamRows(
     entityId: teamMemberId,
     patch: { teamId, memberId: teamMember.memberId, role: teamMember.role },
   });
+
+  await insertDefaultStatuses(writers, workspaceId, actor, teamId, statusIds);
 
   return { teamId };
 }
@@ -164,6 +169,7 @@ export async function listTeams(ctx: ReadCtx, access: Access) {
       teamId: team.id,
       name: team.name,
       key: team.key,
+      defaultStatusId: team.defaultStatusId ?? null,
       isMember: access.teamIds.has(team.id),
       myRole: access.leadTeamIds.has(team.id)
         ? ("lead" as const)

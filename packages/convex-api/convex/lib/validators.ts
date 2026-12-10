@@ -26,6 +26,28 @@ export const joinStatusValidator = v.union(
   v.literal("declined"),
 );
 
+export const statusCategoryValidator = v.union(
+  v.literal("backlog"),
+  v.literal("unstarted"),
+  v.literal("started"),
+  v.literal("review"),
+  v.literal("completed"),
+  v.literal("canceled"),
+);
+export const projectStateValidator = v.union(
+  v.literal("planned"),
+  v.literal("started"),
+  v.literal("paused"),
+  v.literal("completed"),
+  v.literal("canceled"),
+);
+export const leaseValidator = v.object({
+  agentId: v.string(),
+  tokenHash: v.string(),
+  expiresAt: v.number(),
+  runUrl: v.optional(v.string()),
+});
+
 /** The fields every synced root row carries (overview, "Root fields"). */
 export const rootFields = {
   id: v.string(),

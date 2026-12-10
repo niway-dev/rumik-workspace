@@ -14,7 +14,8 @@
     "@rumik/domain": "workspace:*",
     "better-auth": "catalog:",
     "convex": "catalog:",
-    "convex-helpers": "0.1.139"
+    "convex-helpers": "0.1.139",
+    "fractional-indexing": "3.2.0"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

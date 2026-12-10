@@ -42,3 +42,40 @@ export function validateTimezone(value: string): string {
   }
   return value;
 }
+
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A label color: `#rrggbb`. */
+export function validateColor(value: string, field = "color"): string {
+  if (!HEX_COLOR.test(value)) {
+    throw appError("VALIDATION", `${field} must be a #rrggbb color`, { field });
+  }
+  return value;
+}
+
+/** A real calendar date `YYYY-MM-DD`. */
+export function validateDate(value: string, field: string): string {
+  if (!ISO_DATE.test(value)) {
+    throw appError("VALIDATION", `${field} must be a YYYY-MM-DD date`, { field });
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw appError("VALIDATION", `${field} is not a real calendar date`, { field });
+  }
+  return value;
+}
+
+/** `start` and `end` are ISO dates, so string order is date order. */
+export function validateDateOrder(
+  start: string | undefined,
+  end: string | undefined,
+  startField: string,
+  endField: string,
+): void {
+  if (start !== undefined && end !== undefined && start > end) {
+    throw appError("VALIDATION", `${startField} must not be after ${endField}`, {
+      field: startField,
+    });
+  }
+}
