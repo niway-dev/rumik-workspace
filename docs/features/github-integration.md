@@ -43,8 +43,7 @@ Only the two pure functions, the workspace template and the copy action ship tod
 - **Branch names are derived, not stored**: linking uses the immutable key, and every client must emit the same ref. _Rejected:_ a `branchName` field on `issues`. _Reopen when:_ a team needs per-issue custom branch names on the server.
 - **Default `{type}/{key}-{slug}`**: readable in `git branch` and fine for branches an agent creates. _Rejected:_ `{user}/{key}-{slug}` (poor fit for agents) and a bare `rmk-12`. _Reopen when:_ teams ask for a per-member default.
 - **A key is matched only against the workspace's prefixes**: `UTF-8`, `SHA-256` and other trackers' keys can never link or use up the cap of 10. _Rejected:_ a generic `[A-Z]{2,5}-\d+` or `\b` pattern. _Reopen when:_ a workspace must link several prefixes it does not own.
-- **Branch rules will use globs, never user regexes**: a user-supplied regex on the server is a ReDoS risk. _Reopen when:_ globs prove too weak.
-- **The preference lives in `localStorage` for now**: the synced `memberPrefs` table arrives with views. It follows the browser or app profile, not the member. _Rejected:_ a table only for this flag. _Reopen when:_ `memberPrefs` ships; the toggle then reads and writes it.
+- **The preference lives in `localStorage` for now**: the synced `memberPrefs` table arrives in the preferences layer (Layer 5). It follows the browser or app profile, not the member. _Rejected:_ a table only for this flag. _Reopen when:_ `memberPrefs` ships; the toggle then reads and writes it.
 - **Auto-start is skipped while editing into a private draft**: a draft is not a live move. _Reopen when:_ a draft status change needs the same trigger.
 
 ## Gotchas

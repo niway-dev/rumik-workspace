@@ -17,6 +17,6 @@ export function resolveAutoStartStatus(
   if (currentCategory !== "backlog" && currentCategory !== "unstarted") return null;
   const first = statuses
     .filter((status) => status.category === "started")
-    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))[0];
+    .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
   return first?.id ?? null;
 }

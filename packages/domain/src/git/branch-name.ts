@@ -77,6 +77,14 @@ export function validateBranchTemplate(template: string): TemplateCheck {
   if (!template.includes("{key}") && !template.includes("{KEY}")) {
     return { ok: false, reason: "Template must include {key} or {KEY}." };
   }
+  // A letter or digit touching the key ("{type}{key}", "{key}5") glues it to its neighbour, so
+  // the branch name no longer holds a key the issue-reference parser can match.
+  if (/[A-Za-z0-9}]\{(?:key|KEY)\}|\{(?:key|KEY)\}[A-Za-z0-9{]/.test(template)) {
+    return {
+      ok: false,
+      reason: "{key} must be separated from its neighbours by '-', '/', '.' or '_'.",
+    };
+  }
   const unknown = (template.match(/\{[^{}]*\}/g) ?? []).find(
     (token) => !(PLACEHOLDERS as readonly string[]).includes(token),
   );
