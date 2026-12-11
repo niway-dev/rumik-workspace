@@ -65,6 +65,7 @@ function renderProvider(props: Partial<Parameters<typeof DesktopSyncProvider>[0]
     <DesktopSyncProvider
       profile={PROFILE}
       convexClient={client}
+      authenticated
       onSessionExpired={noop}
       onSignOut={noop}
       {...props}
@@ -83,6 +84,7 @@ describe("desktop sync provider", () => {
         <DesktopSyncProvider
           profile={PROFILE}
           convexClient={client}
+          authenticated
           openStore={openStore}
           engine={engine}
           onSessionExpired={noop}
@@ -171,5 +173,66 @@ describe("desktop sync provider", () => {
     expect(await screen.findByText("NewerSchema")).toBeInTheDocument();
     screen.getByRole("button", { name: "Sign out" }).click();
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the store but starts no engine and syncs on no event until it is authenticated", async () => {
+    const { engine } = fakeEngine();
+    const view = renderProvider({
+      openStore: async () => fakeStore(),
+      engine,
+      authenticated: false,
+    });
+    expect(await screen.findByText("inside")).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(engine.start).not.toHaveBeenCalled();
+    expect(engine.syncOnce).not.toHaveBeenCalled();
+
+    view.rerender(
+      <DesktopSyncProvider
+        profile={PROFILE}
+        convexClient={client}
+        authenticated
+        openStore={async () => fakeStore()}
+        engine={engine}
+        onSessionExpired={noop}
+        onSignOut={noop}
+      >
+        <p>inside</p>
+      </DesktopSyncProvider>,
+    );
+    await waitFor(() => expect(engine.start).toHaveBeenCalledTimes(1));
+  });
+
+  it("syncs once when the connection returns, even if the window event came first", async () => {
+    const { engine } = fakeEngine();
+    let connected = false;
+    const flaky = {
+      ...(client as object),
+      connectionState: () => ({ isWebSocketConnected: connected }),
+    } as never;
+    renderProvider({ openStore: async () => fakeStore(), engine, convexClient: flaky });
+    await screen.findByText("inside");
+    expect(engine.syncOnce).not.toHaveBeenCalled();
+
+    connected = true;
+    await waitFor(() => expect(engine.syncOnce).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  });
+
+  it("closes a store that finished opening after the provider unmounted, and starts nothing", async () => {
+    const { engine } = fakeEngine();
+    const store = fakeStore();
+    let finish: () => void = () => {};
+    const openStore = () =>
+      new Promise<typeof store>((resolve) => {
+        finish = () => resolve(store);
+      });
+    const view = renderProvider({ openStore, engine });
+    await waitFor(() => expect(finish).not.toBeUndefined());
+    view.unmount();
+    finish();
+    await waitFor(() => expect(store.close).toHaveBeenCalledTimes(1));
+    expect(engine.start).not.toHaveBeenCalled();
   });
 });

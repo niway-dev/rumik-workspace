@@ -21,16 +21,20 @@ import {
 const PROFILE = { userId: USER_DOC_ID, workspaceId: WORKSPACE_A.workspaceId };
 
 function setup(options: {
+  authenticated?: boolean;
+  signOutClearsSession?: boolean;
   session?: Parameters<typeof createFakeAuth>[0];
   convex?: FakeConvex;
   openStore?: ReturnType<typeof fakeOpenStore>["openStore"];
 }) {
-  const auth = createFakeAuth(options.session ?? SIGNED_IN);
+  const auth = createFakeAuth(options.session ?? SIGNED_IN, {
+    signOutClearsSession: options.signOutClearsSession,
+  });
   const convex = options.convex ?? createFakeConvex();
   const store = fakeOpenStore();
   const openStore = options.openStore ?? store.openStore;
   const view = render(
-    <Providers convex={convex}>
+    <Providers convex={convex} authenticated={options.authenticated}>
       <AccountGate
         authClient={auth.client}
         convexClient={convex.client}
@@ -101,6 +105,32 @@ describe("account gate routes each state", () => {
     });
   });
 
+  it("waits out the connection check before asking an offline launch to sign in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    setup({ session: SIGNED_OUT, convex });
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("Connect to the internet to sign in.")).toBeInTheDocument();
+  });
+
+  it("opens the cached replica but starts no sync until the Convex token is valid", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    setup({ session: PENDING, convex, authenticated: false });
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(convex.state.active.get("sync:syncHeads") ?? 0).toBe(0);
+  });
+
   it("does not open the cached replica when the connection is up at 3 s", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
@@ -164,10 +194,12 @@ describe("account gate routes each state", () => {
     convex.state.query.mockRejectedValue(
       new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in" }),
     );
-    setup({ convex });
+    const { auth } = setup({ convex });
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
     expect(localStorage.getItem("rumik.lastProfile")).not.toBeNull();
+    // The stale client session is ended too, so a new sign-in does not start from it.
+    expect(auth.client.signOut).toHaveBeenCalled();
     // The expired session must not feed the workspace queries: the real `useQuery` would throw.
     expect(convex.state.active.get("workspaces:listMyWorkspaces") ?? 0).toBe(0);
   });
@@ -224,6 +256,20 @@ describe("account gate after the session expired", () => {
 });
 
 describe("account gate forgets the profile on sign-out", () => {
+  it("shows the sign-in screen and forgets the workspace even while the session lingers", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("rumik.lastWorkspace", WORKSPACE_A.workspaceId);
+    const { auth } = setup({ signOutClearsSession: false });
+    await screen.findByText("workspace area");
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(auth.client.signOut).toHaveBeenCalled();
+    expect(localStorage.getItem("rumik.lastWorkspace")).toBeNull();
+    expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+  });
+
   it("removes rumik.lastProfile, closes the store and shows the offline message on relaunch", async () => {
     const user = userEvent.setup();
     const { store, auth, unmount } = setup({});
@@ -247,6 +293,23 @@ describe("account gate forgets the profile on sign-out", () => {
     expect(relaunch.openStore).not.toHaveBeenCalled();
   });
 
+  it("disables the sign-out buttons while the local data is being removed", async () => {
+    const user = userEvent.setup();
+    const { store } = setup({});
+    await screen.findByText("workspace area");
+    let finish: () => void = () => {};
+    vi.spyOn(store.stores[0]!, "clear").mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Sign out and remove local data" }));
+
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign out and remove local data" })).toBeDisabled();
+    finish();
+    await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
+  });
+
   it("confirms before removing local data that has unsynced changes, then clears the store", async () => {
     const user = userEvent.setup();
     const { store, convex } = setup({});
@@ -260,7 +323,10 @@ describe("account gate forgets the profile on sign-out", () => {
       createdAt: 1,
       attempts: 0,
     });
-    const clear = vi.spyOn(replica, "clear");
+    let finish: () => void = () => {};
+    const clear = vi
+      .spyOn(replica, "clear")
+      .mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
     // Offline, the push keeps the item queued and the engine reports it as pending.
     convex.state.online = false;
     act(() => {
@@ -276,7 +342,10 @@ describe("account gate forgets the profile on sign-out", () => {
 
     await user.click(screen.getByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
-    expect(localStorage.getItem("rumik.lastProfile")).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove anyway" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    finish();
+    await waitFor(() => expect(localStorage.getItem("rumik.lastProfile")).toBeNull());
   });
 });
 

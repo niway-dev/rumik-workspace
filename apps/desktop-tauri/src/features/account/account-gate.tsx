@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { useOnline } from "@/lib/use-online";
 import {
   clearLastProfile,
+  clearLastWorkspace,
   readLastProfile,
   writeLastProfile,
   type CachedProfile,
@@ -55,12 +56,16 @@ export function AccountGate({
   const [profile, setProfile] = useState<CachedProfile | null>(null);
   const [expired, setExpired] = useState(false);
   const [offlineLaunch, setOfflineLaunch] = useState(false);
+  const [waited, setWaited] = useState(false);
 
   // One shot at startup: if there is still no connection, this launch is an offline launch.
   const onlineNow = useRef(online);
   onlineNow.current = online;
   useEffect(() => {
-    const id = setTimeout(() => setOfflineLaunch(!onlineNow.current), OFFLINE_WAIT_MS);
+    const id = setTimeout(() => {
+      setWaited(true);
+      setOfflineLaunch(!onlineNow.current);
+    }, OFFLINE_WAIT_MS);
     return () => clearTimeout(id);
   }, []);
 
@@ -76,8 +81,10 @@ export function AccountGate({
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
 
-  const closeProfile = useCallback(async (): Promise<void> => {
-    clearLastProfile();
+  // `expired` also covers a sign-out in progress: the Better Auth session clears a tick after
+  // `signOut()` is called, and until then the gate would see a signed-in user and reopen a workspace.
+  const endSession = useCallback(async (): Promise<void> => {
+    setExpired(true);
     setProfile(null);
     try {
       await authClient.signOut();
@@ -85,10 +92,14 @@ export function AccountGate({
       // Offline, the server cannot end the session. The cached profile is already gone.
     }
   }, [authClient]);
-  const onSessionExpired = useCallback(() => {
-    setExpired(true);
-    setProfile(null);
-  }, []);
+  const closeProfile = useCallback(async (): Promise<void> => {
+    clearLastProfile();
+    clearLastWorkspace();
+    await endSession();
+  }, [endSession]);
+  // The server refused the token: drop the stale client session too, or a new sign-in would find
+  // the old one still "signed in" and query with it. The replica and its outbox stay.
+  const onSessionExpired = useCallback(() => void endSession(), [endSession]);
 
   if (profile !== null) {
     return (
@@ -97,6 +108,7 @@ export function AccountGate({
         profile={{ deploymentUrl: import.meta.env.VITE_CONVEX_URL, ...profile }}
         convexClient={convexClient}
         openStore={openStore}
+        authenticated={isAuthenticated}
         onSessionExpired={onSessionExpired}
         onSignOut={() => void closeProfile()}
       >
@@ -109,7 +121,8 @@ export function AccountGate({
   if (offlineLaunch && !online && cached === null) {
     return <p className={styles.splash}>Connect to the internet to sign in.</p>;
   }
-  if (expired || (!session.isPending && !signedIn)) {
+  // A cold offline launch reads no session yet: wait out the connection check before asking to sign in.
+  if (expired || (!session.isPending && !signedIn && (online || waited))) {
     return (
       <SignInScreen authClient={authClient} webUrl={web} onSignedIn={() => setExpired(false)} />
     );
@@ -141,12 +154,17 @@ function AccountBar({ onClosed }: { onClosed: () => Promise<void> }) {
   const { signOutLocal } = useSyncEngine();
   const { pending, state } = useSyncStatus();
   const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   // Closing the profile unmounts the provider, which stops the engine, waits for its round and
   // closes the store; only "remove local data" empties the replica first.
   const removeLocal = async () => {
-    await signOutLocal();
-    await onClosed();
+    setBusy(true);
+    try {
+      await signOutLocal();
+    } finally {
+      await onClosed();
+    }
   };
 
   return (
@@ -157,15 +175,22 @@ function AccountBar({ onClosed }: { onClosed: () => Promise<void> }) {
           <span role="alert" className={styles.confirm}>
             {pending} {pending === 1 ? "change has" : "changes have"} not synced and will be lost.
           </span>
-          <Button variant="danger" onClick={() => void removeLocal()}>
+          <Button variant="danger" disabled={busy} onClick={() => void removeLocal()}>
             Remove anyway
           </Button>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button disabled={busy} onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
         </>
       ) : (
         <>
-          <Button onClick={() => void onClosed()}>Sign out</Button>
-          <Button onClick={() => (pending > 0 ? setConfirming(true) : void removeLocal())}>
+          <Button disabled={busy} onClick={() => void onClosed()}>
+            Sign out
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => (pending > 0 ? setConfirming(true) : void removeLocal())}
+          >
             Sign out and remove local data
           </Button>
         </>

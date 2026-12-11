@@ -46,15 +46,13 @@ export function App() {
 
       <main className={styles.main}>
         <div className={styles.content}>
-          {tab === "issues" ? (
+          {/* Hidden, not unmounted: leaving the tab must not stop the sync engine or close the replica. */}
+          <div hidden={tab !== "issues"}>
             <AccountGate authClient={authClient} convexClient={convexClient}>
               <IssueList />
             </AccountGate>
-          ) : tab === "todos" ? (
-            <TodosPage />
-          ) : (
-            <SettingsPage />
-          )}
+          </div>
+          {tab === "todos" ? <TodosPage /> : tab === "settings" ? <SettingsPage /> : null}
         </div>
       </main>
     </div>

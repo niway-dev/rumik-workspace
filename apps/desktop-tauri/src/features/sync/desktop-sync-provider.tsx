@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { createConvexSyncTransport, type ConvexSyncClient } from "@rumik/infra-sync";
 import { SyncContextProvider, useSyncStatus } from "@rumik/sync-react";
 import { TauriLocalStore, type ReplicaProfile } from "@/infrastructure/tauri-local-store";
+import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import styles from "../account/account.module.css";
@@ -37,6 +38,7 @@ export function DesktopSyncProvider({
   convexClient,
   openStore = defaultOpenStore,
   engine: providedEngine,
+  authenticated,
   onSessionExpired,
   onSignOut,
   children,
@@ -46,6 +48,12 @@ export function DesktopSyncProvider({
   openStore?: OpenStore;
   /** Tests give a ready engine; the app builds one over the opened store. */
   engine?: SyncEngine;
+  /**
+   * Whether the Convex client holds a valid token. The replica opens at once, so an offline launch
+   * reads it, but the engine starts only once this is true: after a reconnect the socket can come
+   * back before the token does, and a round sent then would read as an expired session.
+   */
+  authenticated: boolean;
   onSessionExpired: () => void;
   /** The error state's only action: the gate drops the cached profile and signs out. */
   onSignOut: () => void;
@@ -70,8 +78,12 @@ export function DesktopSyncProvider({
             now: Date.now,
             prefetchBodies: true,
           });
-        engine.start();
-        if (active) setLive({ store, engine });
+        if (!active) {
+          // Unmounted while the store opened: nothing used it, so close it and start nothing.
+          await store.close();
+          return null;
+        }
+        setLive({ store, engine });
         return { store, engine };
       } catch (error) {
         if (active) setFailure(error instanceof Error ? error : new Error(String(error)));
@@ -90,10 +102,22 @@ export function DesktopSyncProvider({
     };
   }, [deploymentUrl, userId, workspaceId, openStore, providedEngine, convexClient]);
 
-  // A reconnect with nothing new on the server changes no feed head, so nothing else would flush
-  // the changes queued while offline. The events also let the status say "Offline" at once.
   useEffect(() => {
-    if (live === null) return;
+    if (live !== null && authenticated) live.engine.start();
+  }, [live, authenticated]);
+
+  // A reconnect with nothing new on the server changes no feed head, so nothing else would flush
+  // the changes queued while offline. The window events can fire before the socket is back, so the
+  // connection state's own return is a trigger too.
+  const online = useOnline(convexClient);
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned && live !== null && authenticated) void live.engine.syncOnce();
+  }, [online, live, authenticated]);
+  useEffect(() => {
+    if (live === null || !authenticated) return;
     const sync = () => void live.engine.syncOnce();
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
@@ -101,7 +125,7 @@ export function DesktopSyncProvider({
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
     };
-  }, [live]);
+  }, [live, authenticated]);
 
   if (failure !== null) {
     return (

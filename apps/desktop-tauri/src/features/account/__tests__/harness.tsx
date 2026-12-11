@@ -23,7 +23,7 @@ export const PENDING: Session = { data: null, isPending: true };
 type SignInResult = { data: unknown; error: { code?: string; message?: string } | null };
 
 /** A Better Auth client whose session is a tiny external store, so a sign-in re-renders the gate. */
-export function createFakeAuth(initial: Session) {
+export function createFakeAuth(initial: Session, { signOutClearsSession = true } = {}) {
   let session = initial;
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
@@ -44,7 +44,7 @@ export function createFakeAuth(initial: Session) {
     useSession: () => useSyncExternalStore(subscribe, () => session),
     signIn,
     signOut: vi.fn(async () => {
-      setSession(SIGNED_OUT);
+      if (signOutClearsSession) setSession(SIGNED_OUT);
       return {};
     }),
   };
@@ -108,7 +108,15 @@ export function fakeOpenStore() {
 }
 
 /** The same provider order as `main.tsx`, with the Convex auth state the real provider would give. */
-export function Providers({ convex, children }: { convex: FakeConvex; children: ReactNode }) {
+export function Providers({
+  convex,
+  authenticated = true,
+  children,
+}: {
+  convex: FakeConvex;
+  authenticated?: boolean;
+  children: ReactNode;
+}) {
   return (
     <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
       <I18nRoot>
@@ -116,7 +124,7 @@ export function Providers({ convex, children }: { convex: FakeConvex; children: 
           client={convex.client as never}
           useAuth={() => ({
             isLoading: false,
-            isAuthenticated: true,
+            isAuthenticated: authenticated,
             fetchAccessToken: async () => "token",
           })}
         >

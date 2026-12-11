@@ -24,3 +24,7 @@ export function writeLastProfile(profile: CachedProfile): void {
 export function clearLastProfile(): void {
   localStorage.removeItem(LAST_PROFILE_KEY);
 }
+
+export function clearLastWorkspace(): void {
+  localStorage.removeItem(LAST_WORKSPACE_KEY);
+}
