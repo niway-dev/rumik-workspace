@@ -137,7 +137,7 @@ export function createSyncEngine(deps: {
     const known = new Set<string>(access?.scopes ?? []);
     for (const scopeKey of Object.keys(cursors)) known.add(scopeKey);
     // Rows without a cursor come from an interrupted bootstrap.
-    for (const table of [...Object.values(ENTITY_TABLES), ...CHILD_TABLES]) {
+    for (const table of [...Object.values(ENTITY_TABLES), ...CHILD_TABLES, SYNC_SCHEMA_TABLE]) {
       for (const row of await store.listRows(table)) known.add(row.scopeKey);
     }
     for (const item of await store.listOutbox()) known.add(item.scopeKey);
@@ -149,7 +149,7 @@ export function createSyncEngine(deps: {
     return next;
   }
 
-  /** The record of a scope's synced table set, written in the batch that completes a bootstrap. */
+  /** The synced table set a scope is known to hold: written when a snapshot completes, or adopted or shrunk by `reconcileSchema`. */
   function schemaRecord(scopeKey: string, tables: string[]): LocalRow {
     return { table: SYNC_SCHEMA_TABLE, id: scopeKey, scopeKey, rev: 0, data: { tables } };
   }
@@ -157,10 +157,14 @@ export function createSyncEngine(deps: {
   /**
    * Snapshots a scope. With `only`, it is a backfill of a scope that already has a cursor: just the
    * rows of those (new) tables are kept and the cursor stays, so the operations after it replay
-   * over the snapshot and nothing already applied is touched. Without it, the scope is new: every
-   * row is kept and the cursor becomes the snapshot's `startSeq`.
+   * over the snapshot and nothing already applied is touched. Without it, the scope is new: the
+   * rows of every table this build syncs are kept (a server ahead of the build may send more, and
+   * the record would claim they are not held) and the cursor becomes the snapshot's `startSeq`.
+   * The replay is safe by the `rev` rule, which holds for root tables: a table added to the synced
+   * set must be one (see the decision in `docs/features/scoped-sync.md`).
    */
   async function bootstrap(scopeKey: string, only?: ReadonlySet<string>): Promise<void> {
+    const keep: ReadonlySet<string> = only ?? new Set(syncedTables());
     let startSeq: number | undefined;
     let page: { tableIndex: number; cursor: string | null } | undefined;
     for (;;) {
@@ -172,7 +176,7 @@ export function createSyncEngine(deps: {
       }
       startSeq ??= result.startSeq;
       const upserts: LocalRow[] = result.rows
-        .filter(({ table }) => only === undefined || only.has(table))
+        .filter(({ table }) => keep.has(table))
         .map(({ table, row }) => ({
           table,
           id: String(row.id),
@@ -184,11 +188,14 @@ export function createSyncEngine(deps: {
       const last = result.next === null;
       // The record goes in the last batch: an interrupted snapshot is redone from page one.
       if (last) upserts.push(schemaRecord(scopeKey, syncedTables()));
-      await store.applyBatch({
-        upserts,
-        deletes: [],
-        ...(last && only === undefined ? { cursor: { scopeKey, seq: startSeq } } : {}),
-      });
+      // A backfill page with nothing to keep is not worth a transaction.
+      if (upserts.length > 0) {
+        await store.applyBatch({
+          upserts,
+          deletes: [],
+          ...(last && only === undefined ? { cursor: { scopeKey, seq: startSeq } } : {}),
+        });
+      }
       if (last) return;
       page = result.next ?? undefined;
     }
@@ -198,8 +205,10 @@ export function createSyncEngine(deps: {
    * Scopes whose client holds a cursor but whose recorded table set differs from this build's,
    * with the tables the build added. An older client skipped operations of kinds it did not know
    * and moved its cursor past them, so those tables can only be recovered with a snapshot. A set
-   * that shrank (a downgrade) needs no snapshot, but the record is rewritten so the next upgrade
-   * finds it stale. A scope with no record holds the set of the builds before the guard.
+   * that shrank (a downgrade) needs no snapshot, but the rows of the dropped tables are deleted
+   * and the record is rewritten: this build would skip their operations, so the rows would go
+   * stale and an upgrade's backfill (which only upserts) could not remove them. A scope with no
+   * record, or an unreadable one, holds the set of the builds before the guard.
    */
   async function reconcileSchema(
     scopeKeys: string[],
@@ -212,18 +221,22 @@ export function createSyncEngine(deps: {
     for (const scopeKey of scopeKeys) {
       if (cursors[scopeKey] === undefined) continue;
       const stored = records.get(scopeKey);
-      const held: readonly string[] =
-        Array.isArray(stored) && stored.every((t) => typeof t === "string")
-          ? stored
-          : LEGACY_SYNCED_TABLES;
+      const readable = Array.isArray(stored) && stored.every((t) => typeof t === "string");
+      const held: readonly string[] = readable ? stored : LEGACY_SYNCED_TABLES;
       const added = new Set(current.filter((table) => !held.includes(table)));
-      if (added.size > 0) stale.push({ scopeKey, added });
-      else if (stored === undefined || held.length !== current.length) {
-        await store.applyBatch({
-          upserts: [schemaRecord(scopeKey, current)],
-          deletes: [],
-        });
+      if (added.size > 0) {
+        stale.push({ scopeKey, added });
+        continue;
       }
+      const dropped = held.filter((table) => !current.includes(table));
+      if (readable && dropped.length === 0) continue;
+      const deletes: { table: string; id: string }[] = [];
+      for (const table of dropped) {
+        for (const row of await store.listRows(table, { scopeKey })) {
+          deletes.push({ table, id: row.id });
+        }
+      }
+      await store.applyBatch({ upserts: [schemaRecord(scopeKey, current)], deletes });
     }
     return stale;
   }

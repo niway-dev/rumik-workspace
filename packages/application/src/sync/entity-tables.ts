@@ -43,8 +43,8 @@ export const LEGACY_SYNCED_TABLES: readonly string[] = [
 ];
 
 /**
- * Local table that holds, per scope, the synced table set the client had when the scope was last
- * bootstrapped. One row per scope: id and `scopeKey` are the scope key, so `purgeScope` drops it
+ * Local table that holds, per scope, the synced table set the client holds for it: written when a
+ * snapshot completes, and adopted or shrunk by the engine's schema check. One row per scope: id and `scopeKey` are the scope key, so `purgeScope` drops it
  * with the scope. It lives in the generic row storage of both stores, so no migration is needed.
  */
 export const SYNC_SCHEMA_TABLE = "syncSchema";

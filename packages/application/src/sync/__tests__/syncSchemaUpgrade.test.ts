@@ -207,4 +207,54 @@ describe("sync schema upgrade guard", () => {
     expect((await store.getCursors())["team:A"]).toBe(11);
     expect(await recorded(store, "team:A")).toEqual(syncedTables());
   });
+
+  it("keeps only rows of tables it syncs when it bootstraps a new scope", async () => {
+    const { store, transport, engine } = setup();
+    serve(transport, ["ws"]);
+    transport.onBootstrap = () => ({
+      startSeq: 4,
+      rows: [
+        { table: "teams", row: { id: "t1", scopeKey: "ws", rev: 1 } },
+        // A server ahead of this build: a table the client would record as not held.
+        { table: ADDED_TABLE, row: { id: "v1", scopeKey: "ws", rev: 1 } },
+      ],
+      next: null,
+    });
+    await engine.syncOnce();
+    expect(await store.getRow("teams", "t1")).not.toBeNull();
+    expect(await store.getRow(ADDED_TABLE, "v1")).toBeNull();
+  });
+
+  it("deletes the rows of a dropped table in every scope when the set shrinks, so a later upgrade cannot keep ghosts", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 5, "team:A": 7 });
+    await store.applyBatch({
+      upserts: [
+        localRow(SYNC_SCHEMA_TABLE, "ws", "ws", 0, { tables: [...syncedTables(), ADDED_TABLE] }),
+        localRow(ADDED_TABLE, "v1", "ws", 1),
+        localRow(SYNC_SCHEMA_TABLE, "team:A", "team:A", 0, {
+          tables: [...syncedTables(), ADDED_TABLE],
+        }),
+        localRow(ADDED_TABLE, "v2", "team:A", 1),
+      ],
+      deletes: [],
+    });
+    serve(transport, ["ws", "team:A"]);
+    await engine.syncOnce();
+    expect(await store.getRow(ADDED_TABLE, "v1")).toBeNull();
+    expect(await store.getRow(ADDED_TABLE, "v2")).toBeNull();
+  });
+
+  it("repairs a record that is not a list of table names", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 5 });
+    await store.applyBatch({
+      upserts: [localRow(SYNC_SCHEMA_TABLE, "ws", "ws", 0, { tables: [1, 2] })],
+      deletes: [],
+    });
+    serve(transport, ["ws"]);
+    await engine.syncOnce();
+    expect(transport.bootstraps).toEqual([]);
+    expect(await recorded(store, "ws")).toEqual(syncedTables());
+  });
 });
