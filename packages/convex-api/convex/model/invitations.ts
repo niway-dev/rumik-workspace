@@ -4,6 +4,7 @@ import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
+import { toLogicalRow } from "../lib/rootKinds";
 import { hashToken, newInviteToken } from "../lib/tokens";
 import { requireAdmin, requireOwner } from "./access";
 
@@ -245,7 +246,7 @@ export async function acceptInvitation(
   const memberId = newLogicalId();
   const actor: Actor = { kind: "member", id: memberId };
   const displayName = displayNameFor(identity, invitation.email);
-  await ctx.db.insert("members", {
+  const member = {
     id: memberId,
     workspaceId: invitation.workspaceId,
     scopeKey: scopeKey.ws(),
@@ -256,10 +257,11 @@ export async function acceptInvitation(
     userId: identity.tokenIdentifier,
     email: invitation.email,
     role: invitation.role,
-    status: "active",
+    status: "active" as const,
     accessVersion: 1,
     displayName,
-  });
+  };
+  await ctx.db.insert("members", member);
   await appendOperationWith(ctx.db, invitation.workspaceId, actor, {
     kind: "create",
     scopeKey: scopeKey.ws(),
@@ -269,7 +271,7 @@ export async function acceptInvitation(
     entityKind: "member",
     entityId: memberId,
     // Member privacy: the feed reaches every reader of `ws`, so `email` and `userId` stay out.
-    patch: { role: invitation.role, status: "active", accessVersion: 1, displayName },
+    patch: toLogicalRow("members", member),
   });
 
   for (const teamId of invitation.teamIds) {
@@ -298,7 +300,7 @@ export async function acceptInvitation(
       rootRev: 1,
       entityKind: "teamMember",
       entityId: id,
-      patch: { teamId, memberId, role: "member" },
+      patch: row,
     });
   }
 

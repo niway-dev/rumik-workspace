@@ -25,7 +25,8 @@ export default defineSchema({
     timezone: v.string(),
   })
     .index("by_logical_id", ["id"])
-    .index("by_slug", ["slug"]),
+    .index("by_slug", ["slug"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   issueCounters: defineTable({
     workspaceId: v.string(),
@@ -50,7 +51,8 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_user", ["workspaceId", "userId"])
     .index("by_user", ["userId"])
-    .index("by_ws_status", ["workspaceId", "status"]),
+    .index("by_ws_status", ["workspaceId", "status"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   teams: defineTable({
     ...rootFields,
@@ -61,7 +63,8 @@ export default defineSchema({
     defaultStatusId: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_key", ["workspaceId", "key"]),
+    .index("by_ws_key", ["workspaceId", "key"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   teamMembers: defineTable({
     ...rootFields,
@@ -71,7 +74,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_team_member", ["workspaceId", "teamId", "memberId"])
-    .index("by_ws_member", ["workspaceId", "memberId"]),
+    .index("by_ws_member", ["workspaceId", "memberId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   teamJoinRequests: defineTable({
     id: v.string(),
@@ -113,7 +117,8 @@ export default defineSchema({
     position: v.number(),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_team", ["workspaceId", "teamId", "position"]),
+    .index("by_ws_team", ["workspaceId", "teamId", "position"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   labels: defineTable({
     ...rootFields,
@@ -156,7 +161,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
-    .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"]),
+    .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   changesets: defineTable({
     ...rootFields,
@@ -168,7 +174,8 @@ export default defineSchema({
     opCount: v.number(),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_owner_status", ["workspaceId", "ownerMemberId", "status"]),
+    .index("by_ws_owner_status", ["workspaceId", "ownerMemberId", "status"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   changesetOps: defineTable({
     id: v.string(),
@@ -186,7 +193,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_logical_id", ["id"])
-    .index("by_changeset_seq", ["changesetId", "seq"]),
+    .index("by_changeset_seq", ["changesetId", "seq"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   externalIdentities: defineTable({
     ...rootFields,
@@ -197,7 +205,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_member", ["workspaceId", "memberId"])
-    .index("by_provider_external", ["provider", "externalUserId"]),
+    .index("by_provider_external", ["provider", "externalUserId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   operations: defineTable({
     workspaceId: v.string(),

@@ -17,6 +17,7 @@ import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { policy, serverOnlyRules, toRules } from "./policy";
+import type { RootKind } from "./rootKinds";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
 export type Access = {
@@ -118,9 +119,15 @@ export async function computeAuth(
  * An operation without its actor. `operationId` defaults to a fresh `newLogicalId()` per call and
  * `source` to `"app"`.
  */
-export type AppendOperationInput = Omit<OperationEnvelope, "actor" | "operationId" | "source"> & {
+export type AppendOperationInput = Omit<
+  OperationEnvelope,
+  "actor" | "operationId" | "source" | "rootKind"
+> & {
+  /** A registered root kind (`ROOT_KINDS`); the feed refuses to serve anything else. */
+  rootKind: RootKind;
   operationId?: string;
   source?: OperationSource;
+  /** The root's `rev` after the write; every writer sets it (a static test enforces that). */
   rootRev?: number;
 };
 

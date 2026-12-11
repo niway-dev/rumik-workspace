@@ -4,6 +4,7 @@ import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
+import { toLogicalRow } from "../lib/rootKinds";
 import { requireAdmin } from "./access";
 import { createTeamRows } from "./teams";
 import { validateName, validateSlug, validateTimezone, validateUppercaseKey } from "./validation";
@@ -88,12 +89,7 @@ export async function createWorkspace(
     entityKind: "member",
     entityId: memberId,
     // Member privacy: the feed reaches every reader of `ws`, so `email` and `userId` stay out.
-    patch: {
-      role: member.role,
-      status: member.status,
-      accessVersion: member.accessVersion,
-      displayName,
-    },
+    patch: toLogicalRow("members", member),
   });
 
   await createTeamRows({ rows: ctx.db, ops: ctx.db }, workspaceId, actor, {

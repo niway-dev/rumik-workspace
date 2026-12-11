@@ -222,7 +222,7 @@ async function validateParent(ctx: ReadCtx, access: Access, parentId: string, se
 }
 
 /** The completion timestamps a status category implies, as the patch to apply. */
-function completionFor(
+export function completionFor(
   category: Doc<"statuses">["category"],
   now: number,
 ): { completedAt: number | undefined; canceledAt: number | undefined } {
