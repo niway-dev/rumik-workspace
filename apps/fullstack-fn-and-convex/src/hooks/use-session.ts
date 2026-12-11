@@ -41,7 +41,8 @@ export const useSignOut = () => {
       await authClient.signOut();
     },
     onSuccess: async () => {
-      // Clear session cache
+      // Drop every cached answer: live queries hold the previous member's rows.
+      queryClient.clear();
       queryClient.setQueryData(sessionKeys.session(), null);
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       await router.invalidate();

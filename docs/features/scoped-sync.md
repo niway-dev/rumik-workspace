@@ -1,6 +1,6 @@
 ---
 title: Scoped sync
-description: The scoped feed - the server functions (heads, pull, bootstrap, fetchRoot, the issue move), the client sync engine that follows them, and the bodies and comments that ride it as pointers
+description: The scoped feed - the server functions (heads, pull, bootstrap, fetchRoot, the issue move), the client sync engine that follows them, the web screens that read and write through it, and the bodies and comments that ride it as pointers
 lastVerified: 2026-12-10
 paths:
   - packages/convex-api/convex/sync.ts
@@ -19,11 +19,20 @@ paths:
   - packages/application/src/sync/apply.ts
   - packages/infra-sync/src/memory-local-store.ts
   - packages/infra-sync/src/convex-transport.ts
+  - packages/infra-sync/src/issue-rows.ts
+  - packages/sync-react/src/replica-reader.ts
+  - packages/sync-react/src/hooks.ts
+  - apps/fullstack-fn-and-convex/src/lib/sync/sync-provider.tsx
+  - apps/fullstack-fn-and-convex/src/components/issues/team-issues.tsx
+  - apps/fullstack-fn-and-convex/src/components/sync/sync-footer.tsx
+  - apps/fullstack-fn-and-convex/src/components/sync/rejected-drawer.tsx
+  - apps/fullstack-fn-and-convex/src/components/sync/account-footer.tsx
+  - apps/fullstack-fn-and-convex/src/hooks/use-issue-body.ts
 ---
 
 # Scoped sync
 
-Every write appends an operation to the log of one scope (`ws`, `user:<memberId>` or `team:<id>`). A client keeps a cursor per scope and asks the server for what is new. This page covers the server read functions and the one write that moves an issue between teams, and the client sync engine that follows them. The engine and its two adapters exist as packages, but no app uses them yet: the web screens (and the desktop replica) wire them in later layers.
+Every write appends an operation to the log of one scope (`ws`, `user:<memberId>` or `team:<id>`). A client keeps a cursor per scope and asks the server for what is new. This page covers the server read functions and the one write that moves an issue between teams, and the client sync engine that follows them. The web app runs the engine over an in-memory replica (see "The web client"); the desktop replica wires it in a later layer.
 
 ## How it works
 
@@ -46,16 +55,26 @@ Every write appends an operation to the log of one scope (`ws`, `user:<memberId>
 
 A `syncOnce` repeats up to five passes while a scope reports `hasMore`, the outbox shrank, or a scope was just bootstrapped. After the fifth pass with `hasMore` still true it returns in state `syncing` and the next trigger continues from the stored cursors.
 
+### The web client
+
+`apps/fullstack-fn-and-convex` mounts one engine per workspace: `w/$slug.tsx` wraps the shell in `SyncProvider` (keyed by `workspaceId`), which builds a `MemoryLocalStore` and `createSyncEngine` over `createConvexSyncTransport(useConvex(), workspaceId)`, starts it on mount and stops it on unmount. `@rumik/sync-react` turns the replica into hooks (`useReplicaRows`, `useReplicaRow`, `useWarmScope`, `useScopeReady`, `useSyncStatus`, `useRejected`) through a `ReplicaReader`: it keeps a read per key while a hook uses it, drops it at zero, and re-reads on every engine event with the newest read winning. `useWarmScope` and `useScopeReady` answer `undefined` until the first sync stored an access state.
+
+- **A team screen has three modes** (`components/issues/team-issues.tsx`). _Warm_ (the member is in the team): the board, list and peek read the replica and write through `engine.write` with an optimistic row from `buildCreateIssueRow` / `buildUpdateIssueRow` (`@rumik/infra-sync`); no `listTeamIssues` subscription opens. _Not warm and an admin_: issue 13's live queries, read-only (the server refuses an admin's write in a team they are not in). _Not warm and a member_: a notice with a link home and no query at all. While the scope is warm but has no cursor yet, the screen shows skeletons, never an empty state.
+- **Offline `DRAFT`.** A created issue's optimistic row has `rev` 0 and `number: null`, so the card shows `DRAFT` with a tooltip, and it opens by `?peek=<issueId>`; when the server row (`rev` 1) arrives the key replaces the id in the URL. Private drafts (changesets) stay on live queries and overlay the replica row of the same issue.
+- **Bodies.** A warm team's description opens through `engine.openBody` (`useIssueBody`); a reload pulls once first, then asks the server whatever the stored head says (`openBody(id, { force: true })`) and fails offline instead of answering from the cache, because a successful reload discards the typed text; a saved body is dropped from the replica so the next open fetches it. Saving a body or a comment is a live mutation; only `createIssue` and `updateIssue` go through the outbox.
+- **Sync footer.** `idle` is "Synced", `syncing` "Syncing…", `offline` "Offline — N changes waiting", an `UNAUTHENTICATED` error "Signed out", any other error "Sync error"; `rejected > 0` overrides all of them with "N changes need attention" and opens the rejected drawer (what was typed, the server's reason, Copy, Dismiss).
+- **Sign out.** The replica lives in memory, so a reload loses the edits still queued. Sign out with `pending > 0` asks first, then stops the engine, empties the store and calls the session sign-out.
+
 ### Bodies and comments
 
 An issue has one **body** (its description, a ProseMirror JSON snapshot) and any number of **comments**. Neither has a `scopeKey`: they belong to the root issue and read, write and move with it, so changing an issue's team never rewrites them. The policy mode `child` (`{ mode: "child", rootTable: "issues" }`) loads the root through the raw database and applies the root's `canRead` / `requireWrite`; an unreadable root hides the child, and a missing root refuses a write.
 
 - **The feed carries pointers, not content.** Saving a body, or adding, editing or deleting a comment, appends one `pointer` operation to the root's scope: `entityKind` `body` or `comment`, `patch { child: "body" | "comments", headRev }`, with `headRev` overwritten by the operation's own `seq` and `rootRev` set to the root's current `rev` (a child write does not bump it). No text leaves the server through `syncPull`.
 - **Bodies are fetched when opened.** `bodies:getBody` returns `{ rev, headRev, content, scopeKey, ... }` or `null`; `bodies:saveBody` takes `baseRev` (0 for the first save) and answers `{ rev }` or `CONFLICT { currentRev }`. A body is at most 524,288 UTF-8 bytes of `JSON.stringify(content)` and must have `type: "doc"`. Comments are Markdown, trimmed, 1 to 20,000 characters; a delete is soft (`body ""`, `deletedAt`, replies survive); only the author edits, and the author deletes only while they can still write in the root's scope.
-- **The client engine tracks child heads.** A pointer becomes a `childHeads` entry in the local store (`rootId`, `child`, `headRev`, `scopeKey`). `engine.openBody(rootId)` answers from the stored body while its `headRev` is at least the child head, else fetches `bodies:getBody` (`ISyncTransport.query`); offline it answers from the stored row, stale or not. With `prefetchBodies` on, each pass fetches at most 20 missing bodies of issues that have a body head, newest first. A body is stored only when its scope is one the client holds.
+- **The client engine tracks child heads.** A pointer becomes a `childHeads` entry in the local store (`rootId`, `child`, `headRev`, `scopeKey`). `engine.openBody(rootId)` answers from the stored body while its `headRev` is at least the child head, else fetches `bodies:getBody` (`ISyncTransport.query`); offline it answers from the stored row, stale or not, and refuses (`OFFLINE`) a body the feed says exists but that was never stored, so no editor starts from an empty document. `engine.idle()` resolves when no round is in flight: sign-out stops the engine, waits for it, then clears the store, so a round cannot write the previous member's rows back. With `prefetchBodies` on, each pass fetches at most 20 missing bodies of issues that have a body head, newest first. A body is stored only when its scope is one the client holds.
 - **Moving an issue re-points its body.** `changeRootScope` logs a `pointer` in the new scope after `enter` and sets `bodies.headRev` to its `seq`: a head is a `seq` of one scope's log, and the old scope's number could be higher than every pointer the new scope will log, which would keep a stale body in a client's cache.
 - **A moved issue drops its local body.** Every `exit` and `enter` of an issue (whether or not the rule keeps the row) delete the stored body and both child heads, so the next open fetches it under the new scope. Purging a scope deletes its child heads.
-- **Web.** The issue peek mounts `DescriptionEditor` (Tiptap over `getBody`, saved on blur with the loaded `rev`; a `CONFLICT` keeps the typed text and offers Reload) and `CommentList` (live mutations; the typed text stays in the box when the send fails; Ctrl/Cmd+Enter sends). Both are live Convex calls, not outbox items, and read only while the peek is open.
+- **Web.** The issue peek mounts `DescriptionEditor` (Tiptap over `useIssueBody`: `getBody` for a non-warm team, `engine.openBody` for a warm one, saved on blur with the loaded `rev`; a `CONFLICT` keeps the typed text and offers Reload) and `CommentList` (live mutations; the typed text stays in the box when the send fails; Ctrl/Cmd+Enter sends). Both are live Convex calls, not outbox items, and read only while the peek is open.
 
 Gotchas: `toRules(policy, rawDb)` now takes the raw database because the `child` rule looks the root up. A stored Convex document nests at most 16 levels (measured on a local deployment; arguments and return values have no such limit), so `bodies` keeps the document as JSON text in `contentJson` and `getBody` parses it.
 
@@ -84,3 +103,8 @@ Gotchas: `toRules(policy, rawDb)` now takes the raw database because the `child`
 - **`toRules` takes the raw database**: the `child` rule must load the root without going through the row-level rules it is part of. _Rejected:_ a second guarded reader (it would apply the rules recursively). _Reopen when:_ convex-helpers rules can read a sibling table.
 - **An `exit` always drops the issue's local body, even when it keeps the row**: two scopes are pulled in an order the client does not choose, so an old-scope pointer can arrive after the issue already sits in the new scope. Dropping costs one fetch on the next open. _Rejected:_ keeping the body when the row is elsewhere (a pointer applied late would leave a head under the wrong scope, which also survives that scope's purge). _Reopen when:_ the feed orders operations across scopes.
 - **`operationId` is checked against the actor, kind and entity, not the action**: an `addComment`, `editComment` and `deleteComment` of the same comment share the same pointer shape, so reusing an id across them replays as a no-op instead of a `CONFLICT`. _Rejected:_ a field naming the action in the pointer patch (the feed contract is `{ child, headRev }`). _Reopen when:_ a client that reuses ids across actions exists.
+- **The web replica is in memory, so a reload loses queued edits**: a persistent web store (IndexedDB) is a second adapter with its own migrations and a multi-tab story, and the web is online-first; the desktop persists. The loss is visible: the footer counts waiting changes and Sign out warns. _Rejected:_ persisting the web outbox now. _Reopen when:_ members report losing offline edits on reload.
+- **An admin outside a team keeps live, read-only queries**: the server refuses their write in that scope, so the replica (warm scopes only) cannot hold the rows and an optimistic write would only be rejected. _Rejected:_ making every team warm for admins (see the decision above). _Reopen when:_ the server lets an admin write outside their teams.
+- **The row builders take the client's context, not the server's**: `buildCreateIssueRow` gets `defaultStatusId` and `categoryOf` besides the plan's context, because a create without a status needs the team's default and `completedAt` / `canceledAt` follow the status category, as the server stamps them (an existing stamp is kept while the status stays completed or canceled). _Rejected:_ leaving the stamps to the next pull (a completed issue would show no date until the round trip). _Reopen when:_ the server stops stamping dates.
+- **The reader hooks live in a composition package, `@rumik/sync-react`**: it uses the engine's types from `application`, which `infra-*` may not import, and both apps share it. _Rejected:_ hooks inside each app (web and desktop would diverge on refcounting and stale reads). _Reopen when:_ a third consumer needs a different reader.
+- **An unsynced issue opens by its id, and the key replaces it**: a `DRAFT` row has no key to put in `?peek=`. _Rejected:_ blocking the peek until the server answers (the offline create is the point). _Reopen when:_ keys are allocated on the client.

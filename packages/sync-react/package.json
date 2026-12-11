@@ -1,0 +1,59 @@
+{
+  "name": "@rumik/sync-react",
+  "version": "1.0.0",
+  "description": "React bindings of the sync engine — the replica reader and its hooks, shared by the web and the desktop",
+  "keywords": [
+    "react",
+    "replica",
+    "sync"
+  ],
+  "license": "MIT",
+  "author": "",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev:watch": "tsdown --watch",
+    "clean": "rm -rf dist",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint src",
+    "lint:fix": "oxlint --fix src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rumik/application": "workspace:*",
+    "@rumik/domain": "workspace:*"
+  },
+  "devDependencies": {
+    "@rumik/infra-sync": "workspace:*",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "catalog:",
+    "@types/react": "19.2.7",
+    "jsdom": "catalog:",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  },
+  "packageManager": "bun@1.3.4"
+}

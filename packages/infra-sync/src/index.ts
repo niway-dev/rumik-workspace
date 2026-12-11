@@ -1,2 +1,4 @@
 export { MemoryLocalStore } from "./memory-local-store";
 export { createConvexSyncTransport } from "./convex-transport";
+export { buildCreateIssueRow, buildUpdateIssueRow } from "./issue-rows";
+export type { CategoryOf, CreateIssueContext, CreateIssueInput } from "./issue-rows";

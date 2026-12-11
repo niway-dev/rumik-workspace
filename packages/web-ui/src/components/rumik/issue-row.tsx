@@ -3,7 +3,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
-import type { IssueItemProps } from "./issue-card";
+import { UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
 
@@ -53,18 +53,21 @@ export function IssueRow({
   specReview,
   draft = false,
   edited = false,
+  unsynced = false,
   selected = false,
   onOpen,
 }: IssueItemProps) {
   return (
     <div onClick={onOpen} {...stylex.props(styles.row, selected && styles.selected)}>
       <PriorityIcon priority={priority} />
-      <span {...stylex.props(styles.key)}>{issueKey ?? "DRAFT"}</span>
+      <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
+        {issueKey ?? "DRAFT"}
+      </span>
       <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
-        disabled={issueKey === null}
+        disabled={issueKey === null && !unsynced}
         onClick={(event) => {
           event.stopPropagation();
           onOpen();

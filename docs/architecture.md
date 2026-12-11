@@ -57,7 +57,7 @@ in place into an invariant with a real _Enforced by:_.
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)
   with exit and enter events, and document bodies and comments never ride it: they load on open.
-  This prevents both leaks across teams and fanout blowup. _Not built yet:_ layer 3b (scoped sync).
+  This prevents both leaks across teams and fanout blowup. _Built:_ the server feed (`convex/sync.ts`), the engine (`@rumik/application/sync`) and the web screens over an in-memory replica; _not built yet:_ the desktop replica (issues 18–19).
   _Rejected:_ one workspace-wide feed, and subscribing everyone to every body. _Reopen when:_
   Convex stops metering reactive reads.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,

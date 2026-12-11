@@ -1,0 +1,45 @@
+import { createContext, useMemo, type ReactNode } from "react";
+import type { SyncEngine } from "@rumik/application/sync";
+import type { ILocalStore } from "@rumik/domain/repositories";
+import { ReplicaReader } from "./replica-reader";
+
+export type SyncContextValue = {
+  engine: SyncEngine;
+  store: ILocalStore;
+  /** Sign-out: stops the engine and empties the replica, outbox and rejected list included. */
+  signOutLocal(): Promise<void>;
+  /** Internal: the hooks read through it. */
+  reader: ReplicaReader;
+};
+
+export const SyncContext = createContext<SyncContextValue | null>(null);
+
+/**
+ * Provides the reader and the engine to the hooks. It never starts or stops the engine: the app
+ * that owns it does (the web's `SyncProvider`, the desktop's own). Tests render it with fakes.
+ */
+export function SyncContextProvider({
+  engine,
+  store,
+  children,
+}: {
+  engine: SyncEngine;
+  store: ILocalStore;
+  children: ReactNode;
+}) {
+  const value = useMemo<SyncContextValue>(
+    () => ({
+      engine,
+      store,
+      reader: new ReplicaReader(store, engine),
+      signOutLocal: async () => {
+        engine.stop();
+        // A round in flight would write its rows back into the store after it is cleared.
+        await engine.idle();
+        await store.clear();
+      },
+    }),
+    [engine, store],
+  );
+  return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
+}

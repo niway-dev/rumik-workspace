@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useQuery } from "@tanstack/react-query";
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useMutation } from "convex/react";
@@ -11,6 +9,7 @@ import { editorExtensions } from "@rumik/markdown";
 import { Button } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
+import { useIssueBody } from "@/hooks/use-issue-body";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 
 const styles = stylex.create({
@@ -50,17 +49,22 @@ const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
 const CONFLICT_COPY = "Someone changed this description. Reload it to see their version.";
 
-type Props = { workspaceId: string; issueId: string };
+type Props = {
+  workspaceId: string;
+  issueId: string;
+  /** The issue is in a team the member is in: its body comes from the sync engine. */
+  warm: boolean;
+  /** An admin outside the team: the body is shown, never edited. */
+  readOnly?: boolean;
+};
 
 /**
  * The issue description: a Tiptap editor over the issue's body. It reads the body only while the
  * peek is open, saves on blur with the revision it loaded, and on a conflict keeps the typed text
  * until the member chooses to reload. Writes are live mutations, never outbox items.
  */
-export function DescriptionEditor({ workspaceId, issueId }: Props) {
-  const body = useQuery(
-    convexQuery(api.bodies.getBody, { workspaceId, rootKind: "issue", rootId: issueId }),
-  );
+export function DescriptionEditor({ workspaceId, issueId, warm, readOnly = false }: Props) {
+  const body = useIssueBody({ workspaceId, issueId, warm });
   const saveBody = useMutation(api.bodies.saveBody);
 
   // The revision and content the editor started from; a save is skipped when nothing changed.
@@ -100,14 +104,14 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
     if (editor === null || body.data === undefined || loaded.current !== null) return;
     if (body.data === null) setFrom(0, EMPTY_DOC);
     else setFrom(body.data.rev, body.data.content);
-    editor.setEditable(true);
+    editor.setEditable(!readOnly);
     setReady(true);
     // `setFrom` only closes over `editor`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, body.data]);
+  }, [editor, body.data, readOnly]);
 
   const save = async () => {
-    if (editor === null || loaded.current === null || blocked.current) return;
+    if (readOnly || editor === null || loaded.current === null || blocked.current) return;
     if (inFlight.current) {
       again.current = true;
       return;
@@ -129,6 +133,7 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
       });
       loaded.current = { rev: result.rev, json };
       setConflict(false);
+      await body.forget().catch(() => {});
     } catch (error) {
       failed = true;
       if (errorData(error)?.code === "CONFLICT") setConflict(true);

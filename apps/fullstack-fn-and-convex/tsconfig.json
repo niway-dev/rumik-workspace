@@ -3,6 +3,7 @@
   "include": ["**/*.ts", "**/*.tsx"],
   "compilerOptions": {
     "baseUrl": ".",
+    "types": ["vite/client", "@testing-library/jest-dom"],
     "paths": {
       "@/*": ["./src/*"]
     }
