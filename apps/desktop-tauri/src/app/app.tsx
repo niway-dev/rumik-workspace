@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { AccountGate } from "@/features/account/account-gate";
-import { IssueList } from "@/features/sync/issue-list";
+import { DesktopShell } from "@/features/issues/desktop-shell";
 import { authClient } from "@/lib/auth-client";
 import { convexClient } from "@/lib/convex";
 import { SettingsPage } from "@/features/settings/settings-page";
@@ -44,16 +44,22 @@ export function App() {
         </nav>
       </header>
 
-      <main className={styles.main}>
-        <div className={styles.content}>
-          {/* Hidden, not unmounted: leaving the tab must not stop the sync engine or close the replica. */}
-          <div hidden={tab !== "issues"}>
-            <AccountGate authClient={authClient} convexClient={convexClient}>
-              <IssueList />
-            </AccountGate>
-          </div>
-          {tab === "todos" ? <TodosPage /> : tab === "settings" ? <SettingsPage /> : null}
+      <main className={tab === "issues" ? styles.mainFull : styles.main}>
+        {/* Hidden, not unmounted: leaving the tab must not stop the sync engine or close the replica. */}
+        <div hidden={tab !== "issues"} className={styles.issues}>
+          <AccountGate authClient={authClient} convexClient={convexClient}>
+            <DesktopShell />
+          </AccountGate>
         </div>
+        {tab === "todos" ? (
+          <div className={styles.content}>
+            <TodosPage />
+          </div>
+        ) : tab === "settings" ? (
+          <div className={styles.content}>
+            <SettingsPage />
+          </div>
+        ) : null}
       </main>
     </div>
   );

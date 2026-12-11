@@ -9,6 +9,7 @@ import {
   issueKeyOf,
   useRejected,
   useReplicaRows,
+  useReplicaScopes,
   useScopeReady,
   useSyncEngine,
   useWarmScope,
@@ -150,6 +151,27 @@ describe("sync hooks", () => {
     await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
     act(() => emit());
     await waitFor(() => expect(result.current).toEqual({ warm: false, ready: false }));
+  });
+
+  it("lists every warm scope and every ready one, and stays undefined before an access state", async () => {
+    const { store, emit, wrapper } = setup();
+    const { result } = renderHook(() => useReplicaScopes(), { wrapper });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current).toBeUndefined();
+
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", "team:t1", "team:t2"] });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:t1", seq: 3 } });
+    act(() => emit());
+    await waitFor(() =>
+      expect(result.current).toEqual({ warm: ["ws", "team:t1", "team:t2"], ready: ["team:t1"] }),
+    );
+
+    // A scope that left the access state is no longer warm, nor ready, even with a stored cursor.
+    await store.setAccessState({ accessVersion: 2, scopes: ["ws", "team:t2"] });
+    act(() => emit());
+    await waitFor(() => expect(result.current).toEqual({ warm: ["ws", "team:t2"], ready: [] }));
   });
 
   it("lists rejected items and dismisses them through the engine", async () => {

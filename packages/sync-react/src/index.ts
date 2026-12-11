@@ -5,6 +5,7 @@ export type { ReaderEngine } from "./replica-reader";
 export {
   useReplicaRow,
   useReplicaRows,
+  useReplicaScopes,
   useRejected,
   useScopeReady,
   useSyncEngine,

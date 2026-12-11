@@ -1,0 +1,4 @@
+@import "@rumik/web-ui/styles.css";
+
+/* Atomic CSS for the StyleX styles of this app and of web-ui, written by the PostCSS plugin. */
+@stylex;

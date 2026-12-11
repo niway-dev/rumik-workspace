@@ -10,6 +10,7 @@ const styles = stylex.create({
     fontFamily: v5.fontUi,
     minHeight: "100vh",
   },
+  fill: { height: "100%", minHeight: 0 },
   main: {
     backgroundColor: v5.bg,
     display: "flex",
@@ -19,12 +20,17 @@ const styles = stylex.create({
   },
 });
 
-export type AppShellProps = { sidebar: ReactNode; children: ReactNode };
+export type AppShellProps = {
+  sidebar: ReactNode;
+  children: ReactNode;
+  /** Fill the parent's height instead of the viewport's: for an app that has chrome above the shell. */
+  fill?: boolean;
+};
 
 /** Two columns: the sidebar (240px, max 256px) and the main canvas. */
-export function AppShell({ sidebar, children }: AppShellProps) {
+export function AppShell({ sidebar, children, fill = false }: AppShellProps) {
   return (
-    <div {...stylex.props(styles.shell)}>
+    <div {...stylex.props(styles.shell, fill && styles.fill)}>
       {sidebar}
       <main {...stylex.props(styles.main)}>{children}</main>
     </div>

@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
+import {
+  boardColumns,
+  countOpen,
+  groupForList,
+  lookups,
+  toItemView,
+  toStatusView,
+  type StatusView,
+} from "../replica-view";
+
+const row = (table: string, id: string, scopeKey: string, data: Record<string, unknown>) =>
+  ({ table, id, scopeKey, rev: 1, data: { id, ...data } }) satisfies LocalRow;
+
+const status = (id: string, category: string, position: number, name = id) =>
+  toStatusView(row("statuses", id, "team:t1", { name, category, position }));
+
+const STATUSES: StatusView[] = [
+  status("done", "completed", 4, "Done"),
+  status("todo", "unstarted", 2, "Todo"),
+  status("backlog", "backlog", 1, "Backlog"),
+  status("doing", "started", 3, "In Progress"),
+  status("review", "review", 5, "In Review"),
+  status("nope", "canceled", 6, "Canceled"),
+];
+
+describe("toStatusView", () => {
+  it("reads name, category and position, and falls back to backlog for an unknown category", () => {
+    expect(status("a", "started", 3, "Doing")).toEqual({
+      id: "a",
+      name: "Doing",
+      category: "started",
+      position: 3,
+    });
+    expect(status("b", "weird", 1).category).toBe("backlog");
+  });
+});
+
+describe("toItemView", () => {
+  const workspace = row("workspaces", "w", "ws", { issuePrefix: "RUM" });
+  const ctx = lookups({
+    statuses: [
+      row("statuses", "s1", "team:t1", { name: "Spec Review", category: "unstarted", position: 1 }),
+    ],
+    labels: [row("labels", "l1", "ws", { name: "Bug", color: "#f00" })],
+    members: [row("members", "m1", "ws", { displayName: "Ada Lovelace" })],
+  });
+  const issue = (data: Record<string, unknown>) =>
+    row("issues", "i1", "team:t1", {
+      teamId: "t1",
+      title: "Fix login",
+      statusId: "s1",
+      priority: 2,
+      labelIds: ["l1", "gone"],
+      assigneeMemberId: "m1",
+      sortKey: "a0",
+      number: 7,
+      ...data,
+    });
+
+  it("joins the status, labels, assignee and key from the replica rows", () => {
+    expect(toItemView(issue({}), workspace, ctx)).toMatchObject({
+      id: "i1",
+      issueKey: "RUM-7",
+      unsynced: false,
+      title: "Fix login",
+      statusName: "Spec Review",
+      statusCategory: "unstarted",
+      specReview: true,
+      priority: 2,
+      labels: [{ name: "Bug", color: "#f00" }],
+      assigneeName: "Ada Lovelace",
+      teamId: "t1",
+    });
+  });
+
+  it("marks a row without a number as unsynced with no key", () => {
+    expect(toItemView(issue({ number: undefined }), workspace, ctx)).toMatchObject({
+      issueKey: null,
+      unsynced: true,
+    });
+  });
+
+  it("has no key but is not unsynced while the workspace row has not arrived", () => {
+    expect(toItemView(issue({}), undefined, ctx)).toMatchObject({
+      issueKey: null,
+      unsynced: false,
+    });
+  });
+
+  it("shows no assignee for an unassigned issue and 'Former member' for an unknown one", () => {
+    expect(
+      toItemView(issue({ assigneeMemberId: undefined }), workspace, ctx).assigneeName,
+    ).toBeNull();
+    expect(toItemView(issue({ assigneeMemberId: "zz" }), workspace, ctx).assigneeName).toBe(
+      "Former member",
+    );
+  });
+
+  it("falls back to no priority for a value outside 0 to 4 and to an unknown backlog status", () => {
+    const view = toItemView(issue({ priority: 9, statusId: "zz" }), workspace, ctx);
+    expect(view.priority).toBe(0);
+    expect(view).toMatchObject({ statusName: "Unknown", statusCategory: "backlog" });
+  });
+});
+
+describe("groupForList", () => {
+  const item = (id: string, statusId: string, sortKey: string) =>
+    ({ id, statusId, sortKey }) as Parameters<typeof groupForList>[0][number];
+
+  it("orders groups by category (started, review, unstarted, backlog, completed, canceled) then position", () => {
+    const groups = groupForList(
+      [
+        item("1", "done", "a"),
+        item("2", "todo", "a"),
+        item("3", "backlog", "a"),
+        item("4", "doing", "a"),
+        item("5", "review", "a"),
+        item("6", "nope", "a"),
+      ],
+      STATUSES,
+    );
+    expect(groups.map((group) => group.status.id)).toEqual([
+      "doing",
+      "review",
+      "todo",
+      "backlog",
+      "done",
+      "nope",
+    ]);
+  });
+
+  it("breaks a category tie by status position, sorts items by sortKey and omits empty groups", () => {
+    const two = [status("b", "started", 9), status("a", "started", 2), status("c", "backlog", 1)];
+    const groups = groupForList(
+      [item("x", "b", "a1"), item("y", "a", "a2"), item("z", "a", "a0")],
+      two,
+    );
+    expect(groups.map((group) => group.status.id)).toEqual(["a", "b"]);
+    expect(groups[0]!.items.map((entry) => entry.id)).toEqual(["z", "y"]);
+  });
+});
+
+describe("boardColumns", () => {
+  it("makes one column per status by position, empty ones included, items by sortKey", () => {
+    const item = (id: string, statusId: string, sortKey: string) =>
+      ({ id, statusId, sortKey }) as Parameters<typeof boardColumns>[0][number];
+    const columns = boardColumns([item("1", "todo", "b"), item("2", "todo", "a")], STATUSES);
+    expect(columns.map((column) => column.status.id)).toEqual([
+      "backlog",
+      "todo",
+      "doing",
+      "done",
+      "review",
+      "nope",
+    ]);
+    expect(columns[1]!.items.map((entry) => entry.id)).toEqual(["2", "1"]);
+    expect(columns[0]!.items).toEqual([]);
+  });
+});
+
+describe("countOpen", () => {
+  it("counts live issues whose status is neither completed nor canceled", () => {
+    const byId = new Map(STATUSES.map((entry) => [entry.id, entry]));
+    const issue = (id: string, statusId: string, extra: Record<string, unknown> = {}) =>
+      row("issues", id, "team:t1", { teamId: "t1", statusId, ...extra });
+    expect(
+      countOpen(
+        [
+          issue("1", "todo"),
+          issue("2", "doing"),
+          issue("3", "done"),
+          issue("4", "nope"),
+          issue("5", "todo", { archivedAt: 5 }),
+          issue("6", "unknown-status"),
+        ],
+        byId,
+      ),
+    ).toBe(3);
+  });
+});

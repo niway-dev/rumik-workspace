@@ -1,0 +1,370 @@
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useMemo, useState } from "react";
+import type { LocalRow } from "@rumik/domain/repositories";
+import { buildUpdateIssueRow } from "@rumik/infra-sync";
+import {
+  useReplicaRows,
+  useReplicaScopes,
+  useScopeReady,
+  useSyncEngine,
+  useWarmScope,
+} from "@rumik/sync-react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button, IssueCard, IssueRow, PageHeader, Skeleton, StatusGlyph } from "@rumik/web-ui";
+import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { SearchField, useIssueSearch } from "./issue-search";
+import {
+  boardColumns,
+  groupForList,
+  isLive,
+  lookups,
+  toItemView,
+  toStatusView,
+  type ItemView,
+} from "./replica-view";
+
+const VIEW_KEY = "rumik.desktop.view";
+type Layout = "list" | "board";
+
+function readLayout(): Layout {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+function storeLayout(layout: Layout): void {
+  try {
+    localStorage.setItem(VIEW_KEY, layout);
+  } catch {
+    // Storage may be unavailable; the layout then lasts for this session only.
+  }
+}
+
+const styles = stylex.create({
+  frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
+  main: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
+  scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
+  board: {
+    display: "flex",
+    flex: "1 1 0",
+    gap: "12px",
+    minHeight: 0,
+    overflowX: "auto",
+    padding: "16px",
+  },
+  column: { display: "flex", flex: "0 0 260px", flexDirection: "column", gap: "8px", minWidth: 0 },
+  columnTitle: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12.5px",
+    fontWeight: 500,
+    gap: "6px",
+    margin: 0,
+  },
+  groupTitle: {
+    alignItems: "center",
+    backgroundColor: v5.bg,
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12px",
+    fontWeight: 500,
+    gap: "8px",
+    margin: 0,
+    paddingBlock: "8px",
+    paddingInline: "12px",
+  },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
+  skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
+  skeleton: { height: "30px", width: "100%" },
+  plain: { listStyle: "none", margin: 0, padding: 0 },
+  result: { alignItems: "center", display: "flex" },
+  resultKey: {
+    color: v5.ink3,
+    flex: "0 0 36px",
+    fontFamily: v5.fontMono,
+    fontSize: "10.5px",
+    paddingInlineStart: "12px",
+  },
+  resultRow: { flex: "1 1 auto", minWidth: 0 },
+  toggle: { display: "flex", gap: "2px" },
+});
+
+/** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
+/**
+ * One team's issues from the replica: a list grouped by status or a board, a header search over
+ * every warm team, and a peek that edits status and priority through the engine. It reads the
+ * replica only, so it renders offline; the scope's cursor decides "loading" versus "empty".
+ */
+export function TeamIssuesScreen({
+  teamId,
+  workspace,
+}: {
+  teamId: string;
+  workspace: LocalRow | null;
+}) {
+  const scopeKey = `team:${teamId}`;
+  const { engine, store } = useSyncEngine();
+  const warm = useWarmScope(scopeKey);
+  const ready = useScopeReady(scopeKey);
+  const scopes = useReplicaScopes();
+  const teams = useReplicaRows("teams");
+  const members = useReplicaRows("members");
+  const labels = useReplicaRows("labels");
+  const statusRows = useReplicaRows("statuses");
+  const teamIssues = useReplicaRows("issues", { scopeKey });
+  const allIssues = useReplicaRows("issues");
+
+  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [text, setText] = useState("");
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const found = useIssueSearch(text);
+
+  const chooseLayout = (next: Layout) => {
+    setLayout(next);
+    storeLayout(next);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.key === "b" || event.key === "B") chooseLayout("board");
+      else if (event.key === "l" || event.key === "L") chooseLayout("list");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const ctx = useMemo(
+    () =>
+      lookups({
+        statuses: statusRows ?? [],
+        labels: labels ?? [],
+        members: members ?? [],
+      }),
+    [statusRows, labels, members],
+  );
+  const teamStatuses = useMemo(
+    () =>
+      (statusRows ?? [])
+        .filter((row) => row.scopeKey === scopeKey && isLive(row))
+        .map(toStatusView),
+    [statusRows, scopeKey],
+  );
+  const items = useMemo(
+    () => (teamIssues ?? []).filter(isLive).map((row) => toItemView(row, workspace, ctx)),
+    [teamIssues, workspace, ctx],
+  );
+  const teamKeyOf = useMemo(
+    () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
+    [teams],
+  );
+
+  // The peek can open a search result of another team, so it resolves against every issue.
+  const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
+  const peekItem: ItemView | null =
+    peekRow !== undefined && isLive(peekRow) && scopeIsWarm(scopes, peekRow.scopeKey)
+      ? toItemView(peekRow, workspace, ctx)
+      : null;
+  const peekStatuses = useMemo(
+    () =>
+      peekRow === undefined
+        ? []
+        : (statusRows ?? [])
+            .filter((row) => row.scopeKey === peekRow.scopeKey && isLive(row))
+            .map(toStatusView),
+    [statusRows, peekRow],
+  );
+
+  const change = async (item: ItemView, patch: IssuePatch) => {
+    const existing = await store.getRow("issues", item.id);
+    if (existing === null) return;
+    const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
+    await engine.write({
+      fn: "issues:updateIssue",
+      args: { workspaceId: workspace?.id ?? "", issueId: item.id, patch },
+      scopeKey: existing.scopeKey,
+      optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
+    });
+  };
+
+  const team = (teams ?? []).find((row) => row.id === teamId);
+  const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
+  const open = (id: string) => setPeekId(id);
+
+  const itemProps = (item: ItemView) => ({
+    issueKey: item.issueKey,
+    title: item.title,
+    statusCategory: item.statusCategory,
+    statusName: item.statusName,
+    priority: item.priority,
+    labels: item.labels,
+    assigneeName: item.assigneeName,
+    specReview: item.specReview,
+    unsynced: item.unsynced,
+    selected: item.id === peekId,
+    onOpen: () => open(item.id),
+  });
+
+  let body;
+  if (warm === false) {
+    body = <p {...stylex.props(styles.message)}>You no longer have access to this team.</p>;
+  } else if (found !== null || text.trim() !== "") {
+    body = (
+      <SearchResults
+        found={found}
+        ready={scopes?.ready ?? []}
+        workspace={workspace}
+        ctx={ctx}
+        teamKeyOf={teamKeyOf}
+        itemProps={itemProps}
+      />
+    );
+  } else if (ready !== true || teamIssues === undefined) {
+    body = (
+      <div aria-label="Loading issues" role="status" {...stylex.props(styles.skeletons)}>
+        {[0, 1, 2, 3, 4].map((index) => (
+          <Skeleton key={index} {...stylex.props(styles.skeleton)} />
+        ))}
+      </div>
+    );
+  } else if (items.length === 0) {
+    body = <p {...stylex.props(styles.message)}>No issues in this team yet.</p>;
+  } else if (layout === "board") {
+    body = (
+      <div {...stylex.props(styles.board)}>
+        {boardColumns(items, teamStatuses).map(({ status, items: column }) => (
+          <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
+            <h2 {...stylex.props(styles.columnTitle)}>
+              <StatusGlyph
+                category={status.category}
+                label={status.name}
+                specReview={status.name === "Spec Review"}
+              />
+              {status.name}
+              <span {...stylex.props(styles.count)}>{column.length}</span>
+            </h2>
+            {column.map((item) => (
+              <IssueCard key={item.id} {...itemProps(item)} />
+            ))}
+          </section>
+        ))}
+      </div>
+    );
+  } else {
+    body = (
+      <div {...stylex.props(styles.scroll)}>
+        {groupForList(items, teamStatuses).map(({ status, items: group }) => (
+          <div key={status.id}>
+            <h2 {...stylex.props(styles.groupTitle)}>
+              {status.name}
+              <span {...stylex.props(styles.count)}>{group.length}</span>
+            </h2>
+            {group.map((item) => (
+              <IssueRow key={item.id} {...itemProps(item)} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div {...stylex.props(styles.frame)}>
+      <div {...stylex.props(styles.main)}>
+        <PageHeader
+          title={teamName}
+          actions={
+            <>
+              <div role="group" aria-label="Layout" {...stylex.props(styles.toggle)}>
+                <Button
+                  variant={layout === "list" ? "secondary" : "ghost"}
+                  size="sm"
+                  aria-pressed={layout === "list"}
+                  onClick={() => chooseLayout("list")}
+                >
+                  List
+                </Button>
+                <Button
+                  variant={layout === "board" ? "secondary" : "ghost"}
+                  size="sm"
+                  aria-pressed={layout === "board"}
+                  onClick={() => chooseLayout("board")}
+                >
+                  Board
+                </Button>
+              </div>
+              <SearchField value={text} onChange={setText} />
+            </>
+          }
+        />
+        {body}
+      </div>
+      {peekItem === null ? null : (
+        <IssuePeek
+          key={peekItem.id}
+          item={peekItem}
+          statuses={peekStatuses}
+          onChange={(patch) => void change(peekItem, patch)}
+          onClose={() => setPeekId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function scopeIsWarm(scopes: { warm: string[] } | undefined, scopeKey: string): boolean {
+  return scopes === undefined || scopes.warm.includes(scopeKey);
+}
+
+function SearchResults({
+  found,
+  ready,
+  workspace,
+  ctx,
+  teamKeyOf,
+  itemProps,
+}: {
+  found: LocalRow[] | null;
+  ready: string[];
+  workspace: LocalRow | null;
+  ctx: ReturnType<typeof lookups>;
+  teamKeyOf: Map<string, string>;
+  itemProps: (item: ItemView) => Parameters<typeof IssueRow>[0];
+}) {
+  if (!ready.some((scope) => scope.startsWith("team:"))) {
+    return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
+  }
+  if (found === null) return null;
+  const results = found
+    .filter((row) => isLive(row) && ready.includes(row.scopeKey))
+    .map((row) => ({ row, item: toItemView(row, workspace, ctx) }));
+  if (results.length === 0) return <p {...stylex.props(styles.message)}>No issues match.</p>;
+  return (
+    <ul aria-label="Search results" {...stylex.props(styles.plain, styles.scroll)}>
+      {results.map(({ row, item }) => (
+        <li key={row.id} {...stylex.props(styles.result)}>
+          <span {...stylex.props(styles.resultKey)}>
+            {teamKeyOf.get(item.teamId) ?? row.scopeKey.replace("team:", "")}
+          </span>
+          <div {...stylex.props(styles.resultRow)}>
+            <IssueRow {...itemProps(item)} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

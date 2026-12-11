@@ -7,46 +7,53 @@
  */
 @import "@rumik/tokens/css/desktop";
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+/*
+ * The base rules sit in the `reset` layer that `@rumik/web-ui/styles.css` declares before StyleX's
+ * layers (see v5.css), so a v5 component's style beats them. Unlayered CSS would beat every layer.
+ * The Todo and settings CSS Modules are unlayered and still win over everything here.
+ */
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-html,
-body,
-#root {
-  height: 100%;
-}
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-body {
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--foreground);
-  background: var(--background);
-  -webkit-font-smoothing: antialiased;
-}
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--foreground);
+    background: var(--background);
+    -webkit-font-smoothing: antialiased;
+  }
 
-/* Desktop chrome, not a web page: no text selection or drag unless asked for. */
-body {
-  user-select: none;
-  cursor: default;
-}
+  /* Desktop chrome, not a web page: no text selection or drag unless asked for. */
+  body {
+    user-select: none;
+    cursor: default;
+  }
 
-input,
-textarea,
-[data-selectable] {
-  user-select: text;
-}
+  input,
+  textarea,
+  [data-selectable] {
+    user-select: text;
+  }
 
-button {
-  font: inherit;
-  color: inherit;
-}
+  button {
+    font: inherit;
+    color: inherit;
+  }
 
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }

@@ -1,0 +1,483 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
+
+// jsdom lacks two pointer APIs the menu primitive calls when it opens.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
+});
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.useRealTimers());
+
+const issueButton = (title: string) => screen.findByRole("button", { name: title });
+
+describe("the list", () => {
+  it("groups the team's live issues by status in category order, with keys and DRAFT", async () => {
+    await renderShell();
+
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+    await issueButton("Fix login redirect");
+    const titles = screen
+      .getAllByRole("button", { name: /Fix login|Write the docs|Offline draft/ })
+      .map((button) => button.textContent);
+    // Started (In Progress) before unstarted (Todo); inside Todo by sort key.
+    expect(titles).toEqual(["Fix login redirect", "Write the docs", "Offline draft login"]);
+    expect(screen.getByText("RUM-7")).toBeInTheDocument();
+    expect(screen.getByText("DRAFT")).toBeInTheDocument();
+    expect(screen.queryByText("Archived login thing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rotate login keys")).not.toBeInTheDocument();
+  });
+
+  it("shows skeleton rows, never an empty state, until the team scope has its cursor", async () => {
+    const store = await seedStore({ cursors: ["ws"] });
+    const view = await renderShell({ store });
+
+    expect(await screen.findByLabelText("Loading issues")).toBeInTheDocument();
+    expect(screen.queryByText(/No issues/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Fix login redirect")).not.toBeInTheDocument();
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:t1", seq: 1 } });
+    await view.refresh();
+
+    expect(await issueButton("Fix login redirect")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading issues")).not.toBeInTheDocument();
+  });
+
+  it("says a ready team with no issues is empty", async () => {
+    const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
+    await renderShell({ store });
+    expect(await screen.findByText("No issues in this team yet.")).toBeInTheDocument();
+  });
+});
+
+describe("the board and the keys", () => {
+  it("switches between list and board with B and L, and remembers the layout", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await issueButton("Fix login redirect");
+    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+
+    await user.keyboard("b");
+    const todo = await screen.findByRole("region", { name: "Todo" });
+    // A card's button holds the status glyph too, so its name starts with the status.
+    expect(within(todo).getByRole("button", { name: /Write the docs/ })).toBeInTheDocument();
+    // Board columns include the empty ones.
+    expect(screen.getByRole("region", { name: "Done" })).toBeInTheDocument();
+    expect(localStorage.getItem("rumik.desktop.view")).toBe("board");
+
+    await user.keyboard("l");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Todo" })).toBeNull());
+    expect(localStorage.getItem("rumik.desktop.view")).toBe("list");
+  });
+
+  it("ignores L and B while focus is in a text field", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await issueButton("Fix login redirect");
+
+    await user.click(screen.getByRole("searchbox", { name: "Search issues" }));
+    await user.keyboard("b");
+
+    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+  });
+
+  it("opens in the stored layout and falls back to the list for any other stored value", async () => {
+    localStorage.setItem("rumik.desktop.view", "board");
+    const first = await renderShell();
+    expect(await screen.findByRole("region", { name: "Todo" })).toBeInTheDocument();
+    first.unmount();
+
+    localStorage.setItem("rumik.desktop.view", "kanban");
+    await renderShell();
+    await issueButton("Fix login redirect");
+    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("the sidebar and the team", () => {
+  it("lists the warm teams with their open count and opens the first by key", async () => {
+    await renderShell();
+
+    const nav = await screen.findByRole("navigation", { name: "Workspace" });
+    expect(within(nav).getByText("Acme")).toBeInTheDocument();
+    const eng = within(nav).getByRole("button", { name: /Engineering/ });
+    const ops = within(nav).getByRole("button", { name: /Operations/ });
+    // Open: unstarted or started, not archived. Engineering has 3, Operations 1.
+    expect(eng).toHaveTextContent("3");
+    expect(ops).toHaveTextContent("1");
+    expect(eng).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+  });
+
+  it("opens the team stored for this workspace while it is warm, and stores a selection", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(`rumik.lastTeam:${WORKSPACE_ID}`, "t2");
+    await renderShell();
+    expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
+    await issueButton("Rotate login keys");
+
+    await user.click(screen.getByRole("button", { name: /Engineering/ }));
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+    expect(localStorage.getItem(`rumik.lastTeam:${WORKSPACE_ID}`)).toBe("t1");
+  });
+
+  it("orders the teams by key, not by row order", async () => {
+    const store = await seedStore({
+      rows: ROWS.map((r) =>
+        r.table === "teams" && r.id === "t1"
+          ? row("teams", "t1", "ws", { key: "ZED", name: "Zed" })
+          : r.table === "teams" && r.id === "t2"
+            ? row("teams", "t2", "ws", { key: "ABC", name: "Abc" })
+            : r,
+      ),
+    });
+    await renderShell({ store });
+    expect(await screen.findByRole("heading", { name: "Abc" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    const names = within(nav)
+      .getAllByRole("button", { name: /Abc|Zed/ })
+      .map((button) => button.textContent);
+    expect(names[0]).toMatch(/Abc/);
+    expect(names[1]).toMatch(/Zed/);
+  });
+
+  it("ignores a stored team that is no longer warm", async () => {
+    localStorage.setItem(`rumik.lastTeam:${WORKSPACE_ID}`, "t9");
+    await renderShell();
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+  });
+
+  it("says access was lost and drops the team from the sidebar when its scope leaves the access state", async () => {
+    const store = await seedStore();
+    const view = await renderShell({ store });
+    await issueButton("Fix login redirect");
+
+    await store.setAccessState({ accessVersion: 2, scopes: ["ws", "team:t2"] });
+    await view.refresh();
+
+    expect(await screen.findByText("You no longer have access to this team.")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    expect(within(nav).queryByRole("button", { name: /Engineering/ })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: /Operations/ })).toBeInTheDocument();
+  });
+
+  it("tells a member who is in no team", async () => {
+    const store = await seedStore({ scopes: ["ws"] });
+    await renderShell({ store });
+    expect(await screen.findByText("You are not in any team yet.")).toBeInTheDocument();
+  });
+});
+
+describe("the sync footer", () => {
+  it.each([
+    [{ state: "idle" as const }, "Synced"],
+    [{ state: "syncing" as const }, "Syncing…"],
+    [{ state: "offline" as const }, "Offline"],
+    [{ state: "offline" as const, pending: 1 }, "Offline — 1 change waiting"],
+    [{ state: "error" as const, errorCode: "UNAUTHENTICATED" }, "Signed out"],
+    [{ state: "error" as const, errorCode: "INTERNAL" }, "Sync error"],
+    [{ state: "idle" as const, rejected: 2 }, "2 changes need attention"],
+  ])("maps %j to %s", async (status, label) => {
+    await renderShell({ status });
+    expect(await screen.findByRole("status")).toHaveTextContent(label);
+  });
+});
+
+describe("the peek", () => {
+  it("peek status change is optimistic", async () => {
+    const user = userEvent.setup();
+    const { engine, store } = await renderShell({ status: { state: "offline", pending: 1 } });
+    await user.click(await issueButton("Write the docs"));
+
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    expect(within(peek).getByText("RUM-8")).toBeInTheDocument();
+    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
+
+    // No server answered: the fake engine's `write` only stored the optimistic row.
+    expect(engine.write).toHaveBeenCalledTimes(1);
+    expect(engine.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fn: "issues:updateIssue",
+        scopeKey: "team:t1",
+        args: { workspaceId: WORKSPACE_ID, issueId: "i2", patch: { statusId: "s-doing" } },
+      }),
+    );
+    expect((await store.getRow("issues", "i2"))?.data.statusId).toBe("s-doing");
+    await waitFor(() =>
+      expect(within(peek).getByRole("button", { name: "Status" })).toHaveTextContent("In Progress"),
+    );
+    // The list moved the row to its new group in the same pass: both issues sit under In Progress.
+    expect(screen.getAllByRole("img", { name: "In Progress" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("status")).toHaveTextContent("Offline — 1 change waiting");
+  });
+
+  it("completing an issue stamps completedAt on the optimistic row", async () => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Done" }));
+
+    await waitFor(async () =>
+      expect(typeof (await store.getRow("issues", "i2"))?.data.completedAt).toBe("number"),
+    );
+  });
+
+  it("writes a priority change through the engine", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: "Priority" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+
+    expect(engine.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fn: "issues:updateIssue",
+        args: { workspaceId: WORKSPACE_ID, issueId: "i1", patch: { priority: 1 } },
+      }),
+    );
+  });
+
+  it("does not write when the chosen value is the current one", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
+
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("does not write when the chosen priority is the current one", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: "Priority" }));
+    await user.click(await screen.findByRole("menuitem", { name: "High" }));
+
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("shows the assignee's name, the labels and the downloaded body read-only", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({
+      body: {
+        rev: 1,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Steps to reproduce" }] }],
+        },
+      },
+    });
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    expect(within(peek).getByText("Ada Lovelace")).toBeInTheDocument();
+    expect(within(peek).getByText("Bug")).toBeInTheDocument();
+    expect(await within(peek).findByText("Steps to reproduce")).toBeInTheDocument();
+    expect(engine.openBody).toHaveBeenCalledWith("i1");
+    // Tiptap marks its read-only surface with role="textbox" too: editability is the contract.
+    expect(peek.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it("says the description is not downloaded when there is no cached body", async () => {
+    const user = userEvent.setup();
+    await renderShell({ body: null });
+    await user.click(await issueButton("Fix login redirect"));
+    expect(await screen.findByText("Description not downloaded yet.")).toBeInTheDocument();
+  });
+
+  it("opens an unsynced issue by its id and closes the peek", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await user.click(await issueButton("Offline draft login"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    expect(within(peek).getByText("DRAFT")).toBeInTheDocument();
+    // A create the server has not accepted has no body to download.
+    expect(within(peek).getByText("No description yet.")).toBeInTheDocument();
+    expect(engine.openBody).not.toHaveBeenCalled();
+
+    await user.click(within(peek).getByRole("button", { name: "Close peek" }));
+    expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument();
+  });
+
+  it("closes the peek when the issue is archived or its team is purged", async () => {
+    const user = userEvent.setup();
+    const { store, refresh } = await renderShell();
+    await user.click(await issueButton("Write the docs"));
+    await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await store.applyBatch({
+      upserts: [
+        row("issues", "i2", "team:t1", { teamId: "t1", title: "Write the docs", archivedAt: 9 }),
+      ],
+      deletes: [],
+    });
+    await refresh();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("the peek and access", () => {
+  it("closes the peek of an issue whose team leaves the access state before its rows are purged", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore();
+    const view = await renderShell({ store });
+    await user.click(await screen.findByRole("button", { name: /Operations/ }));
+    await user.click(await issueButton("Rotate login keys"));
+    await screen.findByRole("complementary", { name: "Issue peek" });
+
+    // The access state drops team t2 first; the purge of its rows comes with a later sync.
+    await store.setAccessState({ accessVersion: 2, scopes: ["ws", "team:t1"] });
+    await view.refresh();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("search", () => {
+  const search = () => screen.getByRole("searchbox", { name: "Search issues" });
+
+  it("search spans warm teams", async () => {
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const spy = vi.spyOn(store, "searchIssues");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.change(search(), { target: { value: "login" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(149);
+    });
+    expect(spy).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    vi.useRealTimers();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith("login");
+    // Both teams answer, each result with its team key; the archived issue never does.
+    expect(await screen.findByText("Rotate login keys")).toBeInTheDocument();
+    expect(screen.getByText("Fix login redirect")).toBeInTheDocument();
+    expect(screen.getByText("Offline draft login")).toBeInTheDocument();
+    expect(screen.queryByText("Archived login thing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Write the docs")).not.toBeInTheDocument();
+    const results = screen.getByRole("list", { name: "Search results" });
+    expect(within(results).getAllByText("ENG")).toHaveLength(2);
+    expect(within(results).getByText("OPS")).toBeInTheDocument();
+    // The status of a result comes from its own team's statuses.
+    expect(within(results).getByRole("img", { name: "Open" })).toBeInTheDocument();
+  });
+
+  it("drops archived rows and rows of a scope that is not downloaded from what the store returns", async () => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const all = await store.listRows("issues");
+    vi.spyOn(store, "searchIssues").mockResolvedValue([
+      ...all,
+      row("issues", "ghost", "team:t9", {
+        teamId: "t9",
+        title: "Ghost login",
+        number: 1,
+        statusId: "x",
+      }),
+    ]);
+
+    await user.type(search(), "login");
+
+    expect(await screen.findByText("Rotate login keys")).toBeInTheDocument();
+    expect(screen.queryByText("Archived login thing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ghost login")).not.toBeInTheDocument();
+  });
+
+  it("clears the search and shows the team's list again on Esc", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await issueButton("Fix login redirect");
+
+    await user.type(search(), "keys");
+    await screen.findByRole("list", { name: "Search results" });
+    expect(screen.queryByText("Write the docs")).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(search()).toHaveValue("");
+    expect(await issueButton("Write the docs")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Search results" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing matched", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await issueButton("Fix login redirect");
+    await user.type(search(), "zzz");
+    expect(await screen.findByText("No issues match.")).toBeInTheDocument();
+  });
+
+  it("says the issues are still downloading while no team scope has a cursor", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ cursors: ["ws"] });
+    await renderShell({ store });
+    await user.type(await screen.findByRole("searchbox", { name: "Search issues" }), "login");
+    expect(await screen.findByText("Still downloading your issues…")).toBeInTheDocument();
+    expect(screen.queryByText("No issues match.")).not.toBeInTheDocument();
+  });
+
+  it("drops a result whose team was purged while the search is open", async () => {
+    const user = userEvent.setup();
+    const { store, refresh } = await renderShell();
+    await issueButton("Fix login redirect");
+    await user.type(search(), "login");
+    await screen.findByText("Rotate login keys");
+
+    await store.setAccessState({ accessVersion: 2, scopes: ["ws", "team:t1"] });
+    await store.purgeScope("team:t2", 2);
+    await refresh();
+
+    await waitFor(() => expect(screen.queryByText("Rotate login keys")).not.toBeInTheDocument());
+    expect(screen.getByText("Fix login redirect")).toBeInTheDocument();
+  });
+
+  it("ignores a slow search that finishes after a newer one", async () => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const real = store.searchIssues.bind(store);
+    let release: (rows: Awaited<ReturnType<typeof real>>) => void = () => {};
+    vi.spyOn(store, "searchIssues")
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockImplementation(real);
+
+    await user.type(search(), "x");
+    await waitFor(() => expect(store.searchIssues).toHaveBeenCalledTimes(1));
+    await user.clear(search());
+    await user.type(search(), "keys");
+    await screen.findByText("Rotate login keys");
+
+    await act(async () => release(await real("fix")));
+
+    expect(screen.queryByText("Fix login redirect")).not.toBeInTheDocument();
+    expect(screen.getByText("Rotate login keys")).toBeInTheDocument();
+  });
+});
