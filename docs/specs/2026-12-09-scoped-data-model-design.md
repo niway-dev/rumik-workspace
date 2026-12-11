@@ -621,7 +621,8 @@ developer's default `npx convex dev` runs on a personal cloud dev deployment who
 `<deployment>.convex.site` is already public: each developer registers their own development
 GitHub App (an app has one webhook URL) pointed at it, and the production app points only at
 production. Only a local or self-hosted backend needs a forwarder (`gh webhook forward` for a
-repository webhook, or smee.io); neither is acceptable for a self-hosted production install,
+repository webhook, or smee.io, whose channels are unauthenticated, so test repositories
+only); neither is acceptable for a self-hosted production install,
 which must expose the backend on a public hostname. Reasoning:
 [external-webhooks](https://github.com/csdev19/general-knowledge/blob/main/convex/external-webhooks.md).
 
