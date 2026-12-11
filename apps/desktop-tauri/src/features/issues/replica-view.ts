@@ -1,0 +1,161 @@
+import type { LocalRow } from "@rumik/domain/repositories";
+import { issueKeyOf } from "@rumik/sync-react";
+import type { Priority, StatusCategory } from "@rumik/web-ui";
+
+/** Pure joins from replica rows to what the issue screens draw. Nothing here reads a store. */
+
+export type StatusView = { id: string; name: string; category: StatusCategory; position: number };
+
+export type ItemView = {
+  id: string;
+  /** `null` while the workspace row is missing, and for a create the server has not numbered. */
+  issueKey: string | null;
+  /** A create the server has not accepted: no `number`, `DRAFT` key, still openable by its id. */
+  unsynced: boolean;
+  teamId: string;
+  title: string;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  specReview: boolean;
+  priority: Priority;
+  labelIds: string[];
+  labels: { name: string; color: string }[];
+  assigneeMemberId: string | null;
+  assigneeName: string | null;
+  sortKey: string;
+};
+
+export type Lookups = {
+  statusesById: Map<string, StatusView>;
+  labelsById: Map<string, { name: string; color: string }>;
+  membersById: Map<string, string>;
+};
+
+/** Started first: the work in flight is what the list is opened for. */
+const CATEGORY_ORDER: StatusCategory[] = [
+  "started",
+  "review",
+  "unstarted",
+  "backlog",
+  "completed",
+  "canceled",
+];
+
+const str = (value: unknown, fallback = ""): string =>
+  typeof value === "string" ? value : fallback;
+const num = (value: unknown, fallback = 0): number =>
+  typeof value === "number" ? value : fallback;
+
+export const isLive = (row: LocalRow): boolean => row.data.archivedAt === undefined;
+
+export function toStatusView(row: LocalRow): StatusView {
+  const category = CATEGORY_ORDER.find((value) => value === row.data.category) ?? "backlog";
+  return { id: row.id, name: str(row.data.name), category, position: num(row.data.position) };
+}
+
+const UNKNOWN_STATUS: Omit<StatusView, "id"> = {
+  name: "Unknown",
+  category: "backlog",
+  position: Number.MAX_SAFE_INTEGER,
+};
+
+const asPriority = (value: unknown): Priority =>
+  value === 1 || value === 2 || value === 3 || value === 4 ? value : 0;
+
+/** The three maps `toItemView` joins on; build them once per render, not once per issue. */
+export function lookups(rows: {
+  statuses: LocalRow[];
+  labels: LocalRow[];
+  members: LocalRow[];
+}): Lookups {
+  return {
+    statusesById: new Map(rows.statuses.filter(isLive).map((row) => [row.id, toStatusView(row)])),
+    labelsById: new Map(
+      rows.labels
+        .filter(isLive)
+        .map((row) => [row.id, { name: str(row.data.name), color: str(row.data.color) }]),
+    ),
+    membersById: new Map(rows.members.map((row) => [row.id, str(row.data.displayName)])),
+  };
+}
+
+export function toItemView(
+  row: LocalRow,
+  workspace: LocalRow | null | undefined,
+  ctx: Lookups,
+): ItemView {
+  const { data } = row;
+  const statusId = str(data.statusId);
+  const status = ctx.statusesById.get(statusId) ?? { id: statusId, ...UNKNOWN_STATUS };
+  const labelIds = Array.isArray(data.labelIds)
+    ? data.labelIds.filter((id): id is string => typeof id === "string")
+    : [];
+  const assigneeMemberId = typeof data.assigneeMemberId === "string" ? data.assigneeMemberId : null;
+  const issueKey = issueKeyOf(row, workspace);
+  return {
+    id: row.id,
+    issueKey,
+    unsynced: typeof data.number !== "number" && issueKey === null,
+    teamId: str(data.teamId),
+    title: str(data.title),
+    statusId,
+    statusName: status.name,
+    statusCategory: status.category,
+    specReview: status.name === "Spec Review",
+    priority: asPriority(data.priority),
+    labelIds,
+    labels: labelIds.flatMap((id) => {
+      const label = ctx.labelsById.get(id);
+      return label === undefined ? [] : [label];
+    }),
+    assigneeMemberId,
+    assigneeName:
+      assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    sortKey: str(data.sortKey),
+  };
+}
+
+const bySortKey = (a: { sortKey: string; id: string }, b: { sortKey: string; id: string }) =>
+  a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+type Keyed = { id: string; statusId: string; sortKey: string };
+export type Group<T> = { status: StatusView; items: T[] };
+
+/** Statuses by category order, then position: the order the list and the status menu use. */
+export function orderStatuses(statuses: StatusView[]): StatusView[] {
+  return [...statuses].sort(
+    (a, b) =>
+      CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) ||
+      a.position - b.position,
+  );
+}
+
+/** One group per status that has issues: by category order, then status position. */
+export function groupForList<T extends Keyed>(items: T[], statuses: StatusView[]): Group<T>[] {
+  return orderStatuses(statuses)
+    .map((status) => ({
+      status,
+      items: items.filter((item) => item.statusId === status.id).sort(bySortKey),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+/** One column per status by position, empty ones included. */
+export function boardColumns<T extends Keyed>(items: T[], statuses: StatusView[]): Group<T>[] {
+  return [...statuses]
+    .sort((a, b) => a.position - b.position)
+    .map((status) => ({
+      status,
+      items: items.filter((item) => item.statusId === status.id).sort(bySortKey),
+    }));
+}
+
+/** Live issues whose status category is neither `completed` nor `canceled`. */
+export function countOpen(issues: LocalRow[], statusesById: Map<string, StatusView>): number {
+  return issues.filter((row) => {
+    if (!isLive(row)) return false;
+    const category = statusesById.get(str(row.data.statusId))?.category ?? "backlog";
+    return category !== "completed" && category !== "canceled";
+  }).length;
+}

@@ -1,0 +1,92 @@
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
+import type { LocalRow } from "@rumik/domain/repositories";
+import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
+/** How long typing pauses before the replica is searched. */
+export const SEARCH_DEBOUNCE_MS = 150;
+
+const styles = stylex.create({
+  field: {
+    backgroundColor: { ":focus": v5.surf, default: v5.chip },
+    borderColor: { ":focus": v5.line2, default: v5.line },
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "13px",
+    height: "28px",
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: { ":focus-visible": "solid", default: "none" },
+    outlineWidth: "2px",
+    paddingInline: "10px",
+    width: "220px",
+  },
+});
+
+/**
+ * Full-text search of the replica's issues (every warm team), debounced. `null` while the text is
+ * blank. The search runs again after each sync, so a team lost on the server vanishes from the
+ * results too, and an answer that comes back after a newer search started is dropped.
+ */
+export function useIssueSearch(text: string): LocalRow[] | null {
+  const { store } = useSyncEngine();
+  const issues = useReplicaRows("issues");
+  const needle = text.trim();
+  const [settled, setSettled] = useState(needle);
+  const [found, setFound] = useState<LocalRow[] | null>(null);
+
+  useEffect(() => {
+    if (needle === "") {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(needle), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [needle]);
+
+  const active = needle === "" ? "" : settled;
+  useEffect(() => {
+    if (active === "") {
+      setFound(null);
+      return;
+    }
+    let current = true;
+    store
+      .searchIssues(active)
+      // A failed read must not leave the screen waiting for an answer that never comes.
+      .catch(() => [] as LocalRow[])
+      .then((rows) => {
+        if (current) setFound(rows);
+      });
+    return () => {
+      current = false;
+    };
+  }, [store, active, issues]);
+
+  return needle === "" ? null : found;
+}
+
+/** The header search box. `Esc` clears it. */
+export function SearchField({ value, onChange }: { value: string; onChange(next: string): void }) {
+  return (
+    <input
+      type="search"
+      aria-label="Search issues"
+      placeholder="Search issues"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && value !== "") {
+          event.stopPropagation();
+          onChange("");
+        }
+      }}
+      {...stylex.props(styles.field)}
+    />
+  );
+}

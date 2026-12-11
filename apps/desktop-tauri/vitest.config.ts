@@ -1,6 +1,13 @@
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
+import tsconfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
+
+// The same StyleX options as vite.config.ts, so component tests render the real class names.
+const require = createRequire(import.meta.url);
+const { stylexOptions } = require("./stylex.options.cjs") as {
+  stylexOptions: Record<string, unknown>;
+};
 
 /**
  * Renderer tests only — the Rust core has its own suite (`bun run test:rust`).
@@ -8,9 +15,11 @@ import { defineConfig } from "vitest/config";
  * installs itself on `window`.
  */
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    tsconfigPaths({ projects: ["./tsconfig.json", "../../packages/web-ui/tsconfig.json"] }),
+    react({ babel: { plugins: [["@stylexjs/babel-plugin", stylexOptions]] } }),
+  ],
   resolve: {
-    alias: { "@": resolve(import.meta.dirname, "src") },
     // Mirrors vite.config.ts: one React for the app and the workspace packages.
     dedupe: ["react", "react-dom"],
   },

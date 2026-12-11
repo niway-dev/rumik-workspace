@@ -22,8 +22,12 @@
     "@convex-dev/better-auth": "0.13.1",
     "@rumik/convex-api": "workspace:*",
     "@rumik/infra-sync": "workspace:*",
+    "@rumik/markdown": "workspace:*",
     "@rumik/sync-react": "workspace:*",
+    "@rumik/web-ui": "workspace:*",
+    "@stylexjs/stylex": "catalog:",
     "@tauri-apps/api": "2.12.0",
+    "@tiptap/react": "3.35.2",
     "better-auth": "catalog:",
     "convex": "catalog:",
     "react": "19.2.3",
@@ -31,10 +35,15 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/preset-react": "^7.28.5",
+    "@babel/preset-typescript": "^7.28.5",
     "@rumik/application": "workspace:*",
     "@rumik/domain": "workspace:*",
     "@rumik/i18n": "workspace:*",
     "@rumik/tokens": "workspace:*",
+    "@stylexjs/babel-plugin": "catalog:",
+    "@stylexjs/postcss-plugin": "catalog:",
     "@tauri-apps/cli": "2.12.0",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "catalog:",
@@ -46,6 +55,7 @@
     "jsdom": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
+    "vite-tsconfig-paths": "^5.1.4",
     "vitest": "catalog:"
   }
 }

@@ -2,7 +2,7 @@ import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import type { SyncStatus } from "@rumik/application/sync";
 import type { LocalRow, RejectedItem } from "@rumik/domain/repositories";
 import { SyncContext, type SyncContextValue } from "./sync-context";
-import { readyKey, rejectedKey, rowKey, rowsKey, warmKey } from "./replica-reader";
+import { readyKey, rejectedKey, rowKey, rowsKey, scopesKey, warmKey } from "./replica-reader";
 
 export function useSyncEngine(): SyncContextValue {
   const value = useContext(SyncContext);
@@ -57,6 +57,23 @@ export function useScopeReady(scopeKey: string): boolean | undefined {
     const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
     if (access === null) return undefined;
     return access.scopes.includes(scopeKey) && cursors[scopeKey] !== undefined;
+  });
+}
+
+/**
+ * Every warm scope and every warm scope that has a cursor (bootstrapped), for a screen that lists
+ * teams or asks "is anything downloaded yet". `undefined` until the first sync has stored an
+ * access state, for the same reason as `useWarmScope`.
+ */
+export function useReplicaScopes(): { warm: string[]; ready: string[] } | undefined {
+  const { store } = useSyncEngine();
+  return useReaderKey(scopesKey(), async () => {
+    const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
+    if (access === null) return undefined;
+    return {
+      warm: access.scopes,
+      ready: access.scopes.filter((scope) => cursors[scope] !== undefined),
+    };
   });
 }
 

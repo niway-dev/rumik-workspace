@@ -52,6 +52,17 @@
   padding: 1.25rem;
 }
 
+/* The issues screen owns its own padding and scrolling: it fills the space under the tab header. */
+.mainFull {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.issues {
+  height: 100%;
+}
+
 .content {
   max-width: 44rem;
   margin: 0 auto;

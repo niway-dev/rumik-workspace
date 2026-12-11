@@ -2,7 +2,9 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
+import { AccountMenu } from "../account-menu";
 import { AccountGate } from "../account-gate";
 import {
   PENDING,
@@ -17,6 +19,18 @@ import {
   fakeOpenStore,
   type FakeConvex,
 } from "./harness";
+
+/** What the workspace area is in the app: the account menu, plus the sync state as text. */
+function WorkspaceArea() {
+  const { state } = useSyncStatus();
+  return (
+    <>
+      <AccountMenu />
+      <span>{state === "offline" ? "Offline" : state === "syncing" ? "Syncing…" : "Synced"}</span>
+      <p>workspace area</p>
+    </>
+  );
+}
 
 const PROFILE = { userId: USER_DOC_ID, workspaceId: WORKSPACE_A.workspaceId };
 
@@ -41,7 +55,7 @@ function setup(options: {
         openStore={openStore}
         webUrl="https://web.example"
       >
-        <p>workspace area</p>
+        <WorkspaceArea />
       </AccountGate>
     </Providers>,
   );

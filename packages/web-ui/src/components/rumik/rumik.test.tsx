@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AppShell } from "./app-shell";
 import { Avatar } from "./avatar";
 import { DraftBadge } from "./draft-badge";
 import { IssueCard, UNSYNCED_TITLE } from "./issue-card";
@@ -8,6 +9,28 @@ import { PriorityIcon } from "./priority-icon";
 import { SidebarItem } from "./sidebar-item";
 import { StatusGlyph } from "./status-glyph";
 import { SyncStatus } from "./sync-status";
+
+describe("AppShell", () => {
+  it("renders the sidebar and the content, and `fill` only adds the height-of-parent styles", () => {
+    const view = (fill?: boolean) =>
+      render(
+        <AppShell sidebar={<nav>side</nav>} fill={fill}>
+          <p>content</p>
+        </AppShell>,
+      );
+    const plain = view();
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("content");
+    const plainClasses = (plain.container.firstElementChild as HTMLElement).className.split(" ");
+    plain.unmount();
+
+    const filled = view(true);
+    const filledClasses = (filled.container.firstElementChild as HTMLElement).className.split(" ");
+    // The viewport-height rule is replaced (same property), the others stay.
+    expect(filledClasses.length).toBeGreaterThanOrEqual(plainClasses.length);
+    expect(filledClasses.join(" ")).not.toBe(plainClasses.join(" "));
+  });
+});
 
 describe("SidebarItem", () => {
   it("marks the current page", () => {

@@ -2,9 +2,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
-import { Button } from "@/ui/button";
 import { useOnline } from "@/lib/use-online";
 import {
   clearLastProfile,
@@ -13,6 +11,7 @@ import {
   writeLastProfile,
   type CachedProfile,
 } from "./account-storage";
+import { AccountActionsContext } from "./account-actions";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
 import styles from "./account.module.css";
@@ -112,8 +111,9 @@ export function AccountGate({
         onSessionExpired={onSessionExpired}
         onSignOut={() => void closeProfile()}
       >
-        <AccountBar onClosed={closeProfile} />
-        {children}
+        <AccountActionsContext.Provider value={closeProfile}>
+          {children}
+        </AccountActionsContext.Provider>
       </DesktopSyncProvider>
     );
   }
@@ -146,55 +146,5 @@ export function AccountGate({
         setProfile(next);
       }}
     />
-  );
-}
-
-/** Sign-out menu. Both actions drop the cached profile so the next offline launch opens nothing. */
-function AccountBar({ onClosed }: { onClosed: () => Promise<void> }) {
-  const { signOutLocal } = useSyncEngine();
-  const { pending, state } = useSyncStatus();
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  // Closing the profile unmounts the provider, which stops the engine, waits for its round and
-  // closes the store; only "remove local data" empties the replica first.
-  const removeLocal = async () => {
-    setBusy(true);
-    try {
-      await signOutLocal();
-    } finally {
-      await onClosed();
-    }
-  };
-
-  return (
-    <div className={styles.bar}>
-      <span>{state === "offline" ? "Offline" : state === "syncing" ? "Syncing…" : "Synced"}</span>
-      {confirming ? (
-        <>
-          <span role="alert" className={styles.confirm}>
-            {pending} {pending === 1 ? "change has" : "changes have"} not synced and will be lost.
-          </span>
-          <Button variant="danger" disabled={busy} onClick={() => void removeLocal()}>
-            Remove anyway
-          </Button>
-          <Button disabled={busy} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button disabled={busy} onClick={() => void onClosed()}>
-            Sign out
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={() => (pending > 0 ? setConfirming(true) : void removeLocal())}
-          >
-            Sign out and remove local data
-          </Button>
-        </>
-      )}
-    </div>
   );
 }

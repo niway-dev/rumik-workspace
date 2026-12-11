@@ -7,6 +7,7 @@ export const rowsKey = (table: string, scopeKey?: string) => `rows|${table}|${sc
 export const rowKey = (table: string, id: string) => `row|${table}|${id}`;
 export const warmKey = (scopeKey: string) => `warm|${scopeKey}`;
 export const readyKey = (scopeKey: string) => `ready|${scopeKey}`;
+export const scopesKey = () => "scopes|*";
 export const rejectedKey = () => "rejected|*";
 
 type Entry = {

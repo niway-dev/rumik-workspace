@@ -1,0 +1,166 @@
+import { act, render } from "@testing-library/react";
+import { vi } from "vitest";
+import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
+import type { LocalRow } from "@rumik/domain/repositories";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
+import { DesktopShell } from "../desktop-shell";
+
+export const row = (
+  table: string,
+  id: string,
+  scopeKey: string,
+  data: Record<string, unknown>,
+): LocalRow => ({ table, id, scopeKey, rev: 1, data: { id, ...data } });
+
+const IDLE: SyncStatus = {
+  state: "idle",
+  pending: 0,
+  rejected: 0,
+  skippedOps: 0,
+  lastSyncedAt: null,
+};
+
+export const WORKSPACE_ID = "w1";
+
+/** Two teams the member is in. `statuses` and `issues` live in the team scopes, the rest in `ws`. */
+export const ROWS: LocalRow[] = [
+  row("workspaces", WORKSPACE_ID, "ws", { name: "Acme", issuePrefix: "RUM" }),
+  row("teams", "t1", "ws", { key: "ENG", name: "Engineering" }),
+  row("teams", "t2", "ws", { key: "OPS", name: "Operations" }),
+  row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active" }),
+  row("members", "m2", "ws", { displayName: "Grace Hopper", status: "active" }),
+  row("labels", "l1", "ws", { name: "Bug", color: "#e5484d" }),
+  row("statuses", "s-todo", "team:t1", { name: "Todo", category: "unstarted", position: 2 }),
+  row("statuses", "s-doing", "team:t1", { name: "In Progress", category: "started", position: 3 }),
+  row("statuses", "s-done", "team:t1", { name: "Done", category: "completed", position: 4 }),
+  row("statuses", "o-open", "team:t2", { name: "Open", category: "unstarted", position: 1 }),
+  row("issues", "i1", "team:t1", {
+    teamId: "t1",
+    title: "Fix login redirect",
+    number: 7,
+    statusId: "s-doing",
+    priority: 2,
+    labelIds: ["l1"],
+    assigneeMemberId: "m1",
+    sortKey: "a0",
+  }),
+  row("issues", "i2", "team:t1", {
+    teamId: "t1",
+    title: "Write the docs",
+    number: 8,
+    statusId: "s-todo",
+    priority: 0,
+    labelIds: [],
+    sortKey: "a1",
+  }),
+  row("issues", "i3", "team:t1", {
+    teamId: "t1",
+    title: "Archived login thing",
+    number: 9,
+    statusId: "s-todo",
+    archivedAt: 5,
+    sortKey: "a2",
+  }),
+  // Created offline: no number yet.
+  row("issues", "i4", "team:t1", {
+    teamId: "t1",
+    title: "Offline draft login",
+    statusId: "s-todo",
+    priority: 3,
+    labelIds: [],
+    sortKey: "a3",
+  }),
+  row("issues", "i5", "team:t2", {
+    teamId: "t2",
+    title: "Rotate login keys",
+    number: 10,
+    statusId: "o-open",
+    priority: 1,
+    labelIds: [],
+    sortKey: "a0",
+  }),
+];
+
+export async function seedStore(
+  options: { scopes?: string[]; cursors?: string[]; rows?: LocalRow[] } = {},
+) {
+  const store = Object.assign(new MemoryLocalStore(), { close: vi.fn(async () => {}) });
+  const scopes = options.scopes ?? ["ws", "team:t1", "team:t2"];
+  await store.applyBatch({ upserts: options.rows ?? ROWS, deletes: [] });
+  await store.setAccessState({ accessVersion: 1, scopes });
+  for (const scopeKey of options.cursors ?? scopes) {
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey, seq: 1 } });
+  }
+  return store;
+}
+
+/**
+ * A fake engine over the store: `write` upserts the optimistic row, as the real engine's
+ * `enqueue` does, and tells the readers. `status` is one stable object (React loops otherwise).
+ */
+export function fakeEngine(
+  store: MemoryLocalStore,
+  options: { status?: Partial<SyncStatus>; body?: { rev: number; content: unknown } | null } = {},
+) {
+  let status: SyncStatus = { ...IDLE, ...options.status };
+  const listeners = new Set<() => void>();
+  const emit = () => listeners.forEach((listener) => listener());
+  const engine = {
+    start: vi.fn(),
+    stop: vi.fn(),
+    idle: vi.fn(async () => {}),
+    syncOnce: vi.fn(async () => {}),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getStatus: () => status,
+    write: vi.fn(async (input: { optimistic?: LocalRow }) => {
+      if (input.optimistic !== undefined) {
+        await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
+      }
+      emit();
+    }),
+    openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
+    dismissRejected: vi.fn(async () => {}),
+  } as unknown as SyncEngine;
+  /** Replaces the status with a new stable object and tells the readers, as a real transition does. */
+  const setStatus = (next: Partial<SyncStatus>) => {
+    status = { ...status, ...next };
+    emit();
+  };
+  return { engine, emit, setStatus };
+}
+
+const client = {
+  connectionState: () => ({ isWebSocketConnected: true }),
+  query: async () => ({}),
+  mutation: async () => ({}),
+  watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
+} as never;
+
+export async function renderShell(
+  options: {
+    store?: Awaited<ReturnType<typeof seedStore>>;
+    status?: Partial<SyncStatus>;
+    body?: { rev: number; content: unknown } | null;
+  } = {},
+) {
+  const store = options.store ?? (await seedStore());
+  const { engine, emit, setStatus } = fakeEngine(store, options);
+  const view = render(
+    <DesktopSyncProvider
+      profile={{ deploymentUrl: "https://x.convex.cloud", userId: "u1", workspaceId: WORKSPACE_ID }}
+      convexClient={client}
+      openStore={async () => store}
+      engine={engine}
+      authenticated
+      onSessionExpired={() => {}}
+      onSignOut={() => {}}
+    >
+      <DesktopShell />
+    </DesktopSyncProvider>,
+  );
+  return { store, engine, emit, setStatus, ...view, refresh: () => act(async () => emit()) };
+}
