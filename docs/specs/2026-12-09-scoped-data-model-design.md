@@ -616,6 +616,15 @@ requests and metadata only.
 Members link their GitHub account (`externalIdentities`) exclusively through verified GitHub OAuth
 so no member can spoof another GitHub user to bypass fork-trust checks.
 
+**Local development.** GitHub must reach the webhook URL, so it cannot target `localhost`. A
+developer's default `npx convex dev` runs on a personal cloud dev deployment whose
+`<deployment>.convex.site` is already public: each developer registers their own development
+GitHub App (an app has one webhook URL) pointed at it, and the production app points only at
+production. Only a local or self-hosted backend needs a forwarder (`gh webhook forward` for a
+repository webhook, or smee.io); neither is acceptable for a self-hosted production install,
+which must expose the backend on a public hostname. Reasoning:
+[external-webhooks](https://github.com/csdev19/general-knowledge/blob/main/convex/external-webhooks.md).
+
 ### 9.2 Pull request links and key recognition
 
 `pullRequestLinks` is a child of an issue: `issueId`, `provider`, `externalId`, `repoExternalId`,
