@@ -51,7 +51,7 @@ async function assigneeKeepsAccess(
       .first();
     keep = membership !== null && membership.archivedAt === undefined;
   }
-  return { keep, name: member.displayName };
+  return { keep, name: member.status === "removed" ? "Former member" : member.displayName };
 }
 
 /**
@@ -69,11 +69,10 @@ async function assigneeKeepsAccess(
 export async function applyIssueMove(
   ctx: WriteCtx,
   access: Access,
-  input: { issueId: string; toTeamId: string },
+  input: { issue: Doc<"issues">; toTeam: Doc<"teams"> },
   meta: OperationMeta,
 ): Promise<MoveResult> {
-  const issue = await loadIssue(ctx, access, input.issueId);
-  const toTeam = await loadTeam(ctx, access, input.toTeamId);
+  const { issue, toTeam } = input;
   const fromScope = issue.scopeKey as ScopeKey;
   const toScope = scopeKey.team(toTeam.id);
   if (!canWrite(access, fromScope) || !canWrite(access, toScope)) {
@@ -315,9 +314,14 @@ export async function moveIssue(
     };
   }
   requireLogicalId(input.operationId, "operationId");
-  return await applyIssueMove(ctx, access, input, {
-    operationId: input.operationId,
-    source: "app",
-    actor: access.actor,
-  });
+  return await applyIssueMove(
+    ctx,
+    access,
+    { issue, toTeam },
+    {
+      operationId: input.operationId,
+      source: "app",
+      actor: access.actor,
+    },
+  );
 }

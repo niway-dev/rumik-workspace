@@ -425,3 +425,41 @@ describe("moveIssue (AC8): who may move and when", () => {
     expect(JSON.stringify(enter.patch)).not.toContain("tokenHash");
   });
 });
+
+describe("moveIssue: activity history", () => {
+  it("orders history by the issue's rev across scopes whose seq counters differ", async () => {
+    const x = await feedSetup();
+    const { s, w, olivia, issue } = x;
+    // Team A's log runs far ahead of team B's, so a per-scope seq would sort A's old entries first.
+    for (let i = 0; i < 6; i++) await issue(olivia, s.teamA, { title: `filler ${i}` });
+    const id = await issue(olivia, s.teamA, { title: "wanderer" });
+    const rename = (title: string) =>
+      olivia.mutation(api.issues.updateIssue, {
+        ...w,
+        operationId: newLogicalId(),
+        issueId: id,
+        patch: { title },
+      });
+    await rename("in A");
+    await moverFor(x)(s.olivia)(id, s.teamB);
+    await rename("in B");
+
+    const activity = await olivia.query(api.issues.listIssueActivity, { ...w, issueId: id });
+    expect(activity.map((entry) => entry.kind)).toEqual(["update", "move", "update", "create"]);
+    expect(activity.map((entry) => entry.rev)).toEqual([4, 3, 2, 1]);
+    const [last, , , first] = activity;
+    expect(first!.seq).toBeGreaterThan(last!.seq); // the counters really diverged
+  });
+
+  it("names a removed assignee as a former member", async () => {
+    const x = await feedSetup();
+    const { s, w, olivia, issue } = x;
+    const id = await issue(olivia, s.teamA, { assigneeMemberId: s.alice.memberId });
+    await olivia.mutation(api.members.removeMember, { ...w, memberId: s.alice.memberId });
+    await moverFor(x)(s.olivia)(id, s.teamB);
+    const activity = await olivia.query(api.issues.listIssueActivity, { ...w, issueId: id });
+    expect(activity[0]!.patch).toMatchObject({
+      assignee: { dropped: { id: s.alice.memberId, name: "Former member" } },
+    });
+  });
+});

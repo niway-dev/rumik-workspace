@@ -684,7 +684,8 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
           op.kind === "archive" ||
           op.kind === "enter"),
     )
-    .sort((a, b) => b.seq - a.seq)
+    // `seq` counts per scope and a move changes the scope: the issue's own `rootRev` orders history.
+    .sort((a, b) => (b.rootRev ?? 0) - (a.rootRev ?? 0) || b.createdAt - a.createdAt)
     .slice(0, ACTIVITY_LIMIT);
 
   const names = new Map<string, string>();
@@ -708,6 +709,7 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
     const moved = op.kind === "enter";
     result.push({
       seq: op.seq,
+      rev: op.rootRev ?? 0,
       kind: moved ? "move" : op.kind,
       actor: { kind: op.actor.kind, id: op.actor.id, name: await nameOf(op.actor) },
       patch: moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch,

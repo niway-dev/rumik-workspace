@@ -14,7 +14,7 @@ type MoveSummary = {
 
 /**
  * One line for a `move` entry of the activity:
- * `moved the issue from Team A to Team B, status to Doing, dropped label only A and the sprint`.
+ * `moved the issue from Team A to Team B: status to Doing; dropped label only A, the sprint`.
  */
 export function describeMove(patch: unknown): string {
   if (typeof patch !== "object" || patch === null) return "moved the issue";
