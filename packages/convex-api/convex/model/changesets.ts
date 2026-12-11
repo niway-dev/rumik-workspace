@@ -120,7 +120,7 @@ function fieldMatches(value: unknown, spec: FieldSpec): boolean {
 /** Shape only: the keys are known and the values have the right type. Values are checked at publish. */
 function checkFields(patch: Record<string, unknown>, fields: Record<string, FieldSpec>): void {
   for (const [key, value] of Object.entries(patch)) {
-    const spec = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    const spec = Object.keys(fields).includes(key) ? fields[key] : undefined;
     if (spec === undefined) {
       throw appError("VALIDATION", `patch has an unknown field "${key}"`, { field: "patch" });
     }
