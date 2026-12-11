@@ -1,0 +1,573 @@
+use std::path::Path;
+
+use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction};
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+
+use super::dto::*;
+use super::schema::migrate;
+use super::ReplicaError;
+
+type Result<T> = std::result::Result<T, ReplicaError>;
+
+const SEARCH_LIMIT: i64 = 50;
+const ACCESS_LOST_MESSAGE: &str = "You lost access to this scope.";
+/// The largest integer a TypeScript `number` holds exactly.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// A whole number of 0 or more, from the `f64` an IPC number arrives as.
+pub(crate) fn to_int(value: f64, what: &str) -> Result<i64> {
+    if value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= MAX_SAFE_INTEGER {
+        Ok(value as i64)
+    } else {
+        Err(ReplicaError::Invalid(format!(
+            "{what} must be an integer of 0 or more"
+        )))
+    }
+}
+
+/// The Rust twin of `titleWords` in `@rumik/application/sync`: strip diacritics,
+/// lowercase, split into runs of letters and digits. Both sides assert the same
+/// fixture. Latin scripts only.
+pub(crate) fn fold_title(text: &str) -> Vec<String> {
+    let folded: String = text
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .collect();
+    folded
+        .split(|c: char| !(c.is_alphabetic() || c.is_numeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The plain text of a ProseMirror document, for the search index: a depth-first walk
+/// that concatenates every `text` node and adds a space after each block and each
+/// `hardBreak`, then collapses whitespace.
+pub(crate) fn plain_text(node: &serde_json::Value) -> String {
+    fn walk(node: &serde_json::Value, out: &mut String) {
+        let kind = node.get("type").and_then(serde_json::Value::as_str);
+        if kind == Some("text") {
+            if let Some(text) = node.get("text").and_then(serde_json::Value::as_str) {
+                out.push_str(text);
+            }
+            return;
+        }
+        if let Some(children) = node.get("content").and_then(serde_json::Value::as_array) {
+            for child in children {
+                walk(child, out);
+            }
+            out.push(' ');
+        }
+        if kind == Some("hardBreak") {
+            out.push(' ');
+        }
+    }
+    let mut out = String::new();
+    walk(node, &mut out);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// One profile's replica file.
+pub struct ReplicaStore {
+    pub(crate) conn: Connection,
+}
+
+impl ReplicaStore {
+    /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
+    pub fn open(path: &Path) -> Result<Self> {
+        let mut conn = Connection::open(path)?;
+        // WAL keeps reads from blocking on writes; foreign_keys is off by default.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {
+        let state = self
+            .conn
+            .query_row(
+                "SELECT access_version, scopes FROM access_state WHERE singleton = 1",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        match state {
+            None => Ok(None),
+            Some((version, scopes)) => Ok(Some(AccessStateDto {
+                access_version: version as f64,
+                scopes: serde_json::from_str(&scopes)?,
+            })),
+        }
+    }
+
+    pub fn set_access_state(&mut self, state: &AccessStateDto) -> Result<()> {
+        let version = to_int(state.access_version, "accessVersion")?;
+        let scopes = serde_json::to_string(&state.scopes)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO access_state (singleton, access_version, scopes)
+             VALUES (1, ?1, ?2)",
+            params![version, scopes],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_cursors(&self) -> Result<Vec<CursorDto>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT scope_key, last_seq FROM sync_cursors ORDER BY scope_key")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(CursorDto {
+                scope_key: r.get(0)?,
+                seq: r.get::<_, i64>(1)? as f64,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// One transaction: every upsert, delete, cursor, hydration entry and child head
+    /// lands, or none does.
+    pub fn apply_batch(&mut self, batch: &LocalBatchDto) -> Result<()> {
+        // Numbers first, so a bad one never opens a transaction.
+        let cursor = match &batch.cursor {
+            Some(c) => Some((c.scope_key.as_str(), to_int(c.seq, "A cursor seq")?)),
+            None => None,
+        };
+        let heads = batch
+            .child_heads
+            .iter()
+            .map(|h| Ok((h, to_int(h.head_rev, "A child head")?)))
+            .collect::<Result<Vec<_>>>()?;
+
+        let tx = self.conn.transaction()?;
+        for row in &batch.upserts {
+            upsert_row(&tx, row)?;
+        }
+        for key in &batch.deletes {
+            delete_row(&tx, key)?;
+        }
+        if let Some((scope_key, seq)) = cursor {
+            tx.execute(
+                "INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?1, ?2)
+                 ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq",
+                params![scope_key, seq],
+            )?;
+        }
+        for root_id in &batch.child_head_deletes {
+            tx.execute("DELETE FROM child_heads WHERE root_id = ?1", [root_id])?;
+        }
+        for (head, head_rev) in heads {
+            tx.execute(
+                "INSERT INTO child_heads (root_id, child, head_rev, scope_key)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(root_id, child) DO UPDATE SET
+                   head_rev = excluded.head_rev, scope_key = excluded.scope_key",
+                params![head.root_id, head.child, head_rev, head.scope_key],
+            )?;
+        }
+        for entry in &batch.hydrate {
+            tx.execute(
+                "INSERT OR REPLACE INTO pending_hydration (root_kind, root_id, scope_key)
+                 VALUES (?1, ?2, ?3)",
+                params![entry.root_kind, entry.root_id, entry.scope_key],
+            )?;
+        }
+        for entry in &batch.hydrated {
+            tx.execute(
+                "DELETE FROM pending_hydration WHERE root_kind = ?1 AND root_id = ?2",
+                params![entry.root_kind, entry.root_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One transaction: the scope's rows, search rows, cursor, pending hydration and child
+    /// heads go, and its outbox items move to the rejected list as `ACCESS_LOST`.
+    pub fn purge_scope(&mut self, scope_key: &str, rejected_at: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO rejected_outbox
+               (operation_id, fn, args, scope_key, created_at, code, message, rejected_at)
+             SELECT operation_id, fn, args, scope_key, created_at, 'ACCESS_LOST', ?2, ?3
+             FROM outbox WHERE scope_key = ?1 ORDER BY created_at, rowid",
+            params![scope_key, ACCESS_LOST_MESSAGE, rejected_at],
+        )?;
+        for sql in [
+            "DELETE FROM outbox WHERE scope_key = ?1",
+            "DELETE FROM rows WHERE scope_key = ?1",
+            "DELETE FROM issue_search_ids WHERE rowid IN
+               (SELECT rowid FROM issue_search WHERE scope_key = ?1)",
+            "DELETE FROM issue_search WHERE scope_key = ?1",
+            "DELETE FROM sync_cursors WHERE scope_key = ?1",
+            "DELETE FROM pending_hydration WHERE scope_key = ?1",
+            "DELETE FROM child_heads WHERE scope_key = ?1",
+        ] {
+            tx.execute(sql, [scope_key])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get_row(&self, table: &str, id: &str) -> Result<Option<LocalRowDto>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND id = ?2",
+                params![table, id],
+                row_dto,
+            )
+            .optional()?)
+    }
+
+    pub fn list_rows(&self, table: &str, scope_key: Option<&str>) -> Result<Vec<LocalRowDto>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT tbl, id, scope_key, rev, data FROM rows
+             WHERE tbl = ?1 AND (?2 IS NULL OR scope_key = ?2) ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map(params![table, scope_key], row_dto)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Issues whose title has every query word as a prefix of one of its words, not
+    /// archived, newest first, at most 50. The body column never matches.
+    pub fn search_issues(&self, text: &str) -> Result<Vec<LocalRowDto>> {
+        let words = fold_title(text);
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = words
+            .iter()
+            .map(|word| format!("title:\"{}\"*", word.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let mut stmt = self.conn.prepare(
+            "SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
+             WHERE r.tbl = 'issues'
+               AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?1)
+               AND json_extract(r.data, '$.archivedAt') IS NULL
+             ORDER BY json_extract(r.data, '$.updatedAt') DESC, r.id ASC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![query, SEARCH_LIMIT], row_dto)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The outbox insert and the optimistic row upsert, both or neither.
+    pub fn enqueue(
+        &mut self,
+        item: &OutboxItemDto,
+        optimistic: Option<&LocalRowDto>,
+    ) -> Result<()> {
+        let created_at = to_int(item.created_at, "createdAt")?;
+        let attempts = to_int(item.attempts, "attempts")?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                item.operation_id,
+                item.fn_name,
+                item.args_json,
+                item.scope_key,
+                created_at,
+                attempts
+            ],
+        )?;
+        if let Some(row) = optimistic {
+            upsert_row(&tx, row)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_outbox(&self) -> Result<Vec<OutboxItemDto>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT operation_id, fn, args, scope_key, created_at, attempts
+             FROM outbox ORDER BY created_at, rowid",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(OutboxItemDto {
+                operation_id: r.get(0)?,
+                fn_name: r.get(1)?,
+                args_json: r.get(2)?,
+                scope_key: r.get(3)?,
+                created_at: r.get::<_, i64>(4)? as f64,
+                attempts: r.get::<_, i64>(5)? as f64,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn remove_outbox(&mut self, operation_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM outbox WHERE operation_id = ?1", [operation_id])?;
+        Ok(())
+    }
+
+    /// Adds 1 to the item's `attempts` and returns the new count.
+    pub fn bump_attempts(&mut self, operation_id: &str) -> Result<i64> {
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ?1",
+            [operation_id],
+        )?;
+        if changed == 0 {
+            return Err(ReplicaError::Invalid(format!(
+                "No outbox item {operation_id}"
+            )));
+        }
+        let attempts = tx.query_row(
+            "SELECT attempts FROM outbox WHERE operation_id = ?1",
+            [operation_id],
+            |r| r.get(0),
+        )?;
+        tx.commit()?;
+        Ok(attempts)
+    }
+
+    /// Moves the item from the outbox to the rejected list.
+    pub fn reject(
+        &mut self,
+        item: &OutboxItemDto,
+        code: &str,
+        message: &str,
+        rejected_at: i64,
+    ) -> Result<()> {
+        let created_at = to_int(item.created_at, "createdAt")?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM outbox WHERE operation_id = ?1",
+            [&item.operation_id],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO rejected_outbox
+               (operation_id, fn, args, scope_key, created_at, code, message, rejected_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                item.operation_id,
+                item.fn_name,
+                item.args_json,
+                item.scope_key,
+                created_at,
+                code,
+                message,
+                rejected_at
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_rejected(&self) -> Result<Vec<RejectedItemDto>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT operation_id, fn, args, scope_key, created_at, code, message, rejected_at
+             FROM rejected_outbox ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(RejectedItemDto {
+                operation_id: r.get(0)?,
+                fn_name: r.get(1)?,
+                args_json: r.get(2)?,
+                scope_key: r.get(3)?,
+                created_at: r.get::<_, i64>(4)? as f64,
+                // The attempts a rejected item had are not kept; the engine never reads them.
+                attempts: 0.0,
+                code: r.get(5)?,
+                message: r.get(6)?,
+                rejected_at: r.get::<_, i64>(7)? as f64,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn dismiss_rejected(&mut self, operation_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM rejected_outbox WHERE operation_id = ?1",
+            [operation_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_pending_hydration(&self) -> Result<Vec<RootKeyDto>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT root_kind, root_id FROM pending_hydration ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(RootKeyDto {
+                root_kind: r.get(0)?,
+                root_id: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn get_child_head(&self, root_id: &str, child: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT head_rev FROM child_heads WHERE root_id = ?1 AND child = ?2",
+                params![root_id, child],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Empties every table in one transaction and keeps the connection.
+    pub fn clear(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for table in [
+            "rows",
+            "sync_cursors",
+            "access_state",
+            "outbox",
+            "rejected_outbox",
+            "pending_hydration",
+            "child_heads",
+            "issue_search",
+            "issue_search_ids",
+        ] {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn row_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalRowDto> {
+    Ok(LocalRowDto {
+        table: r.get(0)?,
+        id: r.get(1)?,
+        scope_key: r.get(2)?,
+        rev: r.get::<_, i64>(3)? as f64,
+        data_json: r.get(4)?,
+    })
+}
+
+/// Writes one `rows` row and keeps the search index in step. The `json_valid` CHECK on
+/// `rows.data` rejects bad JSON inside SQL, before anything else reads it.
+fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
+    if row.table.is_empty() || row.id.is_empty() {
+        return Err(ReplicaError::Invalid(
+            "A row needs a table and an id".to_string(),
+        ));
+    }
+    let rev = to_int(row.rev, "rev")?;
+    tx.execute(
+        "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(tbl, id) DO UPDATE SET
+           scope_key = excluded.scope_key, rev = excluded.rev, data = excluded.data",
+        params![row.table, row.id, row.scope_key, rev, row.data_json],
+    )?;
+    match row.table.as_str() {
+        "issues" => {
+            // Read the title back through SQL so Rust never parses an issue's JSON.
+            let title: Value = tx.query_row(
+                "SELECT json_extract(data, '$.title') FROM rows WHERE tbl = 'issues' AND id = ?1",
+                [&row.id],
+                |r| r.get(0),
+            )?;
+            let words = match title {
+                Value::Text(text) => fold_title(&text).join(" "),
+                _ => String::new(),
+            };
+            merge_search(tx, &row.id, &row.scope_key, true, Some(&words), None)?;
+        }
+        "bodies" => {
+            // The one place Rust parses a synced row: the body's text feeds the index.
+            let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
+            let root_id = data
+                .get("rootId")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(&row.id);
+            let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
+            merge_search(tx, root_id, &row.scope_key, false, None, Some(&text))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
+    tx.execute(
+        "DELETE FROM rows WHERE tbl = ?1 AND id = ?2",
+        params![key.table, key.id],
+    )?;
+    match key.table.as_str() {
+        "issues" => {
+            drop_search(tx, &key.id)?;
+        }
+        "bodies" => {
+            // Only an existing search row is touched; one left with no title and no body
+            // (a body that arrived before its issue) goes away.
+            if let Some((_, title, _, scope_key)) = find_search(tx, &key.id)? {
+                if title.is_empty() {
+                    drop_search(tx, &key.id)?;
+                } else {
+                    merge_search(tx, &key.id, &scope_key, false, None, Some(""))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn find_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String, String)>> {
+    Ok(tx
+        .query_row(
+            "SELECT s.rowid, s.title, s.body, s.scope_key
+             FROM issue_search_ids m JOIN issue_search s ON s.rowid = m.rowid WHERE m.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?)
+}
+
+fn drop_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    if let Some((rowid, ..)) = find_search(tx, id)? {
+        tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
+    }
+    tx.execute("DELETE FROM issue_search_ids WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// FTS5 has no update in place: read the old search row, delete it by rowid and insert the
+/// merged one under the same rowid. `title` and `body` replace the stored column when
+/// given; `scope_key` replaces the stored one only when `set_scope` (an issue's scope is the
+/// truth, a body's is only a placeholder for a body that arrived first).
+fn merge_search(
+    tx: &Transaction<'_>,
+    id: &str,
+    scope_key: &str,
+    set_scope: bool,
+    title: Option<&str>,
+    body: Option<&str>,
+) -> Result<()> {
+    let (rowid, old_title, old_body, old_scope) = match find_search(tx, id)? {
+        Some((rowid, title, body, scope)) => {
+            tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
+            (rowid, title, body, scope)
+        }
+        None => {
+            tx.execute("INSERT INTO issue_search_ids (id) VALUES (?1)", [id])?;
+            (
+                tx.last_insert_rowid(),
+                String::new(),
+                String::new(),
+                scope_key.to_string(),
+            )
+        }
+    };
+    tx.execute(
+        "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            rowid,
+            id,
+            if set_scope { scope_key } else { &old_scope },
+            title.unwrap_or(&old_title),
+            body.unwrap_or(&old_body)
+        ],
+    )?;
+    Ok(())
+}

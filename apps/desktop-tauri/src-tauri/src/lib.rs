@@ -1,6 +1,7 @@
 mod bindings;
 mod db;
 mod error;
+mod replica;
 mod settings;
 mod todos;
 mod tray;
@@ -28,6 +29,7 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
 
             app.manage(todos::Db(Mutex::new(db::open(&data_dir.join("app.db"))?)));
+            app.manage(replica::Replicas::default());
 
             let store = settings::SettingsStore::load(config_dir.join("settings.json"));
             let initial = store.get();

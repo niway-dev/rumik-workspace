@@ -4,6 +4,7 @@
 
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
+use crate::replica::commands as replica;
 use crate::{settings, todos};
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -18,6 +19,26 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::settings_get,
             settings::settings_set_locale,
             settings::settings_set_theme,
+            replica::replica_open,
+            replica::replica_close,
+            replica::replica_clear,
+            replica::replica_get_access_state,
+            replica::replica_set_access_state,
+            replica::replica_get_cursors,
+            replica::replica_apply_batch,
+            replica::replica_purge_scope,
+            replica::replica_get_row,
+            replica::replica_list_rows,
+            replica::replica_search_issues,
+            replica::replica_enqueue,
+            replica::replica_list_outbox,
+            replica::replica_remove_outbox,
+            replica::replica_bump_attempts,
+            replica::replica_reject,
+            replica::replica_list_rejected,
+            replica::replica_dismiss_rejected,
+            replica::replica_list_pending_hydration,
+            replica::replica_get_child_head,
         ])
         .events(collect_events![settings::SettingsChanged])
         // A failed command rejects the promise, like any async call — which is
