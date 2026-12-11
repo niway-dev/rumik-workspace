@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
+    "@rumik/application": "workspace:*",
     "@rumik/config": "workspace:*",
     "convex-test": "0.0.76",
     "typescript": "catalog:",

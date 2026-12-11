@@ -1,7 +1,7 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: { todos: "src/todos/index.ts" },
+  entry: { index: "src/todos/index.ts", sync: "src/sync/index.ts" },
 
   exports: {
     devExports: true,

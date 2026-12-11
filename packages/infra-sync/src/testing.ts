@@ -1,0 +1,258 @@
+import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
+import { describe, expect, it } from "vitest";
+
+const row = (table: string, id: string, scopeKey: string, data: Record<string, unknown> = {}) =>
+  ({ table, id, scopeKey, rev: 1, data: { id, scopeKey, ...data } }) satisfies LocalRow;
+
+const item = (operationId: string, scopeKey: string, createdAt = 1): OutboxItem => ({
+  operationId,
+  fn: "issues:update",
+  args: { operationId, title: `text of ${operationId}` },
+  scopeKey,
+  createdAt,
+  attempts: 0,
+});
+
+const issue = (id: string, title: string, extra: Record<string, unknown> = {}) =>
+  row("issues", id, "team:A", { title, updatedAt: 10, ...extra });
+
+/** The behavior every `ILocalStore` must have. The engine relies on each case. */
+export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
+  describe("ILocalStore contract", () => {
+    it("starts empty", async () => {
+      const store = await make();
+      expect(await store.getAccessState()).toBeNull();
+      expect(await store.getCursors()).toEqual({});
+      expect(await store.getRow("issues", "x")).toBeNull();
+      expect(await store.listRows("issues")).toEqual([]);
+      expect(await store.listOutbox()).toEqual([]);
+      expect(await store.listRejected()).toEqual([]);
+      expect(await store.listPendingHydration()).toEqual([]);
+    });
+
+    it("round-trips the access state", async () => {
+      const store = await make();
+      await store.setAccessState({ accessVersion: 3, scopes: ["ws", "team:A"] });
+      expect(await store.getAccessState()).toEqual({ accessVersion: 3, scopes: ["ws", "team:A"] });
+    });
+
+    it("applies upserts, deletes, cursor and hydration in one batch", async () => {
+      const store = await make();
+      await store.applyBatch({
+        upserts: [row("issues", "i1", "team:A"), row("issues", "i2", "team:B")],
+        deletes: [],
+        cursor: { scopeKey: "team:A", seq: 4 },
+        hydrate: [{ rootKind: "issue", rootId: "i9", scopeKey: "team:A" }],
+      });
+      expect((await store.getRow("issues", "i1"))?.scopeKey).toBe("team:A");
+      expect(await store.getCursors()).toEqual({ "team:A": 4 });
+      expect(await store.listPendingHydration()).toEqual([{ rootKind: "issue", rootId: "i9" }]);
+      expect((await store.listRows("issues", { scopeKey: "team:B" })).map((r) => r.id)).toEqual([
+        "i2",
+      ]);
+      expect(await store.listRows("issues")).toHaveLength(2);
+
+      await store.applyBatch({
+        upserts: [],
+        deletes: [{ table: "issues", id: "i1" }],
+        cursor: { scopeKey: "team:A", seq: 5 },
+        hydrated: [{ rootKind: "issue", rootId: "i9" }],
+      });
+      expect(await store.getRow("issues", "i1")).toBeNull();
+      expect(await store.getCursors()).toEqual({ "team:A": 5 });
+      expect(await store.listPendingHydration()).toEqual([]);
+    });
+
+    it("applyBatch is atomic: a bad batch changes nothing", async () => {
+      const store = await make();
+      await expect(
+        store.applyBatch({
+          upserts: [row("issues", "i1", "team:A")],
+          deletes: [],
+          cursor: { scopeKey: "team:A", seq: Number.NaN },
+        }),
+      ).rejects.toThrow();
+      expect(await store.getRow("issues", "i1")).toBeNull();
+      expect(await store.getCursors()).toEqual({});
+    });
+
+    it("returns copies, so a caller cannot edit the store by mutating a result", async () => {
+      const store = await make();
+      await store.applyBatch({
+        upserts: [row("issues", "i1", "team:A", { title: "A" })],
+        deletes: [],
+      });
+      const first = await store.getRow("issues", "i1");
+      first!.data.title = "changed";
+      expect((await store.getRow("issues", "i1"))?.data.title).toBe("A");
+    });
+
+    it("enqueue stores the item and the optimistic row together", async () => {
+      const store = await make();
+      await store.enqueue(item("o1", "team:A"), row("issues", "i1", "team:A", { title: "draft" }));
+      expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["o1"]);
+      expect((await store.getRow("issues", "i1"))?.data.title).toBe("draft");
+    });
+
+    it("enqueue is atomic: a rejected item leaves no optimistic row", async () => {
+      const store = await make();
+      await store.enqueue(item("o1", "team:A"));
+      await expect(
+        store.enqueue(item("o1", "team:A"), row("issues", "i2", "team:A")),
+      ).rejects.toThrow();
+      expect(await store.getRow("issues", "i2")).toBeNull();
+      expect(await store.listOutbox()).toHaveLength(1);
+    });
+
+    it("lists the outbox in createdAt order", async () => {
+      const store = await make();
+      await store.enqueue(item("late", "ws", 30));
+      await store.enqueue(item("early", "ws", 10));
+      await store.enqueue(item("mid", "ws", 20));
+      expect((await store.listOutbox()).map((i) => i.operationId)).toEqual([
+        "early",
+        "mid",
+        "late",
+      ]);
+    });
+
+    it("bumps attempts and removes items", async () => {
+      const store = await make();
+      await store.enqueue(item("o1", "ws"));
+      expect(await store.bumpAttempts("o1")).toBe(1);
+      expect(await store.bumpAttempts("o1")).toBe(2);
+      expect((await store.listOutbox())[0]?.attempts).toBe(2);
+      await store.removeOutbox("o1");
+      expect(await store.listOutbox()).toEqual([]);
+    });
+
+    it("reject moves an item to the rejected list and keeps its args", async () => {
+      const store = await make();
+      const queued = item("o1", "team:A");
+      await store.enqueue(queued);
+      await store.reject(queued, "VALIDATION", "Title is required", 99);
+      expect(await store.listOutbox()).toEqual([]);
+      expect(await store.listRejected()).toEqual([
+        { ...queued, code: "VALIDATION", message: "Title is required", rejectedAt: 99 },
+      ]);
+      await store.dismissRejected("o1");
+      expect(await store.listRejected()).toEqual([]);
+    });
+
+    it("purgeScope drops one scope and moves its outbox items to rejected", async () => {
+      const store = await make();
+      await store.applyBatch({
+        upserts: [
+          row("issues", "a1", "team:A"),
+          row("statuses", "a2", "team:A"),
+          row("issues", "b1", "team:B"),
+        ],
+        deletes: [],
+        cursor: { scopeKey: "team:A", seq: 7 },
+        hydrate: [
+          { rootKind: "issue", rootId: "ha", scopeKey: "team:A" },
+          { rootKind: "issue", rootId: "hb", scopeKey: "team:B" },
+        ],
+      });
+      await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:B", seq: 2 } });
+      const first = item("o1", "team:A", 1);
+      const second = item("o2", "team:A", 2);
+      await store.enqueue(first);
+      await store.enqueue(second);
+      await store.enqueue(item("o3", "team:B", 3));
+
+      await store.purgeScope("team:A", 500);
+
+      expect(await store.listRows("issues")).toHaveLength(1);
+      expect(await store.listRows("statuses")).toEqual([]);
+      expect(await store.getCursors()).toEqual({ "team:B": 2 });
+      expect(await store.listPendingHydration()).toEqual([{ rootKind: "issue", rootId: "hb" }]);
+      expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["o3"]);
+      const rejected = await store.listRejected();
+      expect(rejected.map((i) => i.operationId)).toEqual(["o1", "o2"]);
+      expect(rejected[0]).toMatchObject({
+        args: first.args,
+        code: "ACCESS_LOST",
+        message: "You lost access to this scope.",
+        rejectedAt: 500,
+      });
+    });
+
+    describe("searchIssues", () => {
+      it("matches word prefixes, folds case and diacritics", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [
+            issue("i1", "Café menu redesign"),
+            issue("i2", "Año nuevo"),
+            issue("i3", "Naïve test 2"),
+            issue("i4", "Unrelated"),
+          ],
+          deletes: [],
+        });
+        const ids = async (text: string) => (await store.searchIssues(text)).map((r) => r.id);
+        expect(await ids("cafe")).toEqual(["i1"]);
+        expect(await ids("CAF")).toEqual(["i1"]);
+        expect(await ids("ano")).toEqual(["i2"]);
+        expect(await ids("naive te")).toEqual(["i3"]);
+        expect(await ids("redes caf")).toEqual(["i1"]);
+        expect(await ids("afe")).toEqual([]);
+        expect(await ids("cafe nuevo")).toEqual([]);
+        expect(await ids("   ")).toEqual([]);
+      });
+
+      it("excludes archived issues and rows with no title", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [
+            issue("i1", "Alpha"),
+            issue("i2", "Alpha archived", { archivedAt: 5 }),
+            row("issues", "i3", "team:A", {}),
+          ],
+          deletes: [],
+        });
+        expect((await store.searchIssues("alpha")).map((r) => r.id)).toEqual(["i1"]);
+      });
+
+      it("sorts by updatedAt DESC then id ASC and returns at most 50", async () => {
+        const store = await make();
+        const rows = [
+          issue("b", "Task", { updatedAt: 5 }),
+          issue("a", "Task", { updatedAt: 5 }),
+          issue("c", "Task", { updatedAt: 9 }),
+        ];
+        for (let i = 0; i < 60; i += 1)
+          rows.push(issue(`z${String(i).padStart(2, "0")}`, "Task", { updatedAt: 1 }));
+        await store.applyBatch({ upserts: rows, deletes: [] });
+        const found = await store.searchIssues("task");
+        expect(found).toHaveLength(50);
+        expect(found.slice(0, 3).map((r) => r.id)).toEqual(["c", "a", "b"]);
+        expect(found[3]?.id).toBe("z00");
+      });
+    });
+
+    it("clear empties everything, outbox and rejected included", async () => {
+      const store = await make();
+      await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
+      await store.applyBatch({
+        upserts: [row("issues", "i1", "ws")],
+        deletes: [],
+        cursor: { scopeKey: "ws", seq: 1 },
+        hydrate: [{ rootKind: "issue", rootId: "x", scopeKey: "ws" }],
+      });
+      await store.enqueue(item("o1", "ws"));
+      const rejected = item("o2", "ws");
+      await store.enqueue(rejected);
+      await store.reject(rejected, "VALIDATION", "no", 1);
+
+      await store.clear();
+
+      expect(await store.getAccessState()).toBeNull();
+      expect(await store.getCursors()).toEqual({});
+      expect(await store.listRows("issues")).toEqual([]);
+      expect(await store.listOutbox()).toEqual([]);
+      expect(await store.listRejected()).toEqual([]);
+      expect(await store.listPendingHydration()).toEqual([]);
+    });
+  });
+}

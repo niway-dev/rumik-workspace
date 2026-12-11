@@ -112,10 +112,11 @@
       "name": "@rumik/application",
       "version": "1.0.0",
       "dependencies": {
+        "@rumik/domain": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@rumik/domain": "workspace:*",
+        "@rumik/infra-sync": "workspace:*",
         "@types/node": "^22.14.1",
         "tsdown": "catalog:",
         "typescript": "catalog:",
@@ -139,6 +140,7 @@
       },
       "devDependencies": {
         "@edge-runtime/vm": "5.0.0",
+        "@rumik/application": "workspace:*",
         "@rumik/config": "workspace:*",
         "convex-test": "0.0.76",
         "typescript": "catalog:",
@@ -174,6 +176,20 @@
       },
       "peerDependencies": {
         "react": "^19",
+      },
+    },
+    "packages/infra-sync": {
+      "name": "@rumik/infra-sync",
+      "version": "1.0.0",
+      "dependencies": {
+        "@rumik/domain": "workspace:*",
+        "convex": "catalog:",
+      },
+      "devDependencies": {
+        "@types/node": "^22.14.1",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
       },
     },
     "packages/markdown": {
@@ -827,6 +843,8 @@
     "@rumik/domain": ["@rumik/domain@workspace:packages/domain"],
 
     "@rumik/i18n": ["@rumik/i18n@workspace:packages/i18n"],
+
+    "@rumik/infra-sync": ["@rumik/infra-sync@workspace:packages/infra-sync"],
 
     "@rumik/markdown": ["@rumik/markdown@workspace:packages/markdown"],
 
