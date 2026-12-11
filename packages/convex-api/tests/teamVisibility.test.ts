@@ -1,6 +1,7 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
+import { feedSetup } from "./feed";
 import { newTest, seedWorkspace } from "./helpers";
 
 describe("teamVisibility", () => {
@@ -96,6 +97,69 @@ describe("teamVisibility", () => {
         title: "secret",
       });
       expect((await as.query(api.labels.listLabels, w)).map((l) => l.id)).toContain(label.labelId);
+    }
+  });
+
+  it("teamVisibility hides team B from the feed", async () => {
+    const { t, s, w, as, olivia, heads, pull, bootstrap, bootstrapAll, issue } = await feedSetup();
+    const scopeB = `team:${s.teamB}`;
+    const secret = await issue(olivia, s.teamB, { title: "secret B issue" });
+    const label = await olivia.mutation(api.labels.createLabel, {
+      ...w,
+      operationId: newLogicalId(),
+      scopeKey: scopeB,
+      name: "b only",
+      color: "#123456",
+    });
+
+    // Every operation of B in the log: the proof that there is something to hide.
+    const bOps = await t.run(async (ctx) =>
+      (await ctx.db.query("operations").collect()).filter((op) => op.scopeKey === scopeB),
+    );
+    expect(bOps.length).toBeGreaterThan(5);
+
+    const feedOf = async (who: ReturnType<typeof as>) => {
+      const h = await heads(who);
+      // A client that holds every scope it may and asks for everything from the start.
+      const cursors = Object.fromEntries(Object.keys(h.heads).map((key) => [key, 0]));
+      const result = await pull(who, h.accessVersion, cursors);
+      if (result.kind !== "ok") throw new Error("expected ok");
+      return { heads: h.heads, scopes: result.scopes };
+    };
+    const touchesB = (feed: Awaited<ReturnType<typeof feedOf>>) =>
+      feed.scopes.some((scope) =>
+        scope.ops.some(
+          (op) =>
+            op.scopeKey === scopeB ||
+            op.fromScopeKey === scopeB ||
+            JSON.stringify(op.patch).includes(secret) ||
+            JSON.stringify(op.patch).includes(label.labelId),
+        ),
+      );
+
+    // Alice (team A only) and Carol (admin, in no team, so B is readable but not warm): nothing of B.
+    for (const person of [s.alice, s.carol]) {
+      const who = as(person);
+      const feed = await feedOf(who);
+      expect(Object.keys(feed.heads)).not.toContain(scopeB);
+      expect(touchesB(feed)).toBe(false);
+      await expect(bootstrap(who, scopeB)).rejects.toMatchObject({ data: { code: "ACCESS_LOST" } });
+      // The rows of ws and A that she bootstraps hold no row of B either.
+      for (const scopeKey of Object.keys(feed.heads)) {
+        const rows = (await bootstrapAll(who, scopeKey)).rows;
+        expect(JSON.stringify(rows)).not.toContain(secret);
+        expect(JSON.stringify(rows)).not.toContain(label.labelId);
+      }
+    }
+
+    // Bob (A and B) and Olivia (owner, leads both) are warm in B and receive its operations.
+    for (const person of [s.bob, s.olivia]) {
+      const who = as(person);
+      const feed = await feedOf(who);
+      expect(Object.keys(feed.heads)).toContain(scopeB);
+      expect(touchesB(feed)).toBe(true);
+      const rows = (await bootstrapAll(who, scopeB)).rows;
+      expect(rows.some((entry) => entry.row.id === secret)).toBe(true);
     }
   });
 });

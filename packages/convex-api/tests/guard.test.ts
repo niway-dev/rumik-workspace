@@ -334,6 +334,7 @@ const baseOp = {
   scopeKey: "ws",
   rootKind: "issue",
   rootId: ROOT_ID,
+  rootRev: 1,
   entityKind: "issue",
   entityId: ROOT_ID,
   patch: { title: "x" },
@@ -393,7 +394,7 @@ describe("Sys", () => {
     });
     expect(first?.operationId).toMatch(/^[0-9a-f]{8}-/);
     expect(second).toMatchObject({ operationId: "op-explicit", source: "cli" });
-    expect(second).not.toHaveProperty("rootRev");
+    expect(second).toHaveProperty("rootRev", 1);
     expect(pointer).toMatchObject({ seq: 3, kind: "pointer", patch: { child: "c", headRev: 3 } });
 
     // A duplicate operationId is refused, even in another scope, and writes nothing.
@@ -455,6 +456,24 @@ describe("Sys", () => {
       return { appended, count: (await ctx.db.query("operations").collect()).length };
     });
     expect(result).toEqual({ appended: { seq: 1 }, count: 1 });
+  });
+
+  it("appendOperation refuses an unregistered root kind and a missing rootRev", async () => {
+    const t = newTest();
+    await insertWorkspace(t);
+    await insertMember(t);
+    const refused = (op: Record<string, unknown>) =>
+      t.run(async (ctx) => {
+        const { sys } = await buildGuardedCtx(ctx, identityOf(), WORKSPACE_ID);
+        await sys.appendOperation({ ...baseOp, ...op } as never);
+      });
+    await expect(refused({ rootKind: "invitation" })).rejects.toMatchObject({
+      data: { code: "INTERNAL" },
+    });
+    await expect(refused({ rootRev: undefined })).rejects.toMatchObject({
+      data: { code: "INTERNAL" },
+    });
+    expect(await t.run((ctx) => ctx.db.query("operations").collect())).toHaveLength(0);
   });
 
   it("allocateIssueNumber throws INTERNAL without a counter row", async () => {

@@ -17,6 +17,7 @@ import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { policy, serverOnlyRules, toRules } from "./policy";
+import { isRootKind, type RootKind } from "./rootKinds";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
 export type Access = {
@@ -118,10 +119,16 @@ export async function computeAuth(
  * An operation without its actor. `operationId` defaults to a fresh `newLogicalId()` per call and
  * `source` to `"app"`.
  */
-export type AppendOperationInput = Omit<OperationEnvelope, "actor" | "operationId" | "source"> & {
+export type AppendOperationInput = Omit<
+  OperationEnvelope,
+  "actor" | "operationId" | "source" | "rootKind"
+> & {
+  /** A registered root kind (`ROOT_KINDS`); the feed refuses to serve anything else. */
+  rootKind: RootKind;
   operationId?: string;
   source?: OperationSource;
-  rootRev?: number;
+  /** The root's `rev` after the write; every writer sets it (a static test enforces that). */
+  rootRev: number;
 };
 
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
@@ -210,6 +217,14 @@ export async function appendOperationWith(
   op: AppendOperationInput,
 ): Promise<{ seq: number }> {
   const { rootRev, ...envelope } = op;
+  // The feed refuses to serve an operation without these, so refuse to write one (a bad writer fails
+  // its own mutation instead of poisoning every later `syncPull` of the scope).
+  if (!isRootKind(envelope.rootKind)) {
+    throw appError("INTERNAL", "Operation names an unregistered root kind");
+  }
+  if (!Number.isInteger(rootRev)) {
+    throw appError("INTERNAL", "Operation without rootRev");
+  }
   assertScopeKey(envelope.scopeKey);
   if (envelope.fromScopeKey !== undefined) assertScopeKey(envelope.fromScopeKey);
 
@@ -249,7 +264,7 @@ export async function appendOperationWith(
     operationId,
     seq,
     patch: envelope.kind === "pointer" ? { ...envelope.patch, headRev: seq } : envelope.patch,
-    ...(rootRev === undefined ? {} : { rootRev }),
+    rootRev,
     actor,
     source: envelope.source ?? "app",
     createdAt: Date.now(),

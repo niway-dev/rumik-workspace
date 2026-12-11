@@ -61,7 +61,7 @@ export async function createTeamRows(
     rootRev: 1,
     entityKind: "team",
     entityId: teamId,
-    patch: { name: team.name, key: team.key, defaultStatusId: team.defaultStatusId },
+    patch: team,
   });
 
   const teamMember = {
@@ -85,7 +85,7 @@ export async function createTeamRows(
     rootRev: 1,
     entityKind: "teamMember",
     entityId: teamMemberId,
-    patch: { teamId, memberId: teamMember.memberId, role: teamMember.role },
+    patch: teamMember,
   });
 
   await insertDefaultStatuses(writers, workspaceId, actor, teamId, statusIds);
@@ -301,7 +301,7 @@ export async function writeTeamMember(
       rootRev: 1,
       entityKind: "teamMember",
       entityId: id,
-      patch: { teamId, memberId, role },
+      patch: row,
     });
   } else {
     const rev = existing.rev + 1;
