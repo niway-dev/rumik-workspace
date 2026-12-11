@@ -7,7 +7,13 @@ import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireAdmin } from "./access";
 import { createTeamRows } from "./teams";
-import { validateName, validateSlug, validateTimezone, validateUppercaseKey } from "./validation";
+import {
+  validateBranchNameTemplate,
+  validateName,
+  validateSlug,
+  validateTimezone,
+  validateUppercaseKey,
+} from "./validation";
 
 export type CreateWorkspaceInput = {
   name: string;
@@ -149,6 +155,8 @@ export async function getWorkspace(ctx: { db: GenericDatabaseReader<DataModel> }
     slug: workspace.slug,
     issuePrefix: workspace.issuePrefix,
     timezone: workspace.timezone,
+    /** `null` while the workspace uses the default template. */
+    branchNameTemplate: workspace.branchNameTemplate ?? null,
     me: {
       memberId: access.member.id,
       role: access.member.role,
@@ -165,12 +173,12 @@ export async function updateWorkspace(
     sys: { appendOperation: (op: Parameters<typeof appendOperationWith>[3]) => Promise<unknown> };
   },
   access: Access,
-  input: { name?: string; timezone?: string },
+  input: { name?: string; timezone?: string; branchNameTemplate?: string | null },
 ): Promise<null> {
   requireAdmin(access);
   const workspace = await loadWorkspace(ctx, access.workspaceId);
 
-  const patch: { name?: string; timezone?: string } = {};
+  const patch: { name?: string; timezone?: string; branchNameTemplate?: string | null } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");
     if (name !== workspace.name) patch.name = name;
@@ -179,10 +187,24 @@ export async function updateWorkspace(
     const timezone = validateTimezone(input.timezone);
     if (timezone !== workspace.timezone) patch.timezone = timezone;
   }
+  if (input.branchNameTemplate !== undefined) {
+    // `null` goes back to the default; it reaches clients as an explicit `null`, like a cleared lease.
+    const template =
+      input.branchNameTemplate === null
+        ? null
+        : validateBranchNameTemplate(input.branchNameTemplate);
+    if (template !== (workspace.branchNameTemplate ?? null)) patch.branchNameTemplate = template;
+  }
   if (Object.keys(patch).length === 0) return null;
 
   const rev = workspace.rev + 1;
-  await ctx.db.patch(workspace._id, { ...patch, rev, updatedAt: Date.now() });
+  await ctx.db.patch(workspace._id, {
+    ...patch,
+    // A `null` template removes the stored field (patching with `undefined` unsets it).
+    ...(patch.branchNameTemplate === null ? { branchNameTemplate: undefined } : {}),
+    rev,
+    updatedAt: Date.now(),
+  } as Parameters<typeof ctx.db.patch<"workspaces">>[1]);
   await ctx.sys.appendOperation({
     kind: "update",
     scopeKey: scopeKey.ws(),

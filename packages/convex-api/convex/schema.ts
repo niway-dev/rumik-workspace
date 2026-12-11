@@ -23,6 +23,8 @@ export default defineSchema({
     issuePrefix: v.string(),
     previousPrefixes: v.array(v.string()),
     timezone: v.string(),
+    /** Branch name template (`{type}/{key}-{slug}` when absent); validated to hold `{key}` or `{KEY}`. */
+    branchNameTemplate: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
     .index("by_slug", ["slug"])
