@@ -1,0 +1,128 @@
+import { ConvexProviderWithAuth } from "convex/react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { SettingsProvider } from "@/app/settings-context";
+import { I18nRoot } from "@/app/i18n-root";
+import type { GateAuthClient, GateConvexClient } from "../account-gate";
+
+export const USER_DOC_ID = "user-doc-1";
+export const WORKSPACE_A = { workspaceId: "ws-a", name: "Acme", slug: "acme", role: "owner" };
+export const WORKSPACE_B = { workspaceId: "ws-b", name: "Beta", slug: "beta", role: "member" };
+
+type Session = { data: { user: { id: string; email: string } } | null; isPending: boolean };
+export const SIGNED_IN: Session = {
+  data: { user: { id: "u1", email: "a@x.io" } },
+  isPending: false,
+};
+export const SIGNED_OUT: Session = { data: null, isPending: false };
+export const PENDING: Session = { data: null, isPending: true };
+
+type SignInResult = { data: unknown; error: { code?: string; message?: string } | null };
+
+/** A Better Auth client whose session is a tiny external store, so a sign-in re-renders the gate. */
+export function createFakeAuth(initial: Session) {
+  let session = initial;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const setSession = (next: Session) => {
+    session = next;
+    for (const listener of listeners) listener();
+  };
+  const signIn = {
+    email: vi.fn(async (_input: { email: string; password: string }): Promise<SignInResult> => {
+      setSession(SIGNED_IN);
+      return { data: {}, error: null };
+    }),
+  };
+  const client: GateAuthClient = {
+    useSession: () => useSyncExternalStore(subscribe, () => session),
+    signIn,
+    signOut: vi.fn(async () => {
+      setSession(SIGNED_OUT);
+      return {};
+    }),
+  };
+  return { client, setSession, signIn };
+}
+
+export type FakeConvex = ReturnType<typeof createFakeConvex>;
+
+/** A Convex client the real `useQuery` and the real sync transport can run against. */
+export function createFakeConvex(
+  results: { workspaces?: unknown; currentUser?: unknown } = {
+    workspaces: [WORKSPACE_A],
+    currentUser: { _id: USER_DOC_ID },
+  },
+) {
+  const state = {
+    online: true,
+    results: new Map<string, unknown>([
+      ["workspaces:listMyWorkspaces", results.workspaces],
+      ["auth:getCurrentUser", results.currentUser],
+      // The engine starts a round only when the feed heads have a result, as a live client gives.
+      ["sync:syncHeads", {}],
+    ]),
+    /** Live `watchQuery` subscriptions by function name: the real `useQuery` unsubscribes on "skip". */
+    active: new Map<string, number>(),
+    /** What a sync query answers. The default fails fast: a pending call would hang the engine's `idle()`. */
+    query: vi.fn(async (_name: string, _args: unknown): Promise<unknown> => {
+      throw new ConvexError({ code: "INTERNAL", message: "no server in this test" });
+    }),
+  };
+  const client = {
+    connectionState: () => ({ isWebSocketConnected: state.online }) as never,
+    query: ((ref: never, args: never) => state.query(getFunctionName(ref), args)) as never,
+    mutation: (async () => ({})) as never,
+    watchQuery: ((ref: never) => ({
+      onUpdate: () => {
+        const name = getFunctionName(ref);
+        state.active.set(name, (state.active.get(name) ?? 0) + 1);
+        return () => state.active.set(name, (state.active.get(name) ?? 1) - 1);
+      },
+      localQueryResult: () => state.results.get(getFunctionName(ref)),
+      localQueryLogs: () => undefined,
+      journal: () => undefined,
+    })) as never,
+    setAuth: ((_fetch: unknown, onChange: (authenticated: boolean) => void) => {
+      queueMicrotask(() => onChange(true));
+    }) as never,
+    clearAuth: () => {},
+  } as unknown as GateConvexClient;
+  return { client, state };
+}
+
+export function fakeOpenStore() {
+  const stores: (MemoryLocalStore & { close: ReturnType<typeof vi.fn> })[] = [];
+  const openStore = vi.fn(async (_profile: unknown) => {
+    const store = Object.assign(new MemoryLocalStore(), { close: vi.fn(async () => {}) });
+    stores.push(store);
+    return store;
+  });
+  return { openStore, stores };
+}
+
+/** The same provider order as `main.tsx`, with the Convex auth state the real provider would give. */
+export function Providers({ convex, children }: { convex: FakeConvex; children: ReactNode }) {
+  return (
+    <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+      <I18nRoot>
+        <ConvexProviderWithAuth
+          client={convex.client as never}
+          useAuth={() => ({
+            isLoading: false,
+            isAuthenticated: true,
+            fetchAccessToken: async () => "token",
+          })}
+        >
+          {children}
+        </ConvexProviderWithAuth>
+      </I18nRoot>
+    </SettingsProvider>
+  );
+}

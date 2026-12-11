@@ -2,11 +2,14 @@ import "./assets/base.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { createTauriDesktopApi } from "./api/tauri-desktop-api";
 import { App } from "./app/app";
 import { I18nRoot } from "./app/i18n-root";
 import { SettingsProvider } from "./app/settings-context";
 import { ThemeEffect } from "./app/theme";
+import { authClient } from "./lib/auth-client";
+import { convexClient } from "./lib/convex";
 
 /**
  * Settings are read before the first paint: the persisted locale and theme decide
@@ -22,7 +25,9 @@ async function bootstrap(): Promise<void> {
       <SettingsProvider initialSettings={settings}>
         <ThemeEffect />
         <I18nRoot>
-          <App />
+          <ConvexBetterAuthProvider client={convexClient} authClient={authClient}>
+            <App />
+          </ConvexBetterAuthProvider>
         </I18nRoot>
       </SettingsProvider>
     </StrictMode>,

@@ -1,18 +1,22 @@
 import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { AccountGate } from "@/features/account/account-gate";
+import { IssueList } from "@/features/sync/issue-list";
+import { authClient } from "@/lib/auth-client";
+import { convexClient } from "@/lib/convex";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { TodosPage } from "@/features/todos/todos-page";
 import styles from "./app.module.css";
 
-const TABS = ["todos", "settings"] as const;
+const TABS = ["issues", "todos", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
- * A two-tab shell. Local state is enough here — a router would earn its place
+ * A three-tab shell. Local state is enough here — a router would earn its place
  * once the app has deep links or more than a handful of screens.
  */
 export function App() {
-  const [tab, setTab] = useState<Tab>("todos");
+  const [tab, setTab] = useState<Tab>("issues");
   const t = useTranslations();
 
   return (
@@ -30,14 +34,28 @@ export function App() {
               aria-current={candidate === tab ? "page" : undefined}
               onClick={() => setTab(candidate)}
             >
-              {candidate === "todos" ? t("nav.todos") : t("settings.title")}
+              {candidate === "issues"
+                ? "Issues"
+                : candidate === "todos"
+                  ? t("nav.todos")
+                  : t("settings.title")}
             </button>
           ))}
         </nav>
       </header>
 
       <main className={styles.main}>
-        <div className={styles.content}>{tab === "todos" ? <TodosPage /> : <SettingsPage />}</div>
+        <div className={styles.content}>
+          {tab === "issues" ? (
+            <AccountGate authClient={authClient} convexClient={convexClient}>
+              <IssueList />
+            </AccountGate>
+          ) : tab === "todos" ? (
+            <TodosPage />
+          ) : (
+            <SettingsPage />
+          )}
+        </div>
       </main>
     </div>
   );

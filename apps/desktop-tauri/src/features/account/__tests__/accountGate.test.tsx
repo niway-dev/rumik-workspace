@@ -1,0 +1,323 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFakeApi } from "@/test/fake-api";
+import { AccountGate } from "../account-gate";
+import {
+  PENDING,
+  Providers,
+  SIGNED_IN,
+  SIGNED_OUT,
+  USER_DOC_ID,
+  WORKSPACE_A,
+  WORKSPACE_B,
+  createFakeAuth,
+  createFakeConvex,
+  fakeOpenStore,
+  type FakeConvex,
+} from "./harness";
+
+const PROFILE = { userId: USER_DOC_ID, workspaceId: WORKSPACE_A.workspaceId };
+
+function setup(options: {
+  session?: Parameters<typeof createFakeAuth>[0];
+  convex?: FakeConvex;
+  openStore?: ReturnType<typeof fakeOpenStore>["openStore"];
+}) {
+  const auth = createFakeAuth(options.session ?? SIGNED_IN);
+  const convex = options.convex ?? createFakeConvex();
+  const store = fakeOpenStore();
+  const openStore = options.openStore ?? store.openStore;
+  const view = render(
+    <Providers convex={convex}>
+      <AccountGate
+        authClient={auth.client}
+        convexClient={convex.client}
+        openStore={openStore}
+        webUrl="https://web.example"
+      >
+        <p>workspace area</p>
+      </AccountGate>
+    </Providers>,
+  );
+  return { auth, convex, store, openStore, ...view };
+}
+
+beforeEach(() => {
+  installFakeApi();
+  localStorage.clear();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("account gate routes each state", () => {
+  it("shows a splash while the session is pending", () => {
+    setup({ session: PENDING });
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("shows the sign-in screen when there is no session", () => {
+    setup({ session: SIGNED_OUT });
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("https://web.example/auth/signup")).toBeInTheDocument();
+  });
+
+  it("tells a member without a workspace to create one on the web", async () => {
+    setup({
+      convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
+    });
+    expect(await screen.findByText(/not in a workspace yet/i)).toBeInTheDocument();
+    expect(screen.getByText("https://web.example")).toBeInTheDocument();
+  });
+
+  it("opens the only workspace without a click, with the current user's _id as the profile hash input", async () => {
+    const { openStore } = setup({});
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledTimes(1);
+    expect(openStore).toHaveBeenCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      ...PROFILE,
+    });
+    expect(JSON.parse(localStorage.getItem("rumik.lastProfile") ?? "null")).toEqual(PROFILE);
+  });
+
+  it("opens the cached replica after 3 s offline, whatever the session says", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    const { openStore } = setup({ session: PENDING, convex });
+
+    expect(openStore).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      ...PROFILE,
+    });
+  });
+
+  it("does not open the cached replica when the connection is up at 3 s", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    const { openStore } = setup({ session: PENDING });
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    // The open is async: give it time to happen before asserting that it did not.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(openStore).not.toHaveBeenCalled();
+    expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+  });
+
+  it("asks to connect when offline with no cached replica", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    const { openStore } = setup({ session: SIGNED_OUT, convex });
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(screen.getByText("Connect to the internet to sign in.")).toBeInTheDocument();
+    expect(openStore).not.toHaveBeenCalled();
+  });
+
+  it("shows the open error, the update line and only Sign out when the replica cannot open", async () => {
+    const failing = vi.fn(async () => {
+      throw new Error("NewerSchema: replica schema 9 is newer than 1");
+    });
+    const { auth } = setup({ openStore: failing });
+
+    expect(await screen.findByText(/NewerSchema/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This local data was written by a newer version of Rumik. Update the app to open it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+    expect(localStorage.getItem("rumik.lastProfile")).toBeNull();
+  });
+
+  it("does not subscribe to the workspace queries while signed out or once a replica is open", async () => {
+    const convex = createFakeConvex();
+    const { unmount } = setup({ session: SIGNED_OUT, convex });
+    expect(convex.state.active.get("workspaces:listMyWorkspaces") ?? 0).toBe(0);
+    expect(convex.state.active.get("auth:getCurrentUser") ?? 0).toBe(0);
+    unmount();
+
+    const open = createFakeConvex();
+    setup({ convex: open });
+    await screen.findByText("workspace area");
+    expect(open.state.active.get("workspaces:listMyWorkspaces") ?? 0).toBe(0);
+    expect(open.state.active.get("auth:getCurrentUser") ?? 0).toBe(0);
+  });
+
+  it("returns to sign-in when the engine meets UNAUTHENTICATED, keeping the cached profile", async () => {
+    const convex = createFakeConvex();
+    convex.state.query.mockRejectedValue(
+      new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in" }),
+    );
+    setup({ convex });
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+    expect(localStorage.getItem("rumik.lastProfile")).not.toBeNull();
+    // The expired session must not feed the workspace queries: the real `useQuery` would throw.
+    expect(convex.state.active.get("workspaces:listMyWorkspaces") ?? 0).toBe(0);
+  });
+
+  it("asks to sign in, and does not reopen the cached replica, when an offline launch meets an expired session", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    const { openStore } = setup({ session: SIGNED_IN, convex });
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    await screen.findByText("workspace area");
+
+    convex.state.online = true;
+    convex.state.query.mockRejectedValue(
+      new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in" }),
+    );
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("account gate after the session expired", () => {
+  it("reopens the same profile once the member signs in again", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex();
+    convex.state.query.mockRejectedValueOnce(
+      new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in" }),
+    );
+    const { openStore, auth } = setup({ convex });
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(auth.signIn.email).toHaveBeenCalledTimes(1);
+    expect(openStore).toHaveBeenCalledTimes(2);
+    expect(openStore).toHaveBeenLastCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      ...PROFILE,
+    });
+  });
+});
+
+describe("account gate forgets the profile on sign-out", () => {
+  it("removes rumik.lastProfile, closes the store and shows the offline message on relaunch", async () => {
+    const user = userEvent.setup();
+    const { store, auth, unmount } = setup({});
+    await screen.findByText("workspace area");
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+    expect(localStorage.getItem("rumik.lastProfile")).toBeNull();
+    await waitFor(() => expect(store.stores[0]?.close).toHaveBeenCalledTimes(1));
+    unmount();
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const offline = createFakeConvex();
+    offline.state.online = false;
+    const relaunch = setup({ session: SIGNED_OUT, convex: offline });
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(screen.getByText("Connect to the internet to sign in.")).toBeInTheDocument();
+    expect(relaunch.openStore).not.toHaveBeenCalled();
+  });
+
+  it("confirms before removing local data that has unsynced changes, then clears the store", async () => {
+    const user = userEvent.setup();
+    const { store, convex } = setup({});
+    await screen.findByText("workspace area");
+    const replica = store.stores[0]!;
+    await replica.enqueue({
+      operationId: "op-1",
+      fn: "issues:update",
+      args: {},
+      scopeKey: "team:t1",
+      createdAt: 1,
+      attempts: 0,
+    });
+    const clear = vi.spyOn(replica, "clear");
+    // Offline, the push keeps the item queued and the engine reports it as pending.
+    convex.state.online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await screen.findByText("Offline");
+
+    await user.click(await screen.findByRole("button", { name: "Sign out and remove local data" }));
+    expect(
+      await screen.findByText("1 change has not synced and will be lost."),
+    ).toBeInTheDocument();
+    expect(clear).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Remove anyway" }));
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem("rumik.lastProfile")).toBeNull();
+  });
+});
+
+describe("workspace picker selects one or lists several", () => {
+  it("lists several workspaces, stores the choice on a click and opens it", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [WORKSPACE_A, WORKSPACE_B],
+      currentUser: { _id: USER_DOC_ID },
+    });
+    const { openStore } = setup({ convex });
+
+    await user.click(await screen.findByRole("button", { name: /Beta/ }));
+
+    expect(localStorage.getItem("rumik.lastWorkspace")).toBe("ws-b");
+    await waitFor(() =>
+      expect(openStore).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-b", userId: USER_DOC_ID }),
+      ),
+    );
+  });
+
+  it("selects the remembered workspace without a click while it is still in the list", async () => {
+    localStorage.setItem("rumik.lastWorkspace", "ws-b");
+    const convex = createFakeConvex({
+      workspaces: [WORKSPACE_A, WORKSPACE_B],
+      currentUser: { _id: USER_DOC_ID },
+    });
+    const { openStore } = setup({ convex });
+    await screen.findByText("workspace area");
+    expect(openStore).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "ws-b" }));
+  });
+
+  it("lists the workspaces when the remembered one is gone", async () => {
+    localStorage.setItem("rumik.lastWorkspace", "ws-gone");
+    const convex = createFakeConvex({
+      workspaces: [WORKSPACE_A, WORKSPACE_B],
+      currentUser: { _id: USER_DOC_ID },
+    });
+    const { openStore } = setup({ convex });
+    expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+    expect(openStore).not.toHaveBeenCalled();
+  });
+});

@@ -17,6 +17,12 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // `src/lib/convex.ts` reads these at import time; tests inject fakes, so the values never connect.
+    env: {
+      VITE_CONVEX_URL: "https://placeholder.convex.cloud",
+      VITE_CONVEX_SITE_URL: "https://placeholder.convex.site",
+      VITE_WEB_URL: "http://localhost:3004",
+    },
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     server: {
