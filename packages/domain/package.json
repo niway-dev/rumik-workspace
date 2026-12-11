@@ -17,6 +17,7 @@
   "type": "module",
   "exports": {
     "./constants": "./src/constants/index.ts",
+    "./git": "./src/git/index.ts",
     "./repositories": "./src/repositories/index.ts",
     "./schemas": "./src/schemas/index.ts",
     "./scope": "./src/scope/index.ts",
@@ -27,6 +28,7 @@
   "publishConfig": {
     "exports": {
       "./constants": "./dist/constants.mjs",
+      "./git": "./dist/git.mjs",
       "./repositories": "./dist/repositories.mjs",
       "./schemas": "./dist/schemas.mjs",
       "./scope": "./dist/scope.mjs",

@@ -7,6 +7,8 @@ export default defineConfig({
     types: "src/types/index.ts",
     schemas: "src/schemas/index.ts",
     repositories: "src/repositories/index.ts",
+    // Branch names and pull request issue references, consumed as `@rumik/domain/git`.
+    git: "src/git/index.ts",
     // Scope primitives (logical ids, scope keys, actors, operation envelope),
     // consumed as `@rumik/domain/scope`.
     scope: "src/scope/index.ts",
