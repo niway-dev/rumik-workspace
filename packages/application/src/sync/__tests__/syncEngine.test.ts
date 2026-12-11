@@ -155,7 +155,7 @@ describe("syncEngine apply rules", () => {
       op: op({ seq: 14, kind: "update", rootRev: 3, patch: { title: "B" } }),
       expected: {
         upsert: { rev: 3 },
-        data: { id: "i1", scopeKey: "team:A", rev: 2, title: "B", status: "todo" },
+        data: { id: "i1", scopeKey: "team:A", rev: 3, title: "B", status: "todo" },
         cursor: cursorA(14),
       },
     },
@@ -165,7 +165,7 @@ describe("syncEngine apply rules", () => {
       op: op({ seq: 15, kind: "archive", rootRev: 3, patch: { archivedAt: 99 } }),
       expected: {
         upsert: { rev: 3 },
-        data: { id: "i1", scopeKey: "team:A", rev: 2, title: "A", archivedAt: 99 },
+        data: { id: "i1", scopeKey: "team:A", rev: 3, title: "A", archivedAt: 99 },
         cursor: cursorA(15),
       },
     },
@@ -258,6 +258,84 @@ describe("syncEngine apply rules", () => {
         cursor: { scopeKey: "user:u1", seq: 21 },
       },
     },
+    {
+      name: "a root update stamps the op's createdAt on a row that has updatedAt",
+      existing: issue(2, { title: "A", updatedAt: 10 }),
+      op: op({ seq: 25, kind: "update", rootRev: 3, createdAt: 777, patch: { title: "B" } }),
+      expected: {
+        upsert: { rev: 3 },
+        data: { title: "B", updatedAt: 777, rev: 3 },
+        cursor: cursorA(25),
+      },
+    },
+    {
+      name: "a root update leaves updatedAt out of a row that never had one",
+      existing: issue(2, { title: "A" }),
+      op: op({ seq: 26, kind: "update", rootRev: 3, createdAt: 777, patch: { title: "B" } }),
+      expected: { upsert: { rev: 3 }, absentKeys: ["updatedAt"], cursor: cursorA(26) },
+    },
+    {
+      name: "create and enter drop null patch values",
+      existing: null,
+      op: op({
+        seq: 27,
+        kind: "enter",
+        scopeKey: "team:A",
+        fromScopeKey: "team:X",
+        rootRev: 4,
+        patch: { id: "i1", title: "T", dueDate: null },
+      }),
+      expected: {
+        upsert: { rev: 4 },
+        data: { id: "i1", title: "T" },
+        absentKeys: ["dueDate"],
+        cursor: cursorA(27),
+      },
+    },
+    {
+      name: "exit keeps a row whose rev is above the exit's",
+      existing: issue(9),
+      op: op({ seq: 28, kind: "exit", scopeKey: "team:A", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: false, cursor: cursorA(28) },
+    },
+    {
+      name: "an update that appends a child row keeps the row without the root's opCount and hydrates the root",
+      existing: null,
+      op: op({
+        seq: 29,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op3",
+        rootRev: 5,
+        patch: { id: "c-op3", n: 3, opCount: 3 },
+      }),
+      expected: {
+        upsert: { table: "changesetOps", id: "c-op3", rev: 0, scopeKey: "user:u1" },
+        data: { id: "c-op3", n: 3 },
+        absentKeys: ["opCount"],
+        hydrate: true,
+        cursor: { scopeKey: "user:u1", seq: 29 },
+      },
+    },
+    {
+      name: "an update of an unknown child without an id in the patch only hydrates the root",
+      existing: null,
+      op: op({
+        seq: 30,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op4",
+        rootRev: 5,
+        patch: { n: 4 },
+      }),
+      expected: { noUpsert: true, hydrate: true, cursor: { scopeKey: "user:u1", seq: 30 } },
+    },
   ];
 
   it.each(cases)("$name", ({ existing, op: feedOp, expected }) => {
@@ -277,7 +355,11 @@ describe("syncEngine apply rules", () => {
     if (expected.deleted) expect(batch.deletes[0]).toEqual({ table: "issues", id: "i1" });
     expect(batch.hydrate?.length ?? 0).toBe(expected.hydrate ? 1 : 0);
     if (expected.hydrate) {
-      expect(batch.hydrate?.[0]).toEqual({ rootKind: "issue", rootId: "i1", scopeKey: "team:A" });
+      expect(batch.hydrate?.[0]).toEqual({
+        rootKind: feedOp.rootKind,
+        rootId: feedOp.rootId,
+        scopeKey: feedOp.scopeKey,
+      });
     }
   });
 
@@ -575,6 +657,26 @@ describe("syncEngine", () => {
     expect(await store.listPendingHydration()).toEqual([]);
   });
 
+  it("syncEngine hydrate does not store a root from a scope the client does not hold", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    await store.applyBatch({
+      upserts: [],
+      deletes: [],
+      hydrate: [{ rootKind: "issue", rootId: "i1", scopeKey: "team:A" }],
+    });
+    transport.onPull = () => emptyPull(1, ["team:A"]);
+    // An admin's fetchRoot reads every team, including one this client is not in.
+    transport.onFetchRoot = () => ({
+      kind: "ok",
+      asOfSeq: 2,
+      row: { id: "i1", scopeKey: "team:B", rev: 4, title: "Elsewhere" },
+    });
+    await engine.syncOnce();
+    expect(await store.getRow("issues", "i1")).toBeNull();
+    expect(await store.listPendingHydration()).toEqual([]);
+  });
+
   it("syncEngine hydrate keeps a newer local row", async () => {
     const { store, transport, engine } = setup();
     await warm(store, 1, { "team:A": 1 });
@@ -776,11 +878,56 @@ describe("syncEngine", () => {
         expect(await store.listRejected()).toEqual([]);
       });
 
-      it("ACCESS_LOST keeps the item and sets the access version to 0", async () => {
-        const { store, transport } = await pushWith("ACCESS_LOST");
-        expect(await store.listOutbox()).toHaveLength(2);
+      it("ACCESS_LOST retries twice at once, rejects the item on its third attempt and reports the error", async () => {
+        const { store, transport, engine } = await pushWith("ACCESS_LOST");
+        // One round plus two immediate retries, each failing on the first item.
+        expect(transport.calls).toHaveLength(3);
         expect((await store.getAccessState())?.accessVersion).toBe(0);
-        expect(transport.calls).toHaveLength(1);
+        expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "ACCESS_LOST" });
+        const rejected = await store.listRejected();
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]).toMatchObject({ code: "ACCESS_LOST", operationId: "w1", attempts: 3 });
+        expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["w2"]);
+        // Not stopped: the next trigger tries again.
+        expect(transport.unwatched).toBe(0);
+      });
+
+      it("ACCESS_LOST that clears after one retry ends idle with the item sent", async () => {
+        const { store, transport, engine } = setup();
+        await warm(store, 3, { ws: 1 });
+        await store.enqueue(pending("w1", "ws", 1));
+        transport.onPull = () => emptyPull(3, ["ws"]);
+        let failures = 1;
+        transport.onCall = () => {
+          if (failures-- > 0) throw new TransportError("ACCESS_LOST", "stale");
+          return null;
+        };
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0 });
+        expect(await store.listOutbox()).toEqual([]);
+        expect(await store.listRejected()).toEqual([]);
+      });
+
+      it("each new sync gets its own ACCESS_LOST retries", async () => {
+        const { store, transport, engine } = setup();
+        await warm(store, 3, { ws: 1 });
+        await store.enqueue(pending("w1", "ws", 1));
+        transport.onPull = () => emptyPull(3, ["ws"]);
+        let failures = 2;
+        transport.onCall = () => {
+          if (failures-- > 0) throw new TransportError("ACCESS_LOST", "stale");
+          return null;
+        };
+        // Exhaust the retries of the first drain with a pull that always loses access.
+        const okPull = transport.onPull;
+        transport.onPull = () => {
+          throw new TransportError("ACCESS_LOST", "gone");
+        };
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "ACCESS_LOST" });
+        transport.onPull = okPull;
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0 });
       });
 
       it("MEMBER_REVOKED keeps the item, errors and stops", async () => {

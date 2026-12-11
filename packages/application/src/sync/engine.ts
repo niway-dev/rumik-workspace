@@ -27,6 +27,8 @@ export type SyncStatus = {
 const MAX_ROUNDS = 5;
 /** `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the outbox. */
 const MAX_INTERNAL_ATTEMPTS = 3;
+/** Immediate retries after `ACCESS_LOST` in one drain; past it the engine reports the error. */
+const MAX_ACCESS_RETRIES = 2;
 
 type RoundEndReason =
   | { kind: "offline" }
@@ -81,6 +83,7 @@ export function createSyncEngine(deps: {
   let started = false;
   let current: Promise<void> | null = null;
   let dirty = false;
+  let accessRetries = 0;
 
   function setStatus(patch: Partial<SyncStatus>): void {
     const next: SyncStatus = { ...status, ...patch };
@@ -172,15 +175,21 @@ export function createSyncEngine(deps: {
         await transport.call(item.fn, item.args);
       } catch (error) {
         const err = toTransportError(error);
-        if (err.code === "INTERNAL") {
+        if (err.code === "INTERNAL" || err.code === "ACCESS_LOST") {
+          // An item that keeps failing the same way must not hold the outbox for good.
           const attempts = await store.bumpAttempts(item.operationId);
           if (attempts >= MAX_INTERNAL_ATTEMPTS) {
-            await store.reject(item, "INTERNAL", err.message, now());
+            await store.reject(
+              { ...item, attempts },
+              err.code === "INTERNAL" ? "INTERNAL" : "ACCESS_LOST",
+              err.message,
+              now(),
+            );
           }
           await refreshCounts();
-          throw new RoundEnd({ kind: "error", code: "INTERNAL" });
+          throw endFor(err, "push");
         }
-        if (["OFFLINE", "UNAUTHENTICATED", "ACCESS_LOST", "MEMBER_REVOKED"].includes(err.code)) {
+        if (["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED"].includes(err.code)) {
           await refreshCounts();
           throw endFor(err, "push");
         }
@@ -213,6 +222,7 @@ export function createSyncEngine(deps: {
   }
 
   async function hydrate(): Promise<void> {
+    const warm = new Set((await store.getAccessState())?.scopes ?? []);
     for (const { rootKind, rootId } of await store.listPendingHydration()) {
       let result;
       try {
@@ -231,14 +241,16 @@ export function createSyncEngine(deps: {
         const rev = typeof row.rev === "number" ? row.rev : 0;
         const existing = await store.getRow(table, rootId);
         // A later operation may already have brought the row in at a newer rev.
+        // An admin's `fetchRoot` can read a root in a scope this client does not hold.
+        const scopeKey = typeof row.scopeKey === "string" ? row.scopeKey : "";
         const upserts =
-          existing !== null && existing.rev >= rev
+          (existing !== null && existing.rev >= rev) || !warm.has(scopeKey)
             ? []
             : [
                 {
                   table,
                   id: rootId,
-                  scopeKey: typeof row.scopeKey === "string" ? row.scopeKey : "",
+                  scopeKey,
                   rev,
                   data: row,
                 },
@@ -319,15 +331,22 @@ export function createSyncEngine(deps: {
       setStatus({ state: "error", errorCode: reason.code });
       if (reason.stop) stop();
     } else {
-      // The next round reconciles; it is triggered by the head change that follows an access change.
+      // Forget the access version so the next pull reconciles, and run that pull now.
       const access = await store.getAccessState();
       await store.setAccessState({ accessVersion: 0, scopes: access?.scopes ?? [] });
-      setStatus({ errorCode: undefined });
+      accessRetries += 1;
+      if (accessRetries <= MAX_ACCESS_RETRIES) {
+        dirty = true;
+        setStatus({ errorCode: undefined });
+      } else {
+        setStatus({ state: "error", errorCode: "ACCESS_LOST" });
+      }
     }
     await refreshCounts().catch(() => undefined);
   }
 
   async function drain(): Promise<void> {
+    accessRetries = 0;
     do {
       dirty = false;
       await runRound();

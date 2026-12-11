@@ -25,12 +25,18 @@ const bootstrapRef = makeFunctionReference<"query", Record<string, unknown>, Boo
 const fetchRootRef = makeFunctionReference<"query", Record<string, unknown>, FetchRootResult>(
   "sync:fetchRoot",
 );
-const headsRef = makeFunctionReference<"query", Record<string, never>, SyncHeadsResult>(
+const headsRef = makeFunctionReference<"query", Record<string, unknown>, SyncHeadsResult>(
   "sync:syncHeads",
 );
 
-/** Adapts a Convex client to the sync engine's `ISyncTransport`. Imports no generated `api`. */
-export function createConvexSyncTransport(client: ConvexSyncClient): ISyncTransport {
+/**
+ * Adapts a Convex client to the sync engine's `ISyncTransport`. Imports no generated `api`.
+ * Every feed function is workspace-guarded, so `workspaceId` rides on each query.
+ */
+export function createConvexSyncTransport(
+  client: ConvexSyncClient,
+  workspaceId: string,
+): ISyncTransport {
   const isOnline = () => client.connectionState().isWebSocketConnected;
 
   function toTransportError(error: unknown): TransportError {
@@ -57,10 +63,18 @@ export function createConvexSyncTransport(client: ConvexSyncClient): ISyncTransp
     }
   }
 
+  /** A query on a closed socket would wait for a reconnect: fail fast so the engine goes offline. */
+  function read<T>(ref: Parameters<ConvexSyncClient["query"]>[0], args: object): Promise<T> {
+    return wrap(async () => {
+      if (!isOnline()) throw new TransportError("OFFLINE", "You are offline");
+      return (await client.query(ref, { ...args, workspaceId })) as T;
+    });
+  }
+
   return {
-    pull: (args) => wrap(() => client.query(pullRef, args)),
-    bootstrap: (args) => wrap(() => client.query(bootstrapRef, args)),
-    fetchRoot: (args) => wrap(() => client.query(fetchRootRef, args)),
+    pull: (args) => read<SyncPullResult>(pullRef, args),
+    bootstrap: (args) => read<BootstrapResult>(bootstrapRef, args),
+    fetchRoot: (args) => read<FetchRootResult>(fetchRootRef, args),
     call: (fn, args) =>
       wrap(async () => {
         if (!isOnline()) throw new TransportError("OFFLINE", "You are offline");
@@ -68,7 +82,7 @@ export function createConvexSyncTransport(client: ConvexSyncClient): ISyncTransp
       }),
     isOnline,
     watchHeads(onChange) {
-      const watch = client.watchQuery(headsRef, {});
+      const watch = client.watchQuery(headsRef, { workspaceId });
       const off = watch.onUpdate(onChange);
       // `onUpdate` does not fire for a query that is already subscribed and loaded.
       try {
