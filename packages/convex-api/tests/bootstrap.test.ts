@@ -1,6 +1,7 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
+import { toLogicalRow } from "../convex/lib/rootKinds";
 import { code, feedSetup } from "./feed";
 
 const SYSTEM = { kind: "system", id: "system" } as const;
@@ -272,5 +273,66 @@ describe("fetchRoot", () => {
     const ws = await fetchRoot(alice, "workspace", s.workspaceId);
     if (ws.kind !== "ok") throw new Error("unreachable");
     expect(ws.asOfSeq).toBeGreaterThan(0);
+  });
+
+  it("bootstrapScope does not end until the last table is done", async () => {
+    const { t, s, as, bootstrap } = await feedSetup();
+    const alice = as(s.alice);
+    // 450 workspace projects: `projects` is the last table of `ws`, so `next` must stay set
+    // after its first and second pages, then turn null on the third.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 450; i++) {
+        await ctx.db.insert("projects", {
+          id: newLogicalId(),
+          workspaceId: s.workspaceId,
+          scopeKey: "ws",
+          rev: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          createdBy: SYSTEM,
+          name: `project ${i}`,
+          state: "planned",
+        });
+      }
+    });
+    const projectsIndex = 5;
+    let page: { tableIndex: number; cursor: string | null } = {
+      tableIndex: projectsIndex,
+      cursor: null,
+    };
+    const sizes: number[] = [];
+    const nextKinds: string[] = [];
+    for (let call = 0; call < 4; call++) {
+      const result = await bootstrap(alice, "ws", page);
+      sizes.push(result.rows.length);
+      nextKinds.push(result.next === null ? "null" : `table ${result.next.tableIndex}`);
+      if (result.next === null) break;
+      page = result.next;
+    }
+    expect(sizes).toEqual([200, 200, 50]);
+    expect(nextKinds).toEqual([`table ${projectsIndex}`, `table ${projectsIndex}`, "null"]);
+  });
+
+  it("bootstrapScope refuses an empty cursor", async () => {
+    const { s, as, bootstrap } = await feedSetup();
+    await expect(bootstrap(as(s.alice), "ws", { tableIndex: 1, cursor: "" })).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
+  });
+
+  it("toLogicalRow hides secrets but keeps a cleared lease", () => {
+    const row = { _id: "x", _creationTime: 1, id: "i", lease: null };
+    expect(toLogicalRow("issues", row)).toEqual({ id: "i", lease: null });
+    const lease = { agentId: "a", tokenHash: "secret", expiresAt: 5 };
+    expect(toLogicalRow("issues", { id: "i", lease })).toEqual({
+      id: "i",
+      lease: { agentId: "a", expiresAt: 5 },
+    });
+    expect(
+      toLogicalRow("members", { id: "m", email: "a@b.c", userId: "u", displayName: "A" }),
+    ).toEqual({
+      id: "m",
+      displayName: "A",
+    });
   });
 });

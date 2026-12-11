@@ -144,6 +144,9 @@ export const bootstrapScope = guardedQuery({
     ) {
       throw appError("VALIDATION", "Unknown tableIndex", { field: "page" });
     }
+    if (page.cursor === "") {
+      throw appError("VALIDATION", "Invalid cursor", { field: "page" });
+    }
     const startSeq = await currentSeq(ctx.sys.db, ctx.access.workspaceId, args.scopeKey);
 
     const table = tables[page.tableIndex]!;

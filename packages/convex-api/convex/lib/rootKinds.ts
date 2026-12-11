@@ -47,6 +47,8 @@ export function toLogicalRow(table: string, row: Record<string, unknown>) {
   if (lease !== undefined && lease !== null) {
     const { tokenHash: _tokenHash, ...publicLease } = lease as Lease;
     out.lease = publicLease;
+  } else if (lease === null) {
+    out.lease = null; // an explicit clear still has to reach the client
   }
   return out;
 }

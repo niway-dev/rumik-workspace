@@ -271,4 +271,54 @@ describe("syncPull", () => {
     );
     expect(Object.keys((await heads(olivia)).heads)).toHaveLength(4);
   });
+
+  it("syncPull flags hasMore only past 200 ops and orders its checks", async () => {
+    const { t, s, as, heads, pull } = await feedSetup();
+    const alice = as(s.alice);
+    const scopeA = `team:${s.teamA}`;
+    const start = await heads(alice);
+    const append = (count: number) =>
+      t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          await appendOperationWith(
+            ctx.db,
+            s.workspaceId,
+            { kind: "system", id: "system" },
+            {
+              kind: "update",
+              scopeKey: scopeA,
+              rootKind: "issue",
+              rootId: newLogicalId(),
+              rootRev: 2,
+              entityKind: "issue",
+              entityId: newLogicalId(),
+              patch: { title: "t" },
+            },
+          );
+        }
+      });
+    const scopeOf = async () => {
+      const result = await pull(alice, start.accessVersion, start.heads);
+      if (result.kind !== "ok") throw new Error("unreachable");
+      return result.scopes.find((entry) => entry.scopeKey === scopeA)!;
+    };
+
+    await append(200);
+    expect(await scopeOf()).toMatchObject({ hasMore: false });
+    expect((await scopeOf()).ops).toHaveLength(200);
+    await append(1);
+    expect(await scopeOf()).toMatchObject({ hasMore: true });
+    expect((await scopeOf()).ops).toHaveLength(200);
+
+    // Reconcile wins over a bad cursor: a stale or a newer client version, with a malformed cursor.
+    for (const version of [start.accessVersion - 1, start.accessVersion + 1]) {
+      expect((await pull(alice, version, { ...start.heads, [scopeA]: -1 })).kind).toBe("reconcile");
+    }
+    // With the right version a malformed cursor is a VALIDATION error.
+    for (const bad of [-1, 1.5]) {
+      await expect(
+        pull(alice, start.accessVersion, { ...start.heads, [scopeA]: bad }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
+  });
 });

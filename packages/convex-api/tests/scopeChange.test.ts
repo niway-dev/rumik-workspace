@@ -284,7 +284,58 @@ describe("changeRootScope", () => {
       completedAt: undefined,
     });
   });
+
+  it("changeRootScope refuses an archived issue and decides who keeps the assignee", async () => {
+    const x = await feedSetup();
+    const { s, w, olivia, issue, operations } = x;
+    const scopeB = `team:${s.teamB}`;
+
+    const archived = await issue(olivia, s.teamA, { title: "archived" });
+    await olivia.mutation(api.issues.archiveIssue, {
+      ...w,
+      operationId: newLogicalId(),
+      issueId: archived,
+    });
+    const opsBefore = (await operations()).length;
+    await expect(moveAs(x, s.olivia)(archived, scopeB)).rejects.toMatchObject(code("CONFLICT"));
+    expect((await operations()).length).toBe(opsBefore);
+    expect((await issueRow(x, archived))!.scopeKey).toBe(`team:${s.teamA}`);
+
+    // A nonexistent destination is NOT_FOUND even for a caller who cannot write the source.
+    await expect(
+      moveAs(x, s.carol)(await issue(olivia, s.teamA), `team:${newLogicalId()}`),
+    ).rejects.toMatchObject(code("NOT_FOUND"));
+
+    // Who keeps the assignee: an admin who is not in B (kept), a member of A and B (kept),
+    // a member of A only (cleared), and a member of both who has been suspended (cleared).
+    const assigned = async (memberId: string) =>
+      issue(olivia, s.teamA, { title: `for ${memberId}`, assigneeMemberId: memberId });
+    const forCarol = await assigned(s.carol.memberId);
+    const forBob = await assigned(s.bob.memberId);
+    const forAlice = await assigned(s.alice.memberId);
+    for (const id of [forCarol, forBob, forAlice]) await moveAs(x, s.olivia)(id, scopeB);
+    expect((await issueRow(x, forCarol))!.assigneeMemberId).toBe(s.carol.memberId);
+    expect((await issueRow(x, forBob))!.assigneeMemberId).toBe(s.bob.memberId);
+    expect((await issueRow(x, forAlice))!.assigneeMemberId).toBeUndefined();
+
+    const forSuspended = await assigned(s.bob.memberId);
+    await olivia.mutation(api.members.suspendMember, { ...w, memberId: s.bob.memberId });
+    await moveAs(x, s.olivia)(forSuspended, scopeB);
+    expect((await issueRow(x, forSuspended))!.assigneeMemberId).toBeUndefined();
+  });
 });
+
+/** Fields a client needs to build a row from its `create` operation alone. */
+const REQUIRED_CREATE_FIELDS: Record<string, string[]> = {
+  team: ["name", "key", "updatedAt"],
+  teamMember: ["teamId", "memberId", "role", "updatedAt"],
+  member: ["displayName", "role", "status"],
+  status: ["teamId", "name", "category", "position"],
+  label: ["name", "color"],
+  project: ["name", "state"],
+  issue: ["teamId", "title", "statusId", "number", "priority"],
+  changeset: ["status"],
+};
 
 describe("rootKinds and operations", () => {
   it("every operation names a registered root", async () => {
@@ -424,8 +475,14 @@ describe("rootKinds and operations", () => {
         expect(op.patch).toHaveProperty("createdAt");
         expect(op.patch).toHaveProperty("createdBy");
       }
-      expect(JSON.stringify(op.patch)).not.toContain("@example.com");
-      expect(JSON.stringify(op.patch)).not.toContain("tokenIdentifier");
+      // No email address and no user id (`test|<email>` in these fixtures), whatever the domain.
+      expect(JSON.stringify(op.patch), `${op.rootKind} ${op.kind} leaks`).not.toMatch(/@|test\|/);
+      if (op.kind === "create") {
+        const required = REQUIRED_CREATE_FIELDS[op.rootKind] ?? [];
+        for (const field of required) {
+          expect(op.patch, `${op.rootKind} create lacks ${field}`).toHaveProperty(field);
+        }
+      }
     }
     // Every kind of root this workflow touches is covered by at least one operation.
     const seen = new Set(ops.map((op) => op.rootKind));
