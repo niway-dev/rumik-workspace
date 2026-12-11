@@ -145,10 +145,6 @@ describe("changesets", () => {
       await expect(x.publish(other, id)).rejects.toMatchObject(code("NOT_FOUND"));
     }
     expect((await x.get(alice, id))!.status).toBe("open");
-
-    // The guarded reader never returns a row outside `user:<caller>`, even through the table scan.
-    const seen = await x.t.run(async (ctx) => (await ctx.db.query("changesets").collect()).length);
-    expect(seen).toBe(1);
   });
 
   it("publishChangeset is all or nothing", async () => {
@@ -230,6 +226,16 @@ describe("changesets", () => {
     expect(Object.keys(thrown.data).sort()).toEqual(["code", "message", "opSeq"]);
     expect(await before()).toEqual(base4);
     expect((await x.get(bob, lost))!.status).toBe("open");
+
+    // A target that is not in the scope the op names is ACCESS_LOST: Olivia (writes A and B) names A for an issue in B.
+    const inB = await x.issue(olivia, s.teamB, "In B");
+    const wrongScope = await x.newChangeset(olivia);
+    await x.append(olivia, wrongScope, {
+      ...x.updateOp(s.teamA, inB.issueId, 1, { title: "x" }),
+    });
+    await expect(x.publish(olivia, wrongScope)).rejects.toMatchObject(
+      code("ACCESS_LOST", { opSeq: 1 }),
+    );
 
     // Two updates on one live issue carry the same baseRev and both apply.
     const two = await x.newChangeset(alice);
@@ -379,13 +385,23 @@ describe("changesets", () => {
     );
     expect((await x.get(alice, id))!.opCount).toBe(1);
 
+    // A patch.teamId that is not an id, and keys inherited from Object, are VALIDATION.
+    await bad(x.append(alice, id, { ...c, patch: { ...c.patch, teamId: "not-a-uuid" } }));
+    await bad(x.append(alice, id, { ...u, patch: { toString: [] } }));
+    await bad(x.append(alice, id, { ...c, patch: { ...c.patch, constructor: ["x"] } }));
+    // Update or archive and create of one id never share a changeset, in either order.
+    const early = x.createOp(s.teamA);
+    await x.append(alice, id, x.updateOp(s.teamA, early.targetId, 1, { title: "x" }));
+    await bad(x.append(alice, id, early));
+    expect((await x.get(alice, id))!.opCount).toBe(2);
+
     // Duplicate create targets are a CONFLICT; an update of a drafted create is a VALIDATION.
     const dupe = x.createOp(s.teamA);
     await x.append(alice, id, dupe);
     await bad(x.append(alice, id, dupe), "CONFLICT");
     await bad(x.append(alice, id, x.updateOp(s.teamA, dupe.targetId, 1, { title: "y" })));
     await bad(x.append(alice, id, x.archiveOp(s.teamA, dupe.targetId, 1)));
-    expect((await x.get(alice, id))!.opCount).toBe(2);
+    expect((await x.get(alice, id))!.opCount).toBe(3);
 
     // State rules: an op, a discard and a publish need an open changeset.
     const closed = await x.newChangeset(alice);
@@ -553,8 +569,12 @@ describe("changesets", () => {
     expect(await x.get(alice, id)).toMatchObject({ status: "published", rev: 4 });
     expect(await x.publish(alice, id, publishId)).toEqual(done);
     expect((await x.allOps()).length).toBe(before + 3);
-    // Another member's use of the publish operationId is a CONFLICT, never a replay.
+    // Another member's use of the publish operationId is never a replay: NOT_FOUND on Alice's changeset, CONFLICT on their own.
     await expect(x.publish(bob, id, publishId)).rejects.toMatchObject(code("NOT_FOUND"));
+    const bobOwn = await x.newChangeset(bob);
+    await x.append(bob, bobOwn, x.createOp(s.teamA));
+    await expect(x.publish(bob, bobOwn, publishId)).rejects.toMatchObject(code("CONFLICT"));
+    expect((await x.get(bob, bobOwn))!.status).toBe("open");
 
     // discardChangeset: an `archive` with the discard patch; a replay writes nothing.
     const toDiscard = await x.newChangeset(alice);

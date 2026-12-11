@@ -120,7 +120,7 @@ function fieldMatches(value: unknown, spec: FieldSpec): boolean {
 /** Shape only: the keys are known and the values have the right type. Values are checked at publish. */
 function checkFields(patch: Record<string, unknown>, fields: Record<string, FieldSpec>): void {
   for (const [key, value] of Object.entries(patch)) {
-    const spec = fields[key];
+    const spec = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (spec === undefined) {
       throw appError("VALIDATION", `patch has an unknown field "${key}"`, { field: "patch" });
     }
@@ -184,6 +184,9 @@ function checkOpShape(op: ChangesetOpInput): Pick<
     checkFields(patch, CREATE_PATCH_FIELDS);
     if (patch.issueId !== op.targetId) {
       throw appError("VALIDATION", "patch.issueId must equal targetId", { field: "patch" });
+    }
+    if (!isLogicalId(patch.teamId as string)) {
+      throw appError("VALIDATION", "patch.teamId must be a UUIDv7", { field: "patch" });
     }
     if (op.targetScopeKey !== scopeKey.team(patch.teamId as string)) {
       throw appError("VALIDATION", "targetScopeKey must be the team scope of patch.teamId", {
@@ -311,13 +314,17 @@ export async function appendChangesetOp(
   requireLogicalId(input.operationId, "operationId");
   const fields = checkOpShape(input.op);
   const existing = await opsOf(ctx, changeset.id);
+  // An update or archive and a create of one id never share a changeset, whichever comes first.
   if (
-    fields.opType !== "create" &&
-    existing.some((other) => other.opType === "create" && other.targetId === fields.targetId)
+    existing.some(
+      (other) =>
+        other.targetId === fields.targetId &&
+        (other.opType === "create") !== (fields.opType === "create"),
+    )
   ) {
     throw appError(
       "VALIDATION",
-      "An update or archive cannot target an issue this changeset creates",
+      "An update or archive and a create of one issue cannot share a changeset",
       {
         field: "targetId",
       },
