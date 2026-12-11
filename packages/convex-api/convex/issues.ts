@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import * as model from "./model/issues";
+import * as moveModel from "./model/moveIssue";
 
 const nullableString = v.optional(v.union(v.string(), v.null()));
 const nullableNumber = v.optional(v.union(v.number(), v.null()));
@@ -49,6 +50,11 @@ export const updateIssue = guardedMutation({
 export const archiveIssue = guardedMutation({
   args: { operationId: v.string(), issueId: v.string() },
   handler: (ctx, args) => model.archiveIssue(ctx, ctx.access, args),
+});
+
+export const moveIssue = guardedMutation({
+  args: { operationId: v.string(), issueId: v.string(), toTeamId: v.string() },
+  handler: (ctx, args) => moveModel.moveIssue(ctx, ctx.access, args),
 });
 
 export const listTeamIssues = guardedQuery({

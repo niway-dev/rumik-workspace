@@ -38,6 +38,7 @@ import type * as model_issues from "../model/issues.js";
 import type * as model_joinRequests from "../model/joinRequests.js";
 import type * as model_labels from "../model/labels.js";
 import type * as model_members from "../model/members.js";
+import type * as model_moveIssue from "../model/moveIssue.js";
 import type * as model_projects from "../model/projects.js";
 import type * as model_shared from "../model/shared.js";
 import type * as model_statuses from "../model/statuses.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   "model/joinRequests": typeof model_joinRequests;
   "model/labels": typeof model_labels;
   "model/members": typeof model_members;
+  "model/moveIssue": typeof model_moveIssue;
   "model/projects": typeof model_projects;
   "model/shared": typeof model_shared;
   "model/statuses": typeof model_statuses;

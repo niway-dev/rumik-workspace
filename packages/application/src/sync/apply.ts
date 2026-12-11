@@ -24,6 +24,8 @@ function rowFromPatch(op: FeedOp, root: boolean): Record<string, unknown> {
   for (const [key, value] of Object.entries(op.patch)) {
     if (value !== null && !drop.includes(key)) data[key] = value;
   }
+  // An `enter` carries `move`, the display names of what the move changed, for the activity only.
+  if (op.kind === "enter" && root) delete data.move;
   return data;
 }
 

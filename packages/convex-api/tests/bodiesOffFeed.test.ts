@@ -1,9 +1,6 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
-import { buildGuardedCtx } from "../convex/lib/guard";
-import { verifiedIdentityFrom } from "../convex/lib/identity";
-import { changeRootScope } from "../convex/model/sync";
 import { code, feedSetup } from "./feed";
 
 export const doc = (text: string) => ({
@@ -126,17 +123,11 @@ describe("bodiesOffFeed", () => {
     const before = await childRows();
 
     // Move the issue to team B: Alice (not in B) loses it; Bob (in B) keeps reading it.
-    await t.run(async (ctx) => {
-      const g = await buildGuardedCtx(
-        ctx,
-        verifiedIdentityFrom(s.olivia.identity as never),
-        s.workspaceId,
-      );
-      await changeRootScope(g, g.access, {
-        rootKind: "issue",
-        rootId: issueId,
-        toScopeKey: `team:${s.teamB}`,
-      });
+    await olivia.mutation(api.issues.moveIssue, {
+      ...w,
+      operationId: newLogicalId(),
+      issueId,
+      toTeamId: s.teamB,
     });
 
     expect(await get(alice)).toBeNull();

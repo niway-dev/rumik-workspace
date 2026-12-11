@@ -66,7 +66,7 @@ function requireIssueId(issueId: string): void {
 }
 
 /** The issue of this workspace the caller can read, else `NOT_FOUND`. */
-async function loadIssue(ctx: ReadCtx, access: Access, issueId: string): Promise<Issue> {
+export async function loadIssue(ctx: ReadCtx, access: Access, issueId: string): Promise<Issue> {
   const row = await ctx.db
     .query("issues")
     .withIndex("by_logical_id", (q) => q.eq("id", issueId))
@@ -360,7 +360,7 @@ async function firstStatusId(ctx: ReadCtx, access: Access, teamId: string): Prom
   return first.id;
 }
 
-async function nextSortKey(ctx: ReadCtx, access: Access, teamId: string): Promise<string> {
+export async function nextSortKey(ctx: ReadCtx, access: Access, teamId: string): Promise<string> {
   const last = await ctx.db
     .query("issues")
     .withIndex("by_ws_team_sort", (q) =>
@@ -678,7 +678,11 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
     .filter(
       (op) =>
         op.rootKind === "issue" &&
-        (op.kind === "create" || op.kind === "update" || op.kind === "archive"),
+        // A move is one entry: its `enter` (the `exit` is the same event in the old scope).
+        (op.kind === "create" ||
+          op.kind === "update" ||
+          op.kind === "archive" ||
+          op.kind === "enter"),
     )
     .sort((a, b) => b.seq - a.seq)
     .slice(0, ACTIVITY_LIMIT);
@@ -700,11 +704,13 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
   };
   const result = [];
   for (const op of kept) {
+    // The row of an `enter` is not history; what the move changed is its `move` summary.
+    const moved = op.kind === "enter";
     result.push({
       seq: op.seq,
-      kind: op.kind,
+      kind: moved ? "move" : op.kind,
       actor: { kind: op.actor.kind, id: op.actor.id, name: await nameOf(op.actor) },
-      patch: op.patch,
+      patch: moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch,
       createdAt: op.createdAt,
     });
   }
