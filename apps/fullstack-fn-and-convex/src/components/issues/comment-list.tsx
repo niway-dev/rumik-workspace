@@ -127,6 +127,12 @@ export function CommentList({ workspaceId, issueId, members }: Props) {
           rows={3}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            // Esc leaves the box instead of closing the peek over an unsent comment.
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
         />
         <div {...stylex.props(styles.actions)}>
           <span {...stylex.props(styles.hint)}>Ctrl/⌘ + Enter to send</span>

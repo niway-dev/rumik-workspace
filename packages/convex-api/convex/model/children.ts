@@ -106,11 +106,15 @@ export async function getBody(
     rev: body.rev,
     headRev: body.headRev,
     schemaVersion: body.schemaVersion,
-    content: body.content,
+    content: JSON.parse(body.contentJson) as unknown,
   };
 }
 
-function validateContent(content: unknown): void {
+/**
+ * The document as the JSON text that is stored. A Convex document nests at most 16 levels, which
+ * three nested lists exceed, so the body is kept as text; the size limit counts those same bytes.
+ */
+function serializeContent(content: unknown): string {
   if (
     typeof content !== "object" ||
     content === null ||
@@ -119,9 +123,17 @@ function validateContent(content: unknown): void {
   ) {
     throw appError("VALIDATION", "content must be a ProseMirror document", { field: "content" });
   }
-  if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_BODY_BYTES) {
+  let json: string;
+  try {
+    json = JSON.stringify(content);
+  } catch {
+    // A value JSON cannot hold (a BigInt, a cycle) is bad input, not a server error.
+    throw appError("VALIDATION", "content must be plain JSON", { field: "content" });
+  }
+  if (new TextEncoder().encode(json).length > MAX_BODY_BYTES) {
     throw appError("VALIDATION", "The description is larger than 512 KB", { field: "content" });
   }
+  return json;
 }
 
 export async function saveBody(
@@ -142,7 +154,7 @@ export async function saveBody(
   const root = await loadRoot(ctx, access, input.rootId);
   await requireWrite(access, root);
   requireLogicalId(input.operationId, "operationId");
-  validateContent(input.content);
+  const contentJson = serializeContent(input.content);
   if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
     throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
   }
@@ -175,7 +187,7 @@ export async function saveBody(
       rev,
       headRev: seq,
       schemaVersion: 1,
-      content: input.content,
+      contentJson,
       updatedAt: now,
       updatedBy: access.actor,
     });
@@ -183,7 +195,7 @@ export async function saveBody(
     await ctx.db.patch(existing._id, {
       rev,
       headRev: seq,
-      content: input.content,
+      contentJson,
       updatedAt: now,
       updatedBy: access.actor,
     });

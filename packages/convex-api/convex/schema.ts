@@ -208,7 +208,8 @@ export default defineSchema({
     headRev: v.number(),
     schemaVersion: v.literal(1),
     /** A ProseMirror JSON document (`type: "doc"`). */
-    content: v.any(),
+    /** The ProseMirror document as JSON text: a stored Convex document nests at most 16 levels. */
+    contentJson: v.string(),
     updatedAt: v.number(),
     updatedBy: actorValidator,
   })

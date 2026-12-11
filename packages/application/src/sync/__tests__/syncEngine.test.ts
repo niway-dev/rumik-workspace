@@ -360,8 +360,9 @@ describe("syncEngine apply rules", () => {
     const rowDeletes = batch.deletes.filter((d) => d.table !== "bodies");
     expect(rowDeletes.length).toBe(expected.deleted ? 1 : 0);
     if (expected.deleted) expect(rowDeletes[0]).toEqual({ table: "issues", id: "i1" });
-    // The move rule: an issue that leaves (exit that deletes) or arrives (enter) drops its body.
-    const moved = feedOp.kind === "enter" || (feedOp.kind === "exit" && expected.deleted === true);
+    // The move rule: every enter and exit of an issue drops its local body and heads, even when
+    // the row itself is kept (the stale head may belong to the other scope).
+    const moved = feedOp.kind === "enter" || feedOp.kind === "exit";
     expect(batch.deletes.filter((d) => d.table === "bodies")).toEqual(
       moved ? [{ table: "bodies", id: "i1" }] : [],
     );
@@ -1549,7 +1550,18 @@ describe("syncEngine moved issue drops its local body", () => {
         { rootId: "i2", child: "body", headRev: 1, scopeKey: "team:A" },
       ],
     });
-    const a = { scopeKey: "team:A", ops: [exitOp], hasMore: false };
+    // A pointer written in the old scope before the move: in `enter-first` order it is applied
+    // after the issue already sits in team B, and it must not leave a head behind.
+    const before = op({
+      seq: 6,
+      kind: "pointer",
+      scopeKey: "team:A",
+      rootRev: 3,
+      entityKind: "body",
+      entityId: "i1",
+      patch: { child: "body", headRev: 6 },
+    });
+    const a = { scopeKey: "team:A", ops: [before, exitOp], hasMore: false };
     const b = { scopeKey: "team:B", ops: [enterOp], hasMore: false };
     transport.onPull = (): SyncPullResult => ({
       kind: "ok",
@@ -1582,11 +1594,12 @@ describe("syncEngine moved issue drops its local body", () => {
     expect(batch.childHeadDeletes).toEqual(["i1"]);
   });
 
-  it("syncEngine moved issue: an exit that keeps the row keeps the body", () => {
+  it("syncEngine moved issue: an exit that keeps the row still drops the stale body", () => {
     const existing = localRow("issues", "i1", "team:C", 3);
     const { batch } = applyOp(exitOp, existing);
-    expect(batch.deletes).toEqual([]);
-    expect(batch.childHeadDeletes ?? []).toEqual([]);
+    expect(batch.upserts).toEqual([]);
+    expect(batch.deletes).toEqual([{ table: "bodies", id: "i1" }]);
+    expect(batch.childHeadDeletes).toEqual(["i1"]);
     // An exit of anything but an issue never touches bodies.
     const status = applyOp(
       op({

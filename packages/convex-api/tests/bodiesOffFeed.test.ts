@@ -147,8 +147,51 @@ describe("bodiesOffFeed", () => {
     const comments = await bob.query(api.comments.listComments, listArgs);
     expect(comments.map((c) => c.id)).toEqual([commentId]);
     expect((await get(olivia))?.scopeKey).toBe(`team:${s.teamB}`);
-    // No child row was rewritten.
-    expect(await childRows()).toEqual(before);
+    // No comment and no body text was rewritten; only the body's head moved, onto a pointer that
+    // the new scope logged (heads are seqs of one scope's log, and the old value is not valid in B).
+    const after = await childRows();
+    expect(after.comments).toEqual(before.comments);
+    expect(after.bodies).toHaveLength(1);
+    const { headRev: oldHead, ...oldBody } = before.bodies[0]!;
+    const { headRev: newHead, ...newBody } = after.bodies[0]!;
+    expect(newBody).toEqual(oldBody);
+    const bScope = `team:${s.teamB}`;
+    const bOps = await t.run((ctx) =>
+      ctx.db
+        .query("operations")
+        .withIndex("by_ws_scope_seq", (q) =>
+          q.eq("workspaceId", s.workspaceId).eq("scopeKey", bScope),
+        )
+        .collect(),
+    );
+    const pointer = bOps.find((op) => op.kind === "pointer" && op.entityKind === "body");
+    expect(pointer?.seq).toBe(newHead);
+    expect(bOps.find((op) => op.kind === "enter")!.seq).toBeLessThan(newHead);
+    expect(oldHead).not.toBe(newHead);
+    expect(moved?.headRev).toBe(newHead);
+  });
+
+  it("bodiesOffFeed a body is stored as JSON text, so deep documents fit", async () => {
+    const { bob, t, save, get } = await setup();
+    // Three nested bullet lists: about 20 JSON levels, over Convex's 16 for a stored document.
+    let inner: unknown = { type: "paragraph", content: [{ type: "text", text: "deep" }] };
+    for (let level = 0; level < 4; level += 1) {
+      inner = {
+        type: "bulletList",
+        content: [{ type: "listItem", content: [{ type: "paragraph" }, inner] }],
+      };
+    }
+    const deep = { type: "doc", content: [inner] };
+    expect(await save(bob, deep, 0)).toEqual({ rev: 1 });
+    expect((await get(bob))?.content).toEqual(deep);
+    const rows = await t.run((ctx) => ctx.db.query("bodies").collect());
+    expect(typeof rows[0]!.contentJson).toBe("string");
+    expect(JSON.parse(rows[0]!.contentJson)).toEqual(deep);
+  });
+
+  it("bodiesOffFeed content JSON cannot hold is a VALIDATION error", async () => {
+    const { bob, save } = await setup();
+    await expect(save(bob, { type: "doc", n: 1n }, 0)).rejects.toMatchObject(code("VALIDATION"));
   });
 
   it("bodiesOffFeed outsiders cannot write or read", async () => {

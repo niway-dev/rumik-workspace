@@ -212,5 +212,26 @@ export async function changeRootScope(
     entityId: issue.id,
     patch: enterPatch,
   });
+
+  // A body's `headRev` is a `seq` of its scope's log, and each scope counts on its own: after the
+  // move the old value could be higher than every pointer the new scope will log, and a client
+  // would keep a stale body. A pointer in the new scope gives the body a head that belongs to it.
+  const body = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", issue.id))
+    .first();
+  if (body !== null) {
+    const { seq } = await ctx.sys.appendOperation({
+      kind: "pointer",
+      scopeKey: toScope,
+      rootKind: "issue",
+      rootId: issue.id,
+      rootRev: rev,
+      entityKind: "body",
+      entityId: issue.id,
+      patch: { child: "body" },
+    });
+    await ctx.db.patch(body._id, { headRev: seq });
+  }
   return { fromScopeKey: fromScope, rev };
 }

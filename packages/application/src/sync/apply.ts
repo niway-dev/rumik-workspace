@@ -80,7 +80,9 @@ export function applyOp(op: FeedOp, existing: LocalRow | null): ApplyResult {
     if (existing !== null && existing.scopeKey === from && existing.rev <= op.rootRev) {
       return withBodyDrop({ upserts: [], deletes: [{ table, id: op.entityId }], cursor });
     }
-    return skip();
+    // The row is already elsewhere (the new scope was pulled first), but an old-scope pointer may
+    // have been applied after it: the body and heads of this issue are stale either way.
+    return withBodyDrop({ upserts: [], deletes: [], cursor });
   }
 
   if (root && existing !== null && existing.rev >= op.rootRev) {

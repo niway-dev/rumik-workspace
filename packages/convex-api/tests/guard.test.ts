@@ -928,6 +928,53 @@ describe("toRules", () => {
     }
   });
 
+  it("child tables follow the root's scope through the raw database", async () => {
+    // A raw database that answers the by_logical_id lookup with one root (or none).
+    const dbWith = (root: unknown) =>
+      ({
+        query: () => ({ withIndex: () => ({ first: async () => root }) }),
+      }) as unknown as DatabaseReader;
+    const childRules = (root: unknown) =>
+      toRules({ bodies: { mode: "child", rootTable: "issues" } } as unknown as Policy, dbWith(root))
+        .bodies as unknown as (typeof rules)[string];
+    const child = (workspaceId = WORKSPACE_ID) => ({
+      workspaceId,
+      rootKind: "issue",
+      rootId: "i1",
+    });
+    const root = (scopeKey: string, workspaceId = WORKSPACE_ID) => ({ workspaceId, scopeKey });
+
+    // Readable and writable root: everything is allowed.
+    const writable = childRules(root("team:t1"));
+    expect(await writable.read(access, child())).toBe(true);
+    expect(await writable.insert(access, child())).toBe(true);
+    expect(await writable.modify(access, child())).toBe(true);
+
+    // Readable but not writable root: reads, never writes.
+    const readOnly = childRules(root("team:t2"));
+    expect(await readOnly.read(access, child())).toBe(true);
+    for (const action of ["insert", "modify"] as const) {
+      expect(await attempt(() => readOnly[action](access, child()))).toEqual(FORBIDDEN);
+    }
+
+    // Unreadable root, missing root and a child of another workspace: hidden, and writes refused.
+    for (const hidden of [childRules(root("team:t3")), childRules(null)]) {
+      expect(await hidden.read(access, child())).toBe(false);
+    }
+    expect(await attempt(() => childRules(null).insert(access, child()))).toEqual(FORBIDDEN);
+    expect(await attempt(() => childRules(null).modify(access, child()))).toEqual(FORBIDDEN);
+    expect(await attempt(() => childRules(root("team:t3")).modify(access, child()))).toEqual(
+      FORBIDDEN,
+    );
+    expect(await writable.read(access, child(OTHER_WORKSPACE))).toBe(false);
+    expect(await attempt(() => writable.insert(access, child(OTHER_WORKSPACE)))).toEqual(FORBIDDEN);
+    // A root that sits in another workspace never grants access.
+    expect(await childRules(root("team:t1", OTHER_WORKSPACE)).read(access, child())).toBe(false);
+    expect(
+      await attempt(() => childRules(root("team:t1", OTHER_WORKSPACE)).insert(access, child())),
+    ).toEqual(FORBIDDEN);
+  });
+
   it("leaves serverOnly tables without a rule", () => {
     const only = toRules(
       { ops: { mode: "serverOnly" } } as unknown as Policy,

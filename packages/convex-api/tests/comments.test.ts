@@ -265,6 +265,35 @@ describe("comments", () => {
     await expect(remove(bob, commentId)).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
+  it("deleteComment on an already deleted comment of an unreadable root is NOT_FOUND, not null", async () => {
+    const { s, w, olivia, bob, add, remove } = await setup();
+    const { commentId } = await add(bob, "mine");
+    expect(await remove(bob, commentId)).toBeNull();
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.bob.memberId,
+    });
+    await expect(remove(bob, commentId)).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+
+  it("deleteComment is FORBIDDEN for an admin author who left the team: readable, no longer writable", async () => {
+    const { s, w, olivia, carol, add, remove } = await setup();
+    // Carol is an admin outside team A: she joins it first (overview decision 08), comments, leaves.
+    await olivia.mutation(api.teams.addTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.carol.memberId,
+    });
+    const { commentId } = await add(carol, "from an admin");
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.carol.memberId,
+    });
+    await expect(remove(carol, commentId)).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
   it("deleteComment replays by operationId", async () => {
     const { bob, add, remove, edit, ops, list } = await setup();
     const { commentId } = await add(bob, "x");

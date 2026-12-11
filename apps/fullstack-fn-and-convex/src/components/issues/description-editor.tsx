@@ -65,15 +65,23 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
 
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
+  const [ready, setReady] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  // A blur that arrives while a save is running: the text typed since needs its own save.
+  const again = useRef(false);
+  // While a conflict is shown, a blur must not send a second doomed save.
+  const blocked = useRef(false);
+  blocked.current = conflict;
 
   const editor = useEditor({
     extensions: editorExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
     content: EMPTY_DOC,
+    // Read-only until the stored body arrived: text typed before it would be replaced by it.
+    editable: false,
     editorProps: { attributes: { "aria-label": "Description" } },
   });
 
@@ -92,17 +100,24 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
     if (editor === null || body.data === undefined || loaded.current !== null) return;
     if (body.data === null) setFrom(0, EMPTY_DOC);
     else setFrom(body.data.rev, body.data.content);
+    editor.setEditable(true);
+    setReady(true);
     // `setFrom` only closes over `editor`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, body.data]);
 
   const save = async () => {
-    if (editor === null || loaded.current === null || inFlight.current) return;
+    if (editor === null || loaded.current === null || blocked.current) return;
+    if (inFlight.current) {
+      again.current = true;
+      return;
+    }
     const content = editor.getJSON();
     const json = JSON.stringify(content);
     if (json === loaded.current.json) return;
     inFlight.current = true;
     setSaving(true);
+    let failed = false;
     try {
       const result = await saveBody({
         workspaceId,
@@ -115,17 +130,27 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
       loaded.current = { rev: result.rev, json };
       setConflict(false);
     } catch (error) {
+      failed = true;
       if (errorData(error)?.code === "CONFLICT") setConflict(true);
       else toast.error(errorMessage(error));
     } finally {
       inFlight.current = false;
       setSaving(false);
     }
+    if (again.current) {
+      again.current = false;
+      if (!failed) await save();
+    }
   };
 
   const reload = async () => {
+    if (inFlight.current) return;
     const fresh = await body.refetch();
-    if (fresh.data === undefined) return;
+    // A failed refetch keeps the previous (stale) data: loading it would discard the edits for nothing.
+    if (fresh.isError || fresh.data === undefined) {
+      toast.error("Could not reload the description. Try again.");
+      return;
+    }
     if (fresh.data === null) setFrom(0, EMPTY_DOC);
     else setFrom(fresh.data.rev, fresh.data.content);
     setConflict(false);
@@ -135,13 +160,23 @@ export function DescriptionEditor({ workspaceId, issueId }: Props) {
   return (
     <section {...stylex.props(styles.section)}>
       <h2 {...stylex.props(styles.title)}>Description</h2>
-      <div {...stylex.props(styles.editor)} onBlur={() => void save()}>
+      <div
+        {...stylex.props(styles.editor)}
+        aria-busy={!ready}
+        onBlur={() => void save()}
+        onKeyDown={(event) => {
+          // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          (event.target as HTMLElement).blur();
+        }}
+      >
         <EditorContent editor={editor} />
       </div>
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
           {CONFLICT_COPY}
-          <Button size="sm" variant="outline" onClick={() => void reload()}>
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => void reload()}>
             Reload
           </Button>
         </p>
