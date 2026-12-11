@@ -6,7 +6,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
-import { useReplicaRows, useScopeReady, useSyncEngine, useWarmScope } from "@rumik/sync-react";
+import {
+  copyIssueBranch,
+  isCopyBranchShortcut,
+  useAutoStartOnBranchCopy,
+  useReplicaRows,
+  useScopeReady,
+  useSyncEngine,
+  useWarmScope,
+} from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button, PageHeader, Skeleton } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -63,6 +71,8 @@ type TeamData = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
+  /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
+  branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
   peeked: IssueLike | null | undefined;
 };
@@ -180,6 +190,10 @@ function ReplicaTeam(props: TeamIssuesProps) {
         (wsProjects ?? []).filter(isLive).map(toProjectRow),
         (teamProjects ?? []).filter(isLive).map(toProjectRow),
       ),
+      branchTemplate:
+        typeof workspace?.data.branchNameTemplate === "string"
+          ? workspace.data.branchNameTemplate
+          : null,
       peeked: peek === undefined || loading ? undefined : byToken(peek),
     };
   }, [
@@ -265,6 +279,7 @@ function LiveTeam(props: TeamIssuesProps) {
   const labelRows = useQuery(convexQuery(api.labels.listLabels, { workspaceId }));
   const members = useQuery(convexQuery(api.members.listMembers, { workspaceId }));
   const projectRows = useQuery(convexQuery(api.projects.listProjects, { workspaceId }));
+  const workspaceInfo = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const peeked = useQuery(
     convexQuery(api.issues.getIssueByKey, peek === undefined ? "skip" : { workspaceId, key: peek }),
   );
@@ -283,9 +298,20 @@ function LiveTeam(props: TeamIssuesProps) {
       projects: (projectRows.data ?? []).filter(
         (row) => row.scopeKey === "ws" || row.scopeKey === scope,
       ),
+      branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
     }),
-    [statuses, issues, labelRows.data, members.data, projectRows.data, peeked.data, peek, scope],
+    [
+      statuses,
+      issues,
+      labelRows.data,
+      members.data,
+      projectRows.data,
+      workspaceInfo.data,
+      peeked.data,
+      peek,
+      scope,
+    ],
   );
   return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} />;
 }
@@ -355,10 +381,56 @@ function TeamIssuesView({
     });
   };
 
+  const peekIssue = peek === undefined ? undefined : data.peeked;
+  const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
+
+  // The same `formatBranchName` as desktop, CLI and MCP. A draft issue has no key, so no branch yet.
+  const copyBranch = async () => {
+    if (peekIssue == null || peekIssue.key === null) return;
+    const issue = peekIssue;
+    const status = data.statuses.find((row) => row.id === issue.statusId);
+    try {
+      const result = await copyIssueBranch({
+        key: issue.key,
+        title: issue.title,
+        labelNames: issue.labelIds.flatMap((id) => {
+          const label = data.labels.find((row) => row.id === id);
+          return label === undefined ? [] : [label.name];
+        }),
+        teamKey: team.key,
+        template: data.branchTemplate,
+        // An unknown status never auto-starts: `started` is neither a source nor a target.
+        statusCategory: status?.category ?? "started",
+        statuses: data.statuses,
+        autoStart,
+        // A read-only admin copies without error; edits into a private draft are not live moves.
+        canWrite: writes !== null && !readOnly && !draftMode,
+        start: (statusId) =>
+          writes === null ? Promise.resolve() : writes.update(issue, { statusId }),
+      });
+      if (result.startError !== undefined) {
+        toast.error(`Copied ${result.name}, but could not start the issue`);
+      } else {
+        toast.success(
+          result.started ? `Copied ${result.name} and started` : `Copied ${result.name}`,
+        );
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
   // `C` opens the dialog; `Esc` closes the peek unless the title field, a menu or the dialog took it.
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   onKeyDownRef.current = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
+    if (isCopyBranchShortcut(event)) {
+      if (peekIssue?.key != null) {
+        event.preventDefault();
+        void copyBranch();
+      }
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
       event.preventDefault();
@@ -376,7 +448,6 @@ function TeamIssuesView({
     return () => document.removeEventListener("keydown", listener);
   }, []);
 
-  const peekIssue = peek === undefined ? undefined : data.peeked;
   // The server numbered an issue that was open by its id: the URL follows to its key.
   const peekKey = peekIssue?.key ?? null;
   useEffect(() => {
@@ -544,6 +615,9 @@ function TeamIssuesView({
             members={data.members}
             projects={data.projects}
             onSave={saveEdit}
+            onCopyBranch={() => void copyBranch()}
+            autoStart={autoStart}
+            onAutoStartChange={setAutoStart}
             onClose={() => setSearch({ peek: undefined })}
           />
         )}

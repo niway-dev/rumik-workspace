@@ -7,84 +7,119 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	todosFindById: (id: string, userId: string) => __TAURI_INVOKE<{
-	id: string,
-	title: string,
-	completed: boolean,
-	categoryId: string | null,
-	userId: string,
-	createdAt: number | null,
-	updatedAt: number | null,
-} | null>("todos_find_by_id", { id, userId }),
-	todosList: (userId: string) => __TAURI_INVOKE<TodoDto[]>("todos_list", { userId }),
-	todosListPaginated: (userId: string, limit: number, offset: number) => __TAURI_INVOKE<TodoPage>("todos_list_paginated", { userId, limit, offset }),
-	todosCreate: (input: NewTodo) => __TAURI_INVOKE<TodoDto>("todos_create", { input }),
-	todosUpdate: (id: string, userId: string, patch: TodoPatch) => __TAURI_INVOKE<{
-	id: string,
-	title: string,
-	completed: boolean,
-	categoryId: string | null,
-	userId: string,
-	createdAt: number | null,
-	updatedAt: number | null,
-} | null>("todos_update", { id, userId, patch }),
-	todosDelete: (id: string, userId: string) => __TAURI_INVOKE<boolean>("todos_delete", { id, userId }),
-	settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
-	settingsSetLocale: (locale: Locale) => __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
-	settingsSetTheme: (theme: ThemePreference) => __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
-	replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) => __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
-	replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
-	replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
-	replicaGetAccessState: (profileKey: string) => __TAURI_INVOKE<{
-	accessVersion: number | null,
-	scopes: string[],
-} | null>("replica_get_access_state", { profileKey }),
-	replicaSetAccessState: (profileKey: string, state: AccessStateDto) => __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
-	replicaGetCursors: (profileKey: string) => __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
-	replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) => __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
-	replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
-	replicaGetRow: (profileKey: string, table: string, id: string) => __TAURI_INVOKE<{
-	table: string,
-	id: string,
-	scopeKey: string,
-	rev: number | null,
-	dataJson: string,
-} | null>("replica_get_row", { profileKey, table, id }),
-	replicaListRows: (profileKey: string, table: string, filter: {
-	scopeKey: string | null,
-} | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
-	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
-	replicaEnqueue: (profileKey: string, item: OutboxItemDto, optimistic: {
-	table: string,
-	id: string,
-	scopeKey: string,
-	rev: number | null,
-	dataJson: string,
-} | null) => __TAURI_INVOKE<null>("replica_enqueue", { profileKey, item, optimistic }),
-	replicaListOutbox: (profileKey: string) => __TAURI_INVOKE<OutboxItemDto[]>("replica_list_outbox", { profileKey }),
-	replicaRemoveOutbox: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_remove_outbox", { profileKey, operationId }),
-	replicaBumpAttempts: (profileKey: string, operationId: string) => __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
-	replicaReject: (profileKey: string, item: OutboxItemDto, code: string, messageText: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
-	replicaListRejected: (profileKey: string) => __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
-	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
-	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
-	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
+  todosFindById: (id: string, userId: string) =>
+    __TAURI_INVOKE<{
+      id: string;
+      title: string;
+      completed: boolean;
+      categoryId: string | null;
+      userId: string;
+      createdAt: number | null;
+      updatedAt: number | null;
+    } | null>("todos_find_by_id", { id, userId }),
+  todosList: (userId: string) => __TAURI_INVOKE<TodoDto[]>("todos_list", { userId }),
+  todosListPaginated: (userId: string, limit: number, offset: number) =>
+    __TAURI_INVOKE<TodoPage>("todos_list_paginated", { userId, limit, offset }),
+  todosCreate: (input: NewTodo) => __TAURI_INVOKE<TodoDto>("todos_create", { input }),
+  todosUpdate: (id: string, userId: string, patch: TodoPatch) =>
+    __TAURI_INVOKE<{
+      id: string;
+      title: string;
+      completed: boolean;
+      categoryId: string | null;
+      userId: string;
+      createdAt: number | null;
+      updatedAt: number | null;
+    } | null>("todos_update", { id, userId, patch }),
+  todosDelete: (id: string, userId: string) =>
+    __TAURI_INVOKE<boolean>("todos_delete", { id, userId }),
+  settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
+  settingsSetLocale: (locale: Locale) =>
+    __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
+  settingsSetTheme: (theme: ThemePreference) =>
+    __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
+  replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) =>
+    __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
+  replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
+  replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
+  replicaGetAccessState: (profileKey: string) =>
+    __TAURI_INVOKE<{
+      accessVersion: number | null;
+      scopes: string[];
+    } | null>("replica_get_access_state", { profileKey }),
+  replicaSetAccessState: (profileKey: string, state: AccessStateDto) =>
+    __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
+  replicaGetCursors: (profileKey: string) =>
+    __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
+  replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) =>
+    __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
+  replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) =>
+    __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
+  replicaGetRow: (profileKey: string, table: string, id: string) =>
+    __TAURI_INVOKE<{
+      table: string;
+      id: string;
+      scopeKey: string;
+      rev: number | null;
+      dataJson: string;
+    } | null>("replica_get_row", { profileKey, table, id }),
+  replicaListRows: (
+    profileKey: string,
+    table: string,
+    filter: {
+      scopeKey: string | null;
+    } | null,
+  ) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
+  replicaSearchIssues: (profileKey: string, text: string) =>
+    __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
+  replicaEnqueue: (
+    profileKey: string,
+    item: OutboxItemDto,
+    optimistic: {
+      table: string;
+      id: string;
+      scopeKey: string;
+      rev: number | null;
+      dataJson: string;
+    } | null,
+  ) => __TAURI_INVOKE<null>("replica_enqueue", { profileKey, item, optimistic }),
+  replicaListOutbox: (profileKey: string) =>
+    __TAURI_INVOKE<OutboxItemDto[]>("replica_list_outbox", { profileKey }),
+  replicaRemoveOutbox: (profileKey: string, operationId: string) =>
+    __TAURI_INVOKE<null>("replica_remove_outbox", { profileKey, operationId }),
+  replicaBumpAttempts: (profileKey: string, operationId: string) =>
+    __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
+  replicaReject: (
+    profileKey: string,
+    item: OutboxItemDto,
+    code: string,
+    messageText: string,
+    rejectedAt: number | null,
+  ) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
+  replicaListRejected: (profileKey: string) =>
+    __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
+  replicaDismissRejected: (profileKey: string, operationId: string) =>
+    __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
+  replicaListPendingHydration: (profileKey: string) =>
+    __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
+  replicaGetChildHead: (profileKey: string, rootId: string, child: string) =>
+    __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
 };
 
 /** Events */
 export const events = {
-	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
+  settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
 /* Types */
 export type AccessStateDto = {
-	accessVersion: number | null,
-	scopes: string[],
+  accessVersion: number | null;
+  scopes: string[];
 };
 
 export type AppSettings = {
-	locale: Locale,
-	theme: ThemePreference,
+  locale: Locale;
+  theme: ThemePreference;
 };
 
 /**
@@ -95,34 +130,34 @@ export type AppSettings = {
 export type CategoryPatch = { kind: "keep" } | { kind: "set"; value: string | null };
 
 export type ChildHeadDto = {
-	rootId: string,
-	child: string,
-	headRev: number | null,
-	scopeKey: string,
+  rootId: string;
+  child: string;
+  headRev: number | null;
+  scopeKey: string;
 };
 
 export type CursorDto = {
-	scopeKey: string,
-	seq: number | null,
+  scopeKey: string;
+  seq: number | null;
 };
 
 /**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */
 export type LocalBatchDto = {
-	upserts?: LocalRowDto[],
-	deletes?: RowKeyDto[],
-	cursor?: CursorDto | null,
-	hydrate?: RootRefDto[],
-	hydrated?: RootKeyDto[],
-	childHeads?: ChildHeadDto[],
-	childHeadDeletes?: string[],
+  upserts?: LocalRowDto[];
+  deletes?: RowKeyDto[];
+  cursor?: CursorDto | null;
+  hydrate?: RootRefDto[];
+  hydrated?: RootKeyDto[];
+  childHeads?: ChildHeadDto[];
+  childHeadDeletes?: string[];
 };
 
 export type LocalRowDto = {
-	table: string,
-	id: string,
-	scopeKey: string,
-	rev: number | null,
-	dataJson: string,
+  table: string;
+  id: string;
+  scopeKey: string;
+  rev: number | null;
+  dataJson: string;
 };
 
 /**
@@ -133,18 +168,18 @@ export type LocalRowDto = {
 export type Locale = "en" | "es";
 
 export type NewTodo = {
-	title: string,
-	categoryId: string | null,
-	userId: string,
+  title: string;
+  categoryId: string | null;
+  userId: string;
 };
 
 export type OutboxItemDto = {
-	operationId: string,
-	fn: string,
-	argsJson: string,
-	scopeKey: string,
-	createdAt: number | null,
-	attempts: number | null,
+  operationId: string;
+  fn: string;
+  argsJson: string;
+  scopeKey: string;
+  createdAt: number | null;
+  attempts: number | null;
 };
 
 /**
@@ -152,37 +187,37 @@ export type OutboxItemDto = {
  *  instead of flattened so the generated TypeScript stays a plain object type.
  */
 export type RejectedItemDto = {
-	operationId: string,
-	fn: string,
-	argsJson: string,
-	scopeKey: string,
-	createdAt: number | null,
-	attempts: number | null,
-	code: string,
-	message: string,
-	rejectedAt: number | null,
+  operationId: string;
+  fn: string;
+  argsJson: string;
+  scopeKey: string;
+  createdAt: number | null;
+  attempts: number | null;
+  code: string;
+  message: string;
+  rejectedAt: number | null;
 };
 
 /**  A root whose hydration is done (`hydrated`) or still pending. */
 export type RootKeyDto = {
-	rootKind: string,
-	rootId: string,
+  rootKind: string;
+  rootId: string;
 };
 
 /**  A root to fetch later (`hydrate`). */
 export type RootRefDto = {
-	rootKind: string,
-	rootId: string,
-	scopeKey: string,
+  rootKind: string;
+  rootId: string;
+  scopeKey: string;
 };
 
 export type RowFilterDto = {
-	scopeKey: string | null,
+  scopeKey: string | null;
 };
 
 export type RowKeyDto = {
-	table: string,
-	id: string,
+  table: string;
+  id: string;
 };
 
 /**  Emitted to every window whenever settings change, wherever the change came from. */
@@ -197,45 +232,52 @@ export type ThemePreference = "system" | "light" | "dark";
  *  `bigint` an `i64` would need.
  */
 export type TodoDto = {
-	id: string,
-	title: string,
-	completed: boolean,
-	categoryId: string | null,
-	userId: string,
-	createdAt: number | null,
-	updatedAt: number | null,
+  id: string;
+  title: string;
+  completed: boolean;
+  categoryId: string | null;
+  userId: string;
+  createdAt: number | null;
+  updatedAt: number | null;
 };
 
 export type TodoPage = {
-	data: TodoDto[],
-	total: number,
+  data: TodoDto[];
+  total: number;
 };
 
 export type TodoPatch = {
-	title: string | null,
-	completed: boolean | null,
-	category: CategoryPatch,
+  title: string | null;
+  completed: boolean | null;
+  category: CategoryPatch;
 };
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
-function makeEvent<T>(name: string, serialize?: (payload: T) => unknown, deserialize?: (payload: any) => T) {
-    const mapEvent = (cb: __TAURI_EVENT.EventCallback<T>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
-    const mapPayload = (payload: T) => serialize ? serialize(payload) : payload;
+function makeEvent<T>(
+  name: string,
+  serialize?: (payload: T) => unknown,
+  deserialize?: (payload: any) => T,
+) {
+  const mapEvent = (cb: __TAURI_EVENT.EventCallback<T>) => (event: __TAURI_EVENT.Event<any>) =>
+    cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+  const mapPayload = (payload: T) => (serialize ? serialize(payload) : payload);
 
-    const base = {
-        listen: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
-        once: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.once(name, mapEvent(cb)),
-        emit: ((payload: T) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>
-    };
+  const base = {
+    listen: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+    once: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+    emit: ((payload: T) =>
+      __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>,
+  };
 
-    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
-        listen: (cb: __TAURI_EVENT.EventCallback<T>) => target.listen(name, mapEvent(cb)),
-        once: (cb: __TAURI_EVENT.EventCallback<T>) => target.once(name, mapEvent(cb)),
-        emit: ((payload: T) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>
-    });
+  const fn = (
+    target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window,
+  ) => ({
+    listen: (cb: __TAURI_EVENT.EventCallback<T>) => target.listen(name, mapEvent(cb)),
+    once: (cb: __TAURI_EVENT.EventCallback<T>) => target.once(name, mapEvent(cb)),
+    emit: ((payload: T) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>,
+  });
 
-    return Object.assign(fn, base);
+  return Object.assign(fn, base);
 }
-

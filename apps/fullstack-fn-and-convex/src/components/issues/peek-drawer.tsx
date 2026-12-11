@@ -1,10 +1,11 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import * as stylex from "@stylexjs/stylex";
-import { X } from "lucide-react";
+import { GitBranch, X } from "lucide-react";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { COPY_BRANCH_SHORTCUT_LABEL } from "@rumik/sync-react";
 import {
   Avatar,
   Button,
@@ -55,6 +56,14 @@ const styles = stylex.create({
     paddingInline: "16px",
   },
   key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  headActions: { alignItems: "center", display: "flex", gap: "4px" },
+  autoStart: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12.5px",
+    gap: "8px",
+  },
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
   titleInput: {
     backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
@@ -134,19 +143,37 @@ type Props = {
   members: MemberRow[];
   projects: { id: string; name: string }[];
   onSave(issue: IssueLike, patch: Patch): Promise<void>;
+  /** Copies the issue's branch name (and starts it when `autoStart` is on). */
+  onCopyBranch(): void;
+  /** The member's `autoStartOnBranchCopy`. */
+  autoStart: boolean;
+  onAutoStartChange(value: boolean): void;
   onClose(): void;
 };
 
 /** The right-hand drawer of `?peek=<key>`: properties, editable title, and the activity list. */
 export function PeekDrawer(props: Props) {
-  const { peekKey, issue, onClose } = props;
+  const { peekKey, issue, onClose, onCopyBranch } = props;
   return (
     <aside aria-label="Issue peek" {...stylex.props(styles.drawer)}>
       <div {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.key)}>{peekKey}</span>
-        <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </Button>
+        <span {...stylex.props(styles.headActions)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Copy branch name"
+            title={`Copy branch name (${COPY_BRANCH_SHORTCUT_LABEL})`}
+            // A draft issue has no number yet, so no branch name.
+            disabled={issue == null || issue.key === null}
+            onClick={onCopyBranch}
+          >
+            <GitBranch size={16} aria-hidden />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
+            <X size={16} aria-hidden />
+          </Button>
+        </span>
       </div>
       {issue === undefined ? null : issue === null ? (
         <div {...stylex.props(styles.body)}>
@@ -172,6 +199,8 @@ function PeekBody({
   members,
   projects,
   onSave,
+  autoStart,
+  onAutoStartChange,
 }: Props & { issue: IssueLike }) {
   const view = { ...issue, ...drafted } as IssueLike & Patch;
   const status = statuses.find((row) => row.id === view.statusId);
@@ -231,6 +260,14 @@ function PeekBody({
         <p {...stylex.props(styles.muted)}>You are not in this team, so you can read it only.</p>
       ) : null}
       {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
+      <label {...stylex.props(styles.autoStart)}>
+        <input
+          type="checkbox"
+          checked={autoStart}
+          onChange={(event) => onAutoStartChange(event.target.checked)}
+        />
+        Start the issue when I copy its branch name
+      </label>
       <dl {...stylex.props(styles.props)}>
         <dt {...stylex.props(styles.label)}>Status</dt>
         <dd {...stylex.props(styles.value)}>
