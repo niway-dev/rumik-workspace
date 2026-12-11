@@ -1,0 +1,4 @@
+{
+  "inputs": ["Café", "Cáfe", "Año", "naïve-test 2"],
+  "expected": [["cafe"], ["cafe"], ["ano"], ["naive", "test", "2"]]
+}

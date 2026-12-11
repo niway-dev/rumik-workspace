@@ -14,16 +14,18 @@
     "src"
   ],
   "type": "module",
-  "main": "./dist/todos.mjs",
-  "module": "./dist/todos.mjs",
-  "types": "./dist/todos.d.mts",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/todos/index.ts",
+    "./sync": "./src/sync/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
-      ".": "./dist/todos.mjs",
+      ".": "./dist/index.mjs",
+      "./sync": "./dist/sync.mjs",
       "./package.json": "./package.json"
     }
   },
@@ -37,10 +39,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@rumik/domain": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@rumik/domain": "workspace:*",
+    "@rumik/infra-sync": "workspace:*",
     "@types/node": "^22.14.1",
     "tsdown": "catalog:",
     "typescript": "catalog:",

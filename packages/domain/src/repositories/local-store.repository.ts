@@ -1,0 +1,76 @@
+/** One row of a synced table as the client keeps it. `data` is the full logical row. */
+export type LocalRow = {
+  table: string;
+  id: string;
+  scopeKey: string;
+  rev: number;
+  data: Record<string, unknown>;
+};
+
+/** One queued mutation. `write` builds it with `attempts: 0`; the store saves it as given. */
+export type OutboxItem = {
+  operationId: string;
+  fn: string;
+  args: Record<string, unknown>;
+  scopeKey: string;
+  createdAt: number;
+  attempts: number;
+};
+
+export type RejectedItem = OutboxItem & { code: string; message: string; rejectedAt: number };
+
+export type AccessState = { accessVersion: number; scopes: string[] };
+
+export type LocalBatch = {
+  upserts: LocalRow[];
+  deletes: { table: string; id: string }[];
+  cursor?: { scopeKey: string; seq: number };
+  /** Roots to fetch later, because an update arrived for a row this client does not hold. */
+  hydrate?: { rootKind: string; rootId: string; scopeKey: string }[];
+  /** Roots whose pending hydration is done (fetched, or gone). */
+  hydrated?: { rootKind: string; rootId: string }[];
+};
+
+/** Message stored on an outbox item that a purge moved to the rejected list. */
+export const ACCESS_LOST_MESSAGE = "You lost access to this scope.";
+
+/**
+ * The client-side replica the sync engine writes to. Web and desktop implement it over
+ * different storage; the engine is the same.
+ */
+export interface ILocalStore {
+  getAccessState(): Promise<AccessState | null>;
+  setAccessState(state: AccessState): Promise<void>;
+  getCursors(): Promise<Record<string, number>>;
+  /** Atomic: every upsert, delete, cursor, hydrate and hydrated entry lands, or none does. */
+  applyBatch(batch: LocalBatch): Promise<void>;
+  /**
+   * Atomic: rows, cursor, pending hydration and child heads of the scope are deleted, and the
+   * outbox items of the scope move to rejected with code `ACCESS_LOST` and message
+   * {@link ACCESS_LOST_MESSAGE}.
+   */
+  purgeScope(scopeKey: string, rejectedAt: number): Promise<void>;
+  /** `null` for a missing row. */
+  getRow(table: string, id: string): Promise<LocalRow | null>;
+  /** No filter: every row of the table. */
+  listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]>;
+  /**
+   * Query words are prefixes of `data.title` words (case and diacritics folded); archived rows
+   * are excluded; `updatedAt` DESC then `id` ASC; at most 50.
+   */
+  searchIssues(text: string): Promise<LocalRow[]>;
+  /** Atomic: the outbox insert and the optimistic row upsert, both or neither. */
+  enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void>;
+  /** `createdAt` order. */
+  listOutbox(): Promise<OutboxItem[]>;
+  removeOutbox(operationId: string): Promise<void>;
+  /** Adds 1 to `attempts` of the item and returns the new count. */
+  bumpAttempts(operationId: string): Promise<number>;
+  /** Moves the item from the outbox to the rejected list. */
+  reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void>;
+  listRejected(): Promise<RejectedItem[]>;
+  dismissRejected(operationId: string): Promise<void>;
+  listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]>;
+  /** Sign-out: empties everything, outbox and rejected included. */
+  clear(): Promise<void>;
+}

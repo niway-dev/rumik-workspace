@@ -1,0 +1,1211 @@
+import { describe, expect, it } from "vitest";
+import type { FeedOp, LocalRow, SyncPullResult } from "@rumik/domain/repositories";
+import { applyOp } from "../apply";
+import {
+  TransportError,
+  emptyPull,
+  localRow,
+  op,
+  pending,
+  setup,
+  warm,
+  type FakeTransport,
+} from "./helpers";
+
+/** A server that knows `scopes` at `version`: stale access versions get a reconcile. */
+function serveAccess(transport: FakeTransport, version: number, scopes: string[]) {
+  transport.onPull = ({ clientAccessVersion }): SyncPullResult =>
+    clientAccessVersion === version
+      ? emptyPull(version, scopes)
+      : { kind: "reconcile", accessVersion: version, scopes };
+}
+
+describe("syncEngine apply rules", () => {
+  type Case = {
+    name: string;
+    existing: LocalRow | null;
+    op: FeedOp;
+    expected: {
+      upsert?: Partial<LocalRow>;
+      data?: Record<string, unknown>;
+      absentKeys?: string[];
+      noUpsert?: true;
+      deleted?: boolean;
+      hydrate?: boolean;
+      unknown?: boolean;
+      cursor: { scopeKey: string; seq: number };
+    };
+  };
+  const cursorA = (seq: number) => ({ scopeKey: "team:A", seq });
+  const issue = (rev: number, data: Record<string, unknown> = {}) =>
+    localRow("issues", "i1", "team:A", rev, data);
+
+  const cases: Case[] = [
+    {
+      name: "pointer is skipped before the ENTITY_TABLES lookup",
+      existing: null,
+      op: op({ seq: 4, kind: "pointer", entityKind: "body", entityId: "b1" }),
+      expected: { noUpsert: true, cursor: cursorA(4) },
+    },
+    {
+      name: "a body entity kind is not in ENTITY_TABLES: cursor only, counted as unknown",
+      existing: null,
+      op: op({ seq: 5, kind: "create", entityKind: "body", entityId: "b1" }),
+      expected: { noUpsert: true, unknown: true, cursor: cursorA(5) },
+    },
+    {
+      name: "an unknown entity kind is skipped and counted",
+      existing: null,
+      op: op({ seq: 6, kind: "create", entityKind: "mystery", entityId: "x1" }),
+      expected: { noUpsert: true, unknown: true, cursor: cursorA(6) },
+    },
+    {
+      name: "update with rootRev equal to the local rev is skipped",
+      existing: issue(5, { title: "A" }),
+      op: op({ seq: 7, kind: "update", rootRev: 5, patch: { title: "B" } }),
+      expected: { noUpsert: true, cursor: cursorA(7) },
+    },
+    {
+      name: "update with a lower rootRev is skipped",
+      existing: issue(5, { title: "A" }),
+      op: op({ seq: 8, kind: "update", rootRev: 4, patch: { title: "B" } }),
+      expected: { noUpsert: true, cursor: cursorA(8) },
+    },
+    {
+      name: "create with a local rev at or above rootRev is skipped",
+      existing: issue(2),
+      op: op({ seq: 9, kind: "create", rootRev: 2, patch: { title: "B" } }),
+      expected: { noUpsert: true, cursor: cursorA(9) },
+    },
+    {
+      name: "create with no local row upserts the patch at rootRev in the op scope",
+      existing: null,
+      op: op({
+        seq: 10,
+        kind: "create",
+        rootRev: 1,
+        scopeKey: "team:A",
+        patch: { id: "i1", title: "New" },
+      }),
+      expected: {
+        upsert: { table: "issues", id: "i1", scopeKey: "team:A", rev: 1 },
+        data: { id: "i1", title: "New" },
+        cursor: cursorA(10),
+      },
+    },
+    {
+      name: "enter over an older local rev upserts at the new rev",
+      existing: issue(3, { title: "Old" }),
+      op: op({
+        seq: 11,
+        kind: "enter",
+        scopeKey: "team:A",
+        fromScopeKey: "team:X",
+        rootRev: 4,
+        patch: { id: "i1", title: "Entered" },
+      }),
+      expected: {
+        upsert: { rev: 4, scopeKey: "team:A" },
+        data: { id: "i1", title: "Entered" },
+        cursor: cursorA(11),
+      },
+    },
+    {
+      name: "a non-root create over an existing row upserts and keeps its rev",
+      existing: localRow("changesetOps", "c-op1", "user:u1", 0),
+      op: op({
+        seq: 12,
+        kind: "create",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op1",
+        rootRev: 2,
+        patch: { id: "c-op1", n: 1 },
+      }),
+      expected: {
+        upsert: { table: "changesetOps", rev: 0 },
+        data: { id: "c-op1", n: 1 },
+        cursor: { scopeKey: "user:u1", seq: 12 },
+      },
+    },
+    {
+      name: "a non-root create with no row upserts with rev 0, whatever the rootRev",
+      existing: null,
+      op: op({
+        seq: 13,
+        kind: "create",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op2",
+        rootRev: 7,
+        patch: { id: "c-op2" },
+      }),
+      expected: {
+        upsert: { table: "changesetOps", id: "c-op2", rev: 0 },
+        cursor: { scopeKey: "user:u1", seq: 13 },
+      },
+    },
+    {
+      name: "update over an older rev merges the patch and takes rootRev",
+      existing: issue(2, { title: "A", status: "todo" }),
+      op: op({ seq: 14, kind: "update", rootRev: 3, patch: { title: "B" } }),
+      expected: {
+        upsert: { rev: 3 },
+        data: { id: "i1", scopeKey: "team:A", rev: 3, title: "B", status: "todo" },
+        cursor: cursorA(14),
+      },
+    },
+    {
+      name: "archive merges archivedAt and takes rootRev",
+      existing: issue(2, { title: "A" }),
+      op: op({ seq: 15, kind: "archive", rootRev: 3, patch: { archivedAt: 99 } }),
+      expected: {
+        upsert: { rev: 3 },
+        data: { id: "i1", scopeKey: "team:A", rev: 3, title: "A", archivedAt: 99 },
+        cursor: cursorA(15),
+      },
+    },
+    {
+      name: "update for a row this client does not hold asks for hydration",
+      existing: null,
+      op: op({ seq: 16, kind: "update", rootRev: 3, patch: { title: "B" } }),
+      expected: { noUpsert: true, hydrate: true, cursor: cursorA(16) },
+    },
+    {
+      name: "exit deletes a row that is still in the old scope",
+      existing: issue(3),
+      op: op({ seq: 17, kind: "exit", scopeKey: "team:A", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: true, cursor: cursorA(17) },
+    },
+    {
+      name: "exit keeps a row that already moved to another scope",
+      existing: localRow("issues", "i1", "team:B", 4),
+      op: op({ seq: 18, kind: "exit", scopeKey: "team:A", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: false, cursor: cursorA(18) },
+    },
+    {
+      name: "exit with no local row deletes nothing",
+      existing: null,
+      op: op({ seq: 19, kind: "exit", scopeKey: "team:A", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: false, cursor: cursorA(19) },
+    },
+    {
+      name: "a non-root update merges and keeps the child's rev",
+      existing: localRow("changesetOps", "c-op1", "user:u1", 0, { n: 1 }),
+      op: op({
+        seq: 22,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op1",
+        rootRev: 3,
+        patch: { n: 2 },
+      }),
+      expected: {
+        upsert: { table: "changesetOps", rev: 0 },
+        data: { n: 2 },
+        cursor: { scopeKey: "user:u1", seq: 22 },
+      },
+    },
+    {
+      name: "exit judges the row by fromScopeKey, not by the feed's scopeKey",
+      existing: issue(3),
+      op: op({ seq: 23, kind: "exit", scopeKey: "team:X", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: true, cursor: { scopeKey: "team:X", seq: 23 } },
+    },
+    {
+      name: "exit with no fromScopeKey falls back to the feed's scopeKey",
+      existing: issue(3),
+      op: (({ fromScopeKey: _drop, ...rest }) => rest)(
+        op({ seq: 24, kind: "exit", scopeKey: "team:A", rootRev: 4 }),
+      ),
+      expected: { noUpsert: true, deleted: true, cursor: cursorA(24) },
+    },
+    {
+      name: "a null patch value clears the field",
+      existing: issue(2, { title: "A", dueDate: 123 }),
+      op: op({ seq: 20, kind: "update", rootRev: 3, patch: { dueDate: null } }),
+      expected: {
+        upsert: { rev: 3 },
+        absentKeys: ["dueDate"],
+        data: { title: "A" },
+        cursor: cursorA(20),
+      },
+    },
+    {
+      name: "a changeset update merges the new opCount",
+      existing: localRow("changesets", "c1", "user:u1", 1, { opCount: 2 }),
+      op: op({
+        seq: 21,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changeset",
+        entityId: "c1",
+        rootRev: 2,
+        patch: { opCount: 3 },
+      }),
+      expected: {
+        upsert: { table: "changesets", rev: 2 },
+        data: { opCount: 3 },
+        cursor: { scopeKey: "user:u1", seq: 21 },
+      },
+    },
+    {
+      name: "a root update stamps the op's createdAt on a row that has updatedAt",
+      existing: issue(2, { title: "A", updatedAt: 10 }),
+      op: op({ seq: 25, kind: "update", rootRev: 3, createdAt: 777, patch: { title: "B" } }),
+      expected: {
+        upsert: { rev: 3 },
+        data: { title: "B", updatedAt: 777, rev: 3 },
+        cursor: cursorA(25),
+      },
+    },
+    {
+      name: "a root update leaves updatedAt out of a row that never had one",
+      existing: issue(2, { title: "A" }),
+      op: op({ seq: 26, kind: "update", rootRev: 3, createdAt: 777, patch: { title: "B" } }),
+      expected: { upsert: { rev: 3 }, absentKeys: ["updatedAt"], cursor: cursorA(26) },
+    },
+    {
+      name: "create and enter drop null patch values",
+      existing: null,
+      op: op({
+        seq: 27,
+        kind: "enter",
+        scopeKey: "team:A",
+        fromScopeKey: "team:X",
+        rootRev: 4,
+        patch: { id: "i1", title: "T", dueDate: null },
+      }),
+      expected: {
+        upsert: { rev: 4 },
+        data: { id: "i1", title: "T" },
+        absentKeys: ["dueDate"],
+        cursor: cursorA(27),
+      },
+    },
+    {
+      name: "exit keeps a row whose rev is above the exit's",
+      existing: issue(9),
+      op: op({ seq: 28, kind: "exit", scopeKey: "team:A", fromScopeKey: "team:A", rootRev: 4 }),
+      expected: { noUpsert: true, deleted: false, cursor: cursorA(28) },
+    },
+    {
+      name: "an update that appends a child row keeps the row without the root's opCount and hydrates the root",
+      existing: null,
+      op: op({
+        seq: 29,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op3",
+        rootRev: 5,
+        patch: { id: "c-op3", n: 3, opCount: 3 },
+      }),
+      expected: {
+        upsert: { table: "changesetOps", id: "c-op3", rev: 0, scopeKey: "user:u1" },
+        data: { id: "c-op3", n: 3 },
+        absentKeys: ["opCount"],
+        hydrate: true,
+        cursor: { scopeKey: "user:u1", seq: 29 },
+      },
+    },
+    {
+      name: "an update of an unknown child without an id in the patch only hydrates the root",
+      existing: null,
+      op: op({
+        seq: 30,
+        kind: "update",
+        scopeKey: "user:u1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "c-op4",
+        rootRev: 5,
+        patch: { n: 4 },
+      }),
+      expected: { noUpsert: true, hydrate: true, cursor: { scopeKey: "user:u1", seq: 30 } },
+    },
+  ];
+
+  it.each(cases)("$name", ({ existing, op: feedOp, expected }) => {
+    const { batch, unknown } = applyOp(feedOp, existing);
+    expect(batch.cursor).toEqual(expected.cursor);
+    expect(unknown).toBe(expected.unknown ?? false);
+    if (expected.noUpsert) expect(batch.upserts).toEqual([]);
+    if (expected.upsert) {
+      expect(batch.upserts).toHaveLength(1);
+      expect(batch.upserts[0]).toMatchObject(expected.upsert);
+    }
+    if (expected.data) expect(batch.upserts[0]?.data).toMatchObject(expected.data);
+    for (const key of expected.absentKeys ?? []) {
+      expect(Object.keys(batch.upserts[0]?.data ?? {})).not.toContain(key);
+    }
+    expect(batch.deletes.length).toBe(expected.deleted ? 1 : 0);
+    if (expected.deleted) expect(batch.deletes[0]).toEqual({ table: "issues", id: "i1" });
+    expect(batch.hydrate?.length ?? 0).toBe(expected.hydrate ? 1 : 0);
+    if (expected.hydrate) {
+      expect(batch.hydrate?.[0]).toEqual({
+        rootKind: feedOp.rootKind,
+        rootId: feedOp.rootId,
+        scopeKey: feedOp.scopeKey,
+      });
+    }
+  });
+
+  it("does not mutate the existing row it merges into", () => {
+    const existing = localRow("issues", "i1", "team:A", 2, { title: "A" });
+    const snapshot = structuredClone(existing);
+    applyOp(op({ kind: "update", rootRev: 3, patch: { title: "B" } }), existing);
+    expect(existing).toEqual(snapshot);
+  });
+});
+
+describe("syncEngine", () => {
+  it("syncEngine purges a lost scope before pushing", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 5, "team:A": 3, "team:B": 4 });
+    await store.applyBatch({
+      upserts: [localRow("issues", "b1", "team:B", 1), localRow("issues", "a1", "team:A", 1)],
+      deletes: [],
+    });
+    await store.enqueue(pending("w1", "team:B", 1));
+    await store.enqueue(pending("w2", "team:B", 2));
+    await store.enqueue(pending("w3", "team:A", 3));
+    serveAccess(transport, 2, ["ws", "team:A"]);
+
+    await engine.syncOnce();
+
+    expect(transport.calls.map((c) => c.args.operationId)).toEqual(["w3"]);
+    expect(await store.listRows("issues", { scopeKey: "team:B" })).toEqual([]);
+    expect(await store.listRows("issues", { scopeKey: "team:A" })).toHaveLength(1);
+    expect(Object.keys(await store.getCursors()).sort()).toEqual(["team:A", "ws"]);
+    expect(await store.getAccessState()).toEqual({ accessVersion: 2, scopes: ["ws", "team:A"] });
+    const rejected = await store.listRejected();
+    expect(rejected.map((r) => r.operationId)).toEqual(["w1", "w2"]);
+    expect(rejected.every((r) => r.code === "ACCESS_LOST")).toBe(true);
+    expect(rejected[0]?.args.title).toBe("typed text w1");
+    expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0, rejected: 2 });
+    // The purge happens before the first push.
+    expect(transport.log.indexOf("call:w3")).toBeGreaterThan(transport.log.indexOf("pull"));
+  });
+
+  it("syncEngine reconcile purges rows and outbox scopes that have no cursor", async () => {
+    const { store, transport, engine } = setup();
+    // An interrupted bootstrap of team:B left rows, no cursor and no stored access.
+    await store.applyBatch({ upserts: [localRow("issues", "b1", "team:B", 1)], deletes: [] });
+    await store.enqueue(pending("w1", "team:C", 1));
+    serveAccess(transport, 1, ["ws"]);
+
+    await engine.syncOnce();
+
+    expect(await store.listRows("issues")).toEqual([]);
+    expect((await store.listRejected()).map((r) => r.operationId)).toEqual(["w1"]);
+    expect(transport.calls).toEqual([]);
+  });
+
+  it("syncEngine a second reconcile in one round ends in error", async () => {
+    const { store, transport, engine } = setup();
+    await store.enqueue(pending("w1", "ws"));
+    transport.onPull = () => ({ kind: "reconcile", accessVersion: 2, scopes: ["ws"] });
+    await engine.syncOnce();
+    expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
+    expect(transport.pulls).toHaveLength(2);
+    expect(transport.bootstraps).toEqual([]);
+    expect(transport.calls).toEqual([]);
+  });
+
+  it("syncEngine pull ok does not touch the access state", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 7, { ws: 1 });
+    transport.onPull = () => emptyPull(9, ["ws"]);
+    await engine.syncOnce();
+    expect(await store.getAccessState()).toEqual({ accessVersion: 7, scopes: ["ws"] });
+  });
+
+  it("syncEngine applies pulled ops in seq order and stores the cursor", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    transport.onPull = () => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        {
+          scopeKey: "team:A",
+          hasMore: false,
+          ops: [
+            op({ seq: 2, kind: "create", rootRev: 1, patch: { id: "i1", title: "One" } }),
+            op({ seq: 3, kind: "update", rootRev: 2, patch: { title: "Two" } }),
+            op({ seq: 4, kind: "create", entityKind: "mystery", entityId: "q" }),
+          ],
+        },
+      ],
+    });
+    await engine.syncOnce();
+    const row = await store.getRow("issues", "i1");
+    expect(row).toMatchObject({ rev: 2, scopeKey: "team:A" });
+    expect(row?.data.title).toBe("Two");
+    expect((await store.getCursors())["team:A"]).toBe(4);
+    expect(engine.getStatus().skippedOps).toBe(1);
+  });
+
+  it("syncEngine applies a scope's ops in seq order whatever order they arrive in", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    transport.onPull = () => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        {
+          scopeKey: "team:A",
+          hasMore: false,
+          ops: [
+            op({ seq: 3, kind: "update", rootRev: 2, patch: { title: "Two" } }),
+            op({ seq: 2, kind: "create", rootRev: 1, patch: { id: "i1", title: "One" } }),
+          ],
+        },
+      ],
+    });
+    await engine.syncOnce();
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Two");
+  });
+
+  it("syncEngine keeps the optimistic row when a pulled update is older", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    await store.applyBatch({
+      upserts: [localRow("issues", "i1", "team:A", 5, { title: "Optimistic" })],
+      deletes: [],
+    });
+    transport.onPull = () => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        {
+          scopeKey: "team:A",
+          hasMore: false,
+          ops: [op({ seq: 2, rootRev: 4, patch: { title: "Stale" } })],
+        },
+      ],
+    });
+    await engine.syncOnce();
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Optimistic");
+    expect((await store.getCursors())["team:A"]).toBe(2);
+  });
+
+  describe("bootstrap", () => {
+    it("syncEngine bootstrap pages a new scope and stores the first startSeq", async () => {
+      const { store, transport, engine } = setup();
+      serveAccess(transport, 1, ["ws"]);
+      transport.onBootstrap = ({ page }) =>
+        page === undefined
+          ? {
+              startSeq: 5,
+              rows: [{ table: "teams", row: { id: "t1", scopeKey: "ws", rev: 2, name: "Core" } }],
+              next: { tableIndex: 0, cursor: "c1" },
+            }
+          : {
+              startSeq: 99,
+              rows: [{ table: "changesetOps", row: { id: "o1", scopeKey: "ws" } }],
+              next: null,
+            };
+      await engine.syncOnce();
+      expect(await store.getRow("teams", "t1")).toMatchObject({ scopeKey: "ws", rev: 2 });
+      expect(await store.getRow("changesetOps", "o1")).toMatchObject({ rev: 0 });
+      expect(await store.getCursors()).toEqual({ ws: 5 });
+      expect(transport.bootstraps.map((b) => b.page)).toEqual([
+        undefined,
+        { tableIndex: 0, cursor: "c1" },
+      ]);
+    });
+
+    it("syncEngine bootstrap restarts from page one after an interruption", async () => {
+      const { store, transport, engine } = setup();
+      serveAccess(transport, 1, ["ws"]);
+      let attempt = 0;
+      transport.onBootstrap = ({ page }) => {
+        if (page === undefined) {
+          return {
+            startSeq: attempt === 0 ? 5 : 8,
+            rows: [{ table: "teams", row: { id: "t1", scopeKey: "ws", rev: 1 } }],
+            next: { tableIndex: 0, cursor: "c1" },
+          };
+        }
+        attempt += 1;
+        if (attempt === 1) throw new TransportError("OFFLINE", "lost connection");
+        return { startSeq: 8, rows: [], next: null };
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus().state).toBe("offline");
+      expect(await store.getCursors()).toEqual({});
+      expect(await store.getRow("teams", "t1")).not.toBeNull();
+
+      await engine.syncOnce();
+      expect(engine.getStatus().state).toBe("idle");
+      expect(await store.getCursors()).toEqual({ ws: 8 });
+      expect(transport.bootstraps.filter((b) => b.page === undefined)).toHaveLength(2);
+    });
+
+    it("syncEngine bootstraps a scope the access state lists and then continues from startSeq", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      await store.setAccessState({ accessVersion: 1, scopes: ["ws", "team:A"] });
+      let pulled = 0;
+      transport.onPull = () => {
+        pulled += 1;
+        return {
+          kind: "ok",
+          accessVersion: 1,
+          scopes: [
+            { scopeKey: "ws", ops: [], hasMore: false },
+            pulled === 1
+              ? { scopeKey: "team:A", ops: [], hasMore: false, needsBootstrap: true }
+              : { scopeKey: "team:A", ops: [], hasMore: false },
+          ],
+        };
+      };
+      transport.onBootstrap = () => ({
+        startSeq: 10,
+        rows: [{ table: "issues", row: { id: "i1", scopeKey: "team:A", rev: 3, title: "Boot" } }],
+        next: null,
+      });
+      await engine.syncOnce();
+      expect((await store.getCursors())["team:A"]).toBe(10);
+      expect((await store.getRow("issues", "i1"))?.rev).toBe(3);
+      // The bootstrap's cursor made the next pull of the same call continue from startSeq.
+      expect(transport.pulls.at(-1)?.cursors["team:A"]).toBe(10);
+    });
+
+    it("syncEngine drops pulled ops of a scope it bootstrapped this round", async () => {
+      const { store, transport, engine } = setup();
+      await store.setAccessState({ accessVersion: 1, scopes: ["team:A"] });
+      let pulled = 0;
+      transport.onPull = () => {
+        pulled += 1;
+        return {
+          kind: "ok",
+          accessVersion: 1,
+          scopes: [
+            pulled === 1
+              ? {
+                  scopeKey: "team:A",
+                  hasMore: false,
+                  needsBootstrap: true,
+                  // A server never sends ops with needsBootstrap; the engine must still ignore them.
+                  ops: [
+                    op({ seq: 3, kind: "create", rootRev: 9, patch: { id: "i1", title: "Stale" } }),
+                  ],
+                }
+              : { scopeKey: "team:A", ops: [], hasMore: false },
+          ],
+        };
+      };
+      transport.onBootstrap = () => ({ startSeq: 10, rows: [], next: null });
+      await engine.syncOnce();
+      expect(await store.getRow("issues", "i1")).toBeNull();
+    });
+  });
+
+  it("syncEngine hydrate gone deletes", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    await store.applyBatch({ upserts: [localRow("issues", "i1", "team:A", 1)], deletes: [] });
+    await store.applyBatch({
+      upserts: [],
+      deletes: [],
+      hydrate: [{ rootKind: "issue", rootId: "i1", scopeKey: "team:A" }],
+    });
+    transport.onFetchRoot = () => ({ kind: "gone" });
+    transport.onPull = () => emptyPull(1, ["team:A"]);
+    await engine.syncOnce();
+    expect(await store.getRow("issues", "i1")).toBeNull();
+    expect(await store.listPendingHydration()).toEqual([]);
+  });
+
+  it("syncEngine hydrate ok upserts the fetched row", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    transport.onPull = () => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        {
+          scopeKey: "team:A",
+          hasMore: false,
+          ops: [op({ seq: 2, rootRev: 4, patch: { title: "B" } })],
+        },
+      ],
+    });
+    transport.onFetchRoot = () => ({
+      kind: "ok",
+      asOfSeq: 2,
+      row: { id: "i1", scopeKey: "team:A", rev: 4, title: "Fetched" },
+    });
+    await engine.syncOnce();
+    expect(await store.getRow("issues", "i1")).toMatchObject({ rev: 4, scopeKey: "team:A" });
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Fetched");
+    expect(await store.listPendingHydration()).toEqual([]);
+  });
+
+  it("syncEngine hydrate does not store a root from a scope the client does not hold", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    await store.applyBatch({
+      upserts: [],
+      deletes: [],
+      hydrate: [{ rootKind: "issue", rootId: "i1", scopeKey: "team:A" }],
+    });
+    transport.onPull = () => emptyPull(1, ["team:A"]);
+    // An admin's fetchRoot reads every team, including one this client is not in.
+    transport.onFetchRoot = () => ({
+      kind: "ok",
+      asOfSeq: 2,
+      row: { id: "i1", scopeKey: "team:B", rev: 4, title: "Elsewhere" },
+    });
+    await engine.syncOnce();
+    expect(await store.getRow("issues", "i1")).toBeNull();
+    expect(await store.listPendingHydration()).toEqual([]);
+  });
+
+  it("syncEngine hydrate keeps a newer local row", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    await store.applyBatch({
+      upserts: [localRow("issues", "i1", "team:A", 6, { title: "Local" })],
+      deletes: [],
+      hydrate: [{ rootKind: "issue", rootId: "i1", scopeKey: "team:A" }],
+    });
+    transport.onPull = () => emptyPull(1, ["team:A"]);
+    transport.onFetchRoot = () => ({
+      kind: "ok",
+      asOfSeq: 2,
+      row: { id: "i1", scopeKey: "team:A", rev: 4, title: "Older" },
+    });
+    await engine.syncOnce();
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Local");
+    expect(await store.listPendingHydration()).toEqual([]);
+  });
+
+  describe("offline", () => {
+    it("syncEngine offline keeps the outbox when the transport is offline", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      await store.enqueue(pending("w1", "ws"));
+      transport.online = false;
+      await engine.syncOnce();
+      expect(engine.getStatus()).toMatchObject({ state: "offline", pending: 1 });
+      expect(transport.log).toEqual([]);
+      expect(await store.listOutbox()).toHaveLength(1);
+    });
+
+    it("syncEngine offline keeps the outbox when a pull is offline", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      await store.enqueue(pending("w1", "ws"));
+      transport.onPull = () => {
+        throw new TransportError("OFFLINE", "x");
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus().state).toBe("offline");
+      expect(await store.listOutbox()).toHaveLength(1);
+    });
+
+    it("syncEngine offline mid-push keeps the unsent items", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      for (const [i, id] of ["w1", "w2", "w3", "w4"].entries()) {
+        await store.enqueue(pending(id, "ws", i + 1));
+      }
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      transport.onCall = (_fn, args) => {
+        if (args.operationId === "w3") throw new TransportError("OFFLINE", "x");
+        return null;
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus()).toMatchObject({ state: "offline", pending: 2 });
+      expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["w3", "w4"]);
+      expect(transport.calls.map((c) => c.args.operationId)).toEqual(["w1", "w2", "w3"]);
+    });
+  });
+
+  it("syncEngine rejected keeps the text", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 1 });
+    for (const [i, id] of ["w1", "w2", "w3"].entries())
+      await store.enqueue(pending(id, "ws", i + 1));
+    transport.onPull = () => emptyPull(1, ["ws"]);
+    transport.onCall = (_fn, args) => {
+      if (args.operationId === "w2") throw new TransportError("VALIDATION", "Title is too long");
+      return null;
+    };
+    await engine.syncOnce();
+    expect(transport.calls.map((c) => c.args.operationId)).toEqual(["w1", "w2", "w3"]);
+    const rejected = await store.listRejected();
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({
+      operationId: "w2",
+      code: "VALIDATION",
+      message: "Title is too long",
+      rejectedAt: 1000,
+    });
+    expect(rejected[0]?.args.title).toBe("typed text w2");
+    expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0, rejected: 1 });
+  });
+
+  describe("syncEngine error codes", () => {
+    const failPull = (code: string) => (transport: FakeTransport) => {
+      transport.onPull = () => {
+        throw new TransportError(code, `${code} happened`);
+      };
+    };
+
+    it.each(["UNAUTHENTICATED", "INTERNAL", "MEMBER_REVOKED", "FORBIDDEN"])(
+      "a pull that fails with %s ends the round in error",
+      async (code) => {
+        const { store, transport, engine } = setup();
+        await warm(store, 1, { ws: 1 });
+        failPull(code)(transport);
+        engine.start();
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: code });
+        // Only UNAUTHENTICATED stops the engine; the others retry on the next trigger.
+        expect(transport.unwatched).toBe(code === "UNAUTHENTICATED" ? 1 : 0);
+      },
+    );
+
+    it("a pull that fails with ACCESS_LOST sets the access version to 0", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 4, { ws: 1 });
+      failPull("ACCESS_LOST")(transport);
+      await engine.syncOnce();
+      expect(await store.getAccessState()).toEqual({ accessVersion: 0, scopes: ["ws"] });
+      expect(engine.getStatus().state).not.toBe("idle");
+    });
+
+    it("a bootstrap that fails with a server code ends the round in error", async () => {
+      const { transport, engine } = setup();
+      serveAccess(transport, 1, ["ws"]);
+      transport.onBootstrap = () => {
+        throw new TransportError("VALIDATION", "Invalid cursor");
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "VALIDATION" });
+    });
+
+    it("a bootstrap that fails with ACCESS_LOST sets the access version to 0", async () => {
+      const { store, transport, engine } = setup();
+      serveAccess(transport, 1, ["ws"]);
+      transport.onBootstrap = () => {
+        throw new TransportError("ACCESS_LOST", "gone");
+      };
+      await engine.syncOnce();
+      expect((await store.getAccessState())?.accessVersion).toBe(0);
+    });
+
+    it("a fetchRoot that fails ends the round in error", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      await store.applyBatch({
+        upserts: [],
+        deletes: [],
+        hydrate: [{ rootKind: "issue", rootId: "i1", scopeKey: "ws" }],
+      });
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      transport.onFetchRoot = () => {
+        throw new TransportError("INTERNAL", "boom");
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
+      expect(await store.listPendingHydration()).toHaveLength(1);
+    });
+
+    it("a thrown value that is not a TransportError becomes INTERNAL", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      transport.onPull = () => {
+        throw new Error("plain failure");
+      };
+      await engine.syncOnce();
+      expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
+    });
+
+    it("clears errorCode after a clean round", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      failPull("INTERNAL")(transport);
+      await engine.syncOnce();
+      expect(engine.getStatus().errorCode).toBe("INTERNAL");
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      await engine.syncOnce();
+      expect(engine.getStatus().state).toBe("idle");
+      expect(engine.getStatus().errorCode).toBeUndefined();
+    });
+
+    describe("on push", () => {
+      async function pushWith(code: string) {
+        const { store, transport, engine } = setup();
+        await warm(store, 3, { ws: 1 });
+        await store.enqueue(pending("w1", "ws", 1));
+        await store.enqueue(pending("w2", "ws", 2));
+        transport.onPull = () => emptyPull(3, ["ws"]);
+        transport.onCall = () => {
+          throw new TransportError(code, `${code} on push`);
+        };
+        engine.start();
+        await engine.syncOnce();
+        return { store, transport, engine };
+      }
+
+      it("UNAUTHENTICATED keeps the item, errors and stops", async () => {
+        const { store, transport, engine } = await pushWith("UNAUTHENTICATED");
+        expect(engine.getStatus()).toMatchObject({
+          state: "error",
+          errorCode: "UNAUTHENTICATED",
+          pending: 2,
+        });
+        expect(transport.calls).toHaveLength(1);
+        expect(transport.unwatched).toBe(1);
+        expect(await store.listRejected()).toEqual([]);
+      });
+
+      it("ACCESS_LOST retries twice at once, rejects the item on its third attempt and reports the error", async () => {
+        const { store, transport, engine } = await pushWith("ACCESS_LOST");
+        // One round plus two immediate retries, each failing on the first item.
+        expect(transport.calls).toHaveLength(3);
+        expect((await store.getAccessState())?.accessVersion).toBe(0);
+        expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "ACCESS_LOST" });
+        const rejected = await store.listRejected();
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]).toMatchObject({ code: "ACCESS_LOST", operationId: "w1", attempts: 3 });
+        expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["w2"]);
+        // Not stopped: the next trigger tries again.
+        expect(transport.unwatched).toBe(0);
+      });
+
+      it("ACCESS_LOST that clears after one retry ends idle with the item sent", async () => {
+        const { store, transport, engine } = setup();
+        await warm(store, 3, { ws: 1 });
+        await store.enqueue(pending("w1", "ws", 1));
+        transport.onPull = () => emptyPull(3, ["ws"]);
+        let failures = 1;
+        transport.onCall = () => {
+          if (failures-- > 0) throw new TransportError("ACCESS_LOST", "stale");
+          return null;
+        };
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0 });
+        expect(await store.listOutbox()).toEqual([]);
+        expect(await store.listRejected()).toEqual([]);
+      });
+
+      it("each new sync gets its own ACCESS_LOST retries", async () => {
+        const { store, transport, engine } = setup();
+        await warm(store, 3, { ws: 1 });
+        await store.enqueue(pending("w1", "ws", 1));
+        transport.onPull = () => emptyPull(3, ["ws"]);
+        let failures = 2;
+        transport.onCall = () => {
+          if (failures-- > 0) throw new TransportError("ACCESS_LOST", "stale");
+          return null;
+        };
+        // Exhaust the retries of the first drain with a pull that always loses access.
+        const okPull = transport.onPull;
+        transport.onPull = () => {
+          throw new TransportError("ACCESS_LOST", "gone");
+        };
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "ACCESS_LOST" });
+        transport.onPull = okPull;
+        await engine.syncOnce();
+        expect(engine.getStatus()).toMatchObject({ state: "idle", pending: 0 });
+      });
+
+      it("MEMBER_REVOKED keeps the item, errors and stops", async () => {
+        const { store, transport, engine } = await pushWith("MEMBER_REVOKED");
+        expect(engine.getStatus()).toMatchObject({
+          state: "error",
+          errorCode: "MEMBER_REVOKED",
+          pending: 2,
+        });
+        expect(transport.unwatched).toBe(1);
+        expect(await store.listOutbox()).toHaveLength(2);
+        expect(await store.listRejected()).toEqual([]);
+      });
+
+      it("any other code rejects the item and goes on to the next", async () => {
+        const { store, transport } = await pushWith("CONFLICT");
+        expect(transport.calls).toHaveLength(2);
+        expect((await store.listRejected()).map((r) => r.code)).toEqual(["CONFLICT", "CONFLICT"]);
+        expect(await store.listOutbox()).toEqual([]);
+      });
+    });
+  });
+
+  it("syncEngine poison item rejects after three INTERNAL failures", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 1 });
+    await store.enqueue(pending("w1", "ws", 1));
+    await store.enqueue(pending("w2", "ws", 2));
+    transport.onPull = () => emptyPull(1, ["ws"]);
+    transport.onCall = (_fn, args) => {
+      if (args.operationId === "w1") throw new TransportError("INTERNAL", "server crashed");
+      return null;
+    };
+
+    await engine.syncOnce();
+    expect((await store.listOutbox()).map((i) => [i.operationId, i.attempts])).toEqual([
+      ["w1", 1],
+      ["w2", 0],
+    ]);
+    expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
+    expect(transport.calls).toHaveLength(1);
+
+    await engine.syncOnce();
+    expect((await store.listOutbox())[0]?.attempts).toBe(2);
+    expect(await store.listRejected()).toEqual([]);
+
+    await engine.syncOnce();
+    expect(await store.listRejected()).toHaveLength(1);
+    expect((await store.listRejected())[0]).toMatchObject({ operationId: "w1", code: "INTERNAL" });
+    expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["w2"]);
+    expect(engine.getStatus().rejected).toBe(1);
+
+    await engine.syncOnce();
+    expect(await store.listOutbox()).toEqual([]);
+    expect(engine.getStatus().state).toBe("idle");
+  });
+
+  describe("rounds", () => {
+    it("syncEngine stops after five rounds with state syncing", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { "team:A": 0 });
+      let seq = 0;
+      transport.onPull = ({ cursors }) => ({
+        kind: "ok",
+        accessVersion: 1,
+        scopes: [
+          {
+            scopeKey: "team:A",
+            hasMore: true,
+            ops: [
+              op({
+                seq: (seq = (cursors["team:A"] ?? 0) + 1),
+                kind: "create",
+                entityId: `i${seq}`,
+                rootId: `i${seq}`,
+                patch: {},
+              }),
+            ],
+          },
+        ],
+      });
+      await engine.syncOnce();
+      expect(transport.pulls).toHaveLength(5);
+      expect(engine.getStatus()).toMatchObject({ state: "syncing", lastSyncedAt: null });
+      expect((await store.getCursors())["team:A"]).toBe(5);
+
+      // The next trigger continues from the stored cursors.
+      await engine.syncOnce();
+      expect(transport.pulls.at(-1)?.cursors["team:A"]).toBe(9);
+    });
+
+    it("syncEngine repeats while there is more and finishes idle", async () => {
+      const { store, transport, engine, clock } = setup(777);
+      await warm(store, 1, { "team:A": 0 });
+      let calls = 0;
+      transport.onPull = () => {
+        calls += 1;
+        return {
+          kind: "ok",
+          accessVersion: 1,
+          scopes: [{ scopeKey: "team:A", ops: [], hasMore: calls < 3 }],
+        };
+      };
+      clock.value = 888;
+      await engine.syncOnce();
+      expect(calls).toBe(3);
+      expect(engine.getStatus()).toMatchObject({ state: "idle", lastSyncedAt: 888 });
+    });
+
+    it("syncEngine repeats when the push shrank the outbox", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      await store.enqueue(pending("w1", "ws"));
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      await engine.syncOnce();
+      // Round one pushed, so round two pulls again to see the effect of the write.
+      expect(transport.log).toEqual(["pull", "call:w1", "pull"]);
+      expect(engine.getStatus().pending).toBe(0);
+    });
+
+    it("syncEngine does not repeat when nothing changed", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      await engine.syncOnce();
+      expect(transport.pulls).toHaveLength(1);
+    });
+  });
+
+  describe("write", () => {
+    it("enqueues an item with a new operationId and the optimistic row", async () => {
+      const { store, engine, clock, transport } = setup();
+      clock.value = 4242;
+      await engine.write({
+        fn: "issues:create",
+        args: { title: "Hello" },
+        scopeKey: "team:A",
+        optimistic: localRow("issues", "i1", "team:A", 0, { title: "Hello" }),
+      });
+      const [item] = await store.listOutbox();
+      expect(item).toMatchObject({
+        fn: "issues:create",
+        scopeKey: "team:A",
+        createdAt: 4242,
+        attempts: 0,
+      });
+      expect(typeof item?.operationId).toBe("string");
+      expect(item?.args).toEqual({ title: "Hello", operationId: item?.operationId });
+      expect((await store.getRow("issues", "i1"))?.data.title).toBe("Hello");
+      expect(engine.getStatus().pending).toBe(1);
+      // Not started: write only enqueues.
+      expect(transport.log).toEqual([]);
+    });
+
+    it("two writes get different operation ids", async () => {
+      const { store, engine } = setup();
+      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      const ids = (await store.listOutbox()).map((i) => i.operationId);
+      expect(new Set(ids).size).toBe(2);
+    });
+
+    it("requests a sync when the engine is started", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      engine.start();
+      await engine.write({ fn: "issues:create", args: {}, scopeKey: "ws" });
+      await flush();
+      expect(transport.calls).toHaveLength(1);
+      expect(await store.listOutbox()).toEqual([]);
+    });
+  });
+
+  describe("start, stop and triggers", () => {
+    it("start watches the heads, a fire syncs and stop unwatches", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      engine.start();
+      expect(transport.watchers.size).toBe(1);
+      transport.fireHeads();
+      await flush();
+      expect(transport.pulls).toHaveLength(1);
+      engine.stop();
+      expect(transport.watchers.size).toBe(0);
+      expect(transport.unwatched).toBe(1);
+    });
+
+    it("a request during a round schedules exactly one more round", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let first = true;
+      transport.onPull = async () => {
+        if (first) {
+          first = false;
+          await gate;
+        }
+        return emptyPull(1, ["ws"]);
+      };
+      const running = engine.syncOnce();
+      await flush();
+      void engine.syncOnce();
+      void engine.syncOnce();
+      void engine.syncOnce();
+      release();
+      await running;
+      await flush();
+      expect(transport.pulls).toHaveLength(2);
+    });
+
+    it("skippedOps counts since start()", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { "team:A": 1 });
+      let n = 0;
+      transport.onPull = () => ({
+        kind: "ok",
+        accessVersion: 1,
+        scopes: [
+          {
+            scopeKey: "team:A",
+            hasMore: false,
+            ops: [op({ seq: (n += 1) + 1, entityKind: "mystery" })],
+          },
+        ],
+      });
+      await engine.syncOnce();
+      expect(engine.getStatus().skippedOps).toBe(1);
+      engine.start();
+      expect(engine.getStatus().skippedOps).toBe(0);
+    });
+  });
+
+  describe("status and subscriptions", () => {
+    it("notifies subscribers on status changes and engine writes, and stops after unsubscribe", async () => {
+      const { store, transport, engine } = setup();
+      await warm(store, 1, { ws: 1 });
+      transport.onPull = () => emptyPull(1, ["ws"]);
+      let fired = 0;
+      const off = engine.subscribe(() => (fired += 1));
+      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      expect(fired).toBeGreaterThan(0);
+      const afterWrite = fired;
+      await engine.syncOnce();
+      expect(fired).toBeGreaterThan(afterWrite);
+      off();
+      const settled = fired;
+      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      expect(fired).toBe(settled);
+    });
+
+    it("dismissRejected removes the item and refreshes the count", async () => {
+      const { store, engine } = setup();
+      const item = pending("w1", "ws");
+      await store.enqueue(item);
+      await store.reject(item, "VALIDATION", "bad", 1);
+      let fired = 0;
+      engine.subscribe(() => (fired += 1));
+      await engine.dismissRejected("w1");
+      expect(await store.listRejected()).toEqual([]);
+      expect(engine.getStatus().rejected).toBe(0);
+      expect(fired).toBeGreaterThan(0);
+    });
+
+    it("getStatus returns a new object after a change and the same one otherwise", async () => {
+      const { engine } = setup();
+      const first = engine.getStatus();
+      expect(engine.getStatus()).toBe(first);
+      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      expect(engine.getStatus()).not.toBe(first);
+      expect(first.pending).toBe(0);
+    });
+  });
+});
+
+/** Lets queued microtasks and timers run, so fire-and-forget rounds finish. */
+async function flush() {
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
