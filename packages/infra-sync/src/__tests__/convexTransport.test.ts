@@ -135,6 +135,26 @@ describe("createConvexSyncTransport", () => {
     expect(error).toMatchObject({ code: "ACCESS_LOST", message: "gone" });
   });
 
+  it("reads the code of a ConvexError thrown by another copy of the convex package", async () => {
+    // A bundle can hold two copies of `convex` (the app's and this package's), so `instanceof`
+    // fails across them; `ConvexError` marks itself with `Symbol.for("ConvexError")` for that.
+    class OtherCopyConvexError extends Error {
+      name = "ConvexError";
+      constructor(readonly data: unknown) {
+        super("other copy");
+        Object.defineProperty(this, Symbol.for("ConvexError"), { value: true });
+      }
+    }
+    const { client } = fakeClient({
+      query: () => {
+        throw new OtherCopyConvexError({ code: "UNAUTHENTICATED", message: "Sign in" });
+      },
+    });
+    await expect(
+      createConvexSyncTransport(client, WS).pull({ clientAccessVersion: 0, cursors: {} }),
+    ).rejects.toMatchObject({ code: "UNAUTHENTICATED", message: "Sign in" });
+  });
+
   it("maps a ConvexError without a string code to INTERNAL", async () => {
     const { client } = fakeClient({
       query: () => {

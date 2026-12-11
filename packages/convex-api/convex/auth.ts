@@ -3,13 +3,14 @@
 declare const process: { env: Record<string, string | undefined> };
 
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
-import { convex } from "@convex-dev/better-auth/plugins";
+import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { betterAuth } from "better-auth";
 import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
 import { requireAuthEnv } from "./lib/authEnv";
+import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
 import { jwtPayloadFromUser } from "./lib/identity";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
@@ -35,7 +36,7 @@ export const createAuth = (
     logger: { disabled: optionsOnly },
     secret,
     baseURL: siteUrl,
-    trustedOrigins: siteUrl ? [siteUrl] : [],
+    trustedOrigins: siteUrl ? [siteUrl, ...DESKTOP_ORIGINS] : [],
     database: authComponent.adapter(ctx),
     emailAndPassword: { enabled: true, requireEmailVerification: true },
     emailVerification: {
@@ -52,6 +53,9 @@ export const createAuth = (
           definePayload: jwtPayloadFromUser,
         },
       }),
+      // The desktop webview is a different origin from the Convex site: its session travels in the
+      // `Better-Auth-Cookie` header instead of a cookie. `siteUrl` is the web app, as above.
+      ...(siteUrl ? [crossDomain({ siteUrl })] : []),
     ],
   });
 };
