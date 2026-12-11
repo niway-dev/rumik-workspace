@@ -102,14 +102,20 @@ export function buildUpdateIssueRow(
 ): LocalRow {
   const data: Record<string, unknown> = { ...existing.data };
   for (const [key, value] of Object.entries(patch)) {
+    // An absent key is not a change: the server drops `undefined` from a patch too.
+    if (value === undefined) continue;
     if (value === null) delete data[key];
-    else data[key] = value;
+    else data[key] = key === "title" && typeof value === "string" ? value.trim() : value;
   }
   data.updatedAt = now;
   if (typeof patch.statusId === "string" && categoryOf !== undefined) {
-    delete data.completedAt;
-    delete data.canceledAt;
-    Object.assign(data, completionFor(categoryOf(patch.statusId), now, existing.data));
+    // A status the client does not know keeps the stamps: the server will settle them.
+    const category = categoryOf(patch.statusId);
+    if (category !== undefined) {
+      delete data.completedAt;
+      delete data.canceledAt;
+      Object.assign(data, completionFor(category, now, existing.data));
+    }
   }
   return { ...existing, data };
 }

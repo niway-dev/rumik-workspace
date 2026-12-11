@@ -133,6 +133,7 @@ export function DescriptionEditor({ workspaceId, issueId, warm, readOnly = false
       });
       loaded.current = { rev: result.rev, json };
       setConflict(false);
+      await body.forget().catch(() => {});
     } catch (error) {
       failed = true;
       if (errorData(error)?.code === "CONFLICT") setConflict(true);

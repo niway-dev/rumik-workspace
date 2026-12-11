@@ -127,6 +127,22 @@ describe("buildUpdateIssueRow", () => {
     expect(again.data.completedAt).toBe(2_000);
   });
 
+  it("keeps the completion stamps for a status it does not know", () => {
+    const done = buildUpdateIssueRow(existing, { statusId: "done" }, 2_000, ctx.categoryOf);
+    const unknown = buildUpdateIssueRow(done, { statusId: "ghost" }, 3_000, ctx.categoryOf);
+    expect(unknown.data.completedAt).toBe(2_000);
+    expect(unknown.data.statusId).toBe("ghost");
+  });
+
+  it("ignores an undefined value and trims a title like the server does", () => {
+    const row = buildUpdateIssueRow(existing, { title: "  Spaced  ", priority: undefined }, 2_000);
+    expect(row.data.title).toBe("Spaced");
+    expect(row.data.priority).toBe(existing.data.priority);
+    expect(buildUpdateIssueRow(existing, { title: undefined }, 2_000).data.title).toBe(
+      existing.data.title,
+    );
+  });
+
   it("marks an archive with archivedAt", () => {
     expect(buildUpdateIssueRow(existing, { archivedAt: 2_000 }, 2_000).data.archivedAt).toBe(2_000);
   });

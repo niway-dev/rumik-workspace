@@ -368,8 +368,10 @@ export function createSyncEngine(deps: {
       }
       await refreshCounts();
       if (last.hasMore) {
-        // The next trigger continues from the stored cursors.
+        // The next trigger continues from the stored cursors. The status may not change, but the
+        // rows applied by these passes did: readers re-read on every event.
         setStatus({ errorCode: undefined });
+        notify();
         return;
       }
       setStatus({ state: "idle", lastSyncedAt: now(), errorCode: undefined });
@@ -427,6 +429,11 @@ export function createSyncEngine(deps: {
     return current;
   }
 
+  /** Resolves when no round is in flight: after `stop()`, the store is safe to clear. */
+  function idle(): Promise<void> {
+    return (current ?? Promise.resolve()).catch(() => undefined);
+  }
+
   function start(): void {
     if (started) return;
     started = true;
@@ -470,17 +477,27 @@ export function createSyncEngine(deps: {
    * The body of an issue: the stored one while its head has not moved, else a fetch. Offline it
    * answers from the stored row, stale or not, or `null` when there is none.
    */
-  async function openBody(rootId: string): Promise<{ rev: number; content: unknown } | null> {
+  async function openBody(
+    rootId: string,
+    options: { force?: boolean } = {},
+  ): Promise<{ rev: number; content: unknown } | null> {
     const local = await store.getRow("bodies", rootId);
     const head = (await store.getChildHead(rootId, "body")) ?? 0;
     const localHead = typeof local?.data.headRev === "number" ? local.data.headRev : 0;
     const cached = local === null ? null : { rev: local.rev, content: local.data.content };
-    if (cached !== null && localHead >= head) return cached;
+    // `force` asks the server whatever the stored head says, and never answers from the cache: a
+    // caller that must not see a stale body (a conflict reload) gets an error instead.
+    if (options.force !== true && cached !== null && localHead >= head) return cached;
     try {
       return await fetchBody(rootId);
     } catch (error) {
       const err = toTransportError(error);
-      if (err.code === "OFFLINE") return cached;
+      if (err.code === "OFFLINE" && options.force !== true) {
+        // A known body that was never stored is not an empty one: say so, so no editor starts from
+        // an empty document that a save would then write over the real one.
+        if (cached === null && head > 0) throw err;
+        return cached;
+      }
       throw err;
     }
   }
@@ -493,6 +510,7 @@ export function createSyncEngine(deps: {
 
   return {
     syncOnce,
+    idle,
     start,
     stop,
     write,

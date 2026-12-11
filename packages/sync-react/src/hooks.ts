@@ -13,19 +13,22 @@ export function useSyncEngine(): SyncContextValue {
 /** One reader key as an external store: `undefined` until the first read. */
 function useReaderKey<T>(key: string, read: () => Promise<T>): T | undefined {
   const { reader } = useSyncEngine();
-  // `read` changes identity on every render; the key is what identifies it.
-  const readRef = useRef(read);
-  readRef.current = read;
+  // `read` changes identity on every render; the key is what identifies it. The reader keeps the
+  // closure of the first hook that acquires a key, so each subscription hands it a frozen one: a
+  // later render of another hook must not change what a shared key reads.
+  const latest = useRef(read);
+  latest.current = read;
   const subscribe = useCallback(
     (listener: () => void) => {
       const off = reader.subscribe(listener);
-      const release = reader.acquire(key, () => readRef.current());
+      const frozen = latest.current;
+      const release = reader.acquire(key, () => frozen());
       return () => {
         release();
         off();
       };
     },
-    [reader, key, readRef],
+    [reader, key],
   );
   return useSyncExternalStore(
     subscribe,

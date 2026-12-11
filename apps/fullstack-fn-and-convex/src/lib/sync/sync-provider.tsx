@@ -30,6 +30,17 @@ export function SyncProvider({
     engine.start();
     return () => engine.stop();
   }, [engine]);
+  // A reconnect with nothing new on the server does not change the feed heads, so nothing else
+  // would flush the changes queued while offline. The offline event lets the footer say so too.
+  useEffect(() => {
+    const sync = () => void engine.syncOnce();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, [engine]);
   return (
     <SyncContextProvider engine={engine} store={store}>
       {children}

@@ -473,6 +473,34 @@ describe("syncEngine", () => {
     expect(engine.getStatus().skippedOps).toBe(1);
   });
 
+  it("syncEngine tells subscribers when a round ends with more to pull", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:A": 1 });
+    let seq = 1;
+    transport.onPull = () => {
+      seq += 1;
+      return {
+        kind: "ok",
+        accessVersion: 1,
+        scopes: [
+          {
+            scopeKey: "team:A",
+            hasMore: true,
+            ops: [op({ seq, operationId: `op-${seq}`, kind: "update", rootRev: seq, patch: {} })],
+          },
+        ],
+      };
+    };
+    await store.applyBatch({ upserts: [localRow("issues", "i1", "team:A", 1)], deletes: [] });
+    await engine.syncOnce();
+    let events = 0;
+    engine.subscribe(() => {
+      events += 1;
+    });
+    await engine.syncOnce();
+    expect(events).toBeGreaterThan(0);
+  });
+
   it("syncEngine applies a scope's ops in seq order whatever order they arrive in", async () => {
     const { store, transport, engine } = setup();
     await warm(store, 1, { "team:A": 1 });
@@ -999,6 +1027,32 @@ describe("syncEngine", () => {
     expect(engine.getStatus().state).toBe("idle");
   });
 
+  it("syncEngine idle waits for the round in flight and never starts one", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 1 });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    transport.onPull = async () => {
+      await gate;
+      return emptyPull(1, ["ws"]);
+    };
+    await engine.idle();
+    expect(transport.pulls).toHaveLength(0);
+    const round = engine.syncOnce();
+    let idled = false;
+    void engine.idle().then(() => {
+      idled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(idled).toBe(false);
+    release();
+    await round;
+    await engine.idle();
+    expect(idled).toBe(true);
+  });
+
   describe("rounds", () => {
     it("syncEngine stops after five rounds with state syncing", async () => {
       const { store, transport, engine } = setup();
@@ -1392,6 +1446,31 @@ describe("syncEngine bodies on open", () => {
       throw new TransportError("OFFLINE", "You are offline");
     };
     expect(await empty.engine.openBody("i1")).toBeNull();
+  });
+
+  it("syncEngine bodies on open offline refuses a body it knows exists but never stored", async () => {
+    const { engine, transport } = await ready(undefined, 4);
+    transport.onQuery = () => {
+      throw new TransportError("OFFLINE", "You are offline");
+    };
+    await expect(engine.openBody("i1")).rejects.toMatchObject({ code: "OFFLINE" });
+  });
+
+  it("syncEngine bodies on open with force asks the server even when the head has not moved", async () => {
+    const { engine, transport } = await ready(bodyRow(5), 5);
+    transport.onQuery = () => serverBody(5);
+    expect((await engine.openBody("i1", { force: true }))?.rev).toBe(3);
+    expect(transport.queries).toHaveLength(1);
+  });
+
+  it("syncEngine bodies on open with force fails offline instead of answering from the cache", async () => {
+    const { engine, transport } = await ready(bodyRow(5), 5);
+    transport.onQuery = () => {
+      throw new TransportError("OFFLINE", "You are offline");
+    };
+    await expect(engine.openBody("i1", { force: true })).rejects.toMatchObject({
+      code: "OFFLINE",
+    });
   });
 
   it("syncEngine bodies on open rethrows any other transport error", async () => {

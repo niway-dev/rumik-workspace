@@ -20,6 +20,7 @@ function setup(pending: number) {
     subscribe: () => () => {},
     getStatus: () => status,
     stop: () => order.push("stop"),
+    idle: async () => {},
   } as unknown as SyncEngine;
   const onSignOut = vi.fn(() => order.push("signOut"));
   render(

@@ -34,6 +34,8 @@ export function SyncContextProvider({
       reader: new ReplicaReader(store, engine),
       signOutLocal: async () => {
         engine.stop();
+        // A round in flight would write its rows back into the store after it is cleared.
+        await engine.idle();
         await store.clear();
       },
     }),

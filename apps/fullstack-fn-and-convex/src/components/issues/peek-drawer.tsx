@@ -180,8 +180,12 @@ function PeekBody({
     : 0;
   const assignee = memberName(members, view.assigneeMemberId ?? null);
   const project = projects.find((row) => row.id === view.projectId);
+  // The server does not know an unsynced issue yet: asking for its activity would throw NOT_FOUND.
   const activity = useQuery(
-    convexQuery(api.issues.listIssueActivity, { workspaceId, issueId: issue.id }),
+    convexQuery(
+      api.issues.listIssueActivity,
+      issue.unsynced === true ? "skip" : { workspaceId, issueId: issue.id },
+    ),
   );
 
   const [title, setTitle] = useState(view.title);

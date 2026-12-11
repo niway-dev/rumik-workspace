@@ -117,6 +117,8 @@ export class ReplicaReader {
         if (serialized !== entry.serialized) {
           entry.serialized = serialized;
           entry.value = result;
+          // The copy guards against a listener that subscribes or unsubscribes while it runs.
+          // oxlint-disable-next-line unicorn/no-useless-spread
           for (const listener of [...this.listeners]) listener();
         }
       } while (entry.again);

@@ -6,9 +6,12 @@ import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, TEAM_SCOPE, issueRow, renderInSync, seedWarmTeam, team } from "./replicaFixtures";
 
 let me: { data: unknown } = { data: { me: { memberId: "m1" } } };
+/** Every live query the screen subscribed to: `"skip"` arguments are not subscriptions. */
+const subscribed: string[] = [];
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => {
     const name = getFunctionName(options.queryKey[1] as never);
+    if (options.queryKey[2] !== "skip") subscribed.push(name);
     return {
       data: name === "workspaces:getWorkspace" ? me.data : undefined,
       error: null,
@@ -102,5 +105,74 @@ describe("replica writes", () => {
     expect(item.args).toEqual({ workspaceId: "w1", issueId: "i1", patch: { title: "After" } });
     expect(item.optimistic.rev).toBe(1);
     expect(item.optimistic.data.title).toBe("After");
+  });
+
+  it("builds an edit on the stored row, not on the last render", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Before" })]);
+    const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Title");
+    // A write landed in the store that the screen has not re-read yet.
+    const stored = (await store.getRow("issues", "i1"))!;
+    await store.applyBatch({
+      upserts: [{ ...stored, data: { ...stored.data, description: "from the store" } }],
+      deletes: [],
+    });
+
+    const input = screen.getByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "After");
+    await user.tab();
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const item = engine.write.mock.calls[0]![0] as {
+      optimistic: { data: Record<string, unknown> };
+    };
+    expect(item.optimistic.data.description).toBe("from the store");
+  });
+
+  it("shows DRAFT in the peek of an issue the server has not numbered", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i9", null, { title: "Offline one" })]);
+    subscribed.length = 0;
+    renderInSync(<TeamIssues {...props} peek="i9" />, store);
+    expect(await screen.findByLabelText("Title")).toHaveValue("Offline one");
+    expect(screen.getAllByText("DRAFT").length).toBeGreaterThan(0);
+    expect(screen.queryByText("i9")).toBeNull();
+    // The server has no such issue yet: its activity must not be requested.
+    expect(subscribed).not.toContain("issues:listIssueActivity");
+  });
+
+  it("keeps New issue disabled until the replica has loaded", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    // Warm, but no cursor yet: the statuses are not there.
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE] });
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    expect(await screen.findByRole("button", { name: /new issue/i })).toBeDisabled();
+    // The `C` shortcut must not open the dialog either.
+    await userEvent.setup().keyboard("c");
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("moves the URL from the id to the key once the server numbers the issue", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i9", null)]);
+    const onSearchChange = vi.fn();
+    const { emit } = renderInSync(
+      <TeamIssues {...props} onSearchChange={onSearchChange} peek="i9" />,
+      store,
+    );
+    await screen.findByLabelText("Title");
+    expect(onSearchChange).not.toHaveBeenCalled();
+
+    // The server's row replaces the optimistic one, with a number.
+    await store.applyBatch({ upserts: [issueRow("i9", 5)], deletes: [] });
+    emit();
+    await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ peek: "NIW-5" }));
   });
 });

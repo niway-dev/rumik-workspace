@@ -128,7 +128,7 @@ export function TeamIssues(props: TeamIssuesProps) {
 
 function ReplicaTeam(props: TeamIssuesProps) {
   const { workspaceId, team, peek } = props;
-  const { engine } = useSyncEngine();
+  const { engine, store } = useSyncEngine();
   const scope = scopeKey.team(team.teamId);
   const ready = useScopeReady(scope);
   const wsReady = useScopeReady("ws");
@@ -145,7 +145,16 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const loading =
     ready !== true ||
     wsReady !== true ||
-    [workspaceRows, statusRows, issueRows, memberRows].some((rows) => rows === undefined);
+    [
+      workspaceRows,
+      statusRows,
+      issueRows,
+      wsLabels,
+      teamLabels,
+      wsProjects,
+      teamProjects,
+      memberRows,
+    ].some((rows) => rows === undefined);
 
   const data = useMemo<TeamData>(() => {
     const workspace = workspaceRows?.[0];
@@ -186,8 +195,6 @@ function ReplicaTeam(props: TeamIssuesProps) {
     memberRows,
   ]);
 
-  const rowsRef = useRef(issueRows);
-  rowsRef.current = issueRows;
   const statusesRef = useRef(data.statuses);
   statusesRef.current = data.statuses;
   const memberId = me.data?.me.memberId ?? "";
@@ -216,7 +223,10 @@ function ReplicaTeam(props: TeamIssuesProps) {
       const optimistic = buildCreateIssueRow(input, {
         now: Date.now(),
         memberId,
-        lastSortKey: lastSortKey((rowsRef.current ?? []).filter(isLive)),
+        // From the store, not the last render: two creates in a row must not share a position.
+        lastSortKey: lastSortKey(
+          (await store.listRows("issues", { scopeKey: scope })).filter(isLive),
+        ),
         defaultStatusId: team.defaultStatusId,
         categoryOf,
       });
@@ -229,8 +239,9 @@ function ReplicaTeam(props: TeamIssuesProps) {
       });
     },
     async update(issue, patch) {
-      const existing = (rowsRef.current ?? []).find((row) => row.id === issue.id);
-      if (existing === undefined) throw new Error("This issue is not on this device.");
+      // From the store, not the last render: an edit right after another must build on its row.
+      const existing = await store.getRow("issues", issue.id);
+      if (existing === null) throw new Error("This issue is not on this device.");
       await engine.write({
         fn: "issues:updateIssue",
         args: { workspaceId, issueId: issue.id, patch },
@@ -335,7 +346,9 @@ function TeamIssuesView({
   const setSearch = (next: { layout?: Layout; peek?: string | undefined }) => onSearchChange(next);
 
   const openNewIssue = (statusId?: string) => {
-    if (readOnly) return;
+    // Before the statuses load there is no column to put the issue in: the dialog would start
+    // with a blank status that the server rejects.
+    if (readOnly || data.loading) return;
     setDialog({
       open: true,
       statusId: statusId ?? team.defaultStatusId ?? columns[0]?.status.id ?? null,
@@ -483,7 +496,7 @@ function TeamIssuesView({
             </div>
             <Button
               size="sm"
-              disabled={readOnly}
+              disabled={readOnly || data.loading}
               title={readOnly ? "Join the team to create issues." : undefined}
               onClick={() => openNewIssue()}
             >
@@ -519,7 +532,7 @@ function TeamIssuesView({
         {peek === undefined ? null : (
           <PeekDrawer
             workspaceId={workspaceId}
-            peekKey={peekKey ?? peek}
+            peekKey={peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek)}
             issue={peekIssue}
             drafted={drafted}
             edited={peekEdited}
