@@ -2,6 +2,8 @@ import type { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { errorData, errorMessage } from "./convex-errors";
+
 // Create a new QueryClient per request (required for SSR)
 export function createQueryClient(convexQueryClient: ConvexQueryClient) {
   return new QueryClient({
@@ -13,7 +15,9 @@ export function createQueryClient(convexQueryClient: ConvexQueryClient) {
     },
     queryCache: new QueryCache({
       onError: (error, query) => {
-        toast.error(`Error: ${error.message}`, {
+        // A revoked member is sent away by the workspace layout; a toast would only repeat it.
+        if (errorData(error)?.code === "MEMBER_REVOKED") return;
+        toast.error(errorData(error) ? errorMessage(error) : `Error: ${error.message}`, {
           action: {
             label: "retry",
             onClick: query.invalidate,

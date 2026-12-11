@@ -3,6 +3,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@rumik/web-ui";
 import { tokens } from "@rumik/tokens/tokens.stylex";
 
+import { safeRedirect } from "@/lib/redirect";
+
 import SignInForm from "@/components/sign-in-form";
 
 const styles = stylex.create({
@@ -30,6 +32,8 @@ const styles = stylex.create({
 });
 
 function LoginPage() {
+  const { redirect: redirectTo } = Route.useSearch();
+
   return (
     <main {...stylex.props(styles.page)}>
       <Card style={styles.card}>
@@ -43,7 +47,7 @@ function LoginPage() {
       </Card>
       <p {...stylex.props(styles.footer)}>
         Need an account?{" "}
-        <Link to="/auth/signup" {...stylex.props(styles.link)}>
+        <Link to="/auth/signup" search={{ redirect: redirectTo }} {...stylex.props(styles.link)}>
           Sign Up
         </Link>
       </p>
@@ -53,10 +57,14 @@ function LoginPage() {
 
 export const Route = createFileRoute("/auth/login")({
   component: LoginPage,
-  beforeLoad: async (ctx) => {
-    const { isAuthenticated } = ctx.context;
-    if (isAuthenticated) {
-      throw redirect({ to: "/" });
+  // An optional key: links to these pages need no `search` when there is nothing to carry.
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const redirect = safeRedirect(search.redirect);
+    return redirect === undefined ? {} : { redirect };
+  },
+  beforeLoad: async ({ context, search }) => {
+    if (context.isAuthenticated) {
+      throw redirect({ href: search.redirect ?? "/" });
     }
   },
 });
