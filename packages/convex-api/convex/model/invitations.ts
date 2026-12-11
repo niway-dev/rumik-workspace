@@ -191,7 +191,7 @@ export async function previewInvitation(
 
 function displayNameFor(identity: VerifiedIdentity, email: string): string {
   const name = identity.name?.trim() ?? "";
-  return (name === "" ? email.split("@")[0] : name).slice(0, MAX_DISPLAY_NAME);
+  return (name === "" ? (email.split("@")[0] ?? email) : name).slice(0, MAX_DISPLAY_NAME);
 }
 
 /**

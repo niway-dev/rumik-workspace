@@ -30,6 +30,21 @@ const headsRef = makeFunctionReference<"query", Record<string, unknown>, SyncHea
 );
 
 /**
+ * A `ConvexError` from this package's copy of `convex` or from any other. An app bundles its own
+ * copy next to this one, and `instanceof` fails across copies: every server error would read as
+ * `INTERNAL`, `UNAUTHENTICATED` and `ACCESS_LOST` included. `ConvexError` marks its instances with
+ * `Symbol.for("ConvexError")`, a registry symbol that is the same in every copy.
+ */
+function isConvexError(error: unknown): error is { data: unknown } {
+  return (
+    error instanceof ConvexError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as Record<symbol, unknown>)[Symbol.for("ConvexError")] === true)
+  );
+}
+
+/**
  * Adapts a Convex client to the sync engine's `ISyncTransport`. Imports no generated `api`.
  * Every feed function is workspace-guarded, so `workspaceId` rides on each query.
  */
@@ -41,7 +56,7 @@ export function createConvexSyncTransport(
 
   function toTransportError(error: unknown): TransportError {
     if (error instanceof TransportError) return error;
-    if (error instanceof ConvexError) {
+    if (isConvexError(error)) {
       const data: unknown = error.data;
       if (typeof data === "object" && data !== null) {
         const { code, message } = data as { code?: unknown; message?: unknown };
