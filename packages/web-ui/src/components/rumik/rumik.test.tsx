@@ -1,6 +1,12 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { Avatar } from "./avatar";
+import { DraftBadge } from "./draft-badge";
+import { IssueCard } from "./issue-card";
+import { IssueRow } from "./issue-row";
+import { PriorityIcon } from "./priority-icon";
 import { SidebarItem } from "./sidebar-item";
+import { StatusGlyph } from "./status-glyph";
 import { SyncStatus } from "./sync-status";
 
 describe("SidebarItem", () => {
@@ -45,5 +51,153 @@ describe("SyncStatus", () => {
   it("announces its label", () => {
     render(<SyncStatus state="synced" label="Synced · r5 · 0 ms" />);
     expect(screen.getByRole("status")).toHaveTextContent("Synced · r5 · 0 ms");
+  });
+});
+
+const issueProps = {
+  title: "Rotate device keys",
+  statusCategory: "started" as const,
+  statusName: "In Progress",
+  priority: 2 as const,
+  labels: [{ name: "auth", color: "#7C9BEA" }],
+  assigneeName: "Cris Sotomayor",
+  onOpen: () => {},
+};
+
+describe("IssueCard", () => {
+  it("shows DRAFT for unnumbered issues", () => {
+    const { rerender } = render(<IssueCard {...issueProps} issueKey={null} draft />);
+    expect(screen.getByText("DRAFT")).toBeInTheDocument();
+    rerender(<IssueCard {...issueProps} issueKey="RMK-12" />);
+    expect(screen.getByText("RMK-12")).toBeInTheDocument();
+    expect(screen.queryByText("DRAFT")).not.toBeInTheDocument();
+  });
+
+  it("opens through its title button", () => {
+    const onOpen = vi.fn();
+    render(<IssueCard {...issueProps} issueKey="RMK-1" onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("button", { name: /Rotate device keys/ }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a selected card and an edited one", () => {
+    render(<IssueCard {...issueProps} issueKey="RMK-1" selected edited />);
+    expect(screen.getByRole("button", { name: /Rotate device keys/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByText("Edited")).toBeInTheDocument();
+  });
+});
+
+describe("IssueRow", () => {
+  it("shows the key, the title and the assignee initials", () => {
+    render(<IssueRow {...issueProps} issueKey="RMK-3" />);
+    expect(screen.getByText("RMK-3")).toBeInTheDocument();
+    expect(screen.getByText("Rotate device keys")).toBeInTheDocument();
+    expect(screen.getByText("CS")).toBeInTheDocument();
+  });
+
+  it("shows DRAFT and the Draft badge for a draft create", () => {
+    render(<IssueRow {...issueProps} issueKey={null} draft />);
+    expect(screen.getByText("DRAFT")).toBeInTheDocument();
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+  });
+});
+
+describe("StatusGlyph", () => {
+  it("is labelled", () => {
+    render(<StatusGlyph category="started" label="In Progress" />);
+    expect(screen.getByLabelText("In Progress")).toBeInTheDocument();
+  });
+
+  it("draws the wedge paths", () => {
+    const { container, rerender } = render(<StatusGlyph category="backlog" label="Backlog" />);
+    expect(container.querySelector("circle")).toHaveAttribute("stroke-dasharray", "2 2.5");
+    const paths = () =>
+      Array.from(container.querySelectorAll("path")).map((p) => p.getAttribute("d"));
+    expect(paths()).toEqual([]);
+
+    rerender(<StatusGlyph category="unstarted" label="Spec Review" specReview />);
+    expect(paths()).toContain("M7 7 V1.5 A5.5 5.5 0 0 1 12.5 7 Z");
+    rerender(<StatusGlyph category="unstarted" label="Todo" />);
+    expect(paths()).toEqual([]);
+    expect(container.querySelector("circle")).not.toHaveAttribute("stroke-dasharray");
+    rerender(<StatusGlyph category="started" label="In Progress" />);
+    expect(paths()).toContain("M7 7 V1.5 A5.5 5.5 0 0 1 7 12.5 Z");
+    rerender(<StatusGlyph category="review" label="In Review" />);
+    expect(paths()).toContain("M7 7 V1.5 A5.5 5.5 0 1 1 1.5 7 Z");
+    rerender(<StatusGlyph category="completed" label="Done" />);
+    expect(paths()).toContain("M4.5 7.2 L6.3 9 L9.7 5");
+    rerender(<StatusGlyph category="canceled" label="Canceled" />);
+    expect(paths()).toContain("M4.8 4.8 L9.2 9.2 M9.2 4.8 L4.8 9.2");
+  });
+});
+
+describe("PriorityIcon", () => {
+  it("names each priority", () => {
+    const { rerender } = render(<PriorityIcon priority={1} />);
+    expect(screen.getByLabelText("Priority: Urgent")).toBeInTheDocument();
+    rerender(<PriorityIcon priority={3} />);
+    expect(screen.getByLabelText("Priority: Medium")).toBeInTheDocument();
+  });
+
+  it("maps 0 to 4", () => {
+    const names = [0, 1, 2, 3, 4].map((priority) => {
+      const { container, unmount } = render(
+        <PriorityIcon priority={priority as 0 | 1 | 2 | 3 | 4} />,
+      );
+      const label = container.querySelector("[aria-label]")?.getAttribute("aria-label");
+      unmount();
+      return label;
+    });
+    expect(names).toEqual([
+      "Priority: No priority",
+      "Priority: Urgent",
+      "Priority: High",
+      "Priority: Medium",
+      "Priority: Low",
+    ]);
+  });
+
+  it("lights as many bars as the priority says", () => {
+    const lit = (priority: 2 | 3 | 4) => {
+      const { container, unmount } = render(<PriorityIcon priority={priority} />);
+      const count = container.querySelectorAll("path[data-lit='true']").length;
+      unmount();
+      return count;
+    };
+    expect([lit(2), lit(3), lit(4)]).toEqual([3, 2, 1]);
+  });
+});
+
+describe("DraftBadge", () => {
+  it("explains privacy", () => {
+    render(<DraftBadge kind="draft" />);
+    expect(screen.getByText("Draft")).toHaveAttribute(
+      "title",
+      "Only you can see this until you publish",
+    );
+  });
+
+  it("says Edited for an edit", () => {
+    render(<DraftBadge kind="edited" />);
+    expect(screen.getByText("Edited")).toBeInTheDocument();
+  });
+});
+
+describe("Avatar", () => {
+  it("builds initials", () => {
+    const { rerender } = render(<Avatar name="Cris Sotomayor" />);
+    expect(screen.getByText("CS")).toBeInTheDocument();
+    rerender(<Avatar name="mika" />);
+    expect(screen.getByText("M")).toBeInTheDocument();
+    rerender(<Avatar name="ana maria lopez" />);
+    expect(screen.getByText("AM")).toBeInTheDocument();
+    rerender(<Avatar name="  " />);
+    expect(screen.getByText("?")).toBeInTheDocument();
+    rerender(<Avatar name={null} />);
+    expect(screen.getByLabelText("Unassigned")).toBeInTheDocument();
+    expect(screen.queryByText("?")).not.toBeInTheDocument();
   });
 });

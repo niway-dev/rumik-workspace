@@ -3,6 +3,10 @@ title: Issues
 description: Statuses, labels, projects and issues with workspace-wide keys, in a team's scope
 lastVerified: 2026-12-10
 paths:
+  - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/issues.tsx
+  - apps/fullstack-fn-and-convex/src/components/issues
+  - apps/fullstack-fn-and-convex/src/lib/issue-board.ts
+  - apps/fullstack-fn-and-convex/src/hooks/use-draft.ts
   - packages/convex-api/convex/model/issues.ts
   - packages/convex-api/convex/model/statuses.ts
   - packages/convex-api/convex/model/labels.ts
@@ -20,7 +24,7 @@ paths:
 
 # Issues
 
-An issue lives in one team's scope (`team:<id>`) and carries a workspace-wide key `<PREFIX>-<n>` (for example `RMK-12`). Each team has its own statuses; labels and projects live in `ws` or in one team. All of it is Convex data behind the guard: server only, no screen or sync yet. Private drafts (changesets, below) publish through the same write functions; the board screens (issue 13) build on it.
+An issue lives in one team's scope (`team:<id>`) and carries a workspace-wide key `<PREFIX>-<n>` (for example `RMK-12`). Each team has its own statuses; labels and projects live in `ws` or in one team. All of it is Convex data behind the guard. The web app shows a team's issues as a board or a list with a peek drawer (see Web screens, below); there is no sync yet. Private drafts (changesets, below) publish through the same write functions.
 
 ## How it works
 
@@ -34,6 +38,15 @@ An issue lives in one team's scope (`team:<id>`) and carries a workspace-wide ke
 - **Completion.** An issue's `completedAt` and `canceledAt` follow its status category: `completed` sets only `completedAt`, `canceled` only `canceledAt`, any other category clears both.
 - **Order.** `sortKey` is a fractional index (`fractional-indexing`); a new issue goes after the last one of its team, archived ones included. Lists sort by `sortKey` in code-unit order, then by `id`.
 - **Shared bodies.** `applyIssueCreate`, `applyIssueUpdate` and `applyIssueArchive` (`model/issues.ts`) hold the write logic and take `meta: { operationId, source, actor }`, so private drafts can call them to publish.
+
+## Web screens
+
+The route `/w/$slug/team/$teamKey/issues` (search `layout=board|list`, `peek=<KEY>`) is the team's issue screen. The sidebar links to it under each of the member's teams and lists the member's open changesets under **Private drafts**.
+
+- **Board and list.** One column (or group) per status, in `position` order. The board keeps empty columns; the list hides empty groups. Cards come from `@rumik/web-ui` (`IssueCard`, `IssueRow`, `StatusGlyph`, `PriorityIcon`, `Avatar`, `Chip`, `DraftBadge`). `buildBoard` (`lib/issue-board.ts`) is the pure function that turns statuses, issues and the open draft's ops into columns.
+- **Creating.** `C` or the **New issue** button opens a dialog (ignored while focus is in a field). It calls `createIssue`, or, with **Save to private draft** on, appends a `create` op. The ids come from `newLogicalId()` once per open, so a double submit creates one issue.
+- **Peek.** Clicking a card sets `peek=<KEY>` and opens a right drawer: title (Enter or blur saves, Esc cancels), status, priority, assignee, labels and the activity from `listIssueActivity`. The description area is reserved for the docs layer. Edits call `updateIssue`, or append an `update` op with `baseRev = issue.rev` when Draft mode is on.
+- **Drafts.** The bottom bar's **Draft mode** switch is always visible. `useOpenDraft` (`hooks/use-draft.ts`) finds the newest open changeset and creates one on the first op (`Draft <date>`); two quick ops share one creation. Draft creates show as `DRAFT` cards above the live ones, edited issues carry an `Edited` badge, and only the author sees either. **Publish** calls `publishChangeset`; a `CONFLICT` or `ACCESS_LOST` shows its own message and the failing op number, and the draft stays open.
 
 ## Private drafts
 
@@ -53,3 +66,5 @@ A member prepares several issue changes in a **changeset** and publishes them al
 - **Drafts publish through the issue write functions, not through copies**: one place validates an issue, so a draft cannot publish something a direct write would refuse. _Rejected:_ a separate publish validator. _Reopen when:_ a draft needs a rule direct writes do not have.
 - **Op types are `create`, `update` and `archive`**: issues are archived, never deleted, and moving an issue between teams belongs to the later move layer. _Rejected:_ `delete` and `move` now. _Reopen when:_ that layer lands.
 - **Several updates of one issue share the `baseRev`**: publish compares each against the rev the publish started from, so a draft's second edit is not stale because of its first. _Rejected:_ chaining each op's `baseRev` to the previous one (the client would have to predict revs). _Reopen when:_ ops can reorder.
+- **The draft overlay is computed in the client, not stored**: `buildBoard` merges the open changeset's ops over the live rows on every render, so there is no second copy to keep equal. _Rejected:_ a server "preview" query that applies the ops (a second code path that could disagree with publish). _Reopen when:_ a draft grows past the 100-op cap or needs a rule only the server knows.
+- **Draft cards are not clickable**: a draft create has no key or server row to peek at yet. _Rejected:_ a peek on the op itself (it would need its own edit path through `appendChangesetOp`). _Reopen when:_ users ask to edit a drafted issue before publishing.
