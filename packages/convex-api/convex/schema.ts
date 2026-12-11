@@ -2,6 +2,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   actorValidator,
+  changesetOpTypeValidator,
+  changesetSourceValidator,
+  changesetStatusValidator,
   joinStatusValidator,
   leaseValidator,
   memberStatusValidator,
@@ -154,6 +157,36 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"]),
+
+  changesets: defineTable({
+    ...rootFields,
+    ownerMemberId: v.string(),
+    name: v.string(),
+    status: changesetStatusValidator,
+    source: changesetSourceValidator,
+    publishedAt: v.optional(v.number()),
+    opCount: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_owner_status", ["workspaceId", "ownerMemberId", "status"]),
+
+  changesetOps: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    scopeKey: v.string(),
+    changesetId: v.string(),
+    seq: v.number(),
+    opType: changesetOpTypeValidator,
+    targetKind: v.literal("issue"),
+    targetId: v.string(),
+    targetScopeKey: v.string(),
+    baseRev: v.optional(v.number()),
+    unknownBase: v.optional(v.literal(true)),
+    patch: v.any(),
+    createdAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_changeset_seq", ["changesetId", "seq"]),
 
   externalIdentities: defineTable({
     ...rootFields,

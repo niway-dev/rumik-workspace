@@ -41,6 +41,23 @@ export const projectStateValidator = v.union(
   v.literal("completed"),
   v.literal("canceled"),
 );
+export const changesetStatusValidator = v.union(
+  v.literal("open"),
+  v.literal("published"),
+  v.literal("discarded"),
+);
+/** The sources a client may name; `system` is never accepted for a changeset. */
+export const changesetSourceValidator = v.union(
+  v.literal("app"),
+  v.literal("cli"),
+  v.literal("mcp"),
+  v.literal("file"),
+);
+export const changesetOpTypeValidator = v.union(
+  v.literal("create"),
+  v.literal("update"),
+  v.literal("archive"),
+);
 export const leaseValidator = v.object({
   agentId: v.string(),
   tokenHash: v.string(),

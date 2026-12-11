@@ -9,6 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as changesets from "../changesets.js";
 import type * as http from "../http.js";
 import type * as invitations from "../invitations.js";
 import type * as issues from "../issues.js";
@@ -25,6 +26,7 @@ import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as members from "../members.js";
 import type * as model_access from "../model/access.js";
+import type * as model_changesets from "../model/changesets.js";
 import type * as model_defaultStatuses from "../model/defaultStatuses.js";
 import type * as model_invitations from "../model/invitations.js";
 import type * as model_issues from "../model/issues.js";
@@ -50,6 +52,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  changesets: typeof changesets;
   http: typeof http;
   invitations: typeof invitations;
   issues: typeof issues;
@@ -66,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators": typeof lib_validators;
   members: typeof members;
   "model/access": typeof model_access;
+  "model/changesets": typeof model_changesets;
   "model/defaultStatuses": typeof model_defaultStatuses;
   "model/invitations": typeof model_invitations;
   "model/issues": typeof model_issues;
