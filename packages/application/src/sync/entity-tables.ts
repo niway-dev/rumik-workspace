@@ -16,3 +16,9 @@ export const ENTITY_TABLES: Record<string, string> = {
   changeset: "changesets",
   changesetOp: "changesetOps",
 };
+
+/**
+ * Local tables that hold a root's children, outside the feed: they carry the root's scope and are
+ * purged with it. Comments are not stored locally.
+ */
+export const CHILD_TABLES = ["bodies"] as const;

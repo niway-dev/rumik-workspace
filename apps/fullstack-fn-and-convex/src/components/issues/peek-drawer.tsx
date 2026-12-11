@@ -20,6 +20,8 @@ import {
   type Priority,
 } from "@rumik/web-ui";
 
+import { CommentList } from "./comment-list";
+import { DescriptionEditor } from "./description-editor";
 import {
   memberName,
   type IssueLike,
@@ -343,8 +345,8 @@ function PeekBody({
         </dd>
       </dl>
 
-      {/* Issue 16 mounts the description editor and the comment list here. */}
-      <div data-slot="peek-description" />
+      <DescriptionEditor workspaceId={workspaceId} issueId={issue.id} />
+      <CommentList workspaceId={workspaceId} issueId={issue.id} members={members} />
 
       <h2 {...stylex.props(styles.sectionTitle)}>Activity</h2>
       <ul {...stylex.props(styles.activity)}>

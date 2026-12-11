@@ -177,7 +177,7 @@ export async function buildGuardedCtx(
     const sysDb = wrapDatabaseWriter(access, db, serverOnlyRules(policy), deny);
     return {
       access,
-      db: wrapDatabaseWriter(access, db, toRules(policy), deny),
+      db: wrapDatabaseWriter(access, db, toRules(policy, db), deny),
       sys: {
         db: sysDb,
         appendOperation: (op) => appendOperationWith(sysDb, access.workspaceId, access.actor, op),
@@ -188,7 +188,7 @@ export async function buildGuardedCtx(
   }
   return {
     access,
-    db: wrapDatabaseReader(access, ctx.db, toRules(policy), deny),
+    db: wrapDatabaseReader(access, ctx.db, toRules(policy, ctx.db), deny),
     sys: { db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny) },
   };
 }

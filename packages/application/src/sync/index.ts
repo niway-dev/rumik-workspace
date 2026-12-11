@@ -10,5 +10,5 @@ export type {
 export { TransportError } from "@rumik/domain/repositories";
 export { createSyncEngine } from "./engine";
 export type { SyncEngine, SyncStatus } from "./engine";
-export { ENTITY_TABLES } from "./entity-tables";
+export { CHILD_TABLES, ENTITY_TABLES } from "./entity-tables";
 export { titleWords } from "./title-words";

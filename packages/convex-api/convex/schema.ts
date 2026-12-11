@@ -196,6 +196,42 @@ export default defineSchema({
     .index("by_changeset_seq", ["changesetId", "seq"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  // Children of an issue root: no `scopeKey` of their own, they inherit the root's (policy `child`).
+  bodies: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("issue"),
+    rootId: v.string(),
+    /** The `baseRev` counter: 1 after the first save, +1 per save. */
+    rev: v.number(),
+    /** The `seq` of the last save's pointer operation. */
+    headRev: v.number(),
+    schemaVersion: v.literal(1),
+    /** A ProseMirror JSON document (`type: "doc"`). */
+    /** The ProseMirror document as JSON text: a stored Convex document nests at most 16 levels. */
+    contentJson: v.string(),
+    updatedAt: v.number(),
+    updatedBy: actorValidator,
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_root", ["rootId"]),
+
+  comments: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("issue"),
+    rootId: v.string(),
+    parentCommentId: v.optional(v.string()),
+    /** Markdown; `""` once deleted. */
+    body: v.string(),
+    author: actorValidator,
+    createdAt: v.number(),
+    editedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_root_created", ["rootId", "createdAt"]),
+
   externalIdentities: defineTable({
     ...rootFields,
     memberId: v.string(),

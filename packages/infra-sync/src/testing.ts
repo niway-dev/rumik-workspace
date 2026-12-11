@@ -178,6 +178,91 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       });
     });
 
+    describe("child heads", () => {
+      const head = (
+        rootId: string,
+        child: "body" | "comments",
+        headRev: number,
+        scopeKey = "team:A",
+      ) => ({
+        rootId,
+        child,
+        headRev,
+        scopeKey,
+      });
+
+      it("stores a head per root and child, and the newest write wins", async () => {
+        const store = await make();
+        expect(await store.getChildHead("i1", "body")).toBeNull();
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          childHeads: [head("i1", "body", 4), head("i1", "comments", 6)],
+        });
+        expect(await store.getChildHead("i1", "body")).toBe(4);
+        expect(await store.getChildHead("i1", "comments")).toBe(6);
+        expect(await store.getChildHead("i2", "body")).toBeNull();
+        await store.applyBatch({ upserts: [], deletes: [], childHeads: [head("i1", "body", 9)] });
+        expect(await store.getChildHead("i1", "body")).toBe(9);
+        expect(await store.getChildHead("i1", "comments")).toBe(6);
+      });
+
+      it("childHeadDeletes removes both heads of the root only", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          childHeads: [head("i1", "body", 1), head("i1", "comments", 2), head("i2", "body", 3)],
+        });
+        await store.applyBatch({ upserts: [], deletes: [], childHeadDeletes: ["i1"] });
+        expect(await store.getChildHead("i1", "body")).toBeNull();
+        expect(await store.getChildHead("i1", "comments")).toBeNull();
+        expect(await store.getChildHead("i2", "body")).toBe(3);
+      });
+
+      it("a batch that sets and deletes a head of one root keeps the set", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          childHeads: [head("i1", "body", 5)],
+          childHeadDeletes: ["i1"],
+        });
+        expect(await store.getChildHead("i1", "body")).toBe(5);
+      });
+
+      it("a bad head changes nothing", async () => {
+        const store = await make();
+        await expect(
+          store.applyBatch({
+            upserts: [row("issues", "i1", "team:A")],
+            deletes: [],
+            childHeads: [head("i1", "body", Number.NaN)],
+          }),
+        ).rejects.toThrow();
+        expect(await store.getRow("issues", "i1")).toBeNull();
+      });
+
+      it("purgeScope drops the heads of the scope and keeps the others", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          childHeads: [head("a", "body", 1, "team:A"), head("b", "body", 2, "team:B")],
+        });
+        await store.purgeScope("team:A", 1);
+        expect(await store.getChildHead("a", "body")).toBeNull();
+        expect(await store.getChildHead("b", "body")).toBe(2);
+      });
+
+      it("clear drops every head", async () => {
+        const store = await make();
+        await store.applyBatch({ upserts: [], deletes: [], childHeads: [head("a", "body", 1)] });
+        await store.clear();
+        expect(await store.getChildHead("a", "body")).toBeNull();
+      });
+    });
+
     describe("searchIssues", () => {
       it("matches word prefixes, folds case and diacritics", async () => {
         const store = await make();
