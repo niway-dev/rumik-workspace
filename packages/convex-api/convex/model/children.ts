@@ -1,0 +1,358 @@
+import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
+import type { Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import { appendOperationWith, type Access } from "../lib/guard";
+import { canRead, canWrite, requireWrite } from "../lib/policy";
+import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+
+/** A body is refused above 512 KiB of UTF-8 JSON; the later file-storage tier takes larger ones. */
+export const MAX_BODY_BYTES = 524_288;
+export const MAX_COMMENT_LENGTH = 20_000;
+
+export type CommentView = {
+  id: string;
+  rootId: string;
+  parentCommentId?: string;
+  /** `""` when `deletedAt` is set. */
+  body: string;
+  author: Actor;
+  createdAt: number;
+  editedAt?: number;
+  deletedAt?: number;
+};
+
+export type BodyView = {
+  id: string;
+  rootId: string;
+  /** The root's scope: a body has none of its own. */
+  scopeKey: string;
+  rev: number;
+  headRev: number;
+  schemaVersion: 1;
+  content: unknown;
+};
+
+type RootRef = { rootKind: "issue"; rootId: string };
+type Issue = Doc<"issues">;
+
+/** The root issue the caller can read, else `NOT_FOUND`. `ctx.db` hides an unreadable row. */
+async function loadRoot(ctx: ReadCtx, access: Access, rootId: string): Promise<Issue> {
+  const root = await ctx.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", rootId))
+    .first();
+  if (root === null || root.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Issue not found");
+  }
+  return root;
+}
+
+async function rootOrNull(ctx: ReadCtx, access: Access, rootId: string): Promise<Issue | null> {
+  const root = await ctx.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", rootId))
+    .first();
+  return root === null || root.workspaceId !== access.workspaceId ? null : root;
+}
+
+/**
+ * The pointer operation an earlier call with this `operationId` wrote, or `null`. It runs before
+ * every other check, so a replay never fails on what the first call changed. Another caller's
+ * operation, another entity or another kind of operation is `CONFLICT`.
+ */
+async function findChildReplay(
+  ctx: ReadCtx,
+  access: Access,
+  operationId: string,
+  expected: { entityKind: "body" | "comment"; entityId?: string; rootId?: string },
+): Promise<Doc<"operations"> | null> {
+  const op = await findReplay(ctx, access, operationId, {
+    kind: "pointer",
+    rootKind: "issue",
+    ...(expected.rootId === undefined ? {} : { rootId: expected.rootId }),
+  });
+  if (op === null) return null;
+  const mine = op.actor.kind === access.actor.kind && op.actor.id === access.actor.id;
+  if (
+    !mine ||
+    op.entityKind !== expected.entityKind ||
+    (expected.entityId !== undefined && op.entityId !== expected.entityId)
+  ) {
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+  return op;
+}
+
+async function bodyOf(ctx: ReadCtx, rootId: string): Promise<Doc<"bodies"> | null> {
+  return await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", rootId))
+    .first();
+}
+
+export async function getBody(
+  ctx: ReadCtx,
+  access: Access,
+  input: RootRef,
+): Promise<BodyView | null> {
+  const root = await rootOrNull(ctx, access, input.rootId);
+  if (root === null) return null;
+  const body = await bodyOf(ctx, root.id);
+  if (body === null) return null;
+  return {
+    id: body.id,
+    rootId: body.rootId,
+    scopeKey: root.scopeKey,
+    rev: body.rev,
+    headRev: body.headRev,
+    schemaVersion: body.schemaVersion,
+    content: body.content,
+  };
+}
+
+function validateContent(content: unknown): void {
+  if (
+    typeof content !== "object" ||
+    content === null ||
+    Array.isArray(content) ||
+    (content as { type?: unknown }).type !== "doc"
+  ) {
+    throw appError("VALIDATION", "content must be a ProseMirror document", { field: "content" });
+  }
+  if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_BODY_BYTES) {
+    throw appError("VALIDATION", "The description is larger than 512 KB", { field: "content" });
+  }
+}
+
+export async function saveBody(
+  ctx: WriteCtx,
+  access: Access,
+  input: RootRef & { operationId: string; baseRev: number; content: unknown },
+): Promise<{ rev: number }> {
+  const replay = await findChildReplay(ctx, access, input.operationId, {
+    entityKind: "body",
+    entityId: input.rootId,
+    rootId: input.rootId,
+  });
+  if (replay !== null) {
+    const stored = await bodyOf(ctx, input.rootId);
+    if (stored === null) throw appError("NOT_FOUND", "Issue not found");
+    return { rev: stored.rev };
+  }
+  const root = await loadRoot(ctx, access, input.rootId);
+  await requireWrite(access, root);
+  requireLogicalId(input.operationId, "operationId");
+  validateContent(input.content);
+  if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
+    throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
+  }
+
+  const existing = await bodyOf(ctx, root.id);
+  const currentRev = existing?.rev ?? 0;
+  if (input.baseRev !== currentRev) {
+    throw appError("CONFLICT", "The description changed", { currentRev });
+  }
+
+  const rev = currentRev + 1;
+  const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+    operationId: input.operationId,
+    kind: "pointer",
+    scopeKey: root.scopeKey as ScopeKey,
+    rootKind: "issue",
+    rootId: root.id,
+    rootRev: root.rev,
+    entityKind: "body",
+    entityId: root.id,
+    patch: { child: "body" },
+  });
+  const now = Date.now();
+  if (existing === null) {
+    await ctx.db.insert("bodies", {
+      id: newLogicalId(),
+      workspaceId: access.workspaceId,
+      rootKind: "issue",
+      rootId: root.id,
+      rev,
+      headRev: seq,
+      schemaVersion: 1,
+      content: input.content,
+      updatedAt: now,
+      updatedBy: access.actor,
+    });
+  } else {
+    await ctx.db.patch(existing._id, {
+      rev,
+      headRev: seq,
+      content: input.content,
+      updatedAt: now,
+      updatedBy: access.actor,
+    });
+  }
+  return { rev };
+}
+
+function toCommentView(row: Doc<"comments">): CommentView {
+  const deleted = row.deletedAt !== undefined;
+  return {
+    id: row.id,
+    rootId: row.rootId,
+    ...(row.parentCommentId === undefined ? {} : { parentCommentId: row.parentCommentId }),
+    body: deleted ? "" : row.body,
+    author: row.author,
+    createdAt: row.createdAt,
+    ...(row.editedAt === undefined ? {} : { editedAt: row.editedAt }),
+    ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }),
+  };
+}
+
+export async function listComments(
+  ctx: ReadCtx,
+  access: Access,
+  input: RootRef,
+): Promise<CommentView[]> {
+  const root = await rootOrNull(ctx, access, input.rootId);
+  if (root === null) return [];
+  const rows = await ctx.db
+    .query("comments")
+    .withIndex("by_root_created", (q) => q.eq("rootId", root.id))
+    .collect();
+  return rows
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(toCommentView);
+}
+
+/** Trimmed, 1 to 20 000 characters (the JS string length). */
+function validateCommentBody(value: string): string {
+  const body = value.trim();
+  if (body.length < 1 || body.length > MAX_COMMENT_LENGTH) {
+    throw appError("VALIDATION", `body must be 1 to ${MAX_COMMENT_LENGTH} characters`, {
+      field: "body",
+    });
+  }
+  return body;
+}
+
+async function commentById(ctx: ReadCtx, commentId: string): Promise<Doc<"comments"> | null> {
+  return await ctx.db
+    .query("comments")
+    .withIndex("by_logical_id", (q) => q.eq("id", commentId))
+    .first();
+}
+
+/** The comment's pointer: no text, only the root's current rev and the child name. */
+async function appendCommentPointer(
+  ctx: WriteCtx,
+  access: Access,
+  root: Issue,
+  commentId: string,
+  operationId: string,
+): Promise<void> {
+  await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+    operationId,
+    kind: "pointer",
+    scopeKey: root.scopeKey as ScopeKey,
+    rootKind: "issue",
+    rootId: root.id,
+    rootRev: root.rev,
+    entityKind: "comment",
+    entityId: commentId,
+    patch: { child: "comments" },
+  });
+}
+
+export async function addComment(
+  ctx: WriteCtx,
+  access: Access,
+  input: RootRef & { operationId: string; parentCommentId?: string; body: string },
+): Promise<{ commentId: string }> {
+  const replay = await findChildReplay(ctx, access, input.operationId, {
+    entityKind: "comment",
+    rootId: input.rootId,
+  });
+  if (replay !== null) return { commentId: replay.entityId };
+
+  const root = await loadRoot(ctx, access, input.rootId);
+  await requireWrite(access, root);
+  requireLogicalId(input.operationId, "operationId");
+  const body = validateCommentBody(input.body);
+  if (input.parentCommentId !== undefined) {
+    const parent = await commentById(ctx, input.parentCommentId);
+    if (parent === null || parent.rootId !== root.id) {
+      throw appError("VALIDATION", "The parent comment does not exist on this issue", {
+        field: "parentCommentId",
+      });
+    }
+  }
+
+  const commentId = newLogicalId();
+  await appendCommentPointer(ctx, access, root, commentId, input.operationId);
+  await ctx.db.insert("comments", {
+    id: commentId,
+    workspaceId: access.workspaceId,
+    rootKind: "issue",
+    rootId: root.id,
+    ...(input.parentCommentId === undefined ? {} : { parentCommentId: input.parentCommentId }),
+    body,
+    author: access.actor,
+    createdAt: Date.now(),
+  });
+  return { commentId };
+}
+
+export async function editComment(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; commentId: string; body: string },
+): Promise<null> {
+  const replay = await findChildReplay(ctx, access, input.operationId, {
+    entityKind: "comment",
+    entityId: input.commentId,
+  });
+  if (replay !== null) return null;
+
+  const comment = await commentById(ctx, input.commentId);
+  if (comment === null || comment.deletedAt !== undefined) {
+    throw appError("NOT_FOUND", "Comment not found");
+  }
+  const root = await loadRoot(ctx, access, comment.rootId);
+  await requireWrite(access, root);
+  if (comment.author.kind !== access.actor.kind || comment.author.id !== access.actor.id) {
+    throw appError("FORBIDDEN", "Only the author can edit a comment");
+  }
+  requireLogicalId(input.operationId, "operationId");
+  const body = validateCommentBody(input.body);
+
+  await appendCommentPointer(ctx, access, root, comment.id, input.operationId);
+  await ctx.db.patch(comment._id, { body, editedAt: Date.now() });
+  return null;
+}
+
+export async function deleteComment(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; commentId: string },
+): Promise<null> {
+  const replay = await findChildReplay(ctx, access, input.operationId, {
+    entityKind: "comment",
+    entityId: input.commentId,
+  });
+  if (replay !== null) return null;
+
+  const comment = await commentById(ctx, input.commentId);
+  if (comment === null) throw appError("NOT_FOUND", "Comment not found");
+  const root = await rootOrNull(ctx, access, comment.rootId);
+  if (root === null || !canRead(access, root.scopeKey)) {
+    throw appError("NOT_FOUND", "Comment not found");
+  }
+  // A second delete is a no-op: no operation, whatever the caller's role.
+  if (comment.deletedAt !== undefined) return null;
+  const author = comment.author.kind === access.actor.kind && comment.author.id === access.actor.id;
+  if (!author || !canWrite(access, root.scopeKey)) {
+    throw appError("FORBIDDEN", "Only the author can delete a comment");
+  }
+  requireLogicalId(input.operationId, "operationId");
+
+  await appendCommentPointer(ctx, access, root, comment.id, input.operationId);
+  await ctx.db.patch(comment._id, { body: "", deletedAt: Date.now() });
+  return null;
+}

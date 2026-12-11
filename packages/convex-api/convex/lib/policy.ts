@@ -2,8 +2,10 @@ import { parseScopeKey, ScopeKeyError, type ParsedScope } from "@rumik/domain/sc
 import type { WithoutSystemFields } from "convex/server";
 import type { Rules } from "convex-helpers/server/rowLevelSecurity";
 import type { DataModel, Doc, TableNames } from "../_generated/dataModel";
+import type { DatabaseReader } from "../_generated/server";
 import { appError } from "./errors";
 import type { Access } from "./guard";
+import { ROOT_KINDS } from "./rootKinds";
 
 export function canRead(a: Access, scopeKey: string): boolean {
   return a.readableScopes.has(scopeKey);
@@ -73,6 +75,9 @@ export type TablePolicy<T extends TableNames = TableNames> =
       insert(a: Access, row: WithoutSystemFields<Doc<T>>): true;
       modify(a: Access, row: Doc<T>): true;
     }
+  // A child row has no scope of its own: it reads and writes with its root issue (`rootKind`,
+  // `rootId`), looked up through the raw db. `rootTable` mirrors `rootKind: "issue"`.
+  | { mode: "child"; rootTable: "issues" }
   // No rule through `ctx.db`; reachable through `ctx.sys.db` only.
   | { mode: "serverOnly" };
 
@@ -140,6 +145,8 @@ export const policy: Policy = {
   issues: { mode: "scoped" },
   changesets: { mode: "scoped" },
   changesetOps: { mode: "scoped" },
+  bodies: { mode: "child", rootTable: "issues" },
+  comments: { mode: "child", rootTable: "issues" },
   externalIdentities: {
     mode: "rule",
     read: () => true,
@@ -153,11 +160,44 @@ export const policy: Policy = {
   operations: { mode: "serverOnly" },
 };
 
-/** The `ctx.db` rules of one guarded call (built per call so a later mode can close over the raw `ctx.db`). */
-export function toRules(p: Policy): Rules<Access, DataModel> {
+type ChildRow = { workspaceId: string; rootKind: "issue"; rootId: string };
+
+/** The root issue of a child row, through the raw db (the wrapped one would hide an unreadable root). */
+async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
+  const table = ROOT_KINDS[row.rootKind].table;
+  return await rawDb
+    .query(table)
+    .withIndex("by_logical_id", (q) => q.eq("id", row.rootId))
+    .first();
+}
+
+/** `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (the `child` mode reads roots through it). */
+export function toRules(p: Policy, rawDb: DatabaseReader): Rules<Access, DataModel> {
   const rules: Record<string, object> = {};
   for (const [table, entry] of Object.entries(p) as [string, TablePolicy<never>][]) {
     if (entry.mode === "serverOnly") continue; // no entry: defaultPolicy "deny" applies
+    if (entry.mode === "child") {
+      // A denial throws FORBIDDEN (convex-helpers would throw a bare Error on `false`); a missing
+      // root denies. The read rule hides the row instead.
+      const writable = async (a: Access, row: ChildRow): Promise<true> => {
+        requireSameWorkspace(a, row);
+        const root = await loadChildRoot(rawDb, row);
+        if (root === null || root.workspaceId !== a.workspaceId) {
+          throw appError("FORBIDDEN", "The root of this row is not available");
+        }
+        return await requireWrite(a, root);
+      };
+      rules[table] = {
+        read: async (a: Access, row: ChildRow) => {
+          if (row.workspaceId !== a.workspaceId) return false;
+          const root = await loadChildRoot(rawDb, row);
+          return root !== null && root.workspaceId === a.workspaceId && canRead(a, root.scopeKey);
+        },
+        insert: writable,
+        modify: writable,
+      };
+      continue;
+    }
     rules[table] =
       entry.mode === "scoped"
         ? {
