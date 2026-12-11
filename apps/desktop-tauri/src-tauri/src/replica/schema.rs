@@ -21,8 +21,8 @@ pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     CREATE TABLE outbox (operation_id TEXT PRIMARY KEY, fn TEXT NOT NULL, args TEXT NOT NULL,
         scope_key TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE rejected_outbox (operation_id TEXT PRIMARY KEY, fn TEXT NOT NULL, args TEXT NOT NULL,
-        scope_key TEXT NOT NULL, created_at INTEGER NOT NULL, code TEXT NOT NULL,
-        message TEXT NOT NULL, rejected_at INTEGER NOT NULL);
+        scope_key TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        code TEXT NOT NULL, message TEXT NOT NULL, rejected_at INTEGER NOT NULL);
     CREATE TABLE pending_hydration (root_kind TEXT NOT NULL, root_id TEXT NOT NULL,
         scope_key TEXT NOT NULL, PRIMARY KEY (root_kind, root_id));
     CREATE TABLE child_heads (root_id TEXT NOT NULL, child TEXT NOT NULL,
@@ -35,13 +35,21 @@ pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     CREATE TABLE issue_search_ids (id TEXT PRIMARY KEY);",
 ];
 
-/// Bring a replica file up to date. A file written by a newer build is refused before
-/// anything runs: the loop below would otherwise accept it silently.
-pub(crate) fn migrate(conn: &mut Connection) -> Result<(), ReplicaError> {
+/// Refuses a file written by a newer build. It runs before any pragma changes the file
+/// (switching the journal mode rewrites its header), and the migration loop below would
+/// otherwise accept such a file silently.
+pub(crate) fn refuse_newer(conn: &Connection) -> Result<(), ReplicaError> {
     let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if current > REPLICA_MIGRATIONS.len() as i64 {
         return Err(ReplicaError::NewerSchema);
     }
+    Ok(())
+}
+
+/// Bring a replica file up to date, one transaction per step.
+pub(crate) fn migrate(conn: &mut Connection) -> Result<(), ReplicaError> {
+    refuse_newer(conn)?;
+    let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     for (index, sql) in REPLICA_MIGRATIONS.iter().enumerate() {
         let version = index as i64 + 1;
         if version <= current {

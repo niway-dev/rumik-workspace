@@ -802,3 +802,110 @@ fn plain_text_walks_blocks_and_hard_breaks() {
     assert_eq!(plain_text(&json!({ "type": "doc" })), "");
     assert_eq!(plain_text(&json!(null)), "");
 }
+
+#[test]
+fn a_title_that_is_an_object_or_array_is_not_searchable() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            row(
+                "issues",
+                "n1",
+                "ws",
+                json!({ "title": ["alpha"], "updatedAt": 1 }),
+            ),
+            row(
+                "issues",
+                "n2",
+                "ws",
+                json!({ "title": { "x": "alpha" }, "updatedAt": 1 }),
+            ),
+            row(
+                "issues",
+                "n3",
+                "ws",
+                json!({ "title": true, "updatedAt": 1 }),
+            ),
+        ]))
+        .unwrap();
+    for id in ["n1", "n2", "n3"] {
+        assert_eq!(
+            fts_row(&store, id).unwrap().0,
+            "",
+            "{id} must index no title"
+        );
+    }
+    assert!(search_ids(&store, "alpha").is_empty());
+    assert!(search_ids(&store, "true").is_empty());
+}
+
+#[test]
+fn search_orders_a_missing_or_non_numeric_updated_at_as_zero() {
+    let mut store = open();
+    let data = |extra: serde_json::Value| {
+        let mut base = json!({ "title": "Task" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        base
+    };
+    store
+        .apply_batch(&upserts(vec![
+            row("issues", "d", "ws", data(json!({ "updatedAt": 5 }))),
+            row("issues", "c", "ws", data(json!({ "updatedAt": "zzz" }))),
+            row("issues", "b", "ws", data(json!({ "updatedAt": 0 }))),
+            row("issues", "a", "ws", data(json!({}))),
+        ]))
+        .unwrap();
+    // The in-memory store sorts anything that is not a number as 0, then by id.
+    assert_eq!(search_ids(&store, "task"), ["d", "a", "b", "c"]);
+}
+
+#[test]
+fn rejected_items_keep_their_attempts() {
+    let mut store = open();
+    store.enqueue(&item("o1", "ws", 1.0), None).unwrap();
+    for _ in 0..3 {
+        store.bump_attempts("o1").unwrap();
+    }
+    let counted = OutboxItemDto {
+        attempts: 3.0,
+        ..item("o1", "ws", 1.0)
+    };
+    store.reject(&counted, "INTERNAL", "boom", 100).unwrap();
+
+    store.enqueue(&item("o2", "team:A", 2.0), None).unwrap();
+    store.bump_attempts("o2").unwrap();
+    store.purge_scope("team:A", 200).unwrap();
+
+    let attempts: Vec<_> = store
+        .list_rejected()
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.operation_id, i.attempts))
+        .collect();
+    assert_eq!(attempts, [("o1".to_string(), 3.0), ("o2".to_string(), 1.0)]);
+}
+
+#[test]
+fn a_newer_schema_file_is_refused_before_any_pragma_changes_it() {
+    let path = temp_dir().join("newer-delete-mode.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "DELETE", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete");
+        conn.pragma_update(None, "user_version", 99).unwrap();
+    }
+    let err = ReplicaStore::open(&path).err().expect("must refuse");
+    assert!(matches!(err, ReplicaError::NewerSchema));
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mode: String = conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        mode, "delete",
+        "the refused file must keep its journal mode"
+    );
+}

@@ -118,7 +118,7 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
         const filter = args.filter as { scopeKey: string | null } | null;
         const rows = await store.listRows(
           args.table as string,
-          filter?.scopeKey ? { scopeKey: filter.scopeKey } : undefined,
+          filter?.scopeKey != null ? { scopeKey: filter.scopeKey } : undefined,
         );
         return rows.map(rowToDto);
       }

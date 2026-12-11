@@ -4,7 +4,7 @@ use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction}
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
-use super::schema::migrate;
+use super::schema::{migrate, refuse_newer};
 use super::ReplicaError;
 
 type Result<T> = std::result::Result<T, ReplicaError>;
@@ -77,6 +77,7 @@ impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        refuse_newer(&conn)?;
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -189,8 +190,8 @@ impl ReplicaStore {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT OR REPLACE INTO rejected_outbox
-               (operation_id, fn, args, scope_key, created_at, code, message, rejected_at)
-             SELECT operation_id, fn, args, scope_key, created_at, 'ACCESS_LOST', ?2, ?3
+               (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+             SELECT operation_id, fn, args, scope_key, created_at, attempts, 'ACCESS_LOST', ?2, ?3
              FROM outbox WHERE scope_key = ?1 ORDER BY created_at, rowid",
             params![scope_key, ACCESS_LOST_MESSAGE, rejected_at],
         )?;
@@ -247,7 +248,9 @@ impl ReplicaStore {
              WHERE r.tbl = 'issues'
                AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?1)
                AND json_extract(r.data, '$.archivedAt') IS NULL
-             ORDER BY json_extract(r.data, '$.updatedAt') DESC, r.id ASC LIMIT ?2",
+             ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                          THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                      r.id ASC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![query, SEARCH_LIMIT], row_dto)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -335,6 +338,7 @@ impl ReplicaStore {
         rejected_at: i64,
     ) -> Result<()> {
         let created_at = to_int(item.created_at, "createdAt")?;
+        let attempts = to_int(item.attempts, "attempts")?;
         let tx = self.conn.transaction()?;
         tx.execute(
             "DELETE FROM outbox WHERE operation_id = ?1",
@@ -342,14 +346,15 @@ impl ReplicaStore {
         )?;
         tx.execute(
             "INSERT OR REPLACE INTO rejected_outbox
-               (operation_id, fn, args, scope_key, created_at, code, message, rejected_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+               (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 item.operation_id,
                 item.fn_name,
                 item.args_json,
                 item.scope_key,
                 created_at,
+                attempts,
                 code,
                 message,
                 rejected_at
@@ -361,7 +366,7 @@ impl ReplicaStore {
 
     pub fn list_rejected(&self) -> Result<Vec<RejectedItemDto>> {
         let mut stmt = self.conn.prepare(
-            "SELECT operation_id, fn, args, scope_key, created_at, code, message, rejected_at
+            "SELECT operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at
              FROM rejected_outbox ORDER BY rowid",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -371,11 +376,10 @@ impl ReplicaStore {
                 args_json: r.get(2)?,
                 scope_key: r.get(3)?,
                 created_at: r.get::<_, i64>(4)? as f64,
-                // The attempts a rejected item had are not kept; the engine never reads them.
-                attempts: 0.0,
-                code: r.get(5)?,
-                message: r.get(6)?,
-                rejected_at: r.get::<_, i64>(7)? as f64,
+                attempts: r.get::<_, i64>(5)? as f64,
+                code: r.get(6)?,
+                message: r.get(7)?,
+                rejected_at: r.get::<_, i64>(8)? as f64,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -463,7 +467,8 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
         "issues" => {
             // Read the title back through SQL so Rust never parses an issue's JSON.
             let title: Value = tx.query_row(
-                "SELECT json_extract(data, '$.title') FROM rows WHERE tbl = 'issues' AND id = ?1",
+                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
+                 FROM rows WHERE tbl = 'issues' AND id = ?1",
                 [&row.id],
                 |r| r.get(0),
             )?;
