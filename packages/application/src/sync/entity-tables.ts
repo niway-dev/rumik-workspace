@@ -22,3 +22,34 @@ export const ENTITY_TABLES: Record<string, string> = {
  * purged with it. Comments are not stored locally.
  */
 export const CHILD_TABLES = ["bodies"] as const;
+
+/**
+ * The synced table set every client held before the upgrade guard existed. A scope with a cursor
+ * and no record of its set is taken to hold exactly these, so the first build that adds a table
+ * backfills it. Never edit this list: it is a fact about shipped builds, not about this one.
+ */
+export const LEGACY_SYNCED_TABLES: readonly string[] = [
+  "changesetOps",
+  "changesets",
+  "externalIdentities",
+  "issues",
+  "labels",
+  "members",
+  "projects",
+  "statuses",
+  "teamMembers",
+  "teams",
+  "workspaces",
+];
+
+/**
+ * Local table that holds, per scope, the synced table set the client had when the scope was last
+ * bootstrapped. One row per scope: id and `scopeKey` are the scope key, so `purgeScope` drops it
+ * with the scope. It lives in the generic row storage of both stores, so no migration is needed.
+ */
+export const SYNC_SCHEMA_TABLE = "syncSchema";
+
+/** The synced table set of this build: sorted, without duplicates. */
+export function syncedTables(): string[] {
+  return [...new Set(Object.values(ENTITY_TABLES))].sort();
+}
