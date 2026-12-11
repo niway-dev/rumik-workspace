@@ -19,11 +19,14 @@ import {
   parseArgs,
   parseDotenvEntries,
   pull,
+  requiredKeys,
+  requiredKeysOf,
   resolveApp,
-  tagFor,
+  APP_TAGS,
   type RunResult,
   type Runner,
 } from "./env-pull";
+import { workspaceIdOf } from "./infisical";
 
 // Every value below is fake.
 const FAKE: Record<string, string> = {
@@ -35,6 +38,7 @@ const pathOf = (args: string[]) =>
 
 function runnerFor(outputs: Record<string, string | RunResult>): Runner {
   return (args) => {
+    if (args[0] === "user") return { exitCode: 0, stdout: "", stderr: "" };
     const out = outputs[pathOf(args)] ?? "";
     if (typeof out !== "string") return out;
     return { exitCode: 0, stdout: out, stderr: "" };
@@ -53,10 +57,11 @@ const base = () => ({
   appDir: dir,
   appLabel: "apps/example",
   repoRoot: dir,
-  tag: "my-project-example",
+  tag: "rumik-example",
   workspaceId: "f71a2f34-0000-4000-8000-000000000000",
   required: ["APP_URL"],
   env: "dev",
+  processEnv: {},
   log: (line: string) => logs.push(line),
   sleep: () => {},
   hasCli: () => true,
@@ -81,48 +86,87 @@ describe("parseArgs", () => {
   });
 });
 
-describe("resolveApp and tagFor", () => {
-  const layout = (names: string[]) => {
-    for (const name of names) {
-      mkdirSync(join(dir, "apps", name), { recursive: true });
-      writeFileSync(join(dir, "apps", name, ".env.example"), "A=\n");
-    }
+describe("APP_TAGS, resolveApp and requiredKeys", () => {
+  const contract = (label: string, file = ".env.example", text = "A=\n") => {
+    mkdirSync(join(dir, label), { recursive: true });
+    writeFileSync(join(dir, label, file), text);
   };
-  test("picks the only app that has an .env.example", () => {
-    layout(["web-hono"]);
-    mkdirSync(join(dir, "apps", "docs"), { recursive: true });
-    expect(resolveApp(dir, undefined)).toEqual({
-      label: "apps/web-hono",
-      dir: join(dir, "apps/web-hono"),
+  test("maps each app folder to its short-name tag, not to its folder name", () => {
+    expect(APP_TAGS).toEqual({
+      "apps/fullstack-fn-and-convex": "rumik-web",
+      "apps/desktop-tauri": "rumik-desktop",
     });
   });
-  test("finds an app that has .env.schema instead of .env.example", () => {
-    mkdirSync(join(dir, "apps", "server-hono"), { recursive: true });
-    writeFileSync(join(dir, "apps", "server-hono", ".env.schema"), "A=\n");
+  test("picks the only tagged app that has a contract file, with its tag", () => {
+    contract("apps/fullstack-fn-and-convex", ".env.schema");
+    mkdirSync(join(dir, "apps", "desktop-tauri"), { recursive: true });
     expect(resolveApp(dir, undefined)).toEqual({
-      label: "apps/server-hono",
-      dir: join(dir, "apps/server-hono"),
+      label: "apps/fullstack-fn-and-convex",
+      dir: join(dir, "apps/fullstack-fn-and-convex"),
+      tag: "rumik-web",
     });
   });
-  test("asks for --app when several apps qualify", () => {
-    layout(["web-hono", "server-hono"]);
+  test("a tagged app without a contract file yet is not a candidate", () => {
+    contract("apps/fullstack-fn-and-convex", ".env.schema");
+    mkdirSync(join(dir, "apps", "desktop-tauri"), { recursive: true });
+    const result = resolveApp(dir, "apps/desktop-tauri");
+    expect("error" in result && result.error).toContain("apps/fullstack-fn-and-convex");
+  });
+  test("asks for --app when several apps qualify, and accepts either", () => {
+    contract("apps/fullstack-fn-and-convex", ".env.schema");
+    contract("apps/desktop-tauri");
     const result = resolveApp(dir, undefined);
     expect("error" in result && result.error).toContain("--app");
-    expect("error" in result && result.error).toContain("apps/server-hono");
+    expect(resolveApp(dir, "apps/desktop-tauri/")).toMatchObject({ tag: "rumik-desktop" });
   });
-  test("refuses an app outside apps/ or without an example file", () => {
-    layout(["web-hono"]);
+  test("an app with a contract but no tag is refused, naming APP_TAGS", () => {
+    contract("apps/new-app");
+    const result = resolveApp(dir, "apps/new-app");
+    expect("error" in result && result.error).toContain("APP_TAGS");
+  });
+  test("refuses an app outside the map", () => {
+    contract("apps/fullstack-fn-and-convex", ".env.schema");
     expect("error" in resolveApp(dir, "../elsewhere")).toBe(true);
     expect("error" in resolveApp(dir, "apps/missing")).toBe(true);
   });
-  test("the tag is the project name plus the app folder name", () => {
-    expect(tagFor("@my-project/root", "apps/web-hono")).toBe("my-project-web-hono");
-    expect(tagFor("rumik", "apps/web-hono")).toBe("rumik-web-hono");
+  test("schema items are required unless marked optional", () => {
+    const schema = [
+      "# @defaultSensitive=true @defaultRequired=true",
+      "# ---",
+      "",
+      "# @public @type=url",
+      "VITE_CONVEX_URL=",
+      "",
+      "# @optional",
+      "LOG_LEVEL=info",
+      "",
+      "# @required=false",
+      "TRACE=",
+      "SITE=",
+    ].join("\n");
+    expect(requiredKeys(schema, "schema")).toEqual(["VITE_CONVEX_URL", "SITE"]);
+  });
+  test("with @defaultRequired=false only items marked @required are required", () => {
+    const schema = "# @defaultRequired=false\n# ---\nA=\n# @required\nB=\n";
+    expect(requiredKeys(schema, "schema")).toEqual(["B"]);
+  });
+  test("every key of an .env.example is required", () => {
+    expect(requiredKeys("A=\nB=http://localhost:3004\n", "example")).toEqual(["A", "B"]);
+  });
+  test("the real web schema requires both Convex URLs", () => {
+    const root = join(import.meta.dir, "..");
+    expect(requiredKeysOf(join(root, "apps/fullstack-fn-and-convex"))).toEqual([
+      "VITE_CONVEX_URL",
+      "VITE_CONVEX_SITE_URL",
+    ]);
   });
   test("a placeholder workspace id is not a workspace id", () => {
     expect(isWorkspaceId("<infisical-project-id>")).toBe(false);
     expect(isWorkspaceId("")).toBe(false);
     expect(isWorkspaceId("f71a2f34-c4e6-4ae2-b8e3-dccdff2153b7")).toBe(true);
+  });
+  test("the committed .infisical.json holds the real project id", () => {
+    expect(isWorkspaceId(workspaceIdOf(join(import.meta.dir, "..")))).toBe(true);
   });
 });
 
@@ -154,13 +198,15 @@ describe("pull", () => {
         return runnerFor(FAKE)(args);
       },
     });
-    expect(calls.map(pathOf)).toEqual([...FOLDERS]);
-    expect(calls[0]).toEqual([
+    const exports = calls.filter((args) => args[0] === "export");
+    expect(FOLDERS).toEqual(["/public", "/auth", "/deploy", "/signing"]);
+    expect(exports.map(pathOf)).toEqual([...FOLDERS]);
+    expect(exports[0]).toEqual([
       "export",
       "--env=dev",
       "--path=/public",
       "--tags",
-      "my-project-example",
+      "rumik-example",
       "--format=dotenv",
       "--silent",
     ]);
@@ -209,17 +255,17 @@ describe("pull", () => {
     const missing: RunResult = {
       exitCode: 1,
       stdout: "",
-      stderr: "Response Code: 404 Not Found\nMessage: Folder with path '/cloudflare' not found",
+      stderr: "Response Code: 404 Not Found\nMessage: Folder with path '/signing' not found",
     };
     const code = pull({
       ...base(),
       run: (args) => {
         calls += 1;
-        return runnerFor({ ...FAKE, "/cloudflare": missing })(args);
+        return runnerFor({ ...FAKE, "/signing": missing })(args);
       },
     });
     expect(code).toBe(0);
-    expect(calls).toBe(FOLDERS.length);
+    expect(calls).toBe(FOLDERS.length + 1); // the session check, then one call per folder
     expect(logs.join("\n")).toContain("folder not found in Infisical");
   });
 
@@ -228,14 +274,14 @@ describe("pull", () => {
     const code = pull({ ...base(), run: runnerFor({}) });
     expect(code).toBe(1);
     expect(readFileSync(join(dir, ".env"), "utf8")).toBe("OLD='1'\n");
-    expect(logs.join("\n")).toContain("my-project-example");
+    expect(logs.join("\n")).toContain("rumik-example");
   });
 
   test("a missing required key fails and leaves the old file", () => {
     writeFileSync(join(dir, ".env"), "OLD='1'\n");
     const code = pull({ ...base(), run: runnerFor({ "/public": "LOG_LEVEL='debug'\n" }) });
     expect(code).toBe(1);
-    expect(logs.join("\n")).toContain("APP_URL");
+    expect(logs.join("\n")).toContain("missing APP_URL under tag rumik-example in Infisical dev");
     expect(readFileSync(join(dir, ".env"), "utf8")).toBe("OLD='1'\n");
   });
 
@@ -267,7 +313,7 @@ describe("pull", () => {
   test("retries a transient failure", () => {
     let calls = 0;
     const run: Runner = (args) => {
-      calls += 1;
+      if (args[0] === "export") calls += 1;
       if (calls === 1) return { exitCode: 1, stdout: "", stderr: "EOF" };
       return runnerFor(FAKE)(args);
     };
@@ -280,6 +326,35 @@ describe("pull", () => {
     expect(logs.join("\n")).toContain("brew install infisical");
     expect(logs.join("\n")).toContain("infisical login");
     expect(existsSync(join(dir, ".env"))).toBe(false);
+  });
+
+  test("checks the session first, with a short timeout, so a login prompt cannot hang", () => {
+    const calls: { args: string[]; timeoutMs?: number }[] = [];
+    const code = pull({
+      ...base(),
+      run: (args, options) => {
+        calls.push({ args, timeoutMs: options?.timeoutMs });
+        return { exitCode: 1, stdout: "", stderr: "", timedOut: true };
+      },
+    });
+    expect(code).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args.slice(0, 3)).toEqual(["user", "get", "token"]);
+    expect(calls[0]?.timeoutMs).toBeLessThanOrEqual(10_000);
+    expect(logs.join("\n")).toContain("infisical login");
+  });
+
+  test("skips the session check when a machine identity token is set", () => {
+    const calls: string[][] = [];
+    pull({
+      ...base(),
+      processEnv: { INFISICAL_TOKEN: "fake" },
+      run: (args) => {
+        calls.push(args);
+        return runnerFor(FAKE)(args);
+      },
+    });
+    expect(calls.some((args) => args[0] === "user")).toBe(false);
   });
 
   test("tells the developer to log in when the session is missing", () => {

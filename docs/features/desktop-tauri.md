@@ -44,7 +44,7 @@ A desktop app that keeps everything on the device: todos in a SQLite file, setti
 - **One React:** `vite.config.ts` and `vitest.config.ts` dedupe `react` and `react-dom`. Without it a workspace package can resolve its own copy and the window renders blank with a null dispatcher.
 - **`dev` vs `dev:renderer`:** `dev` runs `tauri dev`, whose `beforeDevCommand` runs `dev:renderer`. Pointing it at `dev` recurses. Vite must keep port 1420 (`strictPort`) to match `devUrl`.
 - **Migrations are append-only:** never edit a shipped step in `db.rs`.
-- **`pubkey` is a placeholder** in `tauri.conf.json`, so the update check fails (logged) until a real key from `tauri signer generate` is set. The `identifier` keys the data directory; changing it after a release orphans installs. A stale comment in `updater.rs` still says the endpoint is a placeholder; it is already set.
+- **`pubkey` in `tauri.conf.json` is the real updater public key:** replacing it without replacing `TAURI_SIGNING_PRIVATE_KEY` (or the reverse) makes every update fail its signature check, and installs already shipped only trust the old key. The `identifier` keys the data directory; changing it after a release orphans installs. A stale comment in `updater.rs` still says the endpoint is a placeholder; it is already set.
 - **Release flags:** the release workflow sets both `releaseDraft` and `prerelease`; updates reach users only after the release is published as a normal release.
 - **`cfg(target_os)` code** can pass on macOS and fail clippy on Linux; run `bun run verify:rust` before pushing Rust.
 - **Desktop palette:** `src/assets/base.css` imports the `desktop` token sheet, and its header comment wrongly calls it the same source as the web apps; see [web-ui-and-tokens](web-ui-and-tokens.md).

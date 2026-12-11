@@ -115,4 +115,6 @@ here):
 
 ## Common Commands
 
-- `bun run env:pull [--app=apps/<name>]` — generate that app's local dotenv file from Infisical `dev` (set `workspaceId` in `.infisical.json` first; refuses `--env=prod`; never writes the `.env.local` file)
+- `bun run setup` — new machine: `env:pull` for every app with an env contract, then `env:sync-convex`. Needs `infisical login`, `npx convex login` and a dev deployment (`bun run dev:convex:setup`); each failure names its fix.
+- `bun run env:pull [--app=apps/<name>]` — write that app's local dotenv file from Infisical `dev`, by the app's tag in `APP_TAGS` (`scripts/env-pull.ts`); fails naming any key the app's `.env.schema` requires that is missing. Refuses `--env=prod`; never writes the `.env.local` file.
+- `bun run env:sync-convex` — copy the `rumik-api` values from Infisical `dev` to your Convex dev deployment (logged-in CLI, `--deployment dev`, idempotent). Inventory of keys, folders and tags: `docs/features/env-config.md`.

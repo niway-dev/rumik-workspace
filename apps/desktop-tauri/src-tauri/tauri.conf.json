@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_THE_PUBLIC_KEY_FROM_tauri_signer_generate",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MjZFOUU0RTAxMDlBOEUKUldTT21oRGc1T2ttMW5MOVdOYkRKZnBlcUhkeDJpTGl1SkRkN1RpQ0hiaEh0OUZzRHUway9nZVAK",
       "endpoints": [
         "https://github.com/niway-dev/rumik-workspace/releases/latest/download/latest.json"
       ]
