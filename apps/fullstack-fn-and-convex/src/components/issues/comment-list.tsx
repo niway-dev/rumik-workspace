@@ -40,7 +40,13 @@ const styles = stylex.create({
   hint: { color: v5.ink3, fontSize: "11.5px", marginRight: "auto" },
 });
 
-type Props = { workspaceId: string; issueId: string; members: MemberRow[] };
+type Props = {
+  workspaceId: string;
+  issueId: string;
+  members: MemberRow[];
+  /** An admin outside the team reads the comments and cannot add one. */
+  readOnly?: boolean;
+};
 
 /** A member by display name; an agent, the integration or the system by what it is. */
 function authorName(author: { kind: string; id: string }, members: MemberRow[]): string {
@@ -52,7 +58,7 @@ function authorName(author: { kind: string; id: string }, members: MemberRow[]):
  * The comments of an issue, oldest first, and the box that adds one. Comments are live mutations:
  * when the send fails (offline included) the typed text stays in the box.
  */
-export function CommentList({ workspaceId, issueId, members }: Props) {
+export function CommentList({ workspaceId, issueId, members, readOnly = false }: Props) {
   const comments = useQuery(
     convexQuery(api.comments.listComments, { workspaceId, rootKind: "issue", rootId: issueId }),
   );
@@ -119,28 +125,30 @@ export function CommentList({ workspaceId, issueId, members }: Props) {
           </li>
         ))}
       </ul>
-      <div {...stylex.props(styles.composer)}>
-        <Textarea
-          ref={composer}
-          aria-label="Add a comment"
-          placeholder="Add a comment"
-          rows={3}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            // Esc leaves the box instead of closing the peek over an unsent comment.
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.currentTarget.blur();
-          }}
-        />
-        <div {...stylex.props(styles.actions)}>
-          <span {...stylex.props(styles.hint)}>Ctrl/⌘ + Enter to send</span>
-          <Button size="sm" disabled={draft.trim() === "" || sending} onClick={() => void send()}>
-            Comment
-          </Button>
+      {readOnly ? null : (
+        <div {...stylex.props(styles.composer)}>
+          <Textarea
+            ref={composer}
+            aria-label="Add a comment"
+            placeholder="Add a comment"
+            rows={3}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              // Esc leaves the box instead of closing the peek over an unsent comment.
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.currentTarget.blur();
+            }}
+          />
+          <div {...stylex.props(styles.actions)}>
+            <span {...stylex.props(styles.hint)}>Ctrl/⌘ + Enter to send</span>
+            <Button size="sm" disabled={draft.trim() === "" || sending} onClick={() => void send()}>
+              Comment
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

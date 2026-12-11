@@ -5,20 +5,19 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   RumikSidebar,
-  SyncStatus,
   TeamMark,
   type SidebarItemProps,
   type SidebarSection,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { AccountFooter } from "@/components/sync/account-footer";
 import { useSignOut } from "@/hooks/use-session";
 
 const styles = stylex.create({
@@ -40,11 +39,6 @@ const styles = stylex.create({
     width: "100%",
   },
   switcherName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  footer: { display: "flex", flexDirection: "column", gap: "8px", minWidth: 0, width: "100%" },
-  account: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
-  // A long email truncates instead of pushing the button out of the sidebar.
-  email: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  signOut: { flexShrink: 0 },
 });
 
 type Props = {
@@ -177,22 +171,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         </DropdownMenu>
       }
       sections={sections}
-      footer={
-        <div {...stylex.props(styles.footer)}>
-          <SyncStatus state="synced" label="Synced" />
-          <div {...stylex.props(styles.account)}>
-            <span {...stylex.props(styles.email)}>{user?.email ?? ""}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => signOut.mutate()}
-              {...stylex.props(styles.signOut)}
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
-      }
+      footer={<AccountFooter email={user?.email ?? ""} onSignOut={() => signOut.mutate()} />}
     />
   );
 }

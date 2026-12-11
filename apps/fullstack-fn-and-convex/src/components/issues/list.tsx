@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { IssueRow, StatusGlyph } from "@rumik/web-ui";
 
-import type { BoardColumn } from "@/lib/issue-board";
+import { isSelected, openTokenOf, type BoardColumn } from "@/lib/issue-board";
 
 const styles = stylex.create({
   list: {
@@ -75,9 +75,11 @@ export function IssueList({ columns, selectedKey, onOpen }: Props) {
                   specReview={item.specReview}
                   draft={item.draft}
                   edited={item.edited}
-                  selected={item.issueKey !== null && item.issueKey === selectedKey}
+                  unsynced={item.unsynced}
+                  selected={isSelected(item, selectedKey)}
                   onOpen={() => {
-                    if (item.issueKey !== null) onOpen(item.issueKey);
+                    const token = openTokenOf(item);
+                    if (token !== null) onOpen(token);
                   }}
                 />
               ))}

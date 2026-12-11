@@ -8,6 +8,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import Loader from "@/components/loader";
 import { Notice } from "@/components/page";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
+import { SyncProvider } from "@/lib/sync/sync-provider";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorData } from "@/lib/convex-errors";
 
@@ -64,17 +65,20 @@ function ReadyLayout({
   }, [revoked, details.isFetching, teams.isFetching, navigate]);
 
   return (
-    <AppShell
-      sidebar={
-        <WorkspaceSidebar
-          slug={slug}
-          workspaceId={workspaceId}
-          workspaceName={details.data?.name ?? slug}
-          isAdmin={role === "owner" || role === "admin"}
-        />
-      }
-    >
-      <Outlet />
-    </AppShell>
+    // Keyed by workspace: switching workspaces builds a new replica and engine, never mixes rows.
+    <SyncProvider key={workspaceId} workspaceId={workspaceId}>
+      <AppShell
+        sidebar={
+          <WorkspaceSidebar
+            slug={slug}
+            workspaceId={workspaceId}
+            workspaceName={details.data?.name ?? slug}
+            isAdmin={role === "owner" || role === "admin"}
+          />
+        }
+      >
+        <Outlet />
+      </AppShell>
+    </SyncProvider>
   );
 }

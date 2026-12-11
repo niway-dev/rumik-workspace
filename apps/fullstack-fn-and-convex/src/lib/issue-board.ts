@@ -11,7 +11,10 @@ export type StatusRow = {
 /** The slice of an `IssueView` (from `listTeamIssues` and `getIssueByKey`) the board reads. */
 export type IssueLike = {
   id: string;
-  key: string;
+  /** `null` for a create the server has not numbered yet (replica rows only). */
+  key: string | null;
+  /** A replica row with no `number`: it shows `DRAFT` and opens by its id. */
+  unsynced?: boolean;
   teamId: string;
   title: string;
   statusId: string;
@@ -56,8 +59,10 @@ export type Priority = 0 | 1 | 2 | 3 | 4;
 /** What an `IssueCard` or `IssueRow` shows, joined on the client. */
 export type BoardItem = {
   id: string;
-  /** `null` for a draft create: it has no number yet. */
+  /** `null` for a draft create and for an unsynced create: neither has a number yet. */
   issueKey: string | null;
+  /** A create the server has not accepted: `DRAFT` key, but the item opens by its id. */
+  unsynced: boolean;
   title: string;
   statusId: string;
   statusName: string;
@@ -76,6 +81,20 @@ export type BoardItem = {
 export type BoardColumn = { status: StatusRow; items: BoardItem[] };
 
 const SPEC_REVIEW = "Spec Review";
+
+/** What `?peek=` carries for an item: its key, or its id while it has no number; `null` when it cannot open. */
+export function openTokenOf(item: Pick<BoardItem, "id" | "issueKey" | "unsynced">): string | null {
+  return item.issueKey ?? (item.unsynced ? item.id : null);
+}
+
+/** True when `selected` (the `peek` search value) names the item by key or, unsynced, by id. */
+export function isSelected(
+  item: Pick<BoardItem, "id" | "issueKey" | "unsynced">,
+  selected: string | undefined,
+): boolean {
+  const token = openTokenOf(item);
+  return token !== null && token === selected;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -114,7 +133,7 @@ function toItem(
   input: BoardInput,
   statusById: Map<string, StatusRow>,
   fallbackStatus: StatusRow,
-  base: { id: string; issueKey: string | null; sortKey: string },
+  base: { id: string; issueKey: string | null; sortKey: string; unsynced: boolean },
   fields: Fields,
   flags: { draft: boolean; edited: boolean },
 ): BoardItem {
@@ -166,7 +185,7 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
         input,
         statusById,
         fallback,
-        { id: op.targetId, issueKey: null, sortKey: "" },
+        { id: op.targetId, issueKey: null, sortKey: "", unsynced: false },
         {
           title: typeof patch.title === "string" ? patch.title : "",
           statusId,
@@ -193,7 +212,12 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
       input,
       statusById,
       fallback,
-      { id: issue.id, issueKey: issue.key, sortKey: issue.sortKey },
+      {
+        id: issue.id,
+        issueKey: issue.key,
+        sortKey: issue.sortKey,
+        unsynced: issue.unsynced === true && issue.key === null,
+      },
       {
         title: has("title") ? String(patch.title) : issue.title,
         statusId: has("statusId") ? String(patch.statusId) : issue.statusId,

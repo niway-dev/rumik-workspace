@@ -125,6 +125,10 @@ type Props = {
   drafted: Record<string, unknown>;
   edited: boolean;
   draftMode: boolean;
+  /** An admin outside the team: every property is shown and none is editable. */
+  readOnly: boolean;
+  /** The issue is in a team the member is in: its body comes from the sync engine. */
+  warm: boolean;
   statuses: StatusRow[];
   labels: LabelRow[];
   members: MemberRow[];
@@ -161,6 +165,8 @@ function PeekBody({
   drafted,
   edited,
   draftMode,
+  readOnly,
+  warm,
   statuses,
   labels,
   members,
@@ -202,6 +208,7 @@ function PeekBody({
         aria-label="Title"
         value={title}
         maxLength={500}
+        readOnly={readOnly}
         onChange={(event) => setTitle(event.target.value)}
         onBlur={commitTitle}
         onKeyDown={(event) => {
@@ -216,12 +223,17 @@ function PeekBody({
         {...stylex.props(styles.titleInput)}
       />
       {edited ? <DraftBadge kind="edited" /> : null}
+      {readOnly ? (
+        <p {...stylex.props(styles.muted)}>You are not in this team, so you can read it only.</p>
+      ) : null}
       {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
       <dl {...stylex.props(styles.props)}>
         <dt {...stylex.props(styles.label)}>Status</dt>
         <dd {...stylex.props(styles.value)}>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label="Status" />}>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Status" disabled={readOnly} />}
+            >
               {status ? (
                 <StatusGlyph
                   category={status.category}
@@ -248,7 +260,9 @@ function PeekBody({
         <dd {...stylex.props(styles.value)}>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="sm" aria-label="Priority" />}
+              render={
+                <Button variant="ghost" size="sm" aria-label="Priority" disabled={readOnly} />
+              }
             >
               <PriorityIcon priority={priority} />
               {priorityName(priority)}
@@ -270,7 +284,9 @@ function PeekBody({
         <dd {...stylex.props(styles.value)}>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="sm" aria-label="Assignee" />}
+              render={
+                <Button variant="ghost" size="sm" aria-label="Assignee" disabled={readOnly} />
+              }
             >
               <Avatar name={assignee} />
               {assignee ?? "Unassigned"}
@@ -307,7 +323,9 @@ function PeekBody({
           })}
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="sm" aria-label="Edit labels" />}
+              render={
+                <Button variant="ghost" size="sm" aria-label="Edit labels" disabled={readOnly} />
+              }
             >
               Edit
             </DropdownMenuTrigger>
@@ -345,8 +363,18 @@ function PeekBody({
         </dd>
       </dl>
 
-      <DescriptionEditor workspaceId={workspaceId} issueId={issue.id} />
-      <CommentList workspaceId={workspaceId} issueId={issue.id} members={members} />
+      <DescriptionEditor
+        workspaceId={workspaceId}
+        issueId={issue.id}
+        warm={warm}
+        readOnly={readOnly}
+      />
+      <CommentList
+        workspaceId={workspaceId}
+        issueId={issue.id}
+        members={members}
+        readOnly={readOnly}
+      />
 
       <h2 {...stylex.props(styles.sectionTitle)}>Activity</h2>
       <ul {...stylex.props(styles.activity)}>

@@ -1,0 +1,563 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "convex/react";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
+import { newLogicalId, scopeKey } from "@rumik/domain/scope";
+import { useReplicaRows, useScopeReady, useSyncEngine, useWarmScope } from "@rumik/sync-react";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { Button, PageHeader, Skeleton } from "@rumik/web-ui";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+
+import { Board } from "@/components/issues/board";
+import { DraftBar } from "@/components/issues/draft-bar";
+import { IssueList } from "@/components/issues/list";
+import { NewIssueDialog, type NewIssueValues } from "@/components/issues/new-issue-dialog";
+import { PeekDrawer } from "@/components/issues/peek-drawer";
+import { Notice } from "@/components/page";
+import { useOpenDraft } from "@/hooks/use-draft";
+import { errorMessage } from "@/lib/convex-errors";
+import {
+  buildBoard,
+  draftSummary,
+  mergeOps,
+  publishErrorMessage,
+  type IssueLike,
+  type LabelRow,
+  type MemberRow,
+  type StatusRow,
+} from "@/lib/issue-board";
+import {
+  isLive,
+  lastSortKey,
+  toIssueLike,
+  toLabelRow,
+  toMemberRow,
+  toProjectRow,
+  toStatusRow,
+} from "@/lib/replica-issues";
+
+export type Layout = "board" | "list";
+
+export type TeamIssuesProps = {
+  workspaceId: string;
+  team: { teamId: string; name: string; key: string; defaultStatusId: string | null };
+  /** `owner` or `admin`: may read a team they have not joined, through the live queries. */
+  isAdmin: boolean;
+  layout: Layout;
+  /** `?peek=`: an issue key, or an issue id while the issue has no number. */
+  peek: string | undefined;
+  onSearchChange(next: { layout?: Layout; peek?: string | undefined }): void;
+  /** Leaves the team page for the workspace home. */
+  onLeave(): void;
+};
+
+type TeamData = {
+  /** The scope has not finished its first bootstrap: show skeletons, never an empty board. */
+  loading: boolean;
+  error?: unknown;
+  statuses: StatusRow[];
+  issues: IssueLike[];
+  labels: LabelRow[];
+  members: MemberRow[];
+  projects: { id: string; name: string }[];
+  /** `undefined` while loading, `null` when `peek` names no readable issue. */
+  peeked: IssueLike | null | undefined;
+};
+
+type Writes = {
+  create(values: NewIssueValues): Promise<void>;
+  update(issue: IssueLike, patch: Record<string, unknown>): Promise<void>;
+};
+
+const styles = stylex.create({
+  content: { display: "flex", flex: "1 1 auto", minHeight: 0 },
+  scroll: { flex: "1 1 0", minWidth: 0, overflow: "auto" },
+  tabs: {
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "flex",
+    gap: "2px",
+    padding: "2px",
+  },
+  tab: {
+    backgroundColor: "transparent",
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12.5px",
+    height: "24px",
+    paddingInline: "10px",
+  },
+  tabOn: { backgroundColor: v5.hov, color: v5.ink },
+  hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
+  accent: { color: v5Accent.acc },
+  skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
+  skeletonRow: { height: "36px", width: "100%" },
+});
+
+/**
+ * One team's issues. A team the member is in (a warm scope) reads and writes through the sync
+ * engine's replica. An admin who is not in the team keeps the live queries, read-only. A member
+ * who lost the team gets a notice and no query at all.
+ */
+export function TeamIssues(props: TeamIssuesProps) {
+  const warm = useWarmScope(scopeKey.team(props.team.teamId));
+  // `undefined`: the first sync has not said which scopes are warm. Showing "no access" now would
+  // flash for every member on every page load.
+  if (warm === undefined) return null;
+  if (warm) return <ReplicaTeam {...props} />;
+  if (props.isAdmin) return <LiveTeam {...props} />;
+  return (
+    <Notice>
+      <p>You no longer have access to this team.</p>
+      <Button variant="outline" size="sm" onClick={props.onLeave}>
+        Back to the workspace home
+      </Button>
+    </Notice>
+  );
+}
+
+// ---- the replica source ---------------------------------------------------------------------
+
+function ReplicaTeam(props: TeamIssuesProps) {
+  const { workspaceId, team, peek } = props;
+  const { engine } = useSyncEngine();
+  const scope = scopeKey.team(team.teamId);
+  const ready = useScopeReady(scope);
+  const wsReady = useScopeReady("ws");
+  const workspaceRows = useReplicaRows("workspaces", { scopeKey: "ws" });
+  const statusRows = useReplicaRows("statuses", { scopeKey: scope });
+  const issueRows = useReplicaRows("issues", { scopeKey: scope });
+  const wsLabels = useReplicaRows("labels", { scopeKey: "ws" });
+  const teamLabels = useReplicaRows("labels", { scopeKey: scope });
+  const wsProjects = useReplicaRows("projects", { scopeKey: "ws" });
+  const teamProjects = useReplicaRows("projects", { scopeKey: scope });
+  const memberRows = useReplicaRows("members", { scopeKey: "ws" });
+  const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
+
+  const loading =
+    ready !== true ||
+    wsReady !== true ||
+    [workspaceRows, statusRows, issueRows, memberRows].some((rows) => rows === undefined);
+
+  const data = useMemo<TeamData>(() => {
+    const workspace = workspaceRows?.[0];
+    const liveRows = (issueRows ?? []).filter(isLive);
+    const issues = liveRows.map((row) => toIssueLike(row, workspace));
+    const byToken = (token: string) =>
+      issues.find((issue) => issue.key === token || issue.id === token) ?? null;
+    const mergeById = <T extends { id: string }>(...lists: (T[] | undefined)[]): T[] => {
+      const seen = new Map<string, T>();
+      for (const list of lists) for (const item of list ?? []) seen.set(item.id, item);
+      return [...seen.values()];
+    };
+    return {
+      loading,
+      statuses: (statusRows ?? []).filter(isLive).map(toStatusRow),
+      issues,
+      labels: mergeById(
+        (wsLabels ?? []).filter(isLive).map(toLabelRow),
+        (teamLabels ?? []).filter(isLive).map(toLabelRow),
+      ),
+      members: (memberRows ?? []).map(toMemberRow),
+      projects: mergeById(
+        (wsProjects ?? []).filter(isLive).map(toProjectRow),
+        (teamProjects ?? []).filter(isLive).map(toProjectRow),
+      ),
+      peeked: peek === undefined || loading ? undefined : byToken(peek),
+    };
+  }, [
+    loading,
+    peek,
+    workspaceRows,
+    statusRows,
+    issueRows,
+    wsLabels,
+    teamLabels,
+    wsProjects,
+    teamProjects,
+    memberRows,
+  ]);
+
+  const rowsRef = useRef(issueRows);
+  rowsRef.current = issueRows;
+  const statusesRef = useRef(data.statuses);
+  statusesRef.current = data.statuses;
+  const memberId = me.data?.me.memberId ?? "";
+
+  const categoryOf = (statusId: string) =>
+    statusesRef.current.find((status) => status.id === statusId)?.category;
+
+  // Before `getWorkspace` answers there is no member id: an optimistic row with a blank author
+  // would stay in the replica after the server stamped the real one.
+  const requireMemberId = () => {
+    if (memberId === "") throw new Error("Still loading your account. Try again in a moment.");
+  };
+
+  const writes: Writes = {
+    async create(values) {
+      requireMemberId();
+      const input = {
+        issueId: values.issueId,
+        teamId: team.teamId,
+        title: values.title,
+        statusId: values.statusId,
+        priority: values.priority,
+        labelIds: values.labelIds,
+        ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
+      };
+      const optimistic = buildCreateIssueRow(input, {
+        now: Date.now(),
+        memberId,
+        lastSortKey: lastSortKey((rowsRef.current ?? []).filter(isLive)),
+        defaultStatusId: team.defaultStatusId,
+        categoryOf,
+      });
+      await engine.write({
+        fn: "issues:createIssue",
+        // The client's sort key goes to the server, so the row keeps the position the user saw.
+        args: { workspaceId, ...input, sortKey: optimistic.data.sortKey },
+        scopeKey: scope,
+        optimistic,
+      });
+    },
+    async update(issue, patch) {
+      const existing = (rowsRef.current ?? []).find((row) => row.id === issue.id);
+      if (existing === undefined) throw new Error("This issue is not on this device.");
+      await engine.write({
+        fn: "issues:updateIssue",
+        args: { workspaceId, issueId: issue.id, patch },
+        scopeKey: scope,
+        optimistic: buildUpdateIssueRow(existing, patch, Date.now(), categoryOf),
+      });
+    },
+  };
+
+  return <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm />;
+}
+
+// ---- the live source (an admin outside the team) --------------------------------------------
+
+function LiveTeam(props: TeamIssuesProps) {
+  const { workspaceId, team, peek } = props;
+  const { teamId } = team;
+  const scope = scopeKey.team(teamId);
+  const statuses = useQuery(convexQuery(api.statuses.listStatuses, { workspaceId, teamId }));
+  const issues = useQuery(convexQuery(api.issues.listTeamIssues, { workspaceId, teamId }));
+  const labelRows = useQuery(convexQuery(api.labels.listLabels, { workspaceId }));
+  const members = useQuery(convexQuery(api.members.listMembers, { workspaceId }));
+  const projectRows = useQuery(convexQuery(api.projects.listProjects, { workspaceId }));
+  const peeked = useQuery(
+    convexQuery(api.issues.getIssueByKey, peek === undefined ? "skip" : { workspaceId, key: peek }),
+  );
+
+  const data = useMemo<TeamData>(
+    () => ({
+      loading: statuses.data === undefined || issues.data === undefined,
+      error: statuses.error ?? issues.error,
+      statuses: statuses.data ?? [],
+      issues: (issues.data ?? []) as IssueLike[],
+      // Labels and projects of the team's own scope and of the workspace.
+      labels: (labelRows.data ?? []).filter(
+        (row) => row.scopeKey === "ws" || row.scopeKey === scope,
+      ),
+      members: members.data ?? [],
+      projects: (projectRows.data ?? []).filter(
+        (row) => row.scopeKey === "ws" || row.scopeKey === scope,
+      ),
+      peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
+    }),
+    [statuses, issues, labelRows.data, members.data, projectRows.data, peeked.data, peek, scope],
+  );
+  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} />;
+}
+
+// ---- the screen -----------------------------------------------------------------------------
+
+/** True when the keystroke belongs to a text field: shortcuts stay out of the way. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.closest("[contenteditable]") !== null ||
+    target.closest('[role="menu"]') !== null
+  );
+}
+
+function TeamIssuesView({
+  workspaceId,
+  team,
+  layout,
+  peek,
+  onSearchChange,
+  data,
+  writes,
+  readOnly,
+  warm,
+}: TeamIssuesProps & { data: TeamData; writes: Writes | null; readOnly: boolean; warm: boolean }) {
+  const { teamId } = team;
+  const draft = useOpenDraft(workspaceId);
+  const appendOp = useMutation(api.changesets.appendChangesetOp);
+
+  const [draftMode, setDraftMode] = useState(false);
+  const [dialog, setDialog] = useState<{ open: boolean; statusId: string | null }>({
+    open: false,
+    statusId: null,
+  });
+  const [busy, setBusy] = useState(false);
+
+  const scope = scopeKey.team(teamId);
+  const ops = draft.changeset?.ops ?? [];
+
+  const columns = useMemo(
+    () =>
+      buildBoard({
+        teamId,
+        defaultStatusId: team.defaultStatusId,
+        statuses: data.statuses,
+        issues: data.issues,
+        labels: data.labels,
+        members: data.members,
+        ops,
+      }),
+    [teamId, team.defaultStatusId, data.statuses, data.issues, data.labels, data.members, ops],
+  );
+
+  const setSearch = (next: { layout?: Layout; peek?: string | undefined }) => onSearchChange(next);
+
+  const openNewIssue = (statusId?: string) => {
+    if (readOnly) return;
+    setDialog({
+      open: true,
+      statusId: statusId ?? team.defaultStatusId ?? columns[0]?.status.id ?? null,
+    });
+  };
+
+  // `C` opens the dialog; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKeyDownRef.current = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
+      event.preventDefault();
+      openNewIssue();
+    } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
+      if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
+      setSearch({ peek: undefined });
+    }
+  };
+  // One listener for the page's life: re-adding it on every render would move it after a menu's own
+  // Esc handler, which unmounts the menu before this check and closes the peek too.
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKeyDownRef.current(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
+
+  const peekIssue = peek === undefined ? undefined : data.peeked;
+  // The server numbered an issue that was open by its id: the URL follows to its key.
+  const peekKey = peekIssue?.key ?? null;
+  useEffect(() => {
+    if (peek !== undefined && peekKey !== null && peek !== peekKey) setSearch({ peek: peekKey });
+    // `setSearch` only forwards to the page's navigation.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, peekKey]);
+
+  const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
+    try {
+      if (asDraft) {
+        const changesetId = await draft.ensure();
+        await appendOp({
+          workspaceId,
+          operationId: values.operationId,
+          changesetId,
+          op: {
+            opType: "create",
+            targetKind: "issue",
+            targetId: values.issueId,
+            targetScopeKey: scope,
+            patch: {
+              issueId: values.issueId,
+              teamId,
+              title: values.title,
+              statusId: values.statusId,
+              priority: values.priority,
+              labelIds: values.labelIds,
+              ...(values.assigneeMemberId === null
+                ? {}
+                : { assigneeMemberId: values.assigneeMemberId }),
+            },
+          },
+        });
+        toast.success("Added to your private draft");
+      } else {
+        if (writes === null) throw new Error("This team is read-only for you.");
+        await writes.create(values);
+        toast.success("Issue created");
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
+  };
+
+  const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
+    try {
+      if (draftMode) {
+        const changesetId = await draft.ensure();
+        await appendOp({
+          workspaceId,
+          operationId: newLogicalId(),
+          changesetId,
+          op: {
+            opType: "update",
+            targetKind: "issue",
+            targetId: issue.id,
+            targetScopeKey: scopeKey.team(issue.teamId),
+            baseRev: issue.rev,
+            patch,
+          },
+        });
+      } else {
+        if (writes === null) throw new Error("This team is read-only for you.");
+        await writes.update(issue, patch);
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
+  };
+
+  const run = async (action: () => Promise<unknown>, success: string, onError = errorMessage) => {
+    setBusy(true);
+    try {
+      await action();
+      toast.success(success);
+    } catch (error) {
+      toast.error(onError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (data.error) {
+    return (
+      <Notice>
+        <p>{errorMessage(data.error)}</p>
+      </Notice>
+    );
+  }
+
+  const summary = ops.length > 0 ? draftSummary(ops) : null;
+  const updateOps = ops.filter((op) => op.opType === "update");
+  const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
+  const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
+
+  return (
+    <>
+      <PageHeader
+        title={`${team.name} · Issues`}
+        actions={
+          <>
+            <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
+              {(["board", "list"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={layout === value}
+                  onClick={() => setSearch({ layout: value })}
+                  {...stylex.props(styles.tab, layout === value && styles.tabOn)}
+                >
+                  {value === "board" ? "Board" : "List"}
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              disabled={readOnly}
+              title={readOnly ? "Join the team to create issues." : undefined}
+              onClick={() => openNewIssue()}
+            >
+              New issue
+              <span {...stylex.props(styles.hint)}>C</span>
+            </Button>
+          </>
+        }
+      />
+      <div {...stylex.props(styles.content)}>
+        <div {...stylex.props(styles.scroll)}>
+          {data.loading ? (
+            <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
+              {[0, 1, 2, 3, 4].map((index) => (
+                <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
+              ))}
+            </div>
+          ) : layout === "list" ? (
+            <IssueList
+              columns={columns}
+              selectedKey={peek}
+              onOpen={(key) => setSearch({ peek: key })}
+            />
+          ) : (
+            <Board
+              columns={columns}
+              selectedKey={peek}
+              onOpen={(key) => setSearch({ peek: key })}
+              onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+            />
+          )}
+        </div>
+        {peek === undefined ? null : (
+          <PeekDrawer
+            workspaceId={workspaceId}
+            peekKey={peekKey ?? peek}
+            issue={peekIssue}
+            drafted={drafted}
+            edited={peekEdited}
+            draftMode={draftMode}
+            readOnly={readOnly}
+            warm={warm}
+            statuses={data.statuses}
+            labels={data.labels}
+            members={data.members}
+            projects={data.projects}
+            onSave={saveEdit}
+            onClose={() => setSearch({ peek: undefined })}
+          />
+        )}
+      </div>
+
+      <NewIssueDialog
+        open={dialog.open}
+        onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
+        teamName={team.name}
+        statuses={data.statuses}
+        initialStatusId={dialog.statusId ?? columns[0]?.status.id ?? ""}
+        labels={data.labels}
+        members={data.members}
+        draftMode={draftMode}
+        onSubmit={submitNewIssue}
+      />
+
+      {readOnly ? null : (
+        <DraftBar
+          draftMode={draftMode}
+          onDraftModeChange={setDraftMode}
+          summary={summary}
+          busy={busy || !draft.ready}
+          onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
+          onPublish={() => void run(() => draft.publish(), "Draft published", publishErrorMessage)}
+        />
+      )}
+    </>
+  );
+}

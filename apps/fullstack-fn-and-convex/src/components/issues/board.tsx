@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { IssueCard, StatusGlyph } from "@rumik/web-ui";
 
-import type { BoardColumn } from "@/lib/issue-board";
+import { isSelected, openTokenOf, type BoardColumn } from "@/lib/issue-board";
 
 const styles = stylex.create({
   board: {
@@ -59,7 +59,8 @@ type Props = {
   columns: BoardColumn[];
   selectedKey: string | undefined;
   onOpen(key: string): void;
-  onAdd(statusId: string): void;
+  /** Omitted when the member cannot create issues in this team: the `+` buttons are not shown. */
+  onAdd?: (statusId: string) => void;
 };
 
 /** One column per status; empty columns stay; draft cards sit above the live ones. */
@@ -81,14 +82,16 @@ export function Board({ columns, selectedKey, onOpen, onAdd }: Props) {
               {drafts > 0 ? (
                 <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span>
               ) : null}
-              <button
-                type="button"
-                aria-label={`Add issue to ${status.name}`}
-                onClick={() => onAdd(status.id)}
-                {...stylex.props(styles.add)}
-              >
-                <Plus size={14} aria-hidden />
-              </button>
+              {onAdd === undefined ? null : (
+                <button
+                  type="button"
+                  aria-label={`Add issue to ${status.name}`}
+                  onClick={() => onAdd(status.id)}
+                  {...stylex.props(styles.add)}
+                >
+                  <Plus size={14} aria-hidden />
+                </button>
+              )}
             </div>
             <div {...stylex.props(styles.cards)}>
               {items.map((item) => (
@@ -104,9 +107,11 @@ export function Board({ columns, selectedKey, onOpen, onAdd }: Props) {
                   specReview={item.specReview}
                   draft={item.draft}
                   edited={item.edited}
-                  selected={item.issueKey !== null && item.issueKey === selectedKey}
+                  unsynced={item.unsynced}
+                  selected={isSelected(item, selectedKey)}
                   onOpen={() => {
-                    if (item.issueKey !== null) onOpen(item.issueKey);
+                    const token = openTokenOf(item);
+                    if (token !== null) onOpen(token);
                   }}
                 />
               ))}

@@ -1,9 +1,27 @@
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import viteReact from "@vitejs/plugin-react";
+import tsconfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
 
-// Pure-logic tests only (no DOM): the screen parts are covered by the web-ui component tests and
-// the manual evidence in the PR.
+// A separate file, so Vitest does not load `vite.config.ts` (its TanStack Start and Varlock plugins).
+// The StyleX options are shared with babel.config.cjs and postcss.config.cjs.
+const require = createRequire(import.meta.url);
+const { stylexOptions } = require("./stylex.options.cjs") as {
+  stylexOptions: Record<string, unknown>;
+};
+
 export default defineConfig({
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  // `as never`: Vitest and `@vitejs/plugin-react` resolve two patch versions of Vite, whose
+  // `Plugin` types are not assignable to each other. The plugins are the same at runtime.
+  plugins: [
+    tsconfigPaths(),
+    viteReact({ babel: { plugins: [["@stylexjs/babel-plugin", stylexOptions]] } }),
+  ] as never,
+  resolve: { dedupe: ["react", "react-dom"] },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    setupFiles: ["./src/test-setup.ts"],
+  },
 });

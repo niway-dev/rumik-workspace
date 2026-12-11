@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildBoard,
   draftSummary,
+  isSelected,
   mergeOps,
+  openTokenOf,
   publishErrorMessage,
   type BoardInput,
   type DraftOp,
@@ -224,5 +226,24 @@ describe("publishErrorMessage", () => {
       publishErrorMessage(new ConvexError({ code: "ACCESS_LOST", message: "x", opSeq: 3 })),
     ).toBe("You lost access to this team. Change 3");
     expect(publishErrorMessage(new Error("boom"))).toBe("Something went wrong. Try again.");
+  });
+});
+
+describe("openTokenOf and isSelected", () => {
+  const keyed = { id: "i1", issueKey: "NIW-1", unsynced: false };
+  const unsynced = { id: "i2", issueKey: null, unsynced: true };
+  const draftCreate = { id: "i3", issueKey: null, unsynced: false };
+
+  it("opens a keyed item by its key, an unsynced one by its id, a draft create by nothing", () => {
+    expect(openTokenOf(keyed)).toBe("NIW-1");
+    expect(openTokenOf(unsynced)).toBe("i2");
+    expect(openTokenOf(draftCreate)).toBeNull();
+  });
+
+  it("selects by the same token", () => {
+    expect(isSelected(keyed, "NIW-1")).toBe(true);
+    expect(isSelected(keyed, "i1")).toBe(false);
+    expect(isSelected(unsynced, "i2")).toBe(true);
+    expect(isSelected(draftCreate, undefined)).toBe(false);
   });
 });
