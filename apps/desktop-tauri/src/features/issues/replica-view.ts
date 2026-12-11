@@ -122,14 +122,18 @@ const bySortKey = (a: { sortKey: string; id: string }, b: { sortKey: string; id:
 type Keyed = { id: string; statusId: string; sortKey: string };
 export type Group<T> = { status: StatusView; items: T[] };
 
-/** One group per status that has issues: by category order, then status position. */
-export function groupForList<T extends Keyed>(items: T[], statuses: StatusView[]): Group<T>[] {
-  const ordered = [...statuses].sort(
+/** Statuses by category order, then position: the order the list and the status menu use. */
+export function orderStatuses(statuses: StatusView[]): StatusView[] {
+  return [...statuses].sort(
     (a, b) =>
       CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) ||
       a.position - b.position,
   );
-  return ordered
+}
+
+/** One group per status that has issues: by category order, then status position. */
+export function groupForList<T extends Keyed>(items: T[], statuses: StatusView[]): Group<T>[] {
+  return orderStatuses(statuses)
     .map((status) => ({
       status,
       items: items.filter((item) => item.statusId === status.id).sort(bySortKey),

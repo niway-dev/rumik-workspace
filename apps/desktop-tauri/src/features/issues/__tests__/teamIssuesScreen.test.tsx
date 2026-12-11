@@ -85,6 +85,28 @@ describe("the board and the keys", () => {
     expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
   });
 
+  it("ignores L and B typed while a menu is open, and while the Issues tab is hidden", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
+    const menu = await screen.findByRole("menu");
+    await user.keyboard("b");
+    // A key that reaches the window from inside the menu (type-ahead) is the menu's.
+    fireEvent.keyDown(within(menu).getAllByRole("menuitem")[0]!, { key: "b" });
+    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+    await user.keyboard("{Escape}");
+
+    view.container.hidden = true;
+    fireEvent.keyDown(document.body, { key: "b" });
+    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+    view.container.hidden = false;
+    fireEvent.keyDown(document.body, { key: "b" });
+    expect(localStorage.getItem("rumik.desktop.view")).toBe("board");
+  });
+
   it("opens in the stored layout and falls back to the list for any other stored value", async () => {
     localStorage.setItem("rumik.desktop.view", "board");
     const first = await renderShell();
@@ -167,6 +189,30 @@ describe("the sidebar and the team", () => {
     expect(within(nav).getByRole("button", { name: /Operations/ })).toBeInTheDocument();
   });
 
+  it("sends no write if the workspace row disappears while the peek is open", async () => {
+    const user = userEvent.setup();
+    const { engine, store, refresh } = await renderShell();
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await store.applyBatch({ upserts: [], deletes: [{ table: "workspaces", id: WORKSPACE_ID }] });
+    await refresh();
+
+    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+
+    expect(engine.write).not.toHaveBeenCalled();
+    // Not a failed save either: there was nothing to send.
+    expect(within(peek).queryByRole("alert")).toBeNull();
+  });
+
+  it("waits for the workspace row before it picks a team", async () => {
+    const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "workspaces") });
+    await renderShell({ store });
+    const nav = await screen.findByRole("navigation", { name: "Workspace" });
+    await within(nav).findByRole("button", { name: /Engineering/ });
+    expect(screen.queryByRole("heading", { name: "Engineering" })).not.toBeInTheDocument();
+  });
+
   it("tells a member who is in no team", async () => {
     const store = await seedStore({ scopes: ["ws"] });
     await renderShell({ store });
@@ -197,7 +243,7 @@ describe("the peek", () => {
 
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     expect(within(peek).getByText("RUM-8")).toBeInTheDocument();
-    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
     await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
 
     // No server answered: the fake engine's `write` only stored the optimistic row.
@@ -211,11 +257,87 @@ describe("the peek", () => {
     );
     expect((await store.getRow("issues", "i2"))?.data.statusId).toBe("s-doing");
     await waitFor(() =>
-      expect(within(peek).getByRole("button", { name: "Status" })).toHaveTextContent("In Progress"),
+      expect(within(peek).getByRole("button", { name: /^Status:/ })).toHaveTextContent(
+        "In Progress",
+      ),
     );
     // The list moved the row to its new group in the same pass: both issues sit under In Progress.
     expect(screen.getAllByRole("img", { name: "In Progress" }).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("status")).toHaveTextContent("Offline — 1 change waiting");
+  });
+
+  it("lists the statuses by category and position, not by download order", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        row("statuses", "s-rev", "team:t1", {
+          name: "In Review",
+          category: "started",
+          position: 2.5,
+        }),
+      ],
+    });
+    await renderShell({ store });
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
+
+    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    expect(items).toEqual(["In Review", "In Progress", "Todo", "Done"]);
+  });
+
+  it("closes the peek on Esc, but a menu's own Esc only closes the menu", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
+    const menu = await screen.findByRole("menu");
+    // A real menu holds the focus; jsdom leaves it on the trigger, so move it as the browser does.
+    within(menu).getAllByRole("menuitem")[0]!.focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+
+    within(peek).getByRole("button", { name: "Close peek" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument();
+  });
+
+  it("says so when the change could not be saved", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    vi.mocked(engine.write).mockRejectedValueOnce(new Error("disk full"));
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+
+    expect(await within(peek).findByRole("alert")).toHaveTextContent("Could not save the change.");
+  });
+
+  it("asks for a body that was not on the device again when the connection returns", async () => {
+    const user = userEvent.setup();
+    const { engine, setStatus } = await renderShell({ status: { state: "offline" } });
+    vi.mocked(engine.openBody)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        rev: 1,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Now here" }] }],
+        },
+      });
+    await user.click(await issueButton("Fix login redirect"));
+    expect(await screen.findByText("Description not downloaded yet.")).toBeInTheDocument();
+
+    await act(async () => setStatus({ state: "idle" }));
+
+    expect(await screen.findByText("Now here")).toBeInTheDocument();
   });
 
   it("completing an issue stamps completedAt on the optimistic row", async () => {
@@ -224,7 +346,7 @@ describe("the peek", () => {
     await user.click(await issueButton("Write the docs"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Done" }));
 
     await waitFor(async () =>
@@ -238,7 +360,7 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: "Priority" }));
+    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
 
     expect(engine.write).toHaveBeenCalledWith(
@@ -255,7 +377,7 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: "Status" }));
+    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
     await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
 
     expect(engine.write).not.toHaveBeenCalled();
@@ -267,7 +389,7 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: "Priority" }));
+    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
     await user.click(await screen.findByRole("menuitem", { name: "High" }));
 
     expect(engine.write).not.toHaveBeenCalled();
@@ -409,6 +531,24 @@ describe("search", () => {
     expect(await screen.findByText("Rotate login keys")).toBeInTheDocument();
     expect(screen.queryByText("Archived login thing")).not.toBeInTheDocument();
     expect(screen.queryByText("Ghost login")).not.toBeInTheDocument();
+  });
+
+  it("says it is searching until the first answer, and treats a failed search as no match", async () => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const spy = vi
+      .spyOn(store, "searchIssues")
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValueOnce(new Error("ipc"));
+
+    await user.type(search(), "a");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Searching…")).toBeInTheDocument();
+    expect(screen.queryByText("Write the docs")).not.toBeInTheDocument();
+
+    await user.type(search(), "b");
+    expect(await screen.findByText("No issues match.")).toBeInTheDocument();
   });
 
   it("clears the search and shows the team's list again on Esc", async () => {

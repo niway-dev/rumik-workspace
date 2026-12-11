@@ -103,7 +103,7 @@ export function fakeEngine(
   store: MemoryLocalStore,
   options: { status?: Partial<SyncStatus>; body?: { rev: number; content: unknown } | null } = {},
 ) {
-  const status: SyncStatus = { ...IDLE, ...options.status };
+  let status: SyncStatus = { ...IDLE, ...options.status };
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((listener) => listener());
   const engine = {
@@ -125,7 +125,12 @@ export function fakeEngine(
     openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
     dismissRejected: vi.fn(async () => {}),
   } as unknown as SyncEngine;
-  return { engine, emit };
+  /** Replaces the status with a new stable object and tells the readers, as a real transition does. */
+  const setStatus = (next: Partial<SyncStatus>) => {
+    status = { ...status, ...next };
+    emit();
+  };
+  return { engine, emit, setStatus };
 }
 
 const client = {
@@ -143,7 +148,7 @@ export async function renderShell(
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
-  const { engine, emit } = fakeEngine(store, options);
+  const { engine, emit, setStatus } = fakeEngine(store, options);
   const view = render(
     <DesktopSyncProvider
       profile={{ deploymentUrl: "https://x.convex.cloud", userId: "u1", workspaceId: WORKSPACE_ID }}
@@ -157,5 +162,5 @@ export async function renderShell(
       <DesktopShell />
     </DesktopSyncProvider>,
   );
-  return { store, engine, emit, ...view, refresh: () => act(async () => emit()) };
+  return { store, engine, emit, setStatus, ...view, refresh: () => act(async () => emit()) };
 }

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { buildUpdateIssueRow } from "@rumik/infra-sync";
 import {
@@ -18,6 +18,7 @@ import {
   groupForList,
   isLive,
   lookups,
+  orderStatuses,
   toItemView,
   toStatusView,
   type ItemView,
@@ -84,10 +85,14 @@ const styles = stylex.create({
   result: { alignItems: "center", display: "flex" },
   resultKey: {
     color: v5.ink3,
-    flex: "0 0 36px",
+    flex: "0 0 auto",
     fontFamily: v5.fontMono,
     fontSize: "10.5px",
+    minWidth: "36px",
+    overflow: "hidden",
     paddingInlineStart: "12px",
+    textOverflow: "ellipsis",
+    maxWidth: "64px",
   },
   resultRow: { flex: "1 1 auto", minWidth: 0 },
   toggle: { display: "flex", gap: "2px" },
@@ -102,6 +107,11 @@ function isTyping(target: EventTarget | null): boolean {
     target.tagName === "SELECT" ||
     target.isContentEditable
   );
+}
+
+/** A key typed in a menu or dialog (type-ahead, for one) belongs to it, not to the screen. */
+function inOverlay(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('[role="menu"], [role="dialog"]') !== null;
 }
 
 /**
@@ -131,6 +141,7 @@ export function TeamIssuesScreen({
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [text, setText] = useState("");
   const [peekId, setPeekId] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState(false);
   const found = useIssueSearch(text);
 
   const chooseLayout = (next: Layout) => {
@@ -138,9 +149,13 @@ export function TeamIssuesScreen({
     storeLayout(next);
   };
 
+  const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (isTyping(event.target) || inOverlay(event.target)) return;
+      // The Issues tab is hidden, not unmounted, so its shortcuts must not fire on another tab.
+      if (frame.current?.closest("[hidden]")) return;
       if (event.key === "b" || event.key === "B") chooseLayout("board");
       else if (event.key === "l" || event.key === "L") chooseLayout("list");
     };
@@ -183,22 +198,31 @@ export function TeamIssuesScreen({
     () =>
       peekRow === undefined
         ? []
-        : (statusRows ?? [])
-            .filter((row) => row.scopeKey === peekRow.scopeKey && isLive(row))
-            .map(toStatusView),
+        : orderStatuses(
+            (statusRows ?? [])
+              .filter((row) => row.scopeKey === peekRow.scopeKey && isLive(row))
+              .map(toStatusView),
+          ),
     [statusRows, peekRow],
   );
 
   const change = async (item: ItemView, patch: IssuePatch) => {
-    const existing = await store.getRow("issues", item.id);
-    if (existing === null) return;
-    const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
-    await engine.write({
-      fn: "issues:updateIssue",
-      args: { workspaceId: workspace?.id ?? "", issueId: item.id, patch },
-      scopeKey: existing.scopeKey,
-      optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
-    });
+    // Without the workspace row there is no workspace id to send: the server would reject it.
+    if (workspace === null) return;
+    setWriteError(false);
+    try {
+      const existing = await store.getRow("issues", item.id);
+      if (existing === null) return;
+      const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
+      await engine.write({
+        fn: "issues:updateIssue",
+        args: { workspaceId: workspace.id, issueId: item.id, patch },
+        scopeKey: existing.scopeKey,
+        optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
+      });
+    } catch {
+      setWriteError(true);
+    }
   };
 
   const team = (teams ?? []).find((row) => row.id === teamId);
@@ -283,7 +307,7 @@ export function TeamIssuesScreen({
   }
 
   return (
-    <div {...stylex.props(styles.frame)}>
+    <div ref={frame} {...stylex.props(styles.frame)}>
       <div {...stylex.props(styles.main)}>
         <PageHeader
           title={teamName}
@@ -320,6 +344,7 @@ export function TeamIssuesScreen({
           statuses={peekStatuses}
           onChange={(patch) => void change(peekItem, patch)}
           onClose={() => setPeekId(null)}
+          error={writeError ? "Could not save the change." : null}
         />
       )}
     </div>
@@ -348,7 +373,7 @@ function SearchResults({
   if (!ready.some((scope) => scope.startsWith("team:"))) {
     return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
   }
-  if (found === null) return null;
+  if (found === null) return <p {...stylex.props(styles.message)}>Searching…</p>;
   const results = found
     .filter((row) => isLive(row) && ready.includes(row.scopeKey))
     .map((row) => ({ row, item: toItemView(row, workspace, ctx) }));

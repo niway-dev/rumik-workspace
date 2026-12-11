@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 /** How long typing pauses before the replica is searched. */
 export const SEARCH_DEBOUNCE_MS = 150;
@@ -19,7 +19,10 @@ const styles = stylex.create({
     fontFamily: "inherit",
     fontSize: "13px",
     height: "28px",
-    outlineStyle: "none",
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: { ":focus-visible": "solid", default: "none" },
+    outlineWidth: "2px",
     paddingInline: "10px",
     width: "220px",
   },
@@ -53,9 +56,13 @@ export function useIssueSearch(text: string): LocalRow[] | null {
       return;
     }
     let current = true;
-    void store.searchIssues(active).then((rows) => {
-      if (current) setFound(rows);
-    });
+    store
+      .searchIssues(active)
+      // A failed read must not leave the screen waiting for an answer that never comes.
+      .catch(() => [] as LocalRow[])
+      .then((rows) => {
+        if (current) setFound(rows);
+      });
     return () => {
       current = false;
     };

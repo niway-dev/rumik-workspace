@@ -72,8 +72,13 @@ export function DesktopShell() {
 
   // The team is latched once it is chosen: a team the server takes away keeps its screen, which
   // says so, instead of the app jumping to another team under the member's hands.
-  const stored = readLastTeam(workspaceId);
-  const initial = (warmTeams.find((team) => team.id === stored) ?? warmTeams[0])?.id ?? null;
+  // Wait for the workspace row: the stored team is keyed by the workspace id, and latching the
+  // first team before it is known would drop the member's own choice.
+  const stored = workspace === null ? null : readLastTeam(workspaceId);
+  const initial =
+    workspace === null
+      ? null
+      : ((warmTeams.find((team) => team.id === stored) ?? warmTeams[0])?.id ?? null);
   useEffect(() => {
     if (chosen === null && initial !== null) setChosen(initial);
   }, [chosen, initial]);

@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { editorExtensions } from "@rumik/markdown";
-import { useSyncEngine } from "@rumik/sync-react";
+import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Avatar,
@@ -65,6 +65,7 @@ const styles = stylex.create({
     margin: 0,
     textTransform: "uppercase",
   },
+  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   doc: { color: v5.ink, fontSize: "13.5px", lineHeight: 1.55, userSelect: "text" },
 });
@@ -79,6 +80,8 @@ type Body = { content: unknown } | null | undefined;
 /** The body of one issue: the local row when fresh, a fetch when online and stale (engine rules). */
 function useIssueBody(issueId: string, skip: boolean): Body {
   const { engine } = useSyncEngine();
+  // A body that was not on this device is asked for again when the connection comes back.
+  const online = useSyncStatus().state !== "offline";
   const [state, setState] = useState<{ id: string; body: Body }>({ id: issueId, body: undefined });
   useEffect(() => {
     if (skip) return;
@@ -92,7 +95,7 @@ function useIssueBody(issueId: string, skip: boolean): Body {
     return () => {
       current = false;
     };
-  }, [engine, issueId, skip]);
+  }, [engine, issueId, skip, online]);
   if (skip) return null;
   return state.id === issueId ? state.body : undefined;
 }
@@ -116,16 +119,29 @@ export function IssuePeek({
   statuses,
   onChange,
   onClose,
+  error,
 }: {
   item: ItemView;
   statuses: StatusView[];
   onChange(patch: IssuePatch): void;
   onClose(): void;
+  /** A failed save, shown above the properties. */
+  error: string | null;
 }) {
   // A create the server has not accepted has no body to download.
   const body = useIssueBody(item.id, item.unsynced);
   return (
-    <aside aria-label="Issue peek" {...stylex.props(styles.drawer)}>
+    <aside
+      aria-label="Issue peek"
+      onKeyDown={(event) => {
+        // The menus portal out of the drawer but bubble through it: their own Esc is not ours.
+        const target = event.target as HTMLElement;
+        if (event.key === "Escape" && !event.defaultPrevented && !target.closest('[role="menu"]')) {
+          onClose();
+        }
+      }}
+      {...stylex.props(styles.drawer)}
+    >
       <div {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.key)}>{item.issueKey ?? "DRAFT"}</span>
         <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
@@ -145,12 +161,19 @@ export function IssuePeek({
       </div>
       <div {...stylex.props(styles.body)}>
         <h2 {...stylex.props(styles.title)}>{item.title}</h2>
+        {error === null ? null : (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {error}
+          </p>
+        )}
         <dl {...stylex.props(styles.props)}>
           <dt {...stylex.props(styles.label)}>Status</dt>
           <dd {...stylex.props(styles.value)}>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button variant="ghost" size="sm" aria-label="Status" />}
+                render={
+                  <Button variant="ghost" size="sm" aria-label={`Status: ${item.statusName}`} />
+                }
               >
                 <StatusGlyph
                   category={item.statusCategory}
@@ -176,7 +199,13 @@ export function IssuePeek({
           <dd {...stylex.props(styles.value)}>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button variant="ghost" size="sm" aria-label="Priority" />}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Priority: ${priorityName(item.priority)}`}
+                  />
+                }
               >
                 <PriorityIcon priority={item.priority} />
                 {priorityName(item.priority)}
