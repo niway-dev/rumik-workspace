@@ -6,6 +6,10 @@
  */
 export const PUBLIC_ALLOWLIST: Record<string, string> = {
   "auth:getCurrentUser": "returns the caller's own auth user; no workspace data",
+  "invitations:previewInvitation":
+    "called by a user who is not yet a member, so it cannot use the workspace guard; the token holder sees the workspace name, the role, the inviter's display name, an email hint and an expired flag, never the full email or any id",
+  "invitations:acceptInvitation":
+    "creates the membership, so no member row exists yet; identity binds to the invited email",
   "workspaces:createWorkspace":
     "identity-only: creates a workspace the caller does not belong to yet",
   "workspaces:listMyWorkspaces":

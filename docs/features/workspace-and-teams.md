@@ -7,6 +7,8 @@ paths:
   - packages/convex-api/convex/workspaces.ts
   - packages/convex-api/convex/members.ts
   - packages/convex-api/convex/teams.ts
+  - packages/convex-api/convex/invitations.ts
+  - packages/convex-api/convex/joinRequests.ts
 ---
 
 ## What it does
@@ -22,7 +24,23 @@ A workspace holds members, each with a workspace role (`owner`, `admin` or `memb
 - Adding a suspended member is refused. Adding a member whose team row was archived revives that row.
 - Every role, status or team change bumps the member's `accessVersion` through `ctx.sys.bumpAccessVersion`, and appends one `update` operation that carries the new version. The patch never includes `email` or `userId`.
 - Each mutation appends one operation per root row it writes (`member` or `teamMember`), with that row's new `rev`. A no-op, such as a role change to the current role, writes nothing.
-- Removal archives: `removeMember` sets `status: "removed"` on the `members` row and sets `archivedAt` on that member's `teamMembers` rows. `removeTeamMember` sets `archivedAt` on its `teamMembers` row. No mutation deletes a row.
+- Removal archives: `removeMember` sets `status: "removed"` on the `members` row and sets `archivedAt` on that member's `teamMembers` rows. `removeTeamMember` sets `archivedAt` on its `teamMembers` row. No member or team mutation deletes a row (cancelling a join request does, see below).
+
+## Invitations
+
+A workspace grows only through invitations (`invitations.ts`, `model/invitations.ts`). An admin creates one for an email, a role (`member`, or `admin` when the admin is an owner) and up to 20 live teams. The admin builds the link from the returned token and shares it; nothing is emailed.
+
+- The token is 32 random bytes (`lib/tokens.ts`). It is returned once, by `createInvitation`. Only its SHA-256 hex is stored in `invitations.tokenHash`, so the database never holds a usable token.
+- An invitation is single use, bound to the lowercased verified email it was issued to, and expires after 7 days. Creating a new invitation for the same email revokes every earlier unaccepted one.
+- `previewInvitation` is a public query for a caller who is not a member yet: with the token it returns the workspace name, the role, the inviter's display name, an email hint (`a***@example.com`) and an `expired` flag, and `null` for an unknown, revoked or accepted token. `acceptInvitation` needs a verified identity whose email equals the invited one. Both are in `lib/publicAllowlist.ts` with their reason.
+- Accepting inserts a new member row (`accessVersion` 1) and a `teamMembers` row for each invited team that is still live, writing their `create` operations. A suspended member gets `MEMBER_REVOKED`, an active one `ALREADY_MEMBER` (the invitation stays pending). A `removed` row never blocks: the person gets a new member id.
+
+## Join requests
+
+A member asks to join a team they are not in (`joinRequests.ts`, `model/joinRequests.ts`), with an optional message of at most 500 characters. A request goes `pending`, then `approved` or `declined`; only a pending one blocks asking again.
+
+- Only the requester, the team's lead and admins can read a request. The table is `serverOnly` and never synced; `listMyJoinRequests` never returns `decidedBy`.
+- The requester cancels a pending request, which deletes the row. A lead or an admin decides it. Approving inserts the `teamMembers` row (or revives an archived one) and raises the requester's access version by 1; it is refused for a requester who is no longer active or already in the team. Declining skips those two checks, so a request left by a removed member can still be cleared.
 
 ## Decisions
 
@@ -31,3 +49,5 @@ A workspace holds members, each with a workspace role (`owner`, `admin` or `memb
 - **`createWorkspace` creates the first team**: the creator names it and becomes its lead, so the new workspace can be written to at once. _Rejected:_ a workspace without a team until an admin creates one. _Reopen when:_ a workspace without any team is wanted (for example an admin-only setup flow).
 - **An admin writes in a team only after adding themselves**: writes need team membership, while managing the team needs no membership. _Rejected:_ admins write everywhere. _Reopen when:_ the owner chooses admins writing in every team (the rejected alternative in the plan's overview).
 - **Removal archives, never deletes**: the archived row keeps the membership history, and the operations feed keeps pointing at it. _Rejected:_ deleting `teamMembers` rows. _Reopen when:_ log retention compaction exists.
+- **Cancelling a join request deletes the row**: the table is never synced, so no history is lost, and the schema keeps three statuses. _Rejected:_ a `canceled` status. _Reopen when:_ requests need an audit trail.
+- **Invitations are shared by link, not emailed**: the admin copies the link, so no email service is required. _Rejected:_ sending the invitation from Convex. _Reopen when:_ the product wires an email provider.
