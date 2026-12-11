@@ -40,7 +40,8 @@
   },
   "dependencies": {
     "@rumik/domain": "workspace:*",
-    "convex": "catalog:"
+    "convex": "catalog:",
+    "fractional-indexing": "3.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.1",

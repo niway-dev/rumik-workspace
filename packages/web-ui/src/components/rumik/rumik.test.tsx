@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Avatar } from "./avatar";
 import { DraftBadge } from "./draft-badge";
-import { IssueCard } from "./issue-card";
+import { IssueCard, UNSYNCED_TITLE } from "./issue-card";
 import { IssueRow } from "./issue-row";
 import { PriorityIcon } from "./priority-icon";
 import { SidebarItem } from "./sidebar-item";
@@ -102,6 +102,28 @@ describe("IssueRow", () => {
     render(<IssueRow {...issueProps} issueKey={null} draft />);
     expect(screen.getByText("DRAFT")).toBeInTheDocument();
     expect(screen.getByText("Draft")).toBeInTheDocument();
+  });
+});
+
+describe("unsynced issues", () => {
+  it("keep the DRAFT key openable and explain the wait, on the card and on the row", () => {
+    const onOpen = vi.fn();
+    const { unmount } = render(
+      <IssueCard {...issueProps} issueKey={null} unsynced onOpen={onOpen} />,
+    );
+    expect(screen.getByText("DRAFT")).toHaveAttribute("title", UNSYNCED_TITLE);
+    fireEvent.click(screen.getByRole("button", { name: /Rotate device keys/ }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<IssueRow {...issueProps} issueKey={null} unsynced onOpen={onOpen} />);
+    expect(screen.getByText("DRAFT")).toHaveAttribute("title", UNSYNCED_TITLE);
+    expect(screen.getByRole("button", { name: "Rotate device keys" })).toBeEnabled();
+  });
+
+  it("a keyless issue that is not unsynced stays closed", () => {
+    render(<IssueCard {...issueProps} issueKey={null} draft />);
+    expect(screen.getByRole("button", { name: /Rotate device keys/ })).toBeDisabled();
+    expect(screen.getByText("DRAFT")).not.toHaveAttribute("title");
   });
 });
 

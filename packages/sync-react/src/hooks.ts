@@ -1,0 +1,90 @@
+import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
+import type { SyncStatus } from "@rumik/application/sync";
+import type { LocalRow, RejectedItem } from "@rumik/domain/repositories";
+import { SyncContext, type SyncContextValue } from "./sync-context";
+import { readyKey, rejectedKey, rowKey, rowsKey, warmKey } from "./replica-reader";
+
+export function useSyncEngine(): SyncContextValue {
+  const value = useContext(SyncContext);
+  if (value === null) throw new Error("useSyncEngine must be used inside SyncContextProvider");
+  return value;
+}
+
+/** One reader key as an external store: `undefined` until the first read. */
+function useReaderKey<T>(key: string, read: () => Promise<T>): T | undefined {
+  const { reader } = useSyncEngine();
+  // `read` changes identity on every render; the key is what identifies it.
+  const readRef = useRef(read);
+  readRef.current = read;
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const off = reader.subscribe(listener);
+      const release = reader.acquire(key, () => readRef.current());
+      return () => {
+        release();
+        off();
+      };
+    },
+    [reader, key, readRef],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => reader.get(key) as T | undefined,
+    () => undefined,
+  );
+}
+
+/**
+ * The scope is in the access state the server granted. `undefined` until the first sync has stored
+ * an access state: before it, "not warm" would be a guess, and a screen that acts on it would flash
+ * "no access" for every member on every page load.
+ */
+export function useWarmScope(scopeKey: string): boolean | undefined {
+  const { store } = useSyncEngine();
+  return useReaderKey(warmKey(scopeKey), async () => {
+    const access = await store.getAccessState();
+    return access === null ? undefined : access.scopes.includes(scopeKey);
+  });
+}
+
+/** Warm and bootstrapped (`undefined` while the access state is unknown): the scope has a cursor, so an empty read means empty, not "not loaded". */
+export function useScopeReady(scopeKey: string): boolean | undefined {
+  const { store } = useSyncEngine();
+  return useReaderKey(readyKey(scopeKey), async () => {
+    const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
+    if (access === null) return undefined;
+    return access.scopes.includes(scopeKey) && cursors[scopeKey] !== undefined;
+  });
+}
+
+export function useReplicaRows(
+  table: string,
+  filter?: { scopeKey?: string },
+): LocalRow[] | undefined {
+  const { store } = useSyncEngine();
+  return useReaderKey(rowsKey(table, filter?.scopeKey), () => store.listRows(table, filter));
+}
+
+export function useReplicaRow(table: string, id: string): LocalRow | null | undefined {
+  const { store } = useSyncEngine();
+  return useReaderKey(rowKey(table, id), () => store.getRow(table, id));
+}
+
+export function useSyncStatus(): SyncStatus {
+  const { engine } = useSyncEngine();
+  return useSyncExternalStore(engine.subscribe, engine.getStatus, engine.getStatus);
+}
+
+const NO_ITEMS: RejectedItem[] = [];
+
+export function useRejected(): {
+  items: RejectedItem[];
+  dismiss(operationId: string): Promise<void>;
+} {
+  const { store, engine } = useSyncEngine();
+  const items = useReaderKey(rejectedKey(), () => store.listRejected());
+  return {
+    items: items ?? NO_ITEMS,
+    dismiss: (operationId) => engine.dismissRejected(operationId),
+  };
+}

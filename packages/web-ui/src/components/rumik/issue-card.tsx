@@ -18,9 +18,17 @@ export type IssueItemProps = {
   specReview?: boolean;
   draft?: boolean;
   edited?: boolean;
+  /**
+   * A create the server has not accepted yet (no number). The key shows `DRAFT` with an
+   * explanation, and the item stays openable (a private draft create is not).
+   */
+  unsynced?: boolean;
   selected?: boolean;
   onOpen(): void;
 };
+
+/** The tooltip of the `DRAFT` key of an unsynced create. */
+export const UNSYNCED_TITLE = "Waiting to sync. It gets its number when the server accepts it.";
 
 const styles = stylex.create({
   card: {
@@ -78,6 +86,7 @@ export function IssueCard({
   specReview,
   draft = false,
   edited = false,
+  unsynced = false,
   selected = false,
   onOpen,
 }: IssueItemProps) {
@@ -89,13 +98,15 @@ export function IssueCard({
         </span>
       ) : null}
       <div {...stylex.props(styles.head)}>
-        <span {...stylex.props(styles.key)}>{issueKey ?? "DRAFT"}</span>
+        <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
+          {issueKey ?? "DRAFT"}
+        </span>
         <Avatar name={assigneeName} />
       </div>
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
-        disabled={issueKey === null}
+        disabled={issueKey === null && !unsynced}
         onClick={onOpen}
         {...stylex.props(styles.title)}
       >
