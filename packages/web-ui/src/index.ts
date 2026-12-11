@@ -33,6 +33,16 @@ export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
 export { PageHeader } from "./components/rumik/page-header";
 export { SyncStatus } from "./components/rumik/sync-status";
+export { StatusGlyph } from "./components/rumik/status-glyph";
+export type { StatusCategory } from "./components/rumik/status-glyph";
+export { PriorityIcon, priorityName } from "./components/rumik/priority-icon";
+export type { Priority } from "./components/rumik/priority-icon";
+export { Chip } from "./components/rumik/chip";
+export { Avatar } from "./components/rumik/avatar";
+export { DraftBadge } from "./components/rumik/draft-badge";
+export { IssueCard } from "./components/rumik/issue-card";
+export type { IssueItemProps } from "./components/rumik/issue-card";
+export { IssueRow } from "./components/rumik/issue-row";
 
 // Export utilities
 export * from "./lib/utils";

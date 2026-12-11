@@ -1,7 +1,7 @@
 ---
 title: Web UI and design tokens
 description: StyleX-only web styling, the vendored shadcn-cssinjs component library and the token package that feeds web and desktop
-lastVerified: 2026-12-09
+lastVerified: 2026-12-10
 paths:
   - packages/web-ui
   - packages/tokens
@@ -17,7 +17,7 @@ Gives the web app one styling system (StyleX, no Tailwind), a library of ready c
 
 ## How it works
 
-- `packages/web-ui` holds the components, vendored from the shadcn-cssinjs registry (shadcn/ui ported to StyleX on Base UI) in `src/components/ui`, the Rumik shell components in `src/components/rumik` (`AppShell`, `RumikSidebar`, `SidebarItem`, `TeamMark`, `PageHeader`, `SyncStatus`), plus `MarkdownContent`. Its `styles.css` imports the shadcn variables from `@rumik/tokens/css/theme.css`, loads Inter and JetBrains Mono (`@fontsource-variable`), and keeps its base rules inside `@layer reset`.
+- `packages/web-ui` holds the components, vendored from the shadcn-cssinjs registry (shadcn/ui ported to StyleX on Base UI) in `src/components/ui`, the Rumik shell components in `src/components/rumik` (`AppShell`, `RumikSidebar`, `SidebarItem`, `TeamMark`, `PageHeader`, `SyncStatus`) and the issue parts (`IssueCard`, `IssueRow`, `StatusGlyph`, `PriorityIcon`, `Chip`, `Avatar`, `DraftBadge`), plus `MarkdownContent`. Its `styles.css` imports the shadcn variables from `@rumik/tokens/css/theme.css`, loads Inter and JetBrains Mono (`@fontsource-variable`), and keeps its base rules inside `@layer reset`.
 - `packages/tokens` ships two things for the web: the v5 StyleX tokens (`stylex/v5.stylex.ts`: `v5` obsidian values by default, theme overrides such as `paperTheme` and `pitchTheme`, accent overrides such as `copperDark`) and `css/theme.css`, the shadcn variables carrying v5 values (dark is the `.dark` class, obsidian; `:root` is paper). `stylex/tokens.stylex.ts` keeps the spacing, type and radius tokens. Both are hand-kept equal; `src/theme.test.ts` checks that `theme.css` defines every variable the components read and pins the values, and `src/v5.test.ts` checks the v5 keys and themes.
 - A TS generator (`src/generate.ts`, run with `bun run generate`) writes two committed stylesheets from `src/base.ts` and `src/themes/{light,dark}.ts`: `css/tokens.desktop.css` (unprefixed, imported by the desktop app) and `css/tokens.css` (`--mt-*`, imported by nothing). A drift test fails when the committed files differ from the generator.
 - StyleX options live in one object, `packages/web-ui/stylex.options.cjs`; the app's `stylex.options.cjs` spreads it and changes only the resolution root and the `@/*` alias. Babel, PostCSS and Vitest all read that object.

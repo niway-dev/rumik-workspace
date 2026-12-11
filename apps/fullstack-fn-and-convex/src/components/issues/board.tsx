@@ -1,0 +1,119 @@
+import * as stylex from "@stylexjs/stylex";
+import { Plus } from "lucide-react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { IssueCard, StatusGlyph } from "@rumik/web-ui";
+
+import type { BoardColumn } from "@/lib/issue-board";
+
+const styles = stylex.create({
+  board: {
+    alignItems: "flex-start",
+    boxSizing: "border-box",
+    display: "flex",
+    gap: "12px",
+    minHeight: "100%",
+    overflowX: "auto",
+    padding: "14px 16px 92px",
+  },
+  column: {
+    backgroundColor: v5.col,
+    borderRadius: "10px",
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "1 1 244px",
+    flexDirection: "column",
+    gap: "8px",
+    maxWidth: "320px",
+    minWidth: "244px",
+    padding: "6px",
+  },
+  header: {
+    alignItems: "center",
+    color: v5.ink,
+    display: "flex",
+    fontSize: "13px",
+    fontWeight: 500,
+    gap: "8px",
+    minHeight: "30px",
+    paddingInline: "4px",
+  },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
+  add: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "24px",
+    justifyContent: "center",
+    marginLeft: "auto",
+    width: "24px",
+  },
+  cards: { display: "flex", flexDirection: "column", gap: "8px" },
+});
+
+type Props = {
+  columns: BoardColumn[];
+  selectedKey: string | undefined;
+  onOpen(key: string): void;
+  onAdd(statusId: string): void;
+};
+
+/** One column per status; empty columns stay; draft cards sit above the live ones. */
+export function Board({ columns, selectedKey, onOpen, onAdd }: Props) {
+  return (
+    <div {...stylex.props(styles.board)}>
+      {columns.map(({ status, items }) => {
+        const drafts = items.filter((item) => item.draft).length;
+        return (
+          <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
+            <div {...stylex.props(styles.header)}>
+              <StatusGlyph
+                category={status.category}
+                label={status.name}
+                specReview={status.name === "Spec Review"}
+              />
+              <span>{status.name}</span>
+              <span {...stylex.props(styles.count)}>{items.length}</span>
+              {drafts > 0 ? (
+                <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`Add issue to ${status.name}`}
+                onClick={() => onAdd(status.id)}
+                {...stylex.props(styles.add)}
+              >
+                <Plus size={14} aria-hidden />
+              </button>
+            </div>
+            <div {...stylex.props(styles.cards)}>
+              {items.map((item) => (
+                <IssueCard
+                  key={item.id}
+                  issueKey={item.issueKey}
+                  title={item.title}
+                  statusCategory={item.statusCategory}
+                  statusName={item.statusName}
+                  priority={item.priority}
+                  labels={item.labels}
+                  assigneeName={item.assigneeName}
+                  specReview={item.specReview}
+                  draft={item.draft}
+                  edited={item.edited}
+                  selected={item.issueKey !== null && item.issueKey === selectedKey}
+                  onOpen={() => {
+                    if (item.issueKey !== null) onOpen(item.issueKey);
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

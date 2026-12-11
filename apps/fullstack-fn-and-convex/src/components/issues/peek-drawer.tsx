@@ -1,0 +1,378 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import * as stylex from "@stylexjs/stylex";
+import { X } from "lucide-react";
+import { useState } from "react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import {
+  Avatar,
+  Button,
+  Chip,
+  DraftBadge,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  PriorityIcon,
+  StatusGlyph,
+  priorityName,
+  type Priority,
+} from "@rumik/web-ui";
+
+import {
+  memberName,
+  type IssueLike,
+  type LabelRow,
+  type MemberRow,
+  type StatusRow,
+} from "@/lib/issue-board";
+
+const styles = stylex.create({
+  drawer: {
+    borderLeftColor: v5.line,
+    borderLeftStyle: "solid",
+    borderLeftWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: "flex",
+    flex: "0 1 480px",
+    flexDirection: "column",
+    minWidth: "320px",
+    overflowY: "auto",
+  },
+  head: {
+    alignItems: "center",
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    display: "flex",
+    gap: "8px",
+    height: "44px",
+    justifyContent: "space-between",
+    paddingInline: "16px",
+  },
+  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
+  titleInput: {
+    backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
+    borderColor: { ":focus": v5.line2, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "18px",
+    fontWeight: 500,
+    padding: "4px 6px",
+    width: "100%",
+  },
+  props: {
+    display: "grid",
+    gap: "8px 12px",
+    gridTemplateColumns: "92px 1fr",
+    margin: 0,
+  },
+  label: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "12.5px", margin: 0 },
+  value: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    fontSize: "13px",
+    gap: "6px",
+    margin: 0,
+  },
+  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  sectionTitle: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: "10.5px",
+    letterSpacing: "0.08em",
+    margin: 0,
+    textTransform: "uppercase",
+  },
+  activity: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  activityRow: { color: v5.ink2, fontSize: "12.5px" },
+  seq: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", marginRight: "6px" },
+});
+
+const PRIORITIES = [0, 1, 2, 3, 4] as const;
+
+type Patch = {
+  title?: string;
+  statusId?: string;
+  priority?: number;
+  assigneeMemberId?: string | null;
+  labelIds?: string[];
+};
+
+type Props = {
+  workspaceId: string;
+  peekKey: string;
+  /** `undefined` while loading, `null` when the key does not resolve to a readable issue. */
+  issue: IssueLike | null | undefined;
+  /** The merged `update` ops of the open draft on this issue (empty when none). */
+  drafted: Record<string, unknown>;
+  edited: boolean;
+  draftMode: boolean;
+  statuses: StatusRow[];
+  labels: LabelRow[];
+  members: MemberRow[];
+  projects: { id: string; name: string }[];
+  onSave(issue: IssueLike, patch: Patch): Promise<void>;
+  onClose(): void;
+};
+
+/** The right-hand drawer of `?peek=<key>`: properties, editable title, and the activity list. */
+export function PeekDrawer(props: Props) {
+  const { peekKey, issue, onClose } = props;
+  return (
+    <aside aria-label="Issue peek" {...stylex.props(styles.drawer)}>
+      <div {...stylex.props(styles.head)}>
+        <span {...stylex.props(styles.key)}>{peekKey}</span>
+        <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
+          <X size={16} aria-hidden />
+        </Button>
+      </div>
+      {issue === undefined ? null : issue === null ? (
+        <div {...stylex.props(styles.body)}>
+          <p {...stylex.props(styles.muted)}>Issue not found</p>
+        </div>
+      ) : (
+        <PeekBody key={issue.id} {...props} issue={issue} />
+      )}
+    </aside>
+  );
+}
+
+function PeekBody({
+  workspaceId,
+  issue,
+  drafted,
+  edited,
+  draftMode,
+  statuses,
+  labels,
+  members,
+  projects,
+  onSave,
+}: Props & { issue: IssueLike }) {
+  const view = { ...issue, ...drafted } as IssueLike & Patch;
+  const status = statuses.find((row) => row.id === view.statusId);
+  const priority = (PRIORITIES as readonly number[]).includes(view.priority)
+    ? (view.priority as Priority)
+    : 0;
+  const assignee = memberName(members, view.assigneeMemberId ?? null);
+  const project = projects.find((row) => row.id === view.projectId);
+  const activity = useQuery(
+    convexQuery(api.issues.listIssueActivity, { workspaceId, issueId: issue.id }),
+  );
+
+  const [title, setTitle] = useState(view.title);
+  const [synced, setSynced] = useState(view.title);
+  if (synced !== view.title) {
+    // The live or drafted title changed under us (another tab, a publish): follow it.
+    setSynced(view.title);
+    setTitle(view.title);
+  }
+  const commitTitle = () => {
+    const next = title.trim();
+    if (next === "" || next === view.title) {
+      setTitle(view.title);
+      return;
+    }
+    void onSave(issue, { title: next }).catch(() => setTitle(view.title));
+  };
+
+  const save = (patch: Patch) => void onSave(issue, patch).catch(() => {});
+
+  return (
+    <div {...stylex.props(styles.body)}>
+      <input
+        aria-label="Title"
+        value={title}
+        maxLength={500}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={commitTitle}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.currentTarget.blur();
+          } else if (event.key === "Escape" && title !== view.title) {
+            // First Esc cancels the edit; a second one (nothing left to cancel) closes the drawer.
+            event.stopPropagation();
+            setTitle(view.title);
+          }
+        }}
+        {...stylex.props(styles.titleInput)}
+      />
+      {edited ? <DraftBadge kind="edited" /> : null}
+      {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
+      <dl {...stylex.props(styles.props)}>
+        <dt {...stylex.props(styles.label)}>Status</dt>
+        <dd {...stylex.props(styles.value)}>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label="Status" />}>
+              {status ? (
+                <StatusGlyph
+                  category={status.category}
+                  label={status.name}
+                  specReview={status.name === "Spec Review"}
+                />
+              ) : null}
+              {status?.name ?? "Unknown"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {statuses.map((row) => (
+                <DropdownMenuItem key={row.id} onClick={() => save({ statusId: row.id })}>
+                  {row.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
+
+        <dt {...stylex.props(styles.label)}>Priority</dt>
+        <dd {...stylex.props(styles.value)}>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Priority" />}
+            >
+              <PriorityIcon priority={priority} />
+              {priorityName(priority)}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {PRIORITIES.map((value) => (
+                <DropdownMenuItem key={value} onClick={() => save({ priority: value })}>
+                  {priorityName(value)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
+
+        <dt {...stylex.props(styles.label)}>Assignee</dt>
+        <dd {...stylex.props(styles.value)}>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Assignee" />}
+            >
+              <Avatar name={assignee} />
+              {assignee ?? "Unassigned"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => save({ assigneeMemberId: null })}>
+                Unassigned
+              </DropdownMenuItem>
+              {members
+                .filter((member) => member.status === "active")
+                .map((member) => (
+                  <DropdownMenuItem
+                    key={member.memberId}
+                    onClick={() => save({ assigneeMemberId: member.memberId })}
+                  >
+                    {member.displayName}
+                  </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
+
+        <dt {...stylex.props(styles.label)}>Labels</dt>
+        <dd {...stylex.props(styles.value)}>
+          {view.labelIds.flatMap((id) => {
+            const label = labels.find((row) => row.id === id);
+            return label
+              ? [
+                  <Chip key={id} dotColor={label.color}>
+                    {label.name}
+                  </Chip>,
+                ]
+              : [];
+          })}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Edit labels" />}
+            >
+              Edit
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {labels.map((label) => {
+                const on = view.labelIds.includes(label.id);
+                return (
+                  <DropdownMenuItem
+                    key={label.id}
+                    onClick={() =>
+                      save({
+                        labelIds: on
+                          ? view.labelIds.filter((id) => id !== label.id)
+                          : [...view.labelIds, label.id],
+                      })
+                    }
+                  >
+                    {on ? "✓ " : ""}
+                    {label.name}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
+
+        <dt {...stylex.props(styles.label)}>Project</dt>
+        <dd {...stylex.props(styles.value)}>{project?.name ?? "No project"}</dd>
+
+        <dt {...stylex.props(styles.label)}>Dates</dt>
+        <dd {...stylex.props(styles.value)}>
+          {view.startDate || view.dueDate
+            ? `${view.startDate ?? "…"} → ${view.dueDate ?? "…"}`
+            : "No dates"}
+        </dd>
+      </dl>
+
+      {/* Issue 16 mounts the description editor and the comment list here. */}
+      <div data-slot="peek-description" />
+
+      <h2 {...stylex.props(styles.sectionTitle)}>Activity</h2>
+      <ul {...stylex.props(styles.activity)}>
+        {(activity.data ?? []).map((entry) => (
+          <li key={entry.seq} {...stylex.props(styles.activityRow)}>
+            <span {...stylex.props(styles.seq)}>{entry.seq}</span>
+            {entry.actor.name} {describeChange(entry.kind, entry.patch, { statuses, members })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** `created`, or `changed status to In Progress, priority to High`: ids are shown by name. */
+function describeChange(
+  kind: string,
+  patch: unknown,
+  lookup: { statuses: StatusRow[]; members: MemberRow[] },
+): string {
+  if (kind === "create") return "created the issue";
+  if (kind === "archive") return "archived the issue";
+  if (typeof patch !== "object" || patch === null) return "changed the issue";
+  const parts = Object.entries(patch as Record<string, unknown>).map(([field, value]) => {
+    if (field === "statusId") {
+      return `status to ${lookup.statuses.find((row) => row.id === value)?.name ?? "another status"}`;
+    }
+    if (field === "assigneeMemberId") {
+      return value === null || value === undefined
+        ? "assignee to none"
+        : `assignee to ${memberName(lookup.members, String(value))}`;
+    }
+    if (field === "priority") return `priority to ${priorityName(Number(value) as Priority)}`;
+    return field === "labelIds" ? "labels" : field;
+  });
+  return parts.length === 0 ? "changed the issue" : `changed ${parts.join(", ")}`;
+}

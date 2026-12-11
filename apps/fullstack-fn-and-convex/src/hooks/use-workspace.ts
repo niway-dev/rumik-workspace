@@ -26,6 +26,8 @@ export type TeamState =
       teamId: string;
       name: string;
       key: string;
+      /** Where a new issue lands; `null` for a team created before issue 11. */
+      defaultStatusId: string | null;
       isMember: boolean;
       myRole: "lead" | "member" | null;
     };

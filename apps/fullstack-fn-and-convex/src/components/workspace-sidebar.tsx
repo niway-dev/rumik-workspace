@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronsUpDown, Home, ListTree, Plus, Settings } from "lucide-react";
+import { ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
@@ -62,6 +62,9 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
+  const { data: changesets } = useQuery(
+    convexQuery(api.changesets.listMyChangesets, { workspaceId, status: "open" }),
+  );
 
   const base = `/w/${slug}`;
   const link = (
@@ -78,13 +81,50 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
 
   const teamItems: SidebarItemProps[] = (teams ?? [])
     .filter((team) => team.isMember)
-    .map((team) => ({
-      label: team.name,
-      icon: <TeamMark teamKey={team.key} open />,
-      selected:
-        pathname === `${base}/team/${team.key}` || pathname.startsWith(`${base}/team/${team.key}/`),
-      render: <Link to="/w/$slug/team/$teamKey/settings" params={{ slug, teamKey: team.key }} />,
-    }));
+    .flatMap((team): SidebarItemProps[] => [
+      {
+        label: team.name,
+        icon: <TeamMark teamKey={team.key} open />,
+        selected:
+          pathname === `${base}/team/${team.key}` ||
+          (pathname.startsWith(`${base}/team/${team.key}/`) &&
+            !pathname.startsWith(`${base}/team/${team.key}/issues`)),
+        render: <Link to="/w/$slug/team/$teamKey/settings" params={{ slug, teamKey: team.key }} />,
+      },
+      {
+        label: "Issues",
+        level: 1,
+        icon: <CircleDot size={14} />,
+        selected: pathname === `${base}/team/${team.key}/issues`,
+        render: (
+          <Link
+            to="/w/$slug/team/$teamKey/issues"
+            params={{ slug, teamKey: team.key }}
+            search={{ layout: "board", peek: undefined }}
+          />
+        ),
+      },
+    ]);
+
+  // Open drafts with ops; each opens the issues page of the team its first op targets.
+  const draftItems: SidebarItemProps[] = (changesets ?? []).flatMap((changeset) => {
+    const team = (teams ?? []).find((row) => row.teamId === changeset.teamId);
+    if (changeset.opCount === 0 || team === undefined) return [];
+    return [
+      {
+        label: changeset.name,
+        icon: <Lock size={14} />,
+        count: changeset.opCount,
+        render: (
+          <Link
+            to="/w/$slug/team/$teamKey/issues"
+            params={{ slug, teamKey: team.key }}
+            search={{ layout: "board", peek: undefined }}
+          />
+        ),
+      },
+    ];
+  });
 
   const sections: SidebarSection[] = [
     { items: [link("Home", "/w/$slug", <Home size={14} />, base)] },
@@ -96,6 +136,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       ],
     },
   ];
+  if (draftItems.length > 0) sections.push({ label: "Private drafts", items: draftItems });
   if (isAdmin) {
     sections.push({
       label: "Workspace",

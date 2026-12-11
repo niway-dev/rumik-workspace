@@ -7,6 +7,7 @@
     "serve": "vite preview",
     "dev": "vite dev",
     "check-types": "tsc -b",
+    "test": "vitest run",
     "env:generate": "varlock codegen",
     "deploy": "varlock-wrangler deploy"
   },
@@ -54,6 +55,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-tsconfig-paths": "^5.1.4",
+    "vitest": "catalog:",
     "wrangler": "catalog:"
   }
 }

@@ -1,0 +1,84 @@
+import * as stylex from "@stylexjs/stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { Avatar } from "./avatar";
+import { Chip } from "./chip";
+import { DraftBadge } from "./draft-badge";
+import type { IssueItemProps } from "./issue-card";
+import { PriorityIcon } from "./priority-icon";
+import { StatusGlyph } from "./status-glyph";
+
+const styles = stylex.create({
+  row: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    boxSizing: "border-box",
+    cursor: "pointer",
+    display: "flex",
+    gap: "10px",
+    minHeight: "38px",
+    paddingBlock: 0,
+    paddingInline: "12px 10px",
+  },
+  selected: { backgroundColor: v5Accent.accSoft },
+  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0, width: "50px" },
+  title: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: v5.ink,
+    cursor: "pointer",
+    flex: "1 1 auto",
+    fontFamily: "inherit",
+    fontSize: "13.5px",
+    minWidth: 0,
+    overflow: "hidden",
+    padding: 0,
+    textAlign: "left",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+});
+
+/** The v5 list row: priority, key, status glyph, title, badge, labels and avatar. */
+export function IssueRow({
+  issueKey,
+  title,
+  statusCategory,
+  statusName,
+  priority,
+  labels,
+  assigneeName,
+  specReview,
+  draft = false,
+  edited = false,
+  selected = false,
+  onOpen,
+}: IssueItemProps) {
+  return (
+    <div onClick={onOpen} {...stylex.props(styles.row, selected && styles.selected)}>
+      <PriorityIcon priority={priority} />
+      <span {...stylex.props(styles.key)}>{issueKey ?? "DRAFT"}</span>
+      <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
+      <button
+        type="button"
+        aria-current={selected ? "true" : undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen();
+        }}
+        {...stylex.props(styles.title)}
+      >
+        {title}
+      </button>
+      {draft || edited ? <DraftBadge kind={draft ? "draft" : "edited"} /> : null}
+      {labels.map((label) => (
+        <Chip key={label.name} dotColor={label.color}>
+          {label.name}
+        </Chip>
+      ))}
+      <Avatar name={assigneeName} />
+    </div>
+  );
+}
