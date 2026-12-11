@@ -6,7 +6,7 @@ import { code, feedSetup } from "./feed";
 
 describe("syncPull", () => {
   it("syncPull reconciles before returning ops", async () => {
-    const { t, s, w, as, olivia, heads, pull, issue } = await feedSetup();
+    const { s, w, as, olivia, heads, pull, issue } = await feedSetup();
     const bob = as(s.bob);
     const scopeB = `team:${s.teamB}`;
     const scopeA = `team:${s.teamA}`;

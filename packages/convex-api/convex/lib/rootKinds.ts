@@ -45,7 +45,7 @@ export function toLogicalRow(table: string, row: Record<string, unknown>) {
     delete out.userId;
   }
   if (lease !== undefined && lease !== null) {
-    const { tokenHash, ...publicLease } = lease as Lease;
+    const { tokenHash: _tokenHash, ...publicLease } = lease as Lease;
     out.lease = publicLease;
   }
   return out;
