@@ -1,3 +1,4 @@
+import { parseScopeKey, ScopeKeyError, type ParsedScope } from "@rumik/domain/scope";
 import type { WithoutSystemFields } from "convex/server";
 import type { Rules } from "convex-helpers/server/rowLevelSecurity";
 import type { DataModel, Doc, TableNames } from "../_generated/dataModel";
@@ -25,6 +26,38 @@ export async function requireWrite(
   requireSameWorkspace(a, row);
   if (!canWrite(a, row.scopeKey)) throw appError("FORBIDDEN", "No write access to this scope");
   return true;
+}
+
+function parseOrNull(value: string): ParsedScope | null {
+  try {
+    return parseScopeKey(value);
+  } catch (error) {
+    if (error instanceof ScopeKeyError) return null;
+    throw error;
+  }
+}
+
+/** Statuses are written by an admin or by the lead of the team. */
+export function canWriteStatus(a: Access, teamId: string): boolean {
+  return a.isAdmin || a.leadTeamIds.has(teamId);
+}
+
+/** Labels: `ws` scope needs an admin, a team scope an admin or the team's lead. Any other scope is denied. */
+export function canWriteLabel(a: Access, scope: string): boolean {
+  const parsed = parseOrNull(scope);
+  if (parsed === null) return false;
+  if (parsed.kind === "ws") return a.isAdmin;
+  if (parsed.kind === "team") return a.isAdmin || a.leadTeamIds.has(parsed.teamId);
+  return false;
+}
+
+/** Projects: `ws` scope needs an admin, a team scope needs write access to the team (membership). */
+export function canWriteProject(a: Access, scope: string): boolean {
+  const parsed = parseOrNull(scope);
+  if (parsed === null) return false;
+  if (parsed.kind === "ws") return a.isAdmin;
+  if (parsed.kind === "team") return canWrite(a, scope);
+  return false;
 }
 
 /**
@@ -84,6 +117,27 @@ export const policy: Policy = {
         "Team lead role required",
       ),
   },
+  statuses: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) => allow(canWriteStatus(a, row.teamId), "Team lead role required"),
+    modify: (a, row) => allow(canWriteStatus(a, row.teamId), "Team lead role required"),
+  },
+  labels: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
+    modify: (a, row) => allow(canWriteLabel(a, row.scopeKey), "No permission to write this label"),
+  },
+  projects: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) =>
+      allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
+    modify: (a, row) =>
+      allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
+  },
+  issues: { mode: "scoped" },
   externalIdentities: {
     mode: "rule",
     read: () => true,

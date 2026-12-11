@@ -173,8 +173,20 @@ describe("teams", () => {
     const createOps = await written(async () => {
       workspaceId = (await olivia.mutation(api.workspaces.createWorkspace, create)).workspaceId;
     });
-    expect(createOps).toHaveLength(3);
-    expect(createOps.map((o) => o.rootKind).sort()).toEqual(["member", "team", "teamMember"]);
+    // member, team, teamMember and the 7 default statuses of the first team (issue 11).
+    expect(createOps).toHaveLength(10);
+    expect(createOps.map((o) => o.rootKind).sort()).toEqual([
+      "member",
+      "status",
+      "status",
+      "status",
+      "status",
+      "status",
+      "status",
+      "status",
+      "team",
+      "teamMember",
+    ]);
     expect(createOps.some((o) => o.rootKind === "workspace")).toBe(false);
     const byKind = (ops: Op[], k: string) => ops.find((o) => o.rootKind === k);
     const mCreate = await expectOp(
@@ -270,11 +282,12 @@ describe("teams", () => {
       { status: "active" },
     );
 
-    // createTeam: team create, lead teamMember create, creator member update.
+    // createTeam: team create, lead teamMember create, creator member update, 7 status creates.
     const ct = await written(() =>
       olivia.mutation(api.teams.createTeam, { ...w, name: "Team B", key: "TMB" }),
     );
-    expect(ct).toHaveLength(3);
+    expect(ct).toHaveLength(10);
+    expect(ct.filter((o) => o.rootKind === "status")).toHaveLength(7);
     const teamB = (await expectOp(byKind(ct, "team"), "teams", "team", "ws", "create", {})).rootId;
     await expectOp(
       byKind(ct, "teamMember"),

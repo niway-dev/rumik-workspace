@@ -1,0 +1,712 @@
+import {
+  isLogicalId,
+  scopeKey,
+  type Actor,
+  type ScopeKey,
+  type OperationSource,
+} from "@rumik/domain/scope";
+import { generateKeyBetween } from "fractional-indexing";
+import type { Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import { appendOperationWith, type Access } from "../lib/guard";
+import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
+import { canRead, canWrite } from "../lib/policy";
+import { loadLabel } from "./labels";
+import { loadProject } from "./projects";
+import { loadStatus } from "./statuses";
+import { loadTeam } from "./teams";
+import { validateDate, validateDateOrder } from "./validation";
+import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+
+type Issue = Doc<"issues">;
+export type OperationMeta = { operationId: string; source: OperationSource; actor: Actor };
+
+const MAX_TITLE = 500;
+const MAX_LABELS = 25;
+const MAX_SORT_KEY = 64;
+const ACTIVITY_LIMIT = 200;
+
+export type IssueView = Omit<Issue, "_id" | "_creationTime" | "lease"> & {
+  key: string;
+  lease?: { agentId: string; expiresAt: number; runUrl?: string };
+};
+
+/** The row's logical fields plus `key`; never `_id` nor `lease.tokenHash`. `rev` and `archivedAt` are row fields. */
+export function toIssueView(row: Issue, prefix: string): IssueView {
+  const { lease, ...rest } = stripSystem(row);
+  return {
+    ...rest,
+    key: formatIssueKey(prefix, row.number),
+    ...(lease === undefined
+      ? {}
+      : {
+          lease: {
+            agentId: lease.agentId,
+            expiresAt: lease.expiresAt,
+            ...(lease.runUrl === undefined ? {} : { runUrl: lease.runUrl }),
+          },
+        }),
+  };
+}
+
+async function workspaceOf(ctx: ReadCtx, access: Access) {
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
+    .first();
+  if (workspace === null) throw appError("NOT_FOUND", "Workspace not found");
+  return workspace;
+}
+
+/** The issue id is a client-minted UUIDv7 (the operation id is checked by `requireLogicalId`). */
+function requireIssueId(issueId: string): void {
+  if (!isLogicalId(issueId)) {
+    throw appError("VALIDATION", "issueId must be a UUIDv7", { field: "issueId" });
+  }
+}
+
+/** The issue of this workspace the caller can read, else `NOT_FOUND`. */
+async function loadIssue(ctx: ReadCtx, access: Access, issueId: string): Promise<Issue> {
+  const row = await ctx.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", issueId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Issue not found");
+  }
+  return row;
+}
+
+function bySortKey(a: Issue, b: Issue): number {
+  // Plain code-unit order: fractional-indexing keys are ordered that way, not by locale.
+  if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function validateSortKey(value: string): string {
+  let valid = value.length >= 1 && value.length <= MAX_SORT_KEY;
+  if (valid) {
+    try {
+      generateKeyBetween(value, null);
+    } catch {
+      valid = false;
+    }
+  }
+  if (!valid)
+    throw appError("VALIDATION", "sortKey is not a valid order key", { field: "sortKey" });
+  return value;
+}
+
+function validateTitle(value: string): string {
+  const title = value.trim();
+  if (title.length < 1 || title.length > MAX_TITLE) {
+    throw appError("VALIDATION", `title must be 1 to ${MAX_TITLE} characters`, { field: "title" });
+  }
+  return title;
+}
+
+function validatePriority(value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 4) {
+    throw appError("VALIDATION", "priority must be an integer from 0 to 4", { field: "priority" });
+  }
+  return value;
+}
+
+function validateEstimate(value: number): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw appError("VALIDATION", "estimate must be an integer of 0 or more", {
+      field: "estimate",
+    });
+  }
+  return value;
+}
+
+/** Every label is distinct and lives in `ws` or the issue's team. */
+async function validateLabelIds(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+  labelIds: string[],
+): Promise<string[]> {
+  if (labelIds.length > MAX_LABELS) {
+    throw appError("VALIDATION", `an issue has at most ${MAX_LABELS} labels`, {
+      field: "labelIds",
+    });
+  }
+  if (new Set(labelIds).size !== labelIds.length) {
+    throw appError("VALIDATION", "labelIds must be distinct", { field: "labelIds" });
+  }
+  for (const id of labelIds) {
+    const label = await loadLabelOrInvalid(ctx, access, id);
+    if (label.scopeKey !== scopeKey.ws() && label.scopeKey !== scopeKey.team(teamId)) {
+      throw appError("VALIDATION", "A label is outside the issue's scope", { field: "labelIds" });
+    }
+  }
+  return labelIds;
+}
+
+async function loadLabelOrInvalid(ctx: ReadCtx, access: Access, id: string) {
+  try {
+    return await loadLabel(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "A label does not exist", { field: "labelIds" });
+  }
+}
+
+async function validateProjectId(ctx: ReadCtx, access: Access, teamId: string, id: string) {
+  let project: Doc<"projects">;
+  try {
+    project = await loadProject(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "The project does not exist", { field: "projectId" });
+  }
+  if (project.scopeKey !== scopeKey.ws() && project.scopeKey !== scopeKey.team(teamId)) {
+    throw appError("VALIDATION", "The project is outside the issue's scope", {
+      field: "projectId",
+    });
+  }
+}
+
+async function validateStatusId(ctx: ReadCtx, access: Access, teamId: string, id: string) {
+  let status: Doc<"statuses">;
+  try {
+    status = await loadStatus(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "The status does not exist", { field: "statusId" });
+  }
+  if (status.teamId !== teamId) {
+    throw appError("VALIDATION", "The status belongs to another team", { field: "statusId" });
+  }
+  return status;
+}
+
+/** An active member who can read the team: a team member, or an owner or admin. */
+async function validateAssignee(ctx: ReadCtx, access: Access, teamId: string, memberId: string) {
+  const member = await ctx.db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", memberId))
+    .first();
+  if (member === null || member.workspaceId !== access.workspaceId || member.status !== "active") {
+    throw appError("VALIDATION", "The assignee must be an active member", {
+      field: "assigneeMemberId",
+    });
+  }
+  if (member.role === "member") {
+    const row = await ctx.db
+      .query("teamMembers")
+      .withIndex("by_ws_team_member", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("teamId", teamId).eq("memberId", memberId),
+      )
+      .first();
+    if (row === null || row.archivedAt !== undefined) {
+      throw appError("VALIDATION", "The assignee cannot read this team", {
+        field: "assigneeMemberId",
+      });
+    }
+  }
+}
+
+async function validateParent(ctx: ReadCtx, access: Access, parentId: string, selfId: string) {
+  if (parentId === selfId) {
+    throw appError("VALIDATION", "An issue cannot be its own parent", { field: "parentIssueId" });
+  }
+  let parent: Issue | null = null;
+  try {
+    parent = await loadIssue(ctx, access, parentId);
+  } catch {
+    parent = null;
+  }
+  if (parent === null) {
+    throw appError("VALIDATION", "The parent issue does not exist", { field: "parentIssueId" });
+  }
+}
+
+/** The completion timestamps a status category implies, as the patch to apply. */
+function completionFor(
+  category: Doc<"statuses">["category"],
+  now: number,
+): { completedAt: number | undefined; canceledAt: number | undefined } {
+  if (category === "completed") return { completedAt: now, canceledAt: undefined };
+  if (category === "canceled") return { completedAt: undefined, canceledAt: now };
+  return { completedAt: undefined, canceledAt: undefined };
+}
+
+export type IssueCreateInput = {
+  issueId: string;
+  teamId: string;
+  title: string;
+  statusId?: string;
+  priority?: number;
+  labelIds?: string[];
+  assigneeMemberId?: string;
+  projectId?: string;
+  parentIssueId?: string;
+  estimate?: number;
+  startDate?: string;
+  dueDate?: string;
+  sortKey?: string;
+};
+
+export async function applyIssueCreate(
+  ctx: WriteCtx,
+  access: Access,
+  input: IssueCreateInput,
+  meta: OperationMeta,
+): Promise<{ issueId: string; number: number; key: string; rev: number }> {
+  const team = await loadTeam(ctx, access, input.teamId);
+  if (!canWrite(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  requireIssueId(input.issueId);
+
+  const title = validateTitle(input.title);
+  const priority = validatePriority(input.priority ?? 0);
+  const labelIds = await validateLabelIds(ctx, access, team.id, input.labelIds ?? []);
+  const statusId =
+    input.statusId ?? team.defaultStatusId ?? (await firstStatusId(ctx, access, team.id));
+  const status = await validateStatusId(ctx, access, team.id, statusId);
+  if (input.estimate !== undefined) validateEstimate(input.estimate);
+  if (input.assigneeMemberId !== undefined) {
+    await validateAssignee(ctx, access, team.id, input.assigneeMemberId);
+  }
+  if (input.projectId !== undefined) await validateProjectId(ctx, access, team.id, input.projectId);
+  if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
+  if (input.dueDate !== undefined) validateDate(input.dueDate, "dueDate");
+  validateDateOrder(input.startDate, input.dueDate, "startDate", "dueDate");
+  if (input.parentIssueId !== undefined) {
+    await validateParent(ctx, access, input.parentIssueId, input.issueId);
+  }
+  const sortKey =
+    input.sortKey === undefined
+      ? await nextSortKey(ctx, access, team.id)
+      : validateSortKey(input.sortKey);
+
+  // Only an issue root counts: another kind of root with this id must not answer `CONFLICT`.
+  const knownOps = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("rootId", input.issueId),
+    )
+    .collect();
+  const knownRow = await ctx.sys.db
+    .query("issues")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.issueId))
+    .first();
+  if (knownRow !== null || knownOps.some((op) => op.rootKind === "issue")) {
+    throw appError("CONFLICT", "issueId is already used", { field: "issueId" });
+  }
+
+  const workspace = await workspaceOf(ctx, access);
+  const number = await ctx.sys.allocateIssueNumber();
+  const now = Date.now();
+  const completion = completionFor(status.category, now);
+  const fields = {
+    number,
+    teamId: team.id,
+    title,
+    statusId,
+    priority,
+    labelIds,
+    sortKey,
+    ...(input.assigneeMemberId === undefined ? {} : { assigneeMemberId: input.assigneeMemberId }),
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
+    ...(input.estimate === undefined ? {} : { estimate: input.estimate }),
+    ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
+    ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
+    ...(completion.completedAt === undefined ? {} : { completedAt: completion.completedAt }),
+    ...(completion.canceledAt === undefined ? {} : { canceledAt: completion.canceledAt }),
+  };
+  const scope = scopeKey.team(team.id);
+  const row = {
+    id: input.issueId,
+    workspaceId: access.workspaceId,
+    scopeKey: scope,
+    rev: 1,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: meta.actor,
+    ...fields,
+  };
+  await ctx.db.insert("issues", row);
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    kind: "create",
+    scopeKey: scope,
+    rootKind: "issue",
+    rootId: input.issueId,
+    rootRev: 1,
+    entityKind: "issue",
+    entityId: input.issueId,
+    patch: row,
+  });
+  return {
+    issueId: input.issueId,
+    number,
+    key: formatIssueKey(workspace.issuePrefix, number),
+    rev: 1,
+  };
+}
+
+/** A team created before statuses existed has no `defaultStatusId`; use its first status. */
+async function firstStatusId(ctx: ReadCtx, access: Access, teamId: string): Promise<string> {
+  const first = await ctx.db
+    .query("statuses")
+    .withIndex("by_ws_team", (q) => q.eq("workspaceId", access.workspaceId).eq("teamId", teamId))
+    .first();
+  if (first === null)
+    throw appError("VALIDATION", "The team has no statuses", { field: "statusId" });
+  return first.id;
+}
+
+async function nextSortKey(ctx: ReadCtx, access: Access, teamId: string): Promise<string> {
+  const last = await ctx.db
+    .query("issues")
+    .withIndex("by_ws_team_sort", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("teamId", teamId),
+    )
+    .order("desc")
+    .first();
+  return generateKeyBetween(last?.sortKey ?? null, null);
+}
+
+export type IssuePatch = {
+  title?: string;
+  statusId?: string;
+  priority?: number;
+  labelIds?: string[];
+  assigneeMemberId?: string | null;
+  projectId?: string | null;
+  parentIssueId?: string | null;
+  estimate?: number | null;
+  startDate?: string | null;
+  dueDate?: string | null;
+  sortKey?: string;
+};
+
+export async function applyIssueUpdate(
+  ctx: WriteCtx,
+  access: Access,
+  input: { issueId: string; patch: IssuePatch },
+  meta: OperationMeta,
+): Promise<{ rev: number }> {
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey))
+    throw appError("FORBIDDEN", "No write access to this team");
+  const patch = input.patch;
+  if (Object.keys(patch).length === 0) {
+    throw appError("VALIDATION", "patch must change at least one field", { field: "patch" });
+  }
+
+  // `set` is what the row gets (`undefined` clears a field); `opPatch` is what the operation records.
+  const set: Record<string, unknown> = {};
+  const opPatch: Record<string, unknown> = {};
+  const changed = (key: string, next: unknown, stored: unknown, opValue = next) => {
+    if (next === stored) return;
+    set[key] = next;
+    opPatch[key] = opValue;
+  };
+
+  if (patch.title !== undefined) changed("title", validateTitle(patch.title), issue.title);
+  if (patch.priority !== undefined) {
+    changed("priority", validatePriority(patch.priority), issue.priority);
+  }
+  let status: Doc<"statuses"> | null = null;
+  if (patch.statusId !== undefined) {
+    status = await validateStatusId(ctx, access, issue.teamId, patch.statusId);
+    changed("statusId", patch.statusId, issue.statusId);
+  }
+  if (patch.labelIds !== undefined) {
+    const labelIds = await validateLabelIds(ctx, access, issue.teamId, patch.labelIds);
+    const sameSet =
+      labelIds.length === issue.labelIds.length &&
+      labelIds.every((id) => issue.labelIds.includes(id));
+    if (!sameSet) {
+      set.labelIds = labelIds;
+      opPatch.labelIds = labelIds;
+    }
+  }
+  if (patch.assigneeMemberId !== undefined) {
+    if (patch.assigneeMemberId !== null) {
+      await validateAssignee(ctx, access, issue.teamId, patch.assigneeMemberId);
+    }
+    changed(
+      "assigneeMemberId",
+      patch.assigneeMemberId ?? undefined,
+      issue.assigneeMemberId,
+      patch.assigneeMemberId,
+    );
+  }
+  if (patch.projectId !== undefined) {
+    if (patch.projectId !== null) {
+      await validateProjectId(ctx, access, issue.teamId, patch.projectId);
+    }
+    changed("projectId", patch.projectId ?? undefined, issue.projectId, patch.projectId);
+  }
+  if (patch.parentIssueId !== undefined) {
+    if (patch.parentIssueId !== null) {
+      await validateParent(ctx, access, patch.parentIssueId, issue.id);
+    }
+    changed(
+      "parentIssueId",
+      patch.parentIssueId ?? undefined,
+      issue.parentIssueId,
+      patch.parentIssueId,
+    );
+  }
+  if (patch.estimate !== undefined) {
+    if (patch.estimate !== null) validateEstimate(patch.estimate);
+    changed("estimate", patch.estimate ?? undefined, issue.estimate, patch.estimate);
+  }
+  if (patch.startDate !== undefined && patch.startDate !== null) {
+    validateDate(patch.startDate, "startDate");
+  }
+  if (patch.dueDate !== undefined && patch.dueDate !== null) validateDate(patch.dueDate, "dueDate");
+  if (patch.startDate !== undefined) {
+    changed("startDate", patch.startDate ?? undefined, issue.startDate, patch.startDate);
+  }
+  if (patch.dueDate !== undefined) {
+    changed("dueDate", patch.dueDate ?? undefined, issue.dueDate, patch.dueDate);
+  }
+  validateDateOrder(
+    "startDate" in set ? (set.startDate as string | undefined) : issue.startDate,
+    "dueDate" in set ? (set.dueDate as string | undefined) : issue.dueDate,
+    "startDate",
+    "dueDate",
+  );
+  if (patch.sortKey !== undefined)
+    changed("sortKey", validateSortKey(patch.sortKey), issue.sortKey);
+
+  if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
+  if (Object.keys(set).length === 0) return { rev: issue.rev };
+
+  const now = Date.now();
+  if (status !== null && "statusId" in set) {
+    const completion = completionFor(status.category, now);
+    // A same-kind status change keeps the first timestamp.
+    const completedAt =
+      completion.completedAt !== undefined ? (issue.completedAt ?? now) : undefined;
+    const canceledAt = completion.canceledAt !== undefined ? (issue.canceledAt ?? now) : undefined;
+    changed("completedAt", completedAt, issue.completedAt, completedAt ?? null);
+    changed("canceledAt", canceledAt, issue.canceledAt, canceledAt ?? null);
+  }
+
+  const rev = issue.rev + 1;
+  await ctx.db.patch(issue._id, { ...set, rev, updatedAt: now });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    kind: "update",
+    scopeKey: issue.scopeKey as ScopeKey,
+    rootKind: "issue",
+    rootId: issue.id,
+    rootRev: rev,
+    entityKind: "issue",
+    entityId: issue.id,
+    patch: opPatch,
+  });
+  return { rev };
+}
+
+export async function applyIssueArchive(
+  ctx: WriteCtx,
+  access: Access,
+  input: { issueId: string },
+  meta: OperationMeta,
+): Promise<{ rev: number }> {
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey))
+    throw appError("FORBIDDEN", "No write access to this team");
+  if (issue.archivedAt !== undefined) return { rev: issue.rev };
+
+  const now = Date.now();
+  const rev = issue.rev + 1;
+  await ctx.db.patch(issue._id, { archivedAt: now, rev, updatedAt: now });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    kind: "archive",
+    scopeKey: issue.scopeKey as ScopeKey,
+    rootKind: "issue",
+    rootId: issue.id,
+    rootRev: rev,
+    entityKind: "issue",
+    entityId: issue.id,
+    patch: { archivedAt: now },
+  });
+  return { rev };
+}
+
+const appMeta = (access: Access, operationId: string): OperationMeta => ({
+  operationId,
+  source: "app",
+  actor: access.actor,
+});
+
+export async function createIssue(
+  ctx: WriteCtx,
+  access: Access,
+  input: IssueCreateInput & { operationId: string },
+): Promise<{ issueId: string; number: number; key: string }> {
+  const { operationId, ...rest } = input;
+  const team = await loadTeam(ctx, access, input.teamId);
+  if (!canWrite(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  const replay = await findReplay(ctx, access, operationId, {
+    kind: "create",
+    rootKind: "issue",
+    rootId: input.issueId,
+    scopeKey: scopeKey.team(team.id),
+  });
+  requireLogicalId(operationId, "operationId");
+  if (replay !== null) {
+    const workspace = await workspaceOf(ctx, access);
+    const number = (replay.patch as { number: number }).number;
+    return {
+      issueId: input.issueId,
+      number,
+      key: formatIssueKey(workspace.issuePrefix, number),
+    };
+  }
+  const { issueId, number, key } = await applyIssueCreate(
+    ctx,
+    access,
+    rest,
+    appMeta(access, operationId),
+  );
+  return { issueId, number, key };
+}
+
+export async function updateIssue(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; issueId: string; patch: IssuePatch },
+): Promise<{ rev: number }> {
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "issue",
+    rootId: input.issueId,
+  });
+  if (replay !== null) return { rev: replay.rootRev ?? 0 };
+  requireLogicalId(input.operationId, "operationId");
+  return await applyIssueUpdate(ctx, access, input, appMeta(access, input.operationId));
+}
+
+export async function archiveIssue(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; issueId: string },
+): Promise<null> {
+  const issue = await loadIssue(ctx, access, input.issueId);
+  if (!canWrite(access, issue.scopeKey)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "archive",
+    rootKind: "issue",
+    rootId: input.issueId,
+  });
+  if (replay !== null) return null;
+  requireLogicalId(input.operationId, "operationId");
+  await applyIssueArchive(ctx, access, input, appMeta(access, input.operationId));
+  return null;
+}
+
+async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
+  const team = await loadTeam(ctx, access, teamId);
+  if (!canRead(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No read access to this team");
+  }
+  return team;
+}
+
+export async function listTeamIssues(
+  ctx: ReadCtx,
+  access: Access,
+  input: { teamId: string; includeArchived?: boolean },
+): Promise<IssueView[]> {
+  const team = await requireReadableTeam(ctx, access, input.teamId);
+  const workspace = await workspaceOf(ctx, access);
+  const rows = await ctx.db
+    .query("issues")
+    .withIndex("by_ws_team_sort", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("teamId", team.id),
+    )
+    .collect();
+  return rows
+    .filter((row) => input.includeArchived === true || row.archivedAt === undefined)
+    .sort(bySortKey)
+    .map((row) => toIssueView(row, workspace.issuePrefix));
+}
+
+export async function getIssueByKey(
+  ctx: ReadCtx,
+  access: Access,
+  input: { key: string },
+): Promise<IssueView | null> {
+  const parsed = parseIssueKey(input.key);
+  if (parsed === null) return null;
+  const workspace = await workspaceOf(ctx, access);
+  if (
+    parsed.prefix !== workspace.issuePrefix &&
+    !workspace.previousPrefixes.includes(parsed.prefix)
+  ) {
+    return null;
+  }
+  const row = await ctx.db
+    .query("issues")
+    .withIndex("by_ws_number", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("number", parsed.number),
+    )
+    .first();
+  return row === null ? null : toIssueView(row, workspace.issuePrefix);
+}
+
+export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { issueId: string }) {
+  const issue = await loadIssue(ctx, access, input.issueId);
+  const ops = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) => q.eq("workspaceId", access.workspaceId).eq("rootId", issue.id))
+    .collect();
+  const kept = ops
+    .filter(
+      (op) =>
+        op.rootKind === "issue" &&
+        (op.kind === "create" || op.kind === "update" || op.kind === "archive"),
+    )
+    .sort((a, b) => b.seq - a.seq)
+    .slice(0, ACTIVITY_LIMIT);
+
+  const names = new Map<string, string>();
+  const nameOf = async (actor: { kind: string; id: string }): Promise<string> => {
+    if (actor.kind === "system") return "System";
+    if (actor.kind !== "member") return actor.id;
+    const cached = names.get(actor.id);
+    if (cached !== undefined) return cached;
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_logical_id", (q) => q.eq("id", actor.id))
+      .first();
+    const name =
+      member === null || member.status === "removed" ? "Former member" : member.displayName;
+    names.set(actor.id, name);
+    return name;
+  };
+  const result = [];
+  for (const op of kept) {
+    result.push({
+      seq: op.seq,
+      kind: op.kind,
+      actor: { kind: op.actor.kind, id: op.actor.id, name: await nameOf(op.actor) },
+      patch: op.patch,
+      createdAt: op.createdAt,
+    });
+  }
+  return result;
+}

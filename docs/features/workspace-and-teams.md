@@ -20,7 +20,7 @@ A workspace holds members, each with a workspace role (`owner`, `admin` or `memb
 
 ## How it works
 
-- `createWorkspace` (`model/workspaces.ts`) inserts the workspace, its issue counter, the creator as an active `owner` with `accessVersion` 1, and a first team with the creator as its `lead`.
+- `createWorkspace` (`model/workspaces.ts`) inserts the workspace, its issue counter, the creator as an active `owner` with `accessVersion` 1, and a first team with the creator as its `lead`. Every new team, this one included, also gets its seven default statuses (`issues.md`).
 - Admin means `owner` or `admin` (`lib/guard.ts`). Only an owner changes a role. Admins suspend, reactivate or remove members, but only an owner may act on an owner (`model/members.ts`, `requireMayActOn`).
 - `assertKeepsAnOwner` (`model/access.ts`) throws `LAST_OWNER` when a change would leave no active owner. Suspended owners do not count.
 - Team membership lives in `teamMembers` rows with a `lead` or `member` role. Creating a team needs an admin. Managing a team (`updateTeam`, `addTeamMember`, `setTeamMemberRole`) needs an admin or a lead of that team (`requireTeamManager`). A member may remove themselves.
