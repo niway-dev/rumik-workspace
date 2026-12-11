@@ -1,0 +1,231 @@
+import type {
+  AccessState,
+  ILocalStore,
+  LocalBatch,
+  LocalRow,
+  OutboxItem,
+  RejectedItem,
+} from "@rumik/domain/repositories";
+import {
+  commands,
+  type LocalBatchDto,
+  type LocalRowDto,
+  type OutboxItemDto,
+  type RejectedItemDto,
+} from "../bindings";
+
+/** The subset of the generated bindings this adapter needs, injectable for tests. */
+export type ReplicaCommands = Pick<
+  typeof commands,
+  | "replicaOpen"
+  | "replicaClose"
+  | "replicaClear"
+  | "replicaGetAccessState"
+  | "replicaSetAccessState"
+  | "replicaGetCursors"
+  | "replicaApplyBatch"
+  | "replicaPurgeScope"
+  | "replicaGetRow"
+  | "replicaListRows"
+  | "replicaSearchIssues"
+  | "replicaEnqueue"
+  | "replicaListOutbox"
+  | "replicaRemoveOutbox"
+  | "replicaBumpAttempts"
+  | "replicaReject"
+  | "replicaListRejected"
+  | "replicaDismissRejected"
+  | "replicaListPendingHydration"
+  | "replicaGetChildHead"
+>;
+
+export type ReplicaProfile = { deploymentUrl: string; userId: string; workspaceId: string };
+
+/**
+ * specta types an `f64` as `number | null` (serde turns NaN into null). The core only
+ * sends finite numbers, so a null here is a broken contract.
+ */
+function num(value: number | null, field: string): number {
+  if (value === null) throw new Error(`replica ${field} is missing`);
+  return value;
+}
+
+function toRow(dto: LocalRowDto): LocalRow {
+  return {
+    table: dto.table,
+    id: dto.id,
+    scopeKey: dto.scopeKey,
+    rev: num(dto.rev, "rev"),
+    data: JSON.parse(dto.dataJson) as Record<string, unknown>,
+  };
+}
+
+function toRowDto(row: LocalRow): LocalRowDto {
+  return {
+    table: row.table,
+    id: row.id,
+    scopeKey: row.scopeKey,
+    rev: row.rev,
+    dataJson: JSON.stringify(row.data),
+  };
+}
+
+function toItem(dto: OutboxItemDto): OutboxItem {
+  return {
+    operationId: dto.operationId,
+    fn: dto.fn,
+    args: JSON.parse(dto.argsJson) as Record<string, unknown>,
+    scopeKey: dto.scopeKey,
+    createdAt: num(dto.createdAt, "createdAt"),
+    attempts: num(dto.attempts, "attempts"),
+  };
+}
+
+function toItemDto(item: OutboxItem): OutboxItemDto {
+  return {
+    operationId: item.operationId,
+    fn: item.fn,
+    argsJson: JSON.stringify(item.args),
+    scopeKey: item.scopeKey,
+    createdAt: item.createdAt,
+    attempts: item.attempts,
+  };
+}
+
+function toRejected(dto: RejectedItemDto): RejectedItem {
+  return {
+    ...toItem(dto),
+    code: dto.code,
+    message: dto.message,
+    rejectedAt: num(dto.rejectedAt, "rejectedAt"),
+  };
+}
+
+function toBatchDto(batch: LocalBatch): LocalBatchDto {
+  return {
+    upserts: batch.upserts.map(toRowDto),
+    deletes: batch.deletes,
+    cursor: batch.cursor ?? null,
+    hydrate: batch.hydrate ?? [],
+    hydrated: batch.hydrated ?? [],
+    childHeads: batch.childHeads ?? [],
+    childHeadDeletes: batch.childHeadDeletes ?? [],
+  };
+}
+
+/**
+ * The desktop's `ILocalStore`: the sync engine runs in the webview and this adapter hands
+ * every call to the Rust replica (`src-tauri/src/replica`), which owns one SQLite file per
+ * profile. It owns no SQL: each method is one typed command, and the profile key the Rust
+ * side returned from `replicaOpen` travels with every call.
+ */
+export class TauriLocalStore implements ILocalStore {
+  private constructor(
+    private readonly native: ReplicaCommands,
+    private readonly key: string,
+  ) {}
+
+  /** Opens (creating if needed) the replica of one profile and returns its store. */
+  static async open(
+    profile: ReplicaProfile,
+    native: ReplicaCommands = commands,
+  ): Promise<TauriLocalStore> {
+    const key = await native.replicaOpen(
+      profile.deploymentUrl,
+      profile.userId,
+      profile.workspaceId,
+    );
+    return new TauriLocalStore(native, key);
+  }
+
+  /** Drops the connection (not the file). Not part of `ILocalStore`. */
+  async close(): Promise<void> {
+    await this.native.replicaClose(this.key);
+  }
+
+  async clear(): Promise<void> {
+    await this.native.replicaClear(this.key);
+  }
+
+  async getAccessState(): Promise<AccessState | null> {
+    const state = await this.native.replicaGetAccessState(this.key);
+    return state === null
+      ? null
+      : { accessVersion: num(state.accessVersion, "accessVersion"), scopes: state.scopes };
+  }
+
+  async setAccessState(state: AccessState): Promise<void> {
+    await this.native.replicaSetAccessState(this.key, state);
+  }
+
+  async getCursors(): Promise<Record<string, number>> {
+    const cursors = await this.native.replicaGetCursors(this.key);
+    return Object.fromEntries(cursors.map((c) => [c.scopeKey, num(c.seq, "seq")]));
+  }
+
+  async applyBatch(batch: LocalBatch): Promise<void> {
+    await this.native.replicaApplyBatch(this.key, toBatchDto(batch));
+  }
+
+  async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
+    await this.native.replicaPurgeScope(this.key, scopeKey, rejectedAt);
+  }
+
+  getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {
+    return this.native.replicaGetChildHead(this.key, rootId, child);
+  }
+
+  async getRow(table: string, id: string): Promise<LocalRow | null> {
+    const row = await this.native.replicaGetRow(this.key, table, id);
+    return row === null ? null : toRow(row);
+  }
+
+  async listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]> {
+    const rows = await this.native.replicaListRows(
+      this.key,
+      table,
+      filter === undefined ? null : { scopeKey: filter.scopeKey ?? null },
+    );
+    return rows.map(toRow);
+  }
+
+  async searchIssues(text: string): Promise<LocalRow[]> {
+    return (await this.native.replicaSearchIssues(this.key, text)).map(toRow);
+  }
+
+  async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+    await this.native.replicaEnqueue(
+      this.key,
+      toItemDto(item),
+      optimistic === undefined ? null : toRowDto(optimistic),
+    );
+  }
+
+  async listOutbox(): Promise<OutboxItem[]> {
+    return (await this.native.replicaListOutbox(this.key)).map(toItem);
+  }
+
+  async removeOutbox(operationId: string): Promise<void> {
+    await this.native.replicaRemoveOutbox(this.key, operationId);
+  }
+
+  async bumpAttempts(operationId: string): Promise<number> {
+    return num(await this.native.replicaBumpAttempts(this.key, operationId), "attempts");
+  }
+
+  async reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void> {
+    await this.native.replicaReject(this.key, toItemDto(item), code, message, rejectedAt);
+  }
+
+  async listRejected(): Promise<RejectedItem[]> {
+    return (await this.native.replicaListRejected(this.key)).map(toRejected);
+  }
+
+  async dismissRejected(operationId: string): Promise<void> {
+    await this.native.replicaDismissRejected(this.key, operationId);
+  }
+
+  async listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {
+    return this.native.replicaListPendingHydration(this.key);
+  }
+}

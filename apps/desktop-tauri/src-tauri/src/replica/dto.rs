@@ -1,0 +1,118 @@
+//! The replica's IPC types. They mirror the TypeScript `LocalStore` types: numbers
+//! are `f64` (a plain `number` in TypeScript, exact up to 2^53) and JSON documents
+//! travel as text, so the Rust side never needs a schema for a synced row.
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalRowDto {
+    pub table: String,
+    pub id: String,
+    pub scope_key: String,
+    pub rev: f64,
+    pub data_json: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RowKeyDto {
+    pub table: String,
+    pub id: String,
+}
+
+/// A root to fetch later (`hydrate`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RootRefDto {
+    pub root_kind: String,
+    pub root_id: String,
+    pub scope_key: String,
+}
+
+/// A root whose hydration is done (`hydrated`) or still pending.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RootKeyDto {
+    pub root_kind: String,
+    pub root_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorDto {
+    pub scope_key: String,
+    pub seq: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildHeadDto {
+    pub root_id: String,
+    pub child: String,
+    pub head_rev: f64,
+    pub scope_key: String,
+}
+
+/// One atomic write. Every list may be absent in TypeScript, so each defaults to empty.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBatchDto {
+    #[serde(default)]
+    pub upserts: Vec<LocalRowDto>,
+    #[serde(default)]
+    pub deletes: Vec<RowKeyDto>,
+    #[serde(default)]
+    pub cursor: Option<CursorDto>,
+    #[serde(default)]
+    pub hydrate: Vec<RootRefDto>,
+    #[serde(default)]
+    pub hydrated: Vec<RootKeyDto>,
+    #[serde(default)]
+    pub child_heads: Vec<ChildHeadDto>,
+    #[serde(default)]
+    pub child_head_deletes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxItemDto {
+    pub operation_id: String,
+    #[serde(rename = "fn")]
+    pub fn_name: String,
+    pub args_json: String,
+    pub scope_key: String,
+    pub created_at: f64,
+    pub attempts: f64,
+}
+
+/// An outbox item the server refused or a purge removed. The fields are written out
+/// instead of flattened so the generated TypeScript stays a plain object type.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RejectedItemDto {
+    pub operation_id: String,
+    #[serde(rename = "fn")]
+    pub fn_name: String,
+    pub args_json: String,
+    pub scope_key: String,
+    pub created_at: f64,
+    pub attempts: f64,
+    pub code: String,
+    pub message: String,
+    pub rejected_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessStateDto {
+    pub access_version: f64,
+    pub scopes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RowFilterDto {
+    pub scope_key: Option<String>,
+}

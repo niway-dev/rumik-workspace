@@ -1,13 +1,15 @@
 ---
 title: Desktop app (Tauri)
 description: Local-first Tauri 2 desktop client that runs the shared use cases in the webview over a Rust SQLite core
-lastVerified: 2026-12-09
+lastVerified: 2026-12-10
 paths:
   - apps/desktop-tauri
   - apps/desktop-tauri/src-tauri/src/bindings.rs
   - apps/desktop-tauri/src/bindings.ts
   - apps/desktop-tauri/src-tauri/tauri.conf.json
   - apps/desktop-tauri/src-tauri/capabilities/default.json
+  - apps/desktop-tauri/src-tauri/src/replica
+  - apps/desktop-tauri/src/infrastructure/tauri-local-store.ts
 ---
 
 ## What it does
@@ -24,6 +26,16 @@ A desktop app that keeps everything on the device: todos in a SQLite file, setti
 - `updater.rs` (release builds only) checks the endpoint in `tauri.conf.json` on launch, downloads and installs in the background, and the new version runs from the next launch. A failed check is logged, never fatal.
 - Shared packages (`domain`, `application`, `i18n`, `tokens`) are devDependencies that Vite bundles into `dist/`.
 
+## Replica
+
+The per-profile replica is what `ILocalStore` keeps on disk (the sync engine and its ports are in [scoped-sync](scoped-sync.md)). The sign-in, the engine start and the screens that use it land in later changes; today the store exists and is tested, nothing opens it yet.
+
+- **Files:** one SQLite file per profile at `<app data>/replicas/<key>`, where the key (also the profile key every command takes) is the first 32 hex characters of `sha256(deploymentUrl \n userId \n workspaceId)` plus `.db`. Two users or two workspaces never share a file. One profile is open at a time: opening another key replaces the connection and leaves the first file on disk. The Todo starter keeps its own `app.db`.
+- **Schema** (`src-tauri/src/replica/schema.rs`, its own `REPLICA_MIGRATIONS` and `user_version`; a file with a higher version than the build knows is refused with "Replica was written by a newer version"): `rows (tbl, id, scope_key, rev, data)` holds every synced table as a JSON document, with a `json_valid` CHECK. Beside it: `sync_cursors`, `access_state`, `outbox`, `rejected_outbox`, `pending_hydration`, `child_heads`, and `issue_search`, an FTS5 index of `title` and `body` (`unicode61 remove_diacritics 2`), with `issue_search_ids` giving each issue id the rowid of its search row.
+- **Commands:** one per `ILocalStore` method (`replica_*`), each taking the profile key first; `TauriLocalStore` (`src/infrastructure/tauri-local-store.ts`) maps them to the port. DTOs carry JSON as text (`dataJson`, `argsJson`) and numbers as `f64`. Commands are `async` so a bootstrap batch of thousands of rows does not block the main thread.
+- **Search:** `apply_batch` keeps `issue_search` in step with `rows` inside the same transaction. An issue upsert sets the title (folded by `fold_title`, the Rust twin of `titleWords`; both assert `titleWords.fixture.json`) and the issue's scope; a body upsert sets the body text (the one place Rust parses a row, walking the ProseMirror JSON to plain text); deleting a body clears only the body. `search_issues` matches the `title` column only, every word as a prefix, newest first, at most 50. Non-Latin scripts are not folded or tested: a known limit.
+- **Purge:** `purge_scope` deletes the scope's rows, search rows, cursor, pending hydration and child heads, and moves its outbox items to `rejected_outbox` as `ACCESS_LOST`, in one transaction.
+
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
@@ -37,10 +49,14 @@ A desktop app that keeps everything on the device: todos in a SQLite file, setti
 - **tauri-specta for typed IPC, pinned:** command wrappers cannot drift from Rust signatures. `specta`, `specta-typescript` and `tauri-specta` are release candidates pinned with `=` and bumped together. _Rejected:_ `ts-rs` (types only, hand-written wrappers). _Reopen when:_ tauri-specta ships a stable 2.x.
 - **Updates from GitHub Releases:** the endpoint is `releases/latest/download/latest.json`, so no bucket or extra secret. _Rejected:_ mirroring the feed to object storage. _Reopen when:_ releases move off GitHub.
 - **Updater key separate from Apple signing:** `createUpdaterArtifacts` is false in `tauri.conf.json` so a local bundle works without the private key; the release workflow turns it on. _Rejected:_ artifacts on for every build (each local bundle would need the private key). _Reopen when:_ bundles are built anywhere but the release workflow.
+- **One generic `rows` table for every synced table:** the engine already handles rows as JSON documents, so a new synced field or table needs no migration and Rust never mirrors a Convex schema. _Rejected:_ one SQLite table per synced Convex table (a Rust struct, a migration and a DTO for every schema change). _Reopen when:_ a query needs an index on a field inside `data` that `json_extract` cannot serve fast enough.
+- **FTS5 rows are found through `issue_search_ids`, not by scanning:** FTS5 cannot index an `UNINDEXED` column, so looking a search row up by issue id scanned the whole index on every upsert; 5,000 issues in one batch took 4.7 s (debug build) and grew with the square of the issue count. With a rowid per id it took 0.3 s. _Rejected:_ the lookup by `WHERE id = ?`. _Reopen when:_ search moves to a different index.
+- **Closing a profile that is not open is a no-op:** sign-out can always call `replica_close`. Every other command fails with "Replica is not open" for a key that is not the open one. _Rejected:_ an error on close (sign-out would need to know the state first). _Reopen when:_ a caller needs to tell the two cases apart.
 - **Local single user:** `LOCAL_USER_ID` is a TS constant while Rust still takes `user_id`, keeping the port's shape. _Rejected:_ dropping `user_id` from the Rust commands (changes the port and forces a rewrite when accounts arrive). _Reopen when:_ the app gains accounts or sync.
 
 ## Gotchas
 
+- **One `TauriLocalStore` per profile, closed after the engine stops:** the profile key is the file name, so two stores opened for the same profile share one key and one connection, and closing either drops it for both. The sign-in change that opens the store must hold a single instance per profile and call `close()` only after `engine.idle()`. _Reopen when:_ a caller needs overlapping handles (give each open its own token).
 - **One React:** `vite.config.ts` and `vitest.config.ts` dedupe `react` and `react-dom`. Without it a workspace package can resolve its own copy and the window renders blank with a null dispatcher.
 - **`dev` vs `dev:renderer`:** `dev` runs `tauri dev`, whose `beforeDevCommand` runs `dev:renderer`. Pointing it at `dev` recurses. Vite must keep port 1420 (`strictPort`) to match `devUrl`.
 - **Migrations are append-only:** never edit a shipped step in `db.rs`.

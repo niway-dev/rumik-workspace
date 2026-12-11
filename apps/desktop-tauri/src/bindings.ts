@@ -32,6 +32,43 @@ export const commands = {
 	settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
 	settingsSetLocale: (locale: Locale) => __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
 	settingsSetTheme: (theme: ThemePreference) => __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
+	replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) => __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
+	replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
+	replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
+	replicaGetAccessState: (profileKey: string) => __TAURI_INVOKE<{
+	accessVersion: number | null,
+	scopes: string[],
+} | null>("replica_get_access_state", { profileKey }),
+	replicaSetAccessState: (profileKey: string, state: AccessStateDto) => __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
+	replicaGetCursors: (profileKey: string) => __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
+	replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) => __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
+	replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
+	replicaGetRow: (profileKey: string, table: string, id: string) => __TAURI_INVOKE<{
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
+} | null>("replica_get_row", { profileKey, table, id }),
+	replicaListRows: (profileKey: string, table: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
+	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
+	replicaEnqueue: (profileKey: string, item: OutboxItemDto, optimistic: {
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
+} | null) => __TAURI_INVOKE<null>("replica_enqueue", { profileKey, item, optimistic }),
+	replicaListOutbox: (profileKey: string) => __TAURI_INVOKE<OutboxItemDto[]>("replica_list_outbox", { profileKey }),
+	replicaRemoveOutbox: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_remove_outbox", { profileKey, operationId }),
+	replicaBumpAttempts: (profileKey: string, operationId: string) => __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
+	replicaReject: (profileKey: string, item: OutboxItemDto, code: string, messageText: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
+	replicaListRejected: (profileKey: string) => __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
+	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
+	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
+	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
 };
 
 /** Events */
@@ -40,6 +77,11 @@ export const events = {
 };
 
 /* Types */
+export type AccessStateDto = {
+	accessVersion: number | null,
+	scopes: string[],
+};
+
 export type AppSettings = {
 	locale: Locale,
 	theme: ThemePreference,
@@ -52,6 +94,37 @@ export type AppSettings = {
  */
 export type CategoryPatch = { kind: "keep" } | { kind: "set"; value: string | null };
 
+export type ChildHeadDto = {
+	rootId: string,
+	child: string,
+	headRev: number | null,
+	scopeKey: string,
+};
+
+export type CursorDto = {
+	scopeKey: string,
+	seq: number | null,
+};
+
+/**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */
+export type LocalBatchDto = {
+	upserts?: LocalRowDto[],
+	deletes?: RowKeyDto[],
+	cursor?: CursorDto | null,
+	hydrate?: RootRefDto[],
+	hydrated?: RootKeyDto[],
+	childHeads?: ChildHeadDto[],
+	childHeadDeletes?: string[],
+};
+
+export type LocalRowDto = {
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
+};
+
 /**
  *  Mirrors `SUPPORTED_LOCALES` in `@rumik/i18n`. The renderer
  *  asserts at compile time that the generated type and the package's `Locale`
@@ -63,6 +136,53 @@ export type NewTodo = {
 	title: string,
 	categoryId: string | null,
 	userId: string,
+};
+
+export type OutboxItemDto = {
+	operationId: string,
+	fn: string,
+	argsJson: string,
+	scopeKey: string,
+	createdAt: number | null,
+	attempts: number | null,
+};
+
+/**
+ *  An outbox item the server refused or a purge removed. The fields are written out
+ *  instead of flattened so the generated TypeScript stays a plain object type.
+ */
+export type RejectedItemDto = {
+	operationId: string,
+	fn: string,
+	argsJson: string,
+	scopeKey: string,
+	createdAt: number | null,
+	attempts: number | null,
+	code: string,
+	message: string,
+	rejectedAt: number | null,
+};
+
+/**  A root whose hydration is done (`hydrated`) or still pending. */
+export type RootKeyDto = {
+	rootKind: string,
+	rootId: string,
+};
+
+/**  A root to fetch later (`hydrate`). */
+export type RootRefDto = {
+	rootKind: string,
+	rootId: string,
+	scopeKey: string,
+};
+
+export type RowFilterDto = {
+	scopeKey: string | null,
+};
+
+export type RowKeyDto = {
+	table: string,
+	id: string,
 };
 
 /**  Emitted to every window whenever settings change, wherever the change came from. */

@@ -1,0 +1,911 @@
+//! Tests of the per-profile replica. They call `ReplicaStore` directly on a temp
+//! file, so they need no Tauri runtime.
+
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use super::dto::*;
+use super::store::{plain_text, ReplicaStore};
+use super::{profile_file_name, ReplicaError, Replicas};
+
+fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rumik-replica-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn open() -> ReplicaStore {
+    ReplicaStore::open(&temp_dir().join("t.db")).unwrap()
+}
+
+fn row(table: &str, id: &str, scope: &str, data: serde_json::Value) -> LocalRowDto {
+    LocalRowDto {
+        table: table.into(),
+        id: id.into(),
+        scope_key: scope.into(),
+        rev: 1.0,
+        data_json: data.to_string(),
+    }
+}
+
+fn issue(id: &str, scope: &str, title: &str, updated_at: f64) -> LocalRowDto {
+    row(
+        "issues",
+        id,
+        scope,
+        json!({ "id": id, "scopeKey": scope, "title": title, "updatedAt": updated_at }),
+    )
+}
+
+fn body(id: &str, scope: &str, content: serde_json::Value) -> LocalRowDto {
+    row(
+        "bodies",
+        id,
+        scope,
+        json!({ "rootId": id, "rev": 1, "headRev": 1, "schemaVersion": 1, "content": content }),
+    )
+}
+
+fn doc(text: &str) -> serde_json::Value {
+    json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] })
+}
+
+fn upserts(rows: Vec<LocalRowDto>) -> LocalBatchDto {
+    LocalBatchDto {
+        upserts: rows,
+        ..Default::default()
+    }
+}
+
+fn cursor(scope: &str, seq: f64) -> Option<CursorDto> {
+    Some(CursorDto {
+        scope_key: scope.into(),
+        seq,
+    })
+}
+
+fn item(operation_id: &str, scope: &str, created_at: f64) -> OutboxItemDto {
+    OutboxItemDto {
+        operation_id: operation_id.into(),
+        fn_name: "issues:update".into(),
+        args_json: json!({ "operationId": operation_id }).to_string(),
+        scope_key: scope.into(),
+        created_at,
+        attempts: 0.0,
+    }
+}
+
+fn ids(rows: Vec<LocalRowDto>) -> Vec<String> {
+    rows.into_iter().map(|r| r.id).collect()
+}
+
+fn search_ids(store: &ReplicaStore, text: &str) -> Vec<String> {
+    ids(store.search_issues(text).unwrap())
+}
+
+/// The raw `issue_search` row of an issue: `(title, body, scope_key)`.
+fn fts_row(store: &ReplicaStore, id: &str) -> Option<(String, String, String)> {
+    store
+        .conn
+        .query_row(
+            "SELECT title, body, scope_key FROM issue_search WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()
+}
+
+fn count(store: &ReplicaStore, table: &str) -> i64 {
+    store
+        .conn
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn purge_scope_empties_rows_search_and_cursor() {
+    let mut store = open();
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![
+                issue("a1", "team:A", "Alpha one", 1.0),
+                body("a1", "team:A", doc("details")),
+                issue("b1", "team:B", "Alpha two", 1.0),
+            ],
+            cursor: cursor("team:A", 7.0),
+            hydrate: vec![
+                RootRefDto {
+                    root_kind: "issue".into(),
+                    root_id: "ha".into(),
+                    scope_key: "team:A".into(),
+                },
+                RootRefDto {
+                    root_kind: "issue".into(),
+                    root_id: "hb".into(),
+                    scope_key: "team:B".into(),
+                },
+            ],
+            child_heads: vec![
+                ChildHeadDto {
+                    root_id: "a1".into(),
+                    child: "body".into(),
+                    head_rev: 3.0,
+                    scope_key: "team:A".into(),
+                },
+                ChildHeadDto {
+                    root_id: "b1".into(),
+                    child: "body".into(),
+                    head_rev: 4.0,
+                    scope_key: "team:B".into(),
+                },
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .apply_batch(&LocalBatchDto {
+            cursor: cursor("team:B", 2.0),
+            ..Default::default()
+        })
+        .unwrap();
+    store.enqueue(&item("o1", "team:A", 1.0), None).unwrap();
+    store.enqueue(&item("o2", "team:A", 2.0), None).unwrap();
+    store.enqueue(&item("o3", "team:B", 3.0), None).unwrap();
+
+    store.purge_scope("team:A", 500).unwrap();
+
+    assert_eq!(ids(store.list_rows("issues", None).unwrap()), ["b1"]);
+    assert!(store.list_rows("bodies", None).unwrap().is_empty());
+    assert_eq!(search_ids(&store, "alpha"), ["b1"]);
+    assert!(fts_row(&store, "a1").is_none());
+    assert_eq!(count(&store, "issue_search_ids"), 1);
+    let cursors = store.get_cursors().unwrap();
+    assert_eq!(cursors.len(), 1);
+    assert_eq!(cursors[0].scope_key, "team:B");
+    let pending = store.list_pending_hydration().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].root_id, "hb");
+    assert_eq!(store.get_child_head("a1", "body").unwrap(), None);
+    assert_eq!(store.get_child_head("b1", "body").unwrap(), Some(4));
+    let outbox: Vec<_> = store
+        .list_outbox()
+        .unwrap()
+        .into_iter()
+        .map(|i| i.operation_id)
+        .collect();
+    assert_eq!(outbox, ["o3"]);
+    let rejected = store.list_rejected().unwrap();
+    assert_eq!(
+        rejected
+            .iter()
+            .map(|i| i.operation_id.as_str())
+            .collect::<Vec<_>>(),
+        ["o1", "o2"]
+    );
+    assert_eq!(rejected[0].code, "ACCESS_LOST");
+    assert_eq!(rejected[0].message, "You lost access to this scope.");
+    assert_eq!(rejected[0].rejected_at, 500.0);
+    assert_eq!(rejected[0].args_json, item("o1", "team:A", 1.0).args_json);
+}
+
+#[test]
+fn exit_then_enter_and_enter_then_exit_keep_the_row() {
+    // Exit first: the engine deletes the row, then the enter upserts it in team:B.
+    let mut exit_first = open();
+    exit_first
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Moved issue", 1.0)]))
+        .unwrap();
+    exit_first
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "issues".into(),
+                id: "i1".into(),
+            }],
+            cursor: cursor("team:A", 8.0),
+            ..Default::default()
+        })
+        .unwrap();
+    exit_first
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![issue("i1", "team:B", "Moved issue", 2.0)],
+            cursor: cursor("team:B", 3.0),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Enter first: the enter upserts in team:B, and the later exit (whose from-scope no
+    // longer matches the row) only advances the cursor.
+    let mut enter_first = open();
+    enter_first
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Moved issue", 1.0)]))
+        .unwrap();
+    enter_first
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![issue("i1", "team:B", "Moved issue", 2.0)],
+            cursor: cursor("team:B", 3.0),
+            ..Default::default()
+        })
+        .unwrap();
+    enter_first
+        .apply_batch(&LocalBatchDto {
+            cursor: cursor("team:A", 8.0),
+            ..Default::default()
+        })
+        .unwrap();
+
+    for store in [&exit_first, &enter_first] {
+        let kept = store.get_row("issues", "i1").unwrap().unwrap();
+        assert_eq!(kept.scope_key, "team:B");
+        assert_eq!(search_ids(store, "moved"), ["i1"]);
+        assert_eq!(fts_row(store, "i1").unwrap().2, "team:B");
+    }
+    assert_eq!(count(&exit_first, "issue_search"), 1);
+    assert_eq!(count(&enter_first, "issue_search"), 1);
+}
+
+#[test]
+fn apply_batch_is_atomic() {
+    let mut store = open();
+    let result = store.apply_batch(&LocalBatchDto {
+        upserts: vec![
+            issue("i1", "team:A", "Valid", 1.0),
+            LocalRowDto {
+                data_json: "{".into(),
+                ..issue("i2", "team:A", "Broken", 1.0)
+            },
+        ],
+        cursor: cursor("team:A", 4.0),
+        ..Default::default()
+    });
+    assert!(result.is_err());
+    assert!(store.get_row("issues", "i1").unwrap().is_none());
+    assert!(store.get_cursors().unwrap().is_empty());
+    assert_eq!(count(&store, "issue_search"), 0);
+    assert_eq!(count(&store, "rows"), 0);
+}
+
+#[test]
+fn apply_batch_rejects_a_cursor_that_is_not_a_whole_number() {
+    let mut store = open();
+    for seq in [f64::NAN, -1.0, 1.5] {
+        let result = store.apply_batch(&LocalBatchDto {
+            upserts: vec![issue("i1", "team:A", "Valid", 1.0)],
+            cursor: cursor("team:A", seq),
+            ..Default::default()
+        });
+        assert!(result.is_err(), "seq {seq} must be refused");
+    }
+    assert!(store.get_row("issues", "i1").unwrap().is_none());
+}
+
+#[test]
+fn search_quotes_user_text() {
+    let mut store = open();
+    let mut rows = vec![
+        issue("q1", "team:A", "Fix quoted bug", 5.0),
+        issue("q2", "team:A", "Fix other", 5.0),
+        LocalRowDto {
+            data_json: json!({ "title": "Fix archived", "updatedAt": 5, "archivedAt": 3 })
+                .to_string(),
+            ..issue("q3", "team:A", "x", 5.0)
+        },
+    ];
+    // The body column must never match a title query.
+    rows.push(body("q2", "team:A", doc("secretword")));
+    store.apply_batch(&upserts(rows)).unwrap();
+
+    assert_eq!(search_ids(&store, "fix \"quoted"), ["q1"]);
+    assert_eq!(search_ids(&store, "\"fix\" -oth*"), ["q2"]);
+    assert_eq!(search_ids(&store, "fix*"), ["q1", "q2"]);
+    assert!(search_ids(&store, "\"").is_empty());
+    assert!(search_ids(&store, "   ").is_empty());
+    assert!(search_ids(&store, "NEAR(").is_empty());
+    assert!(search_ids(&store, "secretword").is_empty());
+}
+
+#[test]
+fn search_orders_and_limits_results() {
+    let mut store = open();
+    let mut rows = vec![
+        issue("b", "team:A", "Task", 5.0),
+        issue("a", "team:A", "Task", 5.0),
+        issue("c", "team:A", "Task", 9.0),
+    ];
+    for i in 0..60 {
+        rows.push(issue(&format!("z{i:02}"), "team:A", "Task", 1.0));
+    }
+    store.apply_batch(&upserts(rows)).unwrap();
+
+    let found = search_ids(&store, "task");
+    assert_eq!(found.len(), 50);
+    assert_eq!(found[..4], ["c", "a", "b", "z00"]);
+}
+
+#[test]
+fn profiles_use_separate_files() {
+    let a = profile_file_name("https://one.convex.cloud", "user-1", "ws-1");
+    let again = profile_file_name("https://one.convex.cloud", "user-1", "ws-1");
+    let other_workspace = profile_file_name("https://one.convex.cloud", "user-1", "ws-2");
+    let other_user = profile_file_name("https://one.convex.cloud", "user-2", "ws-1");
+    let other_deployment = profile_file_name("https://two.convex.cloud", "user-1", "ws-1");
+    assert_eq!(a, again);
+    assert_eq!(a.len(), 32 + ".db".len());
+    assert!(a.ends_with(".db"));
+    assert!(a[..32].chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(a, other_workspace);
+    assert_ne!(a, other_user);
+    assert_ne!(a, other_deployment);
+    // The separator keeps `("ab", "c")` apart from `("a", "bc")`.
+    assert_ne!(
+        profile_file_name("u", "ab", "c"),
+        profile_file_name("u", "a", "bc")
+    );
+
+    let dir = temp_dir();
+    let mut first = ReplicaStore::open(&dir.join(&a)).unwrap();
+    let second = ReplicaStore::open(&dir.join(&other_workspace)).unwrap();
+    first
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Only here", 1.0)]))
+        .unwrap();
+    assert!(second.get_row("issues", "i1").unwrap().is_none());
+    assert!(search_ids(&second, "only").is_empty());
+}
+
+#[test]
+fn replicas_refuse_a_key_that_is_not_open() {
+    let dir = temp_dir();
+    let replicas = Replicas::default();
+    let err = replicas.with("missing", |_| Ok(())).unwrap_err();
+    assert_eq!(err.to_string(), "Replica is not open");
+
+    let key = replicas.open("k1", &dir.join("one.db")).unwrap();
+    assert_eq!(key, "k1");
+    replicas
+        .with("k1", |s| {
+            s.apply_batch(&upserts(vec![issue("i1", "ws", "Kept", 1.0)]))
+        })
+        .unwrap();
+    // Opening the same key again reuses the connection: the path is not even looked at.
+    replicas.open("k1", &dir.join("never-created.db")).unwrap();
+    assert!(!dir.join("never-created.db").exists());
+    assert!(replicas
+        .with("k1", |s| s.get_row("issues", "i1"))
+        .unwrap()
+        .is_some());
+    // Opening another key replaces it: the first key is no longer open.
+    replicas.open("k2", &dir.join("two.db")).unwrap();
+    assert!(matches!(
+        replicas.with("k1", |_| Ok(())),
+        Err(ReplicaError::NotOpen)
+    ));
+    // Closing a key that is not the open one changes nothing.
+    replicas.close("k1");
+    assert!(replicas.with("k2", |_| Ok(())).is_ok());
+    replicas.close("k2");
+    assert!(matches!(
+        replicas.with("k2", |_| Ok(())),
+        Err(ReplicaError::NotOpen)
+    ));
+    // The first profile's data is still on disk.
+    let reopened = ReplicaStore::open(&dir.join("one.db")).unwrap();
+    assert!(reopened.get_row("issues", "i1").unwrap().is_some());
+}
+
+#[test]
+fn refuses_a_newer_schema() {
+    let path = temp_dir().join("newer.db");
+    let store = ReplicaStore::open(&path).unwrap();
+    store
+        .conn
+        .execute_batch("PRAGMA user_version = 99")
+        .unwrap();
+    drop(store);
+    let err = ReplicaStore::open(&path).err().expect("must refuse");
+    assert!(matches!(err, ReplicaError::NewerSchema));
+    assert_eq!(err.to_string(), "Replica was written by a newer version");
+    // Nothing ran: the version is untouched.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 99);
+}
+
+#[test]
+fn enqueue_with_optimistic_row_is_atomic() {
+    let mut store = open();
+    // An optimistic row whose JSON is invalid stores neither side.
+    let bad = LocalRowDto {
+        data_json: "{".into(),
+        ..issue("i1", "team:A", "Draft", 1.0)
+    };
+    assert!(store
+        .enqueue(&item("o1", "team:A", 1.0), Some(&bad))
+        .is_err());
+    assert!(store.list_outbox().unwrap().is_empty());
+    assert!(store.get_row("issues", "i1").unwrap().is_none());
+
+    // A duplicate operation id leaves no optimistic row.
+    store.enqueue(&item("o1", "team:A", 1.0), None).unwrap();
+    assert!(store
+        .enqueue(
+            &item("o1", "team:A", 2.0),
+            Some(&issue("i2", "team:A", "Second", 1.0))
+        )
+        .is_err());
+    assert!(store.get_row("issues", "i2").unwrap().is_none());
+    assert!(search_ids(&store, "second").is_empty());
+    assert_eq!(store.list_outbox().unwrap().len(), 1);
+
+    // The happy path stores both, and the optimistic issue is searchable.
+    store
+        .enqueue(
+            &item("o3", "team:A", 3.0),
+            Some(&issue("i3", "team:A", "Third draft", 1.0)),
+        )
+        .unwrap();
+    assert_eq!(store.list_outbox().unwrap().len(), 2);
+    assert_eq!(search_ids(&store, "third"), ["i3"]);
+}
+
+#[test]
+fn outbox_lists_in_created_at_order_and_rejects_an_item() {
+    let mut store = open();
+    store.enqueue(&item("late", "ws", 30.0), None).unwrap();
+    store.enqueue(&item("early", "ws", 10.0), None).unwrap();
+    store.enqueue(&item("mid", "ws", 20.0), None).unwrap();
+    let order: Vec<_> = store
+        .list_outbox()
+        .unwrap()
+        .into_iter()
+        .map(|i| i.operation_id)
+        .collect();
+    assert_eq!(order, ["early", "mid", "late"]);
+
+    let queued = item("mid", "ws", 20.0);
+    store
+        .reject(&queued, "VALIDATION", "Title is required", 99)
+        .unwrap();
+    assert_eq!(store.list_outbox().unwrap().len(), 2);
+    let rejected = store.list_rejected().unwrap();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].code, "VALIDATION");
+    assert_eq!(rejected[0].rejected_at, 99.0);
+    assert_eq!(rejected[0].args_json, queued.args_json);
+    store.dismiss_rejected("mid").unwrap();
+    assert!(store.list_rejected().unwrap().is_empty());
+    store.remove_outbox("early").unwrap();
+    assert_eq!(store.list_outbox().unwrap().len(), 1);
+}
+
+#[test]
+fn bump_attempts_counts() {
+    let mut store = open();
+    store.enqueue(&item("o1", "ws", 1.0), None).unwrap();
+    store.enqueue(&item("o2", "ws", 2.0), None).unwrap();
+    assert_eq!(store.bump_attempts("o1").unwrap(), 1);
+    assert_eq!(store.bump_attempts("o1").unwrap(), 2);
+    assert_eq!(store.bump_attempts("o2").unwrap(), 1);
+    let queue = store.list_outbox().unwrap();
+    assert_eq!(queue[0].attempts, 2.0);
+    assert_eq!(queue[1].attempts, 1.0);
+    assert!(store.bump_attempts("missing").is_err());
+}
+
+#[test]
+fn body_and_title_updates_merge_in_search() {
+    let mut store = open();
+    // The body arrives before its issue: an empty title, so search does not return it.
+    store
+        .apply_batch(&upserts(vec![body("i1", "team:A", doc("hello   world"))]))
+        .unwrap();
+    assert_eq!(
+        fts_row(&store, "i1").unwrap(),
+        ("".into(), "hello world".into(), "team:A".into())
+    );
+    assert!(search_ids(&store, "hello").is_empty());
+
+    // The issue fills the title and keeps the body.
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:B", "Alpha Café", 1.0)]))
+        .unwrap();
+    assert_eq!(
+        fts_row(&store, "i1").unwrap(),
+        ("alpha cafe".into(), "hello world".into(), "team:B".into())
+    );
+    assert_eq!(search_ids(&store, "alpha"), ["i1"]);
+
+    // A new title keeps the body.
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:B", "Beta", 2.0)]))
+        .unwrap();
+    assert_eq!(fts_row(&store, "i1").unwrap().1, "hello world");
+    assert!(search_ids(&store, "alpha").is_empty());
+
+    // Deleting the body clears only the body: the issue stays findable by title.
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "bodies".into(),
+                id: "i1".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        fts_row(&store, "i1").unwrap(),
+        ("beta".into(), "".into(), "team:B".into())
+    );
+    assert_eq!(search_ids(&store, "beta"), ["i1"]);
+
+    // Deleting the issue deletes its search row.
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "issues".into(),
+                id: "i1".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(fts_row(&store, "i1").is_none());
+    assert_eq!(count(&store, "issue_search"), 0);
+    assert_eq!(count(&store, "issue_search_ids"), 0);
+}
+
+#[test]
+fn a_title_that_is_missing_or_not_text_is_not_searchable() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            row("issues", "n1", "ws", json!({ "updatedAt": 1 })),
+            row("issues", "n2", "ws", json!({ "title": 42 })),
+            row("issues", "n3", "ws", json!({ "title": null })),
+        ]))
+        .unwrap();
+    assert_eq!(fts_row(&store, "n1").unwrap().0, "");
+    assert_eq!(fts_row(&store, "n2").unwrap().0, "");
+    assert_eq!(fts_row(&store, "n3").unwrap().0, "");
+    assert!(search_ids(&store, "42").is_empty());
+}
+
+#[test]
+fn search_folds_e_acute_and_n_tilde() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            issue("c1", "team:A", "Café", 3.0),
+            issue("c2", "team:A", "Año", 2.0),
+            issue("c3", "team:A", "Cafe", 1.0),
+        ]))
+        .unwrap();
+    assert_eq!(search_ids(&store, "cafe"), ["c1", "c3"]);
+    assert_eq!(search_ids(&store, "café"), ["c1", "c3"]);
+    assert_eq!(search_ids(&store, "CAF"), ["c1", "c3"]);
+    assert_eq!(search_ids(&store, "ano"), ["c2"]);
+    assert_eq!(search_ids(&store, "año"), ["c2"]);
+    assert!(search_ids(&store, "afe").is_empty());
+}
+
+#[test]
+fn fold_title_matches_the_fixture() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../packages/application/src/sync/__tests__/titleWords.fixture.json"
+    ))
+    .unwrap();
+    let inputs = fixture["inputs"].as_array().unwrap();
+    let expected = fixture["expected"].as_array().unwrap();
+    assert_eq!(inputs.len(), expected.len());
+    assert!(!inputs.is_empty());
+    for (input, want) in inputs.iter().zip(expected) {
+        let want: Vec<String> = want
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(super::store::fold_title(input.as_str().unwrap()), want);
+    }
+    assert!(super::store::fold_title("  -- !! ").is_empty());
+}
+
+#[test]
+fn move_updates_search_scope() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Portable", 1.0)]))
+        .unwrap();
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:B", "Portable", 2.0)]))
+        .unwrap();
+    assert_eq!(fts_row(&store, "i1").unwrap().2, "team:B");
+    store.purge_scope("team:A", 1).unwrap();
+    assert_eq!(search_ids(&store, "portable"), ["i1"]);
+    assert!(store.get_row("issues", "i1").unwrap().is_some());
+    store.purge_scope("team:B", 2).unwrap();
+    assert!(search_ids(&store, "portable").is_empty());
+}
+
+#[test]
+fn child_heads_hydration_and_cursors_round_trip() {
+    let mut store = open();
+    let head = |root: &str, child: &str, rev: f64| ChildHeadDto {
+        root_id: root.into(),
+        child: child.into(),
+        head_rev: rev,
+        scope_key: "team:A".into(),
+    };
+    store
+        .apply_batch(&LocalBatchDto {
+            child_heads: vec![head("i1", "body", 4.0), head("i1", "comments", 6.0)],
+            hydrate: vec![RootRefDto {
+                root_kind: "issue".into(),
+                root_id: "h1".into(),
+                scope_key: "team:A".into(),
+            }],
+            cursor: cursor("team:A", 4.0),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.get_child_head("i1", "body").unwrap(), Some(4));
+    assert_eq!(store.get_child_head("i1", "comments").unwrap(), Some(6));
+    assert_eq!(store.get_child_head("i2", "body").unwrap(), None);
+    // The newest write wins.
+    store
+        .apply_batch(&LocalBatchDto {
+            child_heads: vec![head("i1", "body", 9.0)],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.get_child_head("i1", "body").unwrap(), Some(9));
+    // A batch that deletes and sets heads of one root keeps the set.
+    store
+        .apply_batch(&LocalBatchDto {
+            child_heads: vec![head("i1", "body", 11.0)],
+            child_head_deletes: vec!["i1".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.get_child_head("i1", "body").unwrap(), Some(11));
+    assert_eq!(store.get_child_head("i1", "comments").unwrap(), None);
+    // Hydrated entries leave the pending list.
+    store
+        .apply_batch(&LocalBatchDto {
+            hydrated: vec![RootKeyDto {
+                root_kind: "issue".into(),
+                root_id: "h1".into(),
+            }],
+            cursor: cursor("team:A", 5.0),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(store.list_pending_hydration().unwrap().is_empty());
+    assert_eq!(store.get_cursors().unwrap()[0].seq, 5.0);
+}
+
+#[test]
+fn access_state_and_row_filters() {
+    let mut store = open();
+    assert!(store.get_access_state().unwrap().is_none());
+    store
+        .set_access_state(&AccessStateDto {
+            access_version: 3.0,
+            scopes: vec!["ws".into(), "team:A".into()],
+        })
+        .unwrap();
+    store
+        .set_access_state(&AccessStateDto {
+            access_version: 4.0,
+            scopes: vec!["ws".into()],
+        })
+        .unwrap();
+    let state = store.get_access_state().unwrap().unwrap();
+    assert_eq!(state.access_version, 4.0);
+    assert_eq!(state.scopes, ["ws"]);
+
+    store
+        .apply_batch(&upserts(vec![
+            issue("i1", "team:A", "One", 1.0),
+            issue("i2", "team:B", "Two", 1.0),
+        ]))
+        .unwrap();
+    assert_eq!(store.list_rows("issues", None).unwrap().len(), 2);
+    assert_eq!(
+        ids(store.list_rows("issues", Some("team:B")).unwrap()),
+        ["i2"]
+    );
+    let fetched = store.get_row("issues", "i1").unwrap().unwrap();
+    assert_eq!(fetched.scope_key, "team:A");
+    assert_eq!(fetched.rev, 1.0);
+    let data: serde_json::Value = serde_json::from_str(&fetched.data_json).unwrap();
+    assert_eq!(data["title"], "One");
+}
+
+#[test]
+fn clear_empties_every_table_and_keeps_the_store_usable() {
+    let mut store = open();
+    store
+        .set_access_state(&AccessStateDto {
+            access_version: 1.0,
+            scopes: vec!["ws".into()],
+        })
+        .unwrap();
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![
+                issue("i1", "ws", "Cleared", 1.0),
+                body("i1", "ws", doc("text")),
+            ],
+            cursor: cursor("ws", 1.0),
+            hydrate: vec![RootRefDto {
+                root_kind: "issue".into(),
+                root_id: "x".into(),
+                scope_key: "ws".into(),
+            }],
+            child_heads: vec![ChildHeadDto {
+                root_id: "i1".into(),
+                child: "body".into(),
+                head_rev: 1.0,
+                scope_key: "ws".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    store.enqueue(&item("o1", "ws", 1.0), None).unwrap();
+    let rejected = item("o2", "ws", 2.0);
+    store.enqueue(&rejected, None).unwrap();
+    store.reject(&rejected, "VALIDATION", "no", 1).unwrap();
+
+    store.clear().unwrap();
+
+    for table in [
+        "rows",
+        "sync_cursors",
+        "access_state",
+        "outbox",
+        "rejected_outbox",
+        "pending_hydration",
+        "child_heads",
+        "issue_search",
+        "issue_search_ids",
+    ] {
+        assert_eq!(count(&store, table), 0, "{table} must be empty");
+    }
+    assert!(search_ids(&store, "cleared").is_empty());
+    // The connection stays usable.
+    store
+        .apply_batch(&upserts(vec![issue("i2", "ws", "After clear", 1.0)]))
+        .unwrap();
+    assert_eq!(search_ids(&store, "after"), ["i2"]);
+}
+
+#[test]
+fn plain_text_walks_blocks_and_hard_breaks() {
+    let document = json!({
+        "type": "doc",
+        "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
+            { "type": "paragraph", "content": [
+                { "type": "text", "text": "a", "marks": [{ "type": "bold" }] },
+                { "type": "hardBreak" },
+                { "type": "text", "text": "b" }
+            ] },
+            { "type": "bulletList", "content": [
+                { "type": "listItem", "content": [
+                    { "type": "paragraph", "content": [{ "type": "text", "text": "item   one" }] }
+                ] }
+            ] }
+        ]
+    });
+    assert_eq!(plain_text(&document), "Hello a b item one");
+    assert_eq!(plain_text(&json!({ "type": "doc" })), "");
+    assert_eq!(plain_text(&json!(null)), "");
+}
+
+#[test]
+fn a_title_that_is_an_object_or_array_is_not_searchable() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            row(
+                "issues",
+                "n1",
+                "ws",
+                json!({ "title": ["alpha"], "updatedAt": 1 }),
+            ),
+            row(
+                "issues",
+                "n2",
+                "ws",
+                json!({ "title": { "x": "alpha" }, "updatedAt": 1 }),
+            ),
+            row(
+                "issues",
+                "n3",
+                "ws",
+                json!({ "title": true, "updatedAt": 1 }),
+            ),
+        ]))
+        .unwrap();
+    for id in ["n1", "n2", "n3"] {
+        assert_eq!(
+            fts_row(&store, id).unwrap().0,
+            "",
+            "{id} must index no title"
+        );
+    }
+    assert!(search_ids(&store, "alpha").is_empty());
+    assert!(search_ids(&store, "true").is_empty());
+}
+
+#[test]
+fn search_orders_a_missing_or_non_numeric_updated_at_as_zero() {
+    let mut store = open();
+    let data = |extra: serde_json::Value| {
+        let mut base = json!({ "title": "Task" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        base
+    };
+    store
+        .apply_batch(&upserts(vec![
+            row("issues", "d", "ws", data(json!({ "updatedAt": 5 }))),
+            row("issues", "c", "ws", data(json!({ "updatedAt": "zzz" }))),
+            row("issues", "b", "ws", data(json!({ "updatedAt": 0 }))),
+            row("issues", "a", "ws", data(json!({}))),
+        ]))
+        .unwrap();
+    // The in-memory store sorts anything that is not a number as 0, then by id.
+    assert_eq!(search_ids(&store, "task"), ["d", "a", "b", "c"]);
+}
+
+#[test]
+fn rejected_items_keep_their_attempts() {
+    let mut store = open();
+    store.enqueue(&item("o1", "ws", 1.0), None).unwrap();
+    for _ in 0..3 {
+        store.bump_attempts("o1").unwrap();
+    }
+    let counted = OutboxItemDto {
+        attempts: 3.0,
+        ..item("o1", "ws", 1.0)
+    };
+    store.reject(&counted, "INTERNAL", "boom", 100).unwrap();
+
+    store.enqueue(&item("o2", "team:A", 2.0), None).unwrap();
+    store.bump_attempts("o2").unwrap();
+    store.purge_scope("team:A", 200).unwrap();
+
+    let attempts: Vec<_> = store
+        .list_rejected()
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.operation_id, i.attempts))
+        .collect();
+    assert_eq!(attempts, [("o1".to_string(), 3.0), ("o2".to_string(), 1.0)]);
+}
+
+#[test]
+fn a_newer_schema_file_is_refused_before_any_pragma_changes_it() {
+    let path = temp_dir().join("newer-delete-mode.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mode: String = conn
+            .pragma_update_and_check(None, "journal_mode", "DELETE", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete");
+        conn.pragma_update(None, "user_version", 99).unwrap();
+    }
+    let err = ReplicaStore::open(&path).err().expect("must refuse");
+    assert!(matches!(err, ReplicaError::NewerSchema));
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mode: String = conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        mode, "delete",
+        "the refused file must keep its journal mode"
+    );
+}

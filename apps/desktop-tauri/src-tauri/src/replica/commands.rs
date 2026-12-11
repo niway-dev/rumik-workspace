@@ -1,0 +1,274 @@
+//! One typed command per `ILocalStore` method. Every command except `replica_open`
+//! takes the profile key first, and a key that is not the open one fails with
+//! "Replica is not open". Errors collapse to a message, like every other command.
+//!
+//! The commands are `async` so SQLite work runs on Tauri's async runtime instead of
+//! the main thread: a bootstrap batch holds thousands of rows.
+
+use tauri::{AppHandle, Manager, State};
+
+use super::dto::*;
+use super::store::to_int;
+use super::{profile_file_name, ReplicaError, Replicas};
+
+type CommandResult<T> = std::result::Result<T, String>;
+
+fn message(error: ReplicaError) -> String {
+    error.to_string()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_open(
+    app: AppHandle,
+    replicas: State<'_, Replicas>,
+    deployment_url: String,
+    user_id: String,
+    workspace_id: String,
+) -> CommandResult<String> {
+    let key = profile_file_name(&deployment_url, &user_id, &workspace_id);
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("replicas");
+    replicas.open(&key, &dir.join(&key)).map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_close(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<()> {
+    replicas.close(&profile_key);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_clear(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<()> {
+    replicas.with(&profile_key, |s| s.clear()).map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_access_state(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<Option<AccessStateDto>> {
+    replicas
+        .with(&profile_key, |s| s.get_access_state())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_set_access_state(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    state: AccessStateDto,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.set_access_state(&state))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_cursors(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<Vec<CursorDto>> {
+    replicas
+        .with(&profile_key, |s| s.get_cursors())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_apply_batch(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    batch: LocalBatchDto,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.apply_batch(&batch))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_purge_scope(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    scope_key: String,
+    rejected_at: f64,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| {
+            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)
+        })
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_row(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    table: String,
+    id: String,
+) -> CommandResult<Option<LocalRowDto>> {
+    replicas
+        .with(&profile_key, |s| s.get_row(&table, &id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_rows(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    table: String,
+    filter: Option<RowFilterDto>,
+) -> CommandResult<Vec<LocalRowDto>> {
+    let scope_key = filter.and_then(|f| f.scope_key);
+    replicas
+        .with(&profile_key, |s| s.list_rows(&table, scope_key.as_deref()))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_search_issues(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    text: String,
+) -> CommandResult<Vec<LocalRowDto>> {
+    replicas
+        .with(&profile_key, |s| s.search_issues(&text))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_enqueue(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    item: OutboxItemDto,
+    optimistic: Option<LocalRowDto>,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_outbox(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<Vec<OutboxItemDto>> {
+    replicas
+        .with(&profile_key, |s| s.list_outbox())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_remove_outbox(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    operation_id: String,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.remove_outbox(&operation_id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_bump_attempts(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    operation_id: String,
+) -> CommandResult<f64> {
+    replicas
+        .with(&profile_key, |s| s.bump_attempts(&operation_id))
+        .map(|attempts| attempts as f64)
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_reject(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    item: OutboxItemDto,
+    code: String,
+    message_text: String,
+    rejected_at: f64,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| {
+            s.reject(
+                &item,
+                &code,
+                &message_text,
+                to_int(rejected_at, "rejectedAt")?,
+            )
+        })
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_rejected(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<Vec<RejectedItemDto>> {
+    replicas
+        .with(&profile_key, |s| s.list_rejected())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_dismiss_rejected(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    operation_id: String,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.dismiss_rejected(&operation_id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_pending_hydration(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<Vec<RootKeyDto>> {
+    replicas
+        .with(&profile_key, |s| s.list_pending_hydration())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_child_head(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    root_id: String,
+    child: String,
+) -> CommandResult<Option<f64>> {
+    replicas
+        .with(&profile_key, |s| s.get_child_head(&root_id, &child))
+        .map(|head| head.map(|rev| rev as f64))
+        .map_err(message)
+}
