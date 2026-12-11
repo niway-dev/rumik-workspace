@@ -94,7 +94,7 @@ export function createSyncEngine(deps: {
   }
 
   function notify(): void {
-    for (const listener of [...listeners]) listener();
+    for (const listener of listeners) listener();
   }
 
   async function refreshCounts(): Promise<void> {

@@ -104,7 +104,7 @@ export class FakeTransport implements ISyncTransport {
     };
   }
   fireHeads() {
-    for (const watcher of [...this.watchers]) watcher();
+    for (const watcher of this.watchers) watcher();
   }
 }
 
