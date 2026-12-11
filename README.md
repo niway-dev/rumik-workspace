@@ -58,8 +58,9 @@ together. See [CLAUDE.md](CLAUDE.md) and [.claude/architecture.md](.claude/archi
 
 ```bash
 bun install
-# fill in each app's .env (or .env.local) next to its .env.schema, or run `bun run env:pull`
+infisical login && npx convex login   # once per machine
 bun run dev:convex:setup   # first run: link a local Convex deployment
+bun run setup              # writes each app's .env from Infisical dev, syncs Convex dev
 bun run dev:fullstack-convex
 bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system libraries
 ```

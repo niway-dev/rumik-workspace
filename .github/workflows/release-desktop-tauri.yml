@@ -19,6 +19,11 @@ name: Release Desktop (Tauri)
 #   TAURI_SIGNING_PRIVATE_KEY            updater signing key, from `bun run tauri signer generate`
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password
 #
+# Repository variables (not secrets) the build bakes into the app:
+#   VITE_CONVEX_URL, VITE_CONVEX_SITE_URL   the production Convex deployment
+#   VITE_WEB_URL                            the production web app, for the browser sign-in
+# Inventory: docs/features/env-config.md.
+#
 # Until those secrets exist this workflow fails, which is the intended
 # behaviour: releasing an unsigned desktop app is worse than not releasing one.
 #
@@ -178,6 +183,11 @@ jobs:
           # APPLE_API_KEY_PATH comes from GITHUB_ENV (previous step).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The server a released build talks to. Vite inlines VITE_* at build time, so these are
+          # baked into the app; they are repository variables, not secrets.
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WEB_URL: ${{ vars.VITE_WEB_URL }}
         with:
           projectPath: apps/desktop-tauri
           tauriScript: bun run tauri

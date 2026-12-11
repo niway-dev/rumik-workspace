@@ -45,7 +45,7 @@
     "build:no-cache": "turbo run build --force",
     "check-types": "turbo run check-types",
     "test": "turbo run test && bun run test:scripts",
-    "test:scripts": "bun test scripts/env-pull.test.ts scripts/env-check.test.ts",
+    "test:scripts": "bun test scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-check.test.ts",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
     "test:web": "turbo run test --filter=@rumik/web-ui",
     "test:desktop-tauri": "turbo run test --filter=desktop-tauri",
@@ -55,7 +55,9 @@
     "dev:convex": "turbo run dev -F @rumik/convex-api",
     "dev:convex:setup": "turbo run dev:setup -F @rumik/convex-api",
     "env:pull": "bun scripts/env-pull.ts",
-    "env:check": "bun scripts/env-check.ts"
+    "env:check": "bun scripts/env-check.ts",
+    "env:sync-convex": "bun scripts/env-sync-convex.ts",
+    "setup": "bun scripts/setup.ts"
   },
   "dependencies": {
     "zod": "catalog:"

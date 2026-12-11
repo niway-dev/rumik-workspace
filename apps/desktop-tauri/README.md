@@ -146,10 +146,10 @@ Already set for Rumik: `identifier` (`dev.rumik.workspace`), `productName` and t
 (`Rumik`), and the updater endpoint. The `identifier` keys the data directory and the update
 channel — changing it after the first release orphans existing installs' data.
 
-Replace the remaining placeholder before shipping:
-
-- `plugins.updater.pubkey` — generate a key pair with `bun run tauri signer generate`, put the
-  public key here, keep the private key secret.
+`plugins.updater.pubkey` holds the public half of the updater key pair. The private half and its
+password are `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` (Infisical `/signing`, GitHub environment
+`production`); replacing the key pair means updating both, and installs signed with the old key
+stop accepting updates.
 
 **In CI:** `.github/workflows/release-desktop-tauri.yml` runs `verify` and `verify:rust` on Linux
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),
@@ -163,8 +163,8 @@ not prerelease).
 release workflow turns them on.
 
 In release builds the app checks for an update on launch, downloads and installs it in the
-background, and runs the new version from the next launch. With the placeholder `pubkey` the check
-fails and is logged — never fatal. Dev builds skip it.
+background, and runs the new version from the next launch. A failed check is logged, never
+fatal. Dev builds skip it.
 
 Windows and Linux are not released; the workflow ends with notes on adding them.
 
