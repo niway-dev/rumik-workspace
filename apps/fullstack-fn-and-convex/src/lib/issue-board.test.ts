@@ -101,6 +101,18 @@ describe("buildBoard", () => {
     expect(todo[0]).toMatchObject({ draft: true, edited: false, clickable: false });
   });
 
+  it("keeps draft creates in seq order whatever order the ops arrive in", () => {
+    const create = (seq: number, id: string) =>
+      op(seq, {
+        opType: "create",
+        targetId: id,
+        baseRev: undefined,
+        patch: { issueId: id, teamId: TEAM, title: id, statusId: "s-todo" },
+      });
+    const board = buildBoard(base({ ops: [create(2, "second"), create(1, "first")] }));
+    expect(board[1]!.items.slice(0, 2).map((item) => item.title)).toEqual(["first", "second"]);
+  });
+
   it("applies an update op over the live row and flags it edited", () => {
     const board = buildBoard(
       base({ ops: [op(1, { patch: { priority: 1 } }), op(2, { patch: { title: "Renamed" } })] }),

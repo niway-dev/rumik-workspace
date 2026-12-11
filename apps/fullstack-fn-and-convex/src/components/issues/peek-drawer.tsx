@@ -231,7 +231,10 @@ function PeekBody({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               {statuses.map((row) => (
-                <DropdownMenuItem key={row.id} onClick={() => save({ statusId: row.id })}>
+                <DropdownMenuItem
+                  key={row.id}
+                  onClick={() => row.id !== view.statusId && save({ statusId: row.id })}
+                >
                   {row.name}
                 </DropdownMenuItem>
               ))}
@@ -250,7 +253,10 @@ function PeekBody({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               {PRIORITIES.map((value) => (
-                <DropdownMenuItem key={value} onClick={() => save({ priority: value })}>
+                <DropdownMenuItem
+                  key={value}
+                  onClick={() => value !== priority && save({ priority: value })}
+                >
                   {priorityName(value)}
                 </DropdownMenuItem>
               ))}

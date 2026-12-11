@@ -41,9 +41,17 @@ export function useOpenDraft(workspaceId: string): OpenDraft {
   const latestId = useRef<string | null>(null);
   latestId.current = newest?.changesetId ?? null;
   const inFlight = useRef<Promise<string> | null>(null);
+  // Set once a create resolves, until the list subscription shows it; cleared by publish and discard.
+  const created = useRef<string | null>(null);
+  const loaded = useRef(false);
+  loaded.current = list.data !== undefined;
 
   const ensure = useCallback((): Promise<string> => {
+    if (!loaded.current) {
+      return Promise.reject(new Error("Your drafts are still loading. Try again in a moment."));
+    }
     if (latestId.current !== null) return Promise.resolve(latestId.current);
+    if (created.current !== null) return Promise.resolve(created.current);
     if (inFlight.current === null) {
       const changesetId = newLogicalId();
       const pending = create({
@@ -52,7 +60,10 @@ export function useOpenDraft(workspaceId: string): OpenDraft {
         changesetId,
         name: `Draft ${new Date().toLocaleDateString("en-CA")}`,
       })
-        .then(() => changesetId)
+        .then(() => {
+          created.current = changesetId;
+          return changesetId;
+        })
         .finally(() => {
           inFlight.current = null;
         });
@@ -79,12 +90,18 @@ export function useOpenDraft(workspaceId: string): OpenDraft {
         workspaceId,
         operationId: newLogicalId(),
         changesetId: newest?.changesetId ?? "",
+      }).then((result) => {
+        created.current = null;
+        return result;
       }),
     discard: () =>
       discardMutation({
         workspaceId,
         operationId: newLogicalId(),
         changesetId: newest?.changesetId ?? "",
+      }).then((result) => {
+        created.current = null;
+        return result;
       }),
   };
 }

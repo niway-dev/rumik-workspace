@@ -64,6 +64,7 @@ export function IssueRow({
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
+        disabled={issueKey === null}
         onClick={(event) => {
           event.stopPropagation();
           onOpen();
@@ -73,8 +74,8 @@ export function IssueRow({
         {title}
       </button>
       {draft || edited ? <DraftBadge kind={draft ? "draft" : "edited"} /> : null}
-      {labels.map((label) => (
-        <Chip key={label.name} dotColor={label.color}>
+      {labels.map((label, index) => (
+        <Chip key={`${label.name}-${index}`} dotColor={label.color}>
           {label.name}
         </Chip>
       ))}

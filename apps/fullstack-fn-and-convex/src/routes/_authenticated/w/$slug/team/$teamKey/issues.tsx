@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -98,7 +98,8 @@ function isTyping(target: EventTarget | null): boolean {
     target.tagName === "INPUT" ||
     target.tagName === "TEXTAREA" ||
     target.tagName === "SELECT" ||
-    target.closest("[contenteditable]") !== null
+    target.closest("[contenteditable]") !== null ||
+    target.closest('[role="menu"]') !== null
   );
 }
 
@@ -170,20 +171,25 @@ function TeamIssues({
     });
 
   // `C` opens the dialog; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKeyDownRef.current = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
+      event.preventDefault();
+      openNewIssue();
+    } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
+      if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
+      setSearch({ peek: undefined });
+    }
+  };
+  // One listener for the page's life: re-adding it on every render would move it after a menu's own
+  // Esc handler, which unmounts the menu before this check and closes the peek too.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
-        event.preventDefault();
-        openNewIssue();
-      } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
-        if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
-        setSearch({ peek: undefined });
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  });
+    const listener = (event: KeyboardEvent) => onKeyDownRef.current(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
 
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     try {

@@ -95,6 +95,7 @@ export function IssueCard({
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
+        disabled={issueKey === null}
         onClick={onOpen}
         {...stylex.props(styles.title)}
       >
@@ -105,8 +106,8 @@ export function IssueCard({
       </button>
       <div {...stylex.props(styles.foot)}>
         <PriorityIcon priority={priority} />
-        {labels.map((label) => (
-          <Chip key={label.name} dotColor={label.color}>
+        {labels.map((label, index) => (
+          <Chip key={`${label.name}-${index}`} dotColor={label.color}>
             {label.name}
           </Chip>
         ))}
