@@ -56,6 +56,36 @@ describe("createConvexSyncTransport", () => {
     ]);
   });
 
+  it("runs a named query with the workspace id and maps its errors", async () => {
+    const { client, queries, state } = fakeClient({ query: () => ({ rev: 2 }) });
+    const transport = createConvexSyncTransport(client, WS);
+    expect(await transport.query("bodies:getBody", { rootKind: "issue", rootId: "i1" })).toEqual({
+      rev: 2,
+    });
+    expect(queries).toEqual([
+      {
+        name: "bodies:getBody",
+        args: { rootKind: "issue", rootId: "i1", workspaceId: WS },
+      },
+    ]);
+    // Offline fails fast, like the feed reads.
+    state.connected = false;
+    await expect(transport.query("bodies:getBody", {})).rejects.toMatchObject({ code: "OFFLINE" });
+    // A server ConvexError arrives as a TransportError with its code.
+    state.connected = true;
+    const failing = createConvexSyncTransport(
+      fakeClient({
+        query: () => {
+          throw new ConvexError({ code: "FORBIDDEN", message: "no" });
+        },
+      }).client,
+      WS,
+    );
+    await expect(failing.query("bodies:getBody", {})).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+
   it("sends the workspace id with every feed query and with the heads watch", async () => {
     const { client, queries, watched } = fakeClient();
     const transport = createConvexSyncTransport(client, WS);

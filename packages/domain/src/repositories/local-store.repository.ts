@@ -29,6 +29,13 @@ export type LocalBatch = {
   hydrate?: { rootKind: string; rootId: string; scopeKey: string }[];
   /** Roots whose pending hydration is done (fetched, or gone). */
   hydrated?: { rootKind: string; rootId: string }[];
+  /**
+   * The newest head of a root's body or comments, from a `pointer` operation. `scopeKey` is the
+   * operation's, so `purgeScope` can drop the head with its scope.
+   */
+  childHeads?: { rootId: string; child: "body" | "comments"; headRev: number; scopeKey: string }[];
+  /** Root ids whose two child heads are removed (a moved issue starts over). */
+  childHeadDeletes?: string[];
 };
 
 /** Message stored on an outbox item that a purge moved to the rejected list. */
@@ -50,6 +57,8 @@ export interface ILocalStore {
    * {@link ACCESS_LOST_MESSAGE}.
    */
   purgeScope(scopeKey: string, rejectedAt: number): Promise<void>;
+  /** The newest head seen for a root's child (`"body"` or `"comments"`), `null` when none. */
+  getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null>;
   /** `null` for a missing row. */
   getRow(table: string, id: string): Promise<LocalRow | null>;
   /** No filter: every row of the table. */

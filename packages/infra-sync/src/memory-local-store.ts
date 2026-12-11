@@ -29,6 +29,10 @@ function copy<T>(value: T): T {
   return structuredClone(value);
 }
 
+function childHeadKey(rootId: string, child: string): string {
+  return `${rootId}:${child}`;
+}
+
 function hydrationKey(rootKind: string, rootId: string): string {
   return `${rootKind}:${rootId}`;
 }
@@ -41,6 +45,7 @@ export class MemoryLocalStore implements ILocalStore {
   private outbox: OutboxItem[] = [];
   private rejected: RejectedItem[] = [];
   private pending = new Map<string, { rootKind: string; rootId: string; scopeKey: string }>();
+  private childHeads = new Map<string, { headRev: number; scopeKey: string }>();
 
   async getAccessState(): Promise<AccessState | null> {
     return this.access === null ? null : copy(this.access);
@@ -64,9 +69,24 @@ export class MemoryLocalStore implements ILocalStore {
     for (const row of batch.upserts) {
       if (!row.table || !row.id) throw new Error("A row needs a table and an id");
     }
+    for (const head of batch.childHeads ?? []) {
+      if (!Number.isInteger(head.headRev) || head.headRev < 0) {
+        throw new Error("A child head must be an integer of 0 or more");
+      }
+    }
     for (const row of batch.upserts) this.putRow(copy(row));
     for (const { table, id } of batch.deletes) this.tables.get(table)?.delete(id);
     if (batch.cursor !== undefined) this.cursors.set(batch.cursor.scopeKey, batch.cursor.seq);
+    for (const rootId of batch.childHeadDeletes ?? []) {
+      this.childHeads.delete(childHeadKey(rootId, "body"));
+      this.childHeads.delete(childHeadKey(rootId, "comments"));
+    }
+    for (const head of batch.childHeads ?? []) {
+      this.childHeads.set(childHeadKey(head.rootId, head.child), {
+        headRev: head.headRev,
+        scopeKey: head.scopeKey,
+      });
+    }
     for (const entry of batch.hydrate ?? []) {
       this.pending.set(hydrationKey(entry.rootKind, entry.rootId), { ...entry });
     }
@@ -82,6 +102,8 @@ export class MemoryLocalStore implements ILocalStore {
     this.cursors.delete(scopeKey);
     for (const [key, entry] of this.pending)
       if (entry.scopeKey === scopeKey) this.pending.delete(key);
+    for (const [key, head] of this.childHeads)
+      if (head.scopeKey === scopeKey) this.childHeads.delete(key);
     const keep: OutboxItem[] = [];
     for (const item of this.outbox) {
       if (item.scopeKey === scopeKey) {
@@ -94,6 +116,10 @@ export class MemoryLocalStore implements ILocalStore {
       } else keep.push(item);
     }
     this.outbox = keep;
+  }
+
+  async getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {
+    return this.childHeads.get(childHeadKey(rootId, child))?.headRev ?? null;
   }
 
   async getRow(table: string, id: string): Promise<LocalRow | null> {
@@ -174,6 +200,7 @@ export class MemoryLocalStore implements ILocalStore {
     this.outbox = [];
     this.rejected = [];
     this.pending.clear();
+    this.childHeads.clear();
   }
 
   private putRow(row: LocalRow): void {

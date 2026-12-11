@@ -70,6 +70,10 @@ export class FakeTransport implements ISyncTransport {
     rootId: string;
   }) => Promise<FetchRootResult> | FetchRootResult = () => ({ kind: "gone" });
   onCall: (fn: string, args: Record<string, unknown>) => Promise<unknown> | unknown = () => null;
+  queries: { fn: string; args: Record<string, unknown> }[] = [];
+  onQuery: (fn: string, args: Record<string, unknown>) => Promise<unknown> | unknown = () => {
+    throw new Error("not used");
+  };
 
   async pull(args: { clientAccessVersion: number; cursors: Record<string, number> }) {
     this.log.push("pull");
@@ -87,6 +91,11 @@ export class FakeTransport implements ISyncTransport {
   async fetchRoot(args: { rootKind: string; rootId: string }) {
     this.log.push(`fetchRoot:${args.rootId}`);
     return await this.onFetchRoot(args);
+  }
+  async query(fn: string, args: Record<string, unknown>) {
+    this.log.push(`query:${fn}`);
+    this.queries.push({ fn, args: structuredClone(args) });
+    return await this.onQuery(fn, args);
   }
   async call(fn: string, args: Record<string, unknown>) {
     this.log.push(`call:${String(args.operationId ?? fn)}`);
@@ -108,11 +117,11 @@ export class FakeTransport implements ISyncTransport {
   }
 }
 
-export function setup(now = 1000) {
+export function setup(now = 1000, options: { prefetchBodies?: boolean } = {}) {
   const store = new MemoryLocalStore();
   const transport = new FakeTransport();
   const clock = { value: now };
-  const engine = createSyncEngine({ store, transport, now: () => clock.value });
+  const engine = createSyncEngine({ store, transport, now: () => clock.value, ...options });
   return { store, transport, engine, clock };
 }
 

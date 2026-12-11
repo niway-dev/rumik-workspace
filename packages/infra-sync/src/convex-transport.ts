@@ -75,6 +75,11 @@ export function createConvexSyncTransport(
     pull: (args) => read<SyncPullResult>(pullRef, args),
     bootstrap: (args) => read<BootstrapResult>(bootstrapRef, args),
     fetchRoot: (args) => read<FetchRootResult>(fetchRootRef, args),
+    query: (fn, args) =>
+      wrap(async () => {
+        if (!isOnline()) throw new TransportError("OFFLINE", "You are offline");
+        return await client.query(makeFunctionReference<"query">(fn), { ...args, workspaceId });
+      }),
     call: (fn, args) =>
       wrap(async () => {
         if (!isOnline()) throw new TransportError("OFFLINE", "You are offline");

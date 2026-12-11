@@ -40,26 +40,53 @@ export function applyOp(op: FeedOp, existing: LocalRow | null): ApplyResult {
     unknown,
   });
 
-  // Pointers are not entities (issue 16 gives them their own handling), so they come first.
-  if (op.kind === "pointer") return skip();
+  // A pointer is not an entity: it moves a child head and never touches a row, so it comes before
+  // the `ENTITY_TABLES` lookup (`body` and `comment` are not in it).
+  if (op.kind === "pointer") {
+    const { child, headRev } = op.patch;
+    if ((child !== "body" && child !== "comments") || typeof headRev !== "number") return skip();
+    return {
+      batch: {
+        upserts: [],
+        deletes: [],
+        cursor,
+        childHeads: [{ rootId: op.rootId, child, headRev, scopeKey: op.scopeKey }],
+      },
+      unknown: false,
+    };
+  }
   const table = ENTITY_TABLES[op.entityKind];
   if (table === undefined) return skip(true);
 
   const root = isRootEntity(op);
 
+  // A moved issue drops its local body and child heads: they carry the old scope, and would
+  // survive the purge of the new one. The next open fetches the body again.
+  const dropsBody = (op.kind === "exit" || op.kind === "enter") && table === "issues" && root;
+  const withBodyDrop = (batch: LocalBatch): ApplyResult => ({
+    batch: dropsBody
+      ? {
+          ...batch,
+          deletes: [...batch.deletes, { table: "bodies", id: op.entityId }],
+          childHeadDeletes: [op.entityId],
+        }
+      : batch,
+    unknown: false,
+  });
+
   if (op.kind === "exit") {
     const from = op.fromScopeKey ?? op.scopeKey;
     // A row at a higher rev than the exit was moved back into this scope after it: keep it.
     if (existing !== null && existing.scopeKey === from && existing.rev <= op.rootRev) {
-      return {
-        batch: { upserts: [], deletes: [{ table, id: op.entityId }], cursor },
-        unknown: false,
-      };
+      return withBodyDrop({ upserts: [], deletes: [{ table, id: op.entityId }], cursor });
     }
     return skip();
   }
 
-  if (root && existing !== null && existing.rev >= op.rootRev) return skip();
+  if (root && existing !== null && existing.rev >= op.rootRev) {
+    // The rev rule keeps the newer row, but an `enter` still means the body of the old scope is stale.
+    return op.kind === "enter" ? withBodyDrop({ upserts: [], deletes: [], cursor }) : skip();
+  }
 
   if (op.kind === "create" || op.kind === "enter") {
     if (existing === null || root) {
@@ -70,7 +97,7 @@ export function applyOp(op: FeedOp, existing: LocalRow | null): ApplyResult {
         rev: root ? op.rootRev : 0,
         data: rowFromPatch(op, root),
       };
-      return { batch: { upserts: [row], deletes: [], cursor }, unknown: false };
+      return withBodyDrop({ upserts: [row], deletes: [], cursor });
     }
     // A non-root entity that is already present keeps its rev.
     return {

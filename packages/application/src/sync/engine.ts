@@ -8,7 +8,7 @@ import {
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { applyOp } from "./apply";
-import { ENTITY_TABLES } from "./entity-tables";
+import { CHILD_TABLES, ENTITY_TABLES } from "./entity-tables";
 
 export type SyncStatus = {
   state: "idle" | "syncing" | "offline" | "error";
@@ -25,6 +25,8 @@ export type SyncStatus = {
 
 /** Most passes one `syncOnce` makes before it hands over to the next trigger. */
 const MAX_ROUNDS = 5;
+/** Most bodies one pass prefetches. */
+const PREFETCH_BODIES_PER_PASS = 20;
 /** `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the outbox. */
 const MAX_INTERNAL_ATTEMPTS = 3;
 /** Immediate retries after `ACCESS_LOST` in one drain; past it the engine reports the error. */
@@ -68,8 +70,10 @@ export function createSyncEngine(deps: {
   store: ILocalStore;
   transport: ISyncTransport;
   now: () => number;
+  /** Desktop only: after each pull, fetch the bodies of issues that have one and are not stored. */
+  prefetchBodies?: boolean;
 }) {
-  const { store, transport, now } = deps;
+  const { store, transport, now, prefetchBodies = false } = deps;
 
   let status: SyncStatus = {
     state: "idle",
@@ -127,7 +131,7 @@ export function createSyncEngine(deps: {
     const known = new Set<string>(access?.scopes ?? []);
     for (const scopeKey of Object.keys(cursors)) known.add(scopeKey);
     // Rows without a cursor come from an interrupted bootstrap.
-    for (const table of Object.values(ENTITY_TABLES)) {
+    for (const table of [...Object.values(ENTITY_TABLES), ...CHILD_TABLES]) {
       for (const row of await store.listRows(table)) known.add(row.scopeKey);
     }
     for (const item of await store.listOutbox()) known.add(item.scopeKey);
@@ -260,6 +264,61 @@ export function createSyncEngine(deps: {
     }
   }
 
+  /** Fetches one body and keeps it when its scope is held; `null` when the server has none. */
+  async function fetchBody(rootId: string): Promise<{ rev: number; content: unknown } | null> {
+    const value = await transport.query("bodies:getBody", { rootKind: "issue", rootId });
+    if (value === null || typeof value !== "object") return null;
+    const body = value as {
+      rev: number;
+      headRev: number;
+      schemaVersion: number;
+      content: unknown;
+      scopeKey: string;
+    };
+    const warm = (await store.getAccessState())?.scopes ?? [];
+    // A scope the client does not hold would never be purged: answer, but do not keep it.
+    if (warm.includes(body.scopeKey)) {
+      await store.applyBatch({
+        upserts: [
+          {
+            table: "bodies",
+            id: rootId,
+            scopeKey: body.scopeKey,
+            rev: body.rev,
+            data: {
+              rootId,
+              rev: body.rev,
+              headRev: body.headRev,
+              schemaVersion: body.schemaVersion,
+              content: body.content,
+            },
+          },
+        ],
+        deletes: [],
+      });
+    }
+    return { rev: body.rev, content: body.content };
+  }
+
+  /** At most `PREFETCH_BODIES_PER_PASS` bodies of issues that have one and are not stored, newest first. */
+  async function prefetch(): Promise<void> {
+    const missing: { id: string; updatedAt: number }[] = [];
+    for (const issue of await store.listRows("issues")) {
+      if ((await store.getChildHead(issue.id, "body")) === null) continue;
+      if ((await store.getRow("bodies", issue.id)) !== null) continue;
+      const { updatedAt } = issue.data;
+      missing.push({ id: issue.id, updatedAt: typeof updatedAt === "number" ? updatedAt : 0 });
+    }
+    missing.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
+    for (const { id } of missing.slice(0, PREFETCH_BODIES_PER_PASS)) {
+      try {
+        await fetchBody(id);
+      } catch (error) {
+        throw endFor(error, "read");
+      }
+    }
+  }
+
   async function pass(): Promise<{ repeat: boolean; hasMore: boolean }> {
     if (!transport.isOnline()) throw new RoundEnd({ kind: "offline" });
     const outboxAtStart = (await store.listOutbox()).length;
@@ -288,6 +347,7 @@ export function createSyncEngine(deps: {
     await push();
     await applyPulled(result, bootstrapped);
     await hydrate();
+    if (prefetchBodies) await prefetch();
 
     const outboxAtEnd = (await store.listOutbox()).length;
     const hasMore = result.scopes.some((scope) => scope.hasMore);
@@ -406,6 +466,25 @@ export function createSyncEngine(deps: {
     if (started) void syncOnce();
   }
 
+  /**
+   * The body of an issue: the stored one while its head has not moved, else a fetch. Offline it
+   * answers from the stored row, stale or not, or `null` when there is none.
+   */
+  async function openBody(rootId: string): Promise<{ rev: number; content: unknown } | null> {
+    const local = await store.getRow("bodies", rootId);
+    const head = (await store.getChildHead(rootId, "body")) ?? 0;
+    const localHead = typeof local?.data.headRev === "number" ? local.data.headRev : 0;
+    const cached = local === null ? null : { rev: local.rev, content: local.data.content };
+    if (cached !== null && localHead >= head) return cached;
+    try {
+      return await fetchBody(rootId);
+    } catch (error) {
+      const err = toTransportError(error);
+      if (err.code === "OFFLINE") return cached;
+      throw err;
+    }
+  }
+
   async function dismissRejected(operationId: string): Promise<void> {
     await store.dismissRejected(operationId);
     await refreshCounts();
@@ -417,6 +496,7 @@ export function createSyncEngine(deps: {
     start,
     stop,
     write,
+    openBody,
     dismissRejected,
     getStatus: (): SyncStatus => status,
     subscribe(listener: () => void): () => void {

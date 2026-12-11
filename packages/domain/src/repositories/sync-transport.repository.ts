@@ -61,6 +61,8 @@ export interface ISyncTransport {
   }): Promise<SyncPullResult>;
   bootstrap(args: { scopeKey: string; page?: BootstrapPage }): Promise<BootstrapResult>;
   fetchRoot(args: { rootKind: string; rootId: string }): Promise<FetchRootResult>;
+  /** Runs a query (a body fetch, for instance) and resolves with its value; throws `TransportError`. */
+  query(fn: string, args: Record<string, unknown>): Promise<unknown>;
   /** Runs a mutation and resolves with its value. */
   call(fn: string, args: Record<string, unknown>): Promise<unknown>;
   isOnline(): boolean;
