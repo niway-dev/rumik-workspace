@@ -4,6 +4,8 @@ import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
+import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
+import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 import { DesktopShell } from "../desktop-shell";
 
 export const row = (
@@ -22,6 +24,11 @@ const IDLE: SyncStatus = {
 };
 
 export const WORKSPACE_ID = "w1";
+export const PROFILE = {
+  deploymentUrl: "https://x.convex.cloud",
+  userId: "u1",
+  workspaceId: WORKSPACE_ID,
+};
 
 /** Two teams the member is in. `statuses` and `issues` live in the team scopes, the rest in `ws`. */
 export const ROWS: LocalRow[] = [
@@ -141,6 +148,12 @@ const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>) =>
     watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
   }) as never;
 
+/** Hands the tab API of the tree it sits in to the test, which drives tabs without a tab bar. */
+function CaptureTabs({ onTabs }: { onTabs: (api: DesktopTabsApi) => void }) {
+  onTabs(useDesktopTabs());
+  return null;
+}
+
 export async function renderShell(
   options: {
     store?: Awaited<ReturnType<typeof seedStore>>;
@@ -152,9 +165,10 @@ export async function renderShell(
 ) {
   const store = options.store ?? (await seedStore());
   const { engine, emit, setStatus } = fakeEngine(store, options);
+  let tabsApi: DesktopTabsApi | null = null;
   const view = render(
     <DesktopSyncProvider
-      profile={{ deploymentUrl: "https://x.convex.cloud", userId: "u1", workspaceId: WORKSPACE_ID }}
+      profile={PROFILE}
       convexClient={clientWith(options.mutation ?? (async () => ({})))}
       openStore={async () => store}
       engine={engine}
@@ -162,8 +176,20 @@ export async function renderShell(
       onSessionExpired={() => {}}
       onSignOut={() => {}}
     >
-      <DesktopShell />
+      <DesktopTabsProvider>
+        <DesktopShell />
+        <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+      </DesktopTabsProvider>
     </DesktopSyncProvider>,
   );
-  return { store, engine, emit, setStatus, ...view, refresh: () => act(async () => emit()) };
+  return {
+    store,
+    engine,
+    emit,
+    setStatus,
+    ...view,
+    refresh: () => act(async () => emit()),
+    /** The live tab API; throws before the first render. */
+    tabs: (): DesktopTabsApi => tabsApi!,
+  };
 }

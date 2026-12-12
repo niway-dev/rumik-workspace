@@ -1,0 +1,266 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
+import type { DesktopLocation } from "./desktop-location";
+import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
+import { tabTitle } from "./tab-title";
+import {
+  activeTab,
+  currentLocation,
+  tabsReducer,
+  type TabEntry,
+  type TabsAction,
+  type TabsState,
+} from "./tabs-reducer";
+import {
+  createTabId,
+  loadTabs,
+  saveTabs,
+  tabsStorageKey,
+  type DesktopProfile,
+} from "./tabs-storage";
+
+/** Where a tab's scrollable list or board was last scrolled. In memory only, never persisted. */
+export type ScrollPosition = { top: number; left: number };
+
+export type TabScroll = {
+  get(tabId: string): ScrollPosition;
+  /** Updates the given axes only: the list keeps `top`, the board keeps `left`. */
+  set(tabId: string, position: Partial<ScrollPosition>): void;
+};
+
+/** A navigation held back because an editor holds text that could not be saved. */
+export type PendingLeave = {
+  /** "Discard & leave": completes the navigation and drops the unsaved text. */
+  confirm(): void;
+  /** "Stay": cancels the navigation; the editor and its text stay as they were. */
+  cancel(): void;
+};
+
+export type DesktopTabsApi = {
+  /** `null` until a team is known to seed the first tab with. */
+  state: TabsState | null;
+  active: { tab: TabEntry; location: DesktopLocation } | null;
+  /**
+   * Applies a tab action and persists it in the same turn. An action that would unmount an editor
+   * holding unsaved text first flushes it, and holds back (`pendingLeave`) if that cannot save.
+   */
+  dispatch(action: TabsAction): void;
+  /** Runs `proceed` once the dirty guard allows it: hide-to-tray calls this before hiding. */
+  runGuarded(proceed: () => void): void;
+  pendingLeave: PendingLeave | null;
+  dirty: TabDirtyRegistry;
+  scroll: TabScroll;
+  /** Live titles by tab id, derived from the replica on every change. */
+  titles: ReadonlyMap<string, string>;
+};
+
+const DesktopTabsContext = createContext<DesktopTabsApi | null>(null);
+
+export function useDesktopTabs(): DesktopTabsApi {
+  const api = useContext(DesktopTabsContext);
+  if (api === null) throw new Error("useDesktopTabs needs a DesktopTabsProvider");
+  return api;
+}
+
+/**
+ * The registry an editor reports to, or `null` outside a provider (an editor rendered alone, as a
+ * component test does), where there is no tab to guard.
+ */
+export function useTabDirtyRegistry(): TabDirtyRegistry | null {
+  return useContext(DesktopTabsContext)?.dirty ?? null;
+}
+
+/** `true` while the mounted description editor holds unsaved text: the tab's dirty dot. */
+export function useTabsDirty(): boolean {
+  const { dirty } = useDesktopTabs();
+  return useSyncExternalStore(dirty.subscribe, dirty.isDirty);
+}
+
+/** The editor is the active tab's, so it unmounts when the active tab, team or peeked issue changes. */
+const editorKey = (location: DesktopLocation) =>
+  location.kind === "settings" ? "settings" : `${location.teamId}|${location.peekIssueId}`;
+
+function unmountsEditor(before: TabsState, after: TabsState): boolean {
+  if (before.activeTabId !== after.activeTabId) return true;
+  return (
+    editorKey(currentLocation(activeTab(before))) !== editorKey(currentLocation(activeTab(after)))
+  );
+}
+
+/**
+ * The tab state of one profile over the single replica. Keyed by the profile, so another profile
+ * always starts from its own saved tabs.
+ */
+export function DesktopTabsProvider({ children }: { children: ReactNode }) {
+  const profile = useDesktopProfile();
+  return (
+    <ProfileTabs key={tabsStorageKey(profile)} profile={profile}>
+      {children}
+    </ProfileTabs>
+  );
+}
+
+function ProfileTabs({ profile, children }: { profile: DesktopProfile; children: ReactNode }) {
+  const scopes = useReplicaScopes();
+  const workspaces = useReplicaRows("workspaces");
+  const teams = useReplicaRows("teams");
+  const issues = useReplicaRows("issues");
+
+  const warmTeams = useMemo(() => {
+    const warm = new Set(scopes?.warm ?? []);
+    return (teams ?? [])
+      .filter((team) => warm.has(`team:${team.id}`))
+      .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
+  }, [teams, scopes]);
+  const firstWarmTeam = warmTeams[0]?.id ?? null;
+  // Opening waits for the access state, as the single-view shell did: a stored team is only
+  // honoured while it is warm, and that is not known before the scopes are.
+  const known = scopes !== undefined && teams !== undefined;
+
+  const [state, setState] = useState<TabsState | null>(null);
+  // The latest committed state, so two actions in one turn compose and a guarded action that
+  // resumes later is applied to what is on screen then, not to a stale render.
+  const latest = useRef<TabsState | null>(null);
+
+  // Saved tabs open as they are; with none saved, the first tab is seeded from the legacy last
+  // team or the first warm team, and waits for one when there is none yet.
+  useEffect(() => {
+    if (latest.current !== null || !known) return;
+    const warmIds = new Set(warmTeams.map((team) => team.id));
+    const loaded = loadTabs(profile, firstWarmTeam, createTabId, (teamId) => warmIds.has(teamId));
+    if (loaded === null) return;
+    latest.current = loaded;
+    setState(loaded);
+  }, [profile, known, warmTeams, firstWarmTeam]);
+
+  const commit = useCallback(
+    (action: TabsAction) => {
+      const before = latest.current;
+      if (before === null) return;
+      const after = tabsReducer(before, action);
+      if (after === before) return;
+      latest.current = after;
+      setState(after);
+      // In the caller's own turn: no timer and no unmount effect, so no write can land after a wipe.
+      saveTabs(profile, after);
+    },
+    [profile],
+  );
+
+  const dirty = useMemo(createTabDirtyRegistry, []);
+  const [held, setHeld] = useState<{ proceed: () => void } | null>(null);
+  const request = useRef(0);
+
+  const runGuarded = useCallback(
+    (proceed: () => void) => {
+      // A newer request replaces whatever was waiting for an answer or for the member's choice.
+      const mine = ++request.current;
+      setHeld(null);
+      if (!dirty.isDirty()) {
+        proceed();
+        return;
+      }
+      void dirty.flushAll().then((result) => {
+        if (mine !== request.current) return;
+        if (result === "blocked") setHeld({ proceed });
+        else proceed();
+      });
+    },
+    [dirty],
+  );
+
+  const dispatch = useCallback(
+    (action: TabsAction) => {
+      const before = latest.current;
+      if (before === null) return;
+      const after = tabsReducer(before, action);
+      if (after === before) return;
+      if (unmountsEditor(before, after)) runGuarded(() => commit(action));
+      else commit(action);
+    },
+    [commit, runGuarded],
+  );
+
+  // The held navigation is moot once the text it protected is gone (a reload, a save that worked).
+  useEffect(() => {
+    if (held === null) return;
+    return dirty.subscribe(() => {
+      if (!dirty.isDirty()) setHeld(null);
+    });
+  }, [held, dirty]);
+
+  const pendingLeave = useMemo<PendingLeave | null>(
+    () =>
+      held === null
+        ? null
+        : {
+            confirm: () => {
+              setHeld(null);
+              held.proceed();
+            },
+            cancel: () => setHeld(null),
+          },
+    [held],
+  );
+
+  const positions = useRef(new Map<string, ScrollPosition>());
+  const scroll = useMemo<TabScroll>(
+    () => ({
+      get: (tabId) => positions.current.get(tabId) ?? { top: 0, left: 0 },
+      set: (tabId, position) =>
+        positions.current.set(tabId, {
+          ...(positions.current.get(tabId) ?? { top: 0, left: 0 }),
+          ...position,
+        }),
+    }),
+    [],
+  );
+  // A closed tab's position is not kept: a reopened tab gets a new id and starts at the top.
+  useEffect(() => {
+    const open = new Set(state?.tabs.map((tab) => tab.id));
+    for (const id of positions.current.keys()) if (!open.has(id)) positions.current.delete(id);
+  }, [state]);
+
+  const warm = useMemo(() => (scopes === undefined ? undefined : new Set(scopes.warm)), [scopes]);
+  const titles = useMemo(() => {
+    const rows = {
+      workspace: workspaces?.[0] ?? null,
+      teams: teams ?? [],
+      issues: issues ?? [],
+      warm,
+    };
+    return new Map(
+      (state?.tabs ?? []).map((tab) => [tab.id, tabTitle(currentLocation(tab), rows)] as const),
+    );
+  }, [state, workspaces, teams, issues, warm]);
+
+  const api = useMemo<DesktopTabsApi>(
+    () => ({
+      state,
+      active:
+        state === null
+          ? null
+          : { tab: activeTab(state), location: currentLocation(activeTab(state)) },
+      dispatch,
+      runGuarded,
+      pendingLeave,
+      dirty,
+      scroll,
+      titles,
+    }),
+    [state, dispatch, runGuarded, pendingLeave, dirty, scroll, titles],
+  );
+
+  return <DesktopTabsContext.Provider value={api}>{children}</DesktopTabsContext.Provider>;
+}

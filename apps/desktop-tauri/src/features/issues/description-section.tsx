@@ -1,12 +1,17 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { DescriptionEditorView, type DescriptionBody } from "@rumik/web-ui";
+import {
+  DescriptionEditorView,
+  type DescriptionBody,
+  type DescriptionEditorHandle,
+} from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
@@ -71,6 +76,18 @@ export function DescriptionSection({
   const online = useSyncStatus().state !== "offline";
   const body = useIssueBody(issueId, online);
   const [message, setMessage] = useState<{ text: string; kind: "info" | "error" } | null>(null);
+  // The tabs ask this editor before they unmount it: a switch, a close or a history step must not
+  // drop typed text. It reports clean until the editor itself is mounted (the body is loading).
+  const registry = useTabDirtyRegistry();
+  const handle = useRef<DescriptionEditorHandle>(null);
+  useEffect(
+    () =>
+      registry?.register({
+        isDirty: () => handle.current?.isDirty() ?? false,
+        flush: async () => (await handle.current?.flush()) ?? "clean",
+      }),
+    [registry],
+  );
 
   if (body === undefined || workspaceId === null)
     return <p {...stylex.props(styles.muted)}>Loading description…</p>;
@@ -80,6 +97,8 @@ export function DescriptionSection({
   return (
     <>
       <DescriptionEditorView
+        editorHandleRef={handle}
+        onDirtyChange={() => registry?.notify()}
         body={body}
         readOnly={!online}
         readOnlyNotice={OFFLINE_NOTICE}

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
+import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 
 // jsdom lacks two pointer APIs the menu primitive calls when it opens.
 beforeAll(() => {
@@ -53,10 +54,15 @@ describe("the list", () => {
   });
 });
 
+const layoutOf = (shell: { tabs(): DesktopTabsApi }) => {
+  const location = shell.tabs().active?.location;
+  return location?.kind === "team-issues" ? location.layout : null;
+};
+
 describe("the board and the keys", () => {
-  it("switches between list and board with B and L, and remembers the layout", async () => {
+  it("switches between list and board with B and L, and keeps the layout in the tab", async () => {
     const user = userEvent.setup();
-    await renderShell();
+    const shell = await renderShell();
     await issueButton("Fix login redirect");
     expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
 
@@ -66,23 +72,23 @@ describe("the board and the keys", () => {
     expect(within(todo).getByRole("button", { name: /Write the docs/ })).toBeInTheDocument();
     // Board columns include the empty ones.
     expect(screen.getByRole("region", { name: "Done" })).toBeInTheDocument();
-    expect(localStorage.getItem("rumik.desktop.view")).toBe("board");
+    expect(layoutOf(shell)).toBe("board");
 
     await user.keyboard("l");
     await waitFor(() => expect(screen.queryByRole("region", { name: "Todo" })).toBeNull());
-    expect(localStorage.getItem("rumik.desktop.view")).toBe("list");
+    expect(layoutOf(shell)).toBe("list");
   });
 
   it("ignores L and B while focus is in a text field", async () => {
     const user = userEvent.setup();
-    await renderShell();
+    const shell = await renderShell();
     await issueButton("Fix login redirect");
 
     await user.click(screen.getByRole("searchbox", { name: "Search issues" }));
     await user.keyboard("b");
 
     expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
-    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+    expect(layoutOf(shell)).toBe("list");
   });
 
   it("ignores L and B typed while a menu is open, and while the Issues tab is hidden", async () => {
@@ -96,15 +102,15 @@ describe("the board and the keys", () => {
     await user.keyboard("b");
     // A key that reaches the window from inside the menu (type-ahead) is the menu's.
     fireEvent.keyDown(within(menu).getAllByRole("menuitem")[0]!, { key: "b" });
-    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+    expect(layoutOf(view)).toBe("list");
     await user.keyboard("{Escape}");
 
     view.container.hidden = true;
     fireEvent.keyDown(document.body, { key: "b" });
-    expect(localStorage.getItem("rumik.desktop.view")).toBeNull();
+    expect(layoutOf(view)).toBe("list");
     view.container.hidden = false;
     fireEvent.keyDown(document.body, { key: "b" });
-    expect(localStorage.getItem("rumik.desktop.view")).toBe("board");
+    expect(layoutOf(view)).toBe("board");
   });
 
   it("opens in the stored layout and falls back to the list for any other stored value", async () => {
@@ -133,20 +139,22 @@ describe("the sidebar and the team", () => {
     // Open: unstarted or started, not archived. Engineering has 3, Operations 1.
     expect(eng).toHaveTextContent("3");
     expect(ops).toHaveTextContent("1");
-    expect(eng).toHaveAttribute("aria-current", "page");
+    await waitFor(() => expect(eng).toHaveAttribute("aria-current", "page"));
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
   });
 
-  it("opens the team stored for this workspace while it is warm, and stores a selection", async () => {
+  it("opens the team stored for this workspace while it is warm, and keeps a selection in the tab", async () => {
     const user = userEvent.setup();
     localStorage.setItem(`rumik.lastTeam:${WORKSPACE_ID}`, "t2");
-    await renderShell();
+    const shell = await renderShell();
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     await issueButton("Rotate login keys");
 
     await user.click(screen.getByRole("button", { name: /Engineering/ }));
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
-    expect(localStorage.getItem(`rumik.lastTeam:${WORKSPACE_ID}`)).toBe("t1");
+    // The selection is the active tab's place; the legacy key is only read, never written.
+    expect(shell.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
+    expect(localStorage.getItem(`rumik.lastTeam:${WORKSPACE_ID}`)).toBe("t2");
   });
 
   it("orders the teams by key, not by row order", async () => {
@@ -205,12 +213,10 @@ describe("the sidebar and the team", () => {
     expect(within(peek).queryByRole("alert")).toBeNull();
   });
 
-  it("waits for the workspace row before it picks a team", async () => {
+  it("opens a team without the workspace row, because the tabs are keyed by the profile", async () => {
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "workspaces") });
     await renderShell({ store });
-    const nav = await screen.findByRole("navigation", { name: "Workspace" });
-    await within(nav).findByRole("button", { name: /Engineering/ });
-    expect(screen.queryByRole("heading", { name: "Engineering" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
   });
 
   it("tells a member who is in no team", async () => {
