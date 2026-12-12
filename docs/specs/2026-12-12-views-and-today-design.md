@@ -1,16 +1,17 @@
-- **Status:** proposed (2026-12-12). Tracker: none yet.
+- **Status:** proposed (2026-12-12), revised after one verifier review the same day. Tracker: [NIW2-962](https://linear.app/niway/issue/NIW2-962/rumik-design-saved-views-today-and-this-week-and-a-simple-calendar)
 - **Parent:** this is the Layer 5 delta of the approved [scoped data model spec](2026-12-09-scoped-data-model-design.md) (its Layers row 5, §3.3, §8, AC9 and AC21). The sync-schema upgrade guard that row 5 used to hold shipped in PR #38 and is out of scope here.
+- **Coordinates with:** the [agents server spec](https://github.com/niway-dev/rumik-workspace/blob/design/agents-server/docs/specs/2026-12-12-agents-server-design.md) (Layer 8a, open design PR #57, not merged), which moves the agent lease to a synced `issueLeases` row. This spec reads that row and adds nothing to it.
 
 ## Summary (one minute)
 
-Layer 5 gives members saved views and a personal answer to "what do we have today, and what is due tomorrow". It splits in two. **5a** adds saved views (private or shared with one team), pins, a default view per team and synced member preferences, drawn as the v6 pill switcher. **5b** adds two personal views across all of the member's teams, **Today and tomorrow** and **This week**, plus a simple **month calendar** layout where dragging an issue changes its due date. There is no hour grid, no Google sync and no issue timeline. Today and This week need no new server data: they are queries over the issues assigned to the member, already in the local replica.
+Layer 5 gives members saved views and a personal answer to "what do we have today, and what is due tomorrow". **5a** adds saved views (private or shared with one team) and one synced preferences row per member holding pins, default views, time zone and week start. **5b** adds **Today and tomorrow**, **This week**, date editing in the peek, and a simple **month calendar** where dragging an issue changes its due date. No hour grid, no Google sync, no issue timeline. Today needs no new server data: it reads assigned issues already in the replica.
 
 ```mermaid
 ---
 title: Which group does an issue assigned to me land in? (proposal)
 ---
 flowchart TD
-  A[Issue assigned to me] --> B{Completed or canceled?}
+  A[Issue assigned to me, in a team I joined] --> B{Completed, canceled or archived?}
   B -- yes --> X[Not shown]
   B -- no --> C{Due date before today?}
   C -- yes --> O[Overdue]
@@ -21,61 +22,67 @@ flowchart TD
   E -- no --> X
 ```
 
-"Today" is the date in the member's time zone: `memberPrefs.timeZone`, else the workspace's zone.
+"Today" is the date in the member's zone: `memberPrefs.timezone`, else the workspace's zone, else `UTC`.
 
 ## What changes
 
-| Thing              | Today (on `main`)                                       | After                                                                         |
-| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Saved views        | None; a team screen has a fixed list and board          | `views` rows, private or team-shared, evaluated on the client                 |
-| Pins, default view | None                                                    | `pins` and `teamPrefs` in the member's scope                                  |
-| Member preferences | `autoStartOnBranchCopy` in each device's `localStorage` | `memberPrefs` synced in `user:<memberId>`: branch copy, time zone, week start |
-| "What's on today"  | None                                                    | Today and tomorrow view, across the member's teams, with the agent lease      |
-| Week planning      | None                                                    | This week view, grouped by day                                                |
-| Calendar           | Planned as calendar plus issue timeline layouts         | Month layout of a saved view only; issue timeline removed                     |
+| Thing              | Today (on `main`)                                       | After                                                                       |
+| ------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Saved views        | None; a team screen has a fixed list and board          | `views` rows, private or team-shared, evaluated on the client               |
+| Member preferences | `autoStartOnBranchCopy` in each device's `localStorage` | One synced `memberPrefs` row: branch copy, zone, week start, pins, defaults |
+| "What's on today"  | None                                                    | Today and tomorrow, across the member's teams, with the agent lease chip    |
+| Week planning      | None                                                    | This week view, grouped by day                                              |
+| Dates on an issue  | Web peek shows them as text; desktop cannot see them    | Both peeks set and clear start and due dates                                |
+| Calendar           | Planned as calendar plus issue timeline layouts         | Month layout of a saved view only; issue timeline removed                   |
+| Last sync time     | Kept in memory, lost on restart                         | Stored locally, shown when offline after a cold start                       |
 
 ## Decisions
 
-| #   | Decision                                                                                                                                                                                                            | Why                                                                                                                                                                                                                                                                                                                             | Reopen when                                                               | Lands in                         |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------- |
-| 1   | Layer 5 ships as four PRs: 5a.1 data and evaluator, 5a.2 views UI, 5b.1 Today and This week, 5b.2 month calendar                                                                                                    | 5b needs the evaluator and `memberPrefs` of 5a.1; each PR stays reviewable. Rejected: one Layer 5 PR (schema, sync, two apps and four screens at once)                                                                                                                                                                          | A row turns out smaller than a day of work                                | `docs/features/views.md`         |
-| 2   | No complex calendar: a month grid of issues on `dueDate`, drag changes the date; no hours, no week or day grid, no external calendar sync                                                                           | The owner's call after the research below: Linear has no native calendar, Notion's is a database layout, Obsidian's core is the daily note. Rejected: an hour grid or Google sync (a meeting product Rumik is not)                                                                                                              | Members ask to schedule work in hours, or meetings become a feature       | `docs/features/views.md`         |
-| 3   | The issue-level timeline is removed; the `timeline` layout value does not exist                                                                                                                                     | Issue bars from `startDate` to `dueDate` plan individual tasks, a need nobody stated. Rejected: keeping it planned "for later" (dead code paths in the layout union)                                                                                                                                                            | A project roadmap is needed (projects as bars over time)                  | `docs/features/views.md`         |
-| 4   | Today and This week are presets in code over the shared filter evaluator, personal and cross-team, never stored rows and never shared                                                                               | "Assigned to me" must resolve per viewer, and the data is already in the replica. Rejected: a server query `issues:myDay` (duplicates the replica and fails offline on the desktop)                                                                                                                                             | Members want to save or share a variant of Today                          | `docs/features/views.md`         |
-| 5   | Today's groups, in precedence: Overdue (due before today), Today (due today, or status category `started` or `review`), Tomorrow (due tomorrow); completed and canceled are hidden                                  | The owner's definition of "qué tenemos hoy y qué hay para mañana"; precedence puts each issue in one group. Rejected: in-progress issues under their due day (work in hand would disappear from Today)                                                                                                                          | Members ask to see what they finished today                               | `docs/features/views.md`         |
-| 6   | "Today" is computed in the viewer's zone, `memberPrefs.timeZone`, else `workspaces.timezone`, else `UTC`, also for relative filters in team views. Team zones stay for server jobs (sprint close)                   | Today is a property of the person looking; one rule keeps Today and a team view from disagreeing for the same member. Rejected: the team's zone for team views (a member in two teams would get two "todays"); the device zone read live (web and desktop on two machines can disagree, and nothing on the server could use it) | A screen must show a team-wide "today", such as a sprint board's last day | `docs/features/views.md`         |
-| 7   | The week starts on `memberPrefs.weekStartsOn`, default Monday; it is not derived from the locale                                                                                                                    | One stored value gives the same week on every device. Rejected: the locale's first day (`Intl.Locale` `getWeekInfo` is not in every browser the web serves, per MDN, and two devices with different locales would split the week)                                                                                               | Members complain the default is wrong for their region                    | `docs/features/views.md`         |
-| 8   | This week shows Overdue, one group per day from today to the week's last day, and "In progress, no date this week"                                                                                                  | Past days would only hold overdue open issues, which Overdue already lists. Rejected: drawing past days empty                                                                                                                                                                                                                   | Members want a weekly review of finished work                             | `docs/features/views.md`         |
-| 9   | Both views draw an agent-lease slot from the `lease` already on the issue row, hidden when absent or expired                                                                                                        | The lease field rides the feed today (`toLogicalRow` strips only `tokenHash`), so 5b needs nothing from Layer 8a; it lights up when 8a writes leases                                                                                                                                                                            | 8a ships a lease shape without `expiresAt`                                | `docs/features/views.md`         |
-| 10  | Today and This week cover warm teams only (the teams the member joined)                                                                                                                                             | The replica holds only warm scopes; an admin writes in a team only after joining it (umbrella open question 3). Rejected: a live server query for non-warm teams (online only, a second code path)                                                                                                                              | Admins are often assigned in teams they have not joined                   | `docs/features/views.md`         |
-| 11  | A view's scope is `user:<memberId>` or `team:<id>`; a team view filters only its own team; cross-team views are private; a visibility change is a scope move with `exit` and `enter`                                | Reuses the scope rule and the move machinery of `moveIssue`. Rejected: workspace and link visibility now (the umbrella keeps them out of scope; the v6 mockup marks Workspace "Later")                                                                                                                                          | The workspace scope gets views (umbrella: "`ws` later")                   | `docs/features/views.md`         |
-| 12  | `filters` is a typed, versioned object (`v: 1`) with a closed field list, evaluated by one pure function in `@rumik/domain`; it stores tokens (`me`, `today`, `thisWeek`), never lists of row ids                   | Web, desktop and the later CLI must return the same rows. Rejected: free-form JSON per app (two evaluators drift)                                                                                                                                                                                                               | A filter needs a field the closed list cannot express                     | `docs/features/views.md`         |
-| 13  | `pins`, `teamPrefs` and `memberPrefs` live in the member's scope; a pin or default whose target is unreadable is hidden, never deleted                                                                              | A target can come back when access returns. Rejected: deleting dangling rows on purge (the member's choice would be lost by a temporary removal)                                                                                                                                                                                | Dangling rows pile up                                                     | `docs/features/views.md`         |
-| 14  | `autoStartOnBranchCopy` moves from `localStorage` into `memberPrefs`; the first read seeds it from `localStorage` and clears the key                                                                                | The umbrella places it in `memberPrefs`, and a per-device copy diverges between web and desktop                                                                                                                                                                                                                                 | —                                                                         | `docs/features/views.md`         |
-| 15  | The month calendar's drag writes `dueDate` through `engine.write`; a new due date before `startDate` sends both fields in one patch, moving `startDate` by the same days; drag is off where the member cannot write | The server rejects a patch whose dates are out of order (`validateDateOrder`), and umbrella §8 already moves the start with the due date                                                                                                                                                                                        | —                                                                         | `docs/features/views.md`         |
-| 16  | Pure logic (evaluator, day buckets, month grid) lives in `@rumik/domain`; shared presentational parts in `@rumik/web-ui`; each app wires them to its replica. No SQLite migration                                   | Both apps read the same engine and generic `rows` store; the desktop parity rule is one logic, two adapters                                                                                                                                                                                                                     | A screen needs storage the generic rows cannot serve                      | `docs/features/desktop-tauri.md` |
-| 17  | An Obsidian-style daily note is not built now; it is recorded as an idea for Layer 7a (docs bank)                                                                                                                   | A note per day is a document, which 7a models; Today already answers what is due                                                                                                                                                                                                                                                | 7a ships personal documents                                               | `docs/features/docs-bank.md`     |
+| #   | Decision                                                                                                                                                                                                                                                       | Why                                                                                                                                         | Reopen when                                                         | Lands in                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
+| 1   | Layer 5 ships as four PRs: 5a.1 data and evaluator, 5a.2 views UI, 5b.1 Today, This week and peek dates, 5b.2 month calendar                                                                                                                                   | 5b needs 5a.1's evaluator and `memberPrefs`; each PR stays reviewable. Rejected: one PR with schema, sync, two apps and five screens        | A row turns out smaller than a day of work                          | `docs/features/views.md`         |
+| 2   | No complex calendar: a month grid of issues on `dueDate`, drag changes the date; no hours, week or day grid, no external calendar sync                                                                                                                         | Linear has no issue calendar, Notion's is a database layout, Obsidian's core is the daily note. Rejected: an hour grid or Google sync       | Members ask to schedule work in hours, or meetings become a feature | `docs/features/views.md`         |
+| 3   | The issue-level timeline is removed; the `timeline` layout value does not exist                                                                                                                                                                                | Bars from `startDate` to `dueDate` plan single tasks, a need nobody stated. Rejected: keeping it "for later" in the layout union            | A project roadmap is needed (projects as bars over time)            | `docs/features/views.md`         |
+| 4   | Today and This week are presets in code over the shared evaluator, personal and cross-team, never stored rows and never shared                                                                                                                                 | "Assigned to me" resolves per viewer and the data is in the replica. Rejected: a server query `issues:myDay` (fails offline on desktop)     | Members want to save or share a variant of Today                    | `docs/features/views.md`         |
+| 5   | Today's groups, in precedence: Overdue (due before today), Today (due today, or status category `started` or `review`), Tomorrow (due tomorrow); completed, canceled and archived are hidden                                                                   | The owner's "qué tenemos hoy y qué hay para mañana"; precedence puts each issue in one group. Rejected: started work under its due day      | Members ask to see what they finished today                         | `docs/features/views.md`         |
+| 6   | "Today" uses the viewer's zone: `memberPrefs.timezone`, else `workspaces.timezone`, else `UTC`, through a resolver that skips a name the runtime rejects. Nothing is written on read; settings offer "Use this device's zone". Team zones stay for server jobs | Today belongs to the person looking. Rejected: the team's zone (two "todays"), and prefilling the device zone on first read (write on read) | A screen must show a team-wide "today", such as a sprint's last day | `docs/features/views.md`         |
+| 7   | The week starts on `memberPrefs.weekStartsOn`, default Monday; it is not derived from the locale                                                                                                                                                               | One stored value gives the same week on every device. Rejected: `Intl.Locale` `getWeekInfo` (not in every browser, per MDN)                 | Members complain the default is wrong for their region              | `docs/features/views.md`         |
+| 8   | This week, in precedence: Overdue; one group per day from today to the week's last day, by `dueDate`; then "In progress, no date this week" (`started` or `review`, no due date or due after the week). Anything else is hidden                                | Past days would only repeat Overdue; a date beats a status, so planned work sits on its day. Rejected: drawing past days                    | Members want a weekly review of finished work                       | `docs/features/views.md`         |
+| 9   | The lease comes from 8a's synced `issueLeases` rows (`holder.agentName`, `expiresAt`), passed to the evaluator and screens as a map by issue id, empty until 8a.1 ships. Shown while `expiresAt` is after now, with 8a.2's shared lease chip                   | 8a removes `issues.lease`, and `agents` never reaches a teammate's feed, so the name must come from the holder snapshot                     | 8a ships a holder without `agentName` or `expiresAt`                | `docs/features/views.md`         |
+| 10  | Today, This week and team pins cover warm teams only. On the web, an admin's non-warm team screen reads its team views read-only through `views:listTeamViews`, as `LiveTeam` does for issues; the desktop stays warm-only                                     | The replica holds only warm scopes, and an admin writes in a team only after joining it. Rejected: live queries inside Today                | Admins are often assigned in teams they have not joined             | `docs/features/views.md`         |
+| 11  | A view lives in `user:<memberId>` or `team:<id>`. Only its creator moves it, only into their own user scope or a team they can write. Its creator, the team lead or an admin, each with write access to the team, edits or archives a team view                | Reuses `moveIssue`'s `exit`/`enter`. A lead moving a member's view into their own scope would take it from the team                         | The workspace scope gets views (umbrella: "`ws` later")             | `docs/features/views.md`         |
+| 12  | `filters` is typed and versioned (`v: 1`) with a closed field list; `display` has closed enums. One pure evaluator in `@rumik/domain`. The server validates every id against the view's team on create, update and move to a team                              | Web, desktop and the later CLI must return the same rows, and a team view must not reveal another team's ids. Rejected: free-form JSON      | A filter needs a field the closed list cannot express               | `docs/features/views.md`         |
+| 13  | `memberPrefs` is one row per member in `user:<memberId>`, its id equal to the member id; the server upserts it by (`workspaceId`, `memberId`). It holds pins (ordered, at most 50) and default views by team; there are no `pins` or `teamPrefs` tables        | A singleton with a known id cannot split into two rows. Rejected: pin rows (revive on re-pin, duplicates from two devices)                  | Two devices editing pins at once lose changes members notice        | `docs/features/views.md`         |
+| 14  | A pin or default whose target is unreadable is hidden, never removed. Readable means: a view row present and not archived; a team whose scope is warm (or, on the web, the viewer is an admin). A team row in `ws` is not proof                                | Access can come back. Every member holds every team row in the `ws` scope, so its presence says nothing about reading the team              | Hidden entries pile up                                              | `docs/features/views.md`         |
+| 15  | Deleting a view archives it (`archive` operation); archived views and rows never match or show. There is no hard delete                                                                                                                                        | `OPERATION_KINDS` has no delete, and adding one changes the protocol for every client. Rejected: a new `delete` operation kind              | Archived views measurably slow a team's bootstrap                   | `docs/features/views.md`         |
+| 16  | `autoStartOnBranchCopy` moves into `memberPrefs`. After the `user:` scope is ready, a device copies its old `localStorage` value only when the row has none, and removes the key once the synced row holds it                                                  | The umbrella places it there, and a per-device copy diverges. The guard keeps one device from overwriting a value set elsewhere             | —                                                                   | `docs/features/views.md`         |
+| 17  | Calendar drag writes `dueDate` through `engine.write`. A due date before `startDate`, or a drop from the tray on a day before `startDate`, moves `startDate` in the same patch. Drag is off where the member cannot write and while desktop draft mode is on   | The server rejects out-of-order dates (`validateDateOrder`); a draft-mode drag would not move the card. Rejected: two patches               | —                                                                   | `docs/features/views.md`         |
+| 18  | 5b.1 adds start and due date fields to the web and desktop peeks: set, change and clear, through the same write path as status (drafts included)                                                                                                               | Today and the calendar are useless if no screen can set a date; today only the web shows them, as text                                      | —                                                                   | `docs/features/issues.md`        |
+| 19  | `lastSyncedAt` is persisted as a local-only row (`syncMeta`) in the generic rows store, written when a round ends idle and read when the engine starts                                                                                                         | An offline cold start must say how old the replica is; the rows store needs no migration. Rejected: widening `ILocalStore` access state     | The engine gains a typed metadata store                             | `docs/features/scoped-sync.md`   |
+| 20  | Day math lives in `@rumik/domain`: today from `formatToParts` in the zone, day arithmetic on UTC civil dates. Screens recompute it every minute and on `visibilitychange` and `focus`; nothing schedules local midnight                                        | Some zones skip midnight on DST days, and a sleeping laptop fires timers late; a minute check is always right within a minute               | A screen needs sub-minute accuracy at midnight                      | `docs/features/views.md`         |
+| 21  | Pure logic (evaluator, day groups, month grid) lives in `@rumik/domain`; shared presentational parts in `@rumik/web-ui`; each app wires them to its replica. No SQLite migration                                                                               | Both apps read the same engine and generic `rows` store; the desktop parity rule is one logic, two adapters                                 | A screen needs storage the generic rows cannot serve                | `docs/features/desktop-tauri.md` |
+| 22  | Preferences (zone, week start, branch copy) get a settings screen every member can open: a new web route, and the existing desktop Settings tab                                                                                                                | Web Settings → Members is admin-only today, so members would have nowhere to set their own zone                                             | —                                                                   | `docs/features/views.md`         |
+| 23  | An Obsidian-style daily note is not built now; it is recorded as an idea for Layer 7a (docs bank)                                                                                                                                                              | A note per day is a document, which 7a models; Today already answers what is due                                                            | 7a ships personal documents                                         | `docs/features/docs-bank.md`     |
 
 ## Layers
 
-| #    | Goal                                                                                                                                                                                                                                                                                  | Criteria  | Risk      | Depends on               |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------- | ------------------------ |
-| 5a.1 | Data and evaluator: `views`, `pins`, `teamPrefs`, `memberPrefs` tables with guard policy, root kinds and bootstrap; create, update, delete and visibility-move mutations; the versioned filter schema and evaluator in `@rumik/domain`; branch-copy preference moved to `memberPrefs` | AC1–AC8   | 🟡 Medium | Umbrella 3b, 4 (shipped) |
-| 5a.2 | Views UI on web and desktop: the v6 pill switcher, save, rename, delete, visibility, view settings (layout list or board, group, order), pins, the team default view; desktop opens a pinned view as a tab                                                                            | AC9–AC12  | 🟢 Low    | 5a.1                     |
-| 5b.1 | Today and tomorrow, and This week, on web and desktop: day math in the viewer's zone, midnight refresh, groups, lease slot, time zone and week start in settings                                                                                                                      | AC13–AC20 | 🟡 Medium | 5a.1                     |
-| 5b.2 | Month calendar as a saved-view layout: issues on `dueDate`, an unscheduled tray, drag to change the date, read-only where the member cannot write                                                                                                                                     | AC21–AC25 | 🟢 Low    | 5a.2, 5b.1               |
+| #    | Goal                                                                                                                                                                                                                                                                                                                                                      | Criteria  | Risk      | Depends on                   |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------- | ---------------------------- |
+| 5a.1 | Data and evaluator: `views` and `memberPrefs` tables with guard policy, root kinds and bootstrap; view create, update, archive and visibility move; `memberPrefs` upsert; the versioned filter schema, day math and evaluator in `@rumik/domain`; `views:listTeamViews` for the web's admin reads; persisted `lastSyncedAt`; branch-copy preference moved | AC1–AC10  | 🟡 Medium | Umbrella 3b, 4, 9a (shipped) |
+| 5a.2 | Views UI on web and desktop: the v6 pill switcher, presets, save, rename, delete, visibility, view settings (layout list or board, group, order, fields), sidebar pins, the team default view; the desktop opens a view in a tab                                                                                                                          | AC11–AC15 | 🟢 Low    | 5a.1                         |
+| 5b.1 | Today and tomorrow, and This week, on web and desktop; date fields in both peeks; the preferences screen (zone, week start, branch copy); the lease chip when 8a.2 has shipped it                                                                                                                                                                         | AC16–AC25 | 🟡 Medium | 5a.1                         |
+| 5b.2 | Month calendar as a saved-view layout: issues on `dueDate`, an unscheduled tray, drag to change the date, read-only where the member cannot write; feature docs written and this spec deleted                                                                                                                                                             | AC26–AC31 | 🟢 Low    | 5a.2, 5b.1                   |
 
-5b.1 and 5a.2 can run in parallel after 5a.1; they touch different screens.
+5b.1 and 5a.2 can run in parallel after 5a.1; they touch different screens. 5b.1 does not wait for 8a: if 8a.2 has not merged when 5b.1 is built, the lease map is empty and 8a.2 adds its chip to Today and This week (§7).
 
 ## Open questions
 
 Each has a default that applies unless the owner changes it.
 
-1. **Who edits a team view.** Default: its creator, the team's lead or an admin; any team member can create one or duplicate it.
-2. **Prefilling the time zone.** Default: the first time a client opens Today with no `memberPrefs.timeZone`, it writes the device's zone once and shows it in settings, so the workspace fallback only applies until then.
-3. **The agent's name in the lease slot.** `agents` is user-scoped (umbrella §3.1), so a teammate cannot resolve another member's agent name. Default: show the agent's name when it is the viewer's own agent, otherwise "Agent", with the remaining time; ask the 8a thread to copy the agent's display name into the lease when it is claimed.
-4. **Unscheduled issues in the calendar.** Default: a collapsible "No due date" tray beside the grid, as Notion does; dragging from it sets a date.
-5. **Which built-in presets ship in 5a.2.** Default: the v6 set: All issues, Active, Needs attention, Ready for agents, Agent leases (team), My active work (personal).
+1. **Unscheduled issues in the calendar.** Default: a collapsible "No due date" tray beside the grid, as Notion does; dragging from it sets a date.
+2. **"My active work" statuses.** The v6 mockup lists Backlog, In Progress and In Review, skipping Todo. Default: categories `unstarted`, `started` and `review`, the same set as Active.
+3. **"Ready for agents".** No field says an issue is ready for an agent. Default: the preset does not ship; it returns when 8a or a spec-approval state defines readiness.
+4. **Issues an agent works on for me.** 8a's holder has `onBehalfOfMemberId`. Default: Today lists only issues assigned to the viewer, never others' issues my agent holds.
 
 ## Out of scope
 
@@ -88,53 +95,64 @@ Each has a default that applies unless the owner changes it.
 - Notifications or reminders for due dates.
 - Today for non-warm teams of an admin (decision 10).
 - Private draft issues in Today, This week or the calendar: they live in changesets, not `issues`.
+- Writing or changing leases (Layer 8a).
 
 ## Failures this must protect against
 
 None has been observed; nothing here is built.
 
-1. **Time zone at the day boundary:** a member in `America/Lima` sees tomorrow's issues as today's because the code took the UTC date.
-2. **DST:** the midnight refresh fires an hour late or twice on a DST change because it added 24 hours instead of computing the next local midnight.
-3. **Overdue across midnight:** the app stays open past midnight and an issue due yesterday is still under Today, because nothing changed in the data to trigger a render.
-4. **Teams in different zones:** a member of a team in Tokyo and one in Lima gets two different "todays" in one Today view.
-5. **A view shared to a team the viewer lost:** after removal from the team, the view, its pin or its default still shows the team's rows, or the pin crashes the sidebar.
-6. **A team view filtering another team:** a team view's filter names a second team and leaks its rows to members who cannot read it.
-7. **Stale replica:** the desktop opens offline after days and shows Today from old rows without saying when it last synced.
-8. **Drag on a read-only team:** an admin drags an issue in a team they have not joined; the optimistic move shows, then the server rejects it.
-9. **Drag past the start date:** moving the due date before `startDate` sends one field, and the server rejects the patch for out-of-order dates.
-10. **Expired lease:** an agent lease that expired an hour ago still shows "Agent · 14m" because the slot never re-checks the clock.
-11. **Filter from a newer build:** an older client reads a view with `filters.v = 2` and silently shows every issue.
-12. **Preference split:** `autoStartOnBranchCopy` differs between the web and the desktop for the same member.
+1. **Time zone at the day boundary:** a member in `America/Lima` sees tomorrow's issues as today's because the code took the UTC date. Countered by decision 6 and AC20.
+2. **Missing midnight and sleep:** on a DST day where 00:00 does not exist, or after a laptop sleeps through midnight, a timer set for "next midnight" never fires or fires hours late. Countered by decision 20 and AC21.
+3. **Overdue across midnight:** the app stays open past midnight and an issue due yesterday is still under Today, because no data changed. Countered by AC21.
+4. **Teams in different zones:** a member of a team in Tokyo and one in Lima gets two "todays" in one view. Countered by decision 6.
+5. **Unknown zone name:** a zone set on a newer device is rejected by an older runtime's `Intl`, and Today throws. Countered by the resolver in decision 6 and AC20.
+6. **A view shared to a team the viewer lost:** after removal, the view, its pin or its default still shows the team's rows, or the pin crashes the sidebar. Countered by decision 14 and AC9.
+7. **A team view naming another team's ids:** a team view's filter holds a status, label or project of a second team and leaks its names to readers. Countered by decision 12 and AC2.
+8. **View taken from the team:** a lead switches another member's team view to private, which moves it into the lead's own scope. Countered by decision 11 and AC3.
+9. **Two preference rows:** two devices write `memberPrefs` for the first time at once and create two rows, so each device reads a different one. Countered by decision 13 and AC7.
+10. **Migration clobber:** a second device's old `localStorage` value overwrites the branch-copy choice the member made on the first. Countered by decision 16 and AC10.
+11. **Stale replica:** the desktop opens offline after days and shows Today from old rows without saying when it last synced, because the time lived in memory. Countered by decision 19 and AC24.
+12. **Drag on a read-only team or in draft mode:** the optimistic move shows, then the server rejects it, or the drag goes to a draft and the card snaps back. Countered by decision 17 and AC30.
+13. **Drag past the start date:** moving the due date, or dropping from the tray, before `startDate` sends one field and the server rejects the patch. Countered by AC29.
+14. **Expired lease:** a lease that expired an hour ago still shows "Agent · 14m" because the chip never re-checks the clock. Countered by AC22.
+15. **Filter from a newer build:** an older client reads a view with `filters.v = 2` and silently shows every issue. Countered by AC6.
+16. **Empty first screen:** a first launch before the `ws` and `user:` scopes arrive shows an empty Today, read as "nothing to do". Countered by AC16.
 
 ## Acceptance criteria
 
 These refine umbrella AC9 (views) and AC21 (calendar); the IDs below belong to this spec.
 
-- [ ] **AC1** A private view is never returned or synced to another member, admins included; a team view reaches exactly the readers of its team, proven by a three-member test.
-- [ ] **AC2** Creating or updating a team view whose filters name any team other than its own is refused with `VALIDATION`, and cross-team filters are accepted only on private views.
-- [ ] **AC3** Changing a view from private to team, or back, writes one `exit` in the old scope and one `enter` in the new one; a reader of only the old scope deletes it.
-- [ ] **AC4** `views`, `pins`, `teamPrefs` and `memberPrefs` are in `ROOT_KINDS`, `ENTITY_TABLES` and the bootstrap tables; an upgraded client re-bootstraps the affected scopes once through the shipped schema guard.
-- [ ] **AC5** The domain evaluator returns the same issue ids as a golden fixture for every filter field; `me` resolves to the viewer's member id from the `user:` warm scope.
-- [ ] **AC6** A view whose `filters.v` is unknown shows a "made by a newer version" notice and no rows, and cannot be edited, instead of showing every issue.
-- [ ] **AC7** A pin or default view whose target is unreadable is hidden in the sidebar and switcher, stays stored, and shows again when access returns.
-- [ ] **AC8** `autoStartOnBranchCopy` reads from `memberPrefs` on web and desktop; the first read with an old `localStorage` value writes it to `memberPrefs` and removes the key.
-- [ ] **AC9** The saved-view switcher draws pills as v6 specifies (no accent when selected), lists presets then the team's views then private views, and switching does not reload rows.
-- [ ] **AC10** A member can save the current filters and display as a view, rename it, delete it, and set visibility to private or the team; workspace visibility shows as disabled "Later".
-- [ ] **AC11** A team screen opens the member's `teamPrefs.defaultViewId`, and falls back to the All issues preset when the view is missing or unreadable.
-- [ ] **AC12** On the desktop, opening a pinned view opens it in a tab; the same screens and labels exist on the web without tabs.
-- [ ] **AC13** Today and tomorrow lists only warm-team issues assigned to the viewer, grouped Overdue, Today, Tomorrow by the precedence in decision 5; completed and canceled are hidden.
-- [ ] **AC14** "Today" is the date in `memberPrefs.timeZone`, else the workspace zone, else `UTC`; tests at 23:30 and 00:30 local in Lima, Tokyo and a DST day prove the groups.
-- [ ] **AC15** With the app open across local midnight, an issue due that day moves from Today to Overdue within one minute, without any data change.
-- [ ] **AC16** This week groups the viewer's open issues as Overdue, one group per remaining day of the week, and "In progress, no date this week", starting on `memberPrefs.weekStartsOn`, default Monday.
-- [ ] **AC17** An issue with an unexpired `lease` shows the lease slot with remaining minutes; an absent or expired lease shows nothing; the slot updates without a data change.
-- [ ] **AC18** Both views work offline on the desktop from the replica and show the last successful sync time when the engine is offline or behind.
-- [ ] **AC19** A member sets time zone (validated IANA name) and week start in settings, on web and desktop; the change reaches the other app through the `user:` scope.
-- [ ] **AC20** An unsynced (`DRAFT`) issue assigned to the viewer appears in its group; private draft issues in changesets do not.
-- [ ] **AC21** A saved view with layout `calendar` draws a month grid starting on the viewer's week start, each issue on its `dueDate`, and issues without one in a "No due date" tray.
-- [ ] **AC22** Dragging an issue to another day writes its `dueDate` optimistically through the outbox; the change survives a reload and reaches other readers.
-- [ ] **AC23** Dragging a due date before `startDate` sends both dates in one patch, moving `startDate` by the same number of days; the server accepts it.
-- [ ] **AC24** Drag is disabled, with a tooltip saying why, on issues of a team the viewer only reads (an admin who has not joined it).
-- [ ] **AC25** The calendar highlights today in the viewer's zone and shows no hour slots, week or day grid, and no timeline layout option.
+- [ ] **AC1** A private view never reaches another member, admins included; a team view reaches exactly its team's readers, through the feed and `views:listTeamViews` (three-member test).
+- [ ] **AC2** A team view naming another team, or a status, label or project outside its team or `ws` scope, is refused with `VALIDATION` on create, update and move.
+- [ ] **AC3** Only the creator moves a view, into their own user scope or a team they write; another member's move, lead or admin included, gets `FORBIDDEN`.
+- [ ] **AC4** A move writes one `exit` and one `enter`; a reader of only the old scope deletes the row; a reader of both keeps one row, in the new scope.
+- [ ] **AC5** `views` and `memberPrefs` are in `ROOT_KINDS`, `ENTITY_TABLES` and `BOOTSTRAP_TABLES`; an upgraded client backfills them once per warm scope through the shipped guard.
+- [ ] **AC6** A view whose `filters.v` is unknown shows a "made by a newer version" notice and no rows, and cannot be edited.
+- [ ] **AC7** Two concurrent first writes of `memberPrefs` from two devices leave one row, whose id is the member id; the server upserts by workspace and member.
+- [ ] **AC8** The evaluator matches a golden fixture for every filter field and preset; `me` resolves from the `user:` scope; archived rows and unresolved ids match nothing.
+- [ ] **AC9** A pin or default with an unreadable target is hidden, stays stored, and returns with access; a team row in `ws` alone never shows a team pin.
+- [ ] **AC10** The branch-copy migration waits for the `user:` scope, never overwrites a stored value, and removes the `localStorage` key only once the synced row holds it.
+- [ ] **AC11** The switcher draws v6 pills (no accent when selected): presets, then team views, then private views, each by name; switching sends no network request.
+- [ ] **AC12** A member saves the current filters and display as a view, renames it, deletes it (archive), and sets private or team visibility; Workspace shows disabled "Later".
+- [ ] **AC13** A team screen opens, in order: the URL's `view` parameter, the desktop tab's stored view, `defaultViewsByTeam`, then All issues when the view is missing or unreadable.
+- [ ] **AC14** Sidebar pins come from `memberPrefs.pins` on both apps; desktop pinned tabs stay local; `DesktopLocation` gains a view kind and stored tabs migrate by version.
+- [ ] **AC15** On the web, an admin's non-warm team screen lists its team views read-only; the desktop shows no team views for non-warm teams.
+- [ ] **AC16** Today and This week render only after the `ws` and `user:` scopes are ready; before that they show "Syncing your workspace", never an empty list.
+- [ ] **AC17** Today and tomorrow lists only warm-team issues assigned to the viewer, grouped Overdue, Today, Tomorrow by decision 5's precedence; completed, canceled and archived are hidden.
+- [ ] **AC18** This week groups by decision 8's precedence, starting on `memberPrefs.weekStartsOn`, default Monday; an issue `started` and due Thursday sits under Thursday.
+- [ ] **AC19** An unsynced (`DRAFT`) issue assigned to the viewer appears in its group; private draft issues in changesets do not.
+- [ ] **AC20** Tests at 23:30 and 00:30 local in Lima, Tokyo and on a DST day prove the groups; an unknown stored zone falls back to the workspace zone, then `UTC`.
+- [ ] **AC21** With fake timers across local midnight, an issue due that day moves to Overdue within 60 seconds; `visibilitychange` after a simulated sleep updates it at once.
+- [ ] **AC22** With fake timers, an `issueLeases` holder shows the chip with minutes left and hides within 60 seconds of `expiresAt`, without a data change; no holder shows nothing.
+- [ ] **AC23** Before 8a.1 ships, the lease map is empty: the Agent leases preset shows its empty state and nothing throws.
+- [ ] **AC24** Restarted offline, the desktop shows the stored `lastSyncedAt` as "Last synced" while `SyncStatus.state` is `offline` or `error`, else "Never synced on this device".
+- [ ] **AC25** Both peeks set, change and clear start and due dates; an out-of-order pair shows an inline error and sends nothing; the other app receives the change.
+- [ ] **AC26** Any member sets zone (validated IANA name, or "Use this device's zone") and week start in a settings screen on web and desktop; the other app receives it.
+- [ ] **AC27** A `calendar` view draws a six-week month grid from the viewer's week start, each issue on its `dueDate`, the rest in a "No due date" tray.
+- [ ] **AC28** Dragging an issue to another day writes its `dueDate` optimistically through the outbox; the change survives a reload and reaches other readers.
+- [ ] **AC29** Dragging before `startDate`, or from the tray onto a day before `startDate`, sends both dates in one patch; the server accepts it.
+- [ ] **AC30** Drag is disabled with a tooltip, "You can view this team but not edit it" or "Draft mode is on", on read-only teams and in desktop draft mode.
+- [ ] **AC31** The calendar highlights today in the viewer's zone and offers no hour, week, day or timeline option; `docs/features/views.md` holds the surviving decisions; this spec is deleted.
 
 ---
 
@@ -144,60 +162,125 @@ Everything below supports the block above and makes no decision the tables lack.
 
 ## 1. What the code has today
 
-Facts from `main` at `0ff370c`:
+Facts from `main` at `0ff370c`, rechecked against the verifier's findings:
 
-- **No view tables.** `packages/convex-api/convex/schema.ts` has no `views`, `pins`, `teamPrefs` or `memberPrefs`. `ROOT_KINDS` (`convex/lib/rootKinds.ts`) and `ENTITY_TABLES` (`packages/application/src/sync/entity-tables.ts`) list workspace, member, team, teamMember, externalIdentity, status, label, project, issue and changeset.
-- **Bootstrap tables per scope kind.** `BOOTSTRAP_TABLES.user` is `changesets`, `changesetOps`; `team` is `teamMembers`, `statuses`, `labels`, `projects`, `issues`. 5a.1 appends `views`, `pins`, `teamPrefs`, `memberPrefs` to `user` and `views` to `team`.
-- **The schema guard is shipped** (PR #38): each scope keeps a `syncSchema` row with its table set, and a build that syncs more tables re-bootstraps that scope once. 5a.1 relies on it and adds nothing to it.
-- **No SQLite migration is needed.** Both local stores keep rows generically (`ILocalStore.listRows(table, { scopeKey })`; on the desktop the `rows` table of the Rust replica), so new tables are new `table` values.
-- **Dates.** `issues.startDate` and `issues.dueDate` are optional `YYYY-MM-DD` strings; `updateIssue` validates each and their order after merging the patch with the stored row (`model/issues.ts`, `validateDateOrder`). A drag that moves only `dueDate` before `startDate` is therefore rejected, hence decision 15.
-- **Zones.** `workspaces.timezone` is required and validated as an IANA name (`validateTimezone`); `teams.timezone` is optional. Members have no zone.
-- **Lease.** `issues.lease` is `{ agentId, tokenHash, expiresAt, runUrl? }`; `toLogicalRow` strips `tokenHash`, so the rest reaches every reader of the team. No code writes leases yet (Layer 8a).
+- **No view tables.** `packages/convex-api/convex/schema.ts` has no `views` or `memberPrefs`. `ROOT_KINDS` (`convex/lib/rootKinds.ts`) and `ENTITY_TABLES` (`packages/application/src/sync/entity-tables.ts`) list workspace, member, team, teamMember, externalIdentity, status, label, project, issue and changeset.
+- **Bootstrap tables per scope kind.** `BOOTSTRAP_TABLES.ws` holds `workspaces`, `members`, `teams`, `externalIdentities`, `labels`, `projects`; `team` holds `teamMembers`, `statuses`, `labels`, `projects`, `issues`; `user` holds `changesets`, `changesetOps`. 5a.1 appends `views` and `memberPrefs` to `user` and `views` to `team`. Every member holds every `teams` row, so a team row says nothing about reading that team.
+- **The schema guard is shipped** (PR #38). `reconcileSchema` compares each scope's stored table set with the build's global `syncedTables()`, so a build that syncs new tables backfills those tables in every scope that has a cursor, not only the scope kinds that hold them. The backfill is one snapshot of the new tables per scope.
+- **No hard delete.** `OPERATION_KINDS` (`packages/domain/src/scope/operation.ts`) is `create`, `update`, `archive`, `exit`, `enter`, `pointer`. Every root row carries `createdBy` and `archivedAt?` (`rootFields`).
+- **No SQLite migration is needed.** Both local stores keep rows generically (`ILocalStore.listRows(table, { scopeKey })`; on the desktop the `rows` table of the Rust replica), so new tables are new `table` values. `syncSchema` rows already ride this store.
+- **`lastSyncedAt` is memory only.** `SyncStatus` (`engine.ts`) has `state` (`idle`, `syncing`, `offline`, `error`) and `lastSyncedAt`, set when a round ends idle and reset to `null` when the engine is created.
+- **Optimistic writes.** `engine.write({ fn, args, scopeKey, optimistic })` enqueues the call and applies the optimistic `LocalRow`, so an optimistic row needs its final id.
+- **Dates.** `issues.startDate` and `issues.dueDate` are optional `YYYY-MM-DD` strings; `updateIssue` accepts `null` to clear either, and validates each and their order after merging the patch with the stored row (`validateDateOrder`).
+- **Date UI.** The web peek (`peek-drawer.tsx`) prints `start → due` as text. The desktop peek's `IssuePatch` is `{ statusId?, priority? }`, and its `ItemView` has no date fields. No screen can set a date.
+- **Zones.** `workspaces.timezone` is required and validated as an IANA name (`validateTimezone`); `teams.timezone` is optional. Members have no zone. The field name is `timezone`, lowercase.
+- **Leases.** On `main`, `issues.lease` exists and nothing writes it. The approved 8a design (open PR #57) removes it and adds `issueLeases`: one row per issue in the team scope, with `holder?: { agentId, agentName, onBehalfOfMemberId, claimedAt, expiresAt, runUrl? }`; `toLogicalRow` strips the token hash. `agents` lives in the delegator's `user:` scope and never reaches teammates. 8a.2 builds the lease chip in `@rumik/web-ui`.
 - **Who "me" is on the client.** The desktop finds the member id from the `user:<memberId>` warm scope (`use-desktop-draft.ts`); the same works offline on both apps.
+- **Admin reads.** The web team screen (`components/issues/team-issues.tsx`) renders `ReplicaTeam` for a warm team and, for an admin, `LiveTeam` for a non-warm one, through live queries (`issues.listTeamIssues`, `statuses.listStatuses` and others). The desktop renders warm teams only.
+- **Settings.** The web sidebar shows Settings (`/w/$slug/settings/members`) only when `isAdmin`; team settings live under `/w/$slug/team/$teamKey/settings`. The desktop has a Settings tab for every member (`DesktopLocation` kind `settings`).
+- **Desktop tabs.** `DesktopLocation` has `team-issues` and `settings`; its comment says a saved view extends the union when it ships, and the persisted envelope's `v` migrates older state. Pinned tabs are local to the window state (`tabs-storage.ts`).
+- **Draft mode.** The desktop peek sends status and priority changes to the private draft while draft mode is on (`issue-peek.tsx`).
+- **Branch-copy preference.** `autoStartOnBranchCopy` is stored per device in `localStorage` under `rumik.autoStartOnBranchCopy` (`packages/sync-react/src/branch-copy.ts`).
+- **No clock ticker.** No shared hook re-renders on time; `use-online.ts` polls connectivity every second.
 - **Assignee.** `validateAssignee` accepts any active owner or admin, team member or not, so an admin can be assigned in a team they have not joined. Those issues are not in the admin's replica (decision 10).
-- **Branch-copy preference.** `autoStartOnBranchCopy` is stored per device in `localStorage` under `rumik.autoStartOnBranchCopy` (`packages/sync-react/src/branch-copy.ts`), shared by both apps; there is no server row.
-- **Screens.** The web team screen is `components/issues/team-issues.tsx`; the desktop's is `features/issues/team-issues-screen.tsx`. Both build their board with `buildBoard` and read the replica through `@rumik/sync-react`. No preset views are built; the v6 mockup (`docs/design/v6/canvas/project/Views.dc.html`) defines them.
 
 ## 2. Tables (5a.1)
 
-| Table         | Scope        | Fields                                                                                                                                                                      |
-| ------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `views`       | user or team | `teamId?` (required for a team view, empty for cross-team), `name`, `filters` (`v: 1`), `display` (`layout`: `list`, `board` or `calendar`; `groupBy`, `orderBy`, `fields`) |
-| `pins`        | user         | `targetKind` (`view`, `preset`, `team`), `targetId`, `sortKey`                                                                                                              |
-| `teamPrefs`   | user         | `teamId`, `defaultViewId` (a view id or a preset id). One per member and team                                                                                               |
-| `memberPrefs` | user         | `autoStartOnBranchCopy` (default `false`), `timeZone?` (IANA), `weekStartsOn?` (1 Monday to 7 Sunday, default 1). One per member                                            |
+| Table         | Scope        | Fields                                                                                                                                                                                                                                             |
+| ------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `views`       | user or team | `rootFields`, `teamId?` (required for a team view, its own team), `name`, `filters` (§3), `display` (§3)                                                                                                                                           |
+| `memberPrefs` | user         | `rootFields` with `id = memberId`, `memberId`, `autoStartOnBranchCopy?`, `timezone?` (IANA), `weekStartsOn?` (1 Monday to 7 Sunday), `pins` (array of view refs, at most 50), `defaultViewsByTeam` (map team id to view ref). Index `by_ws_member` |
 
-Umbrella §3.3 listed `dateFields` in `display`; it served the timeline and is dropped. A view stores filters, never row ids.
+A **view ref** is `{ kind: "view", id }` or `{ kind: "preset", id, teamId? }`; a team preset (All issues, Active, Needs attention, Agent leases) carries its `teamId`, a personal one (My active work, Today, This week) does not. A pin may also be `{ kind: "team", teamId }`.
 
-## 3. Filter schema v1
+`memberPrefs.update(patch)` is the only writer: the server finds the row by `by_ws_member` and inserts it (as `create`) or patches it (as `update`). `pins` is replaced whole; `defaultViewsByTeam` merges by key, `null` removing one. The client's optimistic row uses the same id, so the outbox replay and the server row meet. Two devices editing pins at the same moment keep the last write; pins change rarely, which decision 13 accepts.
 
-A closed list of fields, combined with AND; each takes a set of values (OR inside the field):
+Umbrella §3.3 listed `dateFields` in `display` (for the timeline) and separate `pins` and `teamPrefs` tables; both are dropped. A view stores filters, never lists of issue ids.
 
-| Field            | Values                                                               |
-| ---------------- | -------------------------------------------------------------------- |
-| `teams`          | team ids (private views only when more than one)                     |
-| `statusCategory` | `backlog`, `unstarted`, `started`, `review`, `completed`, `canceled` |
-| `statusIds`      | status ids (team views only)                                         |
-| `assignee`       | member ids, `me`, `none`                                             |
-| `priority`       | 0 to 4                                                               |
-| `labels`         | label ids (any of)                                                   |
-| `project`        | project ids, `none`                                                  |
-| `due`            | `overdue`, `today`, `tomorrow`, `thisWeek`, `none`, or a date range  |
-| `lease`          | `active`, `none`                                                     |
+**Who may do what with a view** (decision 11), server-checked:
 
-Relative tokens resolve with the viewer's zone and week start (decisions 6 and 7). The evaluator is a pure function `evaluateView(filters, rows, context)` in `@rumik/domain`, where `context` holds the viewer's member id, today's date and the week start, so a test can pin the clock.
+| Action                              | Who                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| Create a private view               | Any member, in their own `user:` scope                                                   |
+| Create a team view                  | Any member with write access to that team (a non-member admin cannot, as for issues)     |
+| Edit or archive a private view      | Its owner                                                                                |
+| Edit or archive a team view         | Its creator, the team's lead, or an admin, each with write access to the team            |
+| Move private → team                 | The owner, with write access to the target team; the filters are validated for that team |
+| Move team → private                 | Only the creator (`createdBy`), only into the creator's own `user:` scope                |
+| Read a team view of a non-warm team | An admin, on the web, through `views:listTeamViews`; read-only                           |
+
+`views:listTeamViews` returns `NOT_FOUND` for a team the caller cannot read, so the answer does not reveal that the team has views.
+
+## 3. Filter and display schema v1
+
+A closed list of fields, combined with AND; each takes a set of values (OR inside the field). An absent field does not filter.
+
+| Field            | Values                                                               | Validated on a team view against               |
+| ---------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
+| `teams`          | team ids (more than one only on private views)                       | exactly `[teamId]`                             |
+| `statusCategory` | `backlog`, `unstarted`, `started`, `review`, `completed`, `canceled` | —                                              |
+| `statusIds`      | status ids                                                           | statuses of the view's team                    |
+| `assignee`       | member ids, `me`, `none`                                             | members of the workspace                       |
+| `priority`       | 0 to 4                                                               | —                                              |
+| `labels`         | label ids (any of)                                                   | labels in the team's scope or the `ws` scope   |
+| `project`        | project ids, `none`                                                  | projects in the team's scope or the `ws` scope |
+| `due`            | `overdue`, `today`, `tomorrow`, `thisWeek`, `none`                   | —                                              |
+| `lease`          | `active`, `none`                                                     | —                                              |
+
+`statusCategory` and `statusIds` combine with AND, like any two fields: `statusIds` narrows inside the categories. Private views are not validated against a team; an id that no longer resolves (an archived label, a team the viewer left) matches no row and its chip reads "Unknown", and the stored filter is not rewritten. Archived issues never match.
+
+`display`, all closed enums:
+
+- `layout`: `list`, `board`, `calendar`.
+- `groupBy`: `status`, `assignee`, `priority`, `project`, `none` (the board requires `status`).
+- `orderBy`: `manual` (`sortKey`), `priority`, `dueDate`, `updatedAt`, `createdAt`.
+- `fields`: a subset of `key`, `priority`, `status`, `assignee`, `labels`, `project`, `dueDate`, `lease`.
+
+Relative tokens resolve with the viewer's zone and week start (decisions 6 and 7). The evaluator is `evaluateView(filters, rows, context)` in `@rumik/domain`; `context` holds the viewer's member id, today's date, the week start and `leasesByIssue` (issue id to `{ agentName, expiresAt, runUrl? }`, built from unexpired `issueLeases` holders, empty before 8a). A test pins every input.
+
+**Built-in presets** (5a.2), as v1 filters (`T` is the team's id):
+
+| Preset             | Scope    | Filter                                                                           | Display                         |
+| ------------------ | -------- | -------------------------------------------------------------------------------- | ------------------------------- |
+| All issues         | team     | `{ v: 1, teams: [T] }`                                                           | board, group by status, manual  |
+| Active             | team     | `{ v: 1, teams: [T], statusCategory: ["unstarted", "started", "review"] }`       | board, group by status, manual  |
+| Needs attention    | team     | `{ v: 1, teams: [T], priority: [1, 2], statusCategory: [open categories] }`      | list, group by priority, manual |
+| Agent leases       | team     | `{ v: 1, teams: [T], lease: ["active"] }`                                        | list, no grouping, `updatedAt`  |
+| My active work     | personal | `{ v: 1, assignee: ["me"], statusCategory: ["unstarted", "started", "review"] }` | list, group by status, priority |
+| Today and tomorrow | personal | `{ v: 1, assignee: ["me"], statusCategory: [open categories] }` then decision 5  | its own grouping                |
+| This week          | personal | the same filter, then decision 8                                                 | its own grouping                |
+
+"Open categories" are `backlog`, `unstarted`, `started`, `review`. Priority 1 is Urgent and 2 High. "Ready for agents" from the v6 mockup has no backing field (open question 3).
 
 ## 4. Day math (5b.1)
 
-- Today's date is `Intl.DateTimeFormat("en-CA", { timeZone })` of the current instant, which yields `YYYY-MM-DD`; comparing it with `dueDate` is a string comparison, because due dates have no time.
-- The next refresh is the next local midnight, found by stepping the formatter forward, never by adding 24 hours, so a DST day of 23 or 25 hours still flips at 00:00. The same ticker re-checks lease expiry every minute.
-- An invalid stored zone (a name a browser does not know) falls back to the workspace zone and shows a notice in settings.
+- **Today:** `Intl.DateTimeFormat("en-US", { timeZone, year, month, day }).formatToParts(now)` gives the civil date in the zone; the domain builds `YYYY-MM-DD` from the parts, never from the locale's formatted string.
+- **Arithmetic:** tomorrow, the week's days and the month grid add days to a civil date through `Date.UTC(y, m, d + n)`, which has no DST. Comparing with `dueDate` is a string comparison.
+- **Refresh:** one `useToday()` hook re-reads the clock every 60 seconds and on `visibilitychange` (to visible) and window `focus`, and re-renders only when the date or a lease state changed. It never computes the next local midnight, so a zone whose midnight does not exist on a DST day, or a laptop waking from sleep, is right within a minute.
+- **Zone resolver:** try `memberPrefs.timezone`, then `workspaces.timezone`, then `UTC`, keeping the first one `Intl.DateTimeFormat` accepts. A rejected stored name shows a notice in settings.
+- **Readiness:** Today and This week wait for the `ws` scope (workspace zone, members) and the `user:` scope (member id, prefs) before computing anything.
 
 ## 5. Calendar (5b.2)
 
-A month grid of six weeks starting on the week start. Each day lists its issues by priority, then `sortKey`, with a "+N more" overflow. The grid itself is zone-free (dates only); only the "today" highlight uses the viewer's zone. The layout is one more value of `display.layout`, so it applies the view's filters like list and board. Drag uses the same optimistic `engine.write` path as the status menu. Layer 6 later draws sprint bands behind the days.
+A month grid of six weeks starting on the week start. Each day lists its issues by priority, then `sortKey`, with a "+N more" overflow. The grid itself is zone-free (dates only); only the "today" highlight uses the viewer's zone. The layout is one more value of `display.layout`, so it applies the view's filters like list and board. Drag uses the same optimistic `engine.write` path as the status menu:
 
-## 6. State of the art consulted
+- Day to day: patch `dueDate`; if the new date is before `startDate`, also patch `startDate` back by the same number of days.
+- Tray to day: patch `dueDate`; if the issue has a `startDate` after that day, set `startDate` to the same day.
+- Disabled, with a tooltip, on issues of a team the viewer only reads, and on the desktop while draft mode is on.
+
+Layer 6 later draws sprint bands behind the days.
+
+## 6. Persisted last sync (5a.1)
+
+When a round ends with `state: "idle"`, the engine also upserts `{ table: "syncMeta", id: "lastSyncedAt", scopeKey: "ws", data: { at } }` through the store. `createSyncEngine` reads it before its first round and seeds `SyncStatus.lastSyncedAt`. The row is local only: `syncMeta` is not in `ENTITY_TABLES`, so the schema guard and the feed ignore it, and purging the `ws` scope (losing the workspace) removes it with everything else. The footer and both views show it when `state` is `offline` or `error`.
+
+## 7. Coordination with Layer 8a
+
+- 8a.1 adds `issueLeases` to the `team` bootstrap; 5a.1 adds `views` there. Whichever merges second rebases `BOOTSTRAP_TABLES` and `ENTITY_TABLES`; one schema guard backfill covers both.
+- 8a.2 builds the lease chip in `@rumik/web-ui` and lists the board, list and peek (its AC16). If 5b.1 merges first, 8a.2 also places the chip in Today and This week; if 8a.2 merges first, 5b.1 places it. The `lease` filter and the Agent leases preset work either way, from the map.
+- The umbrella's Layers table is also edited by the 8a design PR; this spec touches only rows 5 and 6, §3.3, §8 and the status lines.
+
+## 8. State of the art consulted
 
 - Linear's My Issues splits assigned, created, subscribed and activity tabs; its Focus grouping orders assigned issues by what to work on first (urgent, then SLA). It is the daily view; Linear documents no issue calendar. <https://linear.app/docs/my-issues>
 - Linear custom views are personal or shared; a view scoped to a team is shared only inside that team and listed under Team views. <https://linear.app/docs/custom-views>
@@ -208,3 +291,7 @@ A month grid of six weeks starting on the week start. Each day lists its issues 
 - `Intl.Locale.prototype.getWeekInfo()` reports a locale's first day of the week, but MDN's compatibility data has flagged it as not available in every major browser. <https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Locale/getWeekInfo>
 
 Not found: how Linear computes "due today" for members in different zones. Decision 6 is this design's own choice.
+
+## 9. Reviews this design had
+
+- **Verifier, one pass (Gemini 4 Neon, 2026-12-12).** 14 findings, each checked against the code; all 14 applied. One premise was off: no 1-minute ticker exists in the code, so 5b.1 builds `useToday()` (§4). What changed: the lease reads 8a's `issueLeases` holder through a map, with 8a.2's chip, and the agent-name open question is gone (decision 9); `lastSyncedAt` is persisted locally (decision 19); both peeks gain date fields (decision 18); the visibility-move and edit rules name who may do each action, and ids are validated against the team (decisions 11 and 12); deletion is an archive, and `memberPrefs` is a server-upserted singleton whose id is the member id, with a guarded branch-copy migration (decisions 13, 15 and 16); presets have exact filters, `display` has closed enums, and "Ready for agents" waits for a field (§3, open question 3); the web admin's live team views, a members' preferences screen, the guard's all-scope backfill and the `timezone` spelling were corrected (decisions 10 and 22, §1); pins check warm scopes, not team rows (decision 14); day math uses `formatToParts`, UTC civil dates and a minute check instead of midnight scheduling, with a safe zone resolver and no write on read (decisions 6 and 20); `pins` and `teamPrefs` fold into `memberPrefs` (decision 13); This week's precedence is explicit (decision 8); the criteria were tightened and a docs criterion added (AC13, AC14, AC21, AC22, AC24, AC30, AC31); umbrella leftovers fixed. The 4-PR split and `v: 1` stay, as the last finding advised, and `due` lost its date range.
