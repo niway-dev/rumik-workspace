@@ -108,6 +108,37 @@ describe("first run: seeding one tab", () => {
     ]);
   });
 
+  it("ignores a legacy last team the caller says is not warm", () => {
+    localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
+    const state = loadTabs(
+      PROFILE,
+      "warm",
+      () => "seed",
+      (teamId) => teamId === "warm",
+    )!;
+    expect(state.tabs[0]!.history[0]).toMatchObject({ teamId: "warm" });
+    expect(
+      loadTabs(
+        PROFILE,
+        null,
+        () => "seed",
+        () => false,
+      ),
+    ).toBeNull();
+  });
+
+  it("never second-guesses a saved state with that check", () => {
+    saveTabs(PROFILE, sample());
+    expect(
+      loadTabs(
+        PROFILE,
+        "warm",
+        () => "seed",
+        () => false,
+      ),
+    ).toEqual(sample());
+  });
+
   it("falls back to the first warm team, in list layout", () => {
     const state = loadTabs(PROFILE, "warm", () => "seed")!;
     expect(state.tabs[0]!.history[0]).toEqual({
