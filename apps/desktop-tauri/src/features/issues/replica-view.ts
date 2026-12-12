@@ -1,5 +1,5 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueKeyOf } from "@rumik/sync-react";
+import { issueKeyOf, type IssueLike, type LabelRow, type MemberRow } from "@rumik/sync-react";
 import type { Priority, StatusCategory } from "@rumik/web-ui";
 
 /** Pure joins from replica rows to what the issue screens draw. Nothing here reads a store. */
@@ -158,4 +158,75 @@ export function countOpen(issues: LocalRow[], statusesById: Map<string, StatusVi
     const category = statusesById.get(str(row.data.statusId))?.category ?? "backlog";
     return category !== "completed" && category !== "canceled";
   }).length;
+}
+
+/** A live issue as the draft overlay reads it; `rev` is the row's, the `baseRev` of a drafted edit. */
+export function toIssueLike(item: ItemView, rev: number): IssueLike {
+  return {
+    id: item.id,
+    key: item.issueKey,
+    unsynced: item.unsynced,
+    teamId: item.teamId,
+    title: item.title,
+    statusId: item.statusId,
+    priority: item.priority,
+    labelIds: item.labelIds,
+    ...(item.assigneeMemberId === null ? {} : { assigneeMemberId: item.assigneeMemberId }),
+    rev,
+    sortKey: item.sortKey,
+  };
+}
+
+export function toLabelRows(rows: LocalRow[]): LabelRow[] {
+  return rows
+    .filter(isLive)
+    .map((row) => ({ id: row.id, name: str(row.data.name), color: str(row.data.color) }));
+}
+
+export function toMemberRows(rows: LocalRow[]): MemberRow[] {
+  return rows.map((row) => ({
+    memberId: row.id,
+    displayName: str(row.data.displayName),
+    status: str(row.data.status),
+  }));
+}
+
+/**
+ * `item` with the member's drafted `update` ops laid over it (`patch` is their merge), so the peek
+ * shows what the board shows. Only the fields a draft op can carry are read.
+ */
+export function withDraftedPatch(
+  item: ItemView,
+  patch: Record<string, unknown>,
+  ctx: Lookups,
+): ItemView {
+  if (Object.keys(patch).length === 0) return item;
+  const statusId = typeof patch.statusId === "string" ? patch.statusId : item.statusId;
+  const status = ctx.statusesById.get(statusId);
+  const labelIds = Array.isArray(patch.labelIds)
+    ? patch.labelIds.filter((id): id is string => typeof id === "string")
+    : item.labelIds;
+  const assigneeMemberId =
+    "assigneeMemberId" in patch
+      ? typeof patch.assigneeMemberId === "string"
+        ? patch.assigneeMemberId
+        : null
+      : item.assigneeMemberId;
+  return {
+    ...item,
+    title: typeof patch.title === "string" ? patch.title : item.title,
+    statusId,
+    statusName: status?.name ?? item.statusName,
+    statusCategory: status?.category ?? item.statusCategory,
+    specReview: (status?.name ?? item.statusName) === "Spec Review",
+    priority: "priority" in patch ? asPriority(patch.priority) : item.priority,
+    labelIds,
+    labels: labelIds.flatMap((id) => {
+      const label = ctx.labelsById.get(id);
+      return label === undefined ? [] : [label];
+    }),
+    assigneeMemberId,
+    assigneeName:
+      assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+  };
 }

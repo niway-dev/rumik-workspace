@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { createConvexSyncTransport, type ConvexSyncClient } from "@rumik/infra-sync";
@@ -27,6 +27,18 @@ function inOrder<T>(task: () => Promise<T>): Promise<T> {
 }
 
 type Live = { store: ReplicaStore; engine: SyncEngine };
+
+const ConvexClientContext = createContext<ConvexSyncClient | null>(null);
+
+/**
+ * The Convex client the provider syncs through, for the few writes that are live mutations and
+ * never outbox items (a description save).
+ */
+export function useConvexClient(): ConvexSyncClient {
+  const client = useContext(ConvexClientContext);
+  if (client === null) throw new Error("useConvexClient needs a DesktopSyncProvider");
+  return client;
+}
 
 /**
  * Engine lifetime for one profile: opens its replica, starts the engine over it, and on unmount
@@ -143,10 +155,12 @@ export function DesktopSyncProvider({
   if (live === null) return <p className={styles.splash}>Opening your workspace…</p>;
 
   return (
-    <SyncContextProvider engine={live.engine} store={live.store}>
-      <SessionWatcher onSessionExpired={onSessionExpired} />
-      {children}
-    </SyncContextProvider>
+    <ConvexClientContext.Provider value={convexClient}>
+      <SyncContextProvider engine={live.engine} store={live.store}>
+        <SessionWatcher onSessionExpired={onSessionExpired} />
+        {children}
+      </SyncContextProvider>
+    </ConvexClientContext.Provider>
   );
 }
 

@@ -513,6 +513,9 @@ describe("changesets", () => {
       operationId: appendId,
       patch: { seq: 1, opCount: 1, changesetId: id, opType: "create", targetId: op1.targetId },
     });
+    // The op row is named after the operation: a client's optimistic row has the same id.
+    expect(ops[1]!.entityId).toBe(appendId);
+    expect((ops[1]!.patch as { id: string }).id).toBe(appendId);
     expect(ops[1]!.entityId).toBe(ops[1]!.patch.id);
     expect(ops[2]).toMatchObject({ rootRev: 3, patch: { seq: 2, opCount: 2 } });
     expect(await x.get(alice, id)).toMatchObject({ opCount: 2, rev: 3 });

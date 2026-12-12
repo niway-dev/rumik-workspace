@@ -1,19 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import { ConvexError } from "convex/values";
-import { toast } from "sonner";
-import type { RejectedItem } from "@rumik/domain/repositories";
-import { useRejected } from "@rumik/sync-react";
+import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import {
-  Button,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@rumik/web-ui";
-
-import { errorMessage } from "@/lib/convex-errors";
+import { Button } from "../ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 
 const styles = stylex.create({
   list: {
@@ -52,50 +41,77 @@ const styles = stylex.create({
   },
   actions: { display: "flex", gap: "8px" },
   empty: { color: v5.ink2, fontSize: "12.5px", padding: "0 16px" },
+  copyError: { color: v5.danger, fontSize: "12px", margin: 0 },
 });
+
+/** The slice of a rejected outbox item the drawer reads (`RejectedItem` fits it). */
+export type RejectedEntry = {
+  operationId: string;
+  fn: string;
+  args: Record<string, unknown>;
+  code: string;
+  message: string;
+};
 
 const NAMES: Record<string, string> = {
   "issues:updateIssue": "Edit issue",
   "issues:createIssue": "Create issue",
   "issues:archiveIssue": "Archive issue",
+  "changesets:createChangeset": "Start private draft",
+  "changesets:appendChangesetOp": "Add to private draft",
 };
 
 /** The plain name of a queued function; an unknown one shows its `fn` string. */
 export const functionName = (fn: string): string => NAMES[fn] ?? fn;
 
 /** What the member typed, one `field: value` line each, so it can be copied back. */
-export function typedText(item: RejectedItem): string {
+export function typedText(item: Pick<RejectedEntry, "args">): string {
   const { args } = item;
   const lines: string[] = [];
   const add = (field: string, value: unknown) =>
     lines.push(`${field}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
   if (typeof args.title === "string") add("title", args.title);
-  const patch = args.patch;
+  // A draft op carries what was typed in `op.patch`, next to its own bookkeeping.
+  const op = args.op;
+  const patch =
+    args.patch ??
+    (typeof op === "object" && op !== null ? (op as Record<string, unknown>).patch : undefined);
   if (typeof patch === "object" && patch !== null && !Array.isArray(patch)) {
     for (const [field, value] of Object.entries(patch)) add(field, value);
   }
   return lines.join("\n");
 }
 
-/** The reason in plain words: the code's copy, wrapped the way `errorMessage` reads a `ConvexError`. */
-export const reasonOf = (item: RejectedItem): string =>
-  errorMessage(new ConvexError({ code: item.code, message: item.message }));
+export type RejectedDrawerProps = {
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  items: RejectedEntry[];
+  /** The reason in plain words, from the item's code and server message. */
+  reasonOf(item: RejectedEntry): string;
+  /** Puts the typed text on the clipboard; rejects when it cannot. */
+  onCopy(text: string): Promise<void>;
+  onDismiss(operationId: string): void | Promise<void>;
+};
 
 /** Changes the server refused, or that were queued for a team the member lost. */
 export function RejectedDrawer({
   open,
   onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange(open: boolean): void;
-}) {
-  const { items, dismiss } = useRejected();
-  const copy = async (text: string) => {
+  items,
+  reasonOf,
+  onCopy,
+  onDismiss,
+}: RejectedDrawerProps) {
+  const [copyFailed, setCopyFailed] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = async (operationId: string, text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
-      toast.success("Copied");
+      await onCopy(text);
+      setCopyFailed(null);
+      setCopied(operationId);
     } catch {
-      toast.error("Could not copy. Select the text instead.");
+      setCopied(null);
+      setCopyFailed(operationId);
     }
   };
   return (
@@ -118,16 +134,25 @@ export function RejectedDrawer({
                   <p {...stylex.props(styles.name)}>{functionName(item.fn)}</p>
                   <p {...stylex.props(styles.reason)}>{reasonOf(item)}</p>
                   {typed === "" ? null : <pre {...stylex.props(styles.typed)}>{typed}</pre>}
+                  {copyFailed === item.operationId ? (
+                    <p role="alert" {...stylex.props(styles.copyError)}>
+                      Could not copy. Select the text instead.
+                    </p>
+                  ) : null}
                   <div {...stylex.props(styles.actions)}>
                     {typed === "" ? null : (
-                      <Button size="sm" variant="outline" onClick={() => void copy(typed)}>
-                        Copy
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void copy(item.operationId, typed)}
+                      >
+                        {copied === item.operationId ? "Copied" : "Copy"}
                       </Button>
                     )}
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => void dismiss(item.operationId)}
+                      onClick={() => void onDismiss(item.operationId)}
                     >
                       Dismiss
                     </Button>

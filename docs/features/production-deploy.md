@@ -13,13 +13,13 @@ paths:
 
 ## What it does
 
-Turns commits on `main` into a versioned production release. release-please keeps a release pull request open; merging it creates the `v<version>` tag, the GitHub Release and `CHANGELOG.md`. The same workflow then runs the production deploy: `bun run verify`, then Convex functions, then the web app on Cloudflare. The deploy can also be started by hand to redeploy any ref.
+Turns commits on `main` into a versioned production release. release-please keeps a release pull request open; merging it creates the `v<version>` tag, the GitHub Release and `CHANGELOG.md`. The same workflow then runs the production deploy: `bun run verify`, then Convex functions, then the web app on Cloudflare at `https://rumik.dev`. The deploy can also be started by hand to redeploy any ref.
 
 Scope is the root product only (web app and Convex). The desktop app is released separately by `release-desktop-tauri.yml` on a `desktop-tauri-v*` tag.
 
 ## How it works
 
-- `release-please-config.json` has a single package `.` with release type `simple`, tags `v<version>` (no component), and `CHANGELOG.md`. `.release-please-manifest.json` starts at `0.1.0`. `feat` bumps the minor, `fix` the patch, `!` or `BREAKING CHANGE` the major (while below 1.0.0 release-please still bumps by these rules unless configured otherwise).
+- `release-please-config.json` has a single package `.` with release type `simple`, tags `v<version>` (no component), and `CHANGELOG.md`. `.release-please-manifest.json` starts at `0.0.0`, so the first release is `0.1.0` (a `feat` bumps the minor below 1.0.0). `feat` bumps the minor, `fix` the patch, `!` or `BREAKING CHANGE` the major (while below 1.0.0 release-please still bumps by these rules unless configured otherwise).
 - `simple` keeps the version in `version.txt` and the manifest and never edits a `package.json`, so the workspace packages keep their own versions. The `node` type would rewrite the root `package.json` version only; `simple` was picked because nothing reads that field.
 - `release.yml` runs on every push to `main`. The `release-please` job uses `googleapis/release-please-action@v4.4.1` with `contents: write` and `pull-requests: write`. When its `release_created` output is `true`, the `deploy` job calls `deploy-production.yml` with the new tag as `ref`.
 - `deploy-production.yml` (`workflow_call` and `workflow_dispatch`, environment `production`, one concurrency group `deploy-production` that queues instead of cancelling) does: checkout the ref, install, `bun run verify`, package builds, `bunx convex deploy --yes` from `packages/convex-api`, web build, then `bun run deploy` in the app (Varlock wraps Wrangler).
@@ -38,8 +38,9 @@ Every variable and secret the deploy reads, with its Infisical folder and tag, i
 
 ## Gotchas
 
-- The first release needs `main` to contain a releasable commit (`feat` or `fix`) after the manifest's `0.1.0`; release-please opens the release pull request, and nothing deploys until it is merged.
+- The first release needs `main` to contain a releasable commit (`feat` or `fix`) after the manifest's `0.0.0`; release-please opens the release pull request, and nothing deploys until it is merged. A `feat!` or `BREAKING CHANGE` commit before the first release would make it `1.0.0`.
 - `Convex` deploy keys are per deployment: `CONVEX_DEPLOY_KEY` must be the production key, or the deploy updates the wrong deployment.
-- `SITE_URL` in Convex production must equal the Worker's public URL; changing the Worker name or domain means updating it there too.
+- `SITE_URL` in Convex production must equal the Worker's public URL, `https://rumik.dev`: Better Auth trusts only that origin (plus the desktop ones), so sign-in from any other host fails. Changing the domain means updating `routes` in `wrangler.jsonc`, `SITE_URL` in Convex production and the `VITE_WEB_URL` repository variable together (inventory in [env-config](env-config.md#inventory)).
+- The Worker answers only on the custom domain `rumik.dev` (`routes` with `custom_domain: true`, `workers_dev: false`). The zone is on the same Cloudflare account, and the deploy creates the DNS record and certificate, which needs `CLOUDFLARE_API_TOKEN` to be allowed to edit Workers routes on that zone. Not yet verified: if the token covers only Workers scripts, the first deploy can upload the script and then fail on the domain; widen the token and re-run the deploy.
 - A first workflow run on a repository needs the `production` environment to exist and, if it has required reviewers, someone to approve each deploy.
 - See also [ci-and-release](ci-and-release.md), [env-config](env-config.md) and [desktop-tauri](desktop-tauri.md).

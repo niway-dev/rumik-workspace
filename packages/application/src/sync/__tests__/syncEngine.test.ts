@@ -1166,6 +1166,14 @@ describe("syncEngine", () => {
       expect(transport.log).toEqual([]);
     });
 
+    it("uses the operationId a caller passes, so a retry of one write keeps its id", async () => {
+      const { store, engine } = setup();
+      await engine.write({ fn: "a", args: { n: 1 }, scopeKey: "ws", operationId: "op-fixed" });
+      const [item] = await store.listOutbox();
+      expect(item?.operationId).toBe("op-fixed");
+      expect(item?.args).toEqual({ n: 1, operationId: "op-fixed" });
+    });
+
     it("two writes get different operation ids", async () => {
       const { store, engine } = setup();
       await engine.write({ fn: "a", args: {}, scopeKey: "ws" });

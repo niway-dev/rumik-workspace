@@ -323,8 +323,9 @@ describe("the peek", () => {
   it("asks for a body that was not on the device again when the connection returns", async () => {
     const user = userEvent.setup();
     const { engine, setStatus } = await renderShell({ status: { state: "offline" } });
+    // The engine throws for a body that is known to exist but was never stored.
     vi.mocked(engine.openBody)
-      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue({
         rev: 1,
         content: {
@@ -395,7 +396,7 @@ describe("the peek", () => {
     expect(engine.write).not.toHaveBeenCalled();
   });
 
-  it("shows the assignee's name, the labels and the downloaded body read-only", async () => {
+  it("shows the assignee's name, the labels and the downloaded body", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({
       body: {
@@ -413,13 +414,12 @@ describe("the peek", () => {
     expect(within(peek).getByText("Bug")).toBeInTheDocument();
     expect(await within(peek).findByText("Steps to reproduce")).toBeInTheDocument();
     expect(engine.openBody).toHaveBeenCalledWith("i1");
-    // Tiptap marks its read-only surface with role="textbox" too: editability is the contract.
-    expect(peek.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
-  it("says the description is not downloaded when there is no cached body", async () => {
+  it("says the description is not downloaded when it is known but not stored", async () => {
     const user = userEvent.setup();
-    await renderShell({ body: null });
+    const { engine } = await renderShell();
+    vi.mocked(engine.openBody).mockRejectedValue(new Error("offline"));
     await user.click(await issueButton("Fix login redirect"));
     expect(await screen.findByText("Description not downloaded yet.")).toBeInTheDocument();
   });

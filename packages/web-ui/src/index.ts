@@ -40,9 +40,29 @@ export type { Priority } from "./components/rumik/priority-icon";
 export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";
+export { DraftBar } from "./components/rumik/draft-bar";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { DescriptionEditorView } from "./components/rumik/description-editor-view";
+export type {
+  DescriptionBody,
+  DescriptionEditorViewProps,
+  DescriptionSaveResult,
+} from "./components/rumik/description-editor-view";
+export { NativeSelect } from "./components/rumik/native-select";
+export { NewIssueDialog } from "./components/rumik/new-issue-dialog";
+export type {
+  NewIssueDialogProps,
+  NewIssueLabel,
+  NewIssueMember,
+  NewIssueStatus,
+  NewIssueValues,
+} from "./components/rumik/new-issue-dialog";
+export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
+export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
+export { SyncFooter, footerStateOf } from "./components/rumik/sync-footer";
+export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities
 export * from "./lib/utils";

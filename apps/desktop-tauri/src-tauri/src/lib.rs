@@ -1,14 +1,10 @@
 mod bindings;
-mod db;
 mod error;
 mod replica;
 mod settings;
-mod todos;
 mod tray;
 #[cfg(not(debug_assertions))]
 mod updater;
-
-use std::sync::Mutex;
 
 use tauri::{Manager, WindowEvent};
 
@@ -25,10 +21,8 @@ pub fn run() {
         .setup(move |app| {
             bindings.mount_events(app);
 
-            let data_dir = app.path().app_data_dir()?;
             let config_dir = app.path().app_config_dir()?;
 
-            app.manage(todos::Db(Mutex::new(db::open(&data_dir.join("app.db"))?)));
             app.manage(replica::Replicas::default());
 
             let store = settings::SettingsStore::load(config_dir.join("settings.json"));

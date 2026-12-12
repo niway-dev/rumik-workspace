@@ -21,3 +21,26 @@ export {
   useAutoStartOnBranchCopy,
 } from "./branch-copy";
 export type { CopyBranchInput, CopyBranchResult } from "./branch-copy";
+export {
+  buildBoard,
+  draftSummary,
+  isSelected,
+  memberName,
+  mergeOps,
+  openChangesetOf,
+  openTokenOf,
+  publishFailureCopy,
+} from "./draft-overlay";
+export type {
+  BoardColumn,
+  BoardInput,
+  BoardItem,
+  DraftOp,
+  IssueLike,
+  LabelRow,
+  MemberRow,
+  OpenChangeset,
+  Priority as DraftPriority,
+  PublishFailure,
+  StatusRow,
+} from "./draft-overlay";

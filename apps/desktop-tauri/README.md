@@ -1,8 +1,7 @@
 # desktop-tauri
 
-A local-first Tauri 2 app: everything it stores lives on the device, and it makes no network
-calls (except the release-build update check). The use cases run in the webview and the Rust core
-owns storage. How it works, what it decides and its traps:
+The local-first Tauri 2 desktop client of Rumik: a replica of the member's workspace and the
+settings live on the device. The sync engine runs in the webview and the Rust core owns storage. How it works, what it decides and its traps:
 [docs/features/desktop-tauri.md](../../docs/features/desktop-tauri.md).
 
 Built with Tauri 2.12, Rust (rusqlite, bundled SQLite), React 19, Vite and CSS Modules.
@@ -44,25 +43,23 @@ classic way a change passes locally and fails clippy on Linux.
 
 ## Why this app exists
 
-`packages/domain` declares the `ITodoRepository` port. This app is its adapter:
-`src/infrastructure/tauri-todo.repository.ts`. The server has no adapter of it.
+The desktop client of Rumik: it keeps a local replica of a member's workspace and shows its issues
+offline, using the sync engine shared with the web app (`docs/features/desktop-tauri.md`).
 
 In Tauri the privileged side is Rust, where the TypeScript use cases cannot run. So the split is:
 
 ```
 webview (TypeScript)                                   Rust core (src-tauri/)
-features/todos ─► window.api.todos                      todos.rs
-                   └─ @rumik/application      #[tauri::command] todos_* ─► rusqlite
-                        createTodo / listTodos / …          fixed, parameterized SQL
-                        └─ TauriTodoRepository ─invoke─►    transactions, migrations
+features/issues ─► sync engine (@rumik/application/sync)  replica/ ─► rusqlite
+                   └─ TauriLocalStore ─────invoke─────►  #[tauri::command] replica_*
+                                                         fixed, parameterized SQL
 features/settings ─► window.api.settings ──invoke──►   settings.rs ─► settings.json
                    ◄──── event "settings-changed" ────  (also fired by the tray)
 ```
 
-The use cases run unchanged in the webview. The adapter owns no SQL — each method is one typed
-command. `tauri-todo.repository.test.ts` drives the real use cases through it, with Tauri's
-`mockIPC` standing in for the Rust core, so the test also checks the command names and argument
-keys that go over the wire.
+The sync engine runs unchanged in the webview. The adapter owns no SQL — each method is one typed
+command. `tauri-local-store.test.ts` drives it with Tauri's `mockIPC` standing in for the Rust core,
+so the test also checks the command names and argument keys that go over the wire.
 
 The trade-off and the alternatives (SQL from the webview, everything in Rust, a Node sidecar) are
 in the feature doc and in the hub's
@@ -74,15 +71,14 @@ in the feature doc and in the hub's
 src-tauri/src/
 ├── lib.rs        # composition root: plugins, managed state, window + run events
 ├── bindings.rs   # the typed IPC contract; its test writes ../src/bindings.ts
-├── db.rs         # open, PRAGMAs, versioned migrations (user_version)
-├── todos.rs      # DTOs, SQL, and the todos_* commands
+├── replica/      # the per-profile replica: SQLite schema, store, and the replica_* commands
 ├── settings.rs   # settings.json store, theme, the settings_* commands, "settings-changed"
 ├── tray.rs       # native menu, translated from packages/i18n/messages/*.json
 └── updater.rs    # background update check (release builds only)
 src/
 ├── bindings.ts                               # GENERATED — do not edit
-├── api/                                      # DesktopApi: use cases + settings over the bindings
-├── infrastructure/tauri-todo.repository.ts  # the ITodoRepository adapter
+├── api/                                      # DesktopApi: settings over the bindings
+├── infrastructure/tauri-local-store.ts       # the ILocalStore adapter over the replica_* commands
 ├── app/, features/, ui/                      # screens and components
 └── test/                                     # fake window.api + render helpers
 ```
@@ -96,21 +92,18 @@ stale file.
 
 - tauri-specta for Tauri 2 is a release candidate. `specta`, `specta-typescript` and
   `tauri-specta` are pinned with `=` in `Cargo.toml`; bump the three together.
-- Timestamps cross as epoch-millisecond `f64` (an `i64` would need `bigint`). specta types an `f64`
-  as `number | null`, so the adapter converts once and treats `null` as an error.
-- `UpdateTodo.categoryId` has three states (absent, `null`, a string); the command takes an explicit
-  `CategoryPatch` because "absent" does not survive JSON.
+- Numbers cross as `f64` (an `i64` would need `bigint`); JSON documents cross as text.
 - The Rust `Locale` enum mirrors `SUPPORTED_LOCALES`. `src/api/types.ts` asserts at compile time
   that the two agree, so adding a locale to `packages/i18n` fails `check-types` until Rust has it.
 
 ## Shared packages
 
-| Package       | Where          | How                                                                    |
-| ------------- | -------------- | ---------------------------------------------------------------------- |
-| `domain`      | webview        | the `ITodoRepository` port, Zod schemas validated before each use case |
-| `application` | webview        | the use cases, given `TauriTodoRepository`                             |
-| `i18n`        | webview + Rust | `I18nProvider` in the UI; the JSON catalogs embedded for the tray      |
-| `tokens`      | webview        | `@import "@rumik/tokens/css/desktop"` in `base.css`                    |
+| Package       | Where          | How                                                                  |
+| ------------- | -------------- | -------------------------------------------------------------------- |
+| `domain`      | webview        | the ports (`ILocalStore`, `ISyncTransport`) and the scope primitives |
+| `application` | webview        | the sync engine, given `TauriLocalStore`                             |
+| `i18n`        | webview + Rust | `I18nProvider` in the UI; the JSON catalogs embedded for the tray    |
+| `tokens`      | webview        | `@import "@rumik/tokens/css/desktop"` in `base.css`                  |
 
 They are `devDependencies`: Vite bundles them into `dist/`, and nothing ships as a Node module.
 
@@ -129,16 +122,18 @@ macOS, clicking the Dock icon brings the window back.
 
 ## Data
 
-`app.db` lives in the app data dir (`~/Library/Application Support/<identifier>/` on macOS). The
-schema is an ordered list of steps in `db.rs`, each run once in its own transaction and recorded in
-`PRAGMA user_version`. Append steps; never edit a shipped one.
+Each profile's replica is a SQLite file under `replicas/` in the app data dir
+(`~/Library/Application Support/<identifier>/` on macOS). The schema is an ordered list of steps in
+`replica/schema.rs`, each run once in its own transaction and recorded in `PRAGMA user_version`.
+Append steps; never edit a shipped one. An `app.db` left by the removed Todo starter is not opened
+or deleted.
 
 ## Security
 
 - `tauri.conf.json` sets a strict CSP (`'self'` plus the IPC endpoints).
 - `capabilities/default.json` grants only `core:default`. The app's own commands are the only other
   thing the webview can call; the updater runs from Rust, so it needs no webview permission.
-- Rust re-checks the todo title and scopes every query by `user_id`, whatever the webview sends.
+- Rust takes the profile key from the command and uses only fixed SQL, whatever the webview sends.
 
 ## Signing, release and auto-update
 
@@ -155,8 +150,11 @@ stop accepting updates.
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),
 then builds macOS arm64 and x64,
 signs with a Developer ID, notarizes, and attaches the DMGs, the signed updater bundles and
-`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets. Updates reach users once the release is published (not draft,
-not prerelease).
+`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets and
+variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
+unset. Updates reach users once the draft is published: that runs
+`publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
+release the app polls.
 
 **Locally:** `bun run bundle` builds an unsigned `.app` and `.dmg`. Updater artifacts are off in
 `tauri.conf.json` (`createUpdaterArtifacts: false`) so this works without the private key; the

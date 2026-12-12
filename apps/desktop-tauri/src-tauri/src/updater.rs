@@ -5,8 +5,9 @@
 //! installs it; the new version runs from the next launch. The check lives here,
 //! in Rust, so the webview needs no updater permission at all.
 //!
-//! A fresh clone ships a placeholder endpoint and public key, so the check fails
-//! and is logged — never fatal. See the README's "Auto-update" section.
+//! The feed is `latest.json` on the fixed `desktop-tauri-latest` release, which
+//! moves only when a desktop release is published. A failed check is logged,
+//! never fatal. See the README's "Auto-update" section.
 
 use tauri::AppHandle;
 use tauri_plugin_updater::UpdaterExt;

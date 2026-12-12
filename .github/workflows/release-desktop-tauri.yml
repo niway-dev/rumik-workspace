@@ -2,7 +2,8 @@ name: Release Desktop (Tauri)
 
 # Builds the Tauri app for macOS (Apple Silicon + Intel), signs it with a
 # Developer ID, notarizes it, and attaches the DMGs plus the updater artifacts
-# (signed .app.tar.gz and latest.json) to a draft GitHub Release.
+# (signed .app.tar.gz and latest.json) to a draft GitHub Release; publishing that
+# draft moves the update feed (publish-desktop-update-feed.yml).
 #
 # Trigger: push a `desktop-tauri-v*` tag (e.g. `desktop-tauri-v0.1.0`), or run it
 # manually from the Actions tab while tuning the pipeline. The tag is
@@ -27,10 +28,12 @@ name: Release Desktop (Tauri)
 # Until those secrets exist this workflow fails, which is the intended
 # behaviour: releasing an unsigned desktop app is worse than not releasing one.
 #
-# Auto-update: the app reads `plugins.updater.endpoints` in tauri.conf.json. Point
-# it at https://github.com/<owner>/<repo>/releases/latest/download/latest.json —
-# this workflow uploads latest.json to the release — and updates reach users once
-# the release is published (not draft, not prerelease).
+# Auto-update: the app reads `plugins.updater.endpoints` in tauri.conf.json, which
+# points at latest.json on the fixed `desktop-tauri-latest` release, never at
+# `releases/latest` (that is the web product's release-please release). This
+# workflow uploads latest.json to the tagged draft; publishing the draft runs
+# publish-desktop-update-feed.yml, which copies it to the feed. Updates reach
+# users only then.
 #
 # Tier: release (docs/features/ci-and-release.md). A Linux `verify` job — `bun run
 # verify` plus `verify:rust` — gates both macOS jobs with `needs:`, and checks the tag
@@ -74,6 +77,22 @@ jobs:
             exit 1
           fi
 
+      - name: Check the release variables
+        # Vite inlines VITE_* at build time, so an empty variable ships an app that cannot
+        # reach the server or crashes on its sign-in screen. Fail here, before any macOS minute.
+        env:
+          VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WEB_URL: ${{ vars.VITE_WEB_URL }}
+        run: |
+          missing=""
+          for name in VITE_CONVEX_URL VITE_CONVEX_SITE_URL VITE_WEB_URL; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Repository variables not set:$missing (docs/features/env-config.md)"
+            exit 1
+          fi
       # WebKitGTK and friends: Tauri links against the system webview even to compile tests.
       - name: Install Linux webview dependencies
         run: |

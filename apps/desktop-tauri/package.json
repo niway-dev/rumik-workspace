@@ -21,6 +21,7 @@
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
     "@rumik/convex-api": "workspace:*",
+    "@rumik/domain": "workspace:*",
     "@rumik/infra-sync": "workspace:*",
     "@rumik/markdown": "workspace:*",
     "@rumik/sync-react": "workspace:*",
@@ -31,15 +32,13 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "zod": "catalog:"
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
     "@babel/preset-react": "^7.28.5",
     "@babel/preset-typescript": "^7.28.5",
     "@rumik/application": "workspace:*",
-    "@rumik/domain": "workspace:*",
     "@rumik/i18n": "workspace:*",
     "@rumik/tokens": "workspace:*",
     "@stylexjs/babel-plugin": "catalog:",

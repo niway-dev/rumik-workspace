@@ -65,12 +65,4 @@ export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefine
   } as IssueLike;
 }
 
-/** The greatest `sortKey` among a team's non-archived issues, `null` when there are none. */
-export function lastSortKey(rows: LocalRow[]): string | null {
-  let last: string | null = null;
-  for (const row of rows) {
-    const key = row.data.sortKey;
-    if (typeof key === "string" && (last === null || key > last)) last = key;
-  }
-  return last;
-}
+export { lastSortKey } from "@rumik/infra-sync";

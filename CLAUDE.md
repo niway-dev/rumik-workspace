@@ -44,8 +44,7 @@ here):
 - `application` never imports from `infra-*` (uses domain interfaces)
 - `infra-*` never imports from `application`
 - In `apps/desktop-tauri/`, the `application` sync engine and use cases run in the webview over
-  typed Rust commands (`TauriLocalStore` and the remaining Todo starter `TauriTodoRepository`); the
-  Rust core owns SQLite and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
+  typed Rust commands (`TauriLocalStore`); the Rust core owns SQLite and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
 
 ## Project-specific rules
 

@@ -530,8 +530,10 @@ export function createSyncEngine(deps: {
     args: Record<string, unknown>;
     scopeKey: string;
     optimistic?: LocalRow;
+    /** A caller that retries one logical write passes the same id, so the server replays it. */
+    operationId?: string;
   }): Promise<void> {
-    const operationId = newLogicalId();
+    const operationId = input.operationId ?? newLogicalId();
     await store.enqueue(
       {
         operationId,

@@ -133,18 +133,21 @@ export function fakeEngine(
   return { engine, emit, setStatus };
 }
 
-const client = {
-  connectionState: () => ({ isWebSocketConnected: true }),
-  query: async () => ({}),
-  mutation: async () => ({}),
-  watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
-} as never;
+const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>) =>
+  ({
+    connectionState: () => ({ isWebSocketConnected: true }),
+    query: async () => ({}),
+    mutation,
+    watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
+  }) as never;
 
 export async function renderShell(
   options: {
     store?: Awaited<ReturnType<typeof seedStore>>;
     status?: Partial<SyncStatus>;
     body?: { rev: number; content: unknown } | null;
+    /** The Convex client's `mutation`, for the live writes (a description save). */
+    mutation?: (...args: unknown[]) => Promise<unknown>;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
@@ -152,7 +155,7 @@ export async function renderShell(
   const view = render(
     <DesktopSyncProvider
       profile={{ deploymentUrl: "https://x.convex.cloud", userId: "u1", workspaceId: WORKSPACE_ID }}
-      convexClient={client}
+      convexClient={clientWith(options.mutation ?? (async () => ({})))}
       openStore={async () => store}
       engine={engine}
       authenticated

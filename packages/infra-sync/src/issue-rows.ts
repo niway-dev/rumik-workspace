@@ -47,6 +47,16 @@ function completionFor(
   return {};
 }
 
+/** The greatest `sortKey` among a team's non-archived issues, `null` when there are none. */
+export function lastSortKey(rows: LocalRow[]): string | null {
+  let last: string | null = null;
+  for (const row of rows) {
+    const key = row.data.sortKey;
+    if (typeof key === "string" && (last === null || key > last)) last = key;
+  }
+  return last;
+}
+
 /**
  * The optimistic row of a `createIssue` that has not reached the server: no `number` (the screens
  * show `DRAFT`), `rev` 0 so the server's `rev` 1 replaces it, and the sort key the caller also
