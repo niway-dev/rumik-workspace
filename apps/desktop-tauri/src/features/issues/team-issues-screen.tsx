@@ -504,6 +504,7 @@ export function TeamIssuesScreen({
       {peekItem === null ? null : (
         <IssuePeek
           key={peekItem.id}
+          workspaceId={workspace?.id ?? null}
           item={peekItem}
           statuses={peekStatuses}
           onChange={(patch) => void change(peekItem, patch)}
