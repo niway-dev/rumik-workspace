@@ -163,7 +163,7 @@ export type TabsState = {
 
 ### 3. Active-only mounting, workspace `draftMode`, & dirty-description guard (Layer 2)
 
-- **Active-only rendering:** `DesktopShell` mounts **only** the active tab's screen (`TeamIssuesScreen` or `SettingsPage`). Remove the legacy `[hidden]` guards in `team-issues-screen.tsx` (lines 219, 368), the `[hidden]` rationale comment in `app.tsx` (line 43), rewritten to say that only the active desktop tab mounts a screen, and update the "hidden, not unmounted" line in `docs/features/desktop-tauri.md` (line 43).
+- **Active-only rendering:** `DesktopShell` mounts **only** the active tab's screen (`TeamIssuesScreen` or `SettingsPage`). The legacy `[hidden]` guards in `team-issues-screen.tsx` (the `b`/`l`/`c` window keydown listeners) **stay in Layer 2**: until Layer 3 removes the `Issues | Settings` header, `app.tsx` still hides the whole signed-in subtree while the outer Settings tab shows, and without the guards `c` would open the new-issue dialog on a screen nobody sees. Layer 3 removes them together with the header, rewrites the `[hidden]` rationale comment in `app.tsx` to say that only the active desktop tab mounts a screen, and updates the "hidden, not unmounted" line in `docs/features/desktop-tauri.md`.
 - **State ownership across tab switches:**
   - **Per-tab:** `teamId`, `layout`, `peekIssueId`, independent `history`/`historyIndex`, and in-memory `{ top, left }` scroll position.
   - **Workspace-wide (`DesktopShell`):** `draftMode` (lifted out of `TeamIssuesScreen` so switching tabs never silently resets Draft mode and causes a live write!).
@@ -182,7 +182,7 @@ export type TabsState = {
     3. If `inFlight` → awaits the active save **and** any chained `again` retry promise until settled, then checks if still dirty or failed/conflicted → returns `"saved"` or `"blocked"`.
     4. Otherwise runs `save()` and returns `"saved"` or `"blocked"`.
   - `DesktopTabsProvider` exposes a `TabDirtyRegistry` where `DescriptionSection` registers its `isDirty` flag (driving the tab's dirty indicator dot) and `flush` handler.
-  - Before any tab switch, tab close, history back/forward, or last-tab hide-to-tray:
+  - Before any action that unmounts the description editor (`unmountsEditor` in `DesktopTabsProvider`): a tab switch, tab close, history back/forward, a team change, or a change of the peeked issue (clicking another card, closing the peek, a sidebar or search click that navigates the active unpinned tab). Layout-only changes keep the editor mounted and are not guarded. Hide-to-tray keeps the webview mounted, so it needs no flush and is not part of the trigger set:
     1. Call `await flush()`. If `"clean"` or `"saved"`, proceed immediately.
     2. If `"blocked"` (conflict, save error, or **offline with unsaved edits**), keep the current tab mounted so typed text stays visible, and show an inline non-destructive confirmation bar (**"Unsaved description changes — Stay / Discard & leave"**). Choosing **Discard & leave** completes the pending navigation/close; choosing **Stay** cancels it.
 
