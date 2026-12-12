@@ -16,7 +16,7 @@ type WindowConfig = {
   decorations?: boolean;
 };
 
-describe("the main window's chrome config (AC12)", () => {
+describe("the main window's chrome config", () => {
   const main = () =>
     (read("tauri.conf.json").app as { windows: WindowConfig[] }).windows.find(
       (window) => window.label === "main",

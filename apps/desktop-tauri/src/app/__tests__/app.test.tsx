@@ -78,7 +78,7 @@ describe("window chrome", () => {
     );
   });
 
-  it("opens Settings signed out from the strip, keeps the gate mounted, and closes it again (AC10)", async () => {
+  it("opens Settings signed out from the strip, keeps the gate mounted, and closes it again", async () => {
     const user = userEvent.setup();
     renderApp();
     const button = within(screen.getByRole("banner")).getByRole("button", { name: "Settings" });
@@ -146,7 +146,7 @@ describe("window chrome", () => {
     });
   });
 
-  describe("Ctrl+, signed out (AC10)", () => {
+  describe("Ctrl+, signed out", () => {
     const chord = () => fireEvent.keyDown(window, { key: ",", metaKey: true });
 
     it("toggles the strip's Settings, like its button", async () => {
