@@ -1,4 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands, events } from "@/bindings";
 
 /**
@@ -33,6 +34,33 @@ export function onCloseTabRequested(listener: () => void): () => void {
   unlisten.catch((error: unknown) => {
     console.error("could not listen for the Close Tab menu item", error);
   });
+  return () => {
+    live = false;
+    void unlisten.then(
+      (stop) => stop(),
+      () => {},
+    );
+  };
+}
+
+/**
+ * Reports whether the window is in macOS full screen, now and after every resize (entering or
+ * leaving full screen resizes the window). Returns the function that stops listening. Outside a
+ * Tauri window it reports nothing, so the caller keeps its windowed default.
+ */
+export function onFullscreenChange(listener: (fullscreen: boolean) => void): () => void {
+  if (!isTauri()) return () => {};
+  let live = true;
+  const current = getCurrentWindow();
+  const read = () =>
+    current.isFullscreen().then(
+      (fullscreen) => {
+        if (live) listener(fullscreen);
+      },
+      () => {},
+    );
+  void read();
+  const unlisten = current.onResized(() => void read());
   return () => {
     live = false;
     void unlisten.then(
