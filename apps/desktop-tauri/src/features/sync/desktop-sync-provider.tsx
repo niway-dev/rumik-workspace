@@ -1,9 +1,18 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { createConvexSyncTransport, type ConvexSyncClient } from "@rumik/infra-sync";
 import { SyncContextProvider, useSyncStatus } from "@rumik/sync-react";
 import { TauriLocalStore, type ReplicaProfile } from "@/infrastructure/tauri-local-store";
+import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -41,6 +50,21 @@ export function useConvexClient(): ConvexSyncClient {
 }
 
 /**
+ * Which profile the open replica belongs to. The provider sets it as soon as it renders its
+ * children, never waiting for a replica row, so per-profile state (the desktop tabs) can be keyed
+ * and wiped by it.
+ */
+export const DesktopProfileContext = createContext<DesktopProfile | null>(null);
+
+export const useDesktopProfileOrNull = () => useContext(DesktopProfileContext);
+
+export function useDesktopProfile(): DesktopProfile {
+  const profile = useContext(DesktopProfileContext);
+  if (profile === null) throw new Error("useDesktopProfile needs a DesktopSyncProvider");
+  return profile;
+}
+
+/**
  * Engine lifetime for one profile: opens its replica, starts the engine over it, and on unmount
  * stops the engine, waits for the round in flight and only then closes the store. It never clears
  * the replica: only an explicit "remove local data" does (`signOutLocal`).
@@ -74,6 +98,13 @@ export function DesktopSyncProvider({
   const [live, setLive] = useState<Live | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const { deploymentUrl, userId, workspaceId } = profile;
+  const profileValue = useMemo(
+    () => ({ deploymentUrl, userId, workspaceId }),
+    [deploymentUrl, userId, workspaceId],
+  );
+
+  // A new session of this profile: tab writes wiped by "remove local data" are accepted again.
+  useEffect(() => openTabsProfile(profileValue), [profileValue]);
 
   useEffect(() => {
     let active = true;
@@ -155,12 +186,14 @@ export function DesktopSyncProvider({
   if (live === null) return <p className={styles.splash}>Opening your workspace…</p>;
 
   return (
-    <ConvexClientContext.Provider value={convexClient}>
-      <SyncContextProvider engine={live.engine} store={live.store}>
-        <SessionWatcher onSessionExpired={onSessionExpired} />
-        {children}
-      </SyncContextProvider>
-    </ConvexClientContext.Provider>
+    <DesktopProfileContext.Provider value={profileValue}>
+      <ConvexClientContext.Provider value={convexClient}>
+        <SyncContextProvider engine={live.engine} store={live.store}>
+          <SessionWatcher onSessionExpired={onSessionExpired} />
+          {children}
+        </SyncContextProvider>
+      </ConvexClientContext.Provider>
+    </DesktopProfileContext.Provider>
   );
 }
 

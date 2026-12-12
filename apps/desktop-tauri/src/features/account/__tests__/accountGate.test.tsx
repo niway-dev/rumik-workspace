@@ -6,6 +6,8 @@ import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
 import { AccountMenu } from "../account-menu";
 import { AccountGate } from "../account-gate";
+import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
+import { createTabsState } from "@/features/tabs/tabs-reducer";
 import {
   PENDING,
   Providers,
@@ -322,6 +324,59 @@ describe("account gate forgets the profile on sign-out", () => {
     expect(screen.getByRole("button", { name: "Sign out and remove local data" })).toBeDisabled();
     finish();
     await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
+  });
+
+  it("wipes the persisted tabs of the profile, and an unmounting writer cannot bring them back", async () => {
+    const user = userEvent.setup();
+    const { store } = setup({});
+    await screen.findByText("workspace area");
+    const profile = {
+      deploymentUrl: import.meta.env.VITE_CONVEX_URL as string,
+      ...PROFILE,
+    };
+    const tabs = createTabsState(
+      { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      "a",
+    );
+    expect(saveTabs(profile, tabs)).toBe(true);
+    localStorage.setItem(`rumik.lastTeam:${PROFILE.workspaceId}`, "t1");
+    let finish: () => void = () => {};
+    vi.spyOn(store.stores[0]!, "clear").mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Sign out and remove local data" }));
+
+    // The wipe is already done while the replica is still being emptied, and writes stay refused.
+    await waitFor(() => expect(localStorage.getItem(tabsStorageKey(profile))).toBeNull());
+    expect(localStorage.getItem(`rumik.lastTeam:${PROFILE.workspaceId}`)).toBeNull();
+    expect(saveTabs(profile, tabs)).toBe(false);
+    finish();
+    await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
+    expect(localStorage.getItem(tabsStorageKey(profile))).toBeNull();
+    // The next session of the profile persists again.
+    openTabsProfile(profile);
+    expect(saveTabs(profile, tabs)).toBe(true);
+  });
+
+  it("keeps the persisted tabs on a plain sign out, like the replica", async () => {
+    const user = userEvent.setup();
+    setup({});
+    await screen.findByText("workspace area");
+    const profile = {
+      deploymentUrl: import.meta.env.VITE_CONVEX_URL as string,
+      ...PROFILE,
+    };
+    const tabs = createTabsState(
+      { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      "a",
+    );
+    saveTabs(profile, tabs);
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
+
+    expect(localStorage.getItem(tabsStorageKey(profile))).not.toBeNull();
   });
 
   it("confirms before removing local data that has unsynced changes, then clears the store", async () => {
