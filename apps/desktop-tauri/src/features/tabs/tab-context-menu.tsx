@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -62,22 +63,32 @@ export function TabContextMenu({
   /** `restoreFocus` is true when the menu closes by keyboard, so focus goes back to the tab. */
   onDismiss(restoreFocus: boolean): void;
 }) {
+  const t = useTranslations("tabs.menu");
   const menu = useRef<HTMLDivElement>(null);
   const rows: { action: TabMenuAction; label: string; enabled: boolean }[] = [
-    { action: pinned ? "unpin" : "pin", label: pinned ? "Unpin tab" : "Pin tab", enabled: true },
-    { action: "duplicate", label: "Duplicate tab", enabled: canDuplicate },
-    { action: "close", label: "Close tab", enabled: canClose },
-    { action: "close-others", label: "Close other tabs", enabled: canCloseOthers },
+    { action: pinned ? "unpin" : "pin", label: pinned ? t("unpin") : t("pin"), enabled: true },
+    { action: "duplicate", label: t("duplicate"), enabled: canDuplicate },
+    { action: "close", label: t("close"), enabled: canClose },
+    { action: "close-others", label: t("closeOthers"), enabled: canCloseOthers },
   ];
+
+  // The parent passes a new `onDismiss` on every render of the bar. The listeners read the latest
+  // one through a ref, so a re-render (a sync update, a title change) never re-runs the effects,
+  // and the first-item focus below happens once, when the menu opens.
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
 
   useEffect(() => {
     menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, []);
+
+  useEffect(() => {
     const away = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) onDismiss(false);
+      if (!menu.current?.contains(event.target as Node)) dismiss.current(false);
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
-  }, [onDismiss]);
+  }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const items = [...menu.current!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -98,7 +109,7 @@ export function TabContextMenu({
     <div
       ref={menu}
       role="menu"
-      aria-label="Tab actions"
+      aria-label={t("label")}
       onKeyDown={onKeyDown}
       {...stylex.props(styles.menu)}
       // Kept inside the window: the menu is about 180 by 150 px.
