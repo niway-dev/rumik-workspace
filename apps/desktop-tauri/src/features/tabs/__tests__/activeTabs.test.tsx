@@ -134,7 +134,7 @@ describe("tabs are independent (AC2)", () => {
 
   it("keeps a back and forward history per tab", async () => {
     const shell = await renderShell();
-    await twoTabs(shell, place("t2"));
+    const { a } = await twoTabs(shell, place("t2"));
     await send(shell, { type: "navigate", location: place("t1", "i1"), id: "x" });
     await send(shell, { type: "navigate", location: place("t1", "i2"), id: "x" });
     await send(shell, { type: "back" });
@@ -146,7 +146,15 @@ describe("tabs are independent (AC2)", () => {
     await send(shell, { type: "activate", tabId: "b" });
     await send(shell, { type: "back" });
     expect(activeLocation(shell)).toEqual(place("t2"));
-    await send(shell, { type: "activate", tabId: firstTab(shell) === "b" ? "" : firstTab(shell) });
+    // Tab b stepped back alone: tab a still has both of its steps, one back and one forward.
+    await send(shell, { type: "activate", tabId: a });
+    expect(shell.tabs().state!.activeTabId).toBe(a);
+    expect(activeLocation(shell)).toEqual(place("t1", "i1"));
+    await send(shell, { type: "forward" });
+    expect(activeLocation(shell)).toEqual(place("t1", "i2"));
+    await send(shell, { type: "back" });
+    await send(shell, { type: "back" });
+    expect(activeLocation(shell)).toEqual(place("t1"));
   });
 
   it("remembers each tab's scroll in memory, and restores it when the tab is shown again", async () => {
@@ -323,9 +331,18 @@ describe("unsaved description text (AC11)", () => {
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
     await user.click(editor);
     await user.keyboard("Again ");
+    await send(shell, { type: "replace", location: place("t1") });
+    await waitFor(() => expect(activeLocation(shell)).toEqual(place("t1")));
+    expect(mutation).toHaveBeenCalledTimes(2);
+
+    await send(shell, { type: "navigate", location: place("t1", "i1"), id: "y" });
+    const third = await descriptionBox();
+    await waitFor(() => expect(third).toHaveAttribute("contenteditable", "true"));
+    await user.click(third);
+    await user.keyboard("Last ");
     await send(shell, { type: "close", tabId: firstTab(shell), now: 1 });
     await waitFor(() => expect(shell.tabs().state!.tabs.map((tab) => tab.id)).toEqual(["b"]));
-    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(mutation).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the tab and its text, and asks, when the text cannot be saved", async () => {
@@ -357,8 +374,7 @@ describe("unsaved description text (AC11)", () => {
     expect(shell.tabs().dirty.isDirty()).toBe(false);
   });
 
-  it("asks before a history step or a peek close when offline with unsaved text", async () => {
-    const user = userEvent.setup();
+  it("does not ask before a history step or a peek close when offline, as the editor is read-only", async () => {
     const shell = await renderShell({
       body: { rev: 3, content: doc("Steps") },
       status: { state: "offline" },
@@ -368,9 +384,13 @@ describe("unsaved description text (AC11)", () => {
     const editor = await descriptionBox();
     // Offline the editor is read-only: nothing can be typed, so the text is clean and leaving is free.
     expect(editor).toHaveAttribute("contenteditable", "false");
+    expect(shell.tabs().dirty.isDirty()).toBe(false);
+    await send(shell, { type: "replace", location: place("t1") });
+    expect(activeLocation(shell)).toEqual(place("t1"));
+    await send(shell, { type: "navigate", location: place("t1", "i1"), id: "y" });
     await send(shell, { type: "back" });
     expect(activeLocation(shell)).toEqual(place("t1"));
-    void user;
+    expect(screen.queryByRole("group", { name: "Unsaved description changes" })).toBeNull();
   });
 
   it("does not ask for a layout change, a change in another tab, or a tab that is not showing", async () => {
@@ -387,6 +407,27 @@ describe("unsaved description text (AC11)", () => {
     expect(mutation).not.toHaveBeenCalled();
     expect(editor).toHaveTextContent("More Steps");
     expect(screen.queryByRole("group", { name: "Unsaved description changes" })).toBeNull();
+  });
+
+  it("keeps a layout change made while a peek close is held back", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw conflict();
+    });
+    const shell = await renderShell({ body: { rev: 3, content: doc("Steps") }, mutation });
+    await screen.findByRole("heading", { name: "Engineering" });
+    await dirtyEditor(shell, user);
+
+    // The close is built from the render where the peek was still open and the layout a list.
+    await send(shell, { type: "replace", location: place("t1", null, "list") });
+    expect(await bar()).toBeInTheDocument();
+    // The layout toggle does not unmount the editor, so it commits at once.
+    await send(shell, { type: "replace", location: place("t1", "i1", "board") });
+    expect(activeLocation(shell)).toEqual(place("t1", "i1", "board"));
+
+    await user.click(within(await bar()).getByRole("button", { name: "Discard & leave" }));
+    expect(activeLocation(shell)).toEqual(place("t1", null, "board"));
+    expect(localStorage.getItem(tabsStorageKey(PROFILE))).toContain("board");
   });
 
   it("holds back a guarded step (hide to tray) the same way", async () => {
@@ -455,7 +496,7 @@ describe("revoked and moved places degrade cleanly (AC11)", () => {
     expect(shell.tabs().titles.get(firstTab(shell))).toBe("Engineering");
   });
 
-  it("follows an issue that moved to another warm team, and drops it from the title of the old one", async () => {
+  it("follows an issue that moved to another warm team, and keeps its key in the title", async () => {
     const store = await seedStore();
     const shell = await renderShell({ store });
     await screen.findByRole("heading", { name: "Engineering" });
@@ -477,6 +518,8 @@ describe("revoked and moved places degrade cleanly (AC11)", () => {
     await shell.refresh();
     expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
     expect(activeLocation(shell)).toEqual(place("t1", "i2"));
+    // The issue is still readable in a warm scope, so the title keeps naming it.
+    expect(shell.tabs().titles.get(firstTab(shell))).toBe("Engineering · RUM-8");
   });
 });
 

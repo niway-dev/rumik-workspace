@@ -47,6 +47,20 @@ const str = (value: unknown, fallback = ""): string =>
 const num = (value: unknown, fallback = 0): number =>
   typeof value === "number" ? value : fallback;
 
+/**
+ * The teams the member can read now: those whose scope is warm, ordered by key. The sidebar lists
+ * them and the tabs seed their first tab from the first, so both read this one answer.
+ */
+export function warmTeamsOf(
+  teams: readonly LocalRow[] | undefined,
+  warmScopes: readonly string[] | undefined,
+): LocalRow[] {
+  const warm = new Set(warmScopes ?? []);
+  return (teams ?? [])
+    .filter((team) => warm.has(`team:${team.id}`))
+    .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
+}
+
 export const isLive = (row: LocalRow): boolean => row.data.archivedAt === undefined;
 
 export function toStatusView(row: LocalRow): StatusView {
