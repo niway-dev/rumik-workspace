@@ -44,6 +44,13 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "labels:createLabel": "governance",
   "labels:updateLabel": "governance",
 
+  "agents:createAgent": "governance",
+  "agents:listAgents": "governance",
+  "agents:archiveAgent": "governance",
+  "agents:mintAgentKey": "governance",
+  "agents:listAgentKeys": "governance",
+  "agents:revokeAgentKey": "governance",
+
   // ---- Public functions: content. Plain reads and writes of the work itself (issues, projects,
   // bodies, comments, changesets) and of the data an agent needs to read it (sync, workspace and
   // team lists, statuses and labels reads).
@@ -80,6 +87,12 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
 
   // ---- model/*: governance operations, each `(ctx, access, input)` starting with
   // `requireMemberActor(access)`.
+  "model/agents:createAgent": "governance",
+  "model/agents:listAgents": "governance",
+  "model/agents:archiveAgent": "governance",
+  "model/agents:mintAgentKey": "governance",
+  "model/agents:listAgentKeys": "governance",
+  "model/agents:revokeAgentKey": "governance",
   "model/members:listMembers": "governance",
   "model/members:updateMemberRole": "governance",
   "model/members:suspendMember": "governance",

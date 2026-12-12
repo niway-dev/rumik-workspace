@@ -231,6 +231,11 @@ export type Sys = {
    * returns the new `accessVersion`. It writes no operation: the caller appends the `member update`.
    */
   bumpAccessVersion(memberId: string): Promise<number>;
+  /**
+   * Sets `revokedAt` on every still-live key of every agent the member delegates (any agent
+   * status) and returns how many it revoked. The raw db: `agents` reads are delegator-only.
+   */
+  revokeAgentKeysOfMember(memberId: string): Promise<number>;
 };
 
 const deny = { defaultPolicy: "deny" } as const;
@@ -308,6 +313,8 @@ function wrapCtx(
           }),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
         bumpAccessVersion: (memberId) => bumpAccessVersion(db, access.workspaceId, memberId),
+        revokeAgentKeysOfMember: (memberId) =>
+          revokeAgentKeysOfMember(db, access.workspaceId, memberId),
       } satisfies Sys,
     };
   }
@@ -427,6 +434,33 @@ async function bumpAccessVersion(
   const accessVersion = member.accessVersion + 1;
   await db.patch(member._id, { accessVersion, rev: member.rev + 1, updatedAt: Date.now() });
   return accessVersion;
+}
+
+async function revokeAgentKeysOfMember(
+  db: GenericDatabaseWriter<DataModel>,
+  workspaceId: string,
+  memberId: string,
+): Promise<number> {
+  const agents = await db
+    .query("agents")
+    .withIndex("by_ws_member", (q) =>
+      q.eq("workspaceId", workspaceId).eq("delegatingMemberId", memberId),
+    )
+    .collect();
+  const now = Date.now();
+  let revoked = 0;
+  for (const agent of agents) {
+    const keys = await db
+      .query("agentKeys")
+      .withIndex("by_ws_agent", (q) => q.eq("workspaceId", workspaceId).eq("agentId", agent.id))
+      .collect();
+    for (const key of keys) {
+      if (key.revokedAt !== undefined) continue;
+      await db.patch(key._id, { revokedAt: now });
+      revoked += 1;
+    }
+  }
+  return revoked;
 }
 
 // Wrappers (convex-helpers 0.1.139, `server/customFunctions.d.ts`: a `Customization` is `{ args,

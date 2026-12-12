@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as agents from "../agents.js";
 import type * as auth from "../auth.js";
 import type * as bodies from "../bodies.js";
 import type * as changesets from "../changesets.js";
@@ -32,6 +33,7 @@ import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as members from "../members.js";
 import type * as model_access from "../model/access.js";
+import type * as model_agents from "../model/agents.js";
 import type * as model_changesets from "../model/changesets.js";
 import type * as model_children from "../model/children.js";
 import type * as model_defaultStatuses from "../model/defaultStatuses.js";
@@ -61,6 +63,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agents: typeof agents;
   auth: typeof auth;
   bodies: typeof bodies;
   changesets: typeof changesets;
@@ -85,6 +88,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators": typeof lib_validators;
   members: typeof members;
   "model/access": typeof model_access;
+  "model/agents": typeof model_agents;
   "model/changesets": typeof model_changesets;
   "model/children": typeof model_children;
   "model/defaultStatuses": typeof model_defaultStatuses;

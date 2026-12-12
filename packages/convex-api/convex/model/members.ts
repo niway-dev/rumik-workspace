@@ -13,6 +13,7 @@ type WriteCtx = {
   sys: {
     appendOperation: (op: AppendOperationInput) => Promise<unknown>;
     bumpAccessVersion: (memberId: string) => Promise<number>;
+    revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
   };
 };
 
@@ -111,6 +112,8 @@ export async function suspendMember(
   if (target.status === "suspended") return null;
   await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "suspend");
   await changeMember(ctx, target, { status: "suspended" });
+  // The incident switch: reactivating the member never brings these keys back.
+  await ctx.sys.revokeAgentKeysOfMember(target.id);
   return null;
 }
 
@@ -138,6 +141,7 @@ export async function removeMember(
   requireMayActOn(access, target);
   await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "remove");
   await changeMember(ctx, target, { status: "removed" });
+  await ctx.sys.revokeAgentKeysOfMember(target.id);
 
   const rows = await ctx.db
     .query("teamMembers")
