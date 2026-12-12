@@ -29,6 +29,7 @@ import {
   type MemberRow,
   type StatusRow,
 } from "@/lib/issue-board";
+import { describeMove } from "@/lib/issue-move-activity";
 
 const styles = stylex.create({
   drawer: {
@@ -383,8 +384,8 @@ function PeekBody({
       <h2 {...stylex.props(styles.sectionTitle)}>Activity</h2>
       <ul {...stylex.props(styles.activity)}>
         {(activity.data ?? []).map((entry) => (
-          <li key={entry.seq} {...stylex.props(styles.activityRow)}>
-            <span {...stylex.props(styles.seq)}>{entry.seq}</span>
+          <li key={entry.rev} {...stylex.props(styles.activityRow)}>
+            <span {...stylex.props(styles.seq)}>{entry.rev}</span>
             {entry.actor.name} {describeChange(entry.kind, entry.patch, { statuses, members })}
           </li>
         ))}
@@ -401,6 +402,7 @@ function describeChange(
 ): string {
   if (kind === "create") return "created the issue";
   if (kind === "archive") return "archived the issue";
+  if (kind === "move") return describeMove(patch);
   if (typeof patch !== "object" || patch === null) return "changed the issue";
   const parts = Object.entries(patch as Record<string, unknown>).map(([field, value]) => {
     if (field === "statusId") {

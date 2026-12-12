@@ -70,4 +70,22 @@ describe("exitEnterOrder", () => {
     expect(await store.getRow("issues", "i1")).not.toBeNull();
     expect((await store.getCursors())["team:A"]).toBe(8);
   });
+
+  it("exitEnterOrder keeps the move summary of an enter out of the row", async () => {
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { "team:B": 2 });
+    const summarized = {
+      ...enterOp,
+      patch: { ...enterOp.patch, move: { fromTeam: { id: "A", name: "Team A" } } },
+    };
+    transport.onPull = () => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [{ scopeKey: "team:B", ops: [summarized], hasMore: false }],
+    });
+    await engine.syncOnce();
+    const row = await store.getRow("issues", "i1");
+    expect(row?.data.title).toBe("Moved");
+    expect(row?.data).not.toHaveProperty("move");
+  });
 });
