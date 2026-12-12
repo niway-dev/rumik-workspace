@@ -5,7 +5,7 @@ import { idMutation, idQuery, wsMutation, wsQuery } from "./fixtures/guardedFns"
 
 type RegisteredFunction = ((...args: never[]) => unknown) & {
   isPublic?: boolean;
-  __rumikGuard?: "workspace" | "identity";
+  __rumikGuard?: "workspace" | "identity" | "agent";
 };
 
 /**
@@ -55,7 +55,7 @@ export function findOffenders(
 function registered(props: {
   isPublic?: boolean;
   isInternal?: boolean;
-  __rumikGuard?: "workspace" | "identity";
+  __rumikGuard?: "workspace" | "identity" | "agent";
 }): unknown {
   return Object.assign(() => undefined, props);
 }

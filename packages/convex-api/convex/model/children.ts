@@ -1,7 +1,7 @@
 import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import { appendOperationWith, type Access } from "../lib/guard";
+import type { Access } from "../lib/guard";
 import { canRead, canWrite, requireWrite } from "../lib/policy";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
@@ -166,7 +166,7 @@ export async function saveBody(
   }
 
   const rev = currentRev + 1;
-  const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+  const { seq } = await ctx.sys.appendOperation({
     operationId: input.operationId,
     kind: "pointer",
     scopeKey: root.scopeKey as ScopeKey,
@@ -259,7 +259,7 @@ async function appendCommentPointer(
   commentId: string,
   operationId: string,
 ): Promise<void> {
-  await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+  await ctx.sys.appendOperation({
     operationId,
     kind: "pointer",
     scopeKey: root.scopeKey as ScopeKey,

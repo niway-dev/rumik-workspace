@@ -17,6 +17,7 @@ import type * as invitations from "../invitations.js";
 import type * as issues from "../issues.js";
 import type * as joinRequests from "../joinRequests.js";
 import type * as labels from "../labels.js";
+import type * as lib_agentGuard from "../lib/agentGuard.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_desktopOrigins from "../lib/desktopOrigins.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -69,6 +70,7 @@ declare const fullApi: ApiFromModules<{
   issues: typeof issues;
   joinRequests: typeof joinRequests;
   labels: typeof labels;
+  "lib/agentGuard": typeof lib_agentGuard;
   "lib/authEnv": typeof lib_authEnv;
   "lib/desktopOrigins": typeof lib_desktopOrigins;
   "lib/errors": typeof lib_errors;

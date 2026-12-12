@@ -36,7 +36,34 @@ export type Access = {
   /** True for owners too. */
   isOwner: boolean;
   isAdmin: boolean;
+  /** An agent call only: the delegating member the agent acts for (`actor` is the agent). */
+  onBehalfOf?: Actor;
+  /** An agent call only: the key's scopes and whether it also reads the delegator's other drafts. */
+  agentKey?: { id: string; scopes: readonly string[]; personalScope: boolean };
+  /** An agent call only: where the request came from; `ctx.sys.appendOperation` defaults to it. */
+  source?: OperationSource;
 };
+
+/** A suspended or removed member is `MEMBER_REVOKED`; shared by the member and the agent paths. */
+function requireActiveMember(member: Doc<"members">): Doc<"members"> {
+  if (member.status === "suspended") throw appError("MEMBER_REVOKED", "Membership is suspended");
+  if (member.status === "removed") throw appError("MEMBER_REVOKED", "Membership was removed");
+  return member;
+}
+
+/** The member's live (not archived) `teamMembers` rows. */
+async function loadMemberships(
+  db: DatabaseReader,
+  workspaceId: string,
+  member: Doc<"members">,
+): Promise<Doc<"teamMembers">[]> {
+  return (
+    await db
+      .query("teamMembers")
+      .withIndex("by_ws_member", (q) => q.eq("workspaceId", workspaceId).eq("memberId", member.id))
+      .collect()
+  ).filter((row) => row.archivedAt === undefined);
+}
 
 /**
  * Resolves the caller's access to one workspace. Order: workspace (NOT_FOUND), the one member row
@@ -73,15 +100,7 @@ export async function computeAuth(
     if (anyRow === null) throw appError("FORBIDDEN", "Not a member of this workspace");
     throw appError("MEMBER_REVOKED", "Membership was removed");
   }
-  if (member.status === "suspended") throw appError("MEMBER_REVOKED", "Membership is suspended");
-
-  const memberships = (
-    await db
-      .query("teamMembers")
-      .withIndex("by_ws_member", (q) => q.eq("workspaceId", workspaceId).eq("memberId", member.id))
-      .collect()
-  ).filter((row) => row.archivedAt === undefined);
-
+  const memberships = await loadMemberships(db, workspaceId, requireActiveMember(member));
   const teamIds = new Set(memberships.map((row) => row.teamId));
   const leadTeamIds = new Set(
     memberships.filter((row) => row.role === "lead").map((row) => row.teamId),
@@ -116,6 +135,73 @@ export async function computeAuth(
 }
 
 /**
+ * Resolves an agent call from the hash of its key. A missing, revoked or expired key and a missing
+ * or archived agent are `UNAUTHENTICATED`; a suspended or removed delegator is `MEMBER_REVOKED`.
+ * The agent reads and writes the delegator's memberships (cut down by the key's `teamIds`) and their
+ * `user:` scope, never an admin's read-all: it has no role, `isAdmin` and `isOwner` are false and it
+ * leads no team. `source` is the request's (`"cli"` by default), stamped on every operation it writes.
+ */
+export async function computeAgentAccess(
+  db: DatabaseReader,
+  keyHash: string,
+  now: number,
+  source: "cli" | "mcp" = "cli",
+): Promise<Access> {
+  const key = await db
+    .query("agentKeys")
+    .withIndex("by_key_hash", (q) => q.eq("keyHash", keyHash))
+    .first();
+  if (
+    key === null ||
+    key.revokedAt !== undefined ||
+    (key.expiresAt !== undefined && key.expiresAt <= now)
+  ) {
+    throw appError("UNAUTHENTICATED", "Invalid agent key");
+  }
+  const agent = await db
+    .query("agents")
+    .withIndex("by_logical_id", (q) => q.eq("id", key.agentId))
+    .first();
+  if (agent === null || agent.status !== "active" || agent.workspaceId !== key.workspaceId) {
+    throw appError("UNAUTHENTICATED", "Invalid agent key");
+  }
+  const member = await db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", agent.delegatingMemberId))
+    .first();
+  if (member === null || member.workspaceId !== key.workspaceId) {
+    throw appError("MEMBER_REVOKED", "The delegating member is gone");
+  }
+  const memberships = await loadMemberships(db, key.workspaceId, requireActiveMember(member));
+
+  const allowed = key.teamIds === undefined ? null : new Set(key.teamIds);
+  const teamIds = new Set(
+    memberships.map((row) => row.teamId).filter((id) => allowed === null || allowed.has(id)),
+  );
+  const writableScopes = new Set<string>([
+    scopeKey.user(member.id),
+    ...[...teamIds].map((id) => scopeKey.team(id)),
+  ]);
+  const readableScopes = new Set<string>([scopeKey.ws(), ...writableScopes]);
+
+  return {
+    workspaceId: key.workspaceId,
+    member,
+    actor: { kind: "agent", id: agent.id },
+    onBehalfOf: { kind: "member", id: member.id },
+    accessVersion: member.accessVersion,
+    readableScopes,
+    writableScopes,
+    teamIds,
+    leadTeamIds: new Set(),
+    isOwner: false,
+    isAdmin: false,
+    agentKey: { id: key.id, scopes: key.scopes, personalScope: key.personalScope },
+    source,
+  };
+}
+
+/**
  * An operation without its actor. `operationId` defaults to a fresh `newLogicalId()` per call and
  * `source` to `"app"`.
  */
@@ -127,6 +213,8 @@ export type AppendOperationInput = Omit<
   rootKind: RootKind;
   operationId?: string;
   source?: OperationSource;
+  /** The delegating member of an agent's write; `ctx.sys.appendOperation` fills it from the `Access`. */
+  onBehalfOf?: Actor;
   /** The root's `rev` after the write; every writer sets it (a static test enforces that). */
   rootRev: number;
 };
@@ -171,7 +259,39 @@ export async function buildGuardedCtx(
   identity: VerifiedIdentity,
   workspaceId: string,
 ): Promise<{ access: Access; db: GenericDatabaseReader<DataModel>; sys: object }> {
-  const access = await computeAuth(ctx.db, identity, workspaceId);
+  return wrapCtx(ctx, await computeAuth(ctx.db, identity, workspaceId));
+}
+
+/**
+ * The ctx of an agent call: `computeAgentAccess` at `Date.now()`, then the same wrapped `db` and
+ * `sys` as a member's, so every row rule applies to the agent's own `Access`.
+ */
+export async function buildAgentCtx(
+  ctx: MutationCtx,
+  keyHash: string,
+  source?: "cli" | "mcp",
+): Promise<{ access: Access; db: GenericDatabaseWriter<DataModel>; sys: Sys }>;
+export async function buildAgentCtx(
+  ctx: QueryCtx,
+  keyHash: string,
+  source?: "cli" | "mcp",
+): Promise<{
+  access: Access;
+  db: GenericDatabaseReader<DataModel>;
+  sys: { db: GenericDatabaseReader<DataModel> };
+}>;
+export async function buildAgentCtx(
+  ctx: QueryCtx | MutationCtx,
+  keyHash: string,
+  source?: "cli" | "mcp",
+): Promise<{ access: Access; db: GenericDatabaseReader<DataModel>; sys: object }> {
+  return wrapCtx(ctx, await computeAgentAccess(ctx.db, keyHash, Date.now(), source));
+}
+
+function wrapCtx(
+  ctx: QueryCtx | MutationCtx,
+  access: Access,
+): { access: Access; db: GenericDatabaseReader<DataModel>; sys: object } {
   if ("insert" in ctx.db) {
     const db = ctx.db;
     const sysDb = wrapDatabaseWriter(access, db, serverOnlyRules(policy), deny);
@@ -180,7 +300,12 @@ export async function buildGuardedCtx(
       db: wrapDatabaseWriter(access, db, toRules(policy, db), deny),
       sys: {
         db: sysDb,
-        appendOperation: (op) => appendOperationWith(sysDb, access.workspaceId, access.actor, op),
+        appendOperation: (op) =>
+          appendOperationWith(sysDb, access.workspaceId, access.actor, {
+            ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
+            ...(access.source === undefined ? {} : { source: access.source }),
+            ...op,
+          }),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
         bumpAccessVersion: (memberId) => bumpAccessVersion(db, access.workspaceId, memberId),
       } satisfies Sys,
@@ -216,7 +341,7 @@ export async function appendOperationWith(
   actor: Actor,
   op: AppendOperationInput,
 ): Promise<{ seq: number }> {
-  const { rootRev, ...envelope } = op;
+  const { rootRev, onBehalfOf, ...envelope } = op;
   // The feed refuses to serve an operation without these, so refuse to write one (a bad writer fails
   // its own mutation instead of poisoning every later `syncPull` of the scope).
   if (!isRootKind(envelope.rootKind)) {
@@ -266,6 +391,7 @@ export async function appendOperationWith(
     patch: envelope.kind === "pointer" ? { ...envelope.patch, headRev: seq } : envelope.patch,
     rootRev,
     actor,
+    ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
     source: envelope.source ?? "app",
     createdAt: Date.now(),
   });
@@ -334,12 +460,15 @@ const rawIdentityMutation = customMutation(mutation, {
     args: {},
   }),
 });
-const mark = <F extends (...a: any[]) => object>(raw: F, kind: "workspace" | "identity"): F =>
-  ((...a: Parameters<F>) => Object.assign(raw(...a), { __rumikGuard: kind })) as F;
+/** Stamps the registered function with the kind of guard that built it (read by the coverage tests). */
+export const markGuard = <F extends (...a: any[]) => object>(
+  raw: F,
+  kind: "workspace" | "identity" | "agent",
+): F => ((...a: Parameters<F>) => Object.assign(raw(...a), { __rumikGuard: kind })) as F;
 /** ctx `{ access, db (wrapped reader), sys: { db } }` */
-export const guardedQuery = mark(rawGuardedQuery, "workspace");
+export const guardedQuery = markGuard(rawGuardedQuery, "workspace");
 /** ctx `{ access, db (wrapped writer), sys: Sys }` */
-export const guardedMutation = mark(rawGuardedMutation, "workspace");
+export const guardedMutation = markGuard(rawGuardedMutation, "workspace");
 /** ctx `{ identity: VerifiedIdentity, db (raw) }`; must be allowlisted (issue 07b) */
-export const identityQuery = mark(rawIdentityQuery, "identity");
-export const identityMutation = mark(rawIdentityMutation, "identity");
+export const identityQuery = markGuard(rawIdentityQuery, "identity");
+export const identityMutation = markGuard(rawIdentityMutation, "identity");

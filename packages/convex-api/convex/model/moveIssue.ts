@@ -4,7 +4,14 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
-import { completionFor, loadIssue, nextSortKey, type OperationMeta, workspaceOf } from "./issues";
+import {
+  completionFor,
+  loadIssue,
+  nextSortKey,
+  operationMeta,
+  type OperationMeta,
+  workspaceOf,
+} from "./issues";
 import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 import { formatIssueKey } from "../lib/issueKey";
@@ -226,6 +233,7 @@ export async function applyIssueMove(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: `${meta.operationId}:exit`,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "exit",
     scopeKey: fromScope,
     fromScopeKey: fromScope,
@@ -239,6 +247,7 @@ export async function applyIssueMove(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "enter",
     scopeKey: toScope,
     fromScopeKey: fromScope,
@@ -260,6 +269,7 @@ export async function applyIssueMove(
   if (body !== null) {
     const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       source: meta.source,
+      onBehalfOf: meta.onBehalfOf,
       kind: "pointer",
       scopeKey: toScope,
       rootKind: "issue",
@@ -307,10 +317,6 @@ export async function moveIssue(
     ctx,
     access,
     { issue, toTeam },
-    {
-      operationId: input.operationId,
-      source: "app",
-      actor: access.actor,
-    },
+    operationMeta(access, input.operationId),
   );
 }

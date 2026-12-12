@@ -9,6 +9,7 @@ import {
   applyIssueArchive,
   applyIssueCreate,
   applyIssueUpdate,
+  operationMeta,
   workspaceOf,
   type IssueCreateInput,
   type IssuePatch,
@@ -253,7 +254,9 @@ export async function createChangeset(
   if (name.length < 1 || name.length > MAX_NAME) {
     throw appError("VALIDATION", `name must be 1 to ${MAX_NAME} characters`, { field: "name" });
   }
-  const source = input.source ?? "app";
+  // An agent's request decides the source; a member picks one (default "app").
+  const source =
+    access.source === "cli" || access.source === "mcp" ? access.source : (input.source ?? "app");
   if (!(SOURCES as readonly string[]).includes(source)) {
     throw appError("VALIDATION", "source must be app, cli, mcp or file", { field: "source" });
   }
@@ -359,6 +362,7 @@ export async function appendChangesetOp(
     seq,
     targetKind: "issue" as const,
     createdAt: now,
+    createdBy: changeset.createdBy,
     ...fields,
   };
   await ctx.db.insert("changesetOps", opRow);
@@ -493,11 +497,7 @@ async function applyChangesetOp(
   if (!canWrite(access, op.targetScopeKey)) {
     throw appError("ACCESS_LOST", "You no longer have access to this item's team");
   }
-  const meta = {
-    operationId: `${publishOperationId}:${op.seq}`,
-    source: changeset.source,
-    actor: access.actor,
-  };
+  const meta = operationMeta(access, `${publishOperationId}:${op.seq}`, changeset.source);
   if (op.opType === "create") {
     try {
       await applyIssueCreate(ctx, access, op.patch as IssueCreateInput, meta);
