@@ -107,6 +107,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
   /** Set by `close()` once its turn in the queue comes: later writes are skipped. */
   private closed = false;
   private closing = false;
+  private closePromise: Promise<void> | null = null;
   /** Set by sign-out here or in another tab: nothing is written or adopted any more. */
   private retired = false;
   private queue: Promise<unknown> = Promise.resolve();
@@ -137,7 +138,15 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
         // Another tab signed this member out: its session is gone, so this tab's queue can never
         // be pushed, and it must not write the member's text back to disk.
         this.retire();
-        void this.run(() => this.forget(), undefined);
+        // A write this tab made after the signing-out tab deleted its records re-created this
+        // tab's record; delete it too.
+        void this.run(async () => {
+          await this.forget();
+          if (this.closed) return;
+          const tx = this.db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(this.key);
+          await finished(tx);
+        }, undefined);
       };
     }
   }
@@ -165,8 +174,14 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
       db.close();
       throw error;
     }
-    const channel =
-      typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(SIGN_OUT_CHANNEL);
+    // Sign-out still clears this tab without the channel; only the other tabs are not told.
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel =
+        typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(SIGN_OUT_CHANNEL);
+    } catch {
+      channel = null;
+    }
     // Node keeps a process alive for an open channel; a browser has no `unref`.
     (channel as unknown as { unref?: () => void } | null)?.unref?.();
     const store = new IndexedDbLocalStore(
@@ -193,12 +208,20 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     return this.run(async () => {
       let adopted = 0;
       for (const key of await this.foreignKeys()) {
-        if (this.stopped) break;
-        const taken = await this.locks.request(lockName(key), { ifAvailable: true }, async (lock) =>
-          lock === null ? null : this.adopt(key),
-        );
-        if (taken === null) this.watch(key);
-        else if (taken) adopted += 1;
+        if (this.closing || this.stopped) break;
+        try {
+          const taken = await this.locks.request(
+            lockName(key),
+            { ifAvailable: true },
+            async (lock) => (lock === null ? null : this.adopt(key)),
+          );
+          if (taken === null) this.watch(key);
+          else if (taken) adopted += 1;
+        } catch (error) {
+          // The records adopted so far are already in this tab: report them, and stop here.
+          this.onPersistError(error);
+          break;
+        }
       }
       return this.retired ? 0 : adopted;
     }, 0);
@@ -208,8 +231,12 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
    * Writes everything asked of the store before this call, then stops writing and releases this
    * tab's lock. What is stored stays for the next tab to adopt.
    */
-  async close(): Promise<void> {
-    if (this.closing) return;
+  close(): Promise<void> {
+    this.closePromise ??= this.shutDown();
+    return this.closePromise;
+  }
+
+  private async shutDown(): Promise<void> {
     this.closing = true;
     this.stopWatching();
     this.signOutChannel?.close();
@@ -258,14 +285,19 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
   }
 
   override purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
-    return this.write(
-      super.purgeScope(scopeKey, rejectedAt).then(() => {
-        const queued = new Set(this.outbox.map((item) => item.operationId));
-        for (const operationId of this.optimistic.keys()) {
-          if (!queued.has(operationId)) this.optimistic.delete(operationId);
-        }
-      }),
+    // In the queue, behind any adoption in flight: an adoption finishing later would put the
+    // purged scope's items and rows back.
+    const purged = this.run(
+      () =>
+        super.purgeScope(scopeKey, rejectedAt).then(() => {
+          const queued = new Set(this.outbox.map((item) => item.operationId));
+          for (const operationId of this.optimistic.keys()) {
+            if (!queued.has(operationId)) this.optimistic.delete(operationId);
+          }
+        }),
+      undefined,
     );
+    return this.write(purged);
   }
 
   /**
@@ -342,12 +374,11 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
    */
   private async write<T>(change: Promise<T>): Promise<T> {
     const settled = change.then(
-      () => undefined,
-      () => undefined,
+      () => true,
+      () => false,
     );
     const persisted = this.run(async () => {
-      await settled;
-      if (this.stopped) return;
+      if (!(await settled) || this.stopped) return;
       const tx = this.db.transaction(STORE_NAME, "readwrite");
       this.putOwn(tx.objectStore(STORE_NAME), this.snapshot());
       await finished(tx);
@@ -411,6 +442,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     const objectStore = tx.objectStore(STORE_NAME);
     const foreign = (await promisify(objectStore.get(key))) as StoredOutbox | undefined;
     if (foreign === undefined) return false;
+    // (an empty foreign record is still deleted below)
     const queued = new Set(this.outbox.map((item) => item.operationId));
     const added = copy(foreign.outbox.filter((item) => !queued.has(item.operationId)));
     const held = new Set(this.rejected.map((item) => item.operationId));
@@ -428,6 +460,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     await finished(tx);
     this.outbox.push(...added);
     this.rejected.push(...addedRejected);
+    const changed = added.length > 0 || addedRejected.length > 0;
     // The adopted rows go back oldest write first, and never over a newer row this tab queued.
     for (const item of [...added].sort((a, b) => a.createdAt - b.createdAt)) {
       const row = addedRows.get(item.operationId);
@@ -441,8 +474,11 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
           otherRow.id === row.id
         );
       });
-      if (!superseded) this.putRow(copy(row));
+      // A row the server has since moved past is not shown again: the push would conflict.
+      const current = await this.getRow(row.table, row.id);
+      const stale = current !== null && current.rev > row.rev;
+      if (!superseded && !stale) this.putRow(copy(row));
     }
-    return true;
+    return changed;
   }
 }

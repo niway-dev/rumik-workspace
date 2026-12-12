@@ -8,6 +8,8 @@ import { env } from "@/env/client";
 import { useSession } from "@/hooks/use-session";
 import { openWebReplica, type WebReplica } from "./open-web-replica";
 
+let openCount = 0;
+
 /**
  * The web wiring of the sync engine: one replica and one engine per member and workspace. The
  * route renders it with `key={workspaceId}`, so a workspace change remounts it and builds a new
@@ -33,12 +35,13 @@ export function SyncProvider({
   useEffect(() => {
     if (sessionUserId !== undefined) setUserId(sessionUserId);
   }, [sessionUserId]);
-  const [replica, setReplica] = useState<WebReplica | null>(null);
+  // `id` keys the engine to the replica it was built for: a new replica never reuses an engine.
+  const [opened, setOpened] = useState<{ id: number; replica: WebReplica } | null>(null);
 
   useEffect(() => {
     if (userId === undefined) return;
     let cancelled = false;
-    let opened: WebReplica | null = null;
+    let current: WebReplica | null = null;
     void openWebReplica(
       { deploymentUrl: env.VITE_CONVEX_URL, userId, workspaceId },
       () => cancelled,
@@ -47,19 +50,21 @@ export function SyncProvider({
         void next.close();
         return;
       }
-      opened = next;
-      setReplica(next);
+      current = next;
+      openCount += 1;
+      setOpened({ id: openCount, replica: next });
     });
     return () => {
       cancelled = true;
-      setReplica(null);
-      if (opened !== null) void opened.close();
+      setOpened(null);
+      // `close()` first drains the engine, which `ReplicaSyncProvider` registered on the replica.
+      if (current !== null) void current.close();
     };
   }, [userId, workspaceId]);
 
-  if (replica === null) return <Loader />;
+  if (opened === null) return <Loader />;
   return (
-    <ReplicaSyncProvider replica={replica} workspaceId={workspaceId}>
+    <ReplicaSyncProvider key={opened.id} replica={opened.replica} workspaceId={workspaceId}>
       {children}
     </ReplicaSyncProvider>
   );
@@ -105,6 +110,10 @@ function ReplicaSyncProvider({
   // Anything else that slipped by (a lock released late) is picked up whenever this tab comes back
   // to the front or the network returns.
   useEffect(() => {
+    replica.setDrain(async () => {
+      engine.stop();
+      await engine.idle();
+    });
     replica.setOnAdopted(() => void engine.syncOnce());
     const adopt = () => {
       void replica.adopt().then((adopted) => {
@@ -118,6 +127,7 @@ function ReplicaSyncProvider({
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       replica.setOnAdopted(null);
+      replica.setDrain(null);
       window.removeEventListener("online", adopt);
       document.removeEventListener("visibilitychange", onVisible);
     };

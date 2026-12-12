@@ -10,6 +10,7 @@ import { useSyncStatus } from "@rumik/sync-react";
 const calls: { fn: string; args: Record<string, unknown> }[] = [];
 let online = true;
 let holdPull: Promise<void> | null = null;
+let holdCall: Promise<void> | null = null;
 let currentSession: { user: { id: string } } | null = { user: { id: "u1" } };
 
 // The Convex transport is replaced by one that records pushes; the store and engine are real.
@@ -27,6 +28,7 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
     query: async () => null,
     call: async (fn, args) => {
       calls.push({ fn, args });
+      await holdCall;
       return null;
     },
     isOnline: () => online,
@@ -67,6 +69,7 @@ beforeEach(() => {
   calls.length = 0;
   online = true;
   holdPull = null;
+  holdCall = null;
   currentSession = { user: { id: "u1" } };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
 });
@@ -195,6 +198,28 @@ describe("SyncProvider keeps the queued changes across a reload (AC22)", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls).toHaveLength(0);
     expect(screen.getByTestId("pending")).toHaveTextContent("0");
+  });
+
+  it("lets a push in flight finish before it releases the lock on unmount", async () => {
+    let release = () => {};
+    holdCall = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await leaveQueued();
+    const view = render(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // The push has not answered: another tab must not be able to take the queue and push it too.
+    const other = await IndexedDbLocalStore.open({ ...profile, locks, adoptOnOpen: false });
+    expect(await other.adoptOrphans()).toBe(0);
+    release();
+    await other.close();
   });
 
   it("releases its lock on unmount so the next tab adopts what is still queued", async () => {

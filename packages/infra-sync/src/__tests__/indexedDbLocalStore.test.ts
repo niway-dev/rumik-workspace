@@ -44,8 +44,8 @@ const issueRow = (id: string, title: string, scopeKey = "team:A"): LocalRow => (
 const ids = async (store: IndexedDbLocalStore) =>
   (await store.listOutbox()).map((queued) => queued.operationId);
 
-/** What is on disk, read straight from IndexedDB: the optimistic rows each record still holds. */
-async function storedOptimistic(w: World): Promise<string[]> {
+/** What is on disk, read straight from IndexedDB: every stored record. */
+async function storedRecords(w: World): Promise<{ optimistic: [string, LocalRow][] }[]> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = w.indexedDB.open("rumik-web-outbox", 1);
     request.onsuccess = () => resolve(request.result);
@@ -57,8 +57,24 @@ async function storedOptimistic(w: World): Promise<string[]> {
     request.onerror = () => reject(request.error);
   });
   db.close();
-  return records.flatMap((record) => record.optimistic.map(([operationId]) => operationId));
+  return records;
 }
+
+/** The optimistic rows each stored record still holds. */
+async function storedOptimistic(w: World): Promise<string[]> {
+  return (await storedRecords(w)).flatMap((record) =>
+    record.optimistic.map(([operationId]) => operationId),
+  );
+}
+
+const lockNameOf = (tab: IndexedDbLocalStore): string =>
+  "rumik-outbox:" +
+  JSON.stringify([
+    profile.deploymentUrl,
+    profile.userId,
+    profile.workspaceId,
+    (tab as unknown as { tabId: string }).tabId,
+  ]);
 
 runLocalStoreContract(async () => open(world()));
 
@@ -364,6 +380,108 @@ describe("IndexedDbLocalStore adoption that fails or races", () => {
     await vi.waitFor(async () => expect(await ids(live)).toEqual([]));
     await live.enqueue(item("op2"));
     expect(await ids(await open(w))).toEqual([]);
+  });
+});
+
+describe("IndexedDbLocalStore audit regressions", () => {
+  it("deletes the record a peer tab wrote while another tab was signing out", async () => {
+    const w = world();
+    const live = await open(w);
+    await live.enqueue(item("op1"));
+    const signingOut = await open(w, { adoptOnOpen: false });
+
+    // The peer writes before the sign-out message reaches it.
+    await Promise.all([signingOut.clear(), live.enqueue(item("op2"))]);
+
+    await vi.waitFor(async () => expect(await storedRecords(w)).toEqual([]));
+    expect(await ids(live)).toEqual([]);
+  });
+
+  it("does not bring a purged scope back when the purge runs during an adoption", async () => {
+    const w = world();
+    const dead = await open(w);
+    await dead.enqueue(item("op1", 1, "team:A"), issueRow("i1", "private", "team:A"));
+    await dead.close();
+
+    const tab = await open(w, { adoptOnOpen: false });
+    await Promise.all([tab.adoptOrphans(), tab.purgeScope("team:A", 123)]);
+
+    expect(await ids(tab)).toEqual([]);
+    expect(await tab.getRow("issues", "i1")).toBeNull();
+    expect(await storedOptimistic(w)).toEqual([]);
+  });
+
+  it("does not show an adopted row the server has moved past", async () => {
+    const w = world();
+    const dead = await open(w);
+    await dead.enqueue(item("op1"), issueRow("i1", "old offline text"));
+    await dead.close();
+
+    const tab = await open(w, { adoptOnOpen: false });
+    await tab.applyBatch({
+      upserts: [{ ...issueRow("i1", "newer on the server"), rev: 5 }],
+      deletes: [],
+      cursor: { scopeKey: "team:A", seq: 5 },
+    });
+    expect(await tab.adoptOrphans()).toBe(1);
+
+    expect((await tab.getRow("issues", "i1"))?.data.title).toBe("newer on the server");
+    expect(await ids(tab)).toEqual(["op1"]);
+  });
+
+  it("makes a second close wait for the first one", async () => {
+    const w = world();
+    const tab = await open(w);
+    await tab.enqueue(item("op1"));
+    const first = tab.close();
+    await tab.close();
+    expect(w.locks.isHeld(lockNameOf(tab))).toBe(false);
+    await first;
+  });
+
+  it("opens without the sign-out channel when BroadcastChannel throws", async () => {
+    const w = world();
+    const original = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel = class {
+      constructor() {
+        throw new DOMException("denied", "SecurityError");
+      }
+    } as unknown as typeof BroadcastChannel;
+    try {
+      const tab = await open(w);
+      await tab.enqueue(item("op1"));
+      await tab.clear();
+      expect(await ids(tab)).toEqual([]);
+      await tab.close();
+    } finally {
+      globalThis.BroadcastChannel = original;
+    }
+  });
+
+  it("reports the tabs adopted before an adoption failed", async () => {
+    const w = world();
+    const one = await open(w, { tabId: "a-first" });
+    await one.enqueue(item("op1", 1));
+    await one.close();
+    const two = await open(w, { tabId: "b-second", adoptOnOpen: false });
+    await two.enqueue(item("op2", 2));
+    await two.close();
+
+    const onPersistError = vi.fn();
+    const tab = await open(w, { adoptOnOpen: false, onPersistError });
+    const db = (tab as unknown as { db: IDBDatabase }).db;
+    const transaction = db.transaction.bind(db);
+    let calls = 0;
+    db.transaction = ((...args: Parameters<IDBDatabase["transaction"]>) => {
+      calls += 1;
+      // 1 lists the keys, 2 adopts the first tab, 3 fails.
+      if (calls === 3) throw new Error("boom");
+      return transaction(...args);
+    }) as IDBDatabase["transaction"];
+
+    expect(await tab.adoptOrphans()).toBe(1);
+    expect(onPersistError).toHaveBeenCalled();
+    expect(await ids(tab)).toEqual(["op1"]);
   });
 });
 

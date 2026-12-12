@@ -357,8 +357,12 @@ export class FakeLocks implements LockManagerLike {
     options: { ifAvailable?: boolean; signal?: AbortSignal },
     callback: (lock: object | null) => Promise<T> | T,
   ): Promise<T> {
+    if (options.signal?.aborted === true) {
+      throw new DOMException("The request was aborted", "AbortError");
+    }
     if (this.held.has(name)) {
       if (options.ifAvailable === true) return callback(null);
+      // The releasing request hands the lock over without freeing it, so no other request slips in.
       await new Promise<void>((resolve, reject) => {
         const entry = { grant: resolve };
         this.waiting.set(name, [...(this.waiting.get(name) ?? []), entry]);
@@ -370,13 +374,15 @@ export class FakeLocks implements LockManagerLike {
           reject(new DOMException("The request was aborted", "AbortError"));
         });
       });
+    } else {
+      this.held.add(name);
     }
-    this.held.add(name);
     try {
       return await callback({ name });
     } finally {
-      this.held.delete(name);
-      this.waiting.get(name)?.shift()?.grant();
+      const next = this.waiting.get(name)?.shift();
+      if (next === undefined) this.held.delete(name);
+      else next.grant();
     }
   }
 }

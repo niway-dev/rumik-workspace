@@ -10,6 +10,11 @@ export type WebReplica = {
   adopt(): Promise<number>;
   /** What to do when a tab that was still open closes and its queue is adopted (run a sync round). */
   setOnAdopted(handler: (() => void) | null): void;
+  /**
+   * What `close()` waits for before it releases anything: stop the engine and let the round in
+   * flight finish, so no push or sign-out clear runs on a closed store.
+   */
+  setDrain(drain: (() => Promise<void>) | null): void;
   /** Releases this tab's lock so another tab can adopt what is still queued. */
   close(): Promise<void>;
 };
@@ -29,10 +34,16 @@ export async function openWebReplica(
 ): Promise<WebReplica> {
   try {
     let onAdopted: (() => void) | null = null;
+    // An adoption that lands before the provider has a handler is not lost: it runs on arrival.
+    let adoptedEarly = false;
+    let drain: (() => Promise<void>) | null = null;
     const store = await IndexedDbLocalStore.open({
       ...profile,
       adoptOnOpen: false,
-      onAdopted: () => onAdopted?.(),
+      onAdopted: () => {
+        if (onAdopted === null) adoptedEarly = true;
+        else onAdopted();
+      },
     });
     const restored = isCancelled() ? 0 : await store.adoptOrphans();
     return {
@@ -41,8 +52,18 @@ export async function openWebReplica(
       adopt: () => store.adoptOrphans(),
       setOnAdopted: (handler) => {
         onAdopted = handler;
+        if (handler !== null && adoptedEarly) {
+          adoptedEarly = false;
+          handler();
+        }
       },
-      close: () => store.close(),
+      setDrain: (next) => {
+        drain = next;
+      },
+      close: async () => {
+        await drain?.();
+        await store.close();
+      },
     };
   } catch (error) {
     console.warn("Queued changes cannot be kept across reloads in this browser", error);
@@ -51,6 +72,7 @@ export async function openWebReplica(
       restored: 0,
       adopt: async () => 0,
       setOnAdopted: () => {},
+      setDrain: () => {},
       close: async () => {},
     };
   }
