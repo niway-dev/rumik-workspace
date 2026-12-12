@@ -1,5 +1,6 @@
 import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { describe, expect, it } from "vitest";
+import type { LockManagerLike } from "./indexed-db-local-store";
 
 const row = (table: string, id: string, scopeKey: string, data: Record<string, unknown> = {}) =>
   ({ table, id, scopeKey, rev: 1, data: { id, scopeKey, ...data } }) satisfies LocalRow;
@@ -340,4 +341,34 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       expect(await store.listPendingHydration()).toEqual([]);
     });
   });
+}
+
+/** The Web Locks behavior the store uses: exclusive named locks, `ifAvailable`, release on return. */
+export class FakeLocks implements LockManagerLike {
+  private held = new Set<string>();
+  private waiting = new Map<string, (() => void)[]>();
+
+  isHeld(name: string): boolean {
+    return this.held.has(name);
+  }
+
+  async request<T>(
+    name: string,
+    options: { ifAvailable?: boolean },
+    callback: (lock: object | null) => Promise<T> | T,
+  ): Promise<T> {
+    if (this.held.has(name)) {
+      if (options.ifAvailable === true) return callback(null);
+      await new Promise<void>((resolve) => {
+        this.waiting.set(name, [...(this.waiting.get(name) ?? []), resolve]);
+      });
+    }
+    this.held.add(name);
+    try {
+      return await callback({ name });
+    } finally {
+      this.held.delete(name);
+      this.waiting.get(name)?.shift()?.();
+    }
+  }
 }

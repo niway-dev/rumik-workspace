@@ -12,7 +12,7 @@ const styles = stylex.create({
   signOut: { flexShrink: 0 },
 });
 
-/** The warning shown before sign-out when the in-memory outbox still holds changes. */
+/** The warning shown before sign-out when the outbox still holds changes: sign-out deletes them. */
 export function unsyncedWarning(pending: number): string {
   return `${pending} ${pending === 1 ? "change has" : "changes have"} not synced and will be lost. Sign out anyway?`;
 }
@@ -20,9 +20,9 @@ export function unsyncedWarning(pending: number): string {
 type Props = { email: string; onSignOut(): void };
 
 /**
- * The sidebar footer: the sync state, the account and Sign out. The web replica lives in memory,
- * so signing out with queued changes loses them: the member confirms first. Signing out always
- * empties the replica, so the next member on this browser never reads this one's rows.
+ * The sidebar footer: the sync state, the account and Sign out. A reload keeps the queued changes
+ * (IndexedDB), but signing out deletes them with the replica, so the member confirms first. The
+ * next member on this browser never reads this one's rows or queue.
  */
 export function AccountFooter({ email, onSignOut }: Props) {
   const { signOutLocal } = useSyncEngine();

@@ -42,8 +42,8 @@ worker). A full offline replica is issue 43.
 
 Wiring: `SyncProvider` opens the store (needs the session user id and `VITE_CONVEX_URL`), renders
 the engine once it is ready, adopts again on `online` / `visibilitychange` then calls `syncOnce`,
-and closes the store on unmount. The sign-out warning text no longer says the changes are lost on
-reload.
+and closes the store on unmount. The sign-out warning stays (sign-out deletes the queue); only its
+comment changes.
 
 ## Steps (test first)
 

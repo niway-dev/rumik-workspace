@@ -1,13 +1,21 @@
 import { useConvex } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createSyncEngine } from "@rumik/application/sync";
-import { MemoryLocalStore, createConvexSyncTransport } from "@rumik/infra-sync";
+import { createConvexSyncTransport } from "@rumik/infra-sync";
 import { SyncContextProvider } from "@rumik/sync-react";
+import Loader from "@/components/loader";
+import { env } from "@/env/client";
+import { useSession } from "@/hooks/use-session";
+import { openWebReplica, type WebReplica } from "./open-web-replica";
 
 /**
- * The web wiring of the sync engine: one in-memory replica and one engine per workspace. The route
- * renders it with `key={workspaceId}`, so a workspace change remounts it and builds a new engine.
- * Unmounting stops the engine and keeps the replica; only sign-out clears it (`signOutLocal`).
+ * The web wiring of the sync engine: one replica and one engine per member and workspace. The
+ * route renders it with `key={workspaceId}`, so a workspace change remounts it and builds a new
+ * engine. Rows live in memory and bootstrap again on every load; the outbox, the rejected list
+ * and the optimistic rows of queued writes live in IndexedDB (`IndexedDbLocalStore`), so a reload
+ * keeps the edits that were not pushed yet. The web is reliable, not offline: the page needs the
+ * network to load. Unmounting stops the engine and releases the tab's lock; only sign-out clears
+ * the stored outbox (`signOutLocal`).
  */
 export function SyncProvider({
   workspaceId,
@@ -16,8 +24,51 @@ export function SyncProvider({
   workspaceId: string;
   children: ReactNode;
 }) {
+  const { session } = useSession();
+  const userId = session?.user.id;
+  const [replica, setReplica] = useState<WebReplica | null>(null);
+
+  useEffect(() => {
+    if (userId === undefined) return;
+    let cancelled = false;
+    let opened: WebReplica | null = null;
+    void openWebReplica(
+      { deploymentUrl: env.VITE_CONVEX_URL, userId, workspaceId },
+      () => cancelled,
+    ).then((next) => {
+      if (cancelled) {
+        void next.close();
+        return;
+      }
+      opened = next;
+      setReplica(next);
+    });
+    return () => {
+      cancelled = true;
+      setReplica(null);
+      if (opened !== null) void opened.close();
+    };
+  }, [userId, workspaceId]);
+
+  if (replica === null) return <Loader />;
+  return (
+    <ReplicaSyncProvider replica={replica} workspaceId={workspaceId}>
+      {children}
+    </ReplicaSyncProvider>
+  );
+}
+
+function ReplicaSyncProvider({
+  replica,
+  workspaceId,
+  children,
+}: {
+  replica: WebReplica;
+  workspaceId: string;
+  children: ReactNode;
+}) {
   const client = useConvex();
-  const [store] = useState(() => new MemoryLocalStore());
+  const { store } = replica;
   const [engine] = useState(() =>
     createSyncEngine({
       store,
@@ -28,8 +79,10 @@ export function SyncProvider({
   // StrictMode runs this effect twice (start, stop, start): `stop()` then `start()` is valid.
   useEffect(() => {
     engine.start();
+    // Queued changes restored from IndexedDB are counted and pushed by the first round.
+    if (replica.restored > 0) void engine.syncOnce();
     return () => engine.stop();
-  }, [engine]);
+  }, [engine, replica]);
   // A reconnect with nothing new on the server does not change the feed heads, so nothing else
   // would flush the changes queued while offline. The offline event lets the footer say so too.
   useEffect(() => {
@@ -41,6 +94,24 @@ export function SyncProvider({
       window.removeEventListener("offline", sync);
     };
   }, [engine]);
+  // A tab that closed or reloaded releases its lock late or after this one opened: take over what
+  // it left queued whenever this tab comes back to the front or the network returns.
+  useEffect(() => {
+    const adopt = () => {
+      void replica.adopt().then((adopted) => {
+        if (adopted > 0) void engine.syncOnce();
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") adopt();
+    };
+    window.addEventListener("online", adopt);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", adopt);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [engine, replica]);
   return (
     <SyncContextProvider engine={engine} store={store}>
       {children}

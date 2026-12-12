@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import type { LocalRow, OutboxItem, RejectedItem } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "./memory-local-store";
 
@@ -212,7 +213,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
   override async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
     await super.purgeScope(scopeKey, rejectedAt);
     const queued = new Set(this.outbox.map((item) => item.operationId));
-    for (const operationId of [...this.optimistic.keys()]) {
+    for (const operationId of this.optimistic.keys()) {
       if (!queued.has(operationId)) this.optimistic.delete(operationId);
     }
     await this.persist();
