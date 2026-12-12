@@ -58,7 +58,7 @@ export type NewIssueDialogProps = {
    * value. Leave it out where there are no private drafts (the desktop today).
    */
   draftMode?: boolean;
-  /** A new logical id (UUIDv7); called twice per open, once for the operation and once for the issue. */
+  /** A new logical id (UUIDv7); called twice per open (once for the operation, once for the issue); both stay the same across retries. */
   newId(): string;
   /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
   error?: string | null;

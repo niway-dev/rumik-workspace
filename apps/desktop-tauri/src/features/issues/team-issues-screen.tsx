@@ -339,7 +339,11 @@ export function TeamIssuesScreen({
   // author stays blank: the replica holds no user id, so it cannot tell which member is the
   // caller, and the server's row replaces this one on arrival.
   const submitNewIssue = async (values: NewIssueValues) => {
-    if (workspace === null) return;
+    setNewIssue((prev) => ({ ...prev, error: null }));
+    if (workspace === null) {
+      setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
+      throw new Error("no workspace to create the issue in");
+    }
     const input = {
       issueId: values.issueId,
       teamId,
@@ -365,6 +369,7 @@ export function TeamIssuesScreen({
         args: { workspaceId: workspace.id, ...input, sortKey: optimistic.data.sortKey },
         scopeKey,
         optimistic,
+        operationId: values.operationId,
       });
     } catch (error) {
       setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));

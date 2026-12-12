@@ -13,6 +13,7 @@ type WriteCall = {
   fn: string;
   args: Record<string, unknown>;
   scopeKey: string;
+  operationId: string;
   optimistic: { rev: number; data: Record<string, unknown> };
 };
 const writes = (engine: unknown): WriteCall[] =>
@@ -158,5 +159,9 @@ describe("new issue (desktop)", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The retry reuses the dialog's ids, so the server replays it instead of creating twice.
+    const [first, retry] = writes(engine);
+    expect(retry!.operationId).toBe(first!.operationId);
+    expect(retry!.args.issueId).toBe(first!.args.issueId);
   });
 });
