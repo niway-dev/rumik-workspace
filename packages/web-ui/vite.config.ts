@@ -30,7 +30,15 @@ export default defineConfig({
       formats: ["es"],
     },
     rollupOptions: {
-      external: ["react", "react-dom", "react-markdown", "remark-gfm"],
+      // The editor's own packages stay external so an app and web-ui share one Tiptap and one schema.
+      external: [
+        "react",
+        "react-dom",
+        "react-markdown",
+        "remark-gfm",
+        "@rumik/markdown",
+        /^@tiptap\//,
+      ],
       // Why does Style Code Injection Fail?
       // Source: https://www.npmjs.com/package/vite-plugin-lib-inject-css
       output: {

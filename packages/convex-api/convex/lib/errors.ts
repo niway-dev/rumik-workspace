@@ -49,3 +49,33 @@ export function appError(
 ): ConvexError<AppErrorData> {
   return new ConvexError({ ...extra, code, message });
 }
+
+export type ErrorData = { code: ErrorCode; message: string; opSeq?: number; reason?: string };
+
+/**
+ * Convex marks its errors with this symbol: `instanceof` fails across the several installed copies
+ * of the `convex` package (this one and each app's), the marker does not.
+ */
+const CONVEX_ERROR = Symbol.for("ConvexError");
+
+/** The structured data of a `ConvexError` thrown by `appError`; `null` for any other value. */
+export function errorData(error: unknown): ErrorData | null {
+  if (typeof error !== "object" || error === null || !(CONVEX_ERROR in error)) return null;
+  const data: unknown = (error as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null) return null;
+  const { code, message, opSeq, reason } = data as Record<string, unknown>;
+  if (typeof code !== "string" || typeof message !== "string") return null;
+  return {
+    code: code as ErrorCode,
+    message,
+    ...(typeof opSeq === "number" ? { opSeq } : {}),
+    ...(typeof reason === "string" ? { reason } : {}),
+  };
+}
+
+/** The copy for any thrown value: the code's message wins, an unknown code keeps the server message. */
+export function errorMessage(error: unknown): string {
+  const data = errorData(error);
+  if (data === null) return FALLBACK_COPY;
+  return errorCopy(data.code, data.message);
+}
