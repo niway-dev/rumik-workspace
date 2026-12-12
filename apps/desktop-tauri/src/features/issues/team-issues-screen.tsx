@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -168,6 +168,8 @@ export function TeamIssuesScreen({
   peekId,
   onLayoutChange,
   onPeekChange,
+  onFocusIssue,
+  onOpenIssueInNewTab,
   scroll,
   workspace,
   draftState,
@@ -177,7 +179,12 @@ export function TeamIssuesScreen({
   layout: Layout;
   peekId: string | null;
   onLayoutChange(layout: Layout): void;
+  /** A plain click on a card or row: the peek of this tab changes, with no history entry. */
   onPeekChange(issueId: string | null): void;
+  /** A search result: the tab already showing that issue is focused, else this tab opens it. */
+  onFocusIssue(issueId: string): void;
+  /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
+  onOpenIssueInNewTab(issueId: string): void;
   scroll: TabScroll;
   workspace: LocalRow | null;
   /**
@@ -222,7 +229,6 @@ export function TeamIssuesScreen({
   const ops = draft.changeset?.ops ?? [];
   const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
 
-  const frame = useRef<HTMLDivElement>(null);
   // The listeners live for the screen's life; they read the latest callbacks through these refs.
   const onLayoutChangeRef = useRef(onLayoutChange);
   onLayoutChangeRef.current = onLayoutChange;
@@ -231,9 +237,6 @@ export function TeamIssuesScreen({
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       if (isTyping(event.target) || inOverlay(event.target)) return;
-      // Until the header tabs are replaced, the whole signed-in area is hidden (not unmounted)
-      // while the app's own Settings tab shows, and its shortcuts must not fire there.
-      if (frame.current?.closest("[hidden]")) return;
       if (event.key === "b" || event.key === "B") onLayoutChangeRef.current("board");
       else if (event.key === "l" || event.key === "L") onLayoutChangeRef.current("list");
       else if (event.key === "c" || event.key === "C") {
@@ -381,8 +384,6 @@ export function TeamIssuesScreen({
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isCopyBranchShortcut(event)) return;
-      // Hidden, not unmounted, while the app's own Settings tab shows (see above).
-      if (frame.current?.closest("[hidden]")) return;
       if (peekKeyRef.current === null) return;
       event.preventDefault();
       void copyBranchRef.current();
@@ -530,7 +531,9 @@ export function TeamIssuesScreen({
     }
   };
 
-  const itemProps = (item: CardItem) => ({
+  // Board and list clicks stay in the tab; a result of the search focuses the tab that shows the
+  // issue; mod-click and middle click always open another tab.
+  const itemProps = (item: CardItem, fromSearch = false) => ({
     issueKey: item.issueKey,
     title: item.title,
     statusCategory: item.statusCategory,
@@ -543,7 +546,16 @@ export function TeamIssuesScreen({
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,
-    onOpen: () => open(item.id),
+    onOpen: (event?: MouseEvent<HTMLElement>) => {
+      if (event !== undefined && (event.metaKey || event.ctrlKey)) onOpenIssueInNewTab(item.id);
+      else if (fromSearch) onFocusIssue(item.id);
+      else open(item.id);
+    },
+    onAuxClick: (event: MouseEvent<HTMLElement>) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      onOpenIssueInNewTab(item.id);
+    },
   });
 
   let body;
@@ -622,7 +634,7 @@ export function TeamIssuesScreen({
   }
 
   return (
-    <div ref={frame} {...stylex.props(styles.frame)}>
+    <div {...stylex.props(styles.frame)}>
       <div {...stylex.props(styles.main)}>
         <PageHeader
           title={teamName}
@@ -724,7 +736,7 @@ function SearchResults({
   workspace: LocalRow | null;
   ctx: ReturnType<typeof lookups>;
   teamKeyOf: Map<string, string>;
-  itemProps: (item: CardItem) => Parameters<typeof IssueRow>[0];
+  itemProps: (item: CardItem, fromSearch?: boolean) => Parameters<typeof IssueRow>[0];
 }) {
   if (!ready.some((scope) => scope.startsWith("team:"))) {
     return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
@@ -742,7 +754,7 @@ function SearchResults({
             {teamKeyOf.get(item.teamId) ?? row.scopeKey.replace("team:", "")}
           </span>
           <div {...stylex.props(styles.resultRow)}>
-            <IssueRow {...itemProps(item)} />
+            <IssueRow {...itemProps(item, true)} />
           </div>
         </li>
       ))}
