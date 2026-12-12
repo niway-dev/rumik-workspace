@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import { installFakeApi } from "@/test/fake-api";
-import { MAC_TRAFFIC_LIGHT_INSET, WindowChrome, WindowChromeProvider } from "../window-chrome";
+import { WindowChrome, WindowChromeProvider } from "../window-chrome";
 
 const native = vi.hoisted(() => ({
   mac: true,
@@ -39,12 +39,24 @@ const renderStrip = () =>
       </I18nRoot>
     </SettingsProvider>,
   );
+/**
+ * The strip's class list with no inset (the native frame of Windows and Linux). The inset is one
+ * StyleX class, so "inset" means the list differs from this one and "no inset" means it matches.
+ */
+const plainClasses = () => {
+  native.mac = false;
+  const view = renderStrip();
+  const classes = strip().className;
+  view.unmount();
+  native.mac = true;
+  return classes;
+};
 const goFullscreen = (fullscreen: boolean) =>
   act(() => {
     for (const listener of native.listeners) listener(fullscreen);
   });
 
-describe("the window chrome as a macOS overlay title bar (AC12)", () => {
+describe("the window chrome as a macOS overlay title bar", () => {
   it("is a deep drag region, so the strip drags and a double click zooms", () => {
     renderStrip();
     expect(strip()).toHaveAttribute("data-tauri-drag-region", "deep");
@@ -59,29 +71,40 @@ describe("the window chrome as a macOS overlay title bar (AC12)", () => {
   });
 
   it("insets the strip past the traffic lights while windowed on macOS", () => {
+    const plain = plainClasses();
     renderStrip();
-    expect(strip()).toHaveAttribute("data-inset", String(MAC_TRAFFIC_LIGHT_INSET));
+    expect(strip().className).not.toBe(plain);
   });
 
   it("drops the inset in full screen, where macOS hides the traffic lights, and restores it", () => {
+    const plain = plainClasses();
     renderStrip();
+    const inset = strip().className;
+    expect(inset).not.toBe(plain);
     goFullscreen(true);
-    expect(strip()).toHaveAttribute("data-inset", "0");
+    expect(strip().className).toBe(plain);
     goFullscreen(false);
-    expect(strip()).toHaveAttribute("data-inset", String(MAC_TRAFFIC_LIGHT_INSET));
+    expect(strip().className).toBe(inset);
   });
 
   it("starts without an inset when the window opens in full screen", () => {
+    const plain = plainClasses();
     native.fullscreen = true;
     renderStrip();
-    expect(strip()).toHaveAttribute("data-inset", "0");
+    expect(strip().className).toBe(plain);
   });
 
   it("keeps Windows and Linux on the native frame: no drag region, no inset, no window listener", () => {
+    const insetClasses = (() => {
+      const view = renderStrip();
+      const classes = strip().className;
+      view.unmount();
+      return classes;
+    })();
     native.mac = false;
     renderStrip();
     expect(strip()).not.toHaveAttribute("data-tauri-drag-region");
-    expect(strip()).toHaveAttribute("data-inset", "0");
+    expect(strip().className).not.toBe(insetClasses);
     expect(native.listeners.size).toBe(0);
   });
 

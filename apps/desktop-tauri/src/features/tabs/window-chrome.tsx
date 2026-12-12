@@ -138,7 +138,6 @@ export function WindowChrome() {
     // stay clickable. Windows and Linux keep their native title bar, so the strip is no drag region.
     <header
       data-tauri-drag-region={isMac() ? "deep" : undefined}
-      data-inset={inset}
       {...stylex.props(styles.chrome, inset > 0 ? styles.startForTrafficLights : styles.start)}
     >
       {tabBarPresent ? null : <h1 {...stylex.props(styles.brand)}>{t("common.appName")}</h1>}
