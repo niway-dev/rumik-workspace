@@ -5,7 +5,7 @@
 v6 is the next design baseline for the Rumik app. It is v5 plus one flagship change: **the desktop app gets in-app tabs**. A window-level tab bar sits at the very top of the Tauri window, above both the sidebar and the page, and each tab holds a whole page with its own back and forward history. The web app stays tab-free: the browser owns tabs.
 
 - **Status:** proposed baseline, created 2026-12-11. No screen is implemented in the app yet. v5 stays frozen in [`../v5/`](../v5/README.md) and is not edited.
-- **Live canvas:** none yet. To view it, publish the files in `canvas/project/` to a Claude Design canvas at the same `project/...` paths.
+- **Live canvas:** `https://claude.ai/artifact/11cCgDz2gEUfqELxWdsYxP` (private to the owner, Version 2). It holds the files in `canvas/project/` byte for byte (the sha256 values in section 2 match). The v5 canvas is a separate artifact and was not changed.
 - **What is unchanged:** the design language ("Deep Obsidian Precision. Dense like a tracker, dark like a terminal, calm like a notebook"), Inter and JetBrains Mono, the three themes, the four accents, every v5 token, screen, component and product concept. For all of that, [the v5 README](../v5/README.md) is still the reference. This file documents only what v6 adds or changes.
 - **Nature of the files:** mockups in the same `.dc.html` format as v5: `<style>`, a template with `{{holes}}`, `<sc-if>` and `<sc-for>`, and a `class Component extends DCLogic` whose `renderVals()` holds sample data and mock behavior. None of it is app code.
 
