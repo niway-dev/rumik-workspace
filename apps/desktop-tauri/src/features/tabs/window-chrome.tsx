@@ -13,6 +13,13 @@ import { isMac, onFullscreenChange } from "./native-window";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
+/**
+ * Room the macOS overlay title bar leaves for the traffic lights (close, minimize, zoom), which
+ * Tauri draws over the strip's start. Zero on Windows and Linux (their native frame sits above the
+ * renderer) and in macOS full screen (the lights are hidden, so the room would be a dead gap).
+ */
+export const MAC_TRAFFIC_LIGHT_INSET = 78; // StyleX inlines it into `startForTrafficLights` at build time.
+
 const styles = stylex.create({
   chrome: {
     alignItems: "center",
@@ -32,7 +39,7 @@ const styles = stylex.create({
   },
   /** The strip's start padding: the resting 12 px, or the room the macOS traffic lights take. */
   start: { paddingInlineStart: "12px" },
-  startForTrafficLights: { paddingInlineStart: "78px" },
+  startForTrafficLights: { paddingInlineStart: `${MAC_TRAFFIC_LIGHT_INSET}px` },
   slot: { alignItems: "center", display: "flex", flex: "1 1 0", height: "100%", minWidth: 0 },
   brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
   spacer: { flex: "1 1 auto" },
@@ -56,14 +63,6 @@ const styles = stylex.create({
   },
 });
 
-/**
- * Room the macOS overlay title bar leaves for the traffic lights (close, minimize, zoom), which
- * Tauri draws over the strip's start. Zero on Windows and Linux (their native frame sits above the
- * renderer) and in macOS full screen (the lights are hidden, so the room would be a dead gap).
- */
-export const MAC_TRAFFIC_LIGHT_INSET = 78;
-
-/** `startForTrafficLights` in the styles above is this many px: keep the two in step. */
 function useTitleBarInset(): number {
   const mac = isMac();
   const [fullscreen, setFullscreen] = useState(false);
