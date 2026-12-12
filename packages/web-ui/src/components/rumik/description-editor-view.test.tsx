@@ -1,7 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { DescriptionEditorView, type DescriptionEditorViewProps } from "./description-editor-view";
+import {
+  DescriptionEditorView,
+  type DescriptionEditorHandle,
+  type DescriptionEditorViewProps,
+} from "./description-editor-view";
 
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
@@ -221,5 +226,141 @@ describe("DescriptionEditorView", () => {
     await user.tab();
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0]![0].baseRev).toBe(0);
+  });
+});
+
+describe("DescriptionEditorView handle", () => {
+  const withHandle = (props: Partial<DescriptionEditorViewProps> = {}) => {
+    const handle = createRef<DescriptionEditorHandle>();
+    const onDirtyChange = vi.fn<(dirty: boolean) => void>();
+    const view = setup({ editorHandleRef: handle, onDirtyChange, ...props });
+    return { handle, onDirtyChange, ...view };
+  };
+  const type = async (text: string) => {
+    const user = userEvent.setup();
+    await user.click(await editable());
+    await user.keyboard(text);
+    return user;
+  };
+
+  it('is clean and flushes to "clean" until something is typed', async () => {
+    const { handle, onSave, onDirtyChange } = withHandle();
+    await editable();
+    expect(handle.current!.isDirty()).toBe(false);
+    await expect(handle.current!.flush()).resolves.toBe("clean");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it("reports dirty while typed text is unsaved, then clean once it is saved", async () => {
+    const { handle, onSave, onDirtyChange } = withHandle();
+    await type("typed ");
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    expect(handle.current!.isDirty()).toBe(true);
+
+    await act(async () => {
+      await expect(handle.current!.flush()).resolves.toBe("saved");
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]![0].baseRev).toBe(7);
+    expect(handle.current!.isDirty()).toBe(false);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('returns "blocked" without saving over a conflict', async () => {
+    const { handle, onSave } = withHandle();
+    onSave.mockResolvedValue({ status: "conflict" });
+    const user = await type("typed ");
+    await user.tab();
+    await screen.findByRole("alert");
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    await expect(handle.current!.flush()).resolves.toBe("blocked");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(handle.current!.isDirty()).toBe(true);
+  });
+
+  it('returns "blocked" when it is read-only with unsaved text, without calling onSave', async () => {
+    const { handle, onSave, rerender, onReload, onNotify } = withHandle();
+    await type("typed ");
+    const editor = screen.getByRole("textbox", { name: "Description" });
+    rerender(
+      <DescriptionEditorView
+        body={{ rev: 7, content: doc("Loaded") }}
+        readOnly
+        editorHandleRef={handle}
+        onSave={onSave}
+        onReload={onReload}
+        onNotify={onNotify}
+      />,
+    );
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
+    await expect(handle.current!.flush()).resolves.toBe("blocked");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('returns "blocked" when the save fails, keeping the text dirty', async () => {
+    const { handle, onSave } = withHandle();
+    onSave.mockResolvedValue({ status: "failed" });
+    await type("typed ");
+    await expect(handle.current!.flush()).resolves.toBe("blocked");
+    expect(handle.current!.isDirty()).toBe(true);
+  });
+
+  it('waits for a save in flight and for the retry a blur queued, then reports "saved"', async () => {
+    const { handle, onSave } = withHandle();
+    const releases: Array<(value: { status: "saved"; rev: number }) => void> = [];
+    onSave.mockImplementation(() => new Promise((resolve) => releases.push(resolve)));
+    const user = await type("one ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+
+    // Text typed after the save started, and a blur that queues the retry.
+    await user.click(screen.getByRole("textbox", { name: "Description" }));
+    await user.keyboard("two ");
+    await user.tab();
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    let result: string | undefined;
+    const flushing = handle.current!.flush().then((value) => (result = value));
+    releases[0]!({ status: "saved", rev: 8 });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0].baseRev).toBe(8);
+    expect(result).toBeUndefined();
+    releases[1]!({ status: "saved", rev: 9 });
+    await flushing;
+    expect(result).toBe("saved");
+    expect(handle.current!.isDirty()).toBe(false);
+  });
+
+  it("saves text typed during a flight that no blur queued, instead of dropping it", async () => {
+    const { handle, onSave } = withHandle();
+    const releases: Array<(value: { status: "saved"; rev: number }) => void> = [];
+    onSave.mockImplementation(() => new Promise((resolve) => releases.push(resolve)));
+    const user = await type("one ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("textbox", { name: "Description" }));
+    await user.keyboard("two ");
+
+    const flushing = handle.current!.flush();
+    releases[0]!({ status: "saved", rev: 8 });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    releases[1]!({ status: "saved", rev: 9 });
+    await expect(flushing).resolves.toBe("saved");
+  });
+
+  it('returns "blocked" when the save in flight ends in a conflict', async () => {
+    const { handle, onSave } = withHandle();
+    let release: (value: { status: "conflict" }) => void = () => {};
+    onSave.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+    const user = await type("one ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+
+    const flushing = handle.current!.flush();
+    release({ status: "conflict" });
+    await expect(flushing).resolves.toBe("blocked");
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 });
