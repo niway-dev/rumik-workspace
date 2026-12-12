@@ -5,14 +5,13 @@ import { DesktopShell } from "@/features/issues/desktop-shell";
 import { authClient } from "@/lib/auth-client";
 import { convexClient } from "@/lib/convex";
 import { SettingsPage } from "@/features/settings/settings-page";
-import { TodosPage } from "@/features/todos/todos-page";
 import styles from "./app.module.css";
 
-const TABS = ["issues", "todos", "settings"] as const;
+const TABS = ["issues", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
- * A three-tab shell. Local state is enough here — a router would earn its place
+ * A two-tab shell. Local state is enough here — a router would earn its place
  * once the app has deep links or more than a handful of screens.
  */
 export function App() {
@@ -34,11 +33,7 @@ export function App() {
               aria-current={candidate === tab ? "page" : undefined}
               onClick={() => setTab(candidate)}
             >
-              {candidate === "issues"
-                ? "Issues"
-                : candidate === "todos"
-                  ? t("nav.todos")
-                  : t("settings.title")}
+              {candidate === "issues" ? "Issues" : t("settings.title")}
             </button>
           ))}
         </nav>
@@ -51,11 +46,7 @@ export function App() {
             <DesktopShell />
           </AccountGate>
         </div>
-        {tab === "todos" ? (
-          <div className={styles.content}>
-            <TodosPage />
-          </div>
-        ) : tab === "settings" ? (
+        {tab === "settings" ? (
           <div className={styles.content}>
             <SettingsPage />
           </div>

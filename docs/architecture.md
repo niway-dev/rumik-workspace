@@ -15,8 +15,8 @@ Rules that hold on this branch today.
   `devDependencies` of `packages/domain/package.json` and `packages/application/package.json` (and
   the `package.json` of any future `infra-*` package), with `linker = "isolated"` in `bunfig.toml`
   (an unlisted workspace import does not resolve); there is no lint rule for it yet. _Rejected:_
-  letting `infra-*` call use cases. _Reopen when:_ never (it keeps the desktop app and any future
-  server adapter running the same use cases).
+  letting `infra-*` call use cases. _Reopen when:_ never (it keeps the sync engine and use cases
+  shared by the web app, the desktop app and any future adapter).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
   `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and

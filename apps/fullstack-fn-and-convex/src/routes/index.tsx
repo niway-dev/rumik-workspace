@@ -224,19 +224,6 @@ function Landing({ isAuthenticated }: { isAuthenticated: boolean }) {
           <Card>
             <CardContent style={styles.featureBody}>
               <div {...stylex.props(styles.iconBox)}>
-                <CheckCircle2 size={24} />
-              </div>
-              <h3 {...stylex.props(styles.featureTitle)}>Todo CRUD Example</h3>
-              <p {...stylex.props(styles.muted)}>
-                A complete Todo feature using server functions for create, read, update, and delete
-                operations.
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent style={styles.featureBody}>
-              <div {...stylex.props(styles.iconBox)}>
                 <Layers size={24} />
               </div>
               <h3 {...stylex.props(styles.featureTitle)}>Shared Packages</h3>

@@ -1,4 +1,3 @@
-export type { ITodoRepository } from "./todo.repository";
 export { ACCESS_LOST_MESSAGE } from "./local-store.repository";
 export type {
   AccessState,

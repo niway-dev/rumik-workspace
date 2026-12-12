@@ -19,7 +19,6 @@ vi.mock("@/features/account/account-gate", () => ({
     return <p>issues area</p>;
   },
 }));
-vi.mock("@/features/todos/todos-page", () => ({ TodosPage: () => <p>todos area</p> }));
 vi.mock("@/features/settings/settings-page", () => ({ SettingsPage: () => <p>settings area</p> }));
 
 beforeEach(() => {

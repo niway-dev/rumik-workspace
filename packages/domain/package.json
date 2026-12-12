@@ -21,7 +21,6 @@
     "./repositories": "./src/repositories/index.ts",
     "./schemas": "./src/schemas/index.ts",
     "./scope": "./src/scope/index.ts",
-    "./testing": "./src/testing/index.ts",
     "./types": "./src/types/index.ts",
     "./package.json": "./package.json"
   },
@@ -32,7 +31,6 @@
       "./repositories": "./dist/repositories.mjs",
       "./schemas": "./dist/schemas.mjs",
       "./scope": "./dist/scope.mjs",
-      "./testing": "./dist/testing.mjs",
       "./types": "./dist/types.mjs",
       "./package.json": "./package.json"
     }

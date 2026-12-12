@@ -13,9 +13,6 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Tauri(#[from] tauri::Error),
-    /// Input that is well-typed but breaks a rule the core enforces itself.
-    #[error("{0}")]
-    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
