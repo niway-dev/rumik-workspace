@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rumik desktop window: full-page spec editor in a tab</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+.rk{font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4}
+.rk *{box-sizing:border-box}
+.rk button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.rk a{color:inherit;text-decoration:none}
+.rk .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.rk svg{flex:none}
+.rk svg.i{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rk .row{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:6px}
+.rk .row:hover,.rk .ghost:hover,.rk .opt:hover{background:var(--hov)}
+.rk .ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--ink2);white-space:nowrap}
+.rk .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--chip);font-size:12px;line-height:1.4;color:var(--ink2);white-space:nowrap}
+.rk button.chip:hover{border-color:var(--line2);color:var(--ink)}
+.rk .cap{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.rk .pop{position:absolute;z-index:20;display:flex;flex-direction:column;gap:1px;padding:5px;border-radius:10px;background:var(--surf);border:1px solid var(--line2);box-shadow:var(--sheen),var(--shadow);font-size:13px;line-height:1.4}
+.rk .opt{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;background:transparent;text-align:left}
+.rk .badge{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 8px 0 6px;border-radius:999px;border:1px solid var(--dline);background:linear-gradient(var(--dbadge),var(--dbadge)),var(--surf);font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1;color:var(--dink);white-space:nowrap}
+.rk .ic{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;padding:1px 5px;border-radius:4px;background:var(--surf);border:1px solid var(--line)}
+.rk .wl{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;padding:1px 6px;border-radius:4px;background:var(--acc-soft);color:var(--acc)}
+.rk h2{margin:22px 0 0;font-size:21px;line-height:1.3;font-weight:600;letter-spacing:-.015em}
+.rk .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:8.5px;font-weight:500}
+.rk .guide{position:absolute;top:-1px;bottom:0;width:1px;background:var(--line)}
+.rk input.fld{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit}
+.rk input.fld::placeholder{color:var(--ink3);opacity:1}
+.rk :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.t-obsidian{--chrome:#080808;--side:#050505;--bg:#0A0A09;--surf:#131312;--hov:#1C1C1B;--chip:#191918;--line:rgba(255,255,250,.08);--line2:rgba(255,255,250,.16);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dwash:rgba(217,160,74,.045);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.04);--shadow:0 18px 48px rgba(0,0,0,.7)}
+.t-pitch{--chrome:#000000;--side:#000000;--bg:#000000;--surf:#0E0E0E;--hov:#1B1B1B;--chip:#161616;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.18);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dwash:rgba(217,160,74,.05);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.05);--shadow:0 18px 48px rgba(0,0,0,.8)}
+.t-paper{--chrome:#EAE8E2;--side:#F2F1ED;--bg:#F7F6F3;--surf:#FFFFFF;--hov:#ECEAE4;--chip:#F6F5F1;--line:rgba(24,24,22,.10);--line2:rgba(24,24,22,.20);--ink:#181816;--ink2:#5C5C55;--ink3:#6A6A63;--live:#1D734E;--pub:#1D734E;--pub-ink:#FFFFFF;--dline:rgba(165,105,20,.55);--dbadge:rgba(217,160,74,.16);--dwash:rgba(217,160,74,.08);--dink:#8A570C;--agent:#17717D;--agent-bg:rgba(23,113,125,.10);--urgent:#C84B1F;--urgent-ink:#FFFFFF;--danger:#B93A3A;--sheen:0 0 transparent;--shadow:0 18px 48px rgba(24,24,22,.16)}
+.a-slate{--acc:#6C8EEF;--acc-soft:rgba(108,142,239,.14)}.a-copper{--acc:#D4825A;--acc-soft:rgba(212,130,90,.14)}.a-jade{--acc:#3FB984;--acc-soft:rgba(63,185,132,.14)}.a-mono{--acc:#E6E6E3;--acc-soft:rgba(230,230,227,.10)}
+.t-paper.a-slate{--acc:#3B5FC0;--acc-soft:rgba(59,95,192,.10)}.t-paper.a-copper{--acc:#A2512A;--acc-soft:rgba(162,81,42,.10)}.t-paper.a-jade{--acc:#1D734E;--acc-soft:rgba(29,115,78,.10)}.t-paper.a-mono{--acc:#181816;--acc-soft:rgba(24,24,22,.07)}
+.rk .wnative{display:flex;align-items:center;gap:8px;height:30px;padding-left:10px;background:var(--side);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink2);user-select:none}
+.rk .wnative .wcap{display:inline-flex;align-items:center;justify-content:center;width:46px;height:30px;color:var(--ink2)}
+.rk .wbar{position:relative;z-index:30;display:flex;align-items:center;gap:2px;flex:none;height:40px;padding:0 6px 0 8px;background:var(--chrome);border-bottom:1px solid var(--line);user-select:none;-webkit-user-select:none}
+.rk .wbar.mac{padding-left:0}
+.rk .wlights{display:flex;align-items:center;gap:8px;flex:none;width:78px;height:100%;padding-left:13px}
+.rk .wlights i{display:block;width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.28)}
+.rk .wico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ink2)}
+.rk .wico:hover{background:var(--hov);color:var(--ink)}
+.rk .wico[aria-disabled="true"]{color:var(--ink3);opacity:.45;cursor:default;background:transparent}
+.rk .wtabs{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;height:100%}
+.rk .wsep{flex:none;width:1px;height:16px;margin:0 5px;background:var(--line2)}
+.rk .wtab{position:relative;display:flex;align-items:center;flex:0 1 auto;width:212px;min-width:96px;height:28px;border:1px solid transparent;border-radius:7px;color:var(--ink2)}
+.rk .wtab.pin{flex:none;min-width:0;width:34px}
+.rk .wtab:hover,.rk .wtab.hv{background:var(--hov);color:var(--ink)}
+.rk .wtab.on{background:var(--surf);border-color:var(--line2);color:var(--ink);box-shadow:var(--sheen)}
+.rk .wtab.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--acc)}
+.rk .wtab.pin.on::after{left:8px;right:8px}
+.rk .wb{display:flex;align-items:center;gap:7px;flex:1;min-width:0;height:100%;padding:0 4px 0 9px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left}
+.rk .wtab.pin .wb{justify-content:center;padding:0}
+.rk .wtt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.rk .wtt.mono{font-size:11.5px}
+.rk .wx{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;margin-right:4px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink3)}
+.rk .wx:hover{background:var(--line2);color:var(--ink)}
+.rk .wx .xd{display:none;width:7px;height:7px;border-radius:50%;background:var(--dink)}
+.rk .wtab:not(.on):not(:hover):not(.hv) .wx .xi{visibility:hidden}
+.rk .wtab.dirty .wx .xd{display:block}
+.rk .wtab.dirty .wx .xi{display:none}
+.rk .wtab.dirty:hover .wx .xd,.rk .wtab.dirty.hv .wx .xd{display:none}
+.rk .wtab.dirty:hover .wx .xi,.rk .wtab.dirty.hv .wx .xi{display:block;visibility:visible}
+.rk .wtab.lost{color:var(--ink3)}
+.rk .wtab.lost .wtt{text-decoration:line-through;text-decoration-color:var(--line2)}
+.rk .wunread{position:absolute;top:4px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--chrome);pointer-events:none}
+.rk .wtab.on .wunread{box-shadow:0 0 0 2px var(--surf)}
+.rk .wdrag{flex:1;align-self:stretch;min-width:48px}
+.rk .vtab{height:24px;padding:0 9px;border:1px solid transparent;border-radius:999px;font-size:12.5px}
+.rk .wkbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--chip);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);white-space:nowrap}
+</style>
+</helmet>
+<div class="rk {{themeClass}} {{accentClass}}" style="display: flex; flex-direction: column; min-height: 2400px; background: var(--bg); color: var(--ink)">
+
+<sc-if value="{{wDesk}}" hint-placeholder-val="{{true}}">
+<sc-if value="{{wWin}}" hint-placeholder-val="{{false}}">
+<div class="wnative" aria-hidden="true">
+  <svg width="14" height="14" viewBox="0 0 18 18"><path d="M3 2.5 8 2l1 1.5L15 3l1 4-1.5 1 1 6L11 15.5 10 14l-6 1.5L2 11l1.5-2z" style="fill: var(--acc)"/></svg>
+  <span>Rumik</span>
+  <span class="mono" style="font-size: 10.5px; color: var(--ink3)">native frame · {{wOsName}}</span>
+  <span style="flex: 1"></span>
+  <span class="wcap"><svg class="i" width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+  <span class="wcap"><svg class="i" width="10" height="10" viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></span>
+  <span class="wcap"><svg class="i" width="10" height="10" viewBox="0 0 10 10"><path d="M.5.5l9 9 M9.5.5l-9 9"/></svg></span>
+</div>
+</sc-if>
+<div class="wbar {{wBarCls}}" data-tauri-drag-region>
+  <sc-if value="{{wMac}}" hint-placeholder-val="{{true}}"><div class="wlights" aria-hidden="true" title="Native traffic lights (titleBarStyle Overlay)" data-tauri-drag-region><i style="background: #FF5F57"></i><i style="background: #FEBC2E"></i><i style="background: #28C840"></i></div></sc-if>
+  <button class="wico" aria-label="Back in this tab" aria-disabled="{{wNoBack}}" title="{{wBackTip}}" onClick="{{wBack}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3.5-4.5 4.5 4.5 4.5"/></svg></button>
+  <button class="wico" aria-label="Forward in this tab" aria-disabled="{{wNoFwd}}" title="{{wFwdTip}}" onClick="{{wFwd}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>
+  <span class="wsep" aria-hidden="true"></span>
+  <div role="tablist" aria-label="Open tabs" class="wtabs">
+    <sc-for list="{{wPinned}}" as="t" hint-placeholder-count="2">
+      <div class="{{t.cls}}" onContextMenu="{{t.ctx}}">
+        <button role="tab" class="wb" id="{{t.tid}}" aria-selected="{{t.on}}" aria-controls="wpanel" aria-label="{{t.aria}}" title="{{t.tip}}" onClick="{{t.pick}}"><sc-if value="{{t.mark}}" hint-placeholder-val="{{false}}"><span class="mark" aria-hidden="true" style="background: {{t.mbg}}; color: {{t.mfg}}">{{t.mark}}</span></sc-if><sc-if value="{{t.d}}" hint-placeholder-val="{{true}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{t.ic}}"><path d="{{t.d}}"/></svg></sc-if></button>
+        <sc-if value="{{t.unread}}" hint-placeholder-val="{{false}}"><span class="wunread" aria-hidden="true"></span></sc-if>
+        <sc-if value="{{t.menu}}" hint-placeholder-val="{{false}}">
+<div class="pop" role="menu" aria-label="Tab actions" style="top: 32px; left: 0; width: 240px">
+<sc-for list="{{t.items}}" as="m" hint-placeholder-count="8">
+<sc-if value="{{m.sep}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="height: 1px; margin: 4px 2px; background: var(--line)"></span></sc-if>
+<sc-if value="{{m.label}}" hint-placeholder-val="{{true}}"><button class="opt" role="menuitem" aria-disabled="{{m.dis}}" onClick="{{m.act}}" style="color: {{m.fg}}; cursor: {{m.cur}}">{{m.label}}<span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{m.kbd}}</span></button></sc-if>
+</sc-for>
+</div>
+        </sc-if>
+      </div>
+    </sc-for>
+    <sc-if value="{{wHasPins}}" hint-placeholder-val="{{true}}"><span class="wsep" aria-hidden="true"></span></sc-if>
+    <sc-for list="{{wRegular}}" as="t" hint-placeholder-count="4">
+      <div class="{{t.cls}}" onContextMenu="{{t.ctx}}">
+        <button role="tab" class="wb" id="{{t.tid}}" aria-selected="{{t.on}}" aria-controls="wpanel" aria-label="{{t.aria}}" title="{{t.tip}}" onClick="{{t.pick}}"><sc-if value="{{t.mark}}" hint-placeholder-val="{{false}}"><span class="mark" aria-hidden="true" style="background: {{t.mbg}}; color: {{t.mfg}}">{{t.mark}}</span></sc-if><sc-if value="{{t.d}}" hint-placeholder-val="{{true}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{t.ic}}"><path d="{{t.d}}"/></svg></sc-if><span class="wtt {{t.tcls}}">{{t.title}}</span></button>
+        <button class="wx" tabindex="-1" aria-label="{{t.closeAria}}" title="{{t.closeTip}}" onClick="{{t.close}}"><svg class="i xi" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7 M11.5 4.5l-7 7"/></svg><span class="xd" aria-hidden="true"></span></button>
+        <sc-if value="{{t.menu}}" hint-placeholder-val="{{false}}">
+<div class="pop" role="menu" aria-label="Tab actions" style="top: 32px; left: 0; width: 240px">
+<sc-for list="{{t.items}}" as="m" hint-placeholder-count="8">
+<sc-if value="{{m.sep}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="height: 1px; margin: 4px 2px; background: var(--line)"></span></sc-if>
+<sc-if value="{{m.label}}" hint-placeholder-val="{{true}}"><button class="opt" role="menuitem" aria-disabled="{{m.dis}}" onClick="{{m.act}}" style="color: {{m.fg}}; cursor: {{m.cur}}">{{m.label}}<span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{m.kbd}}</span></button></sc-if>
+</sc-for>
+</div>
+        </sc-if>
+      </div>
+    </sc-for>
+  </div>
+  <button class="wico" aria-label="New tab" title="{{wNewTip}}" onClick="{{wNew}}"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M3 8h10"/></svg></button>
+  <div class="wdrag" data-tauri-drag-region aria-hidden="true"></div>
+</div>
+</sc-if>
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+
+<nav aria-label="Workspace" style="flex: 1 1 240px; max-width: 256px; display: flex; flex-direction: column; gap: 14px; padding: 10px 8px; background: var(--side); border-right: 1px solid var(--line)">
+  <button class="row" aria-label="Switch workspace" style="border: 0; background: transparent; height: 32px">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2.5 8 2l1 1.5L15 3l1 4-1.5 1 1 6L11 15.5 10 14l-6 1.5L2 11l1.5-2z" style="fill: var(--acc)"/></svg>
+    <span style="font-weight: 600; letter-spacing: -.01em">Rumik Core</span>
+    <svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="margin-left: auto; color: var(--ink3)"><path d="m4 6 4 4 4-4"/></svg>
+  </button>
+  <button class="row" style="height: 30px; border: 1px solid var(--line); background: var(--bg); color: var(--ink3)">
+    <svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.5 10.5 14 14"/></svg>
+    <span>Search or jump to…</span>
+    <span class="mono" style="margin-left: auto; font-size: 11px">⌘K</span>
+  </button>
+  <sc-for list="{{nav}}" as="sec" hint-placeholder-count="5">
+    <div style="display: flex; flex-direction: column; gap: 1px">
+      <sc-if value="{{sec.label}}" hint-placeholder-val="{{true}}"><div class="cap" style="padding: 0 8px 6px">{{sec.label}}</div></sc-if>
+      <sc-for list="{{sec.items}}" as="it" hint-placeholder-count="3">
+        <a class="row" href="{{it.href}}" style="position: relative; padding-left: {{it.pad}}; background: {{it.bg}}; color: {{it.fg}}; font-weight: {{it.weight}}">
+          <sc-if value="{{it.g1}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 16px"></span></sc-if>
+          <sc-if value="{{it.g2}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 32px"></span></sc-if>
+          <sc-if value="{{it.g3}}" hint-placeholder-val="{{false}}"><span class="guide" aria-hidden="true" style="left: 48px"></span></sc-if>
+          <sc-if value="{{it.mark}}" hint-placeholder-val="{{false}}"><span class="mark" aria-hidden="true" style="background: {{it.mbg}}; color: {{it.mfg}}">{{it.mark}}</span></sc-if>
+          <sc-if value="{{it.d}}" hint-placeholder-val="{{true}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{it.ic}}"><path d="{{it.d}}"/></svg></sc-if>
+          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: {{it.font}}; font-size: {{it.size}}">{{it.label}}</span>
+          <span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{it.count}}</span>
+          <sc-if value="{{it.chev}}" hint-placeholder-val="{{false}}"><svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink3)"><path d="{{it.chev}}"/></svg></sc-if>
+        </a>
+      </sc-for>
+    </div>
+  </sc-for>
+  <div style="position: relative; margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; border-top: 1px solid var(--line)">
+    <span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--live)"></span>
+    <span class="mono" style="font-size: 11px; color: var(--ink2)">Synced · r5 · 0 ms</span>
+    <button class="ghost" aria-label="Appearance" aria-haspopup="dialog" aria-expanded="{{lookOpen}}" onClick="{{toggleLook}}" style="margin-left: auto; width: 28px; padding: 0; background: {{lookBg}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" style="fill: currentColor; stroke: none"/></svg></button>
+    <sc-if value="{{lookOpen}}" hint-placeholder-val="{{false}}">
+      <div class="pop" role="dialog" aria-label="Appearance" style="bottom: 36px; left: 0; right: 0; gap: 14px; padding: 14px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Theme</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px">
+            <sc-for list="{{themes}}" as="th" hint-placeholder-count="3"><button class="chip" onClick="{{th.pick}}" aria-pressed="{{th.on}}" style="height: 26px; color: {{th.fg}}; border-color: {{th.bd}}">{{th.label}}</button></sc-for>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Workspace accent</span>
+          <div style="display: flex; align-items: center; gap: 10px">
+            <sc-for list="{{accents}}" as="ac" hint-placeholder-count="4"><button aria-label="{{ac.label}}" aria-pressed="{{ac.on}}" onClick="{{ac.pick}}" style="width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: {{ac.color}}; box-shadow: {{ac.ring}}"></button></sc-for>
+            <span style="margin-left: auto; font-size: 12px; color: var(--ink2)">{{accentName}}</span>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+</nav>
+
+<div id="wpanel" role="{{wRole}}" aria-label="{{wActTitle}}" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<sc-if value="{{wNative}}" hint-placeholder-val="{{true}}">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--line)">
+    <span class="mark" aria-hidden="true" style="background: var(--acc-soft); color: var(--acc)">DV</span>
+    <a href="Main.dc.html" style="color: var(--ink2)">Dev</a>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span style="color: var(--ink2)">Docs</span>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span style="color: var(--ink2)">Specs</span>
+    <span aria-hidden="true" style="color: var(--ink3)">/</span>
+    <span class="mono" style="font-size: 12px">RMK-11-tiered-sync.md</span>
+    <span style="flex: 1"></span>
+    <div role="region" aria-label="Private draft" style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px 2px 2px 4px; border: 1px dashed var(--dline); border-radius: 8px">
+      <span class="badge"><svg class="i" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.5h7V13h-7z M6 7.5V5.5a2 2 0 0 1 4 0v2"/></svg>Private draft</span>
+      <span class="mono" style="font-size: 11px; color: var(--ink2); padding: 0 6px">1 edit</span>
+      <button class="ghost" onClick="{{toggleDiff}}" aria-pressed="{{diffOn}}" style="height: 24px; color: var(--ink); background: {{diffBg}}">Review diff</button>
+      <button class="ghost" style="height: 24px">Discard</button>
+      <button style="height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--pub); color: var(--pub-ink); font-weight: 600">Publish</button>
+    </div>
+    <span aria-hidden="true" style="width: 1px; height: 16px; margin: 0 4px; background: var(--line2)"></span>
+    <span class="mono" style="font-size: 11px; color: var(--ink3)">1 / 4</span>
+    <button class="ghost" aria-label="Previous issue" style="width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3 M4 7l4-4 4 4"/></svg></button>
+    <button class="ghost" aria-label="Next issue" style="width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M4 9l4 4 4-4"/></svg></button>
+    <a class="ghost" href="Main.dc.html" aria-label="Back to side peek on the board"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2z M9.5 3v10"/></svg>Peek</a>
+    <button class="ghost" aria-label="Toggle details rail" aria-pressed="{{railOn}}" onClick="{{toggleRail}}" style="width: 28px; padding: 0; background: {{railBg}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2z M10.5 3v10"/></svg></button>
+  </header>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap">
+    <div style="flex: 999 1 480px; min-width: 0; display: flex; justify-content: center; align-items: flex-start; padding: 64px 32px 96px">
+      <article style="flex: 1 1 480px; max-width: 720px; min-width: 0; display: flex; flex-direction: column; gap: 18px; font-size: 15px; line-height: 1.65">
+        <h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em">Tiered local-first sync over Convex</h1>
+
+        <sc-if value="{{railOn}}" hint-placeholder-val="{{true}}">
+          <div class="mono" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.4; color: var(--ink3)"><a href="Main.dc.html" style="color: var(--ink2)">RMK-11</a><span aria-hidden="true">·</span><span>Core Sync</span><span aria-hidden="true">·</span><span>Updated 14m ago</span></div>
+        </sc-if>
+        <sc-if value="{{railOff}}" hint-placeholder-val="{{false}}">
+        <div style="position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <span class="chip" style="color: var(--ink)"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="color: #7C9BEA"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 4.8a3.2 3.2 0 0 1 0 6.4z" style="fill: #7C9BEA; stroke: none"/></svg>In Progress</span>
+          <button class="chip" aria-haspopup="menu" onClick="{{toggleStripMenu}}" style="color: var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{cur.p1}}" style="fill: {{cur.c1}}"/><path d="{{cur.p2}}" style="fill: {{cur.c2}}"/><path d="{{cur.p3}}" style="fill: {{cur.c3}}"/></svg>{{cur.name}}</button>
+          <span class="chip"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: #6E93C4"><path d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"/></svg>Core Sync</span>
+          <a class="chip mono" href="Main.dc.html" style="font-size: 11px">RMK-11</a>
+          <span class="chip mono" style="font-size: 11px; color: var(--agent); background: var(--agent-bg); border-color: transparent"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11"/></svg>Claude · 14m</span>
+          <button class="ghost" onClick="{{toggleRail}}" aria-expanded="{{railOn}}" style="margin-left: auto; height: 24px">Details<svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="{{railChevron}}"/></svg></button>
+          <sc-if value="{{stripMenu}}" hint-placeholder-val="{{false}}">
+            <div class="pop" role="menu" aria-label="Change priority" style="top: 26px; left: 0; width: 216px">
+              <div style="display: flex; align-items: center; padding: 4px 8px 6px; color: var(--ink3)">Change priority to…<span class="mono" style="margin-left: auto; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px">P</span></div>
+              <sc-for list="{{opts}}" as="o" hint-placeholder-count="5">
+                <button class="opt" role="menuitemradio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="background: {{o.bg}}">
+                  <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{o.p1}}" style="fill: {{o.c1}}"/><path d="{{o.p2}}" style="fill: {{o.c2}}"/><path d="{{o.p3}}" style="fill: {{o.c3}}"/></svg>
+                  <span>{{o.name}}</span>
+                  <span style="margin-left: auto; color: var(--acc)">{{o.check}}</span>
+                  <span class="mono" style="width: 10px; font-size: 11px; color: var(--ink3)">{{o.n}}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+        </div>
+        </sc-if>
+
+        <p style="margin: 0">Rumik keeps every workspace usable offline without subscribing to all of it. Data is split into three tiers by how soon the user needs it, and each tier syncs with the cheapest mechanism that still feels instant.</p>
+
+        <h2 id="tiers">Tiers</h2>
+        <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px 16px; margin: 0">
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink)">HOT</dt><dd style="margin: 0">The open view. A reactive Convex subscription, so edits from people and agents land without a refresh.</dd>
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink2)">WARM</dt><dd style="margin: 0">Everything listed in the sidebar and on boards. A compact index of 80–150 B per item, pulled as a delta where <span class="ic">workspaceSeq &gt; lastSeq</span>.</dd>
+          <dt class="mono" style="font-size: 12px; padding-top: 4px; color: var(--ink3)">COLD</dt><dd style="margin: 0">Full bodies of closed docs and old issues. Fetched on demand and cached in local SQLite.</dd>
+        </dl>
+
+        <div role="note" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 8px; background: var(--surf); border: 1px solid var(--line2); box-shadow: var(--sheen)">
+          <svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="margin-top: 4px; color: var(--acc)"><path d="M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4z M5.8 8 7.4 9.6 10.4 6.4"/></svg>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span class="cap">Invariant</span>
+            <span>A client never subscribes to the whole workspace. Only what is on screen is HOT, and Yjs is scoped to open docs.</span>
+          </div>
+        </div>
+
+        <h2 id="lifecycle">Subscription lifecycle</h2>
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">1</span><span>Opening a doc promotes it to HOT and starts its Yjs provider.</span></li>
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">2</span><span>If <span class="ic">localRev &lt; headRev</span>, the editor waits up to 150 ms for the version-hinted update before it paints.</span></li>
+          <li style="position: relative; display: flex; gap: 14px; border-radius: 2px; background: var(--dwash); box-shadow: 0 0 0 8px var(--dwash)">
+            <span aria-hidden="true" style="position: absolute; left: -22px; top: -8px; bottom: -8px; border-left: 2px dashed var(--dline)"></span>
+            <span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">3</span>
+            <span style="flex: 1">Closing a doc keeps its subscription for a <sc-if value="{{diffOn}}" hint-placeholder-val="{{true}}"><span style="color: var(--danger); text-decoration: line-through">15 s</span> </sc-if><span style="color: {{insInk}}; font-weight: 500">30 s</span> grace window, so switching back is instant.</span>
+            <span class="badge" title="Only you can see this until you publish" style="flex: none; margin-top: 3px"><svg class="i" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z M8.5 4.5l3 3"/></svg>Edited</span>
+          </li>
+          <li style="display: flex; gap: 14px"><span class="mono" style="flex: none; width: 16px; font-size: 12px; padding-top: 4px; color: var(--ink3)">4</span><span>After the grace window the doc drops to COLD and only its index row stays in memory.</span></li>
+        </ol>
+
+        <h2 id="delta">Delta pull</h2>
+        <p style="margin: 0">On reconnect the WARM tier asks one question: what changed after my cursor. The answer is a page of index rows, never document bodies.</p>
+        <figure style="margin: 0; border-radius: 8px; border: 1px solid var(--line); background: var(--surf); box-shadow: var(--sheen); overflow: hidden">
+          <figcaption style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px">
+            <span class="mono" style="font-size: 11px; color: var(--ink2)">convex/sync.ts</span>
+            <button class="ghost" style="margin-left: auto; height: 24px; font-size: 12px"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5h8v8h-8z M10.5 5.5v-3h-8v8h3"/></svg>Copy</button>
+          </figcaption>
+          <div class="mono" style="padding: 12px 0; font-size: 12.5px; line-height: 1.7; overflow-x: auto">
+            <sc-for list="{{code}}" as="l" hint-placeholder-count="8">
+              <div style="display: flex; white-space: pre"><span aria-hidden="true" style="flex: none; width: 40px; padding-right: 14px; text-align: right; color: var(--ink3); opacity: .7">{{l.n}}</span><span style="padding-left: {{l.pad}}; padding-right: 14px; color: {{l.ink}}">{{l.text}}</span></div>
+            </sc-for>
+          </div>
+        </figure>
+
+        <h2 id="questions">Open questions</h2>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+          <li style="display: flex; gap: 12px; color: var(--ink3)"><span aria-hidden="true" style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; background: var(--live); color: var(--pub-ink)"><svg class="i" width="10" height="10" viewBox="0 0 16 16" style="stroke-width: 2.4"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></span><span><span style="text-decoration: line-through">One cursor per workspace, not per collection.</span> Decided in <a class="wl" href="Main.dc.html">[[RMK-9]]</a></span></li>
+          <li style="display: flex; gap: 12px"><span aria-hidden="true" style="flex: none; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; border: 1.5px solid var(--line2)"></span><span>Snapshot export for a cold start on desktop, tracked in <a class="wl" href="Main.dc.html">[[RMK-12]]</a></span></li>
+          <li style="display: flex; gap: 12px"><span aria-hidden="true" style="flex: none; width: 15px; height: 15px; margin-top: 5px; border-radius: 4px; border: 1.5px solid var(--line2)"></span><span>Should an agent hold HOT subscriptions for the whole lease?</span></li>
+        </ul>
+
+        <div style="position: relative; margin-top: 6px; min-height: 250px">
+          <div><span class="mono" style="font-size: 14px">/</span><span aria-hidden="true" style="display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -3px; background: var(--acc)"></span></div>
+          <div class="pop" role="listbox" aria-label="Insert block" style="left: 0; top: 32px; width: 300px; max-width: 100%; padding: 6px">
+            <div class="cap" style="padding: 4px 8px 6px">Insert block</div>
+            <sc-for list="{{blocks}}" as="b" hint-placeholder-count="4">
+              <button role="option" aria-selected="{{b.on}}" onClick="{{b.pick}}" class="opt" style="height: 42px; background: {{b.bg}}">
+                <span aria-hidden="true" style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line2); color: {{b.ic}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16"><path d="{{b.d}}"/></svg></span>
+                <span style="display: flex; flex-direction: column"><span style="color: var(--ink)">{{b.label}}</span><span style="font-size: 12px; color: var(--ink3)">{{b.hint}}</span></span>
+                <span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{b.key}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+
+        <section aria-label="Sub-issues" style="display: flex; flex-direction: column; gap: 6px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span class="cap">Sub-issues</span>
+            <span class="mono" style="font-size: 11px; color: var(--ink3)">2 of 4</span>
+            <button class="ghost" aria-label="Add sub-issue" style="margin-left: auto; width: 28px; padding: 0"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M3 8h10"/></svg></button>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px">
+            <sc-for list="{{subs}}" as="sb" hint-placeholder-count="4">
+              <li class="row" style="min-height: 32px; margin: 0 -8px"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: {{sb.sc}}"><path d="{{sb.sd}}"/></svg><span style="color: {{sb.fg}}; text-decoration: {{sb.deco}}">{{sb.label}}</span></li>
+            </sc-for>
+          </ul>
+        </section>
+
+        <section aria-label="Activity" style="display: flex; flex-direction: column; gap: 10px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4">
+          <span class="cap">Activity</span>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{activity}}" as="ev" hint-placeholder-count="3">
+              <li style="display: flex; align-items: center; gap: 10px; color: var(--ink2)"><span aria-hidden="true" style="flex: none; width: 5px; height: 5px; margin: 0 4px; border-radius: 50%; background: var(--line2)"></span><span>{{ev.text}}</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{ev.at}}</span></li>
+            </sc-for>
+          </ul>
+          <input class="fld" aria-label="Comment" placeholder="Leave a comment…" />
+        </section>
+      </article>
+    </div>
+
+    <sc-if value="{{railOn}}" hint-placeholder-val="{{true}}">
+      <aside aria-label="Issue details" style="flex: 0 1 260px; display: flex; flex-direction: column; gap: 20px; padding: 12px 16px 20px; border-left: 1px solid var(--line)">
+        <div role="tablist" aria-label="Rail" style="display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px">
+          <sc-for list="{{rtabs}}" as="rt" hint-placeholder-count="2"><button role="tab" aria-selected="{{rt.on}}" class="ghost" onClick="{{rt.pick}}" style="flex: 1; height: 24px; background: {{rt.bg}}; color: {{rt.fg}}">{{rt.label}}</button></sc-for>
+        </div>
+        <sc-if value="{{detailsOn}}" hint-placeholder-val="{{true}}">
+        <section style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">Properties</span>
+          <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 4px 10px; margin: 0">
+            <dt style="color: var(--ink3)">Status</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center; gap: 7px"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: #7C9BEA"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z"/><path d="M8 4.8a3.2 3.2 0 0 1 0 6.4z" style="fill: #7C9BEA; stroke: none"/></svg>In Progress</dd>
+            <dt style="color: var(--ink3)">Priority</dt>
+            <dd style="position: relative; margin: 0; min-height: 26px; display: flex; align-items: center">
+              <button class="chip" aria-haspopup="menu" onClick="{{toggleRailMenu}}" style="color: var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{cur.p1}}" style="fill: {{cur.c1}}"/><path d="{{cur.p2}}" style="fill: {{cur.c2}}"/><path d="{{cur.p3}}" style="fill: {{cur.c3}}"/></svg>{{cur.name}}</button>
+              <sc-if value="{{railMenu}}" hint-placeholder-val="{{false}}">
+                <div class="pop" role="menu" aria-label="Change priority" style="top: 28px; right: 0; width: 216px">
+                  <div style="display: flex; align-items: center; padding: 4px 8px 6px; color: var(--ink3)">Change priority to…<span class="mono" style="margin-left: auto; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px">P</span></div>
+                  <sc-for list="{{opts}}" as="o" hint-placeholder-count="5">
+                    <button class="opt" role="menuitemradio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="background: {{o.bg}}">
+                      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="{{o.p1}}" style="fill: {{o.c1}}"/><path d="{{o.p2}}" style="fill: {{o.c2}}"/><path d="{{o.p3}}" style="fill: {{o.c3}}"/></svg>
+                      <span>{{o.name}}</span>
+                      <span style="margin-left: auto; color: var(--acc)">{{o.check}}</span>
+                      <span class="mono" style="width: 10px; font-size: 11px; color: var(--ink3)">{{o.n}}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </dd>
+            <dt style="color: var(--ink3)">Assignee</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center"><span class="chip mono" style="font-size: 11px; color: var(--agent); background: var(--agent-bg); border-color: transparent"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11"/></svg>Claude · 14m</span></dd>
+            <dt style="color: var(--ink3)">Owner</dt>
+            <dd style="margin: 0; min-height: 26px; display: flex; align-items: center; gap: 7px"><span class="mono" style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--hov); border: 1px solid var(--line); font-size: 9.5px; color: var(--ink2)">CS</span>Cris S.</dd>
+            <dt style="color: var(--ink3)">Estimate</dt>
+            <dd class="mono" style="margin: 0; min-height: 26px; display: flex; align-items: center; font-size: 12px">5 pt</dd>
+          </dl>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Labels</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <span class="chip"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: #9A8BC4"></span>sync</span>
+            <span class="chip"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: #5EA8B0"></span>architecture</span>
+            <button class="chip" aria-label="Add label" style="padding: 0 5px"><svg class="i" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10 M3 8h10"/></svg></button>
+          </div>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Project</span>
+          <a class="chip" href="Main.dc.html" style="align-self: flex-start; color: var(--ink)"><svg class="i" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="color: #6E93C4"><path d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"/></svg>Core Sync</a>
+          <div style="display: flex; align-items: center; gap: 7px; color: var(--ink2)"><svg class="i" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 8 8 14 2 8z"/></svg>Sync v2<span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">3 of 7</span></div>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Related</span>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--acc)">RMK-11 · linked issue</a>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--ink2)">RMK-9 · In Review</a>
+          <a class="mono" href="Main.dc.html" style="font-size: 12px; color: var(--ink2)">RMK-12 · In Review</a>
+          <a class="mono" href="#" style="font-size: 12px; color: var(--ink2)">ADR · Tiered local-first sync</a>
+        </section>
+        </sc-if>
+        <sc-if value="{{outlineOn}}" hint-placeholder-val="{{false}}">
+        <nav aria-label="On this page" style="display: flex; flex-direction: column; gap: 8px">
+          <span class="cap">On this page</span>
+          <a href="#tiers" style="color: var(--ink2)">Tiers</a>
+          <a href="#lifecycle" style="display: flex; align-items: center; gap: 8px; color: var(--ink)">Subscription lifecycle<span aria-hidden="true" title="Edited in your draft" style="width: 8px; height: 8px; border-radius: 2px; border: 1.5px dashed var(--dink)"></span></a>
+          <a href="#delta" style="color: var(--ink2)">Delta pull</a>
+          <a href="#questions" style="color: var(--ink2)">Open questions</a>
+        </nav>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <span class="cap">Document</span>
+          <dl style="display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px 10px; margin: 0">
+            <dt style="color: var(--ink3)">Revision</dt><dd class="mono" style="margin: 0; font-size: 12px">head r5 · base r5</dd>
+            <dt style="color: var(--ink3)">Tier</dt><dd class="mono" style="margin: 0; font-size: 12px">HOT · Yjs attached</dd>
+            <dt style="color: var(--ink3)">Draft</dt><dd style="margin: 0; color: var(--dink)">1 block, only you see it</dd>
+          </dl>
+        </section>
+        </sc-if>
+      </aside>
+    </sc-if>
+  </div>
+</sc-if>
+<sc-if value="{{wPane}}" hint-placeholder-val="{{false}}">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--line)">
+    <sc-if value="{{wpMark}}" hint-placeholder-val="{{true}}"><span class="mark" aria-hidden="true" style="background: {{wpMbg}}; color: {{wpMfg}}">{{wpMark}}</span></sc-if>
+    <sc-if value="{{wpD}}" hint-placeholder-val="{{false}}"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink2)"><path d="{{wpD}}"/></svg></sc-if>
+    <sc-if value="{{wpCrumb}}" hint-placeholder-val="{{true}}"><span style="color: var(--ink2)">{{wpCrumb}}</span></sc-if>
+    <span class="{{wpNameCls}}" style="font-weight: 600">{{wpName}}</span>
+  </header>
+  <div style="flex: 1; display: flex; flex-direction: column; min-height: 0">
+
+    <sc-if value="{{wpDoc}}" hint-placeholder-val="{{false}}">
+      <article style="width: 100%; max-width: 720px; margin: 0 auto; padding: 56px 32px; display: flex; flex-direction: column; gap: 14px">
+        <h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em">Tiered local-first sync over Convex</h1>
+        <span class="mono" style="font-size: 11.5px; color: var(--ink3)">RMK-11 · Core Sync · Updated 14m ago</span>
+        <p style="margin: 0; font-size: 15px; line-height: 1.65; color: var(--ink2)">Only what is on screen is HOT, and Yjs is scoped to open docs. Everything else is an index row. A workspace never pulls a team it cannot read.</p>
+        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--dline); border-radius: 8px; background: var(--dbadge)">
+          <span class="badge">Private draft</span>
+          <span style="color: var(--ink2)">1 edit in “Subscription lifecycle”. The amber dot on this tab means unpublished changes; closing the tab keeps them.</span>
+        </div>
+        <a href="Editor.dc.html" style="align-self: flex-start; color: var(--acc)">The full page, with the details rail, is the Editor board →</a>
+      </article>
+    </sc-if>
+
+    <sc-if value="{{wpBoard}}" hint-placeholder-val="{{false}}">
+      <div style="display: flex; gap: 12px; padding: 14px 16px">
+        <sc-for list="{{wSkel}}" as="k" hint-placeholder-count="4">
+          <div style="flex: 1 1 220px; max-width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 6px; border-radius: 10px; background: var(--hov)">
+            <span style="padding: 6px 6px 2px; color: var(--ink2)">{{k.name}} <span class="mono" style="font-size: 11px; color: var(--ink3)">{{k.n}}</span></span>
+            <sc-for list="{{k.cards}}" as="c" hint-placeholder-count="3"><span aria-hidden="true" style="height: {{c.h}}; border-radius: 8px; border: 1px solid var(--line); background: var(--surf)"></span></sc-for>
+          </div>
+        </sc-for>
+      </div>
+      <a href="Main.dc.html" style="margin: 4px 16px; color: var(--acc)">This tab's board is drawn on the Main board →</a>
+    </sc-if>
+
+    <sc-if value="{{wpTeam}}" hint-placeholder-val="{{false}}">
+      <div style="margin: 96px auto; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+        <span class="mark" aria-hidden="true" style="width: 36px; height: 36px; border-radius: 9px; font-size: 13px; background: var(--hov); color: var(--ink2)">DS</span>
+        <span style="font-size: 15px; font-weight: 600">Design · Issues</span>
+        <span style="color: var(--ink2)">A second team in its own tab. Each tab keeps its own route, scroll position and back/forward history; the sidebar stays shared by the window.</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{wpSettings}}" hint-placeholder-val="{{false}}">
+      <div style="width: 100%; max-width: 640px; margin: 0 auto; padding: 40px 32px; display: flex; flex-direction: column; gap: 28px">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span class="cap">Appearance</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px">
+            <sc-for list="{{themes}}" as="th" hint-placeholder-count="3"><button class="chip" onClick="{{th.pick}}" aria-pressed="{{th.on}}" style="height: 26px; color: {{th.fg}}; border-color: {{th.bd}}">{{th.label}}</button></sc-for>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px">
+            <sc-for list="{{accents}}" as="ac" hint-placeholder-count="4"><button aria-label="{{ac.label}}" aria-pressed="{{ac.on}}" onClick="{{ac.pick}}" style="width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: {{ac.color}}; box-shadow: {{ac.ring}}"></button></sc-for>
+            <span style="font-size: 12px; color: var(--ink2)">{{accentName}}</span>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <span class="cap" style="padding-bottom: 8px">Desktop tabs</span>
+          <sc-for list="{{wPrefs}}" as="p" hint-placeholder-count="3">
+            <div style="display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line)">
+              <span style="flex: 1; display: flex; flex-direction: column"><span>{{p.label}}</span><span style="font-size: 12px; color: var(--ink3)">{{p.note}}</span></span>
+              <span aria-hidden="true" style="position: relative; flex: none; width: 26px; height: 14px; border-radius: 7px; border: 1px solid var(--line2); background: {{p.track}}"><span style="position: absolute; top: 2px; left: {{p.x}}; width: 8px; height: 8px; border-radius: 50%; background: var(--ink)"></span></span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{wpInbox}}" hint-placeholder-val="{{false}}">
+      <div style="width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 32px; display: flex; flex-direction: column">
+        <sc-for list="{{wInbox}}" as="n" hint-placeholder-count="2">
+          <div style="display: flex; align-items: center; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--line)">
+            <span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: {{n.dot}}"></span>
+            <span class="mono" style="font-size: 11px; color: var(--ink3)">{{n.id}}</span>
+            <span style="flex: 1">{{n.text}}</span>
+            <span class="mono" style="font-size: 11px; color: var(--ink3)">{{n.at}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{wpNew}}" hint-placeholder-val="{{false}}">
+      <div class="pop" role="dialog" aria-label="Open in this tab" style="position: relative; margin: 72px auto 0; width: 560px; max-width: calc(100% - 32px); padding: 0; border-radius: 12px; overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line)">
+          <svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink3)"><path d="M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.5 10.5 14 14"/></svg>
+          <span style="font-size: 14px; color: var(--ink3)">Search or jump to…<span aria-hidden="true" style="display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--acc)"></span></span>
+          <span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">{{wNewKbd}}</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 1px; padding: 6px">
+          <span class="cap" style="padding: 8px 8px 4px">Open in this tab</span>
+          <sc-for list="{{wRecent}}" as="r" hint-placeholder-count="4">
+            <button class="opt" onClick="{{r.go}}" style="height: 34px"><svg class="i" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink2)"><path d="{{r.d}}"/></svg><span class="{{r.cls}}">{{r.label}}</span><span style="margin-left: auto; font-size: 12px; color: var(--ink3)">{{r.hint}}</span></button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{wpLost}}" hint-placeholder-val="{{false}}">
+      <div style="margin: 96px auto; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+        <svg class="i" width="28" height="28" viewBox="0 0 16 16" aria-hidden="true" style="color: var(--ink3)"><path d="M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z M4.1 4.1l7.8 7.8"/></svg>
+        <span style="font-size: 15px; font-weight: 600">You no longer have access to Design</span>
+        <span style="color: var(--ink2)">The tab stays open so the change is visible instead of silent. Design no longer syncs to this device.</span>
+        <button class="ghost" onClick="{{wCloseActive}}" style="border: 1px solid var(--line2); color: var(--ink)">Close tab</button>
+      </div>
+    </sc-if>
+
+  </div>
+</sc-if>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["obsidian","pitch","paper"],"default":"obsidian"},"accent":{"editor":"enum","options":["slate","copper","jade","mono"],"default":"slate"},"shell":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"os":{"editor":"enum","options":["macos","windows","linux"],"default":"macos"},"$preview":{"width":1440,"height":2400}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { theme: null, accent: null, look: false, rail: true, rtab: 'details', diff: true, block: 0, prio: 1, menu: null, wt: [{ id: 'inbox', kind: 'inbox', title: 'Inbox', ic: 'inbox', pinned: true, unread: true }, { id: 'mine', kind: 'board', title: 'My active work', ic: 'eye', pinned: true, loc: null }, { id: 'dev', kind: 'board', title: 'Dev · Issues', mark: 'DV', loc: null }, { id: 'spec', kind: 'doc', title: 'RMK-11-tiered-sync.md', ic: 'file', dirty: true }, { id: 'ds', kind: 'team', title: 'Design · Issues', mark: 'DS' }, { id: 'settings', kind: 'settings', title: 'Settings', ic: 'gear' }], wmenu: null, wclosed: [], wn: 0, wact: 'spec', whist: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const order = ['obsidian', 'pitch', 'paper'];
+    const names = { obsidian: 'Deep Obsidian', pitch: 'Pitch', paper: 'Paper' };
+    const theme = s.theme || this.props.theme || 'obsidian';
+    const accent = s.accent || this.props.accent || 'slate';
+    const accentNames = { slate: 'Andean Slate', copper: 'Copper', jade: 'Jade', mono: 'Ink Mono' };
+    const accentHex = { slate: '#6C8EEF', copper: '#D4825A', jade: '#3FB984', mono: '#B9B9B4' };
+    const chipOn = (yes) => ({ fg: yes ? 'var(--ink)' : 'var(--ink3)', bd: yes ? 'var(--line2)' : 'var(--line)' });
+    const mono = "'JetBrains Mono', ui-monospace, monospace";
+
+    const RING = 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z';
+    const CUBE = 'M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2';
+    const FOLDER = 'M2 4.5h4l1.5 1.5H14v6.5H2z';
+    const FILE = 'M4 2h5l3 3v9H4z M9 2v3h3';
+    const item = (label, count, d, o) => Object.assign({ label, count, d, href: '#', pad: '8px', g1: false, g2: false, g3: false, mark: '', mbg: 'var(--hov)', mfg: 'var(--ink2)', chev: '', bg: 'transparent', fg: 'var(--ink2)', weight: 400, ic: 'var(--ink3)', font: 'inherit', size: '13px' }, o || {});
+    const file = (label, o) => item(label, '', '', Object.assign({ pad: '64px', g1: true, g2: true, g3: true, font: mono, size: '11px' }, o || {}));
+    const team = (mark, label, open) => item(label, '', '', { mark, chev: open ? 'm4 6 4 4 4-4' : 'm6 4 4 4-4 4', fg: open ? 'var(--ink)' : 'var(--ink2)', weight: open ? 500 : 400, mbg: open ? 'var(--acc-soft)' : 'var(--hov)', mfg: open ? 'var(--acc)' : 'var(--ink2)' });
+    const EYE = 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z M8 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4z';
+    const nav = [
+      { label: '', items: [
+        item('Inbox', '2', 'M2 9.5 4 3h8l2 6.5V13H2z M2 9.5h3.5l1 1.5h3l1-1.5H14'),
+        item('My issues', '5', RING + ' M8 6.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z'),
+        item('Agents', '1', 'M2.5 3.5h11v9h-11z M5 6.5 7 8.5 5 10.5 M8.5 10.5H11')
+      ] },
+      { label: 'Pinned', items: [
+        item('My active work', 'DEV', EYE, { href: 'Views.dc.html' }),
+        item('Urgent across teams', 'ALL', EYE)
+      ] },
+      { label: 'Teams', items: [
+        team('DV', 'Dev', true),
+        item('Issues', '22', 'M8 2 14 5 8 8 2 5z M2 8l6 3 6-3 M2 11l6 3 6-3', { pad: '26px', g1: true, href: 'Main.dc.html' }),
+        item('Projects', '3', 'M2.5 2.5h3v11h-3z M6.5 2.5h3v7h-3z M10.5 2.5h3v9h-3z', { pad: '26px', g1: true }),
+        item('Views', '8', EYE, { pad: '26px', g1: true, href: 'ViewsIndex.dc.html' }),
+        item('Docs', '', FILE, { pad: '26px', g1: true, fg: 'var(--ink)' }),
+        item('Architecture', '', FOLDER, { pad: '42px', g1: true, g2: true }),
+        item('Specs', '6', FOLDER, { pad: '42px', g1: true, g2: true, fg: 'var(--ink)' }),
+        file('RMK-11-tiered-sync.md', ((s.wt.find((t) => t.id === s.wact) || {}).kind === 'doc' || this.props.shell === 'web') ? { bg: 'var(--hov)', fg: 'var(--ink)', ic: 'var(--acc)', weight: 500 } : {}),
+        file('RMK-14-yjs-scope.md'),
+        file('RMK-16-draft-overlay.md'),
+        item('Playbooks', '', FOLDER, { pad: '42px', g1: true, g2: true }),
+        team('DS', 'Design', false),
+        team('MR', 'Marketing', false),
+        team('DO', 'Dev Onboarding', false),
+        team('DF', 'Dev Finance', false)
+      ] },
+      { label: 'Private drafts', items: [
+        item('Auth & sync refactor', '3', 'M10.5 2.5 13.5 5.5 6 13H3v-3z M8.5 4.5l3 3', { href: 'Main.dc.html', ic: 'var(--dink)', fg: 'var(--ink)' })
+      ] }
+    ];
+
+    const full = 'var(--ink2)', dim = 'var(--line2)';
+    const B1 = 'M2 10h3v4H2z', B2 = 'M6.5 6h3v8h-3z', B3 = 'M11 2h3v12h-3z';
+    const PR = [
+      { n: 0, name: 'No priority', p1: 'M2 7.2h3v1.6H2z', p2: 'M6.5 7.2h3v1.6h-3z', p3: 'M11 7.2h3v1.6h-3z', c1: 'var(--ink3)', c2: 'var(--ink3)', c3: 'var(--ink3)' },
+      { n: 1, name: 'Urgent', p1: 'M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', p2: 'M7.1 4h1.8l-.35 5h-1.1z', p3: 'M7.1 10.4h1.8v1.8H7.1z', c1: 'var(--urgent)', c2: 'var(--urgent-ink)', c3: 'var(--urgent-ink)' },
+      { n: 2, name: 'High', p1: B1, p2: B2, p3: B3, c1: full, c2: full, c3: full },
+      { n: 3, name: 'Medium', p1: B1, p2: B2, p3: B3, c1: full, c2: full, c3: dim },
+      { n: 4, name: 'Low', p1: B1, p2: B2, p3: B3, c1: full, c2: dim, c3: dim }
+    ];
+    const opts = PR.map((o) => Object.assign({}, o, { on: o.n === s.prio, check: o.n === s.prio ? '✓' : '', bg: o.n === s.prio ? 'var(--hov)' : 'transparent', pick: () => this.setState({ prio: o.n, menu: null }) }));
+
+    const line = (text, pad, dimmed) => ({ text, pad: (pad * 16) + 'px', ink: dimmed ? 'var(--ink3)' : 'var(--ink)' });
+    const code = [
+      line('// WARM tier: pull only what changed after the cursor', 0, true),
+      line('export const pullDelta = query({', 0),
+      line('args: { workspaceId: v.id("workspaces"), lastSeq: v.number() },', 1),
+      line('handler: async (ctx, { workspaceId, lastSeq }) =>', 1),
+      line('ctx.db', 2),
+      line('.query("itemIndex")', 3),
+      line('.withIndex("by_workspace_seq", (q) =>', 3),
+      line('q.eq("workspaceId", workspaceId).gt("workspaceSeq", lastSeq))', 4),
+      line('.take(500),', 3),
+      line('});', 0)
+    ].map((l, i) => Object.assign(l, { n: String(i + 1) }));
+    const blocks = [
+      { d: 'M8 2.5v5 M5.5 5h5 M5.5 12h5', label: 'Diff block', hint: 'Show a before and after', key: '/diff' },
+      { d: 'M2.5 3.5h11v9h-11z M5 6.5h6 M5 9.5h4', label: 'Callout', hint: 'An invariant, a warning or a note', key: '/callout' },
+      { d: 'M6 4.5 2.5 8 6 11.5 M10 4.5 13.5 8 10 11.5', label: 'Code block', hint: 'Fenced, with a file name', key: '/code' },
+      { d: RING + ' M5.5 8.2 7.2 9.9 10.5 6.3', label: 'Issue link', hint: 'Reference an issue as [[RMK-N]]', key: '[[' }
+    ].map((b, i) => Object.assign(b, { on: i === s.block, bg: i === s.block ? 'var(--hov)' : 'transparent', ic: i === s.block ? 'var(--acc)' : 'var(--ink2)', pick: () => this.setState({ block: i }) }));
+
+    const DONE = RING + ' M5.5 8.2 7.2 9.9 10.5 6.3';
+    const subs = [[true, 'HOT: reactive subscription per open view'], [true, 'WARM: compact index, 80–150 B per item'], [false, 'COLD: fetch on demand, 15 s grace'], [false, 'Delta pull where workspaceSeq > lastSeq']]
+      .map((x) => ({ label: x[1], sd: x[0] ? DONE : RING, sc: x[0] ? 'var(--live)' : 'var(--ink3)', fg: x[0] ? 'var(--ink3)' : 'var(--ink)', deco: x[0] ? 'line-through' : 'none' }));
+    const activity = [{ text: 'Claude checked off 2 sub-issues', at: '9m' }, { text: 'Claude took the lease', at: '14m' }, { text: 'Cris S. linked this spec to RMK-11', at: '2h' }];
+    const rtab = s.rtab === 'outline' ? 'outline' : 'details';
+
+    const wLoc = () => null;
+    const wRestore = () => ({});
+    const wBoardTitle = (l, t) => t.title;
+    // Desktop window chrome (v6): one tab bar above the sidebar and the page, with history per tab.
+    // Web renders no tab bar (prop shell: 'web'); the browser owns tabs there.
+    const WI = {
+      inbox: 'M2 9.5 4 3h8l2 6.5V13H2z M2 9.5h3.5l1 1.5h3l1-1.5H14',
+      eye: 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z M8 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4z',
+      file: 'M4 2h5l3 3v9H4z M9 2v3h3',
+      gear: 'M8 5.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z M8 1.8v1.7 M8 12.5v1.7 M1.8 8h1.7 M12.5 8h1.7 M3.6 3.6l1.2 1.2 M11.2 11.2l1.2 1.2 M3.6 12.4l1.2-1.2 M11.2 4.8l1.2-1.2',
+      search: 'M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.5 10.5 14 14',
+      board: 'M2.5 2.5h3v11h-3z M6.5 2.5h3v7h-3z M10.5 2.5h3v9h-3z',
+      lost: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z M4.1 4.1l7.8 7.8'
+    };
+    const wNoop = () => {};
+    const wDesk = (this.props.shell || 'desktop') !== 'web';
+    const wOs = this.props.os || 'macos';
+    const wMacOs = wOs === 'macos';
+    const wk = (mac, pc) => wMacOs ? mac : pc;
+    const wt = s.wt;
+    const wa = wt.find((t) => t.id === s.wact) || wt[0];
+    const wset = (patch) => this.setState(Object.assign({ wmenu: null }, patch));
+    const wsave = () => wt.map((t) => (t.id === wa.id && t.kind === 'board') ? Object.assign({}, t, { loc: wLoc() }) : t);
+    const wopen = (t, list) => Object.assign({ wt: list || wsave(), wact: t.id, wmenu: null }, (t.kind === 'board' && t.loc) ? wRestore(t.loc) : {});
+    const wTitle = (t) => (t.kind === 'board' && !t.pinned) ? wBoardTitle(t.id === wa.id ? wLoc() : t.loc, t) : t.title;
+    const wh = s.whist[wa.id] || { back: [], fwd: [] };
+    const wHist = (id, h) => ({ whist: Object.assign({}, s.whist, { [id]: h }) });
+    // A navigation inside the active tab: it pushes the tab's own history.
+    // A pinned tab is never overwritten: the jump lands in the first regular board tab, or in a new one.
+    const wNav = (patch) => {
+      const here = wLoc();
+      const moves = !!here && ['page', 'tab'].some((k) => k in patch && patch[k] !== here[k]);
+      if (!moves) return patch;
+      if (wDesk && wa.pinned) {
+        let list = wsave();
+        let t = list.find((x) => !x.pinned && x.kind === 'board');
+        let n = s.wn;
+        if (!t) { n += 1; t = { id: 'n' + n, kind: 'board', mark: 'DV', title: 'Dev · Issues', loc: here }; list = list.concat([t]); }
+        const h = s.whist[t.id] || { back: [], fwd: [] };
+        return Object.assign(wopen(t, list), patch, { wn: n }, wHist(t.id, { back: h.back.concat([t.loc || here]), fwd: [] }));
+      }
+      return Object.assign({}, patch, wHist(wa.id, { back: wh.back.concat([here]), fwd: [] }));
+    };
+    const wStep = (from, to) => () => {
+      if (!wh[from].length) return;
+      const dest = wh[from][wh[from].length - 1];
+      const nh = Object.assign({ back: wh.back, fwd: wh.fwd }, { [from]: wh[from].slice(0, -1), [to]: wh[to].concat([wLoc()]) });
+      wset(Object.assign(wRestore(dest), wHist(wa.id, nh)));
+    };
+    const wPeek = (list) => list.length ? wBoardTitle(list[list.length - 1], wa) : '';
+    const wClose = (id) => {
+      const list0 = wsave();
+      const i = list0.findIndex((t) => t.id === id);
+      const t = list0[i];
+      if (!t || t.pinned) return;
+      let list = list0.filter((x) => x.id !== id);
+      let n = s.wn;
+      const closed = [{ t, i }].concat(s.wclosed).slice(0, 12);
+      if (!list.some((x) => !x.pinned)) { n += 1; list = list.concat([{ id: 'n' + n, kind: 'new', title: 'New tab', ic: 'search' }]); }
+      if (id !== wa.id) return wset({ wt: list, wclosed: closed, wn: n });
+      const regs = list.filter((x) => !x.pinned);
+      const ri = list0.filter((x) => !x.pinned).findIndex((x) => x.id === id);
+      wset(Object.assign(wopen(regs[Math.min(ri, regs.length - 1)], list), { wclosed: closed, wn: n }));
+    };
+    const wCloseMany = (keep) => () => {
+      const list0 = wsave();
+      const gone = list0.map((t, i) => ({ t, i })).filter((x) => !keep(x.t, x.i)).reverse();
+      const list = list0.filter((t, i) => keep(t, i));
+      const next = list.find((t) => t.id === wa.id) || list[list.length - 1];
+      wset(Object.assign(wopen(next, list), { wclosed: gone.concat(s.wclosed).slice(0, 12) }));
+    };
+    const wReopen = () => {
+      const r = s.wclosed[0];
+      if (!r) return;
+      const list = wsave();
+      list.splice(Math.min(r.i, list.length), 0, r.t);
+      wset(Object.assign(wopen(r.t, list), { wclosed: s.wclosed.slice(1) }));
+    };
+    const wNew = () => {
+      const n = s.wn + 1;
+      const t = { id: 'n' + n, kind: 'new', title: 'New tab', ic: 'search' };
+      wset(Object.assign(wopen(t, wsave().concat([t])), { wn: n }));
+    };
+    const wPin = (id) => () => {
+      const list = wsave();
+      const t = list.find((x) => x.id === id);
+      const rest = list.filter((x) => x.id !== id);
+      const nt = Object.assign({}, t, { pinned: !t.pinned });
+      wset({ wt: rest.filter((x) => x.pinned).concat([nt], rest.filter((x) => !x.pinned)) });
+    };
+    const wDup = (id) => () => {
+      const list = wsave();
+      const t = list.find((x) => x.id === id);
+      const n = s.wn + 1;
+      const c = Object.assign({}, t, { id: 'n' + n, pinned: false, unread: false });
+      const at = t.pinned ? list.filter((x) => x.pinned).length : list.indexOf(t) + 1;
+      list.splice(at, 0, c);
+      wset(Object.assign(wopen(c, list), { wn: n }, wHist(c.id, s.whist[id] || { back: [], fwd: [] })));
+    };
+    // A New tab turns into the page picked from its quick-open list.
+    const wTurn = (spec) => () => {
+      const list = wsave().map((t) => t.id === wa.id ? Object.assign({ id: t.id }, spec) : t);
+      wset(wopen(list.find((t) => t.id === wa.id), list));
+    };
+    const wItems = (t) => {
+      const regs = wt.filter((x) => !x.pinned);
+      const ri = regs.findIndex((x) => x.id === t.id);
+      const it = (label, kbd, act, dis) => ({ label, kbd, sep: false, dis: !!dis, act: dis ? wNoop : act, fg: dis ? 'var(--ink3)' : 'var(--ink)', cur: dis ? 'default' : 'pointer' });
+      const sep = { label: '', kbd: '', sep: true, dis: true, act: wNoop, fg: '', cur: '' };
+      return [
+        it(t.pinned ? 'Unpin tab' : 'Pin tab', '', wPin(t.id)),
+        it('Duplicate tab', '', wDup(t.id)),
+        sep,
+        it('Close tab', wk('⌘W', 'Ctrl+W'), () => wClose(t.id), t.pinned),
+        it('Close other tabs', '', wCloseMany((x) => x.pinned || x.id === t.id), regs.filter((x) => x.id !== t.id).length === 0),
+        it('Close tabs to the right', '', wCloseMany((x) => x.pinned || regs.indexOf(x) <= ri), t.pinned || ri === regs.length - 1),
+        sep,
+        it('Reopen closed tab', wk('⇧⌘T', 'Ctrl+Shift+T'), wReopen, !s.wclosed.length)
+      ];
+    };
+    const wItem = (t) => {
+      const on = t.id === wa.id;
+      const title = wTitle(t);
+      const lost = t.kind === 'lost';
+      const dv = t.mark === 'DV' && !lost;
+      return {
+        title, tid: 'wtab-' + t.id, on,
+        mark: t.mark || '', mbg: dv ? 'var(--acc-soft)' : 'var(--hov)', mfg: dv ? 'var(--acc)' : 'var(--ink3)',
+        d: t.mark ? '' : (WI[t.ic] || ''), ic: 'currentColor',
+        cls: 'wtab' + (t.pinned ? ' pin' : '') + (on ? ' on' : '') + (t.dirty ? ' dirty' : '') + (lost ? ' lost' : ''),
+        tcls: t.kind === 'doc' ? 'mono' : '',
+        aria: title + (t.pinned ? ', pinned' : '') + (t.dirty ? ', unpublished draft changes' : '') + (lost ? ', access removed' : '') + (t.unread ? ', unread' : ''),
+        tip: title + (t.pinned ? ' · pinned' : '') + (t.dirty ? ' · unpublished draft' : '') + (lost ? ' · access removed' : ''),
+        unread: !!t.unread,
+        closeAria: 'Close ' + title, closeTip: 'Close tab · ' + wk('⌘W', 'Ctrl+W'),
+        pick: () => { if (!on) wset(wopen(t)); else if (s.wmenu) wset({}); },
+        close: (e) => { if (e && e.stopPropagation) e.stopPropagation(); wClose(t.id); },
+        ctx: (e) => { if (e && e.preventDefault) e.preventDefault(); wset({ wmenu: s.wmenu === t.id ? null : t.id }); },
+        menu: s.wmenu === t.id, items: wItems(t)
+      };
+    };
+    const wNative = !wDesk || wa.kind === 'doc';
+    const wKind = wNative ? '' : wa.kind;
+    const wPane = {
+      doc: { mark: 'DV', crumb: 'Dev / Docs / Specs /', name: wa.title, cls: 'mono' },
+      board: { mark: 'DV', crumb: 'Dev /', name: wa.pinned ? wa.title : wTitle(wa).replace('Dev · ', '') },
+      team: { mark: 'DS', crumb: 'Design /', name: 'Issues' },
+      settings: { d: WI.gear, name: 'Settings' },
+      inbox: { d: WI.inbox, name: 'Inbox' },
+      new: { d: WI.search, name: 'New tab' },
+      lost: { mark: 'DS', crumb: 'Design /', name: 'Issues' }
+    }[wKind] || {};
+    const wLoc0 = null;
+    const wv = {
+      wDesk, wWin: wDesk && !wMacOs, wMac: wMacOs, wBarCls: wMacOs ? 'mac' : '', wOsName: wOs === 'linux' ? 'Linux' : 'Windows',
+      wPinned: wt.filter((t) => t.pinned).map(wItem), wRegular: wt.filter((t) => !t.pinned).map(wItem), wHasPins: wt.some((t) => t.pinned),
+      wNoBack: !wh.back.length, wNoFwd: !wh.fwd.length, wBack: wStep('back', 'fwd'), wFwd: wStep('fwd', 'back'),
+      wBackTip: 'Back' + (wh.back.length ? ' to ' + wPeek(wh.back) : '') + ' · ' + wk('⌘[', 'Alt+←'),
+      wFwdTip: 'Forward' + (wh.fwd.length ? ' to ' + wPeek(wh.fwd) : '') + ' · ' + wk('⌘]', 'Alt+→'),
+      wNew, wNewTip: 'New tab · ' + wk('⌘T', 'Ctrl+T'), wNewKbd: wk('⌘T', 'Ctrl+T'),
+      wNative, wPane: !wNative, wRole: wDesk ? 'tabpanel' : 'region', wActTitle: wTitle(wa),
+      wpDoc: wKind === 'doc', wpBoard: wKind === 'board', wpTeam: wKind === 'team', wpSettings: wKind === 'settings', wpInbox: wKind === 'inbox', wpNew: wKind === 'new', wpLost: wKind === 'lost',
+      wpMark: wPane.mark || '', wpMbg: wPane.mark === 'DV' ? 'var(--acc-soft)' : 'var(--hov)', wpMfg: wPane.mark === 'DV' ? 'var(--acc)' : 'var(--ink2)',
+      wpD: wPane.d || '', wpCrumb: wPane.crumb || '', wpName: wPane.name || '', wpNameCls: wPane.cls || '',
+      wCloseActive: () => wClose(wa.id),
+      wSkel: [['Backlog', '4', ['64px', '84px', '64px']], ['Spec Review', '2', ['84px', '64px']], ['In Progress', '3', ['84px', '64px', '84px']], ['In Review', '2', ['64px', '64px']]].map((x) => ({ name: x[0], n: x[1], cards: x[2].map((h) => ({ h })) })),
+      wInbox: [
+        { id: 'RMK-12', text: 'Claude asked for your review on “Snapshot pull for cold scopes”', at: '4m', dot: 'var(--acc)' },
+        { id: 'RMK-19', text: 'Mika K. changed the estimate of “Unsubscribe grace window” to 2 pt', at: '1h', dot: 'var(--acc)' },
+        { id: 'RMK-9', text: 'Ana L. moved “Version-hinted wait” to In Review', at: '3h', dot: 'var(--line2)' }
+      ],
+      wPrefs: [
+        { label: 'Restore tabs on launch', note: 'Reopen the tabs of the last session, pinned tabs always.', on: true },
+        { label: 'Open links from other apps in a new tab', note: 'A rumik:// link never replaces the page you are on.', on: true },
+        { label: 'Close the window with the last tab', note: 'Off: closing the last regular tab opens a New tab.', on: false }
+      ].map((p) => Object.assign(p, { track: p.on ? 'var(--acc-soft)' : 'transparent', x: p.on ? '14px' : '2px' })),
+      wRecent: [
+        { label: 'RMK-11-tiered-sync.md', hint: 'Dev / Docs / Specs', d: WI.file, cls: 'mono', go: wTurn({ kind: 'doc', title: 'RMK-11-tiered-sync.md', ic: 'file', dirty: true }) },
+        { label: 'Dev · Views', hint: 'Every view of the Dev team', d: WI.eye, cls: '', go: wTurn({ kind: 'board', title: 'Dev · Views', mark: 'DV', loc: wLoc0 ? Object.assign({}, wLoc0, { page: 'views' }) : null }) },
+        { label: 'Design · Issues', hint: 'Team board', d: WI.board, cls: '', go: wTurn({ kind: 'team', title: 'Design · Issues', mark: 'DS' }) },
+        { label: 'Settings', hint: wk('⌘,', 'Ctrl+,'), d: WI.gear, cls: '', go: wTurn({ kind: 'settings', title: 'Settings', ic: 'gear' }) }
+      ]
+    };
+
+    return Object.assign(wv, {
+      subs, activity, railOff: !s.rail, detailsOn: rtab === 'details', outlineOn: rtab === 'outline',
+      rtabs: [['details', 'Details'], ['outline', 'Outline']].map((x) => ({ label: x[1], on: rtab === x[0], bg: rtab === x[0] ? 'var(--hov)' : 'transparent', fg: rtab === x[0] ? 'var(--ink)' : 'var(--ink2)', pick: () => this.setState({ rtab: x[0], menu: null }) })),
+      themes: order.map((t) => Object.assign({ label: names[t], on: t === theme, pick: () => this.setState({ theme: t }) }, chipOn(t === theme))),
+      accents: Object.keys(accentHex).map((a) => ({ label: accentNames[a], color: accentHex[a], on: a === accent, ring: a === accent ? '0 0 0 2px var(--surf), 0 0 0 3.5px var(--ink)' : 'none', pick: () => this.setState({ accent: a }) })),
+      accentName: accentNames[accent], lookOpen: s.look, lookBg: s.look ? 'var(--hov)' : 'transparent',
+      toggleLook: () => this.setState({ look: !s.look, menu: null }),
+      themeClass: 't-' + theme, accentClass: 'a-' + accent, themeName: names[theme],
+      nav, code, blocks, opts, cur: PR[s.prio],
+      diffOn: s.diff, diffBg: s.diff ? 'var(--hov)' : 'transparent', insInk: s.diff ? 'var(--live)' : 'var(--ink)',
+      railOn: s.rail, railBg: s.rail ? 'var(--hov)' : 'transparent', railChevron: s.rail ? 'm4 10 4-4 4 4' : 'm4 6 4 4 4-4',
+      stripMenu: s.menu === 'strip', railMenu: s.menu === 'rail',
+      toggleStripMenu: () => this.setState({ menu: s.menu === 'strip' ? null : 'strip' }),
+      toggleRailMenu: () => this.setState({ menu: s.menu === 'rail' ? null : 'rail' }),
+      toggleDiff: () => this.setState({ diff: !s.diff }),
+      toggleRail: () => this.setState({ rail: !s.rail, menu: null })
+    });
+  }
+}
+</script>
+</body>
+</html>

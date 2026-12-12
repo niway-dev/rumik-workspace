@@ -1,0 +1,20 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-12-11T18:00:00Z" },
+  "title": "Rumik Workspace v6",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1680, "h": 1040, "title": "Desktop window · tab bar + Dev board + peek", "expand": "fill", "is_interactive": true },
+    "List.dc.html": { "x": 0, "y": 1120, "w": 1680, "h": 1040, "title": "Desktop window · Dev issues as a list", "expand": "fill", "is_interactive": true },
+    "Views.dc.html": { "x": 0, "y": 2240, "w": 1680, "h": 1040, "title": "Desktop window · pinned saved view + filters", "expand": "fill", "is_interactive": true },
+    "ViewsIndex.dc.html": { "x": 0, "y": 3360, "w": 1680, "h": 1040, "title": "Desktop window · Dev team views", "expand": "fill", "is_interactive": true },
+    "Editor.dc.html": { "x": 1760, "y": 0, "w": 1440, "h": 2400, "title": "Desktop window · spec editor in a tab", "expand": "fill", "is_interactive": true },
+    "Components.dc.html": { "x": 3280, "y": 0, "w": 1440, "h": 4140, "title": "Design system specimen + desktop tabs", "expand": "fill", "is_interactive": true }
+  },
+  "order": ["Main.dc.html", "List.dc.html", "Views.dc.html", "ViewsIndex.dc.html", "Editor.dc.html", "Components.dc.html"],
+  "notes": {
+    "heading": { "x": 0, "y": -300, "text": "Rumik v6 — Desktop tabs, teams, views, list and agent leases", "kind": "title1", "maxW": 4720 }
+  },
+  "designSystems": []
+}
