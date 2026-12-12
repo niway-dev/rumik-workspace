@@ -75,7 +75,7 @@ Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are
 | 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on calendar and timeline                                                                        | AC14                | 🟢 Low    | 3a, 5      |
 | 7a  | Planned | Docs bank in Convex: generalize `bodies`/`comments`/`changesets`/`policy.ts` to docs, personal drafts, publish, `specDocId`, UI                      | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
 | 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                          | AC11                | 🔴 High   | 7a, 8b     |
-| 8a  | Planned | Agents server, three PRs (8a.1–8a.3): see [the agents server spec](2026-12-12-agents-server-design.md)                                               | AC12, AC13          | 🟡 Medium | 3a         |
+| 8a  | Planned | Agents server, two PRs (8a.1–8a.2): see [the agents server spec](2026-12-12-agents-server-design.md)                                                 | AC12, AC13          | 🟡 Medium | 3a         |
 | 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                          | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
 | 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action, PR #36 | AC24, AC25          | 🟢 Low    | 3b         |
 | 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules         | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
@@ -323,7 +323,7 @@ erDiagram
 | `priority`                    | 0 none, 1 urgent, 2 high, 3 medium, 4 low, as in the design                                  |
 | `labelIds`                    | Up to 25 labels, stored on the issue so a move rewrites one row                              |
 | `assigneeMemberId?`           | A person who can read the team. An agent never becomes the assignee                          |
-| `lease?`                      | `{ agentId, tokenHash, expiresAt, runUrl? }`: the chip `Claude · 14m`                        |
+| (lease)                       | Not a field: a sibling `issueLeases` row per issue, see the agents server spec (decision 9)  |
 | `projectId?`                  | A project of the same team, or a workspace project                                           |
 | `sprintId?`                   | A sprint of the same team; at most one                                                       |
 | `parentIssueId?`              | Sub-issues. A parent may be in another team; the client shows it only when it can read it    |
@@ -522,7 +522,8 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
   roles, invitations, teams, join requests, integrations, repository links, rules and agent keys. A
   test enumerates governance functions and fails if any accepts an agent actor.
 - Agent writes go to changesets owned by the delegating member unless the key has `publish`.
-- A lease is a field of the issue.
+- A lease is a sibling row of the issue (`issueLeases`, one per issue, in its team scope), so
+  claims and heartbeats never bump the issue's `rev` (agents server spec, decision 9).
   The human assignee stays; the lease shows who is working now. An expired lease counts as none,
   and the team's lead or an admin can release one.
 - **Start issue (8a):** a single `startIssue` mutation assigns/claims the issue, moves it forward to
