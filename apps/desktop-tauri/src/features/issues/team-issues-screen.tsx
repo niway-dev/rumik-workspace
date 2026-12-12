@@ -1,7 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { buildUpdateIssueRow } from "@rumik/infra-sync";
+import { newLogicalId } from "@rumik/domain/scope";
+import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "@rumik/infra-sync";
 import {
   copyIssueBranch,
   isCopyBranchShortcut,
@@ -13,7 +14,16 @@ import {
   useWarmScope,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, IssueCard, IssueRow, PageHeader, Skeleton, StatusGlyph } from "@rumik/web-ui";
+import {
+  Button,
+  IssueCard,
+  IssueRow,
+  NewIssueDialog,
+  PageHeader,
+  Skeleton,
+  StatusGlyph,
+  type NewIssueValues,
+} from "@rumik/web-ui";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
@@ -146,6 +156,10 @@ export function TeamIssuesScreen({
   const [peekId, setPeekId] = useState<string | null>(null);
   const [writeError, setWriteError] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
+    open: false,
+    error: null,
+  });
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
 
@@ -155,6 +169,8 @@ export function TeamIssuesScreen({
   };
 
   const frame = useRef<HTMLDivElement>(null);
+  // The listener lives for the screen's life; it reads the latest `openNewIssue` through this ref.
+  const openNewIssueRef = useRef<() => void>(() => {});
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -163,6 +179,10 @@ export function TeamIssuesScreen({
       if (frame.current?.closest("[hidden]")) return;
       if (event.key === "b" || event.key === "B") chooseLayout("board");
       else if (event.key === "l" || event.key === "L") chooseLayout("list");
+      else if (event.key === "c" || event.key === "C") {
+        event.preventDefault();
+        openNewIssueRef.current();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -282,6 +302,80 @@ export function TeamIssuesScreen({
 
   const team = (teams ?? []).find((row) => row.id === teamId);
   const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
+
+  // A create needs the workspace id, the team's statuses and a warm scope: the server would
+  // reject a blank status, and a team the member lost has no scope to write to.
+  const newIssueStatuses = useMemo(() => orderStatuses(teamStatuses), [teamStatuses]);
+  const canCreate = workspace !== null && warm !== false && newIssueStatuses.length > 0;
+  const openNewIssue = () => {
+    if (canCreate) setNewIssue({ open: true, error: null });
+  };
+  openNewIssueRef.current = openNewIssue;
+  const defaultStatusId =
+    typeof team?.data.defaultStatusId === "string" ? team.data.defaultStatusId : null;
+  const initialStatusId =
+    newIssueStatuses.find((status) => status.id === defaultStatusId)?.id ??
+    newIssueStatuses.find((status) => status.category === "unstarted")?.id ??
+    newIssueStatuses[0]?.id ??
+    "";
+  const dialogLabels = useMemo(
+    () =>
+      (labels ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    [labels, scopeKey],
+  );
+  const dialogMembers = useMemo(
+    () =>
+      (members ?? []).map((row) => ({
+        memberId: row.id,
+        displayName: String(row.data.displayName ?? row.id),
+        status: String(row.data.status ?? ""),
+      })),
+    [members],
+  );
+
+  // The row shows at once as `DRAFT` and the outbox sends it when online. The optimistic row's
+  // author stays blank: the replica holds no user id, so it cannot tell which member is the
+  // caller, and the server's row replaces this one on arrival.
+  const submitNewIssue = async (values: NewIssueValues) => {
+    setNewIssue((prev) => ({ ...prev, error: null }));
+    if (workspace === null) {
+      setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
+      throw new Error("no workspace to create the issue in");
+    }
+    const input = {
+      issueId: values.issueId,
+      teamId,
+      title: values.title,
+      statusId: values.statusId,
+      priority: values.priority,
+      labelIds: values.labelIds,
+      ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
+    };
+    const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
+    try {
+      const optimistic = buildCreateIssueRow(input, {
+        now: Date.now(),
+        memberId: "",
+        // From the store, not the last render: two creates in a row must not share a position.
+        lastSortKey: lastSortKey((await store.listRows("issues", { scopeKey })).filter(isLive)),
+        defaultStatusId,
+        categoryOf: (id) => categories.get(id),
+      });
+      await engine.write({
+        fn: "issues:createIssue",
+        // The client's sort key goes to the server, so the row keeps the position the user saw.
+        args: { workspaceId: workspace.id, ...input, sortKey: optimistic.data.sortKey },
+        scopeKey,
+        optimistic,
+        operationId: values.operationId,
+      });
+    } catch (error) {
+      setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
+      throw error;
+    }
+  };
   const open = (id: string) => setPeekId(id);
 
   const itemProps = (item: ItemView) => ({
@@ -387,11 +481,26 @@ export function TeamIssuesScreen({
                 </Button>
               </div>
               <SearchField value={text} onChange={setText} />
+              <Button size="sm" disabled={!canCreate} onClick={openNewIssue}>
+                New issue
+              </Button>
             </>
           }
         />
         {body}
       </div>
+      <NewIssueDialog
+        open={newIssue.open}
+        onOpenChange={(open) => setNewIssue({ open, error: null })}
+        teamName={teamName}
+        statuses={newIssueStatuses}
+        initialStatusId={initialStatusId}
+        labels={dialogLabels}
+        members={dialogMembers}
+        error={newIssue.error}
+        newId={newLogicalId}
+        onSubmit={submitNewIssue}
+      />
       {peekItem === null ? null : (
         <IssuePeek
           key={peekItem.id}

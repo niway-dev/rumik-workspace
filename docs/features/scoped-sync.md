@@ -25,7 +25,8 @@ paths:
   - apps/fullstack-fn-and-convex/src/lib/sync/sync-provider.tsx
   - apps/fullstack-fn-and-convex/src/components/issues/team-issues.tsx
   - apps/fullstack-fn-and-convex/src/components/sync/sync-footer.tsx
-  - apps/fullstack-fn-and-convex/src/components/sync/rejected-drawer.tsx
+  - packages/web-ui/src/components/rumik/rejected-drawer.tsx
+  - packages/web-ui/src/components/rumik/sync-footer.tsx
   - apps/fullstack-fn-and-convex/src/components/sync/account-footer.tsx
   - apps/fullstack-fn-and-convex/src/hooks/use-issue-body.ts
 ---

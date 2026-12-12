@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 const styles = stylex.create({
   body: {
@@ -49,18 +49,6 @@ const styles = stylex.create({
     textAlign: "center",
   },
   form: { alignItems: "flex-end", display: "flex", flexWrap: "wrap", gap: "12px" },
-  select: {
-    backgroundColor: "var(--background)",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    height: "32px",
-    paddingInline: "8px",
-  },
   actions: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px" },
 });
 
@@ -121,7 +109,4 @@ export function Notice({ children }: { children: ReactNode }) {
   return <div {...stylex.props(styles.center)}>{children}</div>;
 }
 
-/** A native select: it keeps keyboard and screen-reader behavior without extra wiring. */
-export function NativeSelect(props: Omit<ComponentProps<"select">, "className" | "style">) {
-  return <select {...props} {...stylex.props(styles.select)} />;
-}
+export { NativeSelect } from "@rumik/web-ui";

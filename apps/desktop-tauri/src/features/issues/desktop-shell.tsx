@@ -1,43 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import type { SyncStatus as EngineStatus } from "@rumik/application/sync";
-import { useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
-import { AppShell, RumikSidebar, SyncStatus, TeamMark, type SidebarSection } from "@rumik/web-ui";
+import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
+import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
+import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
 import { TeamIssuesScreen } from "./team-issues-screen";
 import { countOpen, lookups } from "./replica-view";
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
-/** The engine's state as the sidebar footer shows it; `rejected > 0` overrides every state. */
-export function footerStateOf(status: EngineStatus): {
-  state: "synced" | "syncing" | "offline" | "conflict";
-  label: string;
-} {
-  if (status.rejected > 0) {
-    const need = status.rejected === 1 ? "needs" : "need";
-    return {
-      state: "conflict",
-      label: `${plural(status.rejected, "change", "changes")} ${need} attention`,
-    };
-  }
-  switch (status.state) {
-    case "syncing":
-      return { state: "syncing", label: "Syncing…" };
-    case "offline":
-      return {
-        state: "offline",
-        label:
-          status.pending > 0
-            ? `Offline — ${plural(status.pending, "change", "changes")} waiting`
-            : "Offline",
-      };
-    case "error":
-      return status.errorCode === "UNAUTHENTICATED"
-        ? { state: "offline", label: "Signed out" }
-        : { state: "conflict", label: "Sync error" };
-    case "idle":
-      return { state: "synced", label: "Synced" };
-  }
+/** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
+function DesktopSyncFooter() {
+  const status = useSyncStatus();
+  const { items, dismiss } = useRejected();
+  return (
+    <SyncFooter
+      status={status}
+      items={items}
+      reasonOf={(item) => errorCopy(item.code, item.message)}
+      onCopy={(text) => navigator.clipboard.writeText(text)}
+      onDismiss={dismiss}
+    />
+  );
 }
 
 const lastTeamKey = (workspaceId: string) => `rumik.lastTeam:${workspaceId}`;
@@ -52,7 +33,6 @@ function readLastTeam(workspaceId: string): string | null {
 
 /** The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and one team's issues. */
 export function DesktopShell() {
-  const status = useSyncStatus();
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
@@ -116,7 +96,6 @@ export function DesktopShell() {
       }),
     },
   ];
-  const { state, label } = footerStateOf(status);
 
   return (
     <AppShell
@@ -129,7 +108,7 @@ export function DesktopShell() {
           sections={sections}
           footer={
             <>
-              <SyncStatus state={state} label={label} />
+              <DesktopSyncFooter />
               <AccountMenu />
             </>
           }
