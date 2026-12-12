@@ -49,6 +49,41 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("dialog", { name: /New issue in Engineering/ });
 }
 
+/** A draft typed offline whose `createChangeset` and `appendChangesetOp` were both refused. */
+async function rejectedDraftStore() {
+  const store = await seed([
+    changeset("c1", { pendingOperationId: "op-create" }),
+    op("op-append", "c1", 1, {
+      opType: "create",
+      targetId: "d1",
+      targetScopeKey: "team:t1",
+      patch: { issueId: "d1", teamId: "t1", title: "Typed offline" },
+      pendingOperationId: "op-append",
+    }),
+  ]);
+  const create = {
+    operationId: "op-create",
+    fn: "changesets:createChangeset",
+    args: { workspaceId: WORKSPACE_ID, changesetId: "c1", operationId: "op-create" },
+    scopeKey: USER_SCOPE,
+    createdAt: 1,
+    attempts: 0,
+  };
+  const append = {
+    operationId: "op-append",
+    fn: "changesets:appendChangesetOp",
+    args: { workspaceId: WORKSPACE_ID, changesetId: "c1", operationId: "op-append" },
+    scopeKey: USER_SCOPE,
+    createdAt: 2,
+    attempts: 0,
+  };
+  await store.enqueue(create);
+  await store.enqueue(append);
+  await store.reject(create, "VALIDATION", "bad name", 5);
+  await store.reject(append, "NOT_FOUND", "No such changeset", 6);
+  return store;
+}
+
 describe("private drafts on the desktop: reading the replica", () => {
   it("shows draft creates above the live cards and edited issues as Edited, with the summary", async () => {
     await renderShell({
@@ -89,6 +124,54 @@ describe("private drafts on the desktop: reading the replica", () => {
     expect(edited.parentElement).toHaveTextContent("Edited");
   });
 
+  it("keeps draft creates in the order they were drafted, not by their ids", async () => {
+    await renderShell({
+      store: await seed([
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "create",
+          targetId: "zzz",
+          targetScopeKey: "team:t1",
+          patch: { issueId: "zzz", teamId: "t1", title: "Drafted first", statusId: "s-todo" },
+        }),
+        op("o2", "c1", 2, {
+          opType: "create",
+          targetId: "aaa",
+          targetScopeKey: "team:t1",
+          patch: { issueId: "aaa", teamId: "t1", title: "Drafted second", statusId: "s-todo" },
+        }),
+      ]),
+    });
+    await screen.findByRole("group", { name: "Private draft" });
+    const titles = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(titles.indexOf("Drafted first")).toBeGreaterThan(-1);
+    expect(titles.indexOf("Drafted first")).toBeLessThan(titles.indexOf("Drafted second"));
+    expect(titles.indexOf("Drafted second")).toBeLessThan(titles.indexOf("Write the docs"));
+  });
+
+  it("does not open or select a draft row when it is clicked", async () => {
+    const user = userEvent.setup();
+    await renderShell({
+      store: await seed([
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "create",
+          targetId: "d1",
+          targetScopeKey: "team:t1",
+          patch: { issueId: "d1", teamId: "t1", title: "Plan the migration", statusId: "s-todo" },
+        }),
+      ]),
+    });
+    await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
+    await screen.findByRole("complementary", { name: "Issue peek" });
+    const row = screen.getByRole("button", { name: "Plan the migration" }).closest("div")!;
+    await user.click(row);
+    // The peek of the live issue stays open.
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toHaveTextContent(
+      "Fix login redirect",
+    );
+  });
+
   it("ignores a changeset that is not open", async () => {
     await renderShell({
       store: await seed([
@@ -107,41 +190,43 @@ describe("private drafts on the desktop: reading the replica", () => {
   });
 
   it("drops a draft whose queued createChangeset was rejected", async () => {
-    const store = await seed([
-      changeset("c1", { pendingOperationId: "op-create" }),
-      op("op-append", "c1", 1, {
-        opType: "create",
-        targetId: "d1",
-        targetScopeKey: "team:t1",
-        patch: { issueId: "d1", teamId: "t1", title: "Typed offline" },
-        pendingOperationId: "op-append",
-      }),
-    ]);
-    const create = {
-      operationId: "op-create",
-      fn: "changesets:createChangeset",
-      args: { workspaceId: WORKSPACE_ID, changesetId: "c1", operationId: "op-create" },
-      scopeKey: USER_SCOPE,
-      createdAt: 1,
-      attempts: 0,
-    };
-    const append = {
-      operationId: "op-append",
-      fn: "changesets:appendChangesetOp",
-      args: { workspaceId: WORKSPACE_ID, changesetId: "c1", operationId: "op-append" },
-      scopeKey: USER_SCOPE,
-      createdAt: 2,
-      attempts: 0,
-    };
-    await store.enqueue(create);
-    await store.enqueue(append);
-    await store.reject(create, "VALIDATION", "bad name", 5);
-    await store.reject(append, "NOT_FOUND", "No such changeset", 6);
-    await renderShell({ store });
+    await renderShell({ store: await rejectedDraftStore() });
 
     await draftSwitch();
     expect(screen.queryByRole("button", { name: "Typed offline" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the rejected draft gone once its rejections are dismissed, and starts a new changeset", async () => {
+    const user = userEvent.setup();
+    const store = await rejectedDraftStore();
+    const { engine } = await renderShell({ store, status: { rejected: 2 } });
+
+    await user.click(await screen.findByRole("button", { name: /2 changes need attention/ }));
+    const drawer = await screen.findByRole("dialog");
+    for (let left = 2; left > 0; left--) {
+      await user.click(within(drawer).getAllByRole("button", { name: "Dismiss" })[0]!);
+      await waitFor(() =>
+        expect(within(drawer).queryAllByRole("button", { name: "Dismiss" })).toHaveLength(left - 1),
+      );
+    }
+    await user.keyboard("{Escape}");
+
+    // The phantom changeset and its op are not back.
+    expect(await store.listRows("changesets", { scopeKey: USER_SCOPE })).toEqual([]);
+    expect(await store.listRows("changesetOps", { scopeKey: USER_SCOPE })).toEqual([]);
+    expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+
+    // A new draft op opens a changeset of its own instead of appending to the refused one.
+    await user.click(await draftSwitch());
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText("Title"), "Fresh start");
+    await user.click(within(dialog).getByRole("button", { name: "Add to draft" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(2));
+    const [create, append] = writes(engine) as [WriteCall, WriteCall];
+    expect(create.fn).toBe("changesets:createChangeset");
+    expect(create.args.changesetId).not.toBe("c1");
+    expect(append.args.changesetId).toBe(create.args.changesetId);
   });
 
   it("offers no draft controls when the server granted no user scope", async () => {
@@ -320,8 +405,17 @@ describe("private drafts on the desktop: Publish and Discard", () => {
     for (const name of ["Publish", "Discard"]) {
       const button = await screen.findByRole("button", { name });
       expect(button).toBeDisabled();
-      expect(button).toHaveAttribute("title", expect.stringContaining("offline"));
+      expect(button.parentElement).toHaveAttribute("title", expect.stringContaining("offline"));
     }
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses to send Publish while the socket is down, even when the status has not caught up", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ published: [] }));
+    await renderShell({ store: await draftWithOps(), mutation, connected: false });
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You're offline.");
     expect(mutation).not.toHaveBeenCalled();
   });
 
@@ -329,7 +423,10 @@ describe("private drafts on the desktop: Publish and Discard", () => {
     await renderShell({ store: await draftWithOps(), status: { state: "syncing", pending: 2 } });
     const publish = await screen.findByRole("button", { name: "Publish" });
     expect(publish).toBeDisabled();
-    expect(publish).toHaveAttribute("title", expect.stringContaining("still syncing"));
+    expect(publish.parentElement).toHaveAttribute(
+      "title",
+      expect.stringContaining("still syncing"),
+    );
   });
 
   it("shows a CONFLICT with the failing change number", async () => {

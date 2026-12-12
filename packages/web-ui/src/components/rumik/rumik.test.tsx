@@ -278,7 +278,7 @@ describe("DraftBar", () => {
     for (const name of ["Publish", "Discard"]) {
       const button = screen.getByRole("button", { name });
       expect(button).toBeDisabled();
-      expect(button).toHaveAttribute("title", "You're offline.");
+      expect(button.parentElement).toHaveAttribute("title", "You're offline.");
     }
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(onPublish).not.toHaveBeenCalled();

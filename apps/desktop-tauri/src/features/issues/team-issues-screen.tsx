@@ -32,7 +32,7 @@ import {
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
-import { useDesktopDraft } from "./use-desktop-draft";
+import { DraftActionError, useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
   boardColumns,
@@ -490,7 +490,10 @@ export function TeamIssuesScreen({
       setDraftMessage({ text: done, kind: "info" });
     } catch (error) {
       setDraftMessage({
-        text: publishFailureCopy(errorData(error), errorMessage(error)),
+        text: publishFailureCopy(
+          errorData(error),
+          error instanceof DraftActionError ? error.message : errorMessage(error),
+        ),
         kind: "error",
       });
     } finally {
@@ -511,7 +514,10 @@ export function TeamIssuesScreen({
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,
-    onOpen: () => open(item.id),
+    // A draft create has no row to peek at yet: clicking it must not select it or close a peek.
+    onOpen: () => {
+      if (!item.draft) open(item.id);
+    },
   });
 
   let body;

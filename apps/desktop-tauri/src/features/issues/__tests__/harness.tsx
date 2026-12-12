@@ -123,7 +123,10 @@ export function fakeEngine(
       emit();
     }),
     openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
-    dismissRejected: vi.fn(async () => {}),
+    dismissRejected: vi.fn(async (operationId: string) => {
+      await store.dismissRejected(operationId);
+      emit();
+    }),
   } as unknown as SyncEngine;
   /** Replaces the status with a new stable object and tells the readers, as a real transition does. */
   const setStatus = (next: Partial<SyncStatus>) => {
@@ -133,9 +136,9 @@ export function fakeEngine(
   return { engine, emit, setStatus };
 }
 
-const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>) =>
+const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>, connected: boolean) =>
   ({
-    connectionState: () => ({ isWebSocketConnected: true }),
+    connectionState: () => ({ isWebSocketConnected: connected }),
     query: async () => ({}),
     mutation,
     watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
@@ -148,6 +151,8 @@ export async function renderShell(
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
     mutation?: (...args: unknown[]) => Promise<unknown>;
+    /** The Convex client's socket state; the engine's own status is `status`. Default connected. */
+    connected?: boolean;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
@@ -155,7 +160,7 @@ export async function renderShell(
   const view = render(
     <DesktopSyncProvider
       profile={{ deploymentUrl: "https://x.convex.cloud", userId: "u1", workspaceId: WORKSPACE_ID }}
-      convexClient={clientWith(options.mutation ?? (async () => ({})))}
+      convexClient={clientWith(options.mutation ?? (async () => ({})), options.connected ?? true)}
       openStore={async () => store}
       engine={engine}
       authenticated

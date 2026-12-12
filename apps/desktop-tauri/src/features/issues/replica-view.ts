@@ -116,8 +116,20 @@ export function toItemView(
   };
 }
 
+// Draft creates carry no sort key: they tie on "" and keep the order the overlay gave them (the
+// op `seq`), so two of them are not reordered by their random ids.
 const bySortKey = (a: { sortKey: string; id: string }, b: { sortKey: string; id: string }) =>
-  a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  a.sortKey < b.sortKey
+    ? -1
+    : a.sortKey > b.sortKey
+      ? 1
+      : a.sortKey === ""
+        ? 0
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0;
 
 type Keyed = { id: string; statusId: string; sortKey: string };
 export type Group<T> = { status: StatusView; items: T[] };
