@@ -47,7 +47,9 @@ export { IssueRow } from "./components/rumik/issue-row";
 export { DescriptionEditorView } from "./components/rumik/description-editor-view";
 export type {
   DescriptionBody,
+  DescriptionEditorHandle,
   DescriptionEditorViewProps,
+  DescriptionFlushResult,
   DescriptionSaveResult,
 } from "./components/rumik/description-editor-view";
 export { NativeSelect } from "./components/rumik/native-select";

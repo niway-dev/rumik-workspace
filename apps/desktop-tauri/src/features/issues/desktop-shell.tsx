@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
-import { TeamIssuesScreen } from "./team-issues-screen";
-import { countOpen, lookups } from "./replica-view";
+import { SettingsPage } from "@/features/settings/settings-page";
+import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
+import { LeaveBar } from "@/features/tabs/leave-bar";
+import { createTabId } from "@/features/tabs/tabs-storage";
+import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
+import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
 function DesktopSyncFooter() {
@@ -21,62 +25,61 @@ function DesktopSyncFooter() {
   );
 }
 
-const lastTeamKey = (workspaceId: string) => `rumik.lastTeam:${workspaceId}`;
-
-function readLastTeam(workspaceId: string): string | null {
-  try {
-    return localStorage.getItem(lastTeamKey(workspaceId));
-  } catch {
-    return null;
-  }
-}
-
-/** The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and one team's issues. */
+/**
+ * The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and the active
+ * tab's screen. Only the active tab mounts (its team's issues or Settings), so an inactive tab
+ * holds no editor, body reader or subscription. Where a tab is lives in the tab state; what the
+ * whole workspace shares (draft mode) lives here.
+ */
 export function DesktopShell() {
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const statuses = useReplicaRows("statuses");
-  const [chosen, setChosen] = useState<string | null>(null);
+  const { active, dispatch, scroll } = useDesktopTabs();
+  // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
+  const [draftMode, setDraftMode] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftMessage, setDraftMessage] = useState<DraftState["message"]>(null);
+  const draft = useMemo<DraftState>(
+    () => ({
+      mode: draftMode,
+      busy: draftBusy,
+      message: draftMessage,
+      setMode: setDraftMode,
+      setBusy: setDraftBusy,
+      setMessage: setDraftMessage,
+    }),
+    [draftMode, draftBusy, draftMessage],
+  );
 
   const workspace = workspaces?.[0] ?? null;
-  const workspaceId = workspace?.id ?? "";
 
-  const warmTeams = useMemo(() => {
-    const warm = new Set(scopes?.warm ?? []);
-    return (teams ?? [])
-      .filter((team) => warm.has(`team:${team.id}`))
-      .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
-  }, [teams, scopes]);
+  const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
 
-  // The team is latched once it is chosen: a team the server takes away keeps its screen, which
-  // says so, instead of the app jumping to another team under the member's hands.
-  // Wait for the workspace row: the stored team is keyed by the workspace id, and latching the
-  // first team before it is known would drop the member's own choice.
-  const stored = workspace === null ? null : readLastTeam(workspaceId);
-  const initial =
-    workspace === null
-      ? null
-      : ((warmTeams.find((team) => team.id === stored) ?? warmTeams[0])?.id ?? null);
-  useEffect(() => {
-    if (chosen === null && initial !== null) setChosen(initial);
-  }, [chosen, initial]);
-  const currentId = chosen ?? initial;
+  const location = active?.location ?? null;
+  // A team the server takes away keeps its tab, which says so, instead of the app jumping to
+  // another team under the member's hands.
+  const currentId = location?.kind === "team-issues" ? location.teamId : null;
 
   const ctx = useMemo(
     () => lookups({ statuses: statuses ?? [], labels: [], members: [] }),
     [statuses],
   );
 
-  const select = (id: string) => {
-    setChosen(id);
-    try {
-      localStorage.setItem(lastTeamKey(workspaceId), id);
-    } catch {
-      // Storage may be unavailable; the choice then lasts for this session only.
-    }
-  };
+  const select = (id: string) =>
+    dispatch({
+      type: "go",
+      // The layout is the member's, not the team's: it carries over to the next team.
+      location: {
+        kind: "team-issues",
+        teamId: id,
+        layout: location?.kind === "team-issues" ? location.layout : "list",
+        peekIssueId: null,
+      },
+      id: createTabId(),
+    });
 
   const sections: SidebarSection[] = [
     {
@@ -115,8 +118,28 @@ export function DesktopShell() {
         />
       }
     >
-      {scopes === undefined || teams === undefined ? null : currentId !== null ? (
-        <TeamIssuesScreen key={currentId} teamId={currentId} workspace={workspace} />
+      <LeaveBar />
+      {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
+        <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
+          <SettingsPage />
+        </div>
+      ) : active !== null && location?.kind === "team-issues" ? (
+        <TeamIssuesScreen
+          key={`${active.tab.id}|${location.teamId}`}
+          tabId={active.tab.id}
+          teamId={location.teamId}
+          layout={location.layout}
+          peekId={location.peekIssueId}
+          onLayoutChange={(layout) =>
+            dispatch({ type: "replace", location: { ...location, layout } })
+          }
+          onPeekChange={(peekIssueId) =>
+            dispatch({ type: "replace", location: { ...location, peekIssueId } })
+          }
+          scroll={scroll}
+          workspace={workspace}
+          draftState={draft}
+        />
       ) : warmTeams.length === 0 ? (
         <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
       ) : null}

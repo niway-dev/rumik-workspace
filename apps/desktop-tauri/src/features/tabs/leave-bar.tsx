@@ -1,0 +1,43 @@
+import * as stylex from "@stylexjs/stylex";
+import { Button } from "@rumik/web-ui";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { useDesktopTabs } from "./desktop-tabs-provider";
+
+const styles = stylex.create({
+  bar: {
+    alignItems: "center",
+    backgroundColor: v5.bg,
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    color: v5.ink,
+    display: "flex",
+    fontSize: "13px",
+    gap: "12px",
+    paddingBlock: "8px",
+    paddingInline: "16px",
+  },
+  message: { flex: "1 1 auto", margin: 0 },
+});
+
+/**
+ * Shown while a navigation is held back because the open description holds text that could not be
+ * saved. "Stay" keeps the editor as it is; "Discard & leave" completes the navigation.
+ */
+export function LeaveBar() {
+  const { pendingLeave } = useDesktopTabs();
+  if (pendingLeave === null) return null;
+  return (
+    <div role="group" aria-label="Unsaved description changes" {...stylex.props(styles.bar)}>
+      <p {...stylex.props(styles.message)}>
+        Unsaved description changes could not be saved. Leaving now discards them.
+      </p>
+      <Button type="button" variant="outline" size="sm" onClick={pendingLeave.cancel}>
+        Stay
+      </Button>
+      <Button type="button" variant="destructive" size="sm" onClick={pendingLeave.confirm}>
+        Discard &amp; leave
+      </Button>
+    </div>
+  );
+}

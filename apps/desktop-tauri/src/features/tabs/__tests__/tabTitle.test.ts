@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
+import type { DesktopLocation } from "../desktop-location";
+import { tabTitle, type TitleRows } from "../tab-title";
+
+const row = (
+  table: string,
+  id: string,
+  scopeKey: string,
+  data: Record<string, unknown>,
+): LocalRow => ({
+  table,
+  id,
+  scopeKey,
+  rev: 1,
+  data: { id, ...data },
+});
+
+const rows: TitleRows = {
+  workspace: row("workspaces", "w1", "ws", { issuePrefix: "RUM" }),
+  teams: [row("teams", "t1", "ws", { key: "ENG", name: "Engineering" })],
+  issues: [
+    row("issues", "i1", "team:t1", { teamId: "t1", title: "Fix", number: 7 }),
+    row("issues", "i4", "team:t1", { teamId: "t1", title: "Offline" }),
+  ],
+  warm: new Set(["ws", "team:t1"]),
+};
+const team = (peekIssueId: string | null, teamId = "t1"): DesktopLocation => ({
+  kind: "team-issues",
+  teamId,
+  layout: "list",
+  peekIssueId,
+});
+
+describe("tabTitle", () => {
+  it("names Settings", () => {
+    expect(tabTitle({ kind: "settings" }, rows)).toBe("Settings");
+  });
+
+  it("is the team name, plus the issue key while a peek is open", () => {
+    expect(tabTitle(team(null), rows)).toBe("Engineering");
+    expect(tabTitle(team("i1"), rows)).toBe("Engineering · RUM-7");
+  });
+
+  it("shows DRAFT for an issue the server has not numbered", () => {
+    expect(tabTitle(team("i4"), rows)).toBe("Engineering · DRAFT");
+  });
+
+  it("falls back to the team name when the peeked issue is gone or its scope was lost", () => {
+    expect(tabTitle(team("gone"), rows)).toBe("Engineering");
+    const lost = { ...rows, warm: new Set(["ws"]) };
+    expect(tabTitle(team("i1", "t1"), lost)).toBe("Unavailable");
+    const elsewhere = {
+      ...rows,
+      issues: [row("issues", "i1", "team:t9", { teamId: "t9", title: "Moved", number: 7 })],
+    };
+    expect(tabTitle(team("i1"), elsewhere)).toBe("Engineering");
+  });
+
+  it("says Unavailable for a team the member lost or that the replica never had", () => {
+    expect(tabTitle(team(null, "t1"), { ...rows, warm: new Set(["ws"]) })).toBe("Unavailable");
+    expect(tabTitle(team(null, "t9"), rows)).toBe("Unavailable");
+  });
+
+  it("does not call a team unavailable while the access state is still loading", () => {
+    expect(tabTitle(team(null), { ...rows, warm: undefined })).toBe("Engineering");
+  });
+
+  it("falls back to the team key, then Unavailable, when the name is missing", () => {
+    const noName = { ...rows, teams: [row("teams", "t1", "ws", { key: "ENG" })] };
+    expect(tabTitle(team(null), noName)).toBe("ENG");
+    const bare = { ...rows, teams: [row("teams", "t1", "ws", {})] };
+    expect(tabTitle(team(null), bare)).toBe("Unavailable");
+  });
+});
