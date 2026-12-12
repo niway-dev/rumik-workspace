@@ -62,5 +62,12 @@
       "close": "Cerrar pestaña",
       "closeOthers": "Cerrar las demás pestañas"
     }
+  },
+  "menu": {
+    "file": "Archivo",
+    "edit": "Edición",
+    "view": "Visualización",
+    "window": "Ventana",
+    "closeTab": "Cerrar pestaña"
   }
 }

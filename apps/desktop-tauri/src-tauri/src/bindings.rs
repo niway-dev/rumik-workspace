@@ -6,6 +6,7 @@ use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode}
 
 use crate::replica::commands as replica;
 use crate::settings;
+use crate::window;
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -33,8 +34,12 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_dismiss_rejected,
             replica::replica_list_pending_hydration,
             replica::replica_get_child_head,
+            window::hide_main_window,
         ])
-        .events(collect_events![settings::SettingsChanged])
+        .events(collect_events![
+            settings::SettingsChanged,
+            window::CloseTabRequested
+        ])
         // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)
 }
