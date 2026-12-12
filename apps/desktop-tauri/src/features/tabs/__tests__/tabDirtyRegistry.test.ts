@@ -55,4 +55,16 @@ describe("TabDirtyRegistry", () => {
     });
     await expect(registry.flushAll()).resolves.toBe("blocked");
   });
+
+  it("treats a flush that throws before it returns a promise as blocked too", async () => {
+    const registry = createTabDirtyRegistry();
+    registry.register({
+      isDirty: () => true,
+      flush: () => {
+        throw new Error("sync boom");
+      },
+    });
+    registry.register(entry(true, "saved"));
+    await expect(registry.flushAll()).resolves.toBe("blocked");
+  });
 });
