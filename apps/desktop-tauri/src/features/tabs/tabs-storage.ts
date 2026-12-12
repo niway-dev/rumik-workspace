@@ -1,4 +1,4 @@
-import { parseLocation, type DesktopLocation } from "./desktop-location";
+import { parseLocation, rootKey, type DesktopLocation } from "./desktop-location";
 import {
   MAX_CLOSED,
   MAX_HISTORY,
@@ -52,7 +52,19 @@ function readItem(key: string): string | null {
   }
 }
 
-function parseHistory(history: unknown, historyIndex: unknown): DesktopLocation[] | null {
+type ParsedHistory = { history: DesktopLocation[]; historyIndex: number };
+
+/**
+ * Reads one tab's history. An entry that no longer parses is dropped, not the whole tab; when the
+ * current entry is the one dropped, the tab sits on the nearest earlier readable one (else the
+ * first). A pinned tab keeps only the entries of the current entry's root, the invariant the
+ * reducer holds: back and forward on a pinned tab never leave its root.
+ */
+function parseHistory(
+  history: unknown,
+  historyIndex: unknown,
+  pinned: boolean,
+): ParsedHistory | null {
   if (!Array.isArray(history) || history.length < 1 || history.length > MAX_HISTORY) return null;
   if (
     !Number.isInteger(historyIndex) ||
@@ -61,18 +73,27 @@ function parseHistory(history: unknown, historyIndex: unknown): DesktopLocation[
   ) {
     return null;
   }
-  const parsed = history.map(parseLocation);
-  return parsed.every((location) => location !== null) ? (parsed as DesktopLocation[]) : null;
+  const readable = history
+    .map((entry, at) => ({ location: parseLocation(entry), at }))
+    .filter((entry): entry is { location: DesktopLocation; at: number } => entry.location !== null);
+  if (readable.length === 0) return null;
+  const earlier = readable.filter((entry) => entry.at <= (historyIndex as number));
+  const current = earlier.length > 0 ? earlier[earlier.length - 1]! : readable[0]!;
+  const kept = pinned
+    ? readable.filter((entry) => rootKey(entry.location) === rootKey(current.location))
+    : readable;
+  return {
+    history: kept.map((entry) => entry.location),
+    historyIndex: kept.indexOf(current),
+  };
 }
 
 function parseTab(value: unknown): TabEntry | null {
   if (typeof value !== "object" || value === null) return null;
   const { id, pinned, history, historyIndex } = value as Record<string, unknown>;
   if (typeof id !== "string" || id === "" || typeof pinned !== "boolean") return null;
-  const locations = parseHistory(history, historyIndex);
-  return locations === null
-    ? null
-    : { id, pinned, history: locations, historyIndex: historyIndex as number };
+  const parsed = parseHistory(history, historyIndex, pinned);
+  return parsed === null ? null : { id, pinned, ...parsed };
 }
 
 function parseSnapshot(value: unknown): ClosedTabSnapshot | null {
@@ -80,13 +101,16 @@ function parseSnapshot(value: unknown): ClosedTabSnapshot | null {
   const { history, historyIndex, pinned, closedAt } = value as Record<string, unknown>;
   if (typeof pinned !== "boolean" || typeof closedAt !== "number" || !Number.isFinite(closedAt))
     return null;
-  const locations = parseHistory(history, historyIndex);
-  return locations === null
-    ? null
-    : { history: locations, historyIndex: historyIndex as number, pinned, closedAt };
+  const parsed = parseHistory(history, historyIndex, pinned);
+  return parsed === null ? null : { ...parsed, pinned, closedAt };
 }
 
-/** Reads a persisted envelope; anything that breaks an invariant of `TabsState` is rejected whole. */
+/**
+ * Reads a persisted envelope. A broken history entry is dropped (see `parseHistory`); anything else
+ * that breaks an invariant of `TabsState` rejects the whole envelope. A state from another version
+ * counts as no state and the next save replaces it: the storage key already carries `v1`, so a
+ * newer build writes elsewhere, and a downgrade of a local app is not worth a second code path.
+ */
 function parseTabs(raw: string | null): TabsState | null {
   if (raw === null) return null;
   let value: unknown;

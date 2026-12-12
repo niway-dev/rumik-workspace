@@ -189,6 +189,54 @@ describe("corrupted storage", () => {
     expect(state.tabs[0]!.history[0]).toMatchObject({ teamId: "legacy" });
   });
 
+  it("drops only the unreadable history entries of a tab and keeps the rest", () => {
+    const value = good();
+    const target = value.tabs.find((tab: { pinned: boolean }) => !tab.pinned);
+    target.history = [team("t1"), { kind: "doc", id: "d" }, team("t3"), team("t4")];
+    target.historyIndex = 3;
+    localStorage.setItem(KEY, JSON.stringify(value));
+    const tab = loadTabs(PROFILE, null)!.tabs.find((entry) => entry.id === target.id)!;
+    expect(tab.history.map((location) => (location as { teamId: string }).teamId)).toEqual([
+      "t1",
+      "t3",
+      "t4",
+    ]);
+    expect(tab.historyIndex).toBe(2);
+  });
+
+  it("moves back to the previous entry when the current one is unreadable", () => {
+    const value = good();
+    const target = value.tabs.find((tab: { pinned: boolean }) => !tab.pinned);
+    target.history = [team("t1"), { kind: "doc", id: "d" }];
+    target.historyIndex = 1;
+    localStorage.setItem(KEY, JSON.stringify(value));
+    const tab = loadTabs(PROFILE, null)!.tabs.find((entry) => entry.id === target.id)!;
+    expect(tab.history).toEqual([team("t1")]);
+    expect(tab.historyIndex).toBe(0);
+  });
+
+  it("keeps a pinned tab inside its root: entries of another root are dropped", () => {
+    const value = good();
+    const pinned = value.tabs[0];
+    expect(pinned.pinned).toBe(true);
+    pinned.history = [team("other"), team("t2"), { ...team("t2"), layout: "board" }];
+    pinned.historyIndex = 2;
+    localStorage.setItem(KEY, JSON.stringify(value));
+    const tab = loadTabs(PROFILE, null)!.tabs[0]!;
+    expect(tab.history).toEqual([team("t2"), { ...team("t2"), layout: "board" }]);
+    expect(tab.historyIndex).toBe(1);
+  });
+
+  it("does not restrict the history of an unpinned tab to one root", () => {
+    const value = good();
+    const unpinned = value.tabs.find((tab: { pinned: boolean }) => !tab.pinned);
+    unpinned.history = [team("a"), team("b")];
+    unpinned.historyIndex = 1;
+    localStorage.setItem(KEY, JSON.stringify(value));
+    const tabs = loadTabs(PROFILE, null)!.tabs;
+    expect(tabs.find((tab) => tab.id === unpinned.id)!.history).toEqual([team("a"), team("b")]);
+  });
+
   it("accepts the untouched sample (the mutations start from a valid state)", () => {
     localStorage.setItem(KEY, JSON.stringify(good()));
     expect(loadTabs(PROFILE, null)).toEqual(sample());
