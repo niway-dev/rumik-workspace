@@ -2,7 +2,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import * as stylex from "@stylexjs/stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 const styles = stylex.create({
   item: {
@@ -50,7 +50,10 @@ const levelStyles = [styles.level0, styles.level1, styles.level2] as const;
 export type SidebarItemProps = {
   label: string;
   href?: string;
-  onClick?: () => void;
+  /** Gets the click, so a caller can tell a plain click from a mod-click. */
+  onClick?: (event?: MouseEvent<HTMLElement>) => void;
+  /** Middle-click and other non-primary buttons; absent on the web. */
+  onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
   icon?: ReactNode;
   count?: number;
   level?: 0 | 1 | 2;
@@ -67,6 +70,7 @@ export function SidebarItem({
   label,
   href,
   onClick,
+  onAuxClick,
   icon,
   count,
   level = 0,
@@ -106,6 +110,7 @@ export function SidebarItem({
     ...(href ? { href } : {}),
     ...(isButton ? { type: "button" as const } : {}),
     onClick,
+    onAuxClick,
   };
 
   return useRender({
