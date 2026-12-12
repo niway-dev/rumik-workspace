@@ -131,24 +131,27 @@ export function DraftBar({
               <Lock size={11} aria-hidden /> Private draft
             </span>
             <span>{summary.text}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy || disabledReason !== null}
-              title={disabledReason ?? undefined}
-              onClick={onDiscard}
-            >
-              Discard
-            </Button>
-            <Button
-              size="sm"
-              disabled={busy || summary.total === 0 || disabledReason !== null}
-              title={disabledReason ?? undefined}
-              onClick={onPublish}
-              {...stylex.props(styles.publish)}
-            >
-              Publish
-            </Button>
+            {/* A disabled button takes no pointer events, so the reason rides on a wrapper. */}
+            <span title={disabledReason ?? undefined}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy || disabledReason !== null}
+                onClick={onDiscard}
+              >
+                Discard
+              </Button>
+            </span>
+            <span title={disabledReason ?? undefined}>
+              <Button
+                size="sm"
+                disabled={busy || summary.total === 0 || disabledReason !== null}
+                onClick={onPublish}
+                {...stylex.props(styles.publish)}
+              >
+                Publish
+              </Button>
+            </span>
           </div>
         )}
         <label {...stylex.props(styles.panel, styles.switchRow)}>
