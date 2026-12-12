@@ -175,6 +175,21 @@ describe("tabs are independent (AC2)", () => {
     expect(localStorage.getItem(tabsStorageKey(PROFILE)) ?? "").not.toMatch(/scroll|120/);
   });
 
+  it("starts a team at the top, and carries the layout over, when a team is clicked", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell();
+    await screen.findByRole("heading", { name: "Engineering" });
+    await send(shell, { type: "replace", location: place("t1", null, "board") });
+    const board = await screen.findByRole("region", { name: "Issue board" });
+    board.scrollLeft = 200;
+    fireEvent.scroll(board);
+
+    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
+    expect((await screen.findByRole("region", { name: "Issue board" })).scrollLeft).toBe(0);
+    expect(activeLocation(shell)).toMatchObject({ teamId: "t2", layout: "board" });
+  });
+
   it("restores a board's horizontal scroll", async () => {
     const shell = await renderShell();
     await twoTabs(shell, place("t2"));
@@ -217,9 +232,6 @@ describe("tabs are independent (AC2)", () => {
     await send(shell, { type: "activate", tabId: "b" });
     await screen.findByRole("heading", { name: "Operations" });
     expect(await screen.findByRole("switch", { name: "Draft mode" })).toBeChecked();
-
-    await user.click(screen.getByRole("switch", { name: "Draft mode" }));
-    await send(shell, { type: "activate", tabId: firstTab(shell) === "b" ? "" : firstTab(shell) });
   });
 });
 

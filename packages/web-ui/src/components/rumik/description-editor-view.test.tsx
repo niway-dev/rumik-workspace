@@ -350,6 +350,23 @@ describe("DescriptionEditorView handle", () => {
     await expect(flushing).resolves.toBe("saved");
   });
 
+  it("goes again when text is typed during the save the flush itself started", async () => {
+    const { handle, onSave } = withHandle();
+    const releases: Array<(value: { status: "saved"; rev: number }) => void> = [];
+    onSave.mockImplementation(() => new Promise((resolve) => releases.push(resolve)));
+    const user = await type("one ");
+
+    const flushing = handle.current!.flush();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await user.keyboard("two ");
+    releases[0]!({ status: "saved", rev: 8 });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0].baseRev).toBe(8);
+    releases[1]!({ status: "saved", rev: 9 });
+    await expect(flushing).resolves.toBe("saved");
+    expect(handle.current!.isDirty()).toBe(false);
+  });
+
   it('returns "blocked" when the save in flight ends in a conflict', async () => {
     const { handle, onSave } = withHandle();
     let release: (value: { status: "conflict" }) => void = () => {};

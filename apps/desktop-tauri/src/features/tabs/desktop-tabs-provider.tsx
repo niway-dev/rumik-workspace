@@ -34,9 +34,10 @@ import {
 export type ScrollPosition = { top: number; left: number };
 
 export type TabScroll = {
-  get(tabId: string): ScrollPosition;
+  /** Where the tab was scrolled in that team; another team (or none yet) starts at the top. */
+  get(tabId: string, teamId: string): ScrollPosition;
   /** Updates the given axes only: the list keeps `top`, the board keeps `left`. */
-  set(tabId: string, position: Partial<ScrollPosition>): void;
+  set(tabId: string, teamId: string, position: Partial<ScrollPosition>): void;
 };
 
 /** A navigation held back because an editor holds text that could not be saved. */
@@ -56,7 +57,7 @@ export type DesktopTabsApi = {
    * holding unsaved text first flushes it, and holds back (`pendingLeave`) if that cannot save.
    */
   dispatch(action: TabsAction): void;
-  /** Runs `proceed` once the dirty guard allows it: hide-to-tray calls this before hiding. */
+  /** Runs `proceed` once the dirty guard allows it: the close-tab shortcut will call this before hiding to the tray. */
   runGuarded(proceed: () => void): void;
   pendingLeave: PendingLeave | null;
   dirty: TabDirtyRegistry;
@@ -152,7 +153,8 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       if (after === before) return;
       latest.current = after;
       setState(after);
-      // In the caller's own turn: no timer and no unmount effect, so no write can land after a wipe.
+      // No timer and no unmount effect. A guarded action commits after its flush, which
+      // `request` cancels when the provider unmounts, and `saveTabs` refuses a wiped profile.
       saveTabs(profile, after);
     },
     [profile],
@@ -161,6 +163,14 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const dirty = useMemo(createTabDirtyRegistry, []);
   const [held, setHeld] = useState<{ proceed: () => void } | null>(null);
   const request = useRef(0);
+  // A guard still waiting on a flush when the provider goes away (sign-out, another profile) must
+  // not commit later: that write could recreate tabs a wipe just removed.
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
 
   const runGuarded = useCallback(
     (proceed: () => void) => {
@@ -192,7 +202,8 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     [commit, runGuarded],
   );
 
-  // The held navigation is moot once the text it protected is gone (a reload, a save that worked).
+  // The held navigation is dropped once the text it protected is gone (a reload, a save that
+  // worked): the member then sees the editor as it is and can repeat the step.
   useEffect(() => {
     if (held === null) return;
     return dirty.subscribe(() => {
@@ -214,18 +225,18 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     [held],
   );
 
-  const positions = useRef(new Map<string, ScrollPosition>());
-  const scroll = useMemo<TabScroll>(
-    () => ({
-      get: (tabId) => positions.current.get(tabId) ?? { top: 0, left: 0 },
-      set: (tabId, position) =>
-        positions.current.set(tabId, {
-          ...(positions.current.get(tabId) ?? { top: 0, left: 0 }),
-          ...position,
-        }),
-    }),
-    [],
-  );
+  const positions = useRef(new Map<string, ScrollPosition & { teamId: string }>());
+  const scroll = useMemo<TabScroll>(() => {
+    const read = (tabId: string, teamId: string) => {
+      const saved = positions.current.get(tabId);
+      return saved !== undefined && saved.teamId === teamId ? saved : { top: 0, left: 0, teamId };
+    };
+    return {
+      get: (tabId, teamId) => read(tabId, teamId),
+      set: (tabId, teamId, position) =>
+        positions.current.set(tabId, { ...read(tabId, teamId), ...position }),
+    };
+  }, []);
   // A closed tab's position is not kept: a reopened tab gets a new id and starts at the top.
   useEffect(() => {
     const open = new Set(state?.tabs.map((tab) => tab.id));

@@ -70,6 +70,16 @@ class DraftEditError extends Error {}
 
 type Layout = "list" | "board";
 
+/** The private-draft state every tab shares. */
+export type DraftState = {
+  mode: boolean;
+  busy: boolean;
+  message: { text: string; kind: "info" | "error" } | null;
+  setMode(mode: boolean): void;
+  setBusy(busy: boolean): void;
+  setMessage(message: { text: string; kind: "info" | "error" } | null): void;
+};
+
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
   main: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
@@ -159,8 +169,7 @@ export function TeamIssuesScreen({
   onPeekChange,
   scroll,
   workspace,
-  draftMode,
-  onDraftModeChange,
+  draftState,
 }: {
   tabId: string;
   teamId: string;
@@ -170,10 +179,18 @@ export function TeamIssuesScreen({
   onPeekChange(issueId: string | null): void;
   scroll: TabScroll;
   workspace: LocalRow | null;
-  /** Workspace-wide: switching tabs must never turn a member's private edits into live writes. */
-  draftMode: boolean;
-  onDraftModeChange(draftMode: boolean): void;
+  /**
+   * Workspace-wide, owned by the shell: switching tabs must never turn a member's private edits
+   * into live writes, nor re-enable Publish while an earlier one is still running.
+   */
+  draftState: DraftState;
 }) {
+  const { mode: draftMode, busy: draftBusy, message: draftMessage } = draftState;
+  const {
+    setMode: onDraftModeChange,
+    setBusy: setDraftBusy,
+    setMessage: setDraftMessage,
+  } = draftState;
   const scopeKey = `team:${teamId}`;
   const { engine, store } = useSyncEngine();
   const warm = useWarmScope(scopeKey);
@@ -188,10 +205,6 @@ export function TeamIssuesScreen({
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const [draftMessage, setDraftMessage] = useState<{ text: string; kind: "info" | "error" } | null>(
-    null,
-  );
   const [notice, setNotice] = useState<string | null>(null);
   const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
     open: false,
@@ -479,15 +492,15 @@ export function TeamIssuesScreen({
   // remembered position, restored when the region mounts (the tab was shown again).
   const listRef = useCallback(
     (element: HTMLDivElement | null) => {
-      if (element !== null) element.scrollTop = scroll.get(tabId).top;
+      if (element !== null) element.scrollTop = scroll.get(tabId, teamId).top;
     },
-    [scroll, tabId],
+    [scroll, tabId, teamId],
   );
   const boardRef = useCallback(
     (element: HTMLDivElement | null) => {
-      if (element !== null) element.scrollLeft = scroll.get(tabId).left;
+      if (element !== null) element.scrollLeft = scroll.get(tabId, teamId).left;
     },
-    [scroll, tabId],
+    [scroll, tabId, teamId],
   );
 
   // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
@@ -559,7 +572,7 @@ export function TeamIssuesScreen({
         ref={boardRef}
         role="region"
         aria-label="Issue board"
-        onScroll={(event) => scroll.set(tabId, { left: event.currentTarget.scrollLeft })}
+        onScroll={(event) => scroll.set(tabId, teamId, { left: event.currentTarget.scrollLeft })}
         {...stylex.props(styles.board)}
       >
         {boardColumns(cards, teamStatuses).map(({ status, items: column }) => (
@@ -586,7 +599,7 @@ export function TeamIssuesScreen({
         ref={listRef}
         role="region"
         aria-label="Issue list"
-        onScroll={(event) => scroll.set(tabId, { top: event.currentTarget.scrollTop })}
+        onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
         {...stylex.props(styles.scroll)}
       >
         {groupForList(cards, teamStatuses).map(({ status, items: group }) => (

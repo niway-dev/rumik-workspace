@@ -60,7 +60,7 @@ export type DescriptionFlushResult = "clean" | "saved" | "blocked";
  * in the editor (a conflict, a failed save, or offline), so the host must keep the editor or ask.
  */
 export type DescriptionEditorHandle = {
-  /** Typed text differs from the last loaded or saved body, or a save is still running. */
+  /** Typed text differs from the last loaded or saved body. A running save does not count. */
   isDirty(): boolean;
   flush(): Promise<DescriptionFlushResult>;
 };
@@ -232,12 +232,13 @@ export function DescriptionEditorView({
     if (!isDirty() && !inFlight.current) return "clean";
     // A conflict or an offline editor cannot save: the text stays only in the editor.
     if (blocked.current || (readOnlyRef.current && isDirty())) return "blocked";
-    if (inFlight.current) {
-      await (running.current ?? Promise.resolve());
-      // Text typed while that save ran, with no blur to queue its own, still needs a save.
-      if (isDirty() && !blocked.current && !lastFailed.current) await save();
-    } else {
-      await save();
+    // Text typed while a save ran, with no blur to queue its own, still needs a save: go again
+    // until the editor is clean, or a save fails or hits a conflict. Bounded, so a member who keeps
+    // typing cannot hold the navigation forever.
+    for (let round = 0; round < 3; round += 1) {
+      if (inFlight.current) await (running.current ?? Promise.resolve());
+      else await save();
+      if (!isDirty() || blocked.current || lastFailed.current) break;
     }
     return isDirty() || blocked.current ? "blocked" : "saved";
   };
