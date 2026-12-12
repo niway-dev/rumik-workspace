@@ -9,6 +9,7 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
+import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -42,7 +43,15 @@ export function DesktopShell() {
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const statuses = useReplicaRows("statuses");
-  const { state: tabsState, active, dispatch, scroll } = useDesktopTabs();
+  const {
+    state: tabsState,
+    active,
+    dispatch,
+    scroll,
+    searchFocusTabId,
+    clearSearchFocus,
+  } = useDesktopTabs();
+  useDesktopShortcuts();
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -191,6 +200,8 @@ export function DesktopShell() {
               scroll={scroll}
               workspace={workspace}
               draftState={draft}
+              focusSearch={searchFocusTabId === active.tab.id}
+              onSearchFocused={clearSearchFocus}
             />
           ) : warmTeams.length === 0 ? (
             <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>

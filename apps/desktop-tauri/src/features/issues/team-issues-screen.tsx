@@ -173,6 +173,8 @@ export function TeamIssuesScreen({
   scroll,
   workspace,
   draftState,
+  focusSearch = false,
+  onSearchFocused,
 }: {
   tabId: string;
   teamId: string;
@@ -192,6 +194,9 @@ export function TeamIssuesScreen({
    * into live writes, nor re-enable Publish while an earlier one is still running.
    */
   draftState: DraftState;
+  /** The new-tab shortcut opened this tab: the header search takes focus (once). */
+  focusSearch?: boolean;
+  onSearchFocused?: () => void;
 }) {
   const { mode: draftMode, busy: draftBusy, message: draftMessage } = draftState;
   const {
@@ -658,7 +663,12 @@ export function TeamIssuesScreen({
                   Board
                 </Button>
               </div>
-              <SearchField value={text} onChange={setText} />
+              <SearchField
+                value={text}
+                onChange={setText}
+                autoFocus={focusSearch}
+                onAutoFocused={onSearchFocused}
+              />
               <Button size="sm" disabled={!canCreate} onClick={openNewIssue}>
                 New issue
               </Button>

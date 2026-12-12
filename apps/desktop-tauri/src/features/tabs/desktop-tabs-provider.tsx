@@ -67,6 +67,14 @@ export type DesktopTabsApi = {
   titles: ReadonlyMap<string, string>;
   /** Ids of the tabs whose team the member lost or never had (their title is a placeholder). */
   lostTabs: ReadonlySet<string>;
+  /**
+   * The tab whose header search should take focus once it is on screen: the new-tab shortcut asks
+   * for it before the tab exists (a guarded switch commits later), and the screen clears it when
+   * it has focused the box.
+   */
+  searchFocusTabId: string | null;
+  requestSearchFocus(tabId: string): void;
+  clearSearchFocus(): void;
 };
 
 const DesktopTabsContext = createContext<DesktopTabsApi | null>(null);
@@ -181,6 +189,10 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     },
     [profile],
   );
+
+  const [searchFocusTabId, setSearchFocusTabId] = useState<string | null>(null);
+  const requestSearchFocus = useCallback((tabId: string) => setSearchFocusTabId(tabId), []);
+  const clearSearchFocus = useCallback(() => setSearchFocusTabId(null), []);
 
   const dirty = useMemo(createTabDirtyRegistry, []);
   const [held, setHeld] = useState<{ proceed: () => void } | null>(null);
@@ -300,8 +312,23 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       scroll,
       titles,
       lostTabs,
+      searchFocusTabId,
+      requestSearchFocus,
+      clearSearchFocus,
     }),
-    [state, dispatch, runGuarded, pendingLeave, dirty, scroll, titles, lostTabs],
+    [
+      state,
+      dispatch,
+      runGuarded,
+      pendingLeave,
+      dirty,
+      scroll,
+      titles,
+      lostTabs,
+      searchFocusTabId,
+      requestSearchFocus,
+      clearSearchFocus,
+    ],
   );
 
   return <DesktopTabsContext.Provider value={api}>{children}</DesktopTabsContext.Provider>;

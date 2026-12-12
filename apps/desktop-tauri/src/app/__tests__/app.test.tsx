@@ -102,4 +102,34 @@ describe("window chrome", () => {
     expect(screen.queryByText("settings area")).not.toBeInTheDocument();
     expect(screen.getByText("gate area")).toBeVisible();
   });
+
+  describe("Ctrl+, signed out (AC10)", () => {
+    const chord = () => fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+
+    it("toggles the strip's Settings, like its button", async () => {
+      renderApp();
+      chord();
+      expect(await screen.findByText("settings area")).toBeVisible();
+      chord();
+      expect(screen.queryByText("settings area")).not.toBeInTheDocument();
+    });
+
+    it("does nothing once a tab bar is there: the shell opens Settings as a tab", async () => {
+      gate.signedIn = true;
+      renderApp();
+      await screen.findByRole("tablist", { name: "Workspace tabs" });
+      chord();
+      expect(screen.queryByText("settings area")).not.toBeInTheDocument();
+    });
+
+    it("does nothing while a dialog is open", () => {
+      renderApp();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.append(dialog);
+      chord();
+      dialog.remove();
+      expect(screen.queryByText("settings area")).not.toBeInTheDocument();
+    });
+  });
 });

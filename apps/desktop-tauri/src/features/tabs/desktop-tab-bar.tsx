@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -9,12 +10,14 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslations } from "@rumik/i18n";
-import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { useReplicaRows } from "@rumik/sync-react";
 import { TeamMark } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
+import { TAB_PANEL_ID, tabDomId } from "./tab-dom";
+import { useFocusAfterClose, useNewTabTeam } from "./use-tab-helpers";
 import {
   canGoBack,
   canGoForward,
@@ -24,9 +27,7 @@ import {
 } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
 
-/** The tab panel is the screen under the bar: one panel, because only the active tab is mounted. */
-export const TAB_PANEL_ID = "wpanel";
-export const tabDomId = (tabId: string) => `wtab-${tabId}`;
+export { TAB_PANEL_ID, tabDomId };
 
 const styles = stylex.create({
   bar: {
@@ -216,41 +217,14 @@ export function DesktopTabBar() {
   const dirty = useTabsDirty();
   const t = useTranslations("tabs");
   const teams = useReplicaRows("teams");
-  const scopes = useReplicaScopes();
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
-  // After a close, focus goes to the neighbor once the tab is really gone (a held close may not be).
-  const afterClose = useRef<{ closed: string; next: string } | null>(null);
+  const afterClose = useFocusAfterClose();
 
   const teamKeys = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
-  // The team a new tab opens on: the active tab's, else any tab's, else the first warm team. A
-  // team the member lost is never a candidate, so a new tab never opens as "Unavailable".
-  const newTabTeam = useMemo(() => {
-    const warm = new Set(scopes?.warm ?? []);
-    const fromTabs = [
-      active,
-      ...(state?.tabs.map((tab) => ({ location: currentLocation(tab) })) ?? []),
-    ]
-      .map((entry) => entry?.location)
-      .find((location) => location?.kind === "team-issues" && warm.has(`team:${location.teamId}`));
-    if (fromTabs?.kind === "team-issues") return fromTabs.teamId;
-    return (
-      (teams ?? [])
-        .filter((team) => warm.has(`team:${team.id}`))
-        .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")))[0]?.id ??
-      null
-    );
-  }, [active, state, teams, scopes]);
-
-  useEffect(() => {
-    const pending = afterClose.current;
-    if (pending === null || state === null) return;
-    if (state.tabs.some((tab) => tab.id === pending.closed)) return;
-    afterClose.current = null;
-    document.getElementById(tabDomId(pending.next))?.focus();
-  }, [state]);
+  const newTabTeam = useNewTabTeam();
 
   // The tab that gets focus once the menu has unmounted (the acted-on tab, or a new duplicate).
   const focusAfterMenu = useRef<string | null>(null);
