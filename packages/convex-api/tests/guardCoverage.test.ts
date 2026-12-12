@@ -12,6 +12,7 @@ type RegisteredFunction = ((...args: never[]) => unknown) & {
  * Only public registered functions matter here: Convex stamps `isPublic` on `query`, `mutation` and
  * `action`, and `isInternal` on their internal variants (ignored). `httpAction` stamps `isHttp`,
  * neither flag, so routes registered on `convex/http.ts` are NOT covered by this check.
+ * Routes registered on convex/http.ts are checked by tests/agentRoutes.test.ts
  */
 function isPublicFunction(value: unknown): value is RegisteredFunction {
   return typeof value === "function" && (value as RegisteredFunction).isPublic === true;

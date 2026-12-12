@@ -3,7 +3,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput } from "../lib/guard";
-import { assertKeepsAnOwner, requireAdmin, requireOwner } from "./access";
+import { assertKeepsAnOwner, requireAdmin, requireMemberActor, requireOwner } from "./access";
 
 type Role = Doc<"members">["role"];
 
@@ -18,6 +18,7 @@ type WriteCtx = {
 
 /** Members of this workspace that are not removed, by display name then id. `email` is admin-only. */
 export async function listMembers(ctx: ReadCtx, access: Access) {
+  requireMemberActor(access);
   const rows: Doc<"members">[] = [];
   for (const status of ["active", "suspended"] as const) {
     rows.push(
@@ -88,6 +89,7 @@ export async function updateMemberRole(
   access: Access,
   input: { memberId: string; role: Role },
 ): Promise<null> {
+  requireMemberActor(access);
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireOwner(access);
   if (target.role === input.role) return null;
@@ -103,6 +105,7 @@ export async function suspendMember(
   access: Access,
   input: { memberId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireMayActOn(access, target);
   if (target.status === "suspended") return null;
@@ -116,6 +119,7 @@ export async function reactivateMember(
   access: Access,
   input: { memberId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireMayActOn(access, target);
   if (target.status === "active") return null;
@@ -129,6 +133,7 @@ export async function removeMember(
   access: Access,
   input: { memberId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireMayActOn(access, target);
   await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "remove");

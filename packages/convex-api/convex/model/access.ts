@@ -3,6 +3,17 @@ import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 
+/**
+ * Governance (who has access, roles, rules, identity) is a member's act: an agent acts for its
+ * delegator but never changes them. The first statement of every governance operation, before it
+ * loads any row, so a refused agent learns nothing about which ids exist.
+ */
+export function requireMemberActor(access: Access): void {
+  if (access.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+}
+
 /** Owner or admin. */
 export function requireAdmin(access: Access): void {
   if (!access.isAdmin) throw appError("FORBIDDEN", "Admin role required");
