@@ -34,7 +34,7 @@ import {
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
-import { useDesktopDraft } from "./use-desktop-draft";
+import { DraftActionError, useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
   boardColumns,
@@ -528,7 +528,10 @@ export function TeamIssuesScreen({
       setDraftMessage({ text: done, kind: "info" });
     } catch (error) {
       setDraftMessage({
-        text: publishFailureCopy(errorData(error), errorMessage(error)),
+        text: publishFailureCopy(
+          errorData(error),
+          error instanceof DraftActionError ? error.message : errorMessage(error),
+        ),
         kind: "error",
       });
     } finally {
@@ -551,13 +554,16 @@ export function TeamIssuesScreen({
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,
+    // A draft create has no row to peek at yet: clicking it must not select it, close a peek or
+    // open a tab.
     onOpen: (event?: MouseEvent<HTMLElement>) => {
+      if (item.draft) return;
       if (event !== undefined && (event.metaKey || event.ctrlKey)) onOpenIssueInNewTab(item.id);
       else if (fromSearch) onFocusIssue(item.id);
       else open(item.id);
     },
     onAuxClick: (event: MouseEvent<HTMLElement>) => {
-      if (event.button !== 1) return;
+      if (item.draft || event.button !== 1) return;
       event.preventDefault();
       onOpenIssueInNewTab(item.id);
     },

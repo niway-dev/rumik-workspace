@@ -17,6 +17,9 @@ import {
 } from "@rumik/sync-react";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
+/** A refusal with its own reason, shown to the member as is (`errorMessage` hides plain errors). */
+export class DraftActionError extends Error {}
+
 export type DesktopDraft = {
   /** The member's `user:<memberId>` scope; `null` until the server has granted it. */
   userScope: string | null;
@@ -131,18 +134,33 @@ export function useDesktopDraft(workspaceId: string | null): DesktopDraft {
     [engine, store, serial, userScope, workspaceId],
   );
 
-  const act = (name: "publishChangeset" | "discardChangeset") => async (): Promise<unknown> => {
-    if (workspaceId === null || changeset === null) throw new Error("There is no open draft.");
-    // The server knows only what the outbox has pushed: publishing earlier would miss ops, or
-    // name a changeset it has not created yet.
-    if ((await store.listOutbox()).some((item) => item.scopeKey === userScope)) {
-      throw new Error("Your draft is still syncing. Try again in a moment.");
-    }
-    const args = { workspaceId, operationId: newLogicalId(), changesetId: changeset.changesetId };
-    return name === "publishChangeset"
-      ? client.mutation(api.changesets.publishChangeset, args)
-      : client.mutation(api.changesets.discardChangeset, args);
-  };
+  const act = (name: "publishChangeset" | "discardChangeset") => (): Promise<unknown> =>
+    // Behind the appends in flight: the outbox check below must see an op that is still being
+    // queued, or the publish would leave it out and send it to a closed changeset.
+    serial(async () => {
+      if (workspaceId === null || changeset === null) {
+        throw new DraftActionError("There is no open draft.");
+      }
+      // A mutation sent while the socket is down is held by the client and fires on reconnect,
+      // where it can race with the queued writes.
+      if (!client.connectionState().isWebSocketConnected) {
+        throw new DraftActionError("You're offline. Publish and Discard need a connection.");
+      }
+      // The server knows only what the outbox has pushed: publishing earlier would miss ops, or
+      // name a changeset it has not created yet.
+      if ((await store.listOutbox()).some((item) => item.scopeKey === userScope)) {
+        throw new DraftActionError("Your draft is still syncing. Try again in a moment.");
+      }
+      const args = { workspaceId, operationId: newLogicalId(), changesetId: changeset.changesetId };
+      const result =
+        name === "publishChangeset"
+          ? await client.mutation(api.changesets.publishChangeset, args)
+          : await client.mutation(api.changesets.discardChangeset, args);
+      // The changeset is closed on the server: pull it now, so a following edit does not append
+      // to a draft this device still shows as open.
+      await engine.syncOnce().catch(() => {});
+      return result;
+    });
 
   return {
     userScope,

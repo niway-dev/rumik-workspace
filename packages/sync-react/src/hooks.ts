@@ -97,6 +97,9 @@ export function useSyncStatus(): SyncStatus {
 
 const NO_ITEMS: RejectedItem[] = [];
 
+/** Tables whose optimistic rows carry the `pendingOperationId` of the write that made them. */
+const OPTIMISTIC_DRAFT_TABLES = ["changesets", "changesetOps"];
+
 export function useRejected(): {
   items: RejectedItem[];
   dismiss(operationId: string): Promise<void>;
@@ -105,6 +108,22 @@ export function useRejected(): {
   const items = useReaderKey(rejectedKey(), () => store.listRejected());
   return {
     items: items ?? NO_ITEMS,
-    dismiss: (operationId) => engine.dismissRejected(operationId),
+    dismiss: async (operationId) => {
+      // A rejected write leaves its optimistic rows behind, hidden only while it sits in the
+      // rejected list (`openChangesetOf`). Dismissing it ends that, so the rows go first: else a
+      // draft whose `createChangeset` was refused would come back as a changeset that does not
+      // exist, and every later edit would append to it.
+      const item = (await store.listRejected()).find((entry) => entry.operationId === operationId);
+      if (item !== undefined) {
+        const deletes: { table: string; id: string }[] = [];
+        for (const table of OPTIMISTIC_DRAFT_TABLES) {
+          for (const row of await store.listRows(table, { scopeKey: item.scopeKey })) {
+            if (row.data.pendingOperationId === operationId) deletes.push({ table, id: row.id });
+          }
+        }
+        if (deletes.length > 0) await store.applyBatch({ upserts: [], deletes });
+      }
+      await engine.dismissRejected(operationId);
+    },
   };
 }
