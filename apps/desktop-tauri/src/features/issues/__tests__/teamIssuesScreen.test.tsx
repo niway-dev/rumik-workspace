@@ -219,6 +219,17 @@ describe("the sidebar and the team", () => {
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
   });
 
+  it("shows the team as degraded, with creating disabled, until the workspace row syncs", async () => {
+    const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "workspaces") });
+    const { refresh } = await renderShell({ store });
+    const create = await screen.findByRole("button", { name: "New issue" });
+    expect(create).toBeDisabled();
+
+    await store.applyBatch({ upserts: ROWS.filter((r) => r.table === "workspaces"), deletes: [] });
+    await refresh();
+    await waitFor(() => expect(screen.getByRole("button", { name: "New issue" })).toBeEnabled());
+  });
+
   it("tells a member who is in no team", async () => {
     const store = await seedStore({ scopes: ["ws"] });
     await renderShell({ store });
