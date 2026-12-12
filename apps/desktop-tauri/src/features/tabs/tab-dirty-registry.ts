@@ -44,8 +44,11 @@ export function createTabDirtyRegistry(): TabDirtyRegistry {
     async flushAll() {
       const results = await Promise.all(
         [...entries].map((entry) =>
-          // A flush that throws counts as blocked: the typed text must never be dropped silently.
-          entry.flush().catch((): DescriptionFlushResult => "blocked"),
+          // A flush that throws, or rejects, counts as blocked: the typed text must never be
+          // dropped silently. Starting it inside a promise also catches a synchronous throw.
+          Promise.resolve()
+            .then(() => entry.flush())
+            .catch((): DescriptionFlushResult => "blocked"),
         ),
       );
       if (results.includes("blocked")) return "blocked";
