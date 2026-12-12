@@ -1,12 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
 import { SettingsPage } from "@/features/settings/settings-page";
+import type { DesktopLocation } from "@/features/tabs/desktop-location";
+import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
 import { createTabId } from "@/features/tabs/tabs-storage";
+import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
@@ -32,12 +36,13 @@ function DesktopSyncFooter() {
  * whole workspace shares (draft mode) lives here.
  */
 export function DesktopShell() {
+  const t = useTranslations();
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const statuses = useReplicaRows("statuses");
-  const { active, dispatch, scroll } = useDesktopTabs();
+  const { state: tabsState, active, dispatch, scroll } = useDesktopTabs();
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -68,18 +73,24 @@ export function DesktopShell() {
     [statuses],
   );
 
-  const select = (id: string) =>
-    dispatch({
-      type: "go",
-      // The layout is the member's, not the team's: it carries over to the next team.
-      location: {
-        kind: "team-issues",
-        teamId: id,
-        layout: location?.kind === "team-issues" ? location.layout : "list",
-        peekIssueId: null,
-      },
-      id: createTabId(),
-    });
+  // The layout is the member's, not the team's: it carries over to the next team.
+  const teamLocation = (id: string): DesktopLocation => ({
+    kind: "team-issues",
+    teamId: id,
+    layout: location?.kind === "team-issues" ? location.layout : "list",
+    peekIssueId: null,
+  });
+  // A sidebar click focuses the tab already showing the place, else moves this tab there. A
+  // mod-click or a middle click is the member asking for one more tab.
+  const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
+    event !== undefined && (event.metaKey || event.ctrlKey)
+      ? dispatch({ type: "new-tab", location: place, id: createTabId() })
+      : dispatch({ type: "go", location: place, id: createTabId() });
+  const openInNewTab = (place: DesktopLocation, event: MouseEvent) => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    dispatch({ type: "new-tab", location: place, id: createTabId() });
+  };
 
   const sections: SidebarSection[] = [
     {
@@ -94,55 +105,98 @@ export function DesktopShell() {
           icon: <TeamMark teamKey={String(team.data.key ?? "")} open={open > 0} />,
           count: open,
           selected: team.id === currentId,
-          onClick: () => select(team.id),
+          onClick: (event) => openPlace(teamLocation(team.id), event),
+          onAuxClick: (event) => openInNewTab(teamLocation(team.id), event),
         };
       }),
+    },
+    {
+      items: [
+        {
+          label: t("settings.title"),
+          selected: location?.kind === "settings",
+          onClick: (event) => openPlace({ kind: "settings" }, event),
+          onAuxClick: (event) => openInNewTab({ kind: "settings" }, event),
+        },
+      ],
     },
   ];
 
   return (
-    <AppShell
-      fill
-      sidebar={
-        <RumikSidebar
-          workspaceName={
-            typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-          }
-          sections={sections}
-          footer={
-            <>
-              <DesktopSyncFooter />
-              <AccountMenu />
-            </>
-          }
-        />
-      }
-    >
-      <LeaveBar />
-      {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
-        <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
-          <SettingsPage />
+    <>
+      <ChromeTabBarSlot present={tabsState !== null}>
+        <DesktopTabBar />
+      </ChromeTabBarSlot>
+      <AppShell
+        fill
+        sidebar={
+          <RumikSidebar
+            workspaceName={
+              typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+            }
+            sections={sections}
+            footer={
+              <>
+                <DesktopSyncFooter />
+                <AccountMenu />
+              </>
+            }
+          />
+        }
+      >
+        <LeaveBar />
+        <div
+          id={TAB_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={active === null ? undefined : tabDomId(active.tab.id)}
+          style={{
+            display: "flex",
+            flex: "1 1 0",
+            flexDirection: "column",
+            minHeight: 0,
+            minWidth: 0,
+          }}
+        >
+          {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
+            <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
+              <SettingsPage />
+            </div>
+          ) : active !== null && location?.kind === "team-issues" ? (
+            <TeamIssuesScreen
+              key={`${active.tab.id}|${location.teamId}`}
+              tabId={active.tab.id}
+              teamId={location.teamId}
+              layout={location.layout}
+              peekId={location.peekIssueId}
+              onLayoutChange={(layout) =>
+                dispatch({ type: "replace", location: { ...location, layout } })
+              }
+              onPeekChange={(peekIssueId) =>
+                dispatch({ type: "replace", location: { ...location, peekIssueId } })
+              }
+              onFocusIssue={(issueId) =>
+                dispatch({
+                  type: "go",
+                  location: { ...location, peekIssueId: issueId },
+                  id: createTabId(),
+                })
+              }
+              onOpenIssueInNewTab={(issueId) =>
+                dispatch({
+                  type: "new-tab",
+                  location: { ...location, peekIssueId: issueId },
+                  id: createTabId(),
+                })
+              }
+              scroll={scroll}
+              workspace={workspace}
+              draftState={draft}
+            />
+          ) : warmTeams.length === 0 ? (
+            <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
+          ) : null}
         </div>
-      ) : active !== null && location?.kind === "team-issues" ? (
-        <TeamIssuesScreen
-          key={`${active.tab.id}|${location.teamId}`}
-          tabId={active.tab.id}
-          teamId={location.teamId}
-          layout={location.layout}
-          peekId={location.peekIssueId}
-          onLayoutChange={(layout) =>
-            dispatch({ type: "replace", location: { ...location, layout } })
-          }
-          onPeekChange={(peekIssueId) =>
-            dispatch({ type: "replace", location: { ...location, peekIssueId } })
-          }
-          scroll={scroll}
-          workspace={workspace}
-          draftState={draft}
-        />
-      ) : warmTeams.length === 0 ? (
-        <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
-      ) : null}
-    </AppShell>
+      </AppShell>
+    </>
   );
 }

@@ -46,5 +46,21 @@
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
     "unsavedDescription": "Tu descripción sin guardar",
     "close": "Cerrar panel"
+  },
+  "tabs": {
+    "back": "Atrás en esta pestaña",
+    "forward": "Adelante en esta pestaña",
+    "list": "Pestañas del espacio de trabajo",
+    "newTab": "Nueva pestaña",
+    "close": "Cerrar {title}",
+    "unsaved": "Cambios sin guardar",
+    "menu": {
+      "label": "Acciones de la pestaña",
+      "pin": "Fijar pestaña",
+      "unpin": "Desfijar pestaña",
+      "duplicate": "Duplicar pestaña",
+      "close": "Cerrar pestaña",
+      "closeOthers": "Cerrar las demás pestañas"
+    }
   }
 }

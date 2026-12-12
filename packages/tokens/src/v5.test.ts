@@ -15,6 +15,7 @@ import {
 
 const V5_KEYS = [
   "side",
+  "chrome",
   "bg",
   "col",
   "surf",
