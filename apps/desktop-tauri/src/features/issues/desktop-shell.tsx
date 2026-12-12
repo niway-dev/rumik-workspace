@@ -40,7 +40,7 @@ export function DesktopShell() {
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const statuses = useReplicaRows("statuses");
-  const { active, dispatch, scroll } = useDesktopTabs();
+  const { state: tabsState, active, dispatch, scroll } = useDesktopTabs();
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -122,7 +122,7 @@ export function DesktopShell() {
 
   return (
     <>
-      <ChromeTabBarSlot>
+      <ChromeTabBarSlot present={tabsState !== null}>
         <DesktopTabBar />
       </ChromeTabBarSlot>
       <AppShell
