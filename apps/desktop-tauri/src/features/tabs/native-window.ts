@@ -51,14 +51,19 @@ export function onCloseTabRequested(listener: () => void): () => void {
 export function onFullscreenChange(listener: (fullscreen: boolean) => void): () => void {
   if (!isTauri()) return () => {};
   let live = true;
+  // A resize drag fires many events, each starting a read: only the newest read may report, so a
+  // slow older one cannot put a stale value back.
+  let latest = 0;
   const current = getCurrentWindow();
-  const read = () =>
-    current.isFullscreen().then(
+  const read = () => {
+    const mine = ++latest;
+    return current.isFullscreen().then(
       (fullscreen) => {
-        if (live) listener(fullscreen);
+        if (live && mine === latest) listener(fullscreen);
       },
       () => {},
     );
+  };
   void read();
   const unlisten = current.onResized(() => void read());
   return () => {
