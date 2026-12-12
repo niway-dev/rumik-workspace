@@ -8,6 +8,8 @@ export type WebReplica = {
   restored: number;
   /** Takes over the outboxes of tabs closed since; resolves with how many. */
   adopt(): Promise<number>;
+  /** What to do when a tab that was still open closes and its queue is adopted (run a sync round). */
+  setOnAdopted(handler: (() => void) | null): void;
   /** Releases this tab's lock so another tab can adopt what is still queued. */
   close(): Promise<void>;
 };
@@ -26,12 +28,20 @@ export async function openWebReplica(
   isCancelled: () => boolean,
 ): Promise<WebReplica> {
   try {
-    const store = await IndexedDbLocalStore.open({ ...profile, adoptOnOpen: false });
+    let onAdopted: (() => void) | null = null;
+    const store = await IndexedDbLocalStore.open({
+      ...profile,
+      adoptOnOpen: false,
+      onAdopted: () => onAdopted?.(),
+    });
     const restored = isCancelled() ? 0 : await store.adoptOrphans();
     return {
       store,
       restored,
       adopt: () => store.adoptOrphans(),
+      setOnAdopted: (handler) => {
+        onAdopted = handler;
+      },
       close: () => store.close(),
     };
   } catch (error) {
@@ -40,6 +50,7 @@ export async function openWebReplica(
       store: new MemoryLocalStore(),
       restored: 0,
       adopt: async () => 0,
+      setOnAdopted: () => {},
       close: async () => {},
     };
   }

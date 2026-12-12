@@ -25,7 +25,14 @@ export function SyncProvider({
   children: ReactNode;
 }) {
   const { session } = useSession();
-  const userId = session?.user.id;
+  // `getSession` answers null on a network error, and an expired session refetches on focus: a
+  // member who was seen stays the owner of this replica until a different member shows up or the
+  // route unmounts. Sign-out empties the replica itself (`signOutLocal`).
+  const sessionUserId = session?.user.id;
+  const [userId, setUserId] = useState(sessionUserId);
+  useEffect(() => {
+    if (sessionUserId !== undefined) setUserId(sessionUserId);
+  }, [sessionUserId]);
   const [replica, setReplica] = useState<WebReplica | null>(null);
 
   useEffect(() => {
@@ -94,9 +101,11 @@ function ReplicaSyncProvider({
       window.removeEventListener("offline", sync);
     };
   }, [engine]);
-  // A tab that closed or reloaded releases its lock late or after this one opened: take over what
-  // it left queued whenever this tab comes back to the front or the network returns.
+  // A tab that was still open when this one started is adopted by the store the moment it closes.
+  // Anything else that slipped by (a lock released late) is picked up whenever this tab comes back
+  // to the front or the network returns.
   useEffect(() => {
+    replica.setOnAdopted(() => void engine.syncOnce());
     const adopt = () => {
       void replica.adopt().then((adopted) => {
         if (adopted > 0) void engine.syncOnce();
@@ -108,6 +117,7 @@ function ReplicaSyncProvider({
     window.addEventListener("online", adopt);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      replica.setOnAdopted(null);
       window.removeEventListener("online", adopt);
       document.removeEventListener("visibilitychange", onVisible);
     };

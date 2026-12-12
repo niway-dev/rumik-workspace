@@ -343,10 +343,10 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
   });
 }
 
-/** The Web Locks behavior the store uses: exclusive named locks, `ifAvailable`, release on return. */
+/** The Web Locks behavior the store uses: exclusive named locks, `ifAvailable`, `signal`, a FIFO queue. */
 export class FakeLocks implements LockManagerLike {
   private held = new Set<string>();
-  private waiting = new Map<string, (() => void)[]>();
+  private waiting = new Map<string, { grant: () => void }[]>();
 
   isHeld(name: string): boolean {
     return this.held.has(name);
@@ -354,13 +354,21 @@ export class FakeLocks implements LockManagerLike {
 
   async request<T>(
     name: string,
-    options: { ifAvailable?: boolean },
+    options: { ifAvailable?: boolean; signal?: AbortSignal },
     callback: (lock: object | null) => Promise<T> | T,
   ): Promise<T> {
     if (this.held.has(name)) {
       if (options.ifAvailable === true) return callback(null);
-      await new Promise<void>((resolve) => {
-        this.waiting.set(name, [...(this.waiting.get(name) ?? []), resolve]);
+      await new Promise<void>((resolve, reject) => {
+        const entry = { grant: resolve };
+        this.waiting.set(name, [...(this.waiting.get(name) ?? []), entry]);
+        options.signal?.addEventListener("abort", () => {
+          this.waiting.set(
+            name,
+            (this.waiting.get(name) ?? []).filter((other) => other !== entry),
+          );
+          reject(new DOMException("The request was aborted", "AbortError"));
+        });
       });
     }
     this.held.add(name);
@@ -368,7 +376,7 @@ export class FakeLocks implements LockManagerLike {
       return await callback({ name });
     } finally {
       this.held.delete(name);
-      this.waiting.get(name)?.shift()?.();
+      this.waiting.get(name)?.shift()?.grant();
     }
   }
 }

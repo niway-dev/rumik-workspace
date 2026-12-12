@@ -386,6 +386,22 @@ describe("syncEngine apply rules", () => {
 });
 
 describe("syncEngine", () => {
+  it("counts the changes already queued before the first pull answers", async () => {
+    const { store, transport, engine } = setup();
+    await store.enqueue(pending("w1", "team:A", 1));
+    await store.enqueue(pending("w2", "team:A", 2));
+    const pendingAtEachPull: number[] = [];
+    transport.onPull = () => {
+      pendingAtEachPull.push(engine.getStatus().pending);
+      return emptyPull(0, []);
+    };
+
+    await engine.syncOnce();
+
+    // The first pull answers before any push: the footer already counts what was restored.
+    expect(pendingAtEachPull[0]).toBe(2);
+  });
+
   it("syncEngine purges a lost scope before pushing", async () => {
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 5, "team:A": 3, "team:B": 4 });

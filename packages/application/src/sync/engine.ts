@@ -434,6 +434,8 @@ export function createSyncEngine(deps: {
   async function runRound(): Promise<void> {
     setStatus({ state: "syncing" });
     try {
+      // The queue may hold changes restored from a previous load: count them before the first pull.
+      await refreshCounts();
       let last = { repeat: false, hasMore: false };
       for (let round = 0; round < MAX_ROUNDS; round += 1) {
         last = await pass();

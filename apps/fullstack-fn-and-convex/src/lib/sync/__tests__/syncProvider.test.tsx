@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
-import { render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ISyncTransport } from "@rumik/domain/repositories";
 import { IndexedDbLocalStore } from "@rumik/infra-sync";
@@ -8,12 +9,15 @@ import { useSyncStatus } from "@rumik/sync-react";
 
 const calls: { fn: string; args: Record<string, unknown> }[] = [];
 let online = true;
+let holdPull: Promise<void> | null = null;
+let currentSession: { user: { id: string } } | null = { user: { id: "u1" } };
 
 // The Convex transport is replaced by one that records pushes; the store and engine are real.
 vi.mock("@rumik/infra-sync", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rumik/infra-sync")>()),
   createConvexSyncTransport: (): ISyncTransport => ({
     pull: async () => {
+      await holdPull;
       if (!online)
         throw new (await import("@rumik/domain/repositories")).TransportError("OFFLINE", "offline");
       return { kind: "ok", accessVersion: 0, scopes: [] };
@@ -31,7 +35,7 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
 }));
 vi.mock("convex/react", () => ({ useConvex: () => ({}) }));
 vi.mock("@/hooks/use-session", () => ({
-  useSession: () => ({ session: { user: { id: "u1" } } }),
+  useSession: () => ({ session: currentSession }),
 }));
 vi.mock("@/env/client", () => ({ env: { VITE_CONVEX_URL: "https://dev.convex.cloud" } }));
 
@@ -45,7 +49,7 @@ function Pending() {
   return <p data-testid="pending">{pending}</p>;
 }
 
-async function leaveQueued(workspaceId = "w1", userId = "u1") {
+async function leaveQueued(workspaceId = "w1", userId = "u1", keepOpen = false) {
   const tab = await IndexedDbLocalStore.open({ ...profile, workspaceId, userId, locks });
   await tab.enqueue({
     operationId: "op-typed",
@@ -55,12 +59,15 @@ async function leaveQueued(workspaceId = "w1", userId = "u1") {
     createdAt: 1,
     attempts: 0,
   });
-  await tab.close();
+  if (!keepOpen) await tab.close();
+  return tab;
 }
 
 beforeEach(() => {
   calls.length = 0;
   online = true;
+  holdPull = null;
+  currentSession = { user: { id: "u1" } };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
 });
 afterEach(async () => {
@@ -97,6 +104,84 @@ describe("SyncProvider keeps the queued changes across a reload (AC22)", () => {
     );
     await waitFor(() => expect(screen.getByTestId("pending")).toHaveTextContent("1"));
     expect(calls).toHaveLength(0);
+  });
+
+  it("counts the restored edits before the first pull answers", async () => {
+    let release = () => {};
+    holdPull = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await leaveQueued();
+    render(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("pending")).toHaveTextContent("1"));
+    release();
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it("restores the queue once under StrictMode, whose first mount must not take it", async () => {
+    await leaveQueued();
+    render(
+      <StrictMode>
+        <SyncProvider workspaceId="w1">
+          <Pending />
+        </SyncProvider>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("adopts the queue of a tab that was open at load as soon as it closes", async () => {
+    const other = await leaveQueued("w1", "u1", true);
+    render(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await screen.findByTestId("pending");
+    expect(calls).toHaveLength(0);
+    await act(async () => {
+      await other.close();
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it("adopts a queue left while the tab was open when the tab is shown again", async () => {
+    render(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await screen.findByTestId("pending");
+    await leaveQueued();
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it("keeps the replica when the session answers null for a moment", async () => {
+    await leaveQueued();
+    online = false;
+    const view = render(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("pending")).toHaveTextContent("1"));
+    currentSession = null;
+    view.rerender(
+      <SyncProvider workspaceId="w1">
+        <Pending />
+      </SyncProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId("pending")).toHaveTextContent("1");
   });
 
   it("does not hand another workspace's queue to this one", async () => {

@@ -205,15 +205,17 @@ describe("IndexedDbLocalStore tabs (AC23)", () => {
     expect((await tabB.getRow("issues", "i1"))?.data.title).toBe("queued");
   });
 
-  it("adopts a tab that closes after this one opened", async () => {
+  it("adopts a tab that closes after this one opened, without being asked again", async () => {
     const w = world();
     const tabA = await open(w);
     await tabA.enqueue(item("op1"));
-    const tabB = await open(w);
+    const onAdopted = vi.fn();
+    const tabB = await open(w, { onAdopted });
     expect(await tabB.adoptOrphans()).toBe(0);
+    expect(onAdopted).not.toHaveBeenCalled();
 
     await tabA.close();
-    expect(await tabB.adoptOrphans()).toBe(1);
+    await vi.waitFor(() => expect(onAdopted).toHaveBeenCalledTimes(1));
     expect(await ids(tabB)).toEqual(["op1"]);
   });
 
@@ -280,6 +282,20 @@ describe("IndexedDbLocalStore tabs (AC23)", () => {
     expect(held()).toBe(false);
   });
 
+  it("writes what was asked just before close, even when the change is still in flight", async () => {
+    const w = world();
+    const tab = await open(w);
+    await tab.enqueue(item("op1", 1));
+    const queued = tab.enqueue(item("op2", 2), issueRow("i2", "typed just before closing"));
+    const removed = tab.removeOutbox("op1");
+    const closed = tab.close();
+    await Promise.all([queued, removed, closed]);
+
+    const next = await open(w);
+    expect(await ids(next)).toEqual(["op2"]);
+    expect((await next.getRow("issues", "i2"))?.data.title).toBe("typed just before closing");
+  });
+
   it("does not write after it was closed", async () => {
     const w = world();
     const tab = await open(w);
@@ -287,6 +303,67 @@ describe("IndexedDbLocalStore tabs (AC23)", () => {
     await tab.enqueue(item("late"));
     const next = await open(w);
     expect(await ids(next)).toEqual([]);
+  });
+});
+
+describe("IndexedDbLocalStore adoption that fails or races", () => {
+  it("keeps the items out of memory when the adopting transaction fails", async () => {
+    const w = world();
+    const dead = await open(w);
+    await dead.enqueue(item("op1"), issueRow("i1", "queued"));
+    await dead.close();
+
+    const onPersistError = vi.fn();
+    const tab = await open(w, { adoptOnOpen: false, onPersistError });
+    const db = (tab as unknown as { db: IDBDatabase }).db;
+    const transaction = db.transaction.bind(db);
+    // A transaction whose `put` throws, as a full disk would make the commit fail.
+    db.transaction = ((...args: Parameters<typeof transaction>) => {
+      const tx = transaction(...args);
+      const objectStore = tx.objectStore.bind(tx);
+      tx.objectStore = ((name: string) => {
+        const store = objectStore(name);
+        store.put = () => {
+          throw new Error("disk full");
+        };
+        return store;
+      }) as typeof tx.objectStore;
+      return tx;
+    }) as typeof db.transaction;
+
+    expect(await tab.adoptOrphans()).toBe(0);
+    expect(onPersistError).toHaveBeenCalled();
+    expect(await ids(tab)).toEqual([]);
+    expect(await tab.getRow("issues", "i1")).toBeNull();
+    db.transaction = transaction;
+    // Still stored for another tab, which finds it once.
+    expect(await ids(await open(w))).toEqual(["op1"]);
+  });
+
+  it("does not let an adoption in flight refill the store that is signed out", async () => {
+    const w = world();
+    const dead = await open(w);
+    await dead.enqueue(item("op1"));
+    await dead.close();
+
+    const tab = await open(w, { adoptOnOpen: false });
+    const adopting = tab.adoptOrphans();
+    await tab.clear();
+    expect(await adopting).toBe(0);
+    expect(await ids(tab)).toEqual([]);
+    expect(await ids(await open(w))).toEqual([]);
+  });
+
+  it("stops another open tab of the member from writing the queue back after sign-out", async () => {
+    const w = world();
+    const live = await open(w);
+    await live.enqueue(item("op1"));
+    const signingOut = await open(w, { adoptOnOpen: false });
+    await signingOut.clear();
+
+    await vi.waitFor(async () => expect(await ids(live)).toEqual([]));
+    await live.enqueue(item("op2"));
+    expect(await ids(await open(w))).toEqual([]);
   });
 });
 

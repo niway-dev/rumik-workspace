@@ -4,6 +4,7 @@ import { MemoryLocalStore } from "./memory-local-store";
 
 const DATABASE_NAME = "rumik-web-outbox";
 const STORE_NAME = "outboxes";
+const SIGN_OUT_CHANNEL = "rumik-outbox-sign-out";
 
 /** Who a stored outbox belongs to. All three are part of the IndexedDB key. */
 export type OutboxProfile = { deploymentUrl: string; userId: string; workspaceId: string };
@@ -12,7 +13,7 @@ export type OutboxProfile = { deploymentUrl: string; userId: string; workspaceId
 export type LockManagerLike = {
   request<T>(
     name: string,
-    options: { ifAvailable?: boolean },
+    options: { ifAvailable?: boolean; signal?: AbortSignal },
     callback: (lock: object | null) => Promise<T> | T,
   ): Promise<T>;
 };
@@ -26,6 +27,8 @@ export type IndexedDbLocalStoreOptions = OutboxProfile & {
   tabId?: string;
   /** Adopt the outboxes of closed tabs while opening. Defaults to `true`. */
   adoptOnOpen?: boolean;
+  /** Called after a tab that was still open when this one started has closed and been adopted. */
+  onAdopted?: () => void;
   /** A failed IndexedDB write; the store keeps working in memory. Defaults to `console.error`. */
   onPersistError?: (error: unknown) => void;
 };
@@ -101,8 +104,14 @@ function holdLock(locks: LockManagerLike, name: string): Promise<() => void> {
 export class IndexedDbLocalStore extends MemoryLocalStore {
   /** The optimistic row of every queued write, by `operationId`. */
   private optimistic = new Map<string, LocalRow>();
+  /** Set by `close()` once its turn in the queue comes: later writes are skipped. */
   private closed = false;
+  private closing = false;
+  /** Set by sign-out here or in another tab: nothing is written or adopted any more. */
+  private retired = false;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Pending requests for the lock of a tab that is still open, by lock name. */
+  private watching = new Map<string, AbortController>();
 
   private constructor(
     private readonly db: IDBDatabase,
@@ -111,8 +120,26 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     private readonly locks: LockManagerLike,
     private readonly releaseLock: () => void,
     private readonly onPersistError: (error: unknown) => void,
+    private readonly onAdopted: () => void,
+    private readonly signOutChannel: BroadcastChannel | null,
   ) {
     super();
+    if (signOutChannel !== null) {
+      signOutChannel.onmessage = (event: MessageEvent) => {
+        const data = event.data as { deploymentUrl?: string; userId?: string; tabId?: string };
+        if (
+          data.tabId === this.tabId ||
+          data.deploymentUrl !== this.profile.deploymentUrl ||
+          data.userId !== this.profile.userId
+        ) {
+          return;
+        }
+        // Another tab signed this member out: its session is gone, so this tab's queue can never
+        // be pushed, and it must not write the member's text back to disk.
+        this.retire();
+        void this.run(() => this.forget(), undefined);
+      };
+    }
   }
 
   /** Opens the database, takes this tab's lock and adopts the outboxes of closed tabs. */
@@ -138,6 +165,10 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
       db.close();
       throw error;
     }
+    const channel =
+      typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(SIGN_OUT_CHANNEL);
+    // Node keeps a process alive for an open channel; a browser has no `unref`.
+    (channel as unknown as { unref?: () => void } | null)?.unref?.();
     const store = new IndexedDbLocalStore(
       db,
       profile,
@@ -145,6 +176,8 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
       locks,
       releaseLock,
       options.onPersistError ?? ((error) => console.error("Outbox persistence failed", error)),
+      options.onAdopted ?? (() => {}),
+      channel,
     );
     if (options.adoptOnOpen !== false) await store.adoptOrphans();
     return store;
@@ -152,81 +185,100 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
 
   /**
    * Takes over the outbox, rejected list and optimistic rows of every tab of this profile whose
-   * lock is free. Returns how many tabs were adopted; the caller runs a sync round when it is not 0.
+   * lock is free. Returns how many tabs were adopted; the caller runs a sync round when it is not
+   * 0. A tab that is still open is watched instead: when it closes it is adopted and `onAdopted`
+   * runs, so a queue is not stranded until the next time this tab is shown.
    */
   adoptOrphans(): Promise<number> {
     return this.run(async () => {
       let adopted = 0;
       for (const key of await this.foreignKeys()) {
-        adopted += await this.locks.request(lockName(key), { ifAvailable: true }, async (lock) => {
-          if (lock === null) return 0;
-          return (await this.adopt(key)) ? 1 : 0;
-        });
+        if (this.stopped) break;
+        const taken = await this.locks.request(lockName(key), { ifAvailable: true }, async (lock) =>
+          lock === null ? null : this.adopt(key),
+        );
+        if (taken === null) this.watch(key);
+        else if (taken) adopted += 1;
       }
-      return adopted;
+      return this.retired ? 0 : adopted;
     }, 0);
   }
 
-  /** Stops writing and releases this tab's lock. What is stored stays for the next tab to adopt. */
+  /**
+   * Writes everything asked of the store before this call, then stops writing and releases this
+   * tab's lock. What is stored stays for the next tab to adopt.
+   */
   async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
-    await this.queue;
-    this.db.close();
+    if (this.closing) return;
+    this.closing = true;
+    this.stopWatching();
+    this.signOutChannel?.close();
+    await this.run(async () => {
+      this.closed = true;
+      this.db.close();
+    }, undefined);
     this.releaseLock();
   }
 
-  override async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
-    await super.enqueue(item, optimistic);
-    if (optimistic !== undefined) this.optimistic.set(item.operationId, copy(optimistic));
-    await this.persist();
+  override enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+    return this.write(
+      super.enqueue(item, optimistic).then(() => {
+        if (optimistic !== undefined) this.optimistic.set(item.operationId, copy(optimistic));
+      }),
+    );
   }
 
-  override async removeOutbox(operationId: string): Promise<void> {
-    await super.removeOutbox(operationId);
-    this.optimistic.delete(operationId);
-    await this.persist();
+  override removeOutbox(operationId: string): Promise<void> {
+    return this.write(
+      super.removeOutbox(operationId).then(() => {
+        this.optimistic.delete(operationId);
+      }),
+    );
   }
 
-  override async bumpAttempts(operationId: string): Promise<number> {
-    const attempts = await super.bumpAttempts(operationId);
-    await this.persist();
-    return attempts;
+  override bumpAttempts(operationId: string): Promise<number> {
+    return this.write(super.bumpAttempts(operationId));
   }
 
-  override async reject(
+  override reject(
     item: OutboxItem,
     code: string,
     message: string,
     rejectedAt: number,
   ): Promise<void> {
-    await super.reject(item, code, message, rejectedAt);
-    this.optimistic.delete(item.operationId);
-    await this.persist();
+    return this.write(
+      super.reject(item, code, message, rejectedAt).then(() => {
+        this.optimistic.delete(item.operationId);
+      }),
+    );
   }
 
-  override async dismissRejected(operationId: string): Promise<void> {
-    await super.dismissRejected(operationId);
-    await this.persist();
+  override dismissRejected(operationId: string): Promise<void> {
+    return this.write(super.dismissRejected(operationId));
   }
 
-  override async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
-    await super.purgeScope(scopeKey, rejectedAt);
-    const queued = new Set(this.outbox.map((item) => item.operationId));
-    for (const operationId of this.optimistic.keys()) {
-      if (!queued.has(operationId)) this.optimistic.delete(operationId);
-    }
-    await this.persist();
+  override purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
+    return this.write(
+      super.purgeScope(scopeKey, rejectedAt).then(() => {
+        const queued = new Set(this.outbox.map((item) => item.operationId));
+        for (const operationId of this.optimistic.keys()) {
+          if (!queued.has(operationId)) this.optimistic.delete(operationId);
+        }
+      }),
+    );
   }
 
   /**
    * Sign-out: empties the replica and deletes every stored outbox of this deployment and user, in
-   * every workspace and tab, so the next member of this browser reads none of it.
+   * every workspace and tab, so the next member of this browser reads none of it. Then this store
+   * writes and adopts nothing more, and the member's other open tabs are told to do the same. It
+   * runs after any adoption already in flight, so that adoption cannot refill the replica.
    */
   override async clear(): Promise<void> {
-    await super.clear();
-    this.optimistic.clear();
+    this.retire();
+    this.signOutChannel?.postMessage({ ...this.profile, tabId: this.tabId });
     await this.run(async () => {
+      await this.forget();
       const tx = this.db.transaction(STORE_NAME, "readwrite");
       const objectStore = tx.objectStore(STORE_NAME);
       for (const key of await promisify(objectStore.getAllKeys())) {
@@ -243,6 +295,26 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     return [this.profile.deploymentUrl, this.profile.userId, this.profile.workspaceId, this.tabId];
   }
 
+  /** No write goes to disk any more. */
+  private get stopped(): boolean {
+    return this.closed || this.retired;
+  }
+
+  private retire(): void {
+    this.retired = true;
+    this.stopWatching();
+  }
+
+  private stopWatching(): void {
+    for (const controller of this.watching.values()) controller.abort();
+  }
+
+  /** Empties the in-memory replica (rows, outbox, rejected list, optimistic rows). */
+  private async forget(): Promise<void> {
+    await super.clear();
+    this.optimistic.clear();
+  }
+
   private snapshot(): StoredOutbox {
     return {
       ...this.profile,
@@ -253,9 +325,8 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     };
   }
 
-  /** Writes this tab's record, or deletes it when the tab owes and holds nothing. */
-  private putOwn(objectStore: IDBObjectStore): void {
-    const record = this.snapshot();
+  /** Writes a record as this tab's, or deletes it when the tab owes and holds nothing. */
+  private putOwn(objectStore: IDBObjectStore, record: StoredOutbox): void {
     if (record.outbox.length === 0 && record.rejected.length === 0) {
       objectStore.delete(this.key);
     } else {
@@ -263,13 +334,27 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     }
   }
 
-  private persist(): Promise<void> {
-    return this.run(async () => {
-      if (this.closed) return;
+  /**
+   * Queues the write of this tab's record right now, behind the in-memory change it follows, and
+   * resolves with that change's result once the record is on disk. Queuing in the same tick as the
+   * call is what lets `close()` flush a change that was asked for just before it: the write is
+   * ahead of the close in the queue. A rejected change (a bad row) writes nothing new.
+   */
+  private async write<T>(change: Promise<T>): Promise<T> {
+    const settled = change.then(
+      () => undefined,
+      () => undefined,
+    );
+    const persisted = this.run(async () => {
+      await settled;
+      if (this.stopped) return;
       const tx = this.db.transaction(STORE_NAME, "readwrite");
-      this.putOwn(tx.objectStore(STORE_NAME));
+      this.putOwn(tx.objectStore(STORE_NAME), this.snapshot());
       await finished(tx);
     }, undefined);
+    const value = await change;
+    await persisted;
+    return value;
   }
 
   /** Runs one task at a time, in call order. A failure is reported and `fallback` is returned. */
@@ -283,7 +368,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
   }
 
   private async foreignKeys(): Promise<StoredKey[]> {
-    if (this.closed) return [];
+    if (this.closing || this.stopped) return [];
     const tx = this.db.transaction(STORE_NAME, "readonly");
     const keys = (await promisify(tx.objectStore(STORE_NAME).getAllKeys())) as StoredKey[];
     return keys.filter(
@@ -295,33 +380,58 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     );
   }
 
+  /** Waits for the lock of a tab that is still open, then adopts that tab once it is gone. */
+  private watch(key: StoredKey): void {
+    const name = lockName(key);
+    if (this.watching.has(name) || this.closing || this.stopped) return;
+    const controller = new AbortController();
+    this.watching.set(name, controller);
+    this.locks
+      .request(name, { signal: controller.signal }, async () => {
+        const adopted = await this.run(
+          async () => (this.closing || this.stopped ? false : await this.adopt(key)),
+          false,
+        );
+        if (adopted === true && !this.retired) this.onAdopted();
+      })
+      .catch(() => {
+        // Aborted by `close()` or sign-out.
+      })
+      .finally(() => this.watching.delete(name));
+  }
+
   /**
    * Moves one foreign record into this tab in one transaction: the merged record is written and
-   * the foreign one deleted together, so the items are never in two records, nor in none.
+   * the foreign one deleted together, so the items are never in two records, nor in none. The
+   * memory is changed only after the transaction committed: an aborted one leaves the items in the
+   * foreign record and out of this tab, so no other tab can adopt and push them twice.
    */
   private async adopt(key: StoredKey): Promise<boolean> {
     const tx = this.db.transaction(STORE_NAME, "readwrite");
     const objectStore = tx.objectStore(STORE_NAME);
     const foreign = (await promisify(objectStore.get(key))) as StoredOutbox | undefined;
     if (foreign === undefined) return false;
-    this.merge(foreign);
-    this.putOwn(objectStore);
+    const queued = new Set(this.outbox.map((item) => item.operationId));
+    const added = copy(foreign.outbox.filter((item) => !queued.has(item.operationId)));
+    const held = new Set(this.rejected.map((item) => item.operationId));
+    const addedRejected = copy(foreign.rejected.filter((item) => !held.has(item.operationId)));
+    const addedRows = new Map(foreign.optimistic);
+    const record = this.snapshot();
+    record.outbox.push(...added);
+    record.rejected.push(...addedRejected);
+    for (const item of added) {
+      const row = addedRows.get(item.operationId);
+      if (row !== undefined) record.optimistic.push([item.operationId, copy(row)]);
+    }
+    this.putOwn(objectStore, record);
     objectStore.delete(key);
     await finished(tx);
-    return true;
-  }
-
-  private merge(foreign: StoredOutbox): void {
-    const queued = new Set(this.outbox.map((item) => item.operationId));
-    const added = foreign.outbox.filter((item) => !queued.has(item.operationId));
-    this.outbox.push(...copy(added));
-    const rejected = new Set(this.rejected.map((item) => item.operationId));
-    this.rejected.push(...copy(foreign.rejected.filter((item) => !rejected.has(item.operationId))));
+    this.outbox.push(...added);
+    this.rejected.push(...addedRejected);
     // The adopted rows go back oldest write first, and never over a newer row this tab queued.
-    const rows = new Map(foreign.optimistic);
     for (const item of [...added].sort((a, b) => a.createdAt - b.createdAt)) {
-      const row = rows.get(item.operationId);
-      if (row === undefined || this.optimistic.has(item.operationId)) continue;
+      const row = addedRows.get(item.operationId);
+      if (row === undefined) continue;
       this.optimistic.set(item.operationId, copy(row));
       const superseded = this.outbox.some((other) => {
         const otherRow = this.optimistic.get(other.operationId);
@@ -333,5 +443,6 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
       });
       if (!superseded) this.putRow(copy(row));
     }
+    return true;
   }
 }
