@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import type { MouseEvent } from "react";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
@@ -24,7 +25,10 @@ export type IssueItemProps = {
    */
   unsynced?: boolean;
   selected?: boolean;
-  onOpen(): void;
+  /** Gets the click, so a caller can tell a plain open from a mod-click. Zero-argument callers keep working. */
+  onOpen(event?: MouseEvent<HTMLElement>): void;
+  /** Middle-click (`event.button === 1`) and other non-primary buttons; absent on the web. */
+  onAuxClick?(event: MouseEvent<HTMLElement>): void;
 };
 
 /** The tooltip of the `DRAFT` key of an unsynced create. */
@@ -89,9 +93,13 @@ export function IssueCard({
   unsynced = false,
   selected = false,
   onOpen,
+  onAuxClick,
 }: IssueItemProps) {
   return (
-    <div {...stylex.props(styles.card, selected && styles.selected, draft && styles.draft)}>
+    <div
+      onAuxClick={onAuxClick}
+      {...stylex.props(styles.card, selected && styles.selected, draft && styles.draft)}
+    >
       {draft || edited ? (
         <span {...stylex.props(styles.badge)}>
           <DraftBadge kind={draft ? "draft" : "edited"} />

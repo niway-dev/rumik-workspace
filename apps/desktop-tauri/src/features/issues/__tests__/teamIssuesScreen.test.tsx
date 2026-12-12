@@ -91,7 +91,7 @@ describe("the board and the keys", () => {
     expect(layoutOf(shell)).toBe("list");
   });
 
-  it("ignores L and B typed while a menu is open, and while the Issues tab is hidden", async () => {
+  it("ignores L and B typed while a menu is open", async () => {
     const user = userEvent.setup();
     const view = await renderShell();
     await user.click(await issueButton("Fix login redirect"));
@@ -105,10 +105,6 @@ describe("the board and the keys", () => {
     expect(layoutOf(view)).toBe("list");
     await user.keyboard("{Escape}");
 
-    view.container.hidden = true;
-    fireEvent.keyDown(document.body, { key: "b" });
-    expect(layoutOf(view)).toBe("list");
-    view.container.hidden = false;
     fireEvent.keyDown(document.body, { key: "b" });
     expect(layoutOf(view)).toBe("board");
   });

@@ -1,50 +1,105 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { installFakeApi } from "@/test/fake-api";
 import { SettingsProvider } from "../settings-context";
 import { I18nRoot } from "../i18n-root";
 import { App } from "../app";
 
-const lifecycle = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
+const gate = vi.hoisted(() => ({ mounts: 0, unmounts: 0, signedIn: false }));
 vi.mock("@/features/account/account-gate", () => ({
   AccountGate: () => {
     useEffect(() => {
-      lifecycle.mounts += 1;
+      gate.mounts += 1;
       return () => {
-        lifecycle.unmounts += 1;
+        gate.unmounts += 1;
       };
     }, []);
-    return <p>issues area</p>;
+    const [signedIn, setSignedIn] = useState(gate.signedIn);
+    return (
+      <>
+        <p>gate area</p>
+        <button type="button" onClick={() => setSignedIn(true)}>
+          sign in
+        </button>
+        {signedIn ? (
+          <ChromeTabBarSlot>
+            <div role="tablist" aria-label="Workspace tabs" />
+          </ChromeTabBarSlot>
+        ) : null}
+      </>
+    );
   },
 }));
 vi.mock("@/features/settings/settings-page", () => ({ SettingsPage: () => <p>settings area</p> }));
 
 beforeEach(() => {
   installFakeApi();
-  lifecycle.mounts = 0;
-  lifecycle.unmounts = 0;
+  gate.mounts = 0;
+  gate.unmounts = 0;
+  gate.signedIn = false;
 });
 
-describe("app shell", () => {
-  it("keeps the issues area mounted while another tab is open, so sync keeps running", async () => {
-    const user = userEvent.setup();
-    render(
-      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
-        <I18nRoot>
-          <App />
-        </I18nRoot>
-      </SettingsProvider>,
+const renderApp = () =>
+  render(
+    <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+      <I18nRoot>
+        <App />
+      </I18nRoot>
+    </SettingsProvider>,
+  );
+
+describe("window chrome", () => {
+  it("is always there, above whatever the account gate shows, and has no Issues / Settings header", () => {
+    renderApp();
+    const chrome = screen.getByRole("banner");
+    expect(within(chrome).getByRole("button", { name: "Settings" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Issues" })).not.toBeInTheDocument();
+    expect(screen.getByText("gate area")).toBeVisible();
+    expect(chrome.compareDocumentPosition(screen.getByText("gate area"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(screen.getByText("issues area")).toBeVisible();
+  });
 
-    await user.click(screen.getByRole("button", { name: "Settings" }));
+  it("opens Settings signed out from the strip, keeps the gate mounted, and closes it again (AC10)", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const button = within(screen.getByRole("banner")).getByRole("button", { name: "Settings" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(button);
     expect(screen.getByText("settings area")).toBeVisible();
-    expect(screen.getByText("issues area")).not.toBeVisible();
+    expect(screen.getByText("gate area")).not.toBeVisible();
+    expect(button).toHaveAttribute("aria-pressed", "true");
 
-    await user.click(screen.getByRole("button", { name: "Issues" }));
-    expect(screen.getByText("issues area")).toBeVisible();
-    expect(lifecycle).toEqual({ mounts: 1, unmounts: 0 });
+    await user.click(button);
+    expect(screen.queryByText("settings area")).not.toBeInTheDocument();
+    expect(screen.getByText("gate area")).toBeVisible();
+    // The sign-in screen (or the splash) never remounted, so what was typed there survives.
+    expect(gate).toMatchObject({ mounts: 1, unmounts: 0 });
+  });
+
+  it("hands the strip to the tab bar once signed in: no Settings button, no brand", async () => {
+    gate.signedIn = true;
+    renderApp();
+    const chrome = screen.getByRole("banner");
+    expect(await within(chrome).findByRole("tablist", { name: "Workspace tabs" })).toBeVisible();
+    expect(within(chrome).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    expect(within(chrome).queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("drops a Settings request made signed out as soon as the tab bar appears", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Settings" }));
+    expect(screen.getByText("settings area")).toBeVisible();
+
+    // The gate turns out to show a signed-in shell: Settings is a tab from now on.
+    fireEvent.click(screen.getByText("sign in", { selector: "button" }));
+    expect(await screen.findByRole("tablist", { name: "Workspace tabs" })).toBeVisible();
+    expect(screen.queryByText("settings area")).not.toBeInTheDocument();
+    expect(screen.getByText("gate area")).toBeVisible();
   });
 });

@@ -1,0 +1,156 @@
+import * as stylex from "@stylexjs/stylex";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useTranslations } from "@rumik/i18n";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
+const styles = stylex.create({
+  chrome: {
+    alignItems: "center",
+    backgroundColor: v5.chrome,
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: "flex",
+    flex: "0 0 auto",
+    fontFamily: v5.fontUi,
+    gap: "12px",
+    height: "40px",
+    minWidth: 0,
+    paddingInline: "12px",
+  },
+  slot: { alignItems: "center", display: "flex", flex: "1 1 0", height: "100%", minWidth: 0 },
+  brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
+  spacer: { flex: "1 1 auto" },
+  settingsOn: { borderColor: v5.line2, color: v5.ink },
+  settings: {
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderColor: "transparent",
+    borderRadius: "7px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "default",
+    font: "inherit",
+    fontSize: "12.5px",
+    height: "28px",
+    outlineColor: { ":focus-visible": "currentcolor", default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    paddingInline: "10px",
+  },
+});
+
+type WindowChromeApi = {
+  /** The element the signed-in desktop shell puts its tab bar in; `null` until the strip mounts. */
+  slot: HTMLElement | null;
+  setSlot(element: HTMLElement | null): void;
+  /** Reports that a signed-in shell is showing its tab bar. */
+  setTabBarPresent(present: boolean): void;
+  tabBarPresent: boolean;
+  /** Settings shown from the strip: only while no tab bar is there (signed out, splash, picker). */
+  settingsOpen: boolean;
+  toggleSettings(): void;
+};
+
+const WindowChromeContext = createContext<WindowChromeApi | null>(null);
+
+/**
+ * State shared by the always-on strip and the app below it. Provided once at the root, so the
+ * strip exists on every screen (sign-in, picker, splash, failure card) and a macOS overlay title
+ * bar has a drag region and an inset there too. The signed-in shell never owns it.
+ */
+export function WindowChromeProvider({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [tabBarPresent, setTabBarPresent] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const toggleSettings = useCallback(() => setRequested((value) => !value), []);
+
+  // Once a signed-in shell shows its tab bar, Settings is a tab: the strip's own request ends.
+  useEffect(() => {
+    if (tabBarPresent) setRequested(false);
+  }, [tabBarPresent]);
+
+  const api = useMemo<WindowChromeApi>(
+    () => ({
+      slot,
+      setSlot,
+      setTabBarPresent,
+      tabBarPresent,
+      settingsOpen: requested && !tabBarPresent,
+      toggleSettings,
+    }),
+    [slot, tabBarPresent, requested, toggleSettings],
+  );
+  return <WindowChromeContext.Provider value={api}>{children}</WindowChromeContext.Provider>;
+}
+
+/** `null` outside a provider (a shell rendered alone, as a component test does): no strip, no bar. */
+export function useWindowChrome(): WindowChromeApi | null {
+  return useContext(WindowChromeContext);
+}
+
+/**
+ * The always-on strip above everything the app shows. Signed out it carries the app name and a
+ * Settings button, so Settings stays reachable without an account; signed in it holds the tab bar.
+ */
+export function WindowChrome() {
+  const chrome = useWindowChrome();
+  const t = useTranslations();
+  if (chrome === null) return null;
+  const { setSlot, tabBarPresent, settingsOpen, toggleSettings } = chrome;
+  return (
+    <header {...stylex.props(styles.chrome)}>
+      {tabBarPresent ? null : <h1 {...stylex.props(styles.brand)}>{t("common.appName")}</h1>}
+      <div ref={setSlot} {...stylex.props(styles.slot)} />
+      {tabBarPresent ? null : (
+        <>
+          <span {...stylex.props(styles.spacer)} />
+          <button
+            type="button"
+            aria-pressed={settingsOpen}
+            onClick={toggleSettings}
+            {...stylex.props(styles.settings, settingsOpen && styles.settingsOn)}
+          >
+            {t("settings.title")}
+          </button>
+        </>
+      )}
+    </header>
+  );
+}
+
+/**
+ * Puts `children` (the tab bar) in the strip. `present` says the bar really draws tabs: until
+ * then (no tab state yet, for a member with no saved tabs and no warm team) the strip keeps its own
+ * Settings button, so Settings stays reachable. Renders nothing outside a strip, so a shell
+ * rendered alone keeps its own layout.
+ */
+export function ChromeTabBarSlot({
+  children,
+  present = true,
+}: {
+  children: ReactNode;
+  present?: boolean;
+}) {
+  const chrome = useWindowChrome();
+  const setTabBarPresent = chrome?.setTabBarPresent;
+  useEffect(() => {
+    if (!present) return;
+    setTabBarPresent?.(true);
+    return () => setTabBarPresent?.(false);
+  }, [present, setTabBarPresent]);
+  if (chrome?.slot == null) return null;
+  return createPortal(children, chrome.slot);
+}

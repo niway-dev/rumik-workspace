@@ -1,12 +1,15 @@
+import { I18nProvider, messages } from "@rumik/i18n";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
-import { I18nProvider, messages } from "@rumik/i18n";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { I18nRoot } from "@/app/i18n-root";
+import { SettingsProvider } from "@/app/settings-context";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
+import { WindowChrome, WindowChromeProvider } from "@/features/tabs/window-chrome";
 import { DesktopShell } from "../desktop-shell";
 
 export const row = (
@@ -162,28 +165,46 @@ export async function renderShell(
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
     mutation?: (...args: unknown[]) => Promise<unknown>;
+    /** Render the window chrome strip too, so the shell's tab bar has a place to mount. */
+    chrome?: boolean;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
   const { engine, emit, setStatus } = fakeEngine(store, options);
   let tabsApi: DesktopTabsApi | null = null;
+  const tree = (
+    <DesktopSyncProvider
+      profile={PROFILE}
+      convexClient={clientWith(options.mutation ?? (async () => ({})))}
+      openStore={async () => store}
+      engine={engine}
+      authenticated
+      onSessionExpired={() => {}}
+      onSignOut={() => {}}
+    >
+      <DesktopTabsProvider>
+        <DesktopShell />
+        <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+      </DesktopTabsProvider>
+    </DesktopSyncProvider>
+  );
+  // The shell reads translated labels, so every render has an i18n provider. The chrome strip
+  // brings the app's own (settings-backed) one; the rest use a plain English provider.
   const view = render(
-    <I18nProvider initialLocale="en" messagesByLocale={messages}>
-      <DesktopSyncProvider
-        profile={PROFILE}
-        convexClient={clientWith(options.mutation ?? (async () => ({})))}
-        openStore={async () => store}
-        engine={engine}
-        authenticated
-        onSessionExpired={() => {}}
-        onSignOut={() => {}}
-      >
-        <DesktopTabsProvider>
-          <DesktopShell />
-          <CaptureTabs onTabs={(api) => (tabsApi = api)} />
-        </DesktopTabsProvider>
-      </DesktopSyncProvider>
-    </I18nProvider>,
+    options.chrome === true ? (
+      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+        <I18nRoot>
+          <WindowChromeProvider>
+            <WindowChrome />
+            {tree}
+          </WindowChromeProvider>
+        </I18nRoot>
+      </SettingsProvider>
+    ) : (
+      <I18nProvider initialLocale="en" messagesByLocale={messages}>
+        {tree}
+      </I18nProvider>
+    ),
   );
   return {
     store,

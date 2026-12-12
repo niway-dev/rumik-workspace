@@ -305,3 +305,53 @@ describe("rejected draft writes", () => {
     ).toBe("title: Fix the importer\npriority: 2");
   });
 });
+
+describe("click and auxclick passthrough", () => {
+  it("hands the mouse event to a card's onOpen and to its auxclick handler", () => {
+    const onOpen = vi.fn();
+    const onAuxClick = vi.fn();
+    render(<IssueCard {...issueProps} issueKey="RMK-1" onOpen={onOpen} onAuxClick={onAuxClick} />);
+    const title = screen.getByRole("button", { name: /Rotate device keys/ });
+    fireEvent.click(title, { metaKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen.mock.calls[0]![0]).toMatchObject({ metaKey: true });
+    fireEvent(title, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(onAuxClick).toHaveBeenCalledTimes(1);
+    expect(onAuxClick.mock.calls[0]![0]).toMatchObject({ button: 1 });
+  });
+
+  it("hands the mouse event to a row's onOpen from the row and from its title, once each", () => {
+    const onOpen = vi.fn();
+    const onAuxClick = vi.fn();
+    render(<IssueRow {...issueProps} issueKey="RMK-3" onOpen={onOpen} onAuxClick={onAuxClick} />);
+    const title = screen.getByRole("button", { name: /Rotate device keys/ });
+    fireEvent.click(title, { ctrlKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen.mock.calls[0]![0]).toMatchObject({ ctrlKey: true });
+    fireEvent(title, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(onAuxClick).toHaveBeenCalledTimes(1);
+
+    // A click on the row itself (here its key) reaches onOpen through the row's own handler.
+    fireEvent.click(screen.getByText("RMK-3"), { metaKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(onOpen.mock.calls[1]![0]).toMatchObject({ metaKey: true });
+  });
+
+  it("keeps a zero-argument onOpen working", () => {
+    const onOpen = vi.fn(() => {});
+    render(<IssueRow {...issueProps} issueKey="RMK-3" onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("button", { name: /Rotate device keys/ }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the mouse event to a sidebar item's onClick and auxclick", () => {
+    const onClick = vi.fn();
+    const onAuxClick = vi.fn();
+    render(<SidebarItem label="Dev" onClick={onClick} onAuxClick={onAuxClick} />);
+    const item = screen.getByRole("button", { name: "Dev" });
+    fireEvent.click(item, { metaKey: true });
+    expect(onClick.mock.calls[0]![0]).toMatchObject({ metaKey: true });
+    fireEvent(item, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(onAuxClick).toHaveBeenCalledTimes(1);
+  });
+});
