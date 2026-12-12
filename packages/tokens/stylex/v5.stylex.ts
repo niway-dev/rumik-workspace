@@ -18,6 +18,8 @@ import * as stylex from "@stylexjs/stylex";
 export const v5 = stylex.defineVars({
   // Obsidian (default)
   side: "#050505",
+  // v6: the desktop tab bar strip, between the sidebar and the canvas tone.
+  chrome: "#080808",
   bg: "#0A0A09",
   col: "#0E0E0D",
   surf: "#131312",
@@ -49,6 +51,7 @@ export const v5 = stylex.defineVars({
 
 export const pitchTheme = stylex.createTheme(v5, {
   side: "#000000",
+  chrome: "#000000",
   bg: "#000000",
   col: "#070707",
   surf: "#0E0E0E",
@@ -78,6 +81,7 @@ export const pitchTheme = stylex.createTheme(v5, {
 
 export const paperTheme = stylex.createTheme(v5, {
   side: "#F2F1ED",
+  chrome: "#EAE8E2",
   bg: "#F7F6F3",
   col: "#EFECE6",
   surf: "#FFFFFF",
