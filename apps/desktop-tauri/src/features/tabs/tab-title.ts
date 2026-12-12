@@ -11,7 +11,8 @@ export type TitleRows = {
   warm: ReadonlySet<string> | undefined;
 };
 
-const UNAVAILABLE = "Unavailable";
+/** The title of a tab whose team the member lost or never had; the bar strikes it through. */
+export const UNAVAILABLE = "Unavailable";
 
 const isWarm = (rows: TitleRows, scopeKey: string) =>
   rows.warm === undefined || rows.warm.has(scopeKey);

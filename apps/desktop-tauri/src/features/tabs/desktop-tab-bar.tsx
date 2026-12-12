@@ -1,0 +1,444 @@
+import * as stylex from "@stylexjs/stylex";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { TeamMark } from "@rumik/web-ui";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import type { DesktopLocation } from "./desktop-location";
+import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
+import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
+import { UNAVAILABLE } from "./tab-title";
+import {
+  canGoBack,
+  canGoForward,
+  currentLocation,
+  isAtTabCap,
+  type TabEntry,
+} from "./tabs-reducer";
+import { createTabId } from "./tabs-storage";
+
+/** The tab panel is the screen under the bar: one panel, because only the active tab is mounted. */
+export const TAB_PANEL_ID = "wpanel";
+export const tabDomId = (tabId: string) => `wtab-${tabId}`;
+
+const styles = stylex.create({
+  bar: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 0",
+    gap: "4px",
+    height: "100%",
+    minWidth: 0,
+  },
+  control: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "default",
+    display: "inline-flex",
+    flexShrink: 0,
+    height: "26px",
+    justifyContent: "center",
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    padding: 0,
+    width: "26px",
+  },
+  disabled: { opacity: 0.45 },
+  list: { alignItems: "center", display: "flex", gap: "2px", minWidth: 0, overflow: "hidden" },
+  item: {
+    alignItems: "center",
+    borderRadius: "7px",
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "0 1 212px",
+    height: "28px",
+    minWidth: "96px",
+    position: "relative",
+  },
+  itemPinned: { flex: "0 0 34px", justifyContent: "center", minWidth: "34px" },
+  itemActive: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line2,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.sheen,
+  },
+  itemIdle: { backgroundColor: { ":hover": v5.hov, default: "transparent" } },
+  indicator: {
+    backgroundColor: v5Accent.acc,
+    borderRadius: "2px",
+    bottom: "-1px",
+    height: "2px",
+    insetInline: "6px",
+    position: "absolute",
+  },
+  tab: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderRadius: "7px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "default",
+    display: "flex",
+    flex: "1 1 0",
+    font: "inherit",
+    fontSize: "12.5px",
+    gap: "7px",
+    height: "100%",
+    minWidth: 0,
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    paddingInlineEnd: "28px",
+    paddingInlineStart: "8px",
+    textAlign: "start",
+  },
+  tabActive: { color: v5.ink },
+  tabLost: { color: v5.ink3 },
+  tabPinned: { flex: "0 0 auto", justifyContent: "center", padding: 0, width: "100%" },
+  title: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  struck: { textDecorationLine: "line-through" },
+  slot: {
+    alignItems: "center",
+    display: "flex",
+    height: "20px",
+    insetInlineEnd: "4px",
+    justifyContent: "center",
+    position: "absolute",
+    width: "20px",
+  },
+  close: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "5px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "default",
+    display: "inline-flex",
+    height: "20px",
+    justifyContent: "center",
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":focus-within")]: 1,
+      [stylex.when.ancestor(":hover")]: 1,
+    },
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    padding: 0,
+    width: "20px",
+  },
+  closeShown: { opacity: 1 },
+  // A dirty tab shows its dot in the close slot until the pointer is on the slot itself.
+  closeDirty: { opacity: { ":focus-visible": 1, ":hover": 1, default: 0 } },
+  dot: {
+    backgroundColor: v5.dink,
+    borderRadius: "50%",
+    height: "7px",
+    pointerEvents: "none",
+    position: "absolute",
+    width: "7px",
+  },
+  spacer: { flex: "1 1 auto" },
+});
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      aria-hidden
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const Gear = () => (
+  <Icon>
+    <circle cx="7" cy="7" r="2" />
+    <path d="M7 1.5v1.6M7 10.9v1.6M1.5 7h1.6M10.9 7h1.6M3.1 3.1l1.1 1.1M9.8 9.8l1.1 1.1M3.1 10.9l1.1-1.1M9.8 4.2l1.1-1.1" />
+  </Icon>
+);
+
+/** The mark of a tab: the team's mark, or a gear for Settings. */
+function TabMark({
+  location,
+  teamKeys,
+}: {
+  location: DesktopLocation;
+  teamKeys: Map<string, string>;
+}) {
+  if (location.kind === "settings") return <Gear />;
+  return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
+}
+
+/**
+ * The desktop tab bar, mounted in the window chrome strip once signed in: back and forward in the
+ * active tab's own history, pinned tabs, the open tabs, and a new-tab button. A tab is a
+ * `role="tab"` button with its close button beside it (never inside), a tablist with a roving
+ * tabindex, and a right-click menu. Every change goes through the tab provider's `dispatch`, so a
+ * description that cannot be saved holds a tab switch or close back like any other navigation.
+ */
+export function DesktopTabBar() {
+  const { state, active, dispatch, titles } = useDesktopTabs();
+  const dirty = useTabsDirty();
+  const teams = useReplicaRows("teams");
+  const scopes = useReplicaScopes();
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  // After a close, focus goes to the neighbor once the tab is really gone (a held close may not be).
+  const afterClose = useRef<{ closed: string; next: string } | null>(null);
+
+  const teamKeys = useMemo(
+    () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
+    [teams],
+  );
+  // The team a new tab opens on: the active tab's, else any tab's, else the first warm team.
+  const newTabTeam = useMemo(() => {
+    const fromTabs = [
+      active,
+      ...(state?.tabs.map((tab) => ({ location: currentLocation(tab) })) ?? []),
+    ]
+      .map((entry) => entry?.location)
+      .find((location) => location?.kind === "team-issues");
+    if (fromTabs?.kind === "team-issues") return fromTabs.teamId;
+    const warm = new Set(scopes?.warm ?? []);
+    return (
+      (teams ?? [])
+        .filter((team) => warm.has(`team:${team.id}`))
+        .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")))[0]?.id ??
+      null
+    );
+  }, [active, state, teams, scopes]);
+
+  useEffect(() => {
+    const pending = afterClose.current;
+    if (pending === null || state === null) return;
+    if (state.tabs.some((tab) => tab.id === pending.closed)) return;
+    afterClose.current = null;
+    document.getElementById(tabDomId(pending.next))?.focus();
+  }, [state]);
+
+  const dismissMenu = useCallback((restoreFocus: boolean) => {
+    setMenu((open) => {
+      if (open !== null && restoreFocus) {
+        // After the menu unmounts, so its focus does not fight this one.
+        queueMicrotask(() => document.getElementById(tabDomId(open.tabId))?.focus());
+      }
+      return null;
+    });
+  }, []);
+
+  if (state === null || active === null) return null;
+
+  const { tabs } = state;
+  const activeEntry = active.tab;
+
+  const closeTab = (tab: TabEntry) => {
+    const index = tabs.indexOf(tab);
+    const neighbor = tabs[index - 1] ?? tabs[index + 1];
+    if (tab.pinned || neighbor === undefined) return;
+    afterClose.current = { closed: tab.id, next: neighbor.id };
+    dispatch({ type: "close", tabId: tab.id, now: Date.now() });
+  };
+
+  const newTabDisabled = newTabTeam === null || isAtTabCap(state);
+  const openNewTab = () => {
+    if (newTabTeam === null) return;
+    dispatch({
+      type: "new-tab",
+      location: { kind: "team-issues", teamId: newTabTeam, layout: "list", peekIssueId: null },
+      id: createTabId(),
+    });
+  };
+
+  const focusTab = (tabId: string | undefined) =>
+    tabId === undefined ? undefined : document.getElementById(tabDomId(tabId))?.focus();
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const from = tabs.findIndex((tab) => tabDomId(tab.id) === (event.target as HTMLElement).id);
+    if (from === -1) return;
+    const at = (index: number) => tabs[(index + tabs.length) % tabs.length]?.id;
+    if (event.key === "ArrowRight") focusTab(at(from + 1));
+    else if (event.key === "ArrowLeft") focusTab(at(from - 1));
+    else if (event.key === "Home") focusTab(at(0));
+    else if (event.key === "End") focusTab(at(tabs.length - 1));
+    else if (event.key === "Delete") closeTab(tabs[from]!);
+    else return;
+    event.preventDefault();
+  };
+
+  const onMenu = (tabId: string, action: TabMenuAction) => {
+    dismissMenu(false);
+    const tab = tabs.find((candidate) => candidate.id === tabId);
+    if (tab === undefined) return;
+    if (action === "pin") dispatch({ type: "pin", tabId });
+    else if (action === "unpin") dispatch({ type: "unpin", tabId });
+    else if (action === "duplicate") dispatch({ type: "duplicate", tabId, id: createTabId() });
+    else if (action === "close") closeTab(tab);
+    else dispatch({ type: "close-others", tabId, now: Date.now() });
+  };
+
+  const menuTab = menu === null ? undefined : tabs.find((tab) => tab.id === menu.tabId);
+
+  const history = (type: "back" | "forward", can: boolean, label: string, path: string) => (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-disabled={!can}
+      onClick={() => {
+        if (can) dispatch({ type });
+      }}
+      {...stylex.props(styles.control, !can && styles.disabled)}
+    >
+      <Icon>
+        <path d={path} />
+      </Icon>
+    </button>
+  );
+
+  return (
+    <div {...stylex.props(styles.bar)}>
+      {history("back", canGoBack(activeEntry), "Back in this tab", "M8.5 3 4.5 7l4 4")}
+      {history("forward", canGoForward(activeEntry), "Forward in this tab", "M5.5 3l4 4-4 4")}
+      <div
+        role="tablist"
+        aria-label="Workspace tabs"
+        aria-orientation="horizontal"
+        onKeyDown={onKeyDown}
+        {...stylex.props(styles.list)}
+      >
+        {tabs.map((tab) => {
+          const location = currentLocation(tab);
+          const title = titles.get(tab.id) ?? "";
+          const isActive = tab.id === activeEntry.id;
+          const lost = title === UNAVAILABLE;
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              data-tab-id={tab.id}
+              onContextMenu={(event: MouseEvent) => {
+                event.preventDefault();
+                setMenu({ tabId: tab.id, x: event.clientX, y: event.clientY });
+              }}
+              {...stylex.props(
+                stylex.defaultMarker(),
+                styles.item,
+                tab.pinned && styles.itemPinned,
+                isActive ? styles.itemActive : styles.itemIdle,
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                id={tabDomId(tab.id)}
+                aria-selected={isActive}
+                // Inactive panels are not in the DOM, so only the open tab controls one.
+                aria-controls={isActive ? TAB_PANEL_ID : undefined}
+                aria-label={tab.pinned ? title : undefined}
+                tabIndex={isActive ? 0 : -1}
+                title={title}
+                data-pinned={tab.pinned ? "true" : undefined}
+                data-lost={lost ? "true" : undefined}
+                onClick={() => dispatch({ type: "activate", tabId: tab.id })}
+                onAuxClick={(event) => {
+                  if (event.button !== 1) return;
+                  event.preventDefault();
+                  closeTab(tab);
+                }}
+                {...stylex.props(
+                  styles.tab,
+                  isActive && styles.tabActive,
+                  lost && styles.tabLost,
+                  tab.pinned && styles.tabPinned,
+                )}
+              >
+                <TabMark location={location} teamKeys={teamKeys} />
+                {tab.pinned ? null : (
+                  <span {...stylex.props(styles.title, lost && styles.struck)}>{title}</span>
+                )}
+              </button>
+              {tab.pinned || tabs.length === 1 ? null : (
+                <span {...stylex.props(styles.slot)}>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Close ${title}`}
+                    onClick={() => closeTab(tab)}
+                    {...stylex.props(
+                      styles.close,
+                      isActive && !dirty && styles.closeShown,
+                      isActive && dirty && styles.closeDirty,
+                    )}
+                  >
+                    <Icon>
+                      <path d="M4 4l6 6M10 4l-6 6" />
+                    </Icon>
+                  </button>
+                  {isActive && dirty ? (
+                    <span role="img" aria-label="Unsaved changes" {...stylex.props(styles.dot)} />
+                  ) : null}
+                </span>
+              )}
+              {isActive ? <span aria-hidden {...stylex.props(styles.indicator)} /> : null}
+            </div>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        aria-label="New tab"
+        title="New tab"
+        aria-disabled={newTabDisabled}
+        onClick={() => {
+          if (!newTabDisabled) openNewTab();
+        }}
+        {...stylex.props(styles.control, newTabDisabled && styles.disabled)}
+      >
+        <Icon>
+          <path d="M7 3v8M3 7h8" />
+        </Icon>
+      </button>
+      <span {...stylex.props(styles.spacer)} />
+      {menu !== null && menuTab !== undefined ? (
+        <TabContextMenu
+          x={menu.x}
+          y={menu.y}
+          pinned={menuTab.pinned}
+          canDuplicate={!isAtTabCap(state)}
+          canClose={!menuTab.pinned && tabs.length > 1}
+          canCloseOthers={tabs.some((tab) => tab.id !== menuTab.id && !tab.pinned)}
+          onSelect={(action) => onMenu(menuTab.id, action)}
+          onDismiss={dismissMenu}
+        />
+      ) : null}
+    </div>
+  );
+}
