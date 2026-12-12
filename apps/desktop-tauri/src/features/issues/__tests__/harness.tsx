@@ -1,7 +1,6 @@
 import { I18nProvider, messages } from "@rumik/i18n";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
-import { I18nProvider, messages } from "@rumik/i18n";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
