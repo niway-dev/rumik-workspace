@@ -24,7 +24,6 @@ export type MoveSummary = {
   project?: { dropped: Named };
   sprint?: { dropped: { id: string } };
   assignee?: { dropped: Named };
-  lease?: { expired: true };
 };
 
 export type MoveResult = { rev: number; key: string; teamId: string };
@@ -62,7 +61,7 @@ async function assigneeKeepsAccess(
  *
  * Status maps to the destination's first status of the same category (else its default), team
  * labels to the destination's label of the same name, and the sprint is dropped. A project of the
- * old team, an assignee who cannot read the destination and an expired lease are cleared. `sortKey`
+ * old team and an assignee who cannot read the destination are cleared. `sortKey`
  * is fresh at the end of the destination, since fractional keys of two teams could collide.
  * `specDocId` is cleared from layer 7a, when the field exists.
  */
@@ -84,10 +83,6 @@ export async function applyIssueMove(
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
 
   const now = Date.now();
-  const lease = issue.lease;
-  if (lease !== undefined && lease.expiresAt > now) {
-    throw appError("CONFLICT", "An agent holds a lease on this issue", { reason: "leased" });
-  }
 
   const fromTeam = await loadTeam(ctx, access, issue.teamId);
   const rev = issue.rev + 1;
@@ -214,12 +209,6 @@ export async function applyIssueMove(
   if (issue.sprintId !== undefined) {
     clear("sprintId");
     summary.sprint = { dropped: { id: issue.sprintId } };
-  }
-
-  // Lease: an unexpired one refused the move above; an expired one is cleared with it.
-  if (lease !== undefined) {
-    clear("lease");
-    summary.lease = { expired: true };
   }
 
   set.sortKey = await nextSortKey(ctx, access, toTeam.id);

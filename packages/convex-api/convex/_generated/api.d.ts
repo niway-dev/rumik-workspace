@@ -25,6 +25,7 @@ import type * as lib_identity from "../lib/identity.js";
 import type * as lib_issueKey from "../lib/issueKey.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
+import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_rootKinds from "../lib/rootKinds.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -76,6 +77,7 @@ declare const fullApi: ApiFromModules<{
   "lib/issueKey": typeof lib_issueKey;
   "lib/policy": typeof lib_policy;
   "lib/publicAllowlist": typeof lib_publicAllowlist;
+  "lib/rateLimits": typeof lib_rateLimits;
   "lib/rootKinds": typeof lib_rootKinds;
   "lib/tokens": typeof lib_tokens;
   "lib/validators": typeof lib_validators;

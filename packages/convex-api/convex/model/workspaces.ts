@@ -188,7 +188,7 @@ export async function updateWorkspace(
     if (timezone !== workspace.timezone) patch.timezone = timezone;
   }
   if (input.branchNameTemplate !== undefined) {
-    // `null` goes back to the default; it reaches clients as an explicit `null`, like a cleared lease.
+    // `null` goes back to the default; it reaches clients as an explicit `null`.
     const template =
       input.branchNameTemplate === null
         ? null

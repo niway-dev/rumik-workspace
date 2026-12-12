@@ -14,6 +14,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   project: "projects",
   issue: "issues",
   changeset: "changesets",
+  issueLease: "issueLeases",
   changesetOp: "changesetOps",
 };
 

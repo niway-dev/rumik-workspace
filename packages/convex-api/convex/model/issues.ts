@@ -26,27 +26,11 @@ const MAX_LABELS = 25;
 const MAX_SORT_KEY = 64;
 const ACTIVITY_LIMIT = 200;
 
-export type IssueView = Omit<Issue, "_id" | "_creationTime" | "lease"> & {
-  key: string;
-  lease?: { agentId: string; expiresAt: number; runUrl?: string };
-};
+export type IssueView = Omit<Issue, "_id" | "_creationTime"> & { key: string };
 
-/** The row's logical fields plus `key`; never `_id` nor `lease.tokenHash`. `rev` and `archivedAt` are row fields. */
+/** The row's logical fields plus `key`; never `_id`. `rev` and `archivedAt` are row fields. */
 export function toIssueView(row: Issue, prefix: string): IssueView {
-  const { lease, ...rest } = stripSystem(row);
-  return {
-    ...rest,
-    key: formatIssueKey(prefix, row.number),
-    ...(lease === undefined
-      ? {}
-      : {
-          lease: {
-            agentId: lease.agentId,
-            expiresAt: lease.expiresAt,
-            ...(lease.runUrl === undefined ? {} : { runUrl: lease.runUrl }),
-          },
-        }),
-  };
+  return { ...stripSystem(row), key: formatIssueKey(prefix, row.number) };
 }
 
 export async function workspaceOf(ctx: ReadCtx, access: Access) {

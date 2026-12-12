@@ -143,6 +143,22 @@ export const policy: Policy = {
       allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
   },
   issues: { mode: "scoped" },
+  issueLeases: { mode: "scoped" },
+  // Read and written by the delegating member only (the row's scope is their `user:` scope).
+  agents: {
+    mode: "rule",
+    read: (a, row) => a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+        "Only the delegating member can write an agent",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+        "Only the delegating member can write an agent",
+      ),
+  },
   changesets: { mode: "scoped" },
   changesetOps: { mode: "scoped" },
   bodies: { mode: "child", rootTable: "issues" },
@@ -158,6 +174,8 @@ export const policy: Policy = {
   teamJoinRequests: { mode: "serverOnly" },
   invitations: { mode: "serverOnly" },
   operations: { mode: "serverOnly" },
+  agentKeys: { mode: "serverOnly" },
+  rateLimits: { mode: "serverOnly" },
 };
 
 type ChildRow = { workspaceId: string; rootKind: "issue"; rootId: string };
