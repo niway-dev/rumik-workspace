@@ -1,8 +1,7 @@
 # desktop-tauri
 
-A local-first Tauri 2 app: everything it stores lives on the device, and it makes no network
-calls (except the release-build update check). The use cases run in the webview and the Rust core
-owns storage. How it works, what it decides and its traps:
+The local-first Tauri 2 desktop client of Rumik: a replica of the member's workspace and the
+settings live on the device. The sync engine runs in the webview and the Rust core owns storage. How it works, what it decides and its traps:
 [docs/features/desktop-tauri.md](../../docs/features/desktop-tauri.md).
 
 Built with Tauri 2.12, Rust (rusqlite, bundled SQLite), React 19, Vite and CSS Modules.

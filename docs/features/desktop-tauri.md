@@ -50,8 +50,8 @@ The per-profile replica is what `ILocalStore` keeps on disk (the sync engine and
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
-- **Rust re-checks, TS decides:** domain rules (Zod, use-case invariants) run in the webview; Rust enforces types, the 500-character title limit and `user_id` scoping.
-- **Timestamps** cross as epoch-millisecond `f64`; specta types that as `number | null` and the adapter treats `null` as a broken contract.
+- **Rust stores, TS decides:** the sync engine and its rules run in the webview; Rust keeps the profile files and runs only fixed SQL.
+- **Numbers** cross as `f64` and JSON documents as text (`dataJson`, `argsJson`).
 - **Locale parity:** the Rust `Locale` enum must equal `SUPPORTED_LOCALES`; `src/api/types.ts` asserts it at compile time, so a new locale fails `check-types` until Rust has it.
 
 ## Decisions
@@ -73,7 +73,7 @@ The per-profile replica is what `ILocalStore` keeps on disk (the sync engine and
 - **One `TauriLocalStore` per profile, closed after the engine stops:** the profile key is the file name, so two stores opened for the same profile share one key and one connection, and closing either drops it for both. The sign-in change that opens the store must hold a single instance per profile and call `close()` only after `engine.idle()`. _Reopen when:_ a caller needs overlapping handles (give each open its own token).
 - **One React:** `vite.config.ts` and `vitest.config.ts` dedupe `react` and `react-dom`. Without it a workspace package can resolve its own copy and the window renders blank with a null dispatcher.
 - **`dev` vs `dev:renderer`:** `dev` runs `tauri dev`, whose `beforeDevCommand` runs `dev:renderer`. Pointing it at `dev` recurses. Vite must keep port 1420 (`strictPort`) to match `devUrl`.
-- **Migrations are append-only:** never edit a shipped step in `db.rs`.
+- **Migrations are append-only:** never edit a shipped step in `src-tauri/src/replica/schema.rs`.
 - **`pubkey` in `tauri.conf.json` is the real updater public key:** replacing it without replacing `TAURI_SIGNING_PRIVATE_KEY` (or the reverse) makes every update fail its signature check, and installs already shipped only trust the old key. The `identifier` keys the data directory; changing it after a release orphans installs.
 - **Release flags:** the release workflow creates a draft prerelease; updates reach users only after a human publishes it (it may stay a prerelease), because publishing is what moves the `desktop-tauri-latest` feed. To roll the feed back, run `publish-desktop-update-feed.yml` by hand with an older published tag. Installed apps only know the endpoint they shipped with: never rename or delete the `desktop-tauri-latest` release.
 - **`cfg(target_os)` code** can pass on macOS and fail clippy on Linux; run `bun run verify:rust` before pushing Rust.

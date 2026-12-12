@@ -31,8 +31,7 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "zod": "catalog:"
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
