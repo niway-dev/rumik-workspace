@@ -132,16 +132,25 @@ export function WindowChrome() {
 }
 
 /**
- * Puts `children` (the tab bar) in the strip and tells the app a signed-in shell is there. Renders
- * nothing outside a strip, so a shell rendered alone keeps its own layout.
+ * Puts `children` (the tab bar) in the strip. `present` says the bar really draws tabs: until
+ * then (no tab state yet, for a member with no saved tabs and no warm team) the strip keeps its own
+ * Settings button, so Settings stays reachable. Renders nothing outside a strip, so a shell
+ * rendered alone keeps its own layout.
  */
-export function ChromeTabBarSlot({ children }: { children: ReactNode }) {
+export function ChromeTabBarSlot({
+  children,
+  present = true,
+}: {
+  children: ReactNode;
+  present?: boolean;
+}) {
   const chrome = useWindowChrome();
   const setTabBarPresent = chrome?.setTabBarPresent;
   useEffect(() => {
+    if (!present) return;
     setTabBarPresent?.(true);
     return () => setTabBarPresent?.(false);
-  }, [setTabBarPresent]);
+  }, [present, setTabBarPresent]);
   if (chrome?.slot == null) return null;
   return createPortal(children, chrome.slot);
 }

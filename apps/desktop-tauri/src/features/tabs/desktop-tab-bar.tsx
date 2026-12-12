@@ -270,7 +270,10 @@ export function DesktopTabBar() {
     const index = tabs.indexOf(tab);
     const neighbor = tabs[index - 1] ?? tabs[index + 1];
     if (tab.pinned || neighbor === undefined) return;
-    afterClose.current = { closed: tab.id, next: neighbor.id };
+    // Focus moves to the neighbor only when the closed tab held it (the active tab, or the tab the
+    // keyboard is on); closing another tab from the pointer or the menu leaves focus where it was.
+    const held = tab.id === activeEntry.id || document.activeElement?.id === tabDomId(tab.id);
+    afterClose.current = held ? { closed: tab.id, next: neighbor.id } : null;
     dispatch({ type: "close", tabId: tab.id, now: Date.now() });
   };
 
@@ -302,6 +305,7 @@ export function DesktopTabBar() {
 
   const onMenu = (tabId: string, action: TabMenuAction) => {
     dismissMenu(false);
+    afterClose.current = null;
     const tab = tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) return;
     if (action === "pin") dispatch({ type: "pin", tabId });

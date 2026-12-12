@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROFILE, renderShell } from "@/features/issues/__tests__/harness";
+import { PROFILE, renderShell, seedStore } from "@/features/issues/__tests__/harness";
 import { installFakeApi } from "@/test/fake-api";
 import type { DesktopLocation } from "../desktop-location";
 import { openTabsProfile } from "../tabs-storage";
@@ -178,6 +178,16 @@ describe("WAI-ARIA tabs", () => {
     await withSecond(shell);
     fireEvent(tab("Operations"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     await waitFor(() => expect(names()).toEqual(["Engineering"]));
+  });
+
+  it("leaves focus alone when an inactive tab is closed with the pointer", async () => {
+    const shell = await open();
+    await withSecond(shell);
+    const newTab = screen.getByRole("button", { name: "New tab" });
+    newTab.focus();
+    fireEvent(tab("Operations"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await waitFor(() => expect(names()).toEqual(["Engineering"]));
+    expect(newTab).toHaveFocus();
   });
 });
 
@@ -402,5 +412,14 @@ describe("Settings as a tab (AC10)", () => {
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
     expect(names()).toEqual(["Settings", "Engineering"]);
     expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the strip's own Settings button while there is no tab state yet", async () => {
+    // No warm team and nothing saved: the tab provider has no state, so the bar draws nothing.
+    await renderShell({ chrome: true, store: await seedStore({ scopes: ["ws"] }) });
+    await screen.findByRole("navigation", { name: "Workspace" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    const strip = screen.getByRole("banner");
+    expect(within(strip).getByRole("button", { name: "Settings" })).toBeInTheDocument();
   });
 });
