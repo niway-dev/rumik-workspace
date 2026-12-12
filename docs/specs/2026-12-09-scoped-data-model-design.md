@@ -76,7 +76,7 @@ Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are
 | 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                  | AC11                | 🔴 High   | 7a, 8b     |
 | 8a  | Planned | Agents server: `agents`, `agentKeys`, authenticated HTTP/RPC transport in `convex/http.ts`, governance block, leases, `startIssue`           | AC12, AC13          | 🟡 Medium | 3a         |
 | 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                  | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
-| 9a  | Planned | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action | AC24, AC25          | 🟢 Low    | 3b         |
+| 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action | AC24, AC25          | 🟢 Low    | 3b         |
 | 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
 
 Layer 4 tests the sprint and lease guards with fixtures, since the fields exist from layer 3a; `specDocId` clearing hooks in at layer 7a and `pullRequestLinks` rule deactivation at layer 9b.

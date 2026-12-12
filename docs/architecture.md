@@ -2,7 +2,8 @@
 
 > Last verified: 2026-12-11. Repo-wide rules that span 3 or more features. Edited in place; Git holds
 > the history. Layers 0 to 3b of the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md)
-> and the desktop SQLite replica are shipped on `main`; Layers 4 to 9b remain planned.
+> the desktop SQLite replica and Layer 9a (branch names and the issue-reference parser) are shipped on
+> `main`; Layers 4 to 8b and 9b remain planned.
 
 ## Invariants
 
