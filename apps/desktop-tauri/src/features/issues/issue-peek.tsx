@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { editorExtensions } from "@rumik/markdown";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { COPY_BRANCH_SHORTCUT_LABEL, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Avatar,
@@ -67,6 +67,14 @@ const styles = stylex.create({
   },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  headActions: { alignItems: "center", display: "flex", gap: "4px" },
+  autoStart: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12.5px",
+    gap: "8px",
+  },
   doc: { color: v5.ink, fontSize: "13.5px", lineHeight: 1.55, userSelect: "text" },
 });
 
@@ -118,12 +126,23 @@ export function IssuePeek({
   item,
   statuses,
   onChange,
+  onCopyBranch,
+  autoStart,
+  onAutoStartChange,
+  notice,
   onClose,
   error,
 }: {
   item: ItemView;
   statuses: StatusView[];
   onChange(patch: IssuePatch): void;
+  /** Copies the issue's branch name (and starts it when `autoStart` is on). */
+  onCopyBranch(): void;
+  /** The member's `autoStartOnBranchCopy`. */
+  autoStart: boolean;
+  onAutoStartChange(value: boolean): void;
+  /** What the last copy did, shown under the title. */
+  notice: string | null;
   onClose(): void;
   /** A failed save, shown above the properties. */
   error: string | null;
@@ -144,20 +163,47 @@ export function IssuePeek({
     >
       <div {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.key)}>{item.issueKey ?? "DRAFT"}</span>
-        <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            aria-hidden
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
+        <span {...stylex.props(styles.headActions)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Copy branch name"
+            title={`Copy branch name (${COPY_BRANCH_SHORTCUT_LABEL})`}
+            // A DRAFT issue has no number yet, so no branch name.
+            disabled={item.issueKey === null}
+            onClick={onCopyBranch}
           >
-            <path d="M3 3l8 8M11 3l-8 8" />
-          </svg>
-        </Button>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              aria-hidden
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <circle cx="3.5" cy="3" r="1.5" />
+              <circle cx="3.5" cy="11" r="1.5" />
+              <circle cx="10.5" cy="5" r="1.5" />
+              <path d="M3.5 4.5v5M10.5 6.5c0 2.5-7 1-7 3" />
+            </svg>
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              aria-hidden
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <path d="M3 3l8 8M11 3l-8 8" />
+            </svg>
+          </Button>
+        </span>
       </div>
       <div {...stylex.props(styles.body)}>
         <h2 {...stylex.props(styles.title)}>{item.title}</h2>
@@ -166,6 +212,19 @@ export function IssuePeek({
             {error}
           </p>
         )}
+        {notice === null ? null : (
+          <p role="status" {...stylex.props(styles.muted)}>
+            {notice}
+          </p>
+        )}
+        <label {...stylex.props(styles.autoStart)}>
+          <input
+            type="checkbox"
+            checked={autoStart}
+            onChange={(event) => onAutoStartChange(event.target.checked)}
+          />
+          Start the issue when I copy its branch name
+        </label>
         <dl {...stylex.props(styles.props)}>
           <dt {...stylex.props(styles.label)}>Status</dt>
           <dd {...stylex.props(styles.value)}>

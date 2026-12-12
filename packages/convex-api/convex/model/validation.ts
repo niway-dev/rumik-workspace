@@ -1,3 +1,4 @@
+import { validateBranchTemplate } from "@rumik/domain/git";
 import { appError } from "../lib/errors";
 
 const SLUG = /^[a-z0-9-]{3,32}$/;
@@ -78,4 +79,15 @@ export function validateDateOrder(
       field: startField,
     });
   }
+}
+
+/** A branch name template: it must hold `{key}` or `{KEY}` and produce a valid git branch name. */
+export function validateBranchNameTemplate(value: string): string {
+  const check = validateBranchTemplate(value);
+  if (!check.ok) {
+    throw appError("VALIDATION", `branchNameTemplate: ${check.reason}`, {
+      field: "branchNameTemplate",
+    });
+  }
+  return value;
 }

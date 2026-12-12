@@ -232,3 +232,89 @@ describe("listMyWorkspaces, getWorkspace and updateWorkspace", () => {
     ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
   });
 });
+
+describe("branchNameTemplate", () => {
+  it("is absent by default, set by an admin, synced as an operation and cleared with null", async () => {
+    const t = newTest();
+    const { workspaceId } = await create(t);
+    const as = t.withIdentity(OLIVIA);
+    const read = () => as.query(api.workspaces.getWorkspace, { workspaceId });
+    const wsOps = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("operations").collect()).filter((o) => o.rootKind === "workspace"),
+      );
+
+    expect((await read()).branchNameTemplate).toBeNull();
+
+    await as.mutation(api.workspaces.updateWorkspace, {
+      workspaceId,
+      branchNameTemplate: "{team}/{KEY}-{slug}",
+    });
+    expect((await read()).branchNameTemplate).toBe("{team}/{KEY}-{slug}");
+    const ops = await wsOps();
+    expect(ops.at(-1)).toMatchObject({
+      kind: "update",
+      scopeKey: "ws",
+      patch: { branchNameTemplate: "{team}/{KEY}-{slug}" },
+    });
+
+    // Same value again: no new operation.
+    const before = (await wsOps()).length;
+    await as.mutation(api.workspaces.updateWorkspace, {
+      workspaceId,
+      branchNameTemplate: "{team}/{KEY}-{slug}",
+    });
+    expect((await wsOps()).length).toBe(before);
+
+    await as.mutation(api.workspaces.updateWorkspace, { workspaceId, branchNameTemplate: null });
+    expect((await read()).branchNameTemplate).toBeNull();
+    expect((await wsOps()).at(-1)).toMatchObject({ patch: { branchNameTemplate: null } });
+    const stored = await t.run(async (ctx) => (await ctx.db.query("workspaces").first())!);
+    expect("branchNameTemplate" in stored).toBe(false);
+  });
+
+  it.each([
+    ["{type}/{slug}", "{key}"],
+    ["", "1 to"],
+    ["{key}-{unknown}", "Unknown placeholder"],
+    ["{key} {slug}", "letters"],
+    ["{key}-{slug}-{slug}", "once"],
+  ])("updateWorkspace rejects the template %j", async (template, message) => {
+    const t = newTest();
+    const { workspaceId } = await create(t);
+    const as = t.withIdentity(OLIVIA);
+    const error = await as
+      .mutation(api.workspaces.updateWorkspace, { workspaceId, branchNameTemplate: template })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ data: { code: "VALIDATION", field: "branchNameTemplate" } });
+    expect(JSON.stringify((error as { data: unknown }).data)).toContain(message);
+  });
+
+  it("a plain member cannot change the template", async () => {
+    const t = newTest();
+    const { workspaceId } = await create(t);
+    const bob = identityFor("bob@example.com");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("members", {
+        id: "01900000-0000-7000-8000-0000000000b1",
+        workspaceId,
+        scopeKey: "ws",
+        rev: 1,
+        createdAt: 0,
+        updatedAt: 0,
+        createdBy: { kind: "system", id: "system" },
+        userId: bob.tokenIdentifier,
+        email: bob.email,
+        role: "member",
+        status: "active",
+        accessVersion: 1,
+        displayName: "Bob",
+      });
+    });
+    await expect(
+      t
+        .withIdentity(bob)
+        .mutation(api.workspaces.updateWorkspace, { workspaceId, branchNameTemplate: "{key}" }),
+    ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+  });
+});

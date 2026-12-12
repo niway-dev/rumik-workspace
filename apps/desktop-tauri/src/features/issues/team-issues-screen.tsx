@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { buildUpdateIssueRow } from "@rumik/infra-sync";
 import {
+  copyIssueBranch,
+  isCopyBranchShortcut,
+  useAutoStartOnBranchCopy,
   useReplicaRows,
   useReplicaScopes,
   useScopeReady,
@@ -142,6 +145,8 @@ export function TeamIssuesScreen({
   const [text, setText] = useState("");
   const [peekId, setPeekId] = useState<string | null>(null);
   const [writeError, setWriteError] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
 
   const chooseLayout = (next: Layout) => {
@@ -206,24 +211,74 @@ export function TeamIssuesScreen({
     [statusRows, peekRow],
   );
 
-  const change = async (item: ItemView, patch: IssuePatch) => {
+  const write = async (item: ItemView, patch: IssuePatch) => {
     // Without the workspace row there is no workspace id to send: the server would reject it.
     if (workspace === null) return;
+    const existing = await store.getRow("issues", item.id);
+    if (existing === null) return;
+    const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
+    await engine.write({
+      fn: "issues:updateIssue",
+      args: { workspaceId: workspace.id, issueId: item.id, patch },
+      scopeKey: existing.scopeKey,
+      optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
+    });
+  };
+  const change = async (item: ItemView, patch: IssuePatch) => {
     setWriteError(false);
     try {
-      const existing = await store.getRow("issues", item.id);
-      if (existing === null) return;
-      const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
-      await engine.write({
-        fn: "issues:updateIssue",
-        args: { workspaceId: workspace.id, issueId: item.id, patch },
-        scopeKey: existing.scopeKey,
-        optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
-      });
+      await write(item, patch);
     } catch {
       setWriteError(true);
     }
   };
+
+  // The same `formatBranchName` as the web, CLI and MCP. A DRAFT issue has no key, so no branch yet.
+  // Only a warm team's issue opens in the peek, so the member can always write it.
+  const copyBranch = async () => {
+    if (peekItem === null || peekItem.issueKey === null) return;
+    const template = workspace?.data.branchNameTemplate;
+    try {
+      const result = await copyIssueBranch({
+        key: peekItem.issueKey,
+        title: peekItem.title,
+        labelNames: peekItem.labels.map((label) => label.name),
+        teamKey: teamKeyOf.get(peekItem.teamId) ?? "",
+        template: typeof template === "string" ? template : null,
+        statusCategory: peekItem.statusCategory,
+        statuses: peekStatuses,
+        autoStart,
+        canWrite: workspace !== null,
+        start: (statusId) => write(peekItem, { statusId }),
+      });
+      setNotice(
+        result.startError !== undefined
+          ? `Copied ${result.name}, but could not start the issue.`
+          : result.started
+            ? `Copied ${result.name} and started the issue.`
+            : `Copied ${result.name}`,
+      );
+    } catch {
+      setNotice("Could not copy the branch name.");
+    }
+  };
+  // `Cmd/Ctrl+Shift+.`; the listener lives for the screen's life and reads the latest closure.
+  const copyBranchRef = useRef(copyBranch);
+  copyBranchRef.current = copyBranch;
+  const peekKeyRef = useRef<string | null>(null);
+  peekKeyRef.current = peekItem?.issueKey ?? null;
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isCopyBranchShortcut(event)) return;
+      // The Issues tab is hidden, not unmounted: the shortcut must not fire on another tab.
+      if (frame.current?.closest("[hidden]")) return;
+      if (peekKeyRef.current === null) return;
+      event.preventDefault();
+      void copyBranchRef.current();
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   const team = (teams ?? []).find((row) => row.id === teamId);
   const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
@@ -343,6 +398,10 @@ export function TeamIssuesScreen({
           item={peekItem}
           statuses={peekStatuses}
           onChange={(patch) => void change(peekItem, patch)}
+          onCopyBranch={() => void copyBranch()}
+          autoStart={autoStart}
+          onAutoStartChange={setAutoStart}
+          notice={notice}
           onClose={() => setPeekId(null)}
           error={writeError ? "Could not save the change." : null}
         />

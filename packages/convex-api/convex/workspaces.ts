@@ -25,6 +25,10 @@ export const getWorkspace = guardedQuery({
 });
 
 export const updateWorkspace = guardedMutation({
-  args: { name: v.optional(v.string()), timezone: v.optional(v.string()) },
+  args: {
+    name: v.optional(v.string()),
+    timezone: v.optional(v.string()),
+    branchNameTemplate: v.optional(v.union(v.string(), v.null())),
+  },
   handler: (ctx, args) => model.updateWorkspace(ctx, ctx.access, args),
 });
