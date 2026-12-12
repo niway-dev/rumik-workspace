@@ -62,5 +62,12 @@
       "close": "Close tab",
       "closeOthers": "Close other tabs"
     }
+  },
+  "menu": {
+    "file": "File",
+    "edit": "Edit",
+    "view": "View",
+    "window": "Window",
+    "closeTab": "Close Tab"
   }
 }

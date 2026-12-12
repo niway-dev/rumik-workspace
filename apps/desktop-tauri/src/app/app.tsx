@@ -1,6 +1,7 @@
 import { AccountGate } from "@/features/account/account-gate";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
+import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider, useWindowChrome } from "@/features/tabs/window-chrome";
 import { authClient } from "@/lib/auth-client";
 import { convexClient } from "@/lib/convex";
@@ -26,6 +27,7 @@ export function App() {
 
 function AppBody() {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
+  useChromeShortcuts();
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
       {/*

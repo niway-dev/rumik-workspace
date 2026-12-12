@@ -9,12 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslations } from "@rumik/i18n";
-import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { useReplicaRows } from "@rumik/sync-react";
 import { TeamMark } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
+import { TAB_PANEL_ID, tabDomId } from "./tab-dom";
+import { useNewTabTeam } from "./use-tab-helpers";
 import {
   canGoBack,
   canGoForward,
@@ -24,9 +26,7 @@ import {
 } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
 
-/** The tab panel is the screen under the bar: one panel, because only the active tab is mounted. */
-export const TAB_PANEL_ID = "wpanel";
-export const tabDomId = (tabId: string) => `wtab-${tabId}`;
+export { TAB_PANEL_ID, tabDomId };
 
 const styles = stylex.create({
   bar: {
@@ -212,45 +212,17 @@ function TabMark({
  * description that cannot be saved holds a tab switch or close back like any other navigation.
  */
 export function DesktopTabBar() {
-  const { state, active, dispatch, titles, lostTabs } = useDesktopTabs();
+  const { state, active, dispatch, titles, lostTabs, focusAfterClose } = useDesktopTabs();
   const dirty = useTabsDirty();
   const t = useTranslations("tabs");
   const teams = useReplicaRows("teams");
-  const scopes = useReplicaScopes();
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
-  // After a close, focus goes to the neighbor once the tab is really gone (a held close may not be).
-  const afterClose = useRef<{ closed: string; next: string } | null>(null);
 
   const teamKeys = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
-  // The team a new tab opens on: the active tab's, else any tab's, else the first warm team. A
-  // team the member lost is never a candidate, so a new tab never opens as "Unavailable".
-  const newTabTeam = useMemo(() => {
-    const warm = new Set(scopes?.warm ?? []);
-    const fromTabs = [
-      active,
-      ...(state?.tabs.map((tab) => ({ location: currentLocation(tab) })) ?? []),
-    ]
-      .map((entry) => entry?.location)
-      .find((location) => location?.kind === "team-issues" && warm.has(`team:${location.teamId}`));
-    if (fromTabs?.kind === "team-issues") return fromTabs.teamId;
-    return (
-      (teams ?? [])
-        .filter((team) => warm.has(`team:${team.id}`))
-        .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")))[0]?.id ??
-      null
-    );
-  }, [active, state, teams, scopes]);
-
-  useEffect(() => {
-    const pending = afterClose.current;
-    if (pending === null || state === null) return;
-    if (state.tabs.some((tab) => tab.id === pending.closed)) return;
-    afterClose.current = null;
-    document.getElementById(tabDomId(pending.next))?.focus();
-  }, [state]);
+  const newTabTeam = useNewTabTeam();
 
   // The tab that gets focus once the menu has unmounted (the acted-on tab, or a new duplicate).
   const focusAfterMenu = useRef<string | null>(null);
@@ -281,8 +253,9 @@ export function DesktopTabBar() {
     // keyboard is on). Closing another tab from the pointer leaves focus where it was; from the
     // menu focus sat on a menu item that is about to unmount, so it goes to the open tab instead.
     const held = tab.id === activeEntry.id || document.activeElement?.id === tabDomId(tab.id);
-    if (held) afterClose.current = { closed: tab.id, next: neighbor.id };
-    else afterClose.current = fromMenu ? { closed: tab.id, next: activeEntry.id } : null;
+    if (held) focusAfterClose.arm(tab.id, neighbor.id);
+    else if (fromMenu) focusAfterClose.arm(tab.id, activeEntry.id);
+    else focusAfterClose.disarm();
     dispatch({ type: "close", tabId: tab.id, now: Date.now() });
   };
 
@@ -300,6 +273,8 @@ export function DesktopTabBar() {
     tabId === undefined ? undefined : document.getElementById(tabDomId(tabId))?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A chord (Alt+arrows walk history, Cmd+Opt+arrows switch tabs) is the shortcuts', not the ring's.
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const from = tabs.findIndex((tab) => tabDomId(tab.id) === (event.target as HTMLElement).id);
     if (from === -1) return;
     const at = (index: number) => tabs[(index + tabs.length) % tabs.length]?.id;
@@ -314,7 +289,7 @@ export function DesktopTabBar() {
 
   const onMenu = (tabId: string, action: TabMenuAction) => {
     dismissMenu(false);
-    afterClose.current = null;
+    focusAfterClose.disarm();
     // Pin, Unpin and Close others keep the tab; a duplicate is the tab the member lands on; a
     // close has its own focus move to the neighbor.
     const duplicateId = createTabId();

@@ -47,10 +47,16 @@ export const commands = {
 	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
 	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
 	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
+	/**
+	 *  Hide the main window to the tray, which stays alive. This is what the close
+	 *  button does too; the renderer calls it when the last tab is closed.
+	 */
+	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
 };
 
 /** Events */
 export const events = {
+	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
@@ -71,6 +77,12 @@ export type ChildHeadDto = {
 	headRev: number | null,
 	scopeKey: string,
 };
+
+/**
+ *  Emitted by the macOS `Close Tab` menu item (`Cmd+W`). The renderer closes the
+ *  active tab, or hides the window when it was the last one.
+ */
+export type CloseTabRequested = null;
 
 export type CursorDto = {
 	scopeKey: string,
