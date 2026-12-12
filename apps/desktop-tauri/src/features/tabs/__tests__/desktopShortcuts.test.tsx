@@ -260,6 +260,43 @@ describe("macOS Cmd+W comes from the native menu, not the keydown", () => {
     expect(native.hide).toHaveBeenCalledTimes(1);
   });
 
+  describe("with the strip's own shortcuts listening too, as in the app", () => {
+    const ready2 = async (extra: { id: string; at: DesktopLocation }[] = []) => {
+      const shell = await renderShell({ chrome: true, chromeShortcuts: true });
+      await screen.findByRole("tab", { name: "Engineering" });
+      for (const tab of extra)
+        await send(shell, { type: "new-tab", location: tab.at, id: tab.id, activate: false });
+      return shell;
+    };
+    const closeRequested = () => act(() => native.closeListeners.forEach((listener) => listener()));
+
+    it("closes a tab and leaves the window visible when one press reaches both listeners", async () => {
+      native.mac = true;
+      const shell = await ready2([{ id: "b", at: place("t2") }]);
+      expect(native.closeListeners.size).toBe(2);
+      closeRequested();
+      expect(tabIds(shell)).toHaveLength(1);
+      expect(native.hide).not.toHaveBeenCalled();
+    });
+
+    it("hides the window exactly once when the last tab is closed", async () => {
+      native.mac = true;
+      await ready2();
+      closeRequested();
+      expect(native.hide).toHaveBeenCalledTimes(1);
+    });
+
+    it("does nothing while a dialog is open", async () => {
+      native.mac = true;
+      const shell = await ready2([{ id: "b", at: place("t2") }]);
+      const close = openModal();
+      closeRequested();
+      expect(tabIds(shell)).toHaveLength(2);
+      expect(native.hide).not.toHaveBeenCalled();
+      close();
+    });
+  });
+
   it("does not act on CloseTabRequested while a dialog is open", async () => {
     native.mac = true;
     const shell = await ready([{ id: "b", at: place("t2") }]);

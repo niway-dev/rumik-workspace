@@ -9,6 +9,7 @@ import { SettingsProvider } from "@/app/settings-context";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
+import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider } from "@/features/tabs/window-chrome";
 import { DesktopShell } from "../desktop-shell";
 
@@ -167,6 +168,8 @@ export async function renderShell(
     mutation?: (...args: unknown[]) => Promise<unknown>;
     /** Render the window chrome strip too, so the shell's tab bar has a place to mount. */
     chrome?: boolean;
+    /** With `chrome`, also mount the strip's own shortcuts, as `AppBody` does in the app. */
+    chromeShortcuts?: boolean;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
@@ -196,6 +199,7 @@ export async function renderShell(
         <I18nRoot>
           <WindowChromeProvider>
             <WindowChrome />
+            {options.chromeShortcuts === true ? <ChromeShortcuts /> : null}
             {tree}
           </WindowChromeProvider>
         </I18nRoot>
@@ -216,4 +220,9 @@ export async function renderShell(
     /** The live tab API; throws before the first render. */
     tabs: (): DesktopTabsApi => tabsApi!,
   };
+}
+
+function ChromeShortcuts() {
+  useChromeShortcuts();
+  return null;
 }
