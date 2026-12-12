@@ -9,8 +9,16 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { isMac, onFullscreenChange } from "./native-window";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+
+/**
+ * Room the macOS overlay title bar leaves for the traffic lights (close, minimize, zoom), which
+ * Tauri draws over the strip's start. Zero on Windows and Linux (their native frame sits above the
+ * renderer) and in macOS full screen (the lights are hidden, so the room would be a dead gap).
+ */
+export const MAC_TRAFFIC_LIGHT_INSET = 78; // StyleX inlines it into `startForTrafficLights` at build time.
 
 const styles = stylex.create({
   chrome: {
@@ -27,8 +35,11 @@ const styles = stylex.create({
     gap: "12px",
     height: "40px",
     minWidth: 0,
-    paddingInline: "12px",
+    paddingInlineEnd: "12px",
   },
+  /** The strip's start padding: the resting 12 px, or the room the macOS traffic lights take. */
+  start: { paddingInlineStart: "12px" },
+  startForTrafficLights: { paddingInlineStart: `${MAC_TRAFFIC_LIGHT_INSET}px` },
   slot: { alignItems: "center", display: "flex", flex: "1 1 0", height: "100%", minWidth: 0 },
   brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
   spacer: { flex: "1 1 auto" },
@@ -51,6 +62,16 @@ const styles = stylex.create({
     paddingInline: "10px",
   },
 });
+
+function useTitleBarInset(): number {
+  const mac = isMac();
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!mac) return;
+    return onFullscreenChange(setFullscreen);
+  }, [mac]);
+  return mac && !fullscreen ? MAC_TRAFFIC_LIGHT_INSET : 0;
+}
 
 type WindowChromeApi = {
   /** The element the signed-in desktop shell puts its tab bar in; `null` until the strip mounts. */
@@ -108,10 +129,17 @@ export function useWindowChrome(): WindowChromeApi | null {
 export function WindowChrome() {
   const chrome = useWindowChrome();
   const t = useTranslations();
+  const inset = useTitleBarInset();
   if (chrome === null) return null;
   const { setSlot, tabBarPresent, settingsOpen, toggleSettings } = chrome;
   return (
-    <header {...stylex.props(styles.chrome)}>
+    // On macOS the strip is the title bar: `deep` makes all of it drag (and a double click zoom),
+    // and Tauri leaves out buttons and other focusable controls so the tabs and the Settings button
+    // stay clickable. Windows and Linux keep their native title bar, so the strip is no drag region.
+    <header
+      data-tauri-drag-region={isMac() ? "deep" : undefined}
+      {...stylex.props(styles.chrome, inset > 0 ? styles.startForTrafficLights : styles.start)}
+    >
       {tabBarPresent ? null : <h1 {...stylex.props(styles.brand)}>{t("common.appName")}</h1>}
       <div ref={setSlot} {...stylex.props(styles.slot)} />
       {tabBarPresent ? null : (

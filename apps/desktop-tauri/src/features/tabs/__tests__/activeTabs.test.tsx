@@ -57,7 +57,7 @@ async function twoTabs(shell: Shell, second: DesktopLocation = place("t2"), acti
   return { a: firstTab(shell) === "b" ? shell.tabs().state!.tabs[0]!.id : firstTab(shell), b: "b" };
 }
 
-describe("only the active tab mounts (AC3)", () => {
+describe("only the active tab mounts", () => {
   it("mounts the active tab's views, editor and body reader, and none for the others", async () => {
     const shell = await renderShell({ body: { rev: 3, content: doc("Steps") } });
     const { a } = await twoTabs(shell);
@@ -94,7 +94,7 @@ describe("only the active tab mounts (AC3)", () => {
   });
 });
 
-describe("tabs are independent (AC2)", () => {
+describe("tabs are independent", () => {
   it("keeps a layout and a peek per tab", async () => {
     const shell = await renderShell();
     await twoTabs(shell, place("t1", null, "list"));
@@ -282,7 +282,7 @@ describe("persistence", () => {
   });
 });
 
-describe("unsaved description text (AC11)", () => {
+describe("unsaved description text", () => {
   const SAVE_BODY = getFunctionName(api.bodies.saveBody);
   const conflict = () =>
     new ConvexError({ code: "CONFLICT", message: "The body changed since you loaded it." });
@@ -456,7 +456,7 @@ describe("unsaved description text (AC11)", () => {
   });
 });
 
-describe("revoked and moved places degrade cleanly (AC11)", () => {
+describe("revoked and moved places degrade cleanly", () => {
   it("shows the existing no-access screen when a revoked tab is shown again, and rewrites nothing", async () => {
     const store = await seedStore();
     const shell = await renderShell({ store });
