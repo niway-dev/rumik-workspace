@@ -1,7 +1,7 @@
 ---
 title: Desktop app (Tauri)
 description: Local-first Tauri 2 desktop client that runs the shared use cases in the webview over a Rust SQLite core
-lastVerified: 2026-12-10
+lastVerified: 2026-12-11
 paths:
   - apps/desktop-tauri
   - apps/desktop-tauri/src-tauri/src/bindings.rs
@@ -23,7 +23,7 @@ A desktop app that keeps everything on the device: todos in a SQLite file, setti
 - Every settings change, from the Settings screen or the tray, goes through one apply step that persists, sets the window theme, rebuilds the tray menu and emits `settings-changed`, so file, tray and UI agree. The renderer follows `prefers-color-scheme` and toggles `.dark`.
 - `tray.rs` embeds the `packages/i18n/messages/*.json` catalogs at compile time. Closing the window hides it; Quit lives in the tray; on macOS the Dock icon reopens the window.
 - `bindings.rs` registers every command and event. `src/bindings.ts` is generated from it by tauri-specta and committed (`bun run bindings`).
-- `updater.rs` (release builds only) checks the endpoint in `tauri.conf.json` on launch, downloads and installs in the background, and the new version runs from the next launch. A failed check is logged, never fatal.
+- `updater.rs` (release builds only) checks the endpoint in `tauri.conf.json` (the `desktop-tauri-latest` release) on launch, downloads and installs in the background, and the new version runs from the next launch. A failed check is logged, never fatal.
 - Shared packages (`domain`, `application`, `i18n`, `tokens`) are devDependencies that Vite bundles into `dist/`.
 
 ## Replica
@@ -58,7 +58,7 @@ The per-profile replica is what `ILocalStore` keeps on disk (the sync engine and
 
 - **Hybrid split, use cases in TypeScript and storage in Rust:** reuses the domain the server shares and keeps the port honest. _Rejected:_ SQL from the webview via `@tauri-apps/plugin-sql` (arbitrary SQL crosses the trust boundary and the plugin has no transaction API); everything in Rust (duplicates the TS domain); a Node or Bun sidecar (ships a JS runtime, the cost Tauri avoids). _Reopen when:_ a second non-TypeScript consumer of the domain appears, or integrity rules must hold against a hostile webview (multi-user data, licensing).
 - **tauri-specta for typed IPC, pinned:** command wrappers cannot drift from Rust signatures. `specta`, `specta-typescript` and `tauri-specta` are release candidates pinned with `=` and bumped together. _Rejected:_ `ts-rs` (types only, hand-written wrappers). _Reopen when:_ tauri-specta ships a stable 2.x.
-- **Updates from GitHub Releases:** the endpoint is `releases/latest/download/latest.json`, so no bucket or extra secret. _Rejected:_ mirroring the feed to object storage. _Reopen when:_ releases move off GitHub.
+- **Updates from a fixed GitHub release:** the endpoint is `releases/download/desktop-tauri-latest/latest.json`. Publishing a `desktop-tauri-v*` draft runs `publish-desktop-update-feed.yml`, which checks that the file names the tag's version and signs both macOS architectures, then copies it to the `desktop-tauri-latest` prerelease. No bucket or extra secret. _Rejected:_ `releases/latest/download/latest.json` (release-please marks every web release as the repository's latest, and those carry no `latest.json`, so the updater would 404 after each web release); mirroring the feed to object storage. _Reopen when:_ releases move off GitHub, or the desktop app joins the product's release-please version.
 - **Updater key separate from Apple signing:** `createUpdaterArtifacts` is false in `tauri.conf.json` so a local bundle works without the private key; the release workflow turns it on. _Rejected:_ artifacts on for every build (each local bundle would need the private key). _Reopen when:_ bundles are built anywhere but the release workflow.
 - **One generic `rows` table for every synced table:** the engine already handles rows as JSON documents, so a new synced field or table needs no migration and Rust never mirrors a Convex schema. _Rejected:_ one SQLite table per synced Convex table (a Rust struct, a migration and a DTO for every schema change). _Reopen when:_ a query needs an index on a field inside `data` that `json_extract` cannot serve fast enough.
 - **FTS5 rows are found through `issue_search_ids`, not by scanning:** FTS5 cannot index an `UNINDEXED` column, so looking a search row up by issue id scanned the whole index on every upsert; 5,000 issues in one batch took 4.7 s (debug build) and grew with the square of the issue count. With a rowid per id it took 0.3 s. _Rejected:_ the lookup by `WHERE id = ?`. _Reopen when:_ search moves to a different index.
@@ -73,8 +73,8 @@ The per-profile replica is what `ILocalStore` keeps on disk (the sync engine and
 - **One React:** `vite.config.ts` and `vitest.config.ts` dedupe `react` and `react-dom`. Without it a workspace package can resolve its own copy and the window renders blank with a null dispatcher.
 - **`dev` vs `dev:renderer`:** `dev` runs `tauri dev`, whose `beforeDevCommand` runs `dev:renderer`. Pointing it at `dev` recurses. Vite must keep port 1420 (`strictPort`) to match `devUrl`.
 - **Migrations are append-only:** never edit a shipped step in `db.rs`.
-- **`pubkey` in `tauri.conf.json` is the real updater public key:** replacing it without replacing `TAURI_SIGNING_PRIVATE_KEY` (or the reverse) makes every update fail its signature check, and installs already shipped only trust the old key. The `identifier` keys the data directory; changing it after a release orphans installs. A stale comment in `updater.rs` still says the endpoint is a placeholder; it is already set.
-- **Release flags:** the release workflow sets both `releaseDraft` and `prerelease`; updates reach users only after the release is published as a normal release.
+- **`pubkey` in `tauri.conf.json` is the real updater public key:** replacing it without replacing `TAURI_SIGNING_PRIVATE_KEY` (or the reverse) makes every update fail its signature check, and installs already shipped only trust the old key. The `identifier` keys the data directory; changing it after a release orphans installs.
+- **Release flags:** the release workflow creates a draft prerelease; updates reach users only after a human publishes it (it may stay a prerelease), because publishing is what moves the `desktop-tauri-latest` feed. To roll the feed back, run `publish-desktop-update-feed.yml` by hand with an older published tag. Installed apps only know the endpoint they shipped with: never rename or delete the `desktop-tauri-latest` release.
 - **`cfg(target_os)` code** can pass on macOS and fail clippy on Linux; run `bun run verify:rust` before pushing Rust.
 - **Desktop palette:** `src/assets/base.css` imports the `desktop` token sheet, and its header comment wrongly calls it the same source as the web apps; see [web-ui-and-tokens](web-ui-and-tokens.md).
 - **Tooling:** needs a Rust toolchain and the platform webview prerequisites. Where `verify:rust` runs is in [ci-and-release](ci-and-release.md).

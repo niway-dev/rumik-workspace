@@ -4,6 +4,13 @@
   "compatibility_date": "2026-07-11",
   "compatibility_flags": ["nodejs_compat"],
   "main": "@tanstack/react-start/server-entry",
+  // Production answers only on the custom domain: Better Auth trusts SITE_URL (https://rumik.dev)
+  // alone, so a second public origin would serve a web app that cannot sign in.
+  // The rumik.dev zone lives on the same Cloudflare account; the deploy creates the DNS record
+  // and the certificate. Changing the domain means changing SITE_URL and VITE_WEB_URL too
+  // (docs/features/env-config.md).
+  "routes": [{ "pattern": "rumik.dev", "custom_domain": true }],
+  "workers_dev": false,
   "observability": {
     "enabled": true,
   },
