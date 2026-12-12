@@ -7,7 +7,7 @@ import { SettingsPage } from "@/features/settings/settings-page";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
 import { createTabId } from "@/features/tabs/tabs-storage";
-import { TeamIssuesScreen } from "./team-issues-screen";
+import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups } from "./replica-view";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
@@ -40,6 +40,19 @@ export function DesktopShell() {
   const { active, dispatch, scroll } = useDesktopTabs();
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftMessage, setDraftMessage] = useState<DraftState["message"]>(null);
+  const draft = useMemo<DraftState>(
+    () => ({
+      mode: draftMode,
+      busy: draftBusy,
+      message: draftMessage,
+      setMode: setDraftMode,
+      setBusy: setDraftBusy,
+      setMessage: setDraftMessage,
+    }),
+    [draftMode, draftBusy, draftMessage],
+  );
 
   const workspace = workspaces?.[0] ?? null;
 
@@ -63,7 +76,13 @@ export function DesktopShell() {
   const select = (id: string) =>
     dispatch({
       type: "go",
-      location: { kind: "team-issues", teamId: id, layout: "list", peekIssueId: null },
+      // The layout is the member's, not the team's: it carries over to the next team.
+      location: {
+        kind: "team-issues",
+        teamId: id,
+        layout: location?.kind === "team-issues" ? location.layout : "list",
+        peekIssueId: null,
+      },
       id: createTabId(),
     });
 
@@ -124,8 +143,7 @@ export function DesktopShell() {
           }
           scroll={scroll}
           workspace={workspace}
-          draftMode={draftMode}
-          onDraftModeChange={setDraftMode}
+          draftState={draft}
         />
       ) : warmTeams.length === 0 ? (
         <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
