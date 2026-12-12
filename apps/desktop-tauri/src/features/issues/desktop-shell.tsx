@@ -1,4 +1,5 @@
 import { useMemo, useState, type MouseEvent } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
@@ -35,6 +36,7 @@ function DesktopSyncFooter() {
  * whole workspace shares (draft mode) lives here.
  */
 export function DesktopShell() {
+  const t = useTranslations();
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
@@ -111,7 +113,7 @@ export function DesktopShell() {
     {
       items: [
         {
-          label: "Settings",
+          label: t("settings.title"),
           selected: location?.kind === "settings",
           onClick: (event) => openPlace({ kind: "settings" }, event),
           onAuxClick: (event) => openInNewTab({ kind: "settings" }, event),
