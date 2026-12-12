@@ -4,7 +4,7 @@
 
 ## Summary (one minute)
 
-Layer 5 gives members saved views and a personal answer to "what do we have today, and what is due tomorrow". **5a** adds saved views (private or shared with one team) and one synced preferences row per member holding pins, default views, time zone and week start. **5b** adds **Today and tomorrow**, **This week**, date editing in the peek, and a simple **month calendar** where dragging an issue changes its due date. No hour grid, no Google sync, no issue timeline. Today needs no new server data: it reads assigned issues already in the replica.
+Layer 5 gives members saved views and a personal answer to "what do we have today, and what is due tomorrow". **5a** adds saved views (private or shared with one team) and one synced preferences row per member: pins, default views, zone, week start. **5b** adds **Today and tomorrow**, **This week**, date editing in the peek, and a **month calendar** where dragging changes the due date. No hour grid, Google sync or issue timeline. Today reads assigned issues already in the replica.
 
 ```mermaid
 ---
@@ -123,36 +123,36 @@ None has been observed; nothing here is built.
 These refine umbrella AC9 (views) and AC21 (calendar); the IDs below belong to this spec.
 
 - [ ] **AC1** A private view never reaches another member, admins included; a team view reaches exactly its team's readers, through the feed and `views:listTeamViews` (three-member test).
-- [ ] **AC2** A team view naming another team, or a status, label or project outside its team or `ws` scope, is refused with `VALIDATION` on create, update and move.
+- [ ] **AC2** A team view naming another team, or a status, label or project outside its team or `ws` scope, gets `VALIDATION` on create, update and move.
 - [ ] **AC3** Only the creator moves a view, into their own user scope or a team they write; another member's move, lead or admin included, gets `FORBIDDEN`.
-- [ ] **AC4** A move writes one `exit` and one `enter`; a reader of only the old scope deletes the row; a reader of both keeps one row, in the new scope.
+- [ ] **AC4** A move writes one `exit` and one `enter`; a reader of only the old scope deletes the row; a reader of both keeps one row.
 - [ ] **AC5** `views` and `memberPrefs` are in `ROOT_KINDS`, `ENTITY_TABLES` and `BOOTSTRAP_TABLES`; an upgraded client backfills them once per warm scope through the shipped guard.
 - [ ] **AC6** A view whose `filters.v` is unknown shows a "made by a newer version" notice and no rows, and cannot be edited.
 - [ ] **AC7** Two concurrent first writes of `memberPrefs` from two devices leave one row, whose id is the member id; the server upserts by workspace and member.
 - [ ] **AC8** The evaluator matches a golden fixture for every filter field and preset; `me` resolves from the `user:` scope; archived rows and unresolved ids match nothing.
-- [ ] **AC9** A pin or default with an unreadable target is hidden, stays stored, and returns with access; a team row in `ws` alone never shows a team pin.
+- [ ] **AC9** A pin or default with an unreadable target is hidden, stays stored, and returns with access; a `ws` team row alone never shows a team pin.
 - [ ] **AC10** The branch-copy migration waits for the `user:` scope, never overwrites a stored value, and removes the `localStorage` key only once the synced row holds it.
 - [ ] **AC11** The switcher draws v6 pills (no accent when selected): presets, then team views, then private views, each by name; switching sends no network request.
-- [ ] **AC12** A member saves the current filters and display as a view, renames it, deletes it (archive), and sets private or team visibility; Workspace shows disabled "Later".
-- [ ] **AC13** A team screen opens, in order: the URL's `view` parameter, the desktop tab's stored view, `defaultViewsByTeam`, then All issues when the view is missing or unreadable.
+- [ ] **AC12** A member saves the current filters and display as a view, renames it, archives it, and sets private or team visibility; Workspace shows disabled "Later".
+- [ ] **AC13** A team screen opens, in order: the URL's `view` parameter, the desktop tab's stored view, `defaultViewsByTeam`, then All issues when missing or unreadable.
 - [ ] **AC14** Sidebar pins come from `memberPrefs.pins` on both apps; desktop pinned tabs stay local; `DesktopLocation` gains a view kind and stored tabs migrate by version.
 - [ ] **AC15** On the web, an admin's non-warm team screen lists its team views read-only; the desktop shows no team views for non-warm teams.
 - [ ] **AC16** Today and This week render only after the `ws` and `user:` scopes are ready; before that they show "Syncing your workspace", never an empty list.
 - [ ] **AC17** Today and tomorrow lists only warm-team issues assigned to the viewer, grouped Overdue, Today, Tomorrow by decision 5's precedence; completed, canceled and archived are hidden.
 - [ ] **AC18** This week groups by decision 8's precedence, starting on `memberPrefs.weekStartsOn`, default Monday; an issue `started` and due Thursday sits under Thursday.
 - [ ] **AC19** An unsynced (`DRAFT`) issue assigned to the viewer appears in its group; private draft issues in changesets do not.
-- [ ] **AC20** Tests at 23:30 and 00:30 local in Lima, Tokyo and on a DST day prove the groups; an unknown stored zone falls back to the workspace zone, then `UTC`.
-- [ ] **AC21** With fake timers across local midnight, an issue due that day moves to Overdue within 60 seconds; `visibilitychange` after a simulated sleep updates it at once.
-- [ ] **AC22** With fake timers, an `issueLeases` holder shows the chip with minutes left and hides within 60 seconds of `expiresAt`, without a data change; no holder shows nothing.
+- [ ] **AC20** Tests at 23:30 and 00:30 in Lima, Tokyo and a DST day prove the groups; an unknown stored zone falls back to the workspace zone, then `UTC`.
+- [ ] **AC21** With fake timers across local midnight, an issue due that day moves to Overdue within 60 seconds, and at once on `visibilitychange` after a simulated sleep.
+- [ ] **AC22** With fake timers, an `issueLeases` holder shows the chip with minutes left and hides within 60 seconds of `expiresAt`; no holder shows nothing.
 - [ ] **AC23** Before 8a.1 ships, the lease map is empty: the Agent leases preset shows its empty state and nothing throws.
 - [ ] **AC24** Restarted offline, the desktop shows the stored `lastSyncedAt` as "Last synced" while `SyncStatus.state` is `offline` or `error`, else "Never synced on this device".
-- [ ] **AC25** Both peeks set, change and clear start and due dates; an out-of-order pair shows an inline error and sends nothing; the other app receives the change.
-- [ ] **AC26** Any member sets zone (validated IANA name, or "Use this device's zone") and week start in a settings screen on web and desktop; the other app receives it.
-- [ ] **AC27** A `calendar` view draws a six-week month grid from the viewer's week start, each issue on its `dueDate`, the rest in a "No due date" tray.
+- [ ] **AC25** Both peeks set, change and clear start and due dates; an out-of-order pair shows an inline error and sends nothing; the other app gets the change.
+- [ ] **AC26** Any member sets zone (a valid IANA name, or "Use this device's zone") and week start in settings on web and desktop; the other app gets it.
+- [ ] **AC27** A `calendar` view draws a six-week grid from the viewer's week start, each issue on its `dueDate`, the rest in a "No due date" tray.
 - [ ] **AC28** Dragging an issue to another day writes its `dueDate` optimistically through the outbox; the change survives a reload and reaches other readers.
 - [ ] **AC29** Dragging before `startDate`, or from the tray onto a day before `startDate`, sends both dates in one patch; the server accepts it.
-- [ ] **AC30** Drag is disabled with a tooltip, "You can view this team but not edit it" or "Draft mode is on", on read-only teams and in desktop draft mode.
-- [ ] **AC31** The calendar highlights today in the viewer's zone and offers no hour, week, day or timeline option; `docs/features/views.md` holds the surviving decisions; this spec is deleted.
+- [ ] **AC30** Drag is disabled on read-only teams and in desktop draft mode, with the tooltip "You can view this team but not edit it" or "Draft mode is on".
+- [ ] **AC31** The calendar highlights today in the viewer's zone, offers no hour, week, day or timeline option; `docs/features/views.md` holds the decisions; this spec is deleted.
 
 ---
 
