@@ -141,15 +141,19 @@ function parseTabs(raw: string | null): TabsState | null {
  * single-view desktop kept (`rumik.lastTeam:<workspace>` and `rumik.desktop.view`), else from
  * `fallbackTeamId`, the first warm team. Corrupted or unknown state counts as no state. `null`
  * means no team is known yet, so the caller seeds once the replica has one. Reading never writes.
+ * `isWarmTeam` only judges the legacy last team (a saved state keeps its teams, so a team the
+ * member lost still shows its "no access" screen): a legacy team that is not warm is skipped.
  */
 export function loadTabs(
   profile: DesktopProfile,
   fallbackTeamId: string | null,
   newId: () => string = createTabId,
+  isWarmTeam: (teamId: string) => boolean = () => true,
 ): TabsState | null {
   const saved = parseTabs(readItem(tabsStorageKey(profile)));
   if (saved !== null) return saved;
-  const teamId = readItem(`${LAST_TEAM_PREFIX}${profile.workspaceId}`) || fallbackTeamId;
+  const legacy = readItem(`${LAST_TEAM_PREFIX}${profile.workspaceId}`);
+  const teamId = legacy && isWarmTeam(legacy) ? legacy : fallbackTeamId;
   if (teamId === null || teamId === "") return null;
   const layout = readItem(VIEW_KEY) === "board" ? "board" : "list";
   return createTabsState({ kind: "team-issues", teamId, layout, peekIssueId: null }, newId());
@@ -174,9 +178,9 @@ export function saveTabs(profile: DesktopProfile, state: TabsState): boolean {
 /**
  * "Sign out and remove local data": drops the profile's tabs and the legacy last team, and makes
  * `saveTabs` refuse every later write for it until `openTabsProfile` starts the next session.
- * The legacy `rumik.lastTeam` key is not guarded: the single-view `DesktopShell` still writes it
- * (until Layer 2 replaces that), so a team click during the wipe can recreate it. A plain sign out never calls this:
- * the tabs stay on disk, like the replica.
+ * Nothing writes the legacy `rumik.lastTeam` key any more (team clicks are tab actions), so the
+ * removal here cannot be undone by a later click. A plain sign out never calls this: the tabs stay
+ * on disk, like the replica.
  */
 export function clearTabsForProfile(profile: DesktopProfile): void {
   const key = tabsStorageKey(profile);
