@@ -1,8 +1,8 @@
 # Agents server (layer 8a)
 
-- **Status:** proposed (2026-12-12), strengthened after one verifier review (see "Reviews this design had"). Layer 8a of the [scoped data model](2026-12-09-scoped-data-model-design.md) (the umbrella spec). Tracker: none yet; the umbrella's is [NIW2-956](https://linear.app/niway/issue/NIW2-956/rumik-design-the-scoped-data-model-teams-issues-sprints-docs-bank).
+- **Status:** proposed (2026-12-12), strengthened after one verifier review (see "Reviews this design had"). Layer 8a of the [scoped data model](2026-12-09-scoped-data-model-design.md) (the umbrella spec). Tracker: [NIW2-961](https://linear.app/niway/issue/NIW2-961/rumik-design-the-agents-server-layer-8a); the umbrella's is [NIW2-956](https://linear.app/niway/issue/NIW2-956/rumik-design-the-scoped-data-model-teams-issues-sprints-docs-bank).
 - **Delta only.** The umbrella spec already settles these points, and this spec does not reopen them: agents belong to a member and never govern (umbrella decision 8, §2, §7); `agents` in the member's `user:` scope and `agentKeys` never synced (§3.1); the key scopes `read`, `drafts:write`, `publish` and `lease`, plus `teamIds` and `personalScope` (§7); agent writes go to the delegator's changesets unless the key has `publish` (§7); the team's lead or an admin can force-release a lease (§2); a move is refused while a lease is active (AC8, already shipped in `moveIssue`); branch names come from `formatBranchName` (decision 14). It rewrites one umbrella line in place: a lease is now a sibling row of the issue, not a field on it (decision 9, §7 below).
-- **Needs the owner's explicit confirmation:** decision 5 (an agent never inherits its delegator's admin read-all or any role) and decision 7 (rate-limit writes only; reads are not limited). Both apply as written unless the owner says otherwise.
+- **Confirmed by the owner with the go (2026-12-12):** decision 5 (an agent never inherits its delegator's admin read-all or any role) and decision 7 (rate-limit writes only; reads are not limited).
 
 ## Summary (one minute)
 
@@ -19,14 +19,14 @@ sequenceDiagram
   participant M as route handler (internal mutation)
   participant DB as Convex tables
   A->>H: POST issues.start + Authorization: Bearer rmk_…
-  H->>H: refuse Origin, key in URL, body over 64 KiB, bearer not shaped rmk_; hash key and lease token; never touch ctx.auth
+  H->>H: refuse Origin, key in URL, body over 64 KiB, bearer not shaped rmk_, then hash key and lease token, never touch ctx.auth
   H->>D: runMutation(keyHash)
   D->>DB: key valid? debit the key's write bucket (commits on its own)
   D-->>H: ok, or 401 / 429 + Retry-After
   H->>M: runMutation(keyHash, args, leaseTokenHash)
   M->>DB: key, agent, member, teamMembers again (same transaction as the work)
-  M->>M: Access = member's teams cut down by the key; no role
-  M->>DB: the same model code the app runs; operations carry actor agent, onBehalfOf member
+  M->>M: Access = member's teams cut down by the key, no role
+  M->>DB: the same model code the app runs, operations carry actor agent, onBehalfOf member
   M-->>H: result (a replay returns the first result) or AppError
   H-->>A: 200 data, or 4xx/5xx from the exhaustive error map
 ```
