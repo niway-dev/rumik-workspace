@@ -1,5 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
+import { I18nProvider, messages } from "@rumik/i18n";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -167,20 +168,22 @@ export async function renderShell(
   const { engine, emit, setStatus } = fakeEngine(store, options);
   let tabsApi: DesktopTabsApi | null = null;
   const view = render(
-    <DesktopSyncProvider
-      profile={PROFILE}
-      convexClient={clientWith(options.mutation ?? (async () => ({})))}
-      openStore={async () => store}
-      engine={engine}
-      authenticated
-      onSessionExpired={() => {}}
-      onSignOut={() => {}}
-    >
-      <DesktopTabsProvider>
-        <DesktopShell />
-        <CaptureTabs onTabs={(api) => (tabsApi = api)} />
-      </DesktopTabsProvider>
-    </DesktopSyncProvider>,
+    <I18nProvider initialLocale="en" messagesByLocale={messages}>
+      <DesktopSyncProvider
+        profile={PROFILE}
+        convexClient={clientWith(options.mutation ?? (async () => ({})))}
+        openStore={async () => store}
+        engine={engine}
+        authenticated
+        onSessionExpired={() => {}}
+        onSignOut={() => {}}
+      >
+        <DesktopTabsProvider>
+          <DesktopShell />
+          <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+        </DesktopTabsProvider>
+      </DesktopSyncProvider>
+    </I18nProvider>,
   );
   return {
     store,

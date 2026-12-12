@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -67,9 +67,15 @@ const OFFLINE_NOTICE = "You're offline. The description is read-only until you r
 export function DescriptionSection({
   workspaceId,
   issueId,
+  onLeave,
 }: {
   workspaceId: string | null;
   issueId: string;
+  /**
+   * Called as the section unmounts with the unsaved typed text, or `null` when the editor was
+   * clean. It never saves: the host decides whether the text can still be shown to the member.
+   */
+  onLeave?: (text: string | null) => void;
 }) {
   const client = useConvexClient();
   const { engine, store } = useSyncEngine();
@@ -87,6 +93,18 @@ export function DescriptionSection({
         flush: async () => (await handle.current?.flush()) ?? "clean",
       }),
     [registry],
+  );
+
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+  // A layout cleanup of this parent runs before the editor's handle is detached, so the text can
+  // still be read here.
+  useLayoutEffect(
+    () => () => {
+      const editor = handle.current;
+      onLeaveRef.current?.(editor?.isDirty() ? editor.getText() : null);
+    },
+    [],
   );
 
   if (body === undefined || workspaceId === null)

@@ -94,6 +94,7 @@ export function IssuePeek({
   onAutoStartChange,
   notice,
   onClose,
+  onDescriptionLeave,
   error,
   edited,
   draftMode,
@@ -111,6 +112,8 @@ export function IssuePeek({
   /** What the last copy did, shown under the title. */
   notice: string | null;
   onClose(): void;
+  /** The description section is unmounting: its unsaved text, or `null` when it was clean. */
+  onDescriptionLeave?(text: string | null): void;
   /** A failed save, shown above the properties. */
   error: string | null;
   /** The member's private draft changes this issue; the shown values are the drafted ones. */
@@ -280,7 +283,12 @@ export function IssuePeek({
             <p {...stylex.props(styles.muted)}>No description yet.</p>
           </>
         ) : (
-          <DescriptionSection key={item.id} workspaceId={workspaceId} issueId={item.id} />
+          <DescriptionSection
+            key={item.id}
+            workspaceId={workspaceId}
+            issueId={item.id}
+            onLeave={onDescriptionLeave}
+          />
         )}
       </div>
     </aside>

@@ -41,5 +41,10 @@
   "tray": {
     "show": "Show window",
     "quit": "Quit"
+  },
+  "issuePeek": {
+    "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",
+    "unsavedDescription": "Your unsaved description",
+    "close": "Close peek"
   }
 }

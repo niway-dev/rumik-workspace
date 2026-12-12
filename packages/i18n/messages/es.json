@@ -41,5 +41,10 @@
   "tray": {
     "show": "Mostrar ventana",
     "quit": "Salir"
+  },
+  "issuePeek": {
+    "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
+    "unsavedDescription": "Tu descripción sin guardar",
+    "close": "Cerrar panel"
   }
 }
