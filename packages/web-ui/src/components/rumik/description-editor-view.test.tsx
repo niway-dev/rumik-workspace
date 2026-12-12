@@ -128,16 +128,89 @@ describe("DescriptionEditorView", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
-  it("is read-only with its notice when `readOnly`, and never saves", async () => {
-    const user = userEvent.setup();
-    const { onSave } = setup({ readOnly: true, readOnlyNotice: "Read-only for now." });
+  it("is read-only with its notice when `readOnly`", async () => {
+    setup({ readOnly: true, readOnlyNotice: "Read-only for now." });
     const editor = await screen.findByRole("textbox", { name: "Description" });
     await waitFor(() => expect(editor).toHaveTextContent("Loaded"));
     expect(editor).toHaveAttribute("contenteditable", "false");
     expect(screen.getByText("Read-only for now.")).toBeInTheDocument();
+  });
+
+  it("refuses a save while read-only and saves the typed text once editable again", async () => {
+    const user = userEvent.setup();
+    const { rerender, onSave, onReload, onNotify } = setup();
+    const editor = await editable();
     await user.click(editor);
-    await user.tab();
+    await user.keyboard("typed ");
+
+    const again = (readOnly: boolean) =>
+      rerender(
+        <DescriptionEditorView
+          body={{ rev: 7, content: doc("Loaded") }}
+          readOnly={readOnly}
+          onSave={onSave}
+          onReload={onReload}
+          onNotify={onNotify}
+        />,
+      );
+    again(true);
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
     expect(onSave).not.toHaveBeenCalled();
+
+    again(false);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]![0].baseRev).toBe(7);
+  });
+
+  it("clears a conflict when a later save succeeds", async () => {
+    const user = userEvent.setup();
+    const { onSave } = setup();
+    onSave.mockResolvedValueOnce({ status: "conflict" });
+    const editor = await editable();
+    await user.click(editor);
+    await user.keyboard("a ");
+    await user.tab();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    // Reload resets the conflict; a second edit then saves normally.
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    await user.click(editor);
+    await user.keyboard("b ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0].baseRev).toBe(9);
+  });
+
+  it("saves again when a blur arrives during a save, and survives a callback that throws", async () => {
+    const user = userEvent.setup();
+    const { onSave } = setup();
+    let release: (value: { status: "saved"; rev: number }) => void = () => {};
+    onSave.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const editor = await editable();
+    await user.click(editor);
+    await user.keyboard("one ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+
+    await user.click(editor);
+    await user.keyboard("two ");
+    await user.tab();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    release({ status: "saved", rev: 8 });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]![0].baseRev).toBe(8);
+
+    onSave.mockRejectedValueOnce(new Error("boom"));
+    await user.click(editor);
+    await user.keyboard("three ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(3));
+    // The editor still works after a throwing save.
+    await user.click(editor);
+    await user.keyboard("four ");
+    await user.tab();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(4));
   });
 
   it("starts an empty document at rev 0 when the issue has no body", async () => {

@@ -173,19 +173,49 @@ describe("description editing (desktop)", () => {
     expect(mutation).not.toHaveBeenCalled();
   });
 
-  it("turns read-only when the connection drops and editable when it returns", async () => {
+  it("keeps the editor and the typed text when the connection drops, and saves them on return", async () => {
     const user = userEvent.setup();
-    const { setStatus } = await renderShell({ body: { rev: 3, content: doc("Steps") } });
+    const mutation = vi.fn(async () => ({ rev: 4 }));
+    const { setStatus, engine } = await renderShell({
+      body: { rev: 3, content: doc("Steps") },
+      mutation,
+    });
     const peek = await openPeek(user);
     const editor = await within(peek).findByRole("textbox", { name: "Description" });
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("Typed ");
 
+    // The drop re-reads the body, which now fails (a save dropped the stored copy): the editor stays.
+    vi.mocked(engine.openBody).mockRejectedValue(new Error("offline"));
     await act(async () => setStatus({ state: "offline" }));
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
+    await user.tab();
     expect(within(peek).getByText(/read-only until you reconnect/)).toBeInTheDocument();
+    expect(within(peek).queryByText("Description not downloaded yet.")).not.toBeInTheDocument();
+    expect(editor).toHaveTextContent("Typed Steps");
+    expect(mutation).not.toHaveBeenCalled();
 
     await act(async () => setStatus({ state: "idle" }));
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify((mutation.mock.calls[0] as unknown[])[1])).toContain("Typed Steps");
     expect(within(peek).queryByText(/read-only until you reconnect/)).not.toBeInTheDocument();
+  });
+
+  it("drops the stored copy of the body after a save, so the next open fetches", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ rev: 4 }));
+    const { store } = await renderShell({ body: { rev: 3, content: doc("Steps") }, mutation });
+    await store.applyBatch({
+      upserts: [{ table: "bodies", id: "i1", scopeKey: "team:t1", rev: 3, data: { id: "i1" } }],
+      deletes: [],
+    });
+    await openPeek(user);
+
+    await typeAndBlur(user, "More ");
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await waitFor(async () => expect(await store.getRow("bodies", "i1")).toBeNull());
   });
 });

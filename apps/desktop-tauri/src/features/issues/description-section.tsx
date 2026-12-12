@@ -15,6 +15,8 @@ const styles = stylex.create({
 /** `undefined` while the body is being read, `"unavailable"` when it is not on this device. */
 type Loaded = DescriptionBody | null | undefined | "unavailable";
 
+const isShown = (body: Loaded): boolean => body !== undefined && body !== "unavailable";
+
 /**
  * The body of one issue: the local row when fresh, a fetch when online and stale (engine rules).
  * A body that is known to exist but was never stored is `"unavailable"`, never `null`: an editor
@@ -32,12 +34,20 @@ function useIssueBody(issueId: string, online: boolean): Loaded {
       .openBody(issueId)
       .catch(() => "unavailable" as const)
       .then((body) => {
-        if (current) setState({ id: issueId, body });
+        if (!current) return;
+        // A body already on screen stays: a later read that fails (the connection dropped, and a
+        // save dropped the stored copy) must not unmount the editor and the text typed in it.
+        setState((previous) =>
+          body === "unavailable" && previous.id === issueId && isShown(previous.body)
+            ? previous
+            : { id: issueId, body },
+        );
       });
     return () => {
       current = false;
     };
-    // A body that was not on this device is asked for again when the connection comes back.
+    // A body that was not on this device is asked for again when the connection returns; the
+    // read also re-runs on a drop, where a body already shown is kept (above).
   }, [engine, issueId, online]);
   return state.id === issueId ? state.body : undefined;
 }

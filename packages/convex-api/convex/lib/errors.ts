@@ -60,7 +60,12 @@ const CONVEX_ERROR = Symbol.for("ConvexError");
 
 /** The structured data of a `ConvexError` thrown by `appError`; `null` for any other value. */
 export function errorData(error: unknown): ErrorData | null {
-  if (typeof error !== "object" || error === null || !(CONVEX_ERROR in error)) return null;
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    (error as Record<symbol, unknown>)[CONVEX_ERROR] !== true
+  )
+    return null;
   const data: unknown = (error as { data?: unknown }).data;
   if (typeof data !== "object" || data === null) return null;
   const { code, message, opSeq, reason } = data as Record<string, unknown>;

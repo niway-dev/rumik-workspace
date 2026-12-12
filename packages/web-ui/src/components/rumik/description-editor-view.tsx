@@ -129,9 +129,15 @@ export function DescriptionEditorView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, body]);
 
-  // Editable follows `readOnly` for the editor's whole life, once the body is in.
+  // Editable follows `readOnly` for the editor's whole life, once the body is in. Going read-only
+  // blurs the field while saves are refused, so text typed just before is saved when the editor is
+  // editable again (a no-op when nothing changed).
   useEffect(() => {
-    if (editor !== null && ready) editor.setEditable(!readOnly);
+    if (editor === null || !ready) return;
+    editor.setEditable(!readOnly);
+    if (!readOnly) void save();
+    // `save` reads only refs and the stable `editor`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, ready, readOnly]);
 
   const save = async () => {
@@ -157,6 +163,9 @@ export function DescriptionEditorView({
         failed = true;
         if (result.status === "conflict") setConflict(true);
       }
+    } catch {
+      // The contract is a `failed` result; a callback that throws is treated the same way.
+      failed = true;
     } finally {
       inFlight.current = false;
       setSaving(false);
