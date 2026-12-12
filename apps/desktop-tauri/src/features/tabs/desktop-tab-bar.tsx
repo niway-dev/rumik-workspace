@@ -109,7 +109,14 @@ const styles = stylex.create({
   },
   tabActive: { color: v5.ink },
   tabLost: { color: v5.ink3 },
-  tabPinned: { flex: "0 0 auto", justifyContent: "center", padding: 0, width: "100%" },
+  // The longhand paddings of `tab` beat a `padding` shorthand here, so reset them one by one.
+  tabPinned: {
+    flex: "0 0 auto",
+    justifyContent: "center",
+    paddingInlineEnd: 0,
+    paddingInlineStart: 0,
+    width: "100%",
+  },
   title: {
     overflow: "hidden",
     textOverflow: "ellipsis",
