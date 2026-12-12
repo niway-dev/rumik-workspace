@@ -28,6 +28,11 @@ export function onCloseTabRequested(listener: () => void): () => void {
   const unlisten = events.closeTabRequested.listen(() => {
     if (live) listener();
   });
+  // A failed registration leaves the native menu item consuming `Cmd+W` with nothing listening, so
+  // the shortcut would do nothing at all: say so instead of an unhandled rejection.
+  unlisten.catch((error: unknown) => {
+    console.error("could not listen for the Close Tab menu item", error);
+  });
   return () => {
     live = false;
     void unlisten.then(
