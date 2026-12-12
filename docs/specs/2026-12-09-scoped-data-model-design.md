@@ -60,24 +60,25 @@ Each decision's full record (what was rejected, consequences) is in section 13.
 
 ## Layers
 
-Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are shipped on `main` (PRs #7–#34). Layers 4 to 9b below reflect the splits and prerequisites found against the built codebase.
+Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are shipped on `main` (PRs #7–#34), and so are layer 4 (#37), layer 9a (#36) and the sync-schema upgrade guard (#38). The other layers below reflect the splits and prerequisites found against the built codebase.
 
-| #   | Status  | What it builds                                                                                                                               | Criteria            | Risk      | Depends on |
-| --- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ---------- |
-| 0   | Shipped | Prerequisites: Better Auth inside Convex with verified email, the desktop SQLite driver, the shared core package                             | —                   | 🟡 Medium | —          |
-| 1   | Shipped | Spike: Markdown round trip (`@rumik/markdown`), file edit classifier, ProseMirror JSON body snapshots                                        | AC1, AC11 (partial) | 🔴 High   | —          |
-| 2   | Shipped | Contract: schema, scope helpers, the guard and its public allowlist; workspaces, members, teams, invitations, join requests                  | AC2, AC3, AC5, AC19 | 🟡 Medium | 0          |
-| 3a  | Shipped | Issues core: statuses, labels, projects, issues, keys, private drafts                                                                        | AC6                 | 🟡 Medium | 2          |
-| 3b  | Shipped | Scoped sync: per-scope feed, exit and enter, access version, hydration, desktop SQLite replica, bodies on open                               | AC4, AC22           | 🔴 High   | 3a         |
-| 4   | Planned | Moving an issue between teams (`moveIssue`, target `sortKey`, display names in activity)                                                     | AC7, AC8            | 🟡 Medium | 3b         |
-| 5   | Planned | Sync-schema upgrade guard, saved views, pins, `teamPrefs`, `memberPrefs`, calendar and timeline layouts                                      | AC9, AC21, AC23     | 🟡 Medium | 3b         |
-| 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on calendar and timeline                                                                | AC14                | 🟢 Low    | 3a, 5      |
-| 7a  | Planned | Docs bank in Convex: generalize `bodies`/`comments`/`changesets`/`policy.ts` to docs, personal drafts, publish, `specDocId`, UI              | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
-| 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                  | AC11                | 🔴 High   | 7a, 8b     |
-| 8a  | Planned | Agents server: `agents`, `agentKeys`, authenticated HTTP/RPC transport in `convex/http.ts`, governance block, leases, `startIssue`           | AC12, AC13          | 🟡 Medium | 3a         |
-| 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                  | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
-| 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action | AC24, AC25          | 🟢 Low    | 3b         |
-| 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
+| #   | Status  | What it builds                                                                                                                                       | Criteria            | Risk      | Depends on |
+| --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ---------- |
+| 0   | Shipped | Prerequisites: Better Auth inside Convex with verified email, the desktop SQLite driver, the shared core package                                     | —                   | 🟡 Medium | —          |
+| 1   | Shipped | Spike: Markdown round trip (`@rumik/markdown`), file edit classifier, ProseMirror JSON body snapshots                                                | AC1, AC11 (partial) | 🔴 High   | —          |
+| 2   | Shipped | Contract: schema, scope helpers, the guard and its public allowlist; workspaces, members, teams, invitations, join requests                          | AC2, AC3, AC5, AC19 | 🟡 Medium | 0          |
+| 3a  | Shipped | Issues core: statuses, labels, projects, issues, keys, private drafts                                                                                | AC6                 | 🟡 Medium | 2          |
+| 3b  | Shipped | Scoped sync: per-scope feed, exit and enter, access version, hydration, desktop SQLite replica, bodies on open                                       | AC4, AC22           | 🔴 High   | 3a         |
+| —   | Shipped | Sync-schema upgrade guard: a scope re-bootstraps when a build syncs more tables, PR #38                                                              | AC23                | 🟡 Medium | 3b         |
+| 4   | Shipped | Moving an issue between teams (`moveIssue`, target `sortKey`, display names in activity), PR #37                                                     | AC7, AC8            | 🟡 Medium | 3b         |
+| 5   | Planned | Saved views, pins, `teamPrefs`, `memberPrefs`, calendar and timeline layouts                                                                         | AC9, AC21           | 🟡 Medium | 3b         |
+| 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on calendar and timeline                                                                        | AC14                | 🟢 Low    | 3a, 5      |
+| 7a  | Planned | Docs bank in Convex: generalize `bodies`/`comments`/`changesets`/`policy.ts` to docs, personal drafts, publish, `specDocId`, UI                      | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
+| 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                          | AC11                | 🔴 High   | 7a, 8b     |
+| 8a  | Planned | Agents server, three PRs (8a.1–8a.3): see [the agents server spec](2026-12-12-agents-server-design.md)                                               | AC12, AC13          | 🟡 Medium | 3a         |
+| 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                          | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
+| 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action, PR #36 | AC24, AC25          | 🟢 Low    | 3b         |
+| 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules         | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
 
 Layer 4 tests the sprint and lease guards with fixtures, since the fields exist from layer 3a; `specDocId` clearing hooks in at layer 7a and `pullRequestLinks` rule deactivation at layer 9b.
 
