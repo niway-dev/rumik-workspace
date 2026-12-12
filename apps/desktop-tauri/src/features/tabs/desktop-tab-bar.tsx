@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,7 +16,7 @@ import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
 import { TAB_PANEL_ID, tabDomId } from "./tab-dom";
-import { useFocusAfterClose, useNewTabTeam } from "./use-tab-helpers";
+import { useNewTabTeam } from "./use-tab-helpers";
 import {
   canGoBack,
   canGoForward,
@@ -213,12 +212,11 @@ function TabMark({
  * description that cannot be saved holds a tab switch or close back like any other navigation.
  */
 export function DesktopTabBar() {
-  const { state, active, dispatch, titles, lostTabs } = useDesktopTabs();
+  const { state, active, dispatch, titles, lostTabs, focusAfterClose } = useDesktopTabs();
   const dirty = useTabsDirty();
   const t = useTranslations("tabs");
   const teams = useReplicaRows("teams");
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
-  const afterClose = useFocusAfterClose();
 
   const teamKeys = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
@@ -255,8 +253,9 @@ export function DesktopTabBar() {
     // keyboard is on). Closing another tab from the pointer leaves focus where it was; from the
     // menu focus sat on a menu item that is about to unmount, so it goes to the open tab instead.
     const held = tab.id === activeEntry.id || document.activeElement?.id === tabDomId(tab.id);
-    if (held) afterClose.current = { closed: tab.id, next: neighbor.id };
-    else afterClose.current = fromMenu ? { closed: tab.id, next: activeEntry.id } : null;
+    if (held) focusAfterClose.arm(tab.id, neighbor.id);
+    else if (fromMenu) focusAfterClose.arm(tab.id, activeEntry.id);
+    else focusAfterClose.disarm();
     dispatch({ type: "close", tabId: tab.id, now: Date.now() });
   };
 
@@ -274,6 +273,8 @@ export function DesktopTabBar() {
     tabId === undefined ? undefined : document.getElementById(tabDomId(tabId))?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A chord (Alt+arrows walk history, Cmd+Opt+arrows switch tabs) is the shortcuts', not the ring's.
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const from = tabs.findIndex((tab) => tabDomId(tab.id) === (event.target as HTMLElement).id);
     if (from === -1) return;
     const at = (index: number) => tabs[(index + tabs.length) % tabs.length]?.id;
@@ -288,7 +289,7 @@ export function DesktopTabBar() {
 
   const onMenu = (tabId: string, action: TabMenuAction) => {
     dismissMenu(false);
-    afterClose.current = null;
+    focusAfterClose.disarm();
     // Pin, Unpin and Close others keep the tab; a duplicate is the tab the member lands on; a
     // close has its own focus move to the neighbor.
     const duplicateId = createTabId();

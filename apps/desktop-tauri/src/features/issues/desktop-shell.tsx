@@ -201,7 +201,7 @@ export function DesktopShell() {
               workspace={workspace}
               draftState={draft}
               focusSearch={searchFocusTabId === active.tab.id}
-              onSearchFocused={clearSearchFocus}
+              onSearchFocused={() => clearSearchFocus(active.tab.id)}
             />
           ) : warmTeams.length === 0 ? (
             <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>

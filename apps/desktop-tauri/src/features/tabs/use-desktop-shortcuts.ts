@@ -4,14 +4,12 @@ import { hideMainWindow, isMac, onCloseTabRequested } from "./native-window";
 import { isModalOpen, shortcutFor, type Shortcut } from "./shortcuts";
 import { isAtTabCap } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
-import { useFocusAfterClose, useNewTabTeam, type FocusAfterClose } from "./use-tab-helpers";
+import { useNewTabTeam } from "./use-tab-helpers";
 import { useWindowChrome } from "./window-chrome";
-import type { MutableRefObject } from "react";
 
 type Context = {
   tabs: DesktopTabsApi;
   newTabTeam: string | null;
-  afterClose: MutableRefObject<FocusAfterClose>;
 };
 
 /** Hides the window to the tray, once the dirty guard lets go of the description being edited. */
@@ -29,7 +27,7 @@ function hideToTray({ tabs }: Context) {
  * closes a pinned tab, nor hides while there is an unpinned tab to look at.
  */
 function closeActiveTab(context: Context) {
-  const { tabs, afterClose } = context;
+  const { tabs } = context;
   const { state, active } = tabs;
   if (state === null || active === null) return;
   const tab = active.tab;
@@ -43,7 +41,8 @@ function closeActiveTab(context: Context) {
   }
   const index = state.tabs.indexOf(tab);
   const neighbor = state.tabs[index - 1] ?? state.tabs[index + 1];
-  afterClose.current = neighbor === undefined ? null : { closed: tab.id, next: neighbor.id };
+  if (neighbor === undefined) tabs.focusAfterClose.disarm();
+  else tabs.focusAfterClose.arm(tab.id, neighbor.id);
   tabs.dispatch({ type: "close", tabId: tab.id, now: Date.now() });
 }
 
@@ -109,37 +108,42 @@ function perform(shortcut: Shortcut, context: Context) {
 export function useDesktopShortcuts() {
   const tabs = useDesktopTabs();
   const newTabTeam = useNewTabTeam();
-  const afterClose = useFocusAfterClose();
-  const latest = useRef<Context>({ tabs, newTabTeam, afterClose });
-  latest.current = { tabs, newTabTeam, afterClose };
+  const latest = useRef<Context>({ tabs, newTabTeam });
+  latest.current = { tabs, newTabTeam };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const shortcut = shortcutFor(event, isMac());
       if (shortcut === null || latest.current.tabs.state === null) return;
-      // Claimed even while a dialog is open: the webview's own Alt+arrow history must not run.
+      // Claimed even while a dialog is open, and on a held key's repeats: the webview's own
+      // Alt+arrow history must not run.
       event.preventDefault();
-      if (!isModalOpen(document)) perform(shortcut, latest.current);
+      if (!event.repeat && !isModalOpen(document)) perform(shortcut, latest.current);
     };
-    window.addEventListener("keydown", onKeyDown);
+    // The capture phase: a dialog's own key handling stops some arrows from bubbling, and the
+    // webview's history would then run under it.
+    window.addEventListener("keydown", onKeyDown, true);
     const stopListening = onCloseTabRequested(() => {
       if (latest.current.tabs.state === null || isModalOpen(document)) return;
       closeActiveTab(latest.current);
     });
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       stopListening();
     };
   }, []);
 }
 
 /**
- * `Cmd/Ctrl+,` while no tab bar is there (signed out, the splash, the picker): the strip's own
- * Settings button is the only entry, and the chord toggles it. Signed in, the shell's shortcuts
- * open Settings as a tab instead.
+ * The shortcuts of the screens that have no tab bar (signed out, the splash, the picker, a failure
+ * card), where the strip's own Settings button is the only entry:
+ * - `Cmd/Ctrl+,` toggles that button's Settings;
+ * - macOS `Cmd+W` hides the window to the tray, as the menu's default Close did before `Close Tab`
+ *   replaced it. Signed in, the shell's shortcuts take both: Settings opens as a tab, and `Cmd+W`
+ *   closes a tab.
  */
-export function useChromeSettingsShortcut() {
+export function useChromeShortcuts() {
   const chrome = useWindowChrome();
   const latest = useRef(chrome);
   latest.current = chrome;
@@ -149,9 +153,19 @@ export function useChromeSettingsShortcut() {
       if (event.defaultPrevented || current === null || current.tabBarPresent) return;
       if (shortcutFor(event, isMac())?.type !== "settings") return;
       event.preventDefault();
-      if (!isModalOpen(document)) current.toggleSettings();
+      if (!event.repeat && !isModalOpen(document)) current.toggleSettings();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    const stopListening = onCloseTabRequested(() => {
+      const current = latest.current;
+      if (current === null || current.tabBarPresent || isModalOpen(document)) return;
+      void hideMainWindow().catch((error: unknown) => {
+        console.error("could not hide the window to the tray", error);
+      });
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      stopListening();
+    };
   }, []);
 }

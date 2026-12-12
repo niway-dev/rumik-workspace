@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useMemo } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
 import { useDesktopTabs } from "./desktop-tabs-provider";
-import { tabDomId } from "./tab-dom";
 import { currentLocation } from "./tabs-reducer";
 
 /**
@@ -29,23 +28,4 @@ export function useNewTabTeam(): string | null {
       null
     );
   }, [active, state, teams, scopes]);
-}
-
-export type FocusAfterClose = { closed: string; next: string } | null;
-
-/**
- * After a close, focus goes to the neighbor once the tab is really gone (a close held by the dirty
- * guard may not be yet). Set the returned ref's `current` when closing; `null` leaves focus alone.
- */
-export function useFocusAfterClose(): MutableRefObject<FocusAfterClose> {
-  const { state } = useDesktopTabs();
-  const pending = useRef<FocusAfterClose>(null);
-  useEffect(() => {
-    const waiting = pending.current;
-    if (waiting === null || state === null) return;
-    if (state.tabs.some((tab) => tab.id === waiting.closed)) return;
-    pending.current = null;
-    document.getElementById(tabDomId(waiting.next))?.focus();
-  }, [state]);
-  return pending;
 }

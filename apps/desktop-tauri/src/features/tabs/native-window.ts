@@ -23,6 +23,16 @@ export async function hideMainWindow(): Promise<void> {
  */
 export function onCloseTabRequested(listener: () => void): () => void {
   if (!isTauri()) return () => {};
-  const unlisten = events.closeTabRequested.listen(() => listener());
-  return () => void unlisten.then((stop) => stop());
+  // A stop that arrives before the listener is registered must still win.
+  let live = true;
+  const unlisten = events.closeTabRequested.listen(() => {
+    if (live) listener();
+  });
+  return () => {
+    live = false;
+    void unlisten.then(
+      (stop) => stop(),
+      () => {},
+    );
+  };
 }

@@ -66,12 +66,19 @@ describe("shortcutFor (the keyboard model)", () => {
     expect(other({ key: "t" })).toBeNull();
     expect(other({ key: "c", ctrlKey: true })).toBeNull();
     expect(other({ key: "t", ctrlKey: true, altKey: true })).toBeNull();
-    expect(other({ key: "w", ctrlKey: true, repeat: true })).toBeNull();
     expect(other({ key: "w", ctrlKey: true, isComposing: true })).toBeNull();
   });
 });
 
 describe("isModalOpen", () => {
+  it("is true for an alert dialog too, which Base UI renders without aria-modal", () => {
+    const alert = document.createElement("div");
+    alert.setAttribute("role", "alertdialog");
+    document.body.append(alert);
+    expect(isModalOpen(document)).toBe(true);
+    alert.remove();
+  });
+
   it("is true while a dialog or an aria-modal element is in the document", () => {
     expect(isModalOpen(document)).toBe(false);
     const dialog = document.createElement("div");

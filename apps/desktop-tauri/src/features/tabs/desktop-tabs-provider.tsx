@@ -14,6 +14,7 @@ import { warmTeamsOf } from "@/features/issues/replica-view";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import type { DesktopLocation } from "./desktop-location";
 import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
+import { tabDomId } from "./tab-dom";
 import { tabTitleState } from "./tab-title";
 import {
   activeTab,
@@ -74,7 +75,14 @@ export type DesktopTabsApi = {
    */
   searchFocusTabId: string | null;
   requestSearchFocus(tabId: string): void;
-  clearSearchFocus(): void;
+  /** Clears the request, unless a newer one for another tab has replaced it. */
+  clearSearchFocus(tabId: string): void;
+  /**
+   * After a close, focus moves to `next` once `closed` is really gone: a close held by the dirty
+   * guard may not be yet. Arm it just before dispatching the close; any other action, or the
+   * member choosing "Stay", disarms it, so a later close from elsewhere never pulls focus.
+   */
+  focusAfterClose: { arm(closed: string, next: string): void; disarm(): void };
 };
 
 const DesktopTabsContext = createContext<DesktopTabsApi | null>(null);
@@ -192,7 +200,29 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
 
   const [searchFocusTabId, setSearchFocusTabId] = useState<string | null>(null);
   const requestSearchFocus = useCallback((tabId: string) => setSearchFocusTabId(tabId), []);
-  const clearSearchFocus = useCallback(() => setSearchFocusTabId(null), []);
+  const clearSearchFocus = useCallback(
+    (tabId: string) => setSearchFocusTabId((current) => (current === tabId ? null : current)),
+    [],
+  );
+  const closeFocus = useRef<{ closed: string; next: string } | null>(null);
+  const focusAfterClose = useMemo(
+    () => ({
+      arm: (closed: string, next: string) => {
+        closeFocus.current = { closed, next };
+      },
+      disarm: () => {
+        closeFocus.current = null;
+      },
+    }),
+    [],
+  );
+  useEffect(() => {
+    const waiting = closeFocus.current;
+    if (waiting === null || state === null) return;
+    if (state.tabs.some((tab) => tab.id === waiting.closed)) return;
+    closeFocus.current = null;
+    document.getElementById(tabDomId(waiting.next))?.focus();
+  }, [state]);
 
   const dirty = useMemo(createTabDirtyRegistry, []);
   const [held, setHeld] = useState<{ proceed: () => void } | null>(null);
@@ -228,6 +258,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     (action: TabsAction) => {
       const before = latest.current;
       if (before === null) return;
+      if (action.type !== "close") closeFocus.current = null;
       const after = tabsReducer(before, action);
       if (after === before) return;
       if (unmountsEditor(before, after)) {
@@ -245,7 +276,10 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   useEffect(() => {
     if (held === null) return;
     return dirty.subscribe(() => {
-      if (!dirty.isDirty()) setHeld(null);
+      if (!dirty.isDirty()) {
+        closeFocus.current = null;
+        setHeld(null);
+      }
     });
   }, [held, dirty]);
 
@@ -258,7 +292,10 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
               setHeld(null);
               held.proceed();
             },
-            cancel: () => setHeld(null),
+            cancel: () => {
+              closeFocus.current = null;
+              setHeld(null);
+            },
           },
     [held],
   );
@@ -315,6 +352,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       searchFocusTabId,
       requestSearchFocus,
       clearSearchFocus,
+      focusAfterClose,
     }),
     [
       state,
@@ -328,6 +366,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       searchFocusTabId,
       requestSearchFocus,
       clearSearchFocus,
+      focusAfterClose,
     ],
   );
 

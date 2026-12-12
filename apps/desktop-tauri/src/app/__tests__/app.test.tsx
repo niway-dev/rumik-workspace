@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,18 @@ import { SettingsProvider } from "../settings-context";
 import { I18nRoot } from "../i18n-root";
 import { App } from "../app";
 
+const native = vi.hoisted(() => ({
+  hide: vi.fn(async () => {}),
+  closeListeners: new Set<() => void>(),
+}));
+vi.mock("@/features/tabs/native-window", () => ({
+  isMac: () => true,
+  hideMainWindow: native.hide,
+  onCloseTabRequested: (listener: () => void) => {
+    native.closeListeners.add(listener);
+    return () => native.closeListeners.delete(listener);
+  },
+}));
 const gate = vi.hoisted(() => ({ mounts: 0, unmounts: 0, signedIn: false }));
 vi.mock("@/features/account/account-gate", () => ({
   AccountGate: () => {
@@ -40,6 +52,8 @@ beforeEach(() => {
   gate.mounts = 0;
   gate.unmounts = 0;
   gate.signedIn = false;
+  native.hide.mockClear();
+  native.closeListeners.clear();
 });
 
 const renderApp = () =>
@@ -103,8 +117,36 @@ describe("window chrome", () => {
     expect(screen.getByText("gate area")).toBeVisible();
   });
 
+  describe("Cmd+W without a tab bar (macOS menu)", () => {
+    const closeTab = () => act(() => native.closeListeners.forEach((listener) => listener()));
+
+    it("hides the window to the tray, as the default menu's Close did", () => {
+      renderApp();
+      closeTab();
+      expect(native.hide).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a signed-in tab bar to the shell, and a dialog to itself", async () => {
+      gate.signedIn = true;
+      renderApp();
+      await screen.findByRole("tablist", { name: "Workspace tabs" });
+      closeTab();
+      expect(native.hide).not.toHaveBeenCalled();
+    });
+
+    it("does nothing while a dialog is open", () => {
+      renderApp();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.append(dialog);
+      closeTab();
+      dialog.remove();
+      expect(native.hide).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Ctrl+, signed out (AC10)", () => {
-    const chord = () => fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    const chord = () => fireEvent.keyDown(window, { key: ",", metaKey: true });
 
     it("toggles the strip's Settings, like its button", async () => {
       renderApp();

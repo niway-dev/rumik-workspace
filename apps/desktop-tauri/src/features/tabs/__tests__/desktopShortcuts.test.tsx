@@ -152,10 +152,9 @@ describe("Cmd/Ctrl+W (AC6)", () => {
     expect(native.hide).toHaveBeenCalledTimes(1);
   });
 
-  it("holds the hide behind the dirty guard, and hides once the text is saved", async () => {
+  it("holds the hide behind the dirty guard until the member discards the text", async () => {
     const shell = await ready();
-    let result: "saved" | "blocked" = "blocked";
-    shell.tabs().dirty.register({ isDirty: () => true, flush: async () => result });
+    shell.tabs().dirty.register({ isDirty: () => true, flush: async () => "blocked" });
     await act(async () => {
       ctrl("w");
     });
@@ -163,7 +162,16 @@ describe("Cmd/Ctrl+W (AC6)", () => {
     expect(shell.tabs().pendingLeave).not.toBeNull();
     await act(async () => shell.tabs().pendingLeave!.confirm());
     expect(native.hide).toHaveBeenCalledTimes(1);
-    result = "saved";
+  });
+
+  it("hides at once when the text saves, with nothing held", async () => {
+    const shell = await ready();
+    shell.tabs().dirty.register({ isDirty: () => true, flush: async () => "saved" });
+    await act(async () => {
+      ctrl("w");
+    });
+    expect(shell.tabs().pendingLeave).toBeNull();
+    expect(native.hide).toHaveBeenCalledTimes(1);
   });
 
   it("moves focus to the neighbouring tab after a keyboard close", async () => {
@@ -174,6 +182,63 @@ describe("Cmd/Ctrl+W (AC6)", () => {
     const remaining = await screen.findAllByRole("tab");
     expect(remaining).toHaveLength(1);
     expect(remaining[0]).toHaveFocus();
+  });
+});
+
+describe("with a tab button focused", () => {
+  it("lets Alt+arrows walk history instead of moving the tab focus ring", async () => {
+    const shell = await renderShell({ chrome: true });
+    await screen.findByRole("tablist", { name: "Workspace tabs" });
+    await send(shell, { type: "navigate", location: place("t2"), id: "n" });
+    const tab = screen.getAllByRole("tab")[0]!;
+    tab.focus();
+    act(() => {
+      fireEvent.keyDown(tab, { key: "ArrowLeft", altKey: true });
+    });
+    expect(shell.tabs().active!.location).toEqual(place("t1"));
+    expect(tab).toHaveFocus();
+  });
+
+  it("still moves between tabs with the bare arrows", async () => {
+    const shell = await renderShell({ chrome: true });
+    await screen.findByRole("tablist", { name: "Workspace tabs" });
+    await send(shell, { type: "new-tab", location: place("t2"), id: "b", activate: false });
+    const [first, second] = screen.getAllByRole("tab") as [HTMLElement, HTMLElement];
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(second).toHaveFocus();
+  });
+});
+
+describe("focus after a held keyboard close", () => {
+  it("is dropped when the member stays, so a later close elsewhere does not pull focus", async () => {
+    const shell = await renderShell({ chrome: true });
+    await screen.findByRole("tablist", { name: "Workspace tabs" });
+    await send(shell, { type: "new-tab", location: place("t2"), id: "b" });
+    const unregister = shell
+      .tabs()
+      .dirty.register({ isDirty: () => true, flush: async () => "blocked" });
+    await act(async () => {
+      ctrl("w");
+    });
+    expect(shell.tabs().pendingLeave).not.toBeNull();
+    act(() => shell.tabs().pendingLeave!.cancel());
+    unregister();
+    // The same tab closes later from somewhere else (a menu, say): focus is nobody's to move.
+    (await screen.findByRole("searchbox", { name: "Search issues" })).focus();
+    await send(shell, { type: "close", tabId: "b", now: 2 });
+    expect(screen.getAllByRole("tab").includes(document.activeElement as HTMLElement)).toBe(false);
+  });
+});
+
+describe("the search focus request", () => {
+  it("is only cleared by the tab that consumed it", async () => {
+    const shell = await ready();
+    act(() => shell.tabs().requestSearchFocus("later"));
+    act(() => shell.tabs().clearSearchFocus("earlier"));
+    expect(shell.tabs().searchFocusTabId).toBe("later");
+    act(() => shell.tabs().clearSearchFocus("later"));
+    expect(shell.tabs().searchFocusTabId).toBeNull();
   });
 });
 
@@ -295,6 +360,36 @@ describe("switching tabs (AC7)", () => {
     const closeModal = openModal();
     expect(press({ key: "ArrowLeft", altKey: true }).defaultPrevented).toBe(true);
     closeModal();
+  });
+
+  it("claims a held chord's repeats from the webview without acting on them", async () => {
+    const shell = await ready([{ id: "b", at: place("t2") }]);
+    const repeat = press({ key: "ArrowLeft", altKey: true, repeat: true });
+    expect(repeat.defaultPrevented).toBe(true);
+    const held = ctrl("w", { repeat: true });
+    expect(held.defaultPrevented).toBe(true);
+    expect(tabIds(shell)).toHaveLength(2);
+  });
+
+  it("sees a chord a dialog's own key handling stops from bubbling (Alt+arrows inside a dialog)", async () => {
+    await ready();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.addEventListener("keydown", (event) => event.stopPropagation());
+    const input = document.createElement("input");
+    dialog.append(input);
+    document.body.append(dialog);
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    dialog.remove();
   });
 
   it("leaves ordinary typing alone", async () => {
