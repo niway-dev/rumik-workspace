@@ -1,3 +1,4 @@
+import { I18nProvider, messages } from "@rumik/i18n";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
@@ -188,6 +189,8 @@ export async function renderShell(
       </DesktopTabsProvider>
     </DesktopSyncProvider>
   );
+  // The shell reads translated labels, so every render has an i18n provider. The chrome strip
+  // brings the app's own (settings-backed) one; the rest use a plain English provider.
   const view = render(
     options.chrome === true ? (
       <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
