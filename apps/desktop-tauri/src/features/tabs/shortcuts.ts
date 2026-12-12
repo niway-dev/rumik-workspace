@@ -10,7 +10,7 @@ export type Shortcut =
   | { type: "settings" };
 
 /**
- * Reads a `keydown` against the keyboard model of `docs/specs/2026-12-12-desktop-tabs-design.md`.
+ * Reads a `keydown` against the keyboard model in the Decisions of `docs/features/desktop-tauri.md`.
  * `null` means the key is not a tab shortcut and must be left alone. A held key's repeats still
  * map: the caller claims them from the webview and acts only on the first press.
  *

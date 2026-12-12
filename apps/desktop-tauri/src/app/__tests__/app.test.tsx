@@ -14,6 +14,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock("@/features/tabs/native-window", () => ({
   isMac: () => true,
+  onFullscreenChange: () => () => {},
   hideMainWindow: native.hide,
   onCloseTabRequested: (listener: () => void) => {
     native.closeListeners.add(listener);
