@@ -97,6 +97,17 @@ function perform(shortcut: Shortcut, context: Context) {
 }
 
 /**
+ * One `CloseTabRequested` (macOS `Cmd+W`) reaches every listener, and Tauri gives the event no
+ * `defaultPrevented` to share, so two listeners that each decide for themselves can both act for one
+ * press: the shell closes a tab while the strip hides the window. A single owner decides instead:
+ * while the app's chrome hook is listening, it asks the shell's closer first and hides the window
+ * only when no shell took the press, whatever the strip's own state says. The shell listens for
+ * itself only when no chrome hook does (a shell rendered without the app around it).
+ */
+let shellClose: (() => boolean) | null = null;
+let chromeListeners = 0;
+
+/**
  * The desktop tab shortcuts. Every one goes through the tab provider (`dispatch` / `runGuarded`),
  * so the dirty-description guard applies, and none runs while a dialog is open: switching or
  * closing would unmount the screen that owns the dialog and drop what was typed in it.
@@ -112,6 +123,13 @@ export function useDesktopShortcuts() {
   latest.current = { tabs, newTabTeam };
 
   useEffect(() => {
+    // True when a shell took the press: it has tab state to act on and no dialog is open.
+    const closeFromMenu = () => {
+      if (latest.current.tabs.state === null || isModalOpen(document)) return false;
+      closeActiveTab(latest.current);
+      return true;
+    };
+    shellClose = closeFromMenu;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const shortcut = shortcutFor(event, isMac());
@@ -125,10 +143,10 @@ export function useDesktopShortcuts() {
     // webview's history would then run under it.
     window.addEventListener("keydown", onKeyDown, true);
     const stopListening = onCloseTabRequested(() => {
-      if (latest.current.tabs.state === null || isModalOpen(document)) return;
-      closeActiveTab(latest.current);
+      if (chromeListeners === 0) closeFromMenu();
     });
     return () => {
+      if (shellClose === closeFromMenu) shellClose = null;
       window.removeEventListener("keydown", onKeyDown, true);
       stopListening();
     };
@@ -141,7 +159,7 @@ export function useDesktopShortcuts() {
  * - `Cmd/Ctrl+,` toggles that button's Settings;
  * - macOS `Cmd+W` hides the window to the tray, as the menu's default Close did before `Close Tab`
  *   replaced it. Signed in, the shell's shortcuts take both: Settings opens as a tab, and `Cmd+W`
- *   closes a tab.
+ *   closes a tab (the shell takes the press first, see `shellClose`).
  */
 export function useChromeShortcuts() {
   const chrome = useWindowChrome();
@@ -156,14 +174,19 @@ export function useChromeShortcuts() {
       if (!event.repeat && !isModalOpen(document)) current.toggleSettings();
     };
     window.addEventListener("keydown", onKeyDown, true);
+    chromeListeners += 1;
     const stopListening = onCloseTabRequested(() => {
       const current = latest.current;
-      if (current === null || current.tabBarPresent || isModalOpen(document)) return;
+      if (current === null || isModalOpen(document)) return;
+      if (shellClose?.()) return;
+      // A tab bar without a shell to act (not a state the app reaches) is left alone, as before.
+      if (current.tabBarPresent) return;
       void hideMainWindow().catch((error: unknown) => {
         console.error("could not hide the window to the tray", error);
       });
     });
     return () => {
+      chromeListeners -= 1;
       window.removeEventListener("keydown", onKeyDown, true);
       stopListening();
     };
