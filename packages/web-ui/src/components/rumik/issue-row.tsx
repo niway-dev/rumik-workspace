@@ -56,9 +56,14 @@ export function IssueRow({
   unsynced = false,
   selected = false,
   onOpen,
+  onAuxClick,
 }: IssueItemProps) {
   return (
-    <div onClick={onOpen} {...stylex.props(styles.row, selected && styles.selected)}>
+    <div
+      onClick={onOpen}
+      onAuxClick={onAuxClick}
+      {...stylex.props(styles.row, selected && styles.selected)}
+    >
       <PriorityIcon priority={priority} />
       <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
         {issueKey ?? "DRAFT"}
@@ -70,7 +75,7 @@ export function IssueRow({
         disabled={issueKey === null && !unsynced}
         onClick={(event) => {
           event.stopPropagation();
-          onOpen();
+          onOpen(event);
         }}
         {...stylex.props(styles.title)}
       >
