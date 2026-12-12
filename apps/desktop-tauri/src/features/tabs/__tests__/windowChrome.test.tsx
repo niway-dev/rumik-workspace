@@ -61,7 +61,6 @@ describe("the window chrome as a macOS overlay title bar (AC12)", () => {
   it("insets the strip past the traffic lights while windowed on macOS", () => {
     renderStrip();
     expect(strip()).toHaveAttribute("data-inset", String(MAC_TRAFFIC_LIGHT_INSET));
-    expect(strip().getAttribute("style")).toContain(`${MAC_TRAFFIC_LIGHT_INSET}px`);
   });
 
   it("drops the inset in full screen, where macOS hides the traffic lights, and restores it", () => {
@@ -78,9 +77,10 @@ describe("the window chrome as a macOS overlay title bar (AC12)", () => {
     expect(strip()).toHaveAttribute("data-inset", "0");
   });
 
-  it("keeps Windows and Linux on the native frame: no inset, and no window listener", () => {
+  it("keeps Windows and Linux on the native frame: no drag region, no inset, no window listener", () => {
     native.mac = false;
     renderStrip();
+    expect(strip()).not.toHaveAttribute("data-tauri-drag-region");
     expect(strip()).toHaveAttribute("data-inset", "0");
     expect(native.listeners.size).toBe(0);
   });

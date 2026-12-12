@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the main window may do. The app's own commands are always callable; nothing else is granted beyond the core defaults (events, window, app metadata) and the two window permissions the macOS overlay title bar needs: dragging the strip, and zooming on a double click of it. The updater runs from Rust, so the webview needs no updater permission.",
+  "description": "What the main window may do. The app's own commands are always callable; nothing else is granted beyond the core defaults (events, window, app metadata) and the two window permissions the macOS overlay title bar relies on: dragging the strip (not in the defaults) and zooming on a double click of it (already in `core:default` in Tauri 2.12, listed so the intent survives a change of the default set). The updater runs from Rust, so the webview needs no updater permission.",
   "windows": ["main"],
   "permissions": [
     "core:default",

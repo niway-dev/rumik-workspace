@@ -38,12 +38,11 @@ describe("the main window's chrome config (AC12)", () => {
       permissions: string[];
     };
     expect(capability.windows).toContain("main");
-    expect(capability.permissions).toEqual(
-      expect.arrayContaining([
-        "core:default",
-        "core:window:allow-start-dragging",
-        "core:window:allow-internal-toggle-maximize",
-      ]),
-    );
+    // Exact, so a broader grant cannot slip in unnoticed.
+    expect(capability.permissions).toEqual([
+      "core:default",
+      "core:window:allow-start-dragging",
+      "core:window:allow-internal-toggle-maximize",
+    ]);
   });
 });

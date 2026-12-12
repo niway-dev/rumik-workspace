@@ -1,55 +1,69 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import { onFullscreenChange } from "../native-window";
 
-const bindings = vi.hoisted(() => ({
-  listen: vi.fn<(handler: () => void) => Promise<() => void>>(),
-}));
-vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
-vi.mock("@/bindings", () => ({
-  commands: { hideMainWindow: vi.fn(async () => {}) },
-  events: { closeTabRequested: { listen: bindings.listen } },
-}));
+type Reply = { value: boolean; delayMs: number };
+const replies: Reply[] = [];
 
-import { onCloseTabRequested } from "../native-window";
-
+beforeEach(() => {
+  (globalThis as unknown as { isTauri: boolean }).isTauri = true;
+  mockWindows("main");
+  mockIPC(
+    (cmd) => {
+      if (cmd !== "plugin:window|is_fullscreen") return undefined;
+      const next = replies.shift() ?? { value: false, delayMs: 0 };
+      return new Promise((resolve) => setTimeout(() => resolve(next.value), next.delayMs));
+    },
+    { shouldMockEvents: true },
+  );
+});
 afterEach(() => {
-  bindings.listen.mockReset();
-  vi.restoreAllMocks();
+  clearMocks();
+  replies.length = 0;
+  delete (globalThis as unknown as { isTauri?: boolean }).isTauri;
+  vi.useRealTimers();
 });
 
-describe("onCloseTabRequested", () => {
-  it("logs a failed registration instead of leaving an unhandled rejection", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const unhandled = vi.fn();
-    process.on("unhandledRejection", unhandled);
-    bindings.listen.mockRejectedValue(new Error("no event plugin"));
+const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    onCloseTabRequested(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    process.off("unhandledRejection", unhandled);
-
-    expect(error).toHaveBeenCalledWith(
-      "could not listen for the Close Tab menu item",
-      expect.objectContaining({ message: "no event plugin" }),
-    );
-    expect(unhandled).not.toHaveBeenCalled();
+describe("onFullscreenChange", () => {
+  it("reports the state at start and after a resize", async () => {
+    const seen: boolean[] = [];
+    replies.push({ value: false, delayMs: 0 }, { value: true, delayMs: 0 });
+    const stop = onFullscreenChange((fullscreen) => seen.push(fullscreen));
+    await settle();
+    await emit("tauri://resize", { width: 1, height: 1 });
+    await settle();
+    expect(seen).toEqual([false, true]);
+    stop();
   });
 
-  it("stops delivering once the stop function ran, even before the registration settled", async () => {
-    let handler: () => void = () => {};
-    const stopListening = vi.fn();
-    bindings.listen.mockImplementation(async (next) => {
-      handler = next;
-      return stopListening;
-    });
-    const listener = vi.fn();
-
-    const stop = onCloseTabRequested(listener);
-    handler();
-    expect(listener).toHaveBeenCalledTimes(1);
+  it("lets only the newest read report, so a slow older one cannot restore a stale value", async () => {
+    const seen: boolean[] = [];
+    // The first read (start) answers late with `false`; the resize read answers at once with `true`.
+    replies.push({ value: false, delayMs: 40 }, { value: true, delayMs: 0 });
+    const stop = onFullscreenChange((fullscreen) => seen.push(fullscreen));
+    await settle(5);
+    await emit("tauri://resize", { width: 1, height: 1 });
+    await settle(80);
+    expect(seen).toEqual([true]);
     stop();
-    handler();
-    expect(listener).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-    expect(stopListening).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops reporting once stopped", async () => {
+    const seen: boolean[] = [];
+    const stop = onFullscreenChange((fullscreen) => seen.push(fullscreen));
+    stop();
+    await emit("tauri://resize", { width: 1, height: 1 });
+    await settle();
+    expect(seen).toEqual([]);
+  });
+
+  it("does nothing outside a Tauri window", () => {
+    delete (globalThis as unknown as { isTauri?: boolean }).isTauri;
+    const listener = vi.fn();
+    onFullscreenChange(listener)();
+    expect(listener).not.toHaveBeenCalled();
   });
 });
