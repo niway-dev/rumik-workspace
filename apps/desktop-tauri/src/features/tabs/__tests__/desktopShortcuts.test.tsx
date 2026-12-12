@@ -12,6 +12,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock("../native-window", () => ({
   isMac: () => native.mac,
+  onFullscreenChange: () => () => {},
   hideMainWindow: native.hide,
   onCloseTabRequested: (listener: () => void) => {
     native.closeListeners.add(listener);
@@ -77,7 +78,7 @@ const openModal = () => {
   return () => dialog.remove();
 };
 
-describe("Cmd/Ctrl+T and Cmd/Ctrl+Shift+T (AC5)", () => {
+describe("Cmd/Ctrl+T and Cmd/Ctrl+Shift+T", () => {
   it("opens a tab on the active team and focuses its search box", async () => {
     const shell = await ready();
     const first = activeId(shell);
@@ -118,7 +119,7 @@ describe("Cmd/Ctrl+T and Cmd/Ctrl+Shift+T (AC5)", () => {
   });
 });
 
-describe("Cmd/Ctrl+W (AC6)", () => {
+describe("Cmd/Ctrl+W", () => {
   it("closes the active unpinned tab when there are others", async () => {
     const shell = await ready([{ id: "b", at: place("t2") }]);
     const first = activeId(shell);
@@ -307,7 +308,7 @@ describe("macOS Cmd+W comes from the native menu, not the keydown", () => {
   });
 });
 
-describe("switching tabs (AC7)", () => {
+describe("switching tabs", () => {
   it("goes to tab n with 1..8 and to the last tab with 9; a missing tab is a no-op", async () => {
     const shell = await ready([
       { id: "b", at: place("t2") },
