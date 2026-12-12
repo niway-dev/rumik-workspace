@@ -206,19 +206,28 @@ describe("SyncProvider keeps the queued changes across a reload (AC22)", () => {
       release = resolve;
     });
     await leaveQueued();
+    const lockNames: string[] = [];
+    const request = locks.request.bind(locks);
+    vi.spyOn(locks, "request").mockImplementation((name, options, callback) => {
+      lockNames.push(name);
+      return request(name, options, callback);
+    });
     const view = render(
       <SyncProvider workspaceId="w1">
         <Pending />
       </SyncProvider>,
     );
     await waitFor(() => expect(calls).toHaveLength(1));
+    const tabLock = lockNames[0];
     view.unmount();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     // The push has not answered: another tab must not be able to take the queue and push it too.
+    expect(locks.isHeld(tabLock)).toBe(true);
     const other = await IndexedDbLocalStore.open({ ...profile, locks, adoptOnOpen: false });
     expect(await other.adoptOrphans()).toBe(0);
     release();
+    await waitFor(() => expect(locks.isHeld(tabLock)).toBe(false));
     await other.close();
   });
 

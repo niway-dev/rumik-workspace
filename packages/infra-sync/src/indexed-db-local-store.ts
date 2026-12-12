@@ -81,12 +81,27 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   });
 }
 
-/** Resolves with the release function once the lock is held; the lock lasts until it is called. */
-function holdLock(locks: LockManagerLike, name: string): Promise<() => void> {
+/**
+ * Resolves with the release function once the lock is held; the lock lasts until it is called.
+ * Releasing resolves when the browser reports the lock free, so a tab that waits for it can be
+ * sure its record is adoptable.
+ */
+function holdLock(locks: LockManagerLike, name: string): Promise<() => Promise<void>> {
   return new Promise((granted, failed) => {
-    locks
-      .request(name, {}, () => new Promise<void>((release) => granted(release)))
-      .catch((error: unknown) => failed(error));
+    const done: Promise<void> = locks
+      .request(
+        name,
+        {},
+        () =>
+          new Promise<void>((release) => {
+            granted(() => {
+              release();
+              return done.catch(() => undefined);
+            });
+          }),
+      )
+      .then(() => undefined);
+    done.catch((error: unknown) => failed(error));
   });
 }
 
@@ -119,7 +134,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
     private readonly profile: OutboxProfile,
     private readonly tabId: string,
     private readonly locks: LockManagerLike,
-    private readonly releaseLock: () => void,
+    private readonly releaseLock: () => Promise<void>,
     private readonly onPersistError: (error: unknown) => void,
     private readonly onAdopted: () => void,
     private readonly signOutChannel: BroadcastChannel | null,
@@ -143,9 +158,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
         void this.run(async () => {
           await this.forget();
           if (this.closed) return;
-          const tx = this.db.transaction(STORE_NAME, "readwrite");
-          tx.objectStore(STORE_NAME).delete(this.key);
-          await finished(tx);
+          await this.deleteOwnRecord();
         }, undefined);
       };
     }
@@ -164,7 +177,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
       workspaceId: options.workspaceId,
     };
     const db = await openDatabase(factory);
-    let releaseLock: () => void;
+    let releaseLock: () => Promise<void>;
     try {
       releaseLock = await holdLock(
         locks,
@@ -223,7 +236,7 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
           break;
         }
       }
-      return this.retired ? 0 : adopted;
+      return this.retired || this.closing ? 0 : adopted;
     }, 0);
   }
 
@@ -239,12 +252,23 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
   private async shutDown(): Promise<void> {
     this.closing = true;
     this.stopWatching();
-    this.signOutChannel?.close();
     await this.run(async () => {
+      // A sign-out heard while this close was waiting behind a write: that write may have put the
+      // record back after the signing-out tab deleted it, and the delete queued by the message
+      // would run after the database is closed.
+      if (this.retired) await this.deleteOwnRecord();
       this.closed = true;
       this.db.close();
     }, undefined);
-    this.releaseLock();
+    // Open until the queue is empty, so a sign-out heard during the close is still acted on.
+    this.signOutChannel?.close();
+    await this.releaseLock();
+  }
+
+  private async deleteOwnRecord(): Promise<void> {
+    const tx = this.db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete(this.key);
+    await finished(tx);
   }
 
   override enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
@@ -308,7 +332,11 @@ export class IndexedDbLocalStore extends MemoryLocalStore {
    */
   override async clear(): Promise<void> {
     this.retire();
-    this.signOutChannel?.postMessage({ ...this.profile, tabId: this.tabId });
+    try {
+      this.signOutChannel?.postMessage({ ...this.profile, tabId: this.tabId });
+    } catch {
+      // A channel that was closed with the store: this tab's own records are still deleted below.
+    }
     await this.run(async () => {
       await this.forget();
       const tx = this.db.transaction(STORE_NAME, "readwrite");

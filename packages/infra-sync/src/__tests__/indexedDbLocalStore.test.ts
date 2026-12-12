@@ -1,7 +1,11 @@
 import { IDBFactory } from "fake-indexeddb";
 import type { LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { describe, expect, it, vi } from "vitest";
-import { IndexedDbLocalStore, type IndexedDbLocalStoreOptions } from "../indexed-db-local-store";
+import {
+  IndexedDbLocalStore,
+  type IndexedDbLocalStoreOptions,
+  type LockManagerLike,
+} from "../indexed-db-local-store";
 import { FakeLocks, runLocalStoreContract } from "../testing";
 
 type World = { indexedDB: IDBFactory; locks: FakeLocks };
@@ -75,6 +79,50 @@ const lockNameOf = (tab: IndexedDbLocalStore): string =>
     profile.workspaceId,
     (tab as unknown as { tabId: string }).tabId,
   ]);
+
+/** Holds an adoption (a lock request with `ifAvailable`) until the test lets it go. */
+function gatedLocks(inner: FakeLocks) {
+  let open = () => {};
+  let reached = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const arrived = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const locks: LockManagerLike = {
+    request: async (name, options, callback) => {
+      if (options.ifAvailable === true) {
+        reached();
+        await gate;
+      }
+      return inner.request(name, options, callback);
+    },
+  };
+  return { locks, arrived, open };
+}
+
+/** A BroadcastChannel whose messages the test delivers by hand, so it decides the order. */
+class ManualChannel {
+  static all: ManualChannel[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  sent: unknown[] = [];
+  constructor(readonly name: string) {
+    ManualChannel.all.push(this);
+  }
+  postMessage(data: unknown): void {
+    this.sent.push(data);
+  }
+  closed = false;
+  close(): void {
+    this.closed = true;
+  }
+  /** A closed channel hears nothing, as in a browser. */
+  deliverTo(other: ManualChannel): void {
+    if (other.closed) return;
+    for (const data of this.sent) other.onmessage?.({ data } as MessageEvent);
+  }
+}
 
 runLocalStoreContract(async () => open(world()));
 
@@ -362,10 +410,15 @@ describe("IndexedDbLocalStore adoption that fails or races", () => {
     await dead.enqueue(item("op1"));
     await dead.close();
 
-    const tab = await open(w, { adoptOnOpen: false });
+    const gated = gatedLocks(w.locks);
+    const tab = await open(w, { adoptOnOpen: false, locks: gated.locks });
     const adopting = tab.adoptOrphans();
-    await tab.clear();
+    await gated.arrived;
+    // The adoption is in flight, past its check that the store is still open.
+    const signingOut = tab.clear();
+    gated.open();
     expect(await adopting).toBe(0);
+    await signingOut;
     expect(await ids(tab)).toEqual([]);
     expect(await ids(await open(w))).toEqual([]);
   });
@@ -385,16 +438,26 @@ describe("IndexedDbLocalStore adoption that fails or races", () => {
 
 describe("IndexedDbLocalStore audit regressions", () => {
   it("deletes the record a peer tab wrote while another tab was signing out", async () => {
-    const w = world();
-    const live = await open(w);
-    await live.enqueue(item("op1"));
-    const signingOut = await open(w, { adoptOnOpen: false });
+    ManualChannel.all = [];
+    vi.stubGlobal("BroadcastChannel", ManualChannel);
+    try {
+      const w = world();
+      const live = await open(w);
+      await live.enqueue(item("op1"));
+      const signingOut = await open(w, { adoptOnOpen: false });
+      const [liveChannel, signingOutChannel] = ManualChannel.all as [ManualChannel, ManualChannel];
 
-    // The peer writes before the sign-out message reaches it.
-    await Promise.all([signingOut.clear(), live.enqueue(item("op2"))]);
+      // The peer writes after the signing-out tab deleted its records, and before the message.
+      await signingOut.clear();
+      await live.enqueue(item("op2"));
+      expect(await storedRecords(w)).toHaveLength(1);
 
-    await vi.waitFor(async () => expect(await storedRecords(w)).toEqual([]));
-    expect(await ids(live)).toEqual([]);
+      signingOutChannel.deliverTo(liveChannel);
+      await vi.waitFor(async () => expect(await storedRecords(w)).toEqual([]));
+      expect(await ids(live)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not bring a purged scope back when the purge runs during an adoption", async () => {
@@ -542,5 +605,67 @@ describe("IndexedDbLocalStore when IndexedDB fails", () => {
     expect(await ids(tab)).toEqual(["op1", "op2"]);
     expect(await tab.getRow("issues", "i2")).not.toBeNull();
     expect(onPersistError).toHaveBeenCalled();
+  });
+});
+
+describe("IndexedDbLocalStore while it closes", () => {
+  it("deletes its record when a sign-out was heard while the close waited behind a write", async () => {
+    ManualChannel.all = [];
+    vi.stubGlobal("BroadcastChannel", ManualChannel);
+    try {
+      const w = world();
+      const closing = await open(w);
+      const signingOut = await open(w, { adoptOnOpen: false });
+      const [closingChannel, signingOutChannel] = ManualChannel.all as [
+        ManualChannel,
+        ManualChannel,
+      ];
+
+      await signingOut.clear();
+      // This tab's last write lands after the sign-out deleted everything.
+      await closing.enqueue(item("op1"));
+      expect(await storedRecords(w)).toHaveLength(1);
+
+      const done = closing.close();
+      signingOutChannel.deliverTo(closingChannel);
+      await done;
+      expect(await storedRecords(w)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resolves close() only once the browser reports the lock free", async () => {
+    const w = world();
+    let reported = false;
+    const slow: LockManagerLike = {
+      request: (name, options, callback) =>
+        w.locks.request(name, options, callback).then(async (value) => {
+          // The lock is free for the next request, but the browser answers this one late.
+          if (options.ifAvailable !== true) await new Promise((resolve) => setTimeout(resolve, 20));
+          if (options.ifAvailable !== true) reported = true;
+          return value;
+        }),
+    };
+    const tab = await open(w, { locks: slow });
+    await tab.close();
+    expect(reported).toBe(true);
+  });
+
+  it("reports no adoption when the store closed while the adoption was in flight", async () => {
+    const w = world();
+    const dead = await open(w);
+    await dead.enqueue(item("op1"));
+    await dead.close();
+
+    const gated = gatedLocks(w.locks);
+    const tab = await open(w, { adoptOnOpen: false, locks: gated.locks });
+    const adopting = tab.adoptOrphans();
+    await gated.arrived;
+    const closing = tab.close();
+    gated.open();
+    // The caller would run a sync round on a closed store for a number above 0.
+    expect(await adopting).toBe(0);
+    await closing;
   });
 });

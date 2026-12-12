@@ -41,12 +41,17 @@ describe("openWebReplica", () => {
   it("drains before it closes the store", async () => {
     const replica = await openWebReplica(profile, () => false);
     const order: string[] = [];
+    const store = replica.store as IndexedDbLocalStore;
+    const close = store.close.bind(store);
+    vi.spyOn(store, "close").mockImplementation(async () => {
+      order.push("store closes");
+      await close();
+    });
     replica.setDrain(async () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       order.push("drained");
     });
     await replica.close();
-    order.push("closed");
-    expect(order).toEqual(["drained", "closed"]);
+    expect(order).toEqual(["drained", "store closes"]);
   });
 });

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useSyncStatus } from "@rumik/sync-react";
 import { Button } from "@rumik/web-ui";
 
 import { SyncFooter } from "./sync-footer";
@@ -17,7 +17,11 @@ export function unsyncedWarning(pending: number): string {
   return `${pending} ${pending === 1 ? "change has" : "changes have"} not synced and will be lost. Sign out anyway?`;
 }
 
-type Props = { email: string; onSignOut(): void };
+/** Shown when ending the session failed: nothing was deleted and the member is still signed in. */
+export const SIGN_OUT_FAILED = "Could not sign out. Check your connection and try again.";
+
+/** `onSignOut` ends the session, then empties the local replica; it rejects when that fails. */
+type Props = { email: string; onSignOut(): Promise<void> };
 
 /**
  * The sidebar footer: the sync state, the account and Sign out. A reload keeps the queued changes
@@ -25,13 +29,15 @@ type Props = { email: string; onSignOut(): void };
  * next member on this browser never reads this one's rows or queue.
  */
 export function AccountFooter({ email, onSignOut }: Props) {
-  const { signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
 
   const signOut = async () => {
     if (pending > 0 && !window.confirm(unsyncedWarning(pending))) return;
-    await signOutLocal();
-    onSignOut();
+    try {
+      await onSignOut();
+    } catch {
+      window.alert(SIGN_OUT_FAILED);
+    }
   };
 
   return (

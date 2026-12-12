@@ -16,6 +16,7 @@ import {
   type SidebarSection,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { useSyncEngine } from "@rumik/sync-react";
 
 import { AccountFooter } from "@/components/sync/account-footer";
 import { useSignOut } from "@/hooks/use-session";
@@ -52,7 +53,8 @@ type Props = {
 export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const signOut = useSignOut();
+  const { signOutLocal } = useSyncEngine();
+  const signOut = useSignOut(signOutLocal);
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
@@ -171,7 +173,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         </DropdownMenu>
       }
       sections={sections}
-      footer={<AccountFooter email={user?.email ?? ""} onSignOut={() => signOut.mutate()} />}
+      footer={<AccountFooter email={user?.email ?? ""} onSignOut={() => signOut.mutateAsync()} />}
     />
   );
 }
