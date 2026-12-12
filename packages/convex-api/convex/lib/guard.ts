@@ -39,7 +39,7 @@ export type Access = {
   /** An agent call only: the delegating member the agent acts for (`actor` is the agent). */
   onBehalfOf?: Actor;
   /** An agent call only: the key's scopes and whether it also reads the delegator's other drafts. */
-  agentKey?: { id: string; scopes: readonly string[]; personalScope: boolean };
+  agentKey?: { id: string; agentName: string; scopes: readonly string[]; personalScope: boolean };
   /** An agent call only: where the request came from; `ctx.sys.appendOperation` defaults to it. */
   source?: OperationSource;
 };
@@ -196,7 +196,12 @@ export async function computeAgentAccess(
     leadTeamIds: new Set(),
     isOwner: false,
     isAdmin: false,
-    agentKey: { id: key.id, scopes: key.scopes, personalScope: key.personalScope },
+    agentKey: {
+      id: key.id,
+      agentName: agent.name,
+      scopes: key.scopes,
+      personalScope: key.personalScope,
+    },
     source,
   };
 }

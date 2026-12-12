@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import * as model from "./model/issues";
+import * as leaseModel from "./model/leases";
 import * as moveModel from "./model/moveIssue";
 
 const nullableString = v.optional(v.union(v.string(), v.null()));
@@ -55,6 +56,12 @@ export const archiveIssue = guardedMutation({
 export const moveIssue = guardedMutation({
   args: { operationId: v.string(), issueId: v.string(), toTeamId: v.string() },
   handler: (ctx, args) => moveModel.moveIssue(ctx, ctx.access, args),
+});
+
+/** Force release: an admin, the team lead or the delegating member clears the lease holder. */
+export const releaseLease = guardedMutation({
+  args: { operationId: v.string(), issueId: v.string() },
+  handler: (ctx, args) => leaseModel.releaseLease(ctx, ctx.access, args),
 });
 
 export const listTeamIssues = guardedQuery({

@@ -1,5 +1,5 @@
 import { newLogicalId } from "@rumik/domain/scope";
-import type { GenericDatabaseWriter } from "convex/server";
+import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc } from "../convex/_generated/dataModel";
 import { buildAgentCtx, type Access, type Sys } from "../convex/lib/guard";
 import { agentKeyPrefix, hashToken, newAgentKey } from "../convex/lib/tokens";
@@ -63,6 +63,7 @@ export type AgentTestCtx = {
   db: GenericDatabaseWriter<DataModel>;
   sys: Sys;
   rawDb: GenericDatabaseWriter<DataModel>;
+  scheduler: Scheduler;
 };
 
 /** Runs `fn` in one mutation with the ctx `agentMutation` would hand its handler. */
@@ -74,6 +75,6 @@ export async function runAsAgent<R>(
 ): Promise<R> {
   return await t.run(async (ctx) => {
     const guarded = await buildAgentCtx(ctx, keyHash, source);
-    return await fn({ ...guarded, rawDb: ctx.db });
+    return await fn({ ...guarded, rawDb: ctx.db, scheduler: ctx.scheduler });
   });
 }

@@ -12,6 +12,7 @@ import {
   type OperationMeta,
   workspaceOf,
 } from "./issues";
+import { archiveLeaseRow, findLeaseRow } from "./leases";
 import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 import { formatIssueKey } from "../lib/issueKey";
@@ -31,6 +32,7 @@ export type MoveSummary = {
   project?: { dropped: Named };
   sprint?: { dropped: { id: string } };
   assignee?: { dropped: Named };
+  lease?: { expired: true };
 };
 
 export type MoveResult = { rev: number; key: string; teamId: string };
@@ -68,7 +70,9 @@ async function assigneeKeepsAccess(
  *
  * Status maps to the destination's first status of the same category (else its default), team
  * labels to the destination's label of the same name, and the sprint is dropped. A project of the
- * old team and an assignee who cannot read the destination are cleared. `sortKey`
+ * old team and an assignee who cannot read the destination are cleared. An unexpired lease holder
+ * refuses the move (`leased`); the issue's lease row is archived in the old scope with it (a lease
+ * row never changes scope), and `lease.expired` records a holder that had run out. `sortKey`
  * is fresh at the end of the destination, since fractional keys of two teams could collide.
  * `specDocId` is cleared from layer 7a, when the field exists.
  */
@@ -90,6 +94,10 @@ export async function applyIssueMove(
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
 
   const now = Date.now();
+  const leaseRow = await findLeaseRow(ctx, access, issue.id);
+  if (leaseRow?.holder !== undefined && leaseRow.holder.expiresAt > now) {
+    throw appError("CONFLICT", "An agent holds a lease on this issue", { reason: "leased" });
+  }
 
   const fromTeam = await loadTeam(ctx, access, issue.teamId);
   const rev = issue.rev + 1;
@@ -216,6 +224,13 @@ export async function applyIssueMove(
   if (issue.sprintId !== undefined) {
     clear("sprintId");
     summary.sprint = { dropped: { id: issue.sprintId } };
+  }
+
+  // Lease: an unexpired holder refused the move above; an expired one is cleared with it, and the
+  // row (empty or not) is archived in the old scope.
+  if (leaseRow !== null) {
+    if (leaseRow.holder !== undefined) summary.lease = { expired: true };
+    await archiveLeaseRow(ctx, access, leaseRow, meta);
   }
 
   set.sortKey = await nextSortKey(ctx, access, toTeam.id);

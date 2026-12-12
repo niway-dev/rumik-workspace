@@ -169,7 +169,23 @@ export const policy: Policy = {
       allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
   },
   issues: { mode: "scoped" },
-  issueLeases: { mode: "scoped" },
+  // Read like the issue. An agent with the `lease` scope writes it through the model functions that
+  // check the token; a team member writes in the team's scope; an admin who is not in the team can
+  // still force release (a member actor only: an agent is never an admin).
+  issueLeases: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) =>
+      allow(
+        canWrite(a, row.scopeKey) || (a.actor.kind === "member" && a.isAdmin),
+        "No write access to this scope",
+      ),
+    modify: (a, row) =>
+      allow(
+        canWrite(a, row.scopeKey) || (a.actor.kind === "member" && a.isAdmin),
+        "No write access to this scope",
+      ),
+  },
   // Read and written by the delegating member only (the row's scope is their `user:` scope).
   agents: {
     mode: "rule",
