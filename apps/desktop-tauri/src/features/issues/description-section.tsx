@@ -58,6 +58,8 @@ function useIssueBody(issueId: string, online: boolean): Loaded {
 }
 
 const OFFLINE_NOTICE = "You're offline. The description is read-only until you reconnect.";
+const NO_WORKSPACE_NOTICE =
+  "The workspace is not available right now. The description is read-only until it is back.";
 
 /**
  * The description of one synced issue in the peek. Online it is editable and saved on blur with
@@ -107,8 +109,7 @@ export function DescriptionSection({
     [],
   );
 
-  if (body === undefined || workspaceId === null)
-    return <p {...stylex.props(styles.muted)}>Loading description…</p>;
+  if (body === undefined) return <p {...stylex.props(styles.muted)}>Loading description…</p>;
   if (body === "unavailable")
     return <p {...stylex.props(styles.muted)}>Description not downloaded yet.</p>;
 
@@ -118,10 +119,13 @@ export function DescriptionSection({
         editorHandleRef={handle}
         onDirtyChange={() => registry?.notify()}
         body={body}
-        readOnly={!online}
-        readOnlyNotice={OFFLINE_NOTICE}
+        // Without the workspace row there is nothing to save to, and unmounting the editor would
+        // drop typed text unasked: it stays, read-only, and reports dirty so a tab change asks.
+        readOnly={!online || workspaceId === null}
+        readOnlyNotice={online ? NO_WORKSPACE_NOTICE : OFFLINE_NOTICE}
         onNotify={(text, kind) => setMessage({ text, kind })}
         onSave={async ({ content, baseRev }) => {
+          if (workspaceId === null) return { status: "failed" };
           setMessage(null);
           try {
             const result = await client.mutation(api.bodies.saveBody, {

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderShell, row, seedStore } from "./harness";
+import { WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -111,5 +111,28 @@ describe("the peek when its issue disappears", () => {
       expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
+  });
+});
+
+describe("the peek when the workspace row leaves the replica", () => {
+  it("keeps the unsaved description visible, read-only, and writes nothing", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ rev: 4 }));
+    const { store, refresh } = await renderShell({
+      body: { rev: 3, content: doc("Steps") },
+      mutation,
+    });
+    await openPeek(user);
+    await typeUnsaved(user, "typed ");
+
+    await store.applyBatch({ upserts: [], deletes: [{ table: "workspaces", id: WORKSPACE_ID }] });
+    await refresh();
+
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    const editor = within(peek).getByRole("textbox", { name: "Description" });
+    expect(editor).toHaveTextContent("typed Steps");
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
+    expect(within(peek).queryByText("Loading description…")).not.toBeInTheDocument();
+    expect(mutation).not.toHaveBeenCalled();
   });
 });
