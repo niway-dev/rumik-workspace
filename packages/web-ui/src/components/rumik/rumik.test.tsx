@@ -330,6 +330,11 @@ describe("click and auxclick passthrough", () => {
     expect(onOpen.mock.calls[0]![0]).toMatchObject({ ctrlKey: true });
     fireEvent(title, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     expect(onAuxClick).toHaveBeenCalledTimes(1);
+
+    // A click on the row itself (here its key) reaches onOpen through the row's own handler.
+    fireEvent.click(screen.getByText("RMK-3"), { metaKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(onOpen.mock.calls[1]![0]).toMatchObject({ metaKey: true });
   });
 
   it("keeps a zero-argument onOpen working", () => {
