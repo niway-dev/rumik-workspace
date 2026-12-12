@@ -143,7 +143,7 @@ export type TabsState = {
 };
 ```
 
-- **No speculative variants:** Future `viewId` or `doc` kinds will extend `DesktopLocation` when Layers 5/7 ship; the `v: 1` envelope allows forward migration without carrying unrenderable dead variants today.
+- **No speculative variants:** Future `viewId` or `doc` kinds will extend `DesktopLocation` when the scoped data model's Layers 5 and 7 ship (`docs/specs/2026-12-09-scoped-data-model-design.md`, not this spec's layers); the `v: 1` envelope allows forward migration without carrying unrenderable dead variants today.
 - **In-memory scroll map:** `scrollByTabId: Map<string, ScrollPosition>` lives purely in memory (captured on tab deactivation, never persisted to `localStorage`), restoring both vertical list scroll (`scroll`) and horizontal board scroll (`board`).
 - **Hard cap (`MAX_TABS = 20`):** Opening a 21st tab refuses cleanly with an inline status notice (no silent LRU eviction complexity; pinned tabs are never evicted).
 - **Deduplication key & scope:**
@@ -158,12 +158,12 @@ export type TabsState = {
   - `DesktopSyncProvider` provides `DesktopProfileContext` (`{ deploymentUrl, userId, workspaceId }`) immediately upon mount — no waiting for replica rows.
   - Storage key: `rumik.desktop.tabs:v1:${encodeURIComponent(deploymentUrl)}|${encodeURIComponent(userId)}|${encodeURIComponent(workspaceId)}`.
   - Every committed reducer action persists **synchronously** (`localStorage.setItem`) — no debounce timer and **no unmount flush effect**.
-  - On "Sign out and remove local data", `AccountMenu` marks the tab store disposed (`clearTabsForProfile(profileKey)` sets a `disposed` flag and removes `rumik.desktop.tabs:v1:<key>` + legacy `rumik.lastTeam:<workspaceId>`) before calling `onClosed()`, guaranteeing unmount can never rewrite wiped tabs. Regular "Sign out" keeps persisted tabs on disk (matching the replica).
+  - On "Sign out and remove local data", `AccountMenu` marks the tab store disposed (`clearTabsForProfile(profileKey)` adds the profile key to a module-level `disposed` set and removes `rumik.desktop.tabs:v1:<key>` + legacy `rumik.lastTeam:<workspaceId>`) before calling `onClosed()`, guaranteeing unmount can never rewrite wiped tabs. The set lives for the page session (it is not persisted): writes for a disposed key are refused until `openTabsProfile(profile)` removes the key, which `DesktopSyncProvider` calls once when it mounts for a profile (a new sign-in). Reading tabs (`loadTabs`) never lifts it. Regular "Sign out" keeps persisted tabs on disk (matching the replica).
   - First-run migration: when no `v1` entry exists for the profile, seed one tab using `rumik.lastTeam:<workspaceId>` (or first warm team) and `rumik.desktop.view`. Corrupted JSON or invalid structure falls back safely to that single default tab.
 
 ### 3. Active-only mounting, workspace `draftMode`, & dirty-description guard (Layer 2)
 
-- **Active-only rendering:** `DesktopShell` mounts **only** the active tab's screen (`TeamIssuesScreen` or `SettingsPage`). Remove the legacy `[hidden]` guards in `team-issues-screen.tsx` (lines 219, 368), the stale comment in `app.tsx` (line 43), and update the "hidden, not unmounted" line in `docs/features/desktop-tauri.md` (line 43).
+- **Active-only rendering:** `DesktopShell` mounts **only** the active tab's screen (`TeamIssuesScreen` or `SettingsPage`). Remove the legacy `[hidden]` guards in `team-issues-screen.tsx` (lines 219, 368), the `[hidden]` rationale comment in `app.tsx` (line 43), rewritten to say that only the active desktop tab mounts a screen, and update the "hidden, not unmounted" line in `docs/features/desktop-tauri.md` (line 43).
 - **State ownership across tab switches:**
   - **Per-tab:** `teamId`, `layout`, `peekIssueId`, independent `history`/`historyIndex`, and in-memory `{ top, left }` scroll position.
   - **Workspace-wide (`DesktopShell`):** `draftMode` (lifted out of `TeamIssuesScreen` so switching tabs never silently resets Draft mode and causes a live write!).
@@ -188,7 +188,7 @@ export type TabsState = {
 
 ### 4. Root chrome, tab bar UI, `@rumik/web-ui` passthrough, & ARIA (Layer 3)
 
-- **Root `WindowChrome` (`App.tsx`):** Always renders a fixed-height top bar above `AccountGate`. When signed out (or during splash/failure states), it renders the draggable bar plus a compact **Settings** button that toggles `SettingsPage` locally (preserving the unauthenticated Settings contract). Once signed in, `DesktopShell` portals/slots the `DesktopTabBar` into `WindowChrome` and removes the legacy `Issues | Settings` starter header.
+- **Root `WindowChrome` (`App.tsx`):** Always renders a fixed-height top bar above `AccountGate`. When signed out (or during splash/failure states), it renders the draggable bar plus a compact **Settings** button that toggles `SettingsPage` locally (preserving the unauthenticated Settings contract). `AccountGate` stays mounted, hidden (`hidden`) and not unmounted, while that signed-out Settings shows, so leaving Settings never resets the sign-in screen and never stops the sync engine or closes the replica. That `hidden` wrapper is the only one that remains; inside the shell, Settings is a tab. Once signed in, `DesktopShell` portals/slots the `DesktopTabBar` into `WindowChrome` and removes the legacy `Issues | Settings` starter header.
 - **Shared `@rumik/web-ui` additive event props (Web unchanged):**
   - `IssueCard.onOpen?: (event?: React.MouseEvent) => void` + optional `onAuxClick`
   - `IssueRow.onOpen?: (event?: React.MouseEvent) => void` + optional `onAuxClick`
@@ -215,12 +215,12 @@ export type TabsState = {
 - **Modal / dialog suppression guard:** Before executing any tab switch, history navigation, or close action (including macOS `CloseTabRequested`), check `document.querySelector('[role="dialog"], [aria-modal="true"]') !== null`. If a modal (`NewIssueDialog`, `RejectedDrawer`, confirmation dialog) is open, suppress the tab action so typed input is never lost.
 - **`Cmd/Ctrl+W` truth table:**
 
-| Active tab | Other unpinned tabs?        | Action                                                             |
-| ---------- | --------------------------- | ------------------------------------------------------------------ |
-| Unpinned   | Yes (`tabs.length > 1`)     | Run dirty guard → close active tab, focus neighbor                 |
-| Unpinned   | No (`tabs.length === 1`)    | Run dirty guard → keep tab, call `hide_main_window` (tray)         |
-| Pinned     | Yes                         | No-op (never closes a pinned tab or hides active work)             |
-| Pinned     | No (only pinned tabs exist) | Run dirty guard → keep pinned tabs, call `hide_main_window` (tray) |
+| Active tab | Other tabs?                                 | Action                                                             |
+| ---------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| Unpinned   | Yes (any, pinned or not: `tabs.length > 1`) | Run dirty guard → close active tab, focus neighbor                 |
+| Unpinned   | No (`tabs.length === 1`)                    | Run dirty guard → keep tab, call `hide_main_window` (tray)         |
+| Pinned     | Yes (an unpinned tab exists)                | No-op (never closes a pinned tab or hides active work)             |
+| Pinned     | No (only pinned tabs exist)                 | Run dirty guard → keep pinned tabs, call `hide_main_window` (tray) |
 
 - **macOS Rust menu (`src-tauri/src/menu.rs`, `#[cfg(target_os = "macos")]`):**
   - Rebuilds the full standard macOS menu (App, File, Edit with Undo/Redo/Cut/Copy/Paste/SelectAll so clipboard stays intact, View, Window), removing `PredefinedMenuItem::close_window` from **both** File and Window submenus and adding custom `Close Tab` (`CmdOrCtrl+W`).
