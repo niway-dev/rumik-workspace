@@ -1,10 +1,13 @@
 mod bindings;
 mod error;
+#[cfg(target_os = "macos")]
+mod menu;
 mod replica;
 mod settings;
 mod tray;
 #[cfg(not(debug_assertions))]
 mod updater;
+mod window;
 
 use tauri::{Manager, WindowEvent};
 
@@ -31,6 +34,8 @@ pub fn run() {
 
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
+            #[cfg(target_os = "macos")]
+            menu::install(app.handle(), initial.locale)?;
 
             #[cfg(not(debug_assertions))]
             updater::spawn_background_check(app.handle().clone());

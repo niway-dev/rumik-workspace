@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -71,10 +71,33 @@ export function useIssueSearch(text: string): LocalRow[] | null {
   return needle === "" ? null : found;
 }
 
-/** The header search box. `Esc` clears it. */
-export function SearchField({ value, onChange }: { value: string; onChange(next: string): void }) {
+/**
+ * The header search box. `Esc` clears it. `autoFocus` takes focus when it turns true (or when the
+ * box mounts with it true), then reports through `onAutoFocused`, so a new tab opened from the
+ * keyboard lands the member in the search.
+ */
+export function SearchField({
+  value,
+  onChange,
+  autoFocus = false,
+  onAutoFocused,
+}: {
+  value: string;
+  onChange(next: string): void;
+  autoFocus?: boolean;
+  onAutoFocused?: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const reported = useRef(onAutoFocused);
+  reported.current = onAutoFocused;
+  useEffect(() => {
+    if (!autoFocus) return;
+    input.current?.focus();
+    reported.current?.();
+  }, [autoFocus]);
   return (
     <input
+      ref={input}
       type="search"
       aria-label="Search issues"
       placeholder="Search issues"

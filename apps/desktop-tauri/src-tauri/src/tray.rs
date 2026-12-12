@@ -148,7 +148,17 @@ mod tests {
     #[test]
     fn every_locale_has_the_tray_strings() {
         for locale in Locale::ALL {
-            for key in ["tray.show", "tray.quit", "language.label", "common.appName"] {
+            for key in [
+                "tray.show",
+                "tray.quit",
+                "language.label",
+                "common.appName",
+                "menu.file",
+                "menu.edit",
+                "menu.view",
+                "menu.window",
+                "menu.closeTab",
+            ] {
                 assert_ne!(
                     translate(locale, key),
                     key,
