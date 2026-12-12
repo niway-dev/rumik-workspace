@@ -155,6 +155,9 @@ describe("desktop sync provider", () => {
     const { engine } = fakeEngine();
     renderProvider({ openStore: async () => fakeStore(), engine });
     await screen.findByText("inside");
+    // The listeners attach in the same effect pass that starts the engine. Under load that pass can
+    // run after the children are on screen, so events dispatched earlier reach no listener.
+    await waitFor(() => expect(engine.start).toHaveBeenCalledTimes(1));
     act(() => {
       window.dispatchEvent(new Event("online"));
       window.dispatchEvent(new Event("offline"));

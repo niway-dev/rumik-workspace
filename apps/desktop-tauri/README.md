@@ -155,8 +155,11 @@ stop accepting updates.
 against the tagged SHA (and fails if the tag does not match the `version` in `tauri.conf.json`),
 then builds macOS arm64 and x64,
 signs with a Developer ID, notarizes, and attaches the DMGs, the signed updater bundles and
-`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets. Updates reach users once the release is published (not draft,
-not prerelease).
+`latest.json` to a draft prerelease GitHub Release. The workflow header lists the secrets and
+variables, and its gate fails when `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` or `VITE_WEB_URL` is
+unset. Updates reach users once the draft is published: that runs
+`publish-desktop-update-feed.yml`, which copies `latest.json` to the fixed `desktop-tauri-latest`
+release the app polls.
 
 **Locally:** `bun run bundle` builds an unsigned `.app` and `.dmg`. Updater artifacts are off in
 `tauri.conf.json` (`createUpdaterArtifacts: false`) so this works without the private key; the
