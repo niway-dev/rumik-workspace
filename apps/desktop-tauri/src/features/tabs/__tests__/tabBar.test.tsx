@@ -54,7 +54,7 @@ async function withSecond(shell: Shell, activate = false) {
   await screen.findByRole("tab", { name: "Operations" });
 }
 
-describe("the tab bar in the window chrome (AC1)", () => {
+describe("the tab bar in the window chrome", () => {
   it("renders the tabs in the strip above the app shell", async () => {
     await open();
     const strip = tablist().closest("header")!;
@@ -345,7 +345,7 @@ describe("history, new tab and the context menu", () => {
   });
 });
 
-describe("pinned tabs (AC9)", () => {
+describe("pinned tabs", () => {
   async function pinned() {
     const user = userEvent.setup();
     const shell = await open();
@@ -403,7 +403,7 @@ describe("pinned tabs (AC9)", () => {
   });
 });
 
-describe("sidebar, search and issue clicks (AC8)", () => {
+describe("sidebar, search and issue clicks", () => {
   it("focuses the tab that already shows the team, and navigates in place when none does", async () => {
     const user = userEvent.setup();
     const shell = await open();
@@ -472,7 +472,7 @@ describe("sidebar, search and issue clicks (AC8)", () => {
   });
 });
 
-describe("Settings as a tab (AC10)", () => {
+describe("Settings as a tab", () => {
   it("opens Settings from the sidebar as a tab, and focuses it instead of opening a second one", async () => {
     const user = userEvent.setup();
     const shell = await open();
