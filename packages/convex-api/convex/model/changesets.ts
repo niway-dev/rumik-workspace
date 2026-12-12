@@ -1,4 +1,4 @@
-import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
+import { isLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
 import { ConvexError, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
@@ -350,7 +350,9 @@ export async function appendChangesetOp(
   const seq = (existing[existing.length - 1]?.seq ?? 0) + 1;
   const now = Date.now();
   const opRow = {
-    id: newLogicalId(),
+    // Named after the operation, so a client that queued the append can give its optimistic op
+    // row the same id and the feed's row replaces it instead of sitting next to it.
+    id: input.operationId,
     workspaceId: access.workspaceId,
     scopeKey: changeset.scopeKey,
     changesetId: changeset.id,

@@ -40,6 +40,7 @@ export type { Priority } from "./components/rumik/priority-icon";
 export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";
+export { DraftBar } from "./components/rumik/draft-bar";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";

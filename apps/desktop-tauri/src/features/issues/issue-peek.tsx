@@ -5,6 +5,7 @@ import {
   Avatar,
   Button,
   Chip,
+  DraftBadge,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -94,6 +95,8 @@ export function IssuePeek({
   notice,
   onClose,
   error,
+  edited,
+  draftMode,
 }: {
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
@@ -110,6 +113,10 @@ export function IssuePeek({
   onClose(): void;
   /** A failed save, shown above the properties. */
   error: string | null;
+  /** The member's private draft changes this issue; the shown values are the drafted ones. */
+  edited: boolean;
+  /** Draft mode is on: a status or priority change goes to the private draft. */
+  draftMode: boolean;
 }) {
   return (
     <aside
@@ -169,6 +176,8 @@ export function IssuePeek({
       </div>
       <div {...stylex.props(styles.body)}>
         <h2 {...stylex.props(styles.title)}>{item.title}</h2>
+        {edited ? <DraftBadge kind="edited" /> : null}
+        {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
         {error === null ? null : (
           <p role="alert" {...stylex.props(styles.error)}>
             {error}
