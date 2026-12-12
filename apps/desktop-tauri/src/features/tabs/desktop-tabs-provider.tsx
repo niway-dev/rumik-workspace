@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
+import { warmTeamsOf } from "@/features/issues/replica-view";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import type { DesktopLocation } from "./desktop-location";
 import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
@@ -92,6 +93,30 @@ export function useTabsDirty(): boolean {
 const editorKey = (location: DesktopLocation) =>
   location.kind === "settings" ? "settings" : `${location.teamId}|${location.peekIssueId}`;
 
+/**
+ * A `replace` carries the whole location it was built from. Re-applied later, only the fields it
+ * changed (layout, peek) are laid over the location current at commit time.
+ */
+function rebase(
+  action: TabsAction,
+  built: DesktopLocation,
+  latest: { current: TabsState | null },
+): TabsAction {
+  if (action.type !== "replace" || latest.current === null) return action;
+  const now = currentLocation(activeTab(latest.current));
+  const next = action.location;
+  if (built.kind !== "team-issues" || next.kind !== "team-issues" || now.kind !== "team-issues")
+    return action;
+  return {
+    type: "replace",
+    location: {
+      ...now,
+      layout: next.layout !== built.layout ? next.layout : now.layout,
+      peekIssueId: next.peekIssueId !== built.peekIssueId ? next.peekIssueId : now.peekIssueId,
+    },
+  };
+}
+
 function unmountsEditor(before: TabsState, after: TabsState): boolean {
   if (before.activeTabId !== after.activeTabId) return true;
   return (
@@ -118,12 +143,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
 
-  const warmTeams = useMemo(() => {
-    const warm = new Set(scopes?.warm ?? []);
-    return (teams ?? [])
-      .filter((team) => warm.has(`team:${team.id}`))
-      .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
-  }, [teams, scopes]);
+  const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
   const firstWarmTeam = warmTeams[0]?.id ?? null;
   // Opening waits for the access state, as the single-view shell did: a stored team is only
   // honoured while it is warm, and that is not known before the scopes are.
@@ -196,8 +216,12 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       if (before === null) return;
       const after = tabsReducer(before, action);
       if (after === before) return;
-      if (unmountsEditor(before, after)) runGuarded(() => commit(action));
-      else commit(action);
+      if (unmountsEditor(before, after)) {
+        // The action was built from the render where the member clicked. Held behind a flush or the
+        // leave bar, an unguarded change (a layout toggle) can land first, so a `replace` commits
+        // only the fields it changes, over whatever is on screen then.
+        runGuarded(() => commit(rebase(action, currentLocation(activeTab(before)), latest)));
+      } else commit(action);
     },
     [commit, runGuarded],
   );

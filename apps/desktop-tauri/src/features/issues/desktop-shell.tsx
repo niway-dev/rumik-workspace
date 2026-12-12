@@ -8,7 +8,7 @@ import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
-import { countOpen, lookups } from "./replica-view";
+import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
 function DesktopSyncFooter() {
@@ -56,12 +56,7 @@ export function DesktopShell() {
 
   const workspace = workspaces?.[0] ?? null;
 
-  const warmTeams = useMemo(() => {
-    const warm = new Set(scopes?.warm ?? []);
-    return (teams ?? [])
-      .filter((team) => warm.has(`team:${team.id}`))
-      .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
-  }, [teams, scopes]);
+  const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
 
   const location = active?.location ?? null;
   // A team the server takes away keeps its tab, which says so, instead of the app jumping to
