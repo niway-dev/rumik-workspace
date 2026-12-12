@@ -4,61 +4,65 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import { SyncContextProvider } from "@rumik/sync-react";
-import { AccountFooter, unsyncedWarning } from "../account-footer";
+import { AccountFooter, SIGN_OUT_FAILED, unsyncedWarning } from "../account-footer";
 
-function setup(pending: number) {
+function setup(pending: number, onSignOut: () => Promise<void> = async () => {}) {
   const store = new MemoryLocalStore();
-  const order: string[] = [];
-  const clear = store.clear.bind(store);
-  store.clear = async () => {
-    order.push("clear");
-    await clear();
-  };
+  const clear = vi.spyOn(store, "clear");
   // The real engine returns the same object until its status changes; a new one per call would loop.
   const status = { state: "idle", pending, rejected: 0, skippedOps: 0, lastSyncedAt: null };
   const engine = {
     subscribe: () => () => {},
     getStatus: () => status,
-    stop: () => order.push("stop"),
+    stop: () => {},
     idle: async () => {},
   } as unknown as SyncEngine;
-  const onSignOut = vi.fn(() => order.push("signOut"));
+  const signOut = vi.fn(onSignOut);
   render(
     <SyncContextProvider engine={engine} store={store}>
-      <AccountFooter email="ana@example.com" onSignOut={onSignOut} />
+      <AccountFooter email="ana@example.com" onSignOut={signOut} />
     </SyncContextProvider>,
   );
-  return { order, onSignOut };
+  return { signOut, clear };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("sign out", () => {
-  it("stops the engine, empties the replica, then signs out", async () => {
-    const { order, onSignOut } = setup(0);
+  it("signs out straight away when nothing is waiting", async () => {
+    const { signOut } = setup(0);
     const confirm = vi.spyOn(window, "confirm");
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await act(async () => {});
     expect(confirm).not.toHaveBeenCalled();
-    expect(onSignOut).toHaveBeenCalledTimes(1);
-    expect(order).toEqual(["stop", "clear", "signOut"]);
+    expect(signOut).toHaveBeenCalledTimes(1);
   });
 
   it("asks first when changes are waiting, and keeps everything when the member declines", async () => {
-    const { order, onSignOut } = setup(2);
+    const { signOut, clear } = setup(2);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(confirm).toHaveBeenCalledWith(unsyncedWarning(2));
-    expect(onSignOut).not.toHaveBeenCalled();
-    expect(order).toEqual([]);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it("signs out after the member confirms losing the waiting changes", async () => {
-    const { order } = setup(1);
+    const { signOut } = setup(1);
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await act(async () => {});
-    expect(order).toEqual(["stop", "clear", "signOut"]);
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the member when signing out failed", async () => {
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    setup(0, async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await act(async () => {});
+    expect(alert).toHaveBeenCalledWith(SIGN_OUT_FAILED);
   });
 
   it("words the warning for one change and for many", () => {

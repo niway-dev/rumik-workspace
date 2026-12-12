@@ -31,7 +31,11 @@ export const useSession = () => {
   return { session, isPending, error, refetch };
 };
 
-export const useSignOut = () => {
+/**
+ * `beforeLeaving` empties the local replica once the server has ended the session, so a sign-out
+ * that fails (offline, say) leaves the member signed in with the queue and the replica untouched.
+ */
+export const useSignOut = (beforeLeaving?: () => Promise<void>) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
@@ -39,6 +43,7 @@ export const useSignOut = () => {
   return useMutation({
     mutationFn: async () => {
       await authClient.signOut();
+      await beforeLeaving?.();
     },
     onSuccess: async () => {
       // Drop every cached answer: live queries hold the previous member's rows.

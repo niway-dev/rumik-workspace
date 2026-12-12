@@ -1,5 +1,6 @@
 import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { describe, expect, it } from "vitest";
+import type { LockManagerLike } from "./indexed-db-local-store";
 
 const row = (table: string, id: string, scopeKey: string, data: Record<string, unknown> = {}) =>
   ({ table, id, scopeKey, rev: 1, data: { id, scopeKey, ...data } }) satisfies LocalRow;
@@ -340,4 +341,48 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       expect(await store.listPendingHydration()).toEqual([]);
     });
   });
+}
+
+/** The Web Locks behavior the store uses: exclusive named locks, `ifAvailable`, `signal`, a FIFO queue. */
+export class FakeLocks implements LockManagerLike {
+  private held = new Set<string>();
+  private waiting = new Map<string, { grant: () => void }[]>();
+
+  isHeld(name: string): boolean {
+    return this.held.has(name);
+  }
+
+  async request<T>(
+    name: string,
+    options: { ifAvailable?: boolean; signal?: AbortSignal },
+    callback: (lock: object | null) => Promise<T> | T,
+  ): Promise<T> {
+    if (options.signal?.aborted === true) {
+      throw new DOMException("The request was aborted", "AbortError");
+    }
+    if (this.held.has(name)) {
+      if (options.ifAvailable === true) return callback(null);
+      // The releasing request hands the lock over without freeing it, so no other request slips in.
+      await new Promise<void>((resolve, reject) => {
+        const entry = { grant: resolve };
+        this.waiting.set(name, [...(this.waiting.get(name) ?? []), entry]);
+        options.signal?.addEventListener("abort", () => {
+          this.waiting.set(
+            name,
+            (this.waiting.get(name) ?? []).filter((other) => other !== entry),
+          );
+          reject(new DOMException("The request was aborted", "AbortError"));
+        });
+      });
+    } else {
+      this.held.add(name);
+    }
+    try {
+      return await callback({ name });
+    } finally {
+      const next = this.waiting.get(name)?.shift();
+      if (next === undefined) this.held.delete(name);
+      else next.grant();
+    }
+  }
 }
