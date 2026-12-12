@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -31,7 +31,9 @@ import {
   StatusGlyph,
   type NewIssueValues,
 } from "@rumik/web-ui";
+import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { UnavailablePeek } from "./unavailable-peek";
 import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
@@ -67,24 +69,17 @@ type CardItem = Pick<
 /** A drafted edit that cannot be queued, with copy the member can read. */
 class DraftEditError extends Error {}
 
-const VIEW_KEY = "rumik.desktop.view";
 type Layout = "list" | "board";
 
-function readLayout(): Layout {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list";
-  } catch {
-    return "list";
-  }
-}
-
-function storeLayout(layout: Layout): void {
-  try {
-    localStorage.setItem(VIEW_KEY, layout);
-  } catch {
-    // Storage may be unavailable; the layout then lasts for this session only.
-  }
-}
+/** The private-draft state every tab shares. */
+export type DraftState = {
+  mode: boolean;
+  busy: boolean;
+  message: { text: string; kind: "info" | "error" } | null;
+  setMode(mode: boolean): void;
+  setBusy(busy: boolean): void;
+  setMessage(message: { text: string; kind: "info" | "error" } | null): void;
+};
 
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
@@ -161,14 +156,42 @@ function inOverlay(target: EventTarget | null): boolean {
  * One team's issues from the replica: a list grouped by status or a board, a header search over
  * every warm team, and a peek that edits status and priority through the engine. It reads the
  * replica only, so it renders offline; the scope's cursor decides "loading" versus "empty".
+ *
+ * It is the screen of one tab, and only the active tab mounts it. The tab owns where it is (team,
+ * layout, peeked issue) and its scroll; the workspace owns `draftMode`. What stays here (the
+ * search text, a write error) is reset by remounting it for another tab.
  */
 export function TeamIssuesScreen({
+  tabId,
   teamId,
+  layout,
+  peekId,
+  onLayoutChange,
+  onPeekChange,
+  scroll,
   workspace,
+  draftState,
 }: {
+  tabId: string;
   teamId: string;
+  layout: Layout;
+  peekId: string | null;
+  onLayoutChange(layout: Layout): void;
+  onPeekChange(issueId: string | null): void;
+  scroll: TabScroll;
   workspace: LocalRow | null;
+  /**
+   * Workspace-wide, owned by the shell: switching tabs must never turn a member's private edits
+   * into live writes, nor re-enable Publish while an earlier one is still running.
+   */
+  draftState: DraftState;
 }) {
+  const { mode: draftMode, busy: draftBusy, message: draftMessage } = draftState;
+  const {
+    setMode: onDraftModeChange,
+    setBusy: setDraftBusy,
+    setMessage: setDraftMessage,
+  } = draftState;
   const scopeKey = `team:${teamId}`;
   const { engine, store } = useSyncEngine();
   const warm = useWarmScope(scopeKey);
@@ -181,15 +204,11 @@ export function TeamIssuesScreen({
   const teamIssues = useReplicaRows("issues", { scopeKey });
   const allIssues = useReplicaRows("issues");
 
-  const [layout, setLayout] = useState<Layout>(readLayout);
   const [text, setText] = useState("");
-  const [peekId, setPeekId] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
-  const [draftMode, setDraftMode] = useState(false);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const [draftMessage, setDraftMessage] = useState<{ text: string; kind: "info" | "error" } | null>(
-    null,
-  );
+  // The unsaved description of the last peek that unmounted, keyed by issue. It is shown (read-only)
+  // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
+  const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
     open: false,
@@ -203,22 +222,20 @@ export function TeamIssuesScreen({
   const ops = draft.changeset?.ops ?? [];
   const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
 
-  const chooseLayout = (next: Layout) => {
-    setLayout(next);
-    storeLayout(next);
-  };
-
   const frame = useRef<HTMLDivElement>(null);
-  // The listener lives for the screen's life; it reads the latest `openNewIssue` through this ref.
+  // The listeners live for the screen's life; they read the latest callbacks through these refs.
+  const onLayoutChangeRef = useRef(onLayoutChange);
+  onLayoutChangeRef.current = onLayoutChange;
   const openNewIssueRef = useRef<() => void>(() => {});
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       if (isTyping(event.target) || inOverlay(event.target)) return;
-      // The Issues tab is hidden, not unmounted, so its shortcuts must not fire on another tab.
+      // Until the header tabs are replaced, the whole signed-in area is hidden (not unmounted)
+      // while the app's own Settings tab shows, and its shortcuts must not fire there.
       if (frame.current?.closest("[hidden]")) return;
-      if (event.key === "b" || event.key === "B") chooseLayout("board");
-      else if (event.key === "l" || event.key === "L") chooseLayout("list");
+      if (event.key === "b" || event.key === "B") onLayoutChangeRef.current("board");
+      else if (event.key === "l" || event.key === "L") onLayoutChangeRef.current("list");
       else if (event.key === "c" || event.key === "C") {
         event.preventDefault();
         openNewIssueRef.current();
@@ -364,7 +381,7 @@ export function TeamIssuesScreen({
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isCopyBranchShortcut(event)) return;
-      // The Issues tab is hidden, not unmounted: the shortcut must not fire on another tab.
+      // Hidden, not unmounted, while the app's own Settings tab shows (see above).
       if (frame.current?.closest("[hidden]")) return;
       if (peekKeyRef.current === null) return;
       event.preventDefault();
@@ -473,7 +490,22 @@ export function TeamIssuesScreen({
       throw error;
     }
   };
-  const open = (id: string) => setPeekId(id);
+  const open = (id: string) => onPeekChange(id);
+
+  // The list scrolls vertically and the board horizontally; each keeps its own axis of the tab's
+  // remembered position, restored when the region mounts (the tab was shown again).
+  const listRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element !== null) element.scrollTop = scroll.get(tabId, teamId).top;
+    },
+    [scroll, tabId, teamId],
+  );
+  const boardRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element !== null) element.scrollLeft = scroll.get(tabId, teamId).left;
+    },
+    [scroll, tabId, teamId],
+  );
 
   // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
   const status = useSyncStatus();
@@ -540,7 +572,13 @@ export function TeamIssuesScreen({
     body = <p {...stylex.props(styles.message)}>No issues in this team yet.</p>;
   } else if (layout === "board") {
     body = (
-      <div {...stylex.props(styles.board)}>
+      <div
+        ref={boardRef}
+        role="region"
+        aria-label="Issue board"
+        onScroll={(event) => scroll.set(tabId, teamId, { left: event.currentTarget.scrollLeft })}
+        {...stylex.props(styles.board)}
+      >
         {boardColumns(cards, teamStatuses).map(({ status, items: column }) => (
           <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
             <h2 {...stylex.props(styles.columnTitle)}>
@@ -561,7 +599,13 @@ export function TeamIssuesScreen({
     );
   } else {
     body = (
-      <div {...stylex.props(styles.scroll)}>
+      <div
+        ref={listRef}
+        role="region"
+        aria-label="Issue list"
+        onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
+        {...stylex.props(styles.scroll)}
+      >
         {groupForList(cards, teamStatuses).map(({ status, items: group }) => (
           <div key={status.id}>
             <h2 {...stylex.props(styles.groupTitle)}>
@@ -589,7 +633,7 @@ export function TeamIssuesScreen({
                   variant={layout === "list" ? "secondary" : "ghost"}
                   size="sm"
                   aria-pressed={layout === "list"}
-                  onClick={() => chooseLayout("list")}
+                  onClick={() => onLayoutChange("list")}
                 >
                   List
                 </Button>
@@ -597,7 +641,7 @@ export function TeamIssuesScreen({
                   variant={layout === "board" ? "secondary" : "ghost"}
                   size="sm"
                   aria-pressed={layout === "board"}
-                  onClick={() => chooseLayout("board")}
+                  onClick={() => onLayoutChange("board")}
                 >
                   Board
                 </Button>
@@ -624,6 +668,9 @@ export function TeamIssuesScreen({
         newId={newLogicalId}
         onSubmit={submitNewIssue}
       />
+      {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
+        <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
+      ) : null}
       {peekItem === null ? null : (
         <IssuePeek
           key={peekItem.id}
@@ -635,7 +682,10 @@ export function TeamIssuesScreen({
           autoStart={autoStart}
           onAutoStartChange={setAutoStart}
           notice={notice}
-          onClose={() => setPeekId(null)}
+          onClose={() => onPeekChange(null)}
+          onDescriptionLeave={(text) =>
+            setLeftDraft(text === null ? null : { id: peekItem.id, text })
+          }
           error={writeError}
           edited={peekEdited}
           draftMode={draftMode}
@@ -644,7 +694,7 @@ export function TeamIssuesScreen({
       {draftAvailable ? (
         <DraftBar
           draftMode={draftMode}
-          onDraftModeChange={setDraftMode}
+          onDraftModeChange={onDraftModeChange}
           summary={ops.length > 0 ? draftSummary(ops) : null}
           busy={draftBusy}
           disabledReason={draftBlockedReason}
