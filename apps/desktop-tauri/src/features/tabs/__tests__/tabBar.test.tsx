@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROFILE, renderShell, seedStore } from "@/features/issues/__tests__/harness";
+import { PROFILE, ROWS, renderShell, seedStore } from "@/features/issues/__tests__/harness";
 import { installFakeApi } from "@/test/fake-api";
 import type { DesktopLocation } from "../desktop-location";
 import { openTabsProfile } from "../tabs-storage";
@@ -91,6 +91,15 @@ describe("the tab bar in the window chrome (AC1)", () => {
     await send(shell, { type: "new-tab", location: place("gone"), id: "x" });
     const lost = await screen.findByRole("tab", { name: "Unavailable" });
     expect(lost).toHaveAttribute("data-lost", "true");
+  });
+
+  it("does not strike a tab whose team is merely named Unavailable", async () => {
+    const rows = ROWS.map((row) =>
+      row.id === "t1" ? { ...row, data: { ...row.data, name: "Unavailable" } } : row,
+    );
+    await renderShell({ chrome: true, store: await seedStore({ rows }) });
+    const named = await screen.findByRole("tab", { name: "Unavailable" });
+    expect(named).not.toHaveAttribute("data-lost");
   });
 });
 
@@ -253,6 +262,36 @@ describe("history, new tab and the context menu", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Close other tabs" }));
     await waitFor(() => expect(names()).toEqual(["Operations"]));
     expect(shell.tabs().state!.closedStack).toHaveLength(2);
+  });
+
+  it("gives focus back to the acted-on tab after a keyboard Pin or Unpin", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await withSecond(shell);
+    fireEvent.contextMenu(tab("Operations"));
+    const pin = await screen.findByRole("menuitem", { name: "Pin tab" });
+    await waitFor(() => expect(pin).toHaveFocus());
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() => expect(tab("Operations")).toHaveFocus());
+    expect(tab("Operations")).toHaveAttribute("data-pinned", "true");
+
+    fireEvent.contextMenu(tab("Operations"));
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Unpin tab" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(tab("Operations")).toHaveFocus());
+  });
+
+  it("moves focus to the new tab after a keyboard Duplicate", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await withSecond(shell);
+    fireEvent.contextMenu(tab("Operations"));
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Pin tab" })).toHaveFocus());
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(names()).toEqual(["Engineering", "Operations", "Operations"]));
+    const copyId = shell.tabs().state!.tabs[2]!.id;
+    await waitFor(() => expect(document.getElementById(`wtab-${copyId}`)).toHaveFocus());
   });
 
   it("closes a tab from the menu, and reopens none by itself", async () => {

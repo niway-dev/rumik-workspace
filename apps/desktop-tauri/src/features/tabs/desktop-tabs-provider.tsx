@@ -14,7 +14,7 @@ import { warmTeamsOf } from "@/features/issues/replica-view";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import type { DesktopLocation } from "./desktop-location";
 import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
-import { tabTitle } from "./tab-title";
+import { tabTitleState } from "./tab-title";
 import {
   activeTab,
   currentLocation,
@@ -65,6 +65,8 @@ export type DesktopTabsApi = {
   scroll: TabScroll;
   /** Live titles by tab id, derived from the replica on every change. */
   titles: ReadonlyMap<string, string>;
+  /** Ids of the tabs whose team the member lost or never had (their title is a placeholder). */
+  lostTabs: ReadonlySet<string>;
 };
 
 const DesktopTabsContext = createContext<DesktopTabsApi | null>(null);
@@ -268,16 +270,20 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   }, [state]);
 
   const warm = useMemo(() => (scopes === undefined ? undefined : new Set(scopes.warm)), [scopes]);
-  const titles = useMemo(() => {
+  const { titles, lostTabs } = useMemo(() => {
     const rows = {
       workspace: workspaces?.[0] ?? null,
       teams: teams ?? [],
       issues: issues ?? [],
       warm,
     };
-    return new Map(
-      (state?.tabs ?? []).map((tab) => [tab.id, tabTitle(currentLocation(tab), rows)] as const),
+    const states = (state?.tabs ?? []).map(
+      (tab) => [tab.id, tabTitleState(currentLocation(tab), rows)] as const,
     );
+    return {
+      titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
+      lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
+    };
   }, [state, workspaces, teams, issues, warm]);
 
   const api = useMemo<DesktopTabsApi>(
@@ -293,8 +299,9 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       dirty,
       scroll,
       titles,
+      lostTabs,
     }),
-    [state, dispatch, runGuarded, pendingLeave, dirty, scroll, titles],
+    [state, dispatch, runGuarded, pendingLeave, dirty, scroll, titles, lostTabs],
   );
 
   return <DesktopTabsContext.Provider value={api}>{children}</DesktopTabsContext.Provider>;

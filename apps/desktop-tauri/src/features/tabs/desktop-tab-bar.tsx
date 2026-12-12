@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -15,7 +14,6 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
-import { UNAVAILABLE } from "./tab-title";
 import {
   canGoBack,
   canGoForward,
@@ -213,7 +211,7 @@ function TabMark({
  * description that cannot be saved holds a tab switch or close back like any other navigation.
  */
 export function DesktopTabBar() {
-  const { state, active, dispatch, titles } = useDesktopTabs();
+  const { state, active, dispatch, titles, lostTabs } = useDesktopTabs();
   const dirty = useTabsDirty();
   const teams = useReplicaRows("teams");
   const scopes = useReplicaScopes();
@@ -251,15 +249,21 @@ export function DesktopTabBar() {
     document.getElementById(tabDomId(pending.next))?.focus();
   }, [state]);
 
-  const dismissMenu = useCallback((restoreFocus: boolean) => {
-    setMenu((open) => {
-      if (open !== null && restoreFocus) {
-        // After the menu unmounts, so its focus does not fight this one.
-        queueMicrotask(() => document.getElementById(tabDomId(open.tabId))?.focus());
-      }
-      return null;
-    });
-  }, []);
+  // The tab that gets focus once the menu has unmounted (the acted-on tab, or a new duplicate).
+  const focusAfterMenu = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusAfterMenu.current;
+    if (target === null || menu !== null) return;
+    const element = document.getElementById(tabDomId(target));
+    if (element === null) return; // a duplicate that has not rendered yet: the next state retries
+    focusAfterMenu.current = null;
+    element.focus();
+  }, [menu, state]);
+
+  const dismissMenu = (restoreFocus: boolean) => {
+    if (restoreFocus && menu !== null) focusAfterMenu.current = menu.tabId;
+    setMenu(null);
+  };
 
   if (state === null || active === null) return null;
 
@@ -306,11 +310,16 @@ export function DesktopTabBar() {
   const onMenu = (tabId: string, action: TabMenuAction) => {
     dismissMenu(false);
     afterClose.current = null;
+    // Pin, Unpin and Close others keep the tab; a duplicate is the tab the member lands on; a
+    // close has its own focus move to the neighbor.
+    const duplicateId = createTabId();
+    focusAfterMenu.current =
+      action === "close" ? null : action === "duplicate" ? duplicateId : tabId;
     const tab = tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) return;
     if (action === "pin") dispatch({ type: "pin", tabId });
     else if (action === "unpin") dispatch({ type: "unpin", tabId });
-    else if (action === "duplicate") dispatch({ type: "duplicate", tabId, id: createTabId() });
+    else if (action === "duplicate") dispatch({ type: "duplicate", tabId, id: duplicateId });
     else if (action === "close") closeTab(tab);
     else dispatch({ type: "close-others", tabId, now: Date.now() });
   };
@@ -349,7 +358,7 @@ export function DesktopTabBar() {
           const location = currentLocation(tab);
           const title = titles.get(tab.id) ?? "";
           const isActive = tab.id === activeEntry.id;
-          const lost = title === UNAVAILABLE;
+          const lost = lostTabs.has(tab.id);
           return (
             <div
               key={tab.id}
