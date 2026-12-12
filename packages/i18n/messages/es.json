@@ -11,7 +11,6 @@
   },
   "nav": {
     "home": "Inicio",
-    "todos": "Tareas",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión"
   },
@@ -22,13 +21,6 @@
     "signUp": "Crear cuenta",
     "signInTitle": "Bienvenido de nuevo",
     "signUpTitle": "Crea tu cuenta"
-  },
-  "todos": {
-    "title": "Tareas",
-    "add": "Agregar tarea",
-    "placeholder": "¿Qué hay que hacer?",
-    "empty": "Aún no hay tareas",
-    "remaining": "{count, plural, =0 {Sin elementos} one {# elemento} other {# elementos}} restantes"
   },
   "language": {
     "label": "Idioma",

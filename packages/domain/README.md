@@ -13,7 +13,6 @@ packages/domain/
 ├── src/
 │   ├── constants/          # Domain constants
 │   │   ├── currency.ts
-│   │   ├── todo-status.ts
 │   │   └── index.ts
 │   └── types/              # Utility types
 │       └── index.ts
@@ -28,13 +27,13 @@ packages/domain/
 ### Importing Constants
 
 ```typescript
-import { CURRENCIES, CURRENCY_INFO, TODO_STATUSES } from "@rumik/domain/constants";
+import { CURRENCIES, CURRENCY_INFO } from "@rumik/domain/constants";
 ```
 
 ### Importing Types
 
 ```typescript
-import type { Currency, TodoStatus } from "@rumik/domain/constants";
+import type { Currency } from "@rumik/domain/constants";
 ```
 
 ### Importing Utility Types

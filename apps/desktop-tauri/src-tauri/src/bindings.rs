@@ -5,17 +5,11 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::replica::commands as replica;
-use crate::{settings, todos};
+use crate::settings;
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
-            todos::todos_find_by_id,
-            todos::todos_list,
-            todos::todos_list_paginated,
-            todos::todos_create,
-            todos::todos_update,
-            todos::todos_delete,
             settings::settings_get,
             settings::settings_set_locale,
             settings::settings_set_theme,
@@ -41,8 +35,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_get_child_head,
         ])
         .events(collect_events![settings::SettingsChanged])
-        // A failed command rejects the promise, like any async call — which is
-        // what `ITodoRepository` callers expect.
+        // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)
 }
 

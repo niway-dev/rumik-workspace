@@ -35,7 +35,6 @@
         "convex": "catalog:",
         "react": "19.2.3",
         "react-dom": "19.2.3",
-        "zod": "catalog:",
       },
       "devDependencies": {
         "@babel/core": "^7.28.0",
@@ -136,7 +135,6 @@
       "version": "1.0.0",
       "dependencies": {
         "@rumik/domain": "workspace:*",
-        "zod": "catalog:",
       },
       "devDependencies": {
         "@rumik/infra-sync": "workspace:*",

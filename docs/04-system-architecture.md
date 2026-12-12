@@ -1,6 +1,6 @@
 # Arquitectura de sistema
 
-Visión general. El modelo de datos detallado (scopes, equipos, sincronización) está en el [diseño de datos aprobado](specs/2026-12-09-scoped-data-model-design.md); las reglas transversales, en [architecture.md](architecture.md). El código actual sigue siendo el starter de Todo de la plantilla.
+Visión general. El modelo de datos detallado (scopes, equipos, sincronización) está en el [diseño de datos aprobado](specs/2026-12-09-scoped-data-model-design.md); las reglas transversales, en [architecture.md](architecture.md).
 
 ```mermaid
 flowchart TD

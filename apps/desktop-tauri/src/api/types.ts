@@ -1,4 +1,3 @@
-import type { CreateTodo, TodoBase, UpdateTodo } from "@rumik/domain/schemas";
 import type { Locale } from "@rumik/i18n";
 import type { AppSettings, Locale as NativeLocale, ThemePreference } from "../bindings";
 
@@ -37,11 +36,5 @@ export interface DesktopApi {
     setTheme(theme: ThemePreference): Promise<AppSettings>;
     /** Subscribe to changes made outside the renderer (e.g. the tray). Returns an unsubscribe. */
     onChanged(listener: (settings: AppSettings) => void): () => void;
-  };
-  todos: {
-    list(): Promise<TodoBase[]>;
-    create(input: CreateTodo): Promise<TodoBase>;
-    update(id: string, input: UpdateTodo): Promise<TodoBase | null>;
-    remove(id: string): Promise<boolean>;
   };
 }
