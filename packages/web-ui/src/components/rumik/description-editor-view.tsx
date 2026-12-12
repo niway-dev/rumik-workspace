@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { editorExtensions } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -51,6 +51,20 @@ export type DescriptionSaveResult =
   | { status: "conflict" }
   | { status: "failed" };
 
+/** What `flush()` found: nothing to save, the text saved, or text that could not be saved. */
+export type DescriptionFlushResult = "clean" | "saved" | "blocked";
+
+/**
+ * A way for the host to ask about the editor before it unmounts it (a tab switch, a close).
+ * `flush()` never throws and never discards text: `"blocked"` means the typed text is still only
+ * in the editor (a conflict, a failed save, or offline), so the host must keep the editor or ask.
+ */
+export type DescriptionEditorHandle = {
+  /** Typed text differs from the last loaded or saved body, or a save is still running. */
+  isDirty(): boolean;
+  flush(): Promise<DescriptionFlushResult>;
+};
+
 export type DescriptionEditorViewProps = {
   /**
    * The stored body: `undefined` while it is being read (the editor stays read-only), `null` when
@@ -70,6 +84,10 @@ export type DescriptionEditorViewProps = {
   onReload(): Promise<DescriptionBody | null | undefined>;
   /** A one-line message for the member: a failed reload (`error`) or the edits discarded (`info`). */
   onNotify(message: string, kind: "info" | "error"): void;
+  /** Optional. Exposes `isDirty()` and `flush()` to a host that unmounts the editor (the desktop tabs). */
+  editorHandleRef?: Ref<DescriptionEditorHandle>;
+  /** Optional. Called when the dirty state changes, so a host can show it (the desktop tab dot). */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 /**
@@ -84,6 +102,8 @@ export function DescriptionEditorView({
   onSave,
   onReload,
   onNotify,
+  editorHandleRef,
+  onDirtyChange,
 }: DescriptionEditorViewProps) {
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
@@ -98,6 +118,14 @@ export function DescriptionEditorView({
   blocked.current = conflict;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  // The save chain a blur started (it includes the retry a later blur queued), and whether it failed.
+  const running = useRef<Promise<void> | null>(null);
+  const lastFailed = useRef(false);
+  const reportedDirty = useRef(false);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+  // `useEditor` keeps the callbacks of its first render, so it calls through this ref.
+  const updated = useRef<() => void>(() => {});
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -107,7 +135,20 @@ export function DescriptionEditorView({
     // Read-only until the stored body arrived: text typed before it would be replaced by it.
     editable: false,
     editorProps: { attributes: { "aria-label": "Description" } },
+    onUpdate: () => updated.current(),
   });
+
+  const isDirty = (): boolean =>
+    editor !== null &&
+    loaded.current !== null &&
+    JSON.stringify(editor.getJSON()) !== loaded.current.json;
+  const reportDirty = () => {
+    const dirty = isDirty();
+    if (dirty === reportedDirty.current) return;
+    reportedDirty.current = dirty;
+    onDirtyChangeRef.current?.(dirty);
+  };
+  updated.current = reportDirty;
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
@@ -116,6 +157,7 @@ export function DescriptionEditorView({
       emitUpdate: false,
     });
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
+    reportDirty();
   };
 
   // Load once, when both the editor and the first answer exist. Later answers (another member's
@@ -140,12 +182,20 @@ export function DescriptionEditorView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, ready, readOnly]);
 
-  const save = async () => {
-    if (readOnlyRef.current || editor === null || loaded.current === null || blocked.current) {
-      return;
-    }
+  // Starts a save, or queues one more when a save is running; resolves when the whole chain is done.
+  const save = (): Promise<void> => {
     if (inFlight.current) {
       again.current = true;
+      return running.current ?? Promise.resolve();
+    }
+    // `runSave` marks the save in flight before its first await, so the next call sees it.
+    const run = runSave();
+    running.current = run;
+    return run;
+  };
+
+  const runSave = async () => {
+    if (readOnlyRef.current || editor === null || loaded.current === null || blocked.current) {
       return;
     }
     const content = editor.getJSON();
@@ -168,13 +218,38 @@ export function DescriptionEditorView({
       failed = true;
     } finally {
       inFlight.current = false;
+      lastFailed.current = failed;
       setSaving(false);
+      reportDirty();
     }
     if (again.current) {
       again.current = false;
       if (!failed) await save();
     }
   };
+
+  const flush = async (): Promise<DescriptionFlushResult> => {
+    if (!isDirty() && !inFlight.current) return "clean";
+    // A conflict or an offline editor cannot save: the text stays only in the editor.
+    if (blocked.current || (readOnlyRef.current && isDirty())) return "blocked";
+    if (inFlight.current) {
+      await (running.current ?? Promise.resolve());
+      // Text typed while that save ran, with no blur to queue its own, still needs a save.
+      if (isDirty() && !blocked.current && !lastFailed.current) await save();
+    } else {
+      await save();
+    }
+    return isDirty() || blocked.current ? "blocked" : "saved";
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  useImperativeHandle(
+    editorHandleRef,
+    () => ({ isDirty: () => isDirtyRef.current(), flush: () => flushRef.current() }),
+    [],
+  );
 
   const reload = async () => {
     if (inFlight.current) return;
