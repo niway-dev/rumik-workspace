@@ -57,6 +57,8 @@ const NAMES: Record<string, string> = {
   "issues:updateIssue": "Edit issue",
   "issues:createIssue": "Create issue",
   "issues:archiveIssue": "Archive issue",
+  "changesets:createChangeset": "Start private draft",
+  "changesets:appendChangesetOp": "Add to private draft",
 };
 
 /** The plain name of a queued function; an unknown one shows its `fn` string. */
@@ -69,7 +71,11 @@ export function typedText(item: Pick<RejectedEntry, "args">): string {
   const add = (field: string, value: unknown) =>
     lines.push(`${field}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
   if (typeof args.title === "string") add("title", args.title);
-  const patch = args.patch;
+  // A draft op carries what was typed in `op.patch`, next to its own bookkeeping.
+  const op = args.op;
+  const patch =
+    args.patch ??
+    (typeof op === "object" && op !== null ? (op as Record<string, unknown>).patch : undefined);
   if (typeof patch === "object" && patch !== null && !Array.isArray(patch)) {
     for (const [field, value] of Object.entries(patch)) add(field, value);
   }

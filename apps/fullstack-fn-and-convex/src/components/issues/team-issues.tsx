@@ -16,11 +16,17 @@ import {
   useWarmScope,
 } from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { Button, NewIssueDialog, PageHeader, Skeleton, type NewIssueValues } from "@rumik/web-ui";
+import {
+  Button,
+  DraftBar,
+  NewIssueDialog,
+  PageHeader,
+  Skeleton,
+  type NewIssueValues,
+} from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { Board } from "@/components/issues/board";
-import { DraftBar } from "@/components/issues/draft-bar";
 import { IssueList } from "@/components/issues/list";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { Notice } from "@/components/page";

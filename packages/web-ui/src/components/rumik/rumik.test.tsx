@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { AppShell } from "./app-shell";
 import { Avatar } from "./avatar";
 import { DraftBadge } from "./draft-badge";
+import { DraftBar } from "./draft-bar";
+import { functionName, typedText } from "./rejected-drawer";
 import { IssueCard, UNSYNCED_TITLE } from "./issue-card";
 import { IssueRow } from "./issue-row";
 import { PriorityIcon } from "./priority-icon";
@@ -244,5 +246,62 @@ describe("Avatar", () => {
     rerender(<Avatar name={null} />);
     expect(screen.getByLabelText("Unassigned")).toBeInTheDocument();
     expect(screen.queryByText("?")).not.toBeInTheDocument();
+  });
+});
+
+describe("DraftBar", () => {
+  const bar = (over: Partial<Parameters<typeof DraftBar>[0]> = {}) => (
+    <DraftBar
+      draftMode={false}
+      onDraftModeChange={() => {}}
+      summary={{ text: "2 changes (1 new, 1 edited)", total: 2 }}
+      busy={false}
+      onDiscard={() => {}}
+      onPublish={() => {}}
+      {...over}
+    />
+  );
+
+  it("shows the draft group only when the draft has ops, and always the switch", () => {
+    const { rerender } = render(bar({ summary: null }));
+    expect(screen.getByRole("switch", { name: "Draft mode" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+    rerender(bar());
+    expect(screen.getByRole("group", { name: "Private draft" })).toHaveTextContent(
+      "2 changes (1 new, 1 edited)",
+    );
+  });
+
+  it("disables Publish and Discard with the reason as their tooltip", () => {
+    const onPublish = vi.fn();
+    render(bar({ disabledReason: "You're offline.", onPublish }));
+    for (const name of ["Publish", "Discard"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "You're offline.");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(onPublish).not.toHaveBeenCalled();
+  });
+
+  it("shows the last result as an alert for an error and a status otherwise", () => {
+    const { rerender } = render(bar({ message: { text: "Draft published", kind: "info" } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Draft published");
+    rerender(bar({ message: { text: "This draft has no changes.", kind: "error" } }));
+    expect(screen.getByRole("alert")).toHaveTextContent("This draft has no changes.");
+  });
+});
+
+describe("rejected draft writes", () => {
+  it("names the draft functions and reads the typed text from the op's patch", () => {
+    expect(functionName("changesets:createChangeset")).toBe("Start private draft");
+    expect(functionName("changesets:appendChangesetOp")).toBe("Add to private draft");
+    expect(
+      typedText({
+        args: {
+          op: { opType: "create", patch: { title: "Fix the importer", priority: 2 } },
+        },
+      }),
+    ).toBe("title: Fix the importer\npriority: 2");
   });
 });

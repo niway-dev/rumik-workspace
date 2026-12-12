@@ -1,21 +1,28 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "@rumik/infra-sync";
 import {
+  buildBoard,
   copyIssueBranch,
+  draftSummary,
   isCopyBranchShortcut,
+  mergeOps,
+  publishFailureCopy,
   useAutoStartOnBranchCopy,
   useReplicaRows,
   useReplicaScopes,
   useScopeReady,
   useSyncEngine,
+  useSyncStatus,
   useWarmScope,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
+  DraftBar,
   IssueCard,
   IssueRow,
   NewIssueDialog,
@@ -25,6 +32,7 @@ import {
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
   boardColumns,
@@ -32,10 +40,32 @@ import {
   isLive,
   lookups,
   orderStatuses,
+  toIssueLike,
   toItemView,
+  toLabelRows,
+  toMemberRows,
   toStatusView,
+  withDraftedPatch,
   type ItemView,
 } from "./replica-view";
+
+/** What a card or a row shows: an issue of the replica, or a card of the draft overlay. */
+type CardItem = Pick<
+  ItemView,
+  | "id"
+  | "issueKey"
+  | "title"
+  | "statusCategory"
+  | "statusName"
+  | "priority"
+  | "labels"
+  | "assigneeName"
+  | "specReview"
+  | "unsynced"
+> & { draft?: boolean; edited?: boolean };
+
+/** A drafted edit that cannot be queued, with copy the member can read. */
+class DraftEditError extends Error {}
 
 const VIEW_KEY = "rumik.desktop.view";
 type Layout = "list" | "board";
@@ -154,7 +184,12 @@ export function TeamIssuesScreen({
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [text, setText] = useState("");
   const [peekId, setPeekId] = useState<string | null>(null);
-  const [writeError, setWriteError] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [draftMode, setDraftMode] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftMessage, setDraftMessage] = useState<{ text: string; kind: "info" | "error" } | null>(
+    null,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
     open: false,
@@ -162,6 +197,11 @@ export function TeamIssuesScreen({
   });
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
+  const online = useSyncStatus().state !== "offline";
+  const draft = useDesktopDraft(workspace?.id ?? null);
+  const draftAvailable = workspace !== null && draft.userScope !== null;
+  const ops = draft.changeset?.ops ?? [];
+  const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
 
   const chooseLayout = (next: Layout) => {
     setLayout(next);
@@ -204,9 +244,25 @@ export function TeamIssuesScreen({
         .map(toStatusView),
     [statusRows, scopeKey],
   );
-  const items = useMemo(
-    () => (teamIssues ?? []).filter(isLive).map((row) => toItemView(row, workspace, ctx)),
-    [teamIssues, workspace, ctx],
+  const teamRow = (teams ?? []).find((row) => row.id === teamId);
+  const teamDefaultStatusId =
+    typeof teamRow?.data.defaultStatusId === "string" ? teamRow.data.defaultStatusId : null;
+  // The cards: live issues with the member's drafted edits laid over them, and their draft creates
+  // above. Only the author's replica holds the `user:` scope, so nobody else sees either.
+  const cards = useMemo(
+    () =>
+      buildBoard({
+        teamId,
+        defaultStatusId: teamDefaultStatusId,
+        statuses: teamStatuses,
+        issues: (teamIssues ?? [])
+          .filter(isLive)
+          .map((row) => toIssueLike(toItemView(row, workspace, ctx), row.rev)),
+        labels: toLabelRows(labels ?? []),
+        members: toMemberRows(members ?? []),
+        ops,
+      }).flatMap((column) => column.items),
+    [teamId, teamDefaultStatusId, teamStatuses, teamIssues, workspace, ctx, labels, members, ops],
   );
   const teamKeyOf = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
@@ -215,10 +271,16 @@ export function TeamIssuesScreen({
 
   // The peek can open a search result of another team, so it resolves against every issue.
   const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
-  const peekItem: ItemView | null =
+  const livePeekItem: ItemView | null =
     peekRow !== undefined && isLive(peekRow) && scopeIsWarm(scopes, peekRow.scopeKey)
       ? toItemView(peekRow, workspace, ctx)
       : null;
+  const peekEdited =
+    livePeekItem !== null && updateOps.some((op) => op.targetId === livePeekItem.id);
+  const peekItem =
+    livePeekItem !== null && peekEdited
+      ? withDraftedPatch(livePeekItem, mergeOps(updateOps, livePeekItem.id), ctx)
+      : livePeekItem;
   const peekStatuses = useMemo(
     () =>
       peekRow === undefined
@@ -236,6 +298,17 @@ export function TeamIssuesScreen({
     if (workspace === null) return;
     const existing = await store.getRow("issues", item.id);
     if (existing === null) return;
+    if (draftMode) {
+      if (item.unsynced)
+        throw new DraftEditError("This issue is still syncing. Try again shortly.");
+      await draft.appendUpdate({
+        issueId: item.id,
+        teamId: item.teamId,
+        baseRev: existing.rev,
+        patch,
+      });
+      return;
+    }
     const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
     await engine.write({
       fn: "issues:updateIssue",
@@ -245,11 +318,11 @@ export function TeamIssuesScreen({
     });
   };
   const change = async (item: ItemView, patch: IssuePatch) => {
-    setWriteError(false);
+    setWriteError(null);
     try {
       await write(item, patch);
-    } catch {
-      setWriteError(true);
+    } catch (error) {
+      setWriteError(error instanceof DraftEditError ? error.message : "Could not save the change.");
     }
   };
 
@@ -268,7 +341,8 @@ export function TeamIssuesScreen({
         statusCategory: peekItem.statusCategory,
         statuses: peekStatuses,
         autoStart,
-        canWrite: workspace !== null,
+        // An edit in draft mode goes to the private draft, not live: starting is not one of them.
+        canWrite: workspace !== null && !draftMode,
         start: (statusId) => write(peekItem, { statusId }),
       });
       setNotice(
@@ -300,7 +374,7 @@ export function TeamIssuesScreen({
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
 
-  const team = (teams ?? []).find((row) => row.id === teamId);
+  const team = teamRow;
   const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
 
   // A create needs the workspace id, the team's statuses and a warm scope: the server would
@@ -311,8 +385,7 @@ export function TeamIssuesScreen({
     if (canCreate) setNewIssue({ open: true, error: null });
   };
   openNewIssueRef.current = openNewIssue;
-  const defaultStatusId =
-    typeof team?.data.defaultStatusId === "string" ? team.data.defaultStatusId : null;
+  const defaultStatusId = teamDefaultStatusId;
   const initialStatusId =
     newIssueStatuses.find((status) => status.id === defaultStatusId)?.id ??
     newIssueStatuses.find((status) => status.category === "unstarted")?.id ??
@@ -338,8 +411,32 @@ export function TeamIssuesScreen({
   // The row shows at once as `DRAFT` and the outbox sends it when online. The optimistic row's
   // author stays blank: the replica holds no user id, so it cannot tell which member is the
   // caller, and the server's row replaces this one on arrival.
-  const submitNewIssue = async (values: NewIssueValues) => {
+  const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     setNewIssue((prev) => ({ ...prev, error: null }));
+    if (asDraft) {
+      try {
+        await draft.appendCreate({
+          operationId: values.operationId,
+          issueId: values.issueId,
+          teamId,
+          patch: {
+            issueId: values.issueId,
+            teamId,
+            title: values.title,
+            statusId: values.statusId,
+            priority: values.priority,
+            labelIds: values.labelIds,
+            ...(values.assigneeMemberId === null
+              ? {}
+              : { assigneeMemberId: values.assigneeMemberId }),
+          },
+        });
+      } catch (error) {
+        setNewIssue((prev) => ({ ...prev, error: "Could not add to your draft. Try again." }));
+        throw error;
+      }
+      return;
+    }
     if (workspace === null) {
       setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
       throw new Error("no workspace to create the issue in");
@@ -378,7 +475,30 @@ export function TeamIssuesScreen({
   };
   const open = (id: string) => setPeekId(id);
 
-  const itemProps = (item: ItemView) => ({
+  // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
+  const status = useSyncStatus();
+  const draftBlockedReason = !online
+    ? "You're offline. Publish and Discard need a connection."
+    : status.pending > 0
+      ? "Your changes are still syncing. Try again in a moment."
+      : null;
+  const runDraftAction = async (action: () => Promise<unknown>, done: string) => {
+    setDraftBusy(true);
+    setDraftMessage(null);
+    try {
+      await action();
+      setDraftMessage({ text: done, kind: "info" });
+    } catch (error) {
+      setDraftMessage({
+        text: publishFailureCopy(errorData(error), errorMessage(error)),
+        kind: "error",
+      });
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const itemProps = (item: CardItem) => ({
     issueKey: item.issueKey,
     title: item.title,
     statusCategory: item.statusCategory,
@@ -388,6 +508,8 @@ export function TeamIssuesScreen({
     assigneeName: item.assigneeName,
     specReview: item.specReview,
     unsynced: item.unsynced,
+    draft: item.draft ?? false,
+    edited: item.edited ?? false,
     selected: item.id === peekId,
     onOpen: () => open(item.id),
   });
@@ -414,12 +536,12 @@ export function TeamIssuesScreen({
         ))}
       </div>
     );
-  } else if (items.length === 0) {
+  } else if (cards.length === 0) {
     body = <p {...stylex.props(styles.message)}>No issues in this team yet.</p>;
   } else if (layout === "board") {
     body = (
       <div {...stylex.props(styles.board)}>
-        {boardColumns(items, teamStatuses).map(({ status, items: column }) => (
+        {boardColumns(cards, teamStatuses).map(({ status, items: column }) => (
           <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
             <h2 {...stylex.props(styles.columnTitle)}>
               <StatusGlyph
@@ -440,7 +562,7 @@ export function TeamIssuesScreen({
   } else {
     body = (
       <div {...stylex.props(styles.scroll)}>
-        {groupForList(items, teamStatuses).map(({ status, items: group }) => (
+        {groupForList(cards, teamStatuses).map(({ status, items: group }) => (
           <div key={status.id}>
             <h2 {...stylex.props(styles.groupTitle)}>
               {status.name}
@@ -490,6 +612,7 @@ export function TeamIssuesScreen({
         {body}
       </div>
       <NewIssueDialog
+        draftMode={draftAvailable ? draftMode : undefined}
         open={newIssue.open}
         onOpenChange={(open) => setNewIssue({ open, error: null })}
         teamName={teamName}
@@ -513,9 +636,23 @@ export function TeamIssuesScreen({
           onAutoStartChange={setAutoStart}
           notice={notice}
           onClose={() => setPeekId(null)}
-          error={writeError ? "Could not save the change." : null}
+          error={writeError}
+          edited={peekEdited}
+          draftMode={draftMode}
         />
       )}
+      {draftAvailable ? (
+        <DraftBar
+          draftMode={draftMode}
+          onDraftModeChange={setDraftMode}
+          summary={ops.length > 0 ? draftSummary(ops) : null}
+          busy={draftBusy}
+          disabledReason={draftBlockedReason}
+          message={draftMessage}
+          onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
+          onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
+        />
+      ) : null}
     </div>
   );
 }
@@ -537,7 +674,7 @@ function SearchResults({
   workspace: LocalRow | null;
   ctx: ReturnType<typeof lookups>;
   teamKeyOf: Map<string, string>;
-  itemProps: (item: ItemView) => Parameters<typeof IssueRow>[0];
+  itemProps: (item: CardItem) => Parameters<typeof IssueRow>[0];
 }) {
   if (!ready.some((scope) => scope.startsWith("team:"))) {
     return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
