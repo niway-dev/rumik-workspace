@@ -9,8 +9,9 @@ Architecture, TypeScript, Bun, Turborepo).
 Read `AGENTS.md` first. Repo-wide invariants live in `docs/architecture.md`; each feature's
 current behavior and its decisions live in `docs/features/<slug>.md` (`## Decisions`). Record a new
 decision there, or in `docs/architecture.md` when it spans 3 or more features; never create
-ADR files (there are none left). The apps and packages are still the template's
-Todo starter: the Rumik architecture is not implemented yet.
+ADR files (there are none left). Layers 0 to 3b of the scoped data model (auth, workspaces/teams,
+issues, private drafts, scoped sync and the desktop SQLite replica) are implemented on `main`, and so is
+Layer 9a (branch names and the issue-reference parser); Layers 4 to 8b and 9b remain planned in `docs/specs/2026-12-09-scoped-data-model-design.md`.
 
 ## Knowledge lives in the hub, not here
 
@@ -42,9 +43,9 @@ here):
 - `domain` never imports from `application` or `infra-*`
 - `application` never imports from `infra-*` (uses domain interfaces)
 - `infra-*` never imports from `application`
-- The desktop app is the adapter of `ITodoRepository`: in `apps/desktop-tauri/` the `application`
-  use cases run in the webview over `TauriTodoRepository`, whose every method is one typed Rust command; the Rust core owns SQLite
-  and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
+- In `apps/desktop-tauri/`, the `application` sync engine and use cases run in the webview over
+  typed Rust commands (`TauriLocalStore` and the remaining Todo starter `TauriTodoRepository`); the
+  Rust core owns SQLite and the webview never sends SQL. See `docs/features/desktop-tauri.md`.
 
 ## Project-specific rules
 

@@ -3,11 +3,11 @@
 A local-first, keyboard-first workspace for docs, specs and issues, built for human and AI agent
 teams on Convex. Open-source core under the [MIT License](LICENSE).
 
-> **Status:** pre-implementation. The data model is designed and approved (see the
-> [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md)), and the UI is
-> designed ([v5](docs/design/v5/README.md)). The code in `apps/` and `packages/` is still the
-> starter Todo app from [`niway-dev/monorepo-template`](https://github.com/niway-dev/monorepo-template);
-> none of the Rumik data model is implemented yet.
+> **Status:** active implementation (Layers 0–3b shipped on `main`). Auth inside Convex,
+> workspaces/teams, issues with workspace-wide keys, private drafts, the scoped sync engine, the
+> desktop SQLite replica and the Markdown round-trip spike are built; Layers 4–9b (team moves,
+> views, sprints, docs bank, agents/CLI/MCP and GitHub integration) are specified in the
+> [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md).
 
 Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 
@@ -20,11 +20,16 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
 - [Design v5](docs/design/v5/README.md): the approved interface design. The earlier
   [design brief](docs/design/rumik-design-system-and-dashboard-prompt.md) is kept for context.
 - [Feature docs](docs/features/): how each part works today, with its decisions:
+  [auth](docs/features/auth.md),
+  [workspace-and-teams](docs/features/workspace-and-teams.md),
+  [issues](docs/features/issues.md),
+  [scoped-sync](docs/features/scoped-sync.md),
   [desktop-tauri](docs/features/desktop-tauri.md),
-  [ci-and-release](docs/features/ci-and-release.md),
+  [docs-bank](docs/features/docs-bank.md),
   [web-ui-and-tokens](docs/features/web-ui-and-tokens.md),
-  [env-config](docs/features/env-config.md) and
-  [docs-bank](docs/features/docs-bank.md).
+  [env-config](docs/features/env-config.md),
+  [ci-and-release](docs/features/ci-and-release.md) and
+  [production-deploy](docs/features/production-deploy.md).
 
 ### Product context (`docs/01`–`docs/11`, Spanish)
 
@@ -49,7 +54,7 @@ Bun + Turborepo monorepo, DDD + Hexagonal Architecture:
 - `apps/fullstack-fn-and-convex`: web app (TanStack Start server functions + Convex, StyleX).
 - `apps/desktop-tauri`: Tauri v2 desktop app; the Rust core owns an on-device SQLite database.
 - `apps/documentation`: docs site (Astro Starlight).
-- `packages/`: application, config, convex-api, domain, i18n, tokens, web-ui.
+- `packages/`: application, config, convex-api, domain, i18n, infra-sync, markdown, sync-react, tokens, web-ui.
 
 The dependency rule is strict: `domain <- application <- infra-*`, and only apps wire them
 together. See [CLAUDE.md](CLAUDE.md) and [.claude/architecture.md](.claude/architecture.md).

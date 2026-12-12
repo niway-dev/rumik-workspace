@@ -1,9 +1,9 @@
 # Architecture invariants: Rumik (`rumik-workspace`)
 
-> Last verified: 2026-12-09. Repo-wide rules that span 3 or more features. Edited in place; Git holds
-> the history. The code is still the template's Todo starter (the Convex schema has only
-> `categories` and `todos`), so most product rules below are planned, not built. The data model they
-> belong to is in the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md).
+> Last verified: 2026-12-11. Repo-wide rules that span 3 or more features. Edited in place; Git holds
+> the history. Layers 0 to 3b of the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md)
+> the desktop SQLite replica and Layer 9a (branch names and the issue-reference parser) are shipped on
+> `main`; Layers 4 to 8b and 9b remain planned.
 
 ## Invariants
 
@@ -31,47 +31,49 @@ Rules that hold on this branch today.
   deployment's Better Auth component (`packages/convex-api/convex/auth.ts`) and Convex is the only
   store; no package calls an external user service. _Rejected:_ a central auth or routing
   database. _Reopen when:_ never.
-
-## Planned invariants
-
-Not built yet. Each names the layer of the design that builds it, and that layer rewrites the bullet
-in place into an invariant with a real _Enforced by:_.
-
 - **The server is the authority:** UI, CLI and MCP share validation, but sessions, membership,
   scope, conflicts and timestamps are decided on the Convex server; every public function uses
   the guard or is listed, with a reason, in the public allowlist. _Enforced by:_
   `packages/convex-api/convex/lib/guard.ts`, `lib/policy.ts` and `tests/guardCoverage.test.ts`,
   which fails on a public function that is neither guarded nor allowlisted. _Rejected:_ trusting
   client writes or client clocks. _Reopen when:_ never.
-- **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
-  mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
-  and MCP expose the same contract, so any AI or script works. _Not built yet:_ layer 1 (Markdown
-  round trip) and layer 7 (the file mirror). _Rejected:_ a cloud-only context silo. _Reopen when:_
-  never.
-- **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
-  sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
-  carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
-  _Built:_ the schema for layers 2–3a (the convention `rootFields` in `convex/lib/validators.ts`);
-  the functions: workspaces, members and teams (issues 08–09), projects and issues (issue 11); private drafts land in issue 12. _Not built yet:_ layers 5 to 7 (views, sprints,
-  docs). _Rejected:_ exposing Convex `_id` as a foreign key. _Reopen when:_ never.
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)
   with exit and enter events, and document bodies and comments never ride it: they load on open.
-  This prevents both leaks across teams and fanout blowup. _Built:_ the server feed (`convex/sync.ts`), the engine (`@rumik/application/sync`) and the web screens over an in-memory replica; _not built yet:_ the desktop replica (issues 18–19).
-  _Rejected:_ one workspace-wide feed, and subscribing everyone to every body. _Reopen when:_
-  Convex stops metering reactive reads.
+  This prevents both leaks across teams and fanout blowup. _Enforced by:_ `convex/sync.ts`,
+  `convex/lib/policy.ts`, `@rumik/application/sync`, `apps/desktop-tauri/src-tauri/src/replica/`
+  and the sync engine tests. _Rejected:_ one workspace-wide feed, and subscribing everyone to every
+  body. _Reopen when:_ Convex stops metering reactive reads.
+
+## Planned invariants
+
+Partially built or not built yet. Each names the layer of the design that completes it, and that
+layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
+
+- **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
+  mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
+  and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round
+  trip and file-edit classifier (layer 1). _Not built yet:_ layer 7b (the file mirror) and layer 8b
+  (CLI and MCP). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
+- **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
+  sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
+  carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
+  _Built:_ `@rumik/domain/scope`, `rootFields` in `convex/lib/validators.ts`, and layers 2–3b
+  (workspaces, members, teams, projects, issues, private drafts, scoped feed). _Not built yet:_
+  layers 5 to 8a (views, sprints, docs, agents). _Rejected:_ exposing Convex `_id` as a foreign
+  key. _Reopen when:_ never.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
   passes server revalidation. _Enforced by:_ `convex/lib/policy.ts` (user scope) and
-  `convex/model/changesets.ts` (publish re-check) for issue changesets. _Not built yet:_ layer 7
+  `convex/model/changesets.ts` (publish re-check) for issue changesets. _Not built yet:_ layer 7a
   (publishing documents). _Rejected:_ device-local drafts, and auto-publishing agent changes.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Untrusted workspace instructions, and agents never govern:** skills, playbooks and issue bodies
   are data with explicit tool permissions and human approval gates, never privileged code. An agent
   acts with its delegator's current access cut down by its key, and never performs a governance
-  action (membership, roles, keys) whatever its delegator's role. _Not built yet:_ layer 8
-  (delegated keys and the governance block). _Rejected:_ implicit full access for agents. _Reopen
-  when:_ automation must outlive any one person.
+  action (membership, roles, keys) whatever its delegator's role. _Not built yet:_ layer 8a
+  (delegated keys, HTTP/RPC transport and the governance block). _Rejected:_ implicit full access
+  for agents. _Reopen when:_ automation must outlive any one person.
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log
   Streams plus a compact correlation tag, reconciled against the provider invoice, never from a
   counter write per read. _Not built yet:_ no layer of the design covers it; the plan is in
