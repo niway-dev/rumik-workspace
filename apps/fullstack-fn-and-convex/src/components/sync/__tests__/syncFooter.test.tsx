@@ -150,7 +150,7 @@ describe("rejected drawer", () => {
       expect(within(dialog).getAllByRole("button", { name: "Dismiss" })).toHaveLength(2),
     );
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Dismiss" })[0]!);
-    expect(engine.dismissRejected).toHaveBeenCalledWith("op-1");
+    await waitFor(() => expect(engine.dismissRejected).toHaveBeenCalledWith("op-1"));
     await waitFor(() => expect(within(dialog).getAllByRole("listitem")).toHaveLength(1));
   });
 

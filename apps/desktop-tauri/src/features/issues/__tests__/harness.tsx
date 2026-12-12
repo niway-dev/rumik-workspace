@@ -135,7 +135,10 @@ export function fakeEngine(
       emit();
     }),
     openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
-    dismissRejected: vi.fn(async () => {}),
+    dismissRejected: vi.fn(async (operationId: string) => {
+      await store.dismissRejected(operationId);
+      emit();
+    }),
   } as unknown as SyncEngine;
   /** Replaces the status with a new stable object and tells the readers, as a real transition does. */
   const setStatus = (next: Partial<SyncStatus>) => {
@@ -145,9 +148,9 @@ export function fakeEngine(
   return { engine, emit, setStatus };
 }
 
-const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>) =>
+const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>, connected: boolean) =>
   ({
-    connectionState: () => ({ isWebSocketConnected: true }),
+    connectionState: () => ({ isWebSocketConnected: connected }),
     query: async () => ({}),
     mutation,
     watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
@@ -170,6 +173,8 @@ export async function renderShell(
     chrome?: boolean;
     /** With `chrome`, also mount the strip's own shortcuts, as `AppBody` does in the app. */
     chromeShortcuts?: boolean;
+    /** The Convex client's socket state; the engine's own status is `status`. Default connected. */
+    connected?: boolean;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
@@ -178,7 +183,7 @@ export async function renderShell(
   const tree = (
     <DesktopSyncProvider
       profile={PROFILE}
-      convexClient={clientWith(options.mutation ?? (async () => ({})))}
+      convexClient={clientWith(options.mutation ?? (async () => ({})), options.connected ?? true)}
       openStore={async () => store}
       engine={engine}
       authenticated
