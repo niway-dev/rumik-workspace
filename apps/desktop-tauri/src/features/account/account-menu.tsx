@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
+import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
 import { Button } from "@/ui/button";
 import { useCloseProfile } from "./account-actions";
 import styles from "./account.module.css";
@@ -18,11 +20,15 @@ function AccountActions({ onClosed }: { onClosed: () => Promise<void> }) {
   const { pending } = useSyncStatus();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const profile = useDesktopProfileOrNull();
 
   // Closing the profile unmounts the provider, which stops the engine, waits for its round and
   // closes the store; only "remove local data" empties the replica first.
   const removeLocal = async () => {
     setBusy(true);
+    // First, before anything awaits: the tabs are wiped and `saveTabs` refuses writes while the
+    // replica is still being emptied. A plain sign out keeps them.
+    if (profile !== null) clearTabsForProfile(profile);
     try {
       await signOutLocal();
     } finally {
