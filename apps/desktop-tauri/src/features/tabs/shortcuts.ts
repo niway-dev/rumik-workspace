@@ -11,13 +11,14 @@ export type Shortcut =
 
 /**
  * Reads a `keydown` against the keyboard model of `docs/specs/2026-12-12-desktop-tabs-design.md`.
- * `null` means the key is not a tab shortcut and must be left alone.
+ * `null` means the key is not a tab shortcut and must be left alone. A held key's repeats still
+ * map: the caller claims them from the webview and acts only on the first press.
  *
  * - `Cmd+W` is absent on macOS on purpose: the native menu owns it (it must not close two tabs).
  * - `Ctrl+Alt+arrows` is absent everywhere: GNOME and the Windows drivers take it.
  */
 export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null {
-  if (event.repeat || event.isComposing) return null;
+  if (event.isComposing) return null;
   const { key, shiftKey, altKey } = event;
   const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const letter = key.toLowerCase();
@@ -52,5 +53,6 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
  * unmount the screen that owns the dialog and drop what the member typed into it.
  */
 export function isModalOpen(doc: Document): boolean {
-  return doc.querySelector('[role="dialog"], [aria-modal="true"]') !== null;
+  // An alert dialog (the confirmation kind) has its own role and no aria-modal.
+  return doc.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]') !== null;
 }

@@ -10,7 +10,7 @@
 //! to the renderer, which owns the tabs. Windows and Linux have no app menu: the
 //! webview handles `Ctrl+W` itself.
 
-use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Wry};
 
 use crate::error::Result;
@@ -58,11 +58,12 @@ fn build(app: &AppHandle, locale: Locale) -> Result<Menu<Wry>> {
         .build()?;
 
     // No "close window" here either: it would take `Cmd+W` back from `Close Tab`.
-    let window = SubmenuBuilder::new(app, t("menu.window"))
+    // Tauri registers the submenu with this id as macOS's Window menu when it installs the menu,
+    // which has to happen after the menu is set, not while it is built.
+    let window = SubmenuBuilder::with_id(app, WINDOW_SUBMENU_ID, t("menu.window"))
         .minimize()
         .maximize()
         .build()?;
-    window.set_as_windows_menu_for_nsapp()?;
 
     Ok(Menu::with_items(
         app,

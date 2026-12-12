@@ -161,7 +161,9 @@ pub fn apply(app: &AppHandle, patch: SettingsPatch) -> Result<AppSettings> {
     apply_theme(app, settings.theme);
     tray::refresh(app, settings.locale)?;
     #[cfg(target_os = "macos")]
-    crate::menu::refresh(app, settings.locale)?;
+    if patch.locale.is_some() {
+        crate::menu::refresh(app, settings.locale)?;
+    }
     SettingsChanged(settings).emit(app)?;
     Ok(settings)
 }
