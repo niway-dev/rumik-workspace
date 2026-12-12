@@ -33,6 +33,7 @@ import {
 } from "@rumik/web-ui";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { UnavailablePeek } from "./unavailable-peek";
 import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
@@ -205,6 +206,9 @@ export function TeamIssuesScreen({
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
+  // The unsaved description of the last peek that unmounted, keyed by issue. It is shown (read-only)
+  // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
+  const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [newIssue, setNewIssue] = useState<{ open: boolean; error: string | null }>({
     open: false,
@@ -664,6 +668,9 @@ export function TeamIssuesScreen({
         newId={newLogicalId}
         onSubmit={submitNewIssue}
       />
+      {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
+        <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
+      ) : null}
       {peekItem === null ? null : (
         <IssuePeek
           key={peekItem.id}
@@ -676,6 +683,9 @@ export function TeamIssuesScreen({
           onAutoStartChange={setAutoStart}
           notice={notice}
           onClose={() => onPeekChange(null)}
+          onDescriptionLeave={(text) =>
+            setLeftDraft(text === null ? null : { id: peekItem.id, text })
+          }
           error={writeError}
           edited={peekEdited}
           draftMode={draftMode}

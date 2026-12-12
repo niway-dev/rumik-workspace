@@ -62,6 +62,8 @@ export type DescriptionFlushResult = "clean" | "saved" | "blocked";
 export type DescriptionEditorHandle = {
   /** Typed text differs from the last loaded or saved body. A running save does not count. */
   isDirty(): boolean;
+  /** The typed text as plain text, paragraphs on separate lines. For a host that cannot save it. */
+  getText(): string;
   flush(): Promise<DescriptionFlushResult>;
 };
 
@@ -246,9 +248,15 @@ export function DescriptionEditorView({
   flushRef.current = flush;
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
   useImperativeHandle(
     editorHandleRef,
-    () => ({ isDirty: () => isDirtyRef.current(), flush: () => flushRef.current() }),
+    () => ({
+      isDirty: () => isDirtyRef.current(),
+      getText: () => editorRef.current?.getText({ blockSeparator: "\n" }) ?? "",
+      flush: () => flushRef.current(),
+    }),
     [],
   );
 
