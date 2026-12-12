@@ -42,8 +42,8 @@ export class MemoryLocalStore implements ILocalStore {
   private access: AccessState | null = null;
   private cursors = new Map<string, number>();
   private tables = new Map<string, Map<string, LocalRow>>();
-  private outbox: OutboxItem[] = [];
-  private rejected: RejectedItem[] = [];
+  protected outbox: OutboxItem[] = [];
+  protected rejected: RejectedItem[] = [];
   private pending = new Map<string, { rootKind: string; rootId: string; scopeKey: string }>();
   private childHeads = new Map<string, { headRev: number; scopeKey: string }>();
 
@@ -203,7 +203,7 @@ export class MemoryLocalStore implements ILocalStore {
     this.childHeads.clear();
   }
 
-  private putRow(row: LocalRow): void {
+  protected putRow(row: LocalRow): void {
     let rows = this.tables.get(row.table);
     if (rows === undefined) {
       rows = new Map();

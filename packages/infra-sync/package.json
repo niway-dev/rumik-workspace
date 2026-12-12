@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.14.1",
+    "fake-indexeddb": "6.2.9",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
