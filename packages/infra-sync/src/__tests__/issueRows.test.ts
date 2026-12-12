@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { buildCreateIssueRow, buildUpdateIssueRow } from "../issue-rows";
+import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "../issue-rows";
 
 const categories: Record<string, string> = {
   done: "completed",
@@ -145,5 +145,20 @@ describe("buildUpdateIssueRow", () => {
 
   it("marks an archive with archivedAt", () => {
     expect(buildUpdateIssueRow(existing, { archivedAt: 2_000 }, 2_000).data.archivedAt).toBe(2_000);
+  });
+});
+
+describe("lastSortKey", () => {
+  const row = (sortKey: string): LocalRow => ({
+    table: "issues",
+    id: sortKey,
+    scopeKey: "team:t",
+    rev: 1,
+    data: { sortKey },
+  });
+
+  it("is null for no rows and the greatest key otherwise", () => {
+    expect(lastSortKey([])).toBeNull();
+    expect(lastSortKey([row("a1"), row("a3"), row("a2")])).toBe("a3");
   });
 });

@@ -1,23 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
-import { newLogicalId } from "@rumik/domain/scope";
+import { useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Field,
-  FieldLabel,
-  Input,
-  priorityName,
-  type Priority,
-} from "@rumik/web-ui";
-
-import { NativeSelect } from "@/components/page";
-import type { LabelRow, MemberRow, StatusRow } from "@/lib/issue-board";
+import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Field, FieldLabel } from "../ui/field";
+import { Input } from "../ui/input";
+import { NativeSelect } from "./native-select";
+import { priorityName, type Priority } from "./priority-icon";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: "12px" },
@@ -36,8 +25,14 @@ const styles = stylex.create({
     paddingInline: "7px",
   },
   chipOn: { borderColor: v5Accent.acc, color: v5.ink },
+  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
   switchRow: { alignItems: "center", display: "flex", gap: "8px", fontSize: "13px" },
 });
+
+/** What the dialog reads of a team's status, label and member rows. */
+export type NewIssueStatus = { id: string; name: string };
+export type NewIssueLabel = { id: string; name: string };
+export type NewIssueMember = { memberId: string; displayName: string; status: string };
 
 export type NewIssueValues = {
   operationId: string;
@@ -49,23 +44,30 @@ export type NewIssueValues = {
   labelIds: string[];
 };
 
-type Props = {
+export type NewIssueDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
   teamName: string;
-  statuses: StatusRow[];
+  statuses: NewIssueStatus[];
   /** The status the dialog opens on. */
   initialStatusId: string;
-  labels: LabelRow[];
-  members: MemberRow[];
-  /** The page's draft switch; it is the initial value of `Save to private draft`. */
-  draftMode: boolean;
+  labels: NewIssueLabel[];
+  members: NewIssueMember[];
+  /**
+   * The page's draft switch: when set, the dialog shows `Save to private draft` starting at this
+   * value. Leave it out where there are no private drafts (the desktop today).
+   */
+  draftMode?: boolean;
+  /** A new logical id (UUIDv7); called twice per open, once for the operation and once for the issue. */
+  newId(): string;
+  /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
+  error?: string | null;
   /** Resolves when the issue (or the draft op) was saved; the dialog closes then. */
   onSubmit(values: NewIssueValues, asDraft: boolean): Promise<void>;
 };
 
 /** The dialog mounts only while open, so ids are generated once per open and a double click reuses them. */
-export function NewIssueDialog(props: Props) {
+export function NewIssueDialog(props: NewIssueDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       {props.open ? <NewIssueContent {...props} /> : null}
@@ -81,19 +83,24 @@ function NewIssueContent({
   labels,
   members,
   draftMode,
+  error,
+  newId,
   onSubmit,
-}: Props) {
-  const [ids] = useState(() => ({ operationId: newLogicalId(), issueId: newLogicalId() }));
+}: NewIssueDialogProps) {
+  const [ids] = useState(() => ({ operationId: newId(), issueId: newId() }));
   const [title, setTitle] = useState("");
   const [statusId, setStatusId] = useState(initialStatusId);
   const [priority, setPriority] = useState<Priority>(0);
   const [assignee, setAssignee] = useState("");
   const [labelIds, setLabelIds] = useState<string[]>([]);
-  const [asDraft, setAsDraft] = useState(draftMode);
+  const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [busy, setBusy] = useState(false);
+  // State lags a render: two submits in the same tick would both read `busy` as false.
+  const submitting = useRef(false);
 
   const submit = async () => {
-    if (title.trim() === "" || busy) return;
+    if (title.trim() === "" || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     try {
       await onSubmit(
@@ -109,8 +116,9 @@ function NewIssueContent({
       );
       onOpenChange(false);
     } catch {
-      // The caller already showed the error toast; the dialog stays open for a retry.
+      // The caller already showed the error; the dialog stays open for a retry.
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -207,15 +215,22 @@ function NewIssueContent({
             </div>
           </Field>
         ) : null}
-        <label {...stylex.props(styles.switchRow)}>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={asDraft}
-            onChange={(event) => setAsDraft(event.target.checked)}
-          />
-          Save to private draft
-        </label>
+        {error ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {error}
+          </p>
+        ) : null}
+        {draftMode === undefined ? null : (
+          <label {...stylex.props(styles.switchRow)}>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={asDraft}
+              onChange={(event) => setAsDraft(event.target.checked)}
+            />
+            Save to private draft
+          </label>
+        )}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel

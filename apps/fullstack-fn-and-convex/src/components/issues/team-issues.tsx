@@ -16,13 +16,12 @@ import {
   useWarmScope,
 } from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { Button, PageHeader, Skeleton } from "@rumik/web-ui";
+import { Button, NewIssueDialog, PageHeader, Skeleton, type NewIssueValues } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { Board } from "@/components/issues/board";
 import { DraftBar } from "@/components/issues/draft-bar";
 import { IssueList } from "@/components/issues/list";
-import { NewIssueDialog, type NewIssueValues } from "@/components/issues/new-issue-dialog";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
@@ -632,6 +631,7 @@ function TeamIssuesView({
         labels={data.labels}
         members={data.members}
         draftMode={draftMode}
+        newId={newLogicalId}
         onSubmit={submitNewIssue}
       />
 

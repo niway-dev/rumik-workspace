@@ -1,21 +1,7 @@
 import { ConvexError } from "convex/values";
-import type { ErrorCode } from "@rumik/convex-api/convex/lib/errors";
+import { errorCopy, type ErrorCode } from "@rumik/convex-api/convex/lib/errors";
 
 const FALLBACK = "Something went wrong. Try again.";
-
-/** English copy per application error code; a code added on the server without copy fails the type-check. */
-const MESSAGES: Record<ErrorCode, string> = {
-  INTERNAL: FALLBACK,
-  UNAUTHENTICATED: "Sign in with a verified email to continue.",
-  MEMBER_REVOKED: "Your access to this workspace was removed.",
-  FORBIDDEN: "You don't have permission to do that.",
-  NOT_FOUND: "This item no longer exists.",
-  CONFLICT: "That name or key is already taken.",
-  ACCESS_LOST: "You lost access to this team.",
-  VALIDATION: "Check the form and try again.",
-  LAST_OWNER: "A workspace needs at least one active owner.",
-  ALREADY_MEMBER: "Already a member.",
-};
 
 export type ErrorData = { code: ErrorCode; message: string; opSeq?: number; reason?: string };
 
@@ -38,5 +24,5 @@ export function errorData(error: unknown): ErrorData | null {
 export function errorMessage(error: unknown): string {
   const data = errorData(error);
   if (data === null) return FALLBACK;
-  return MESSAGES[data.code] ?? (data.message || FALLBACK);
+  return errorCopy(data.code, data.message);
 }

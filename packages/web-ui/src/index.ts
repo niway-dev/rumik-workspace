@@ -43,6 +43,19 @@ export { DraftBadge } from "./components/rumik/draft-badge";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { NativeSelect } from "./components/rumik/native-select";
+export { NewIssueDialog } from "./components/rumik/new-issue-dialog";
+export type {
+  NewIssueDialogProps,
+  NewIssueLabel,
+  NewIssueMember,
+  NewIssueStatus,
+  NewIssueValues,
+} from "./components/rumik/new-issue-dialog";
+export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
+export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
+export { SyncFooter, footerStateOf } from "./components/rumik/sync-footer";
+export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities
 export * from "./lib/utils";
