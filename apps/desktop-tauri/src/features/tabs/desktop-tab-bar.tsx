@@ -8,6 +8,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
 import { TeamMark } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -213,6 +214,7 @@ function TabMark({
 export function DesktopTabBar() {
   const { state, active, dispatch, titles, lostTabs } = useDesktopTabs();
   const dirty = useTabsDirty();
+  const t = useTranslations("tabs");
   const teams = useReplicaRows("teams");
   const scopes = useReplicaScopes();
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
@@ -223,16 +225,17 @@ export function DesktopTabBar() {
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
-  // The team a new tab opens on: the active tab's, else any tab's, else the first warm team.
+  // The team a new tab opens on: the active tab's, else any tab's, else the first warm team. A
+  // team the member lost is never a candidate, so a new tab never opens as "Unavailable".
   const newTabTeam = useMemo(() => {
+    const warm = new Set(scopes?.warm ?? []);
     const fromTabs = [
       active,
       ...(state?.tabs.map((tab) => ({ location: currentLocation(tab) })) ?? []),
     ]
       .map((entry) => entry?.location)
-      .find((location) => location?.kind === "team-issues");
+      .find((location) => location?.kind === "team-issues" && warm.has(`team:${location.teamId}`));
     if (fromTabs?.kind === "team-issues") return fromTabs.teamId;
-    const warm = new Set(scopes?.warm ?? []);
     return (
       (teams ?? [])
         .filter((team) => warm.has(`team:${team.id}`))
@@ -270,14 +273,16 @@ export function DesktopTabBar() {
   const { tabs } = state;
   const activeEntry = active.tab;
 
-  const closeTab = (tab: TabEntry) => {
+  const closeTab = (tab: TabEntry, fromMenu = false) => {
     const index = tabs.indexOf(tab);
     const neighbor = tabs[index - 1] ?? tabs[index + 1];
     if (tab.pinned || neighbor === undefined) return;
     // Focus moves to the neighbor only when the closed tab held it (the active tab, or the tab the
-    // keyboard is on); closing another tab from the pointer or the menu leaves focus where it was.
+    // keyboard is on). Closing another tab from the pointer leaves focus where it was; from the
+    // menu focus sat on a menu item that is about to unmount, so it goes to the open tab instead.
     const held = tab.id === activeEntry.id || document.activeElement?.id === tabDomId(tab.id);
-    afterClose.current = held ? { closed: tab.id, next: neighbor.id } : null;
+    if (held) afterClose.current = { closed: tab.id, next: neighbor.id };
+    else afterClose.current = fromMenu ? { closed: tab.id, next: activeEntry.id } : null;
     dispatch({ type: "close", tabId: tab.id, now: Date.now() });
   };
 
@@ -320,7 +325,7 @@ export function DesktopTabBar() {
     if (action === "pin") dispatch({ type: "pin", tabId });
     else if (action === "unpin") dispatch({ type: "unpin", tabId });
     else if (action === "duplicate") dispatch({ type: "duplicate", tabId, id: duplicateId });
-    else if (action === "close") closeTab(tab);
+    else if (action === "close") closeTab(tab, true);
     else dispatch({ type: "close-others", tabId, now: Date.now() });
   };
 
@@ -345,11 +350,11 @@ export function DesktopTabBar() {
 
   return (
     <div {...stylex.props(styles.bar)}>
-      {history("back", canGoBack(activeEntry), "Back in this tab", "M8.5 3 4.5 7l4 4")}
-      {history("forward", canGoForward(activeEntry), "Forward in this tab", "M5.5 3l4 4-4 4")}
+      {history("back", canGoBack(activeEntry), t("back"), "M8.5 3 4.5 7l4 4")}
+      {history("forward", canGoForward(activeEntry), t("forward"), "M5.5 3l4 4-4 4")}
       <div
         role="tablist"
-        aria-label="Workspace tabs"
+        aria-label={t("list")}
         aria-orientation="horizontal"
         onKeyDown={onKeyDown}
         {...stylex.props(styles.list)}
@@ -410,7 +415,7 @@ export function DesktopTabBar() {
                   <button
                     type="button"
                     tabIndex={-1}
-                    aria-label={`Close ${title}`}
+                    aria-label={t("close", { title })}
                     onClick={() => closeTab(tab)}
                     {...stylex.props(
                       styles.close,
@@ -423,7 +428,7 @@ export function DesktopTabBar() {
                     </Icon>
                   </button>
                   {isActive && dirty ? (
-                    <span role="img" aria-label="Unsaved changes" {...stylex.props(styles.dot)} />
+                    <span role="img" aria-label={t("unsaved")} {...stylex.props(styles.dot)} />
                   ) : null}
                 </span>
               )}
@@ -434,8 +439,8 @@ export function DesktopTabBar() {
       </div>
       <button
         type="button"
-        aria-label="New tab"
-        title="New tab"
+        aria-label={t("newTab")}
+        title={t("newTab")}
         aria-disabled={newTabDisabled}
         onClick={() => {
           if (!newTabDisabled) openNewTab();

@@ -61,8 +61,10 @@ describe("the tab bar in the window chrome (AC1)", () => {
     expect(strip.parentElement).toBe(document.body.firstElementChild);
     expect(within(strip).getByRole("tablist", { name: "Workspace tabs" })).toBeInTheDocument();
     expect(strip.compareDocumentPosition(nav())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // A signed-in strip has no signed-out Settings button.
-    expect(within(strip).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    // A signed-in strip has no signed-out Settings button (it leaves one effect after the bar mounts).
+    await waitFor(() =>
+      expect(within(strip).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument(),
+    );
   });
 
   it("shows one tab per tab with its live title, and the dirty dot only while text is unsaved", async () => {
@@ -302,6 +304,44 @@ describe("history, new tab and the context menu", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Close tab" }));
     await waitFor(() => expect(names()).toEqual(["Engineering"]));
     expect(shell.tabs().state!.closedStack).toHaveLength(1);
+  });
+
+  it("keeps the menu's focus where the member put it when the bar re-renders", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await withSecond(shell);
+    fireEvent.contextMenu(tab("Operations"));
+    const menu = await screen.findByRole("menu", { name: "Tab actions" });
+    await waitFor(() => expect(within(menu).getAllByRole("menuitem")[0]).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
+    expect(within(menu).getAllByRole("menuitem")[1]).toHaveFocus();
+
+    // Any change to the tab state re-renders the bar while the menu is open.
+    await send(shell, { type: "new-tab", location: place("t1"), id: "c", activate: false });
+    await waitFor(() => expect(names()).toHaveLength(3));
+    expect(within(menu).getAllByRole("menuitem")[1]).toHaveFocus();
+  });
+
+  it("gives focus to the open tab after Close tab on another tab from the menu", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await withSecond(shell);
+    fireEvent.contextMenu(tab("Operations"));
+    const menu = await screen.findByRole("menu", { name: "Tab actions" });
+    await waitFor(() => expect(within(menu).getAllByRole("menuitem")[0]).toHaveFocus());
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() => expect(names()).toEqual(["Engineering"]));
+    expect(tab("Engineering")).toHaveFocus();
+  });
+
+  it("opens a new tab on a team the member can still reach when the open tab's team is lost", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await send(shell, { type: "navigate", location: place("gone"), id: "x" });
+    await screen.findByRole("tab", { name: "Unavailable" });
+    await user.click(screen.getByRole("button", { name: "New tab" }));
+    expect(locationOf(shell)).toEqual(place("t1"));
+    expect(await screen.findByRole("tab", { name: "Engineering" })).toBeInTheDocument();
   });
 });
 

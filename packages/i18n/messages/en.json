@@ -46,5 +46,21 @@
     "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",
     "unsavedDescription": "Your unsaved description",
     "close": "Close peek"
+  },
+  "tabs": {
+    "back": "Back in this tab",
+    "forward": "Forward in this tab",
+    "list": "Workspace tabs",
+    "newTab": "New tab",
+    "close": "Close {title}",
+    "unsaved": "Unsaved changes",
+    "menu": {
+      "label": "Tab actions",
+      "pin": "Pin tab",
+      "unpin": "Unpin tab",
+      "duplicate": "Duplicate tab",
+      "close": "Close tab",
+      "closeOthers": "Close other tabs"
+    }
   }
 }
