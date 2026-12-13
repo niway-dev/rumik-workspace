@@ -3,11 +3,39 @@ import { IDBFactory } from "fake-indexeddb";
 import { createSyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { FakeLocks, countLegacyOutboxes, writeLegacyOutbox } from "@rumik/infra-sync/testing";
-import { retiredKeyOf, userHashOf } from "@rumik/infra-sync/web-sqlite";
+import {
+  OPFS_REPLICAS_ROOT,
+  lockNameOf,
+  retiredKeyOf,
+  userHashOf,
+} from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { liftRetiredMarker, openWebReplica, type WebReplica } from "../open-web-replica";
 import { readWorkspaceHint, rememberWorkspaces } from "../workspace-hint";
+import { wipePendingKeyOf, type OpfsDirectoryLike } from "../web-sqlite-sign-out";
 import { PROFILE, StubTransport, World, settle, warmSqlite } from "./webSqliteWorld";
+
+class FakeDirectory implements OpfsDirectoryLike {
+  readonly children = new Map<string, FakeDirectory>();
+  async getDirectoryHandle(name: string): Promise<OpfsDirectoryLike> {
+    const child = this.children.get(name);
+    if (child === undefined) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+    return child;
+  }
+  async removeEntry(name: string): Promise<void> {
+    if (!this.children.delete(name)) {
+      throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+    }
+  }
+  async *keys(): AsyncIterable<string> {
+    for (const name of Array.from(this.children.keys())) yield name;
+  }
+  folder(name: string): FakeDirectory {
+    const child = this.children.get(name) ?? new FakeDirectory();
+    this.children.set(name, child);
+    return child;
+  }
+}
 
 const issue = (id: string, rev = 1, title = `Issue ${id}`): LocalRow => ({
   table: "issues",
@@ -187,6 +215,96 @@ describe("openWebReplica", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("a sign-out wipe that left a folder behind", () => {
+    let root: FakeDirectory;
+    let userHash: string;
+    let release: () => void;
+
+    const FOLDER = "ws-stuck";
+    const getOpfsRoot = async () => root;
+
+    beforeEach(async () => {
+      userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+      root = new FakeDirectory();
+      root.folder(OPFS_REPLICAS_ROOT).folder(userHash).folder(FOLDER);
+      // The previous sign-out left both markers: it was retired, and a folder could not go.
+      world.storage.setItem(retiredKeyOf(userHash), "1");
+      world.storage.setItem(wipePendingKeyOf(userHash), "1");
+      // Another tab's worker still holds the folder's lock until `release()`.
+      void world.locks
+        .forOwner("stuck")
+        .request(lockNameOf(userHash, FOLDER), {}, () => new Promise<void>((r) => (release = r)));
+    });
+
+    /** Advances the fake clock past the retry's lock timeout while `work` is pending. */
+    async function finish<T>(work: Promise<T>): Promise<T> {
+      let done = false;
+      const tracked = work.finally(() => (done = true));
+      for (let i = 0; i < 400 && !done; i += 1) await vi.advanceTimersByTimeAsync(25);
+      return tracked;
+    }
+
+    const userFolderExists = () => root.folder(OPFS_REPLICAS_ROOT).children.has(userHash);
+
+    it("liftRetiredMarker retries the wipe: while it still fails the marker stays, afterwards it lifts", async () => {
+      const deps = world.replicaDeps("L", { getOpfsRoot });
+      await settle();
+
+      await finish(liftRetiredMarker(PROFILE.deploymentUrl, PROFILE.userId, deps));
+      expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+      expect(world.storage.getItem(wipePendingKeyOf(userHash))).not.toBeNull();
+      expect(userFolderExists()).toBe(true);
+
+      // The other tab let go: the next sign-in deletes the folder and only then lifts the marker.
+      release();
+      await settle();
+      await finish(liftRetiredMarker(PROFILE.deploymentUrl, PROFILE.userId, deps));
+      expect(userFolderExists()).toBe(false);
+      expect(world.storage.getItem(wipePendingKeyOf(userHash))).toBeNull();
+      expect(world.storage.getItem(retiredKeyOf(userHash))).toBeNull();
+
+      const reopened = await openReplica("R2");
+      expect(reopened.mode).toBe("opfs");
+    });
+
+    it("openWebReplica retries first: a retry that fails keeps the member on the memory store", async () => {
+      const replica = await finish(
+        openWebReplica(PROFILE, { deps: world.replicaDeps("R", { getOpfsRoot }) }),
+      );
+      open.push(replica);
+      expect(replica.mode).toBe("memory");
+      expect(world.opens).toBe(0);
+      expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+      expect(world.storage.getItem(wipePendingKeyOf(userHash))).not.toBeNull();
+      expect(userFolderExists()).toBe(true);
+    });
+
+    it("openWebReplica lifts the marker and opens the replica once the retry wipes everything", async () => {
+      release();
+      await settle();
+      const replica = await finish(
+        openWebReplica(PROFILE, { deps: world.replicaDeps("R", { getOpfsRoot }) }),
+      );
+      open.push(replica);
+      await settle();
+      expect(userFolderExists()).toBe(false);
+      expect(world.storage.getItem(wipePendingKeyOf(userHash))).toBeNull();
+      expect(world.storage.getItem(retiredKeyOf(userHash))).toBeNull();
+      expect(replica.mode).toBe("opfs");
+    });
+
+    it("a retired member with no pending wipe stays retired (the sign-in lifts it, not the mount)", async () => {
+      world.storage.removeItem(wipePendingKeyOf(userHash));
+      const replica = await finish(
+        openWebReplica(PROFILE, { deps: world.replicaDeps("R", { getOpfsRoot }) }),
+      );
+      open.push(replica);
+      expect(replica.mode).toBe("memory");
+      expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+      expect(userFolderExists()).toBe(true);
+    });
   });
 
   describe("stranded legacy outbox records (AC13)", () => {

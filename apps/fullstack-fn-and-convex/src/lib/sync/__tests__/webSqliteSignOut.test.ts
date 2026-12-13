@@ -8,11 +8,14 @@ import {
   userHashOf,
   workspaceHashOf,
 } from "@rumik/infra-sync/web-sqlite";
+import { setImmediate as realTick } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearRetiredMarker,
   isProfileRetired,
   isSignOutOf,
+  isWipePending,
+  retryPendingSignOutWipe,
   wipeReplicasOnSignOut,
   type OpfsDirectoryLike,
 } from "../web-sqlite-sign-out";
@@ -89,7 +92,12 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
       (v) => ((value = v), (done = true)),
       (e) => ((failure = e), (done = true)),
     );
-    for (let i = 0; i < 400 && !done; i += 1) await vi.advanceTimersByTimeAsync(25);
+    // Each round also yields a real macrotask: the hashing of the user id runs on real crypto, which
+    // fake timers cannot advance, so a loaded machine would otherwise run out of rounds first.
+    for (let i = 0; i < 400 && !done; i += 1) {
+      await vi.advanceTimersByTimeAsync(25);
+      await realTick();
+    }
     if (!done) throw new Error("The wipe did not finish");
     if (failure !== undefined) throw failure;
     return value as T;
@@ -164,6 +172,73 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
     expect(isProfileRetired(world.storage, userA)).toBe(true);
     // The abandoned request does not stay queued behind the stuck holder.
     expect(world.locks.queuedOwners(stuckName)).toEqual([]);
+  });
+
+  describe("retrying a wipe that left folders behind", () => {
+    /** Another tab keeps `ws-two`'s lock until `release()`. */
+    async function holdWsTwo() {
+      let release = () => {};
+      void world.locks
+        .forOwner("stuck")
+        .request(lockNameOf(userA, "ws-two"), {}, () => new Promise<void>((r) => (release = r)));
+      await settle();
+      return () => release();
+    }
+    const retry = (extra: Partial<Parameters<typeof retryPendingSignOutWipe>[0]> = {}) =>
+      retryPendingSignOutWipe({
+        deploymentUrl: PROFILE.deploymentUrl,
+        userId: PROFILE.userId,
+        locks: world.locks.forOwner("retry/main"),
+        storage: world.storage,
+        getOpfsRoot: async () => root,
+        lockTimeoutMs: 500,
+        ...extra,
+      });
+
+    it("a clean wipe leaves no pending marker, and a retry then has nothing to do", async () => {
+      await run(wipe("A"));
+      expect(isWipePending(world.storage, userA)).toBe(false);
+      expect(await run(retry())).toBeNull();
+    });
+
+    it("a failed wipe persists the pending marker next to the retired one", async () => {
+      await holdWsTwo();
+      const result = await run(wipe("A", { lockTimeoutMs: 500 }));
+      expect(result.failed).toHaveLength(1);
+      expect(isWipePending(world.storage, userA)).toBe(true);
+      expect(isProfileRetired(world.storage, userA)).toBe(true);
+      expect(world.storage.getItem(`rumik.sqlite.wipePending:${userA}`)).not.toBeNull();
+    });
+
+    it("once the lock is released the retry deletes the folder and clears the pending marker", async () => {
+      const release = await holdWsTwo();
+      await run(wipe("A", { lockTimeoutMs: 500 }));
+      release();
+      await settle();
+      const cleared = vi.fn(async () => {});
+
+      const result = await run(retry({ clearLegacy: cleared }));
+
+      expect(result?.failed).toEqual([]);
+      expect(result?.wiped).toEqual(["ws-two"]);
+      expect(cleared).toHaveBeenCalledTimes(1);
+      expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userA)).toBe(false);
+      expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userB)).toBe(true);
+      expect(isWipePending(world.storage, userA)).toBe(false);
+      // The retry never lifts the retired marker: that is the caller's decision.
+      expect(isProfileRetired(world.storage, userA)).toBe(true);
+    });
+
+    it("a retry that still fails keeps the pending marker", async () => {
+      await holdWsTwo();
+      await run(wipe("A", { lockTimeoutMs: 500 }));
+
+      const result = await run(retry());
+
+      expect(result?.failed.map((failure) => failure.wsHash)).toEqual(["ws-two"]);
+      expect(isWipePending(world.storage, userA)).toBe(true);
+      expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userA)).toBe(true);
+    });
   });
 
   it("a follower tab can sign out while another tab leads: the wipe waits for the leader's worker", async () => {

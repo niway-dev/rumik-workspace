@@ -18,6 +18,9 @@ import {
 } from "./web-sqlite-coordinator";
 import {
   clearRetiredMarker,
+  isProfileRetired,
+  isWipePending,
+  retryPendingSignOutWipe,
   wipeReplicasOnSignOut,
   type MarkerStorageLike,
   type OpfsDirectoryLike,
@@ -66,7 +69,7 @@ export type WebReplicaOptions = {
 
 /** The browser services the replica uses; tests pass fakes, the app passes the globals. */
 export type WebReplicaDeps = {
-  /** `null` when this browser has no Dedicated Workers. */
+  /** `null` when this browser has no Dedicated Workers, or when rendering on the server. */
   createWorker: (() => WorkerPortLike) | null;
   createChannel: ChannelFactory;
   storage: MarkerStorageLike | null;
@@ -100,7 +103,9 @@ export function browserDeps(): WebReplicaDeps {
   const silentPersist =
     typeof nav?.storage?.persist === "function" && !nav.userAgent.includes("Firefox");
   return {
-    createWorker: typeof Worker === "undefined" ? null : createSqliteWorker,
+    // `import.meta.env.SSR` is a build-time constant: the server build drops the `createSqliteWorker`
+    // branch, so no server chunk refers to the worker file.
+    createWorker: import.meta.env.SSR || typeof Worker === "undefined" ? null : createSqliteWorker,
     createChannel:
       typeof BroadcastChannel === "undefined"
         ? NO_CHANNEL
@@ -138,6 +143,8 @@ export async function openWebReplica(
 ): Promise<WebReplica> {
   const deps: WebReplicaDeps = { ...browserDeps(), ...options.deps };
   const { createWorker } = deps;
+  // A member whose sign-out wipe left folders behind: finish it before the marker can be lifted.
+  await resumePendingWipe(profile, deps, { liftWhenDone: true });
   let coordinator: WebSqliteCoordinator | null = null;
   if (createWorker !== null && deps.locks !== null && deps.getOpfsRoot !== null) {
     try {
@@ -163,18 +170,66 @@ export async function openWebReplica(
     : sqliteReplica(profile, coordinator, deps, options);
 }
 
+/** The legacy IndexedDB outbox keys and the workspace hints of one member. */
+function clearLegacyOf(
+  member: { deploymentUrl: string; userId: string },
+  deps: WebReplicaDeps,
+): () => Promise<void> {
+  return async () => {
+    await clearLegacyIdbOutbox(
+      { deploymentUrl: member.deploymentUrl, userId: member.userId },
+      "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
+    );
+    clearWorkspaceHints(deps.storage, member.deploymentUrl, member.userId);
+  };
+}
+
+/** A retry must not hold up a mount or a sign-in for the full 10 s a stuck lock can take. */
+const RETRY_LOCK_TIMEOUT_MS = 3_000;
+
+/**
+ * Finishes a sign-out wipe that left folders behind (`retryPendingSignOutWipe`). Resolves `true`
+ * when no wipe is pending any more, `false` when something still failed: the retired marker must
+ * then stay, so the member's stale replica is never reopened. With `liftWhenDone`, a retired
+ * member whose wipe just completed also has the marker lifted. Never throws.
+ */
+async function resumePendingWipe(
+  member: { deploymentUrl: string; userId: string },
+  deps: WebReplicaDeps,
+  { liftWhenDone }: { liftWhenDone: boolean },
+): Promise<boolean> {
+  // Without a secure context there is no `crypto.subtle` to hash with, and nothing was wiped.
+  if (deps.storage === null || globalThis.crypto?.subtle === undefined) return true;
+  try {
+    const userHash = await userHashOf(member.deploymentUrl, member.userId);
+    if (!isWipePending(deps.storage, userHash)) return true;
+    if (liftWhenDone && !isProfileRetired(deps.storage, userHash)) return true;
+    const result = await retryPendingSignOutWipe({
+      ...member,
+      locks: deps.locks ?? UNCONTENDED_LOCKS,
+      storage: deps.storage,
+      getOpfsRoot: deps.getOpfsRoot,
+      clearLegacy: clearLegacyOf(member, deps),
+      lockTimeoutMs: RETRY_LOCK_TIMEOUT_MS,
+    });
+    if (result !== null && result.failed.length > 0) {
+      console.warn("The sign-out wipe still has folders left; the retired marker stays", result);
+      return false;
+    }
+    if (liftWhenDone) clearRetiredMarker(deps.storage, userHash);
+    return true;
+  } catch (error) {
+    console.warn("The pending sign-out wipe could not be retried", error);
+    return false;
+  }
+}
+
 function signOutOf(
   profile: WebProfile,
   deps: WebReplicaDeps,
   coordinator: WebSqliteCoordinator | null,
 ): () => Promise<SignOutWipeResult> {
-  const clearLegacy = async (): Promise<void> => {
-    await clearLegacyIdbOutbox(
-      { deploymentUrl: profile.deploymentUrl, userId: profile.userId },
-      "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
-    );
-    clearWorkspaceHints(deps.storage, profile.deploymentUrl, profile.userId);
-  };
+  const clearLegacy = clearLegacyOf(profile, deps);
   return async () => {
     // A page without a secure context has no `crypto.subtle`, no Web Locks and no OPFS: there is
     // no replica folder or marker to wipe, only what this tab itself keeps.
@@ -319,12 +374,23 @@ export async function wipeRevokedWorkspace(
   });
 }
 
-/** A fresh sign-in lifts the retired marker so the next mount opens the replica again. */
-export async function liftRetiredMarker(deploymentUrl: string, userId: string): Promise<void> {
-  const storage = safeLocalStorage();
+/**
+ * A fresh sign-in lifts the retired marker so the next mount opens the replica again, unless the
+ * sign-out wipe left folders behind: that wipe is retried first, and the marker is lifted only
+ * when the retry finds nothing left (otherwise the member stays on the online memory store).
+ */
+export async function liftRetiredMarker(
+  deploymentUrl: string,
+  userId: string,
+  overrides: Partial<WebReplicaDeps> = {},
+): Promise<void> {
+  const deps: WebReplicaDeps = { ...browserDeps(), ...overrides };
+  const storage = deps.storage;
   // Without a secure context there is no `crypto.subtle` to hash with, and no replica to open.
   if (storage === null || globalThis.crypto?.subtle === undefined) return;
   try {
+    const member = { deploymentUrl, userId };
+    if (!(await resumePendingWipe(member, deps, { liftWhenDone: false }))) return;
     clearRetiredMarker(storage, await userHashOf(deploymentUrl, userId));
   } catch (error) {
     console.warn("The retired marker could not be lifted", error);

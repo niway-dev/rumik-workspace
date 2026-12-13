@@ -15,8 +15,9 @@ import {
   type SidebarItemProps,
   type SidebarSection,
 } from "@rumik/web-ui";
+import type { LocalRow } from "@rumik/domain/repositories";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useOpenChangeset, useSyncEngine } from "@rumik/sync-react";
+import { useOpenChangeset, useReplicaRows, useSyncEngine } from "@rumik/sync-react";
 
 import { AccountFooter } from "@/components/sync/account-footer";
 import { useSignOut } from "@/hooks/use-session";
@@ -42,6 +43,23 @@ const styles = stylex.create({
   switcherName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
+/**
+ * The team the draft targets. Live `listTeams` wins when it has answered; until then the replica's
+ * `teams` rows stand in, so the Private drafts section paints before Convex does.
+ */
+function findDraftTeam(
+  teams: { teamId: string; key: string }[] | undefined,
+  replicaTeams: LocalRow[] | undefined,
+  draftTeamId: string | null,
+): { key: string } | undefined {
+  if (draftTeamId === null) return undefined;
+  if (teams !== undefined) return teams.find((team) => team.teamId === draftTeamId);
+  const row = (replicaTeams ?? []).find(
+    (team) => team.id === draftTeamId && team.data.archivedAt === undefined,
+  );
+  return typeof row?.data.key === "string" ? { key: row.data.key } : undefined;
+}
+
 type Props = {
   slug: string;
   workspaceId: string;
@@ -60,6 +78,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
   // The private draft comes from the replica, so a reload lists it before Convex answers.
   const { changeset } = useOpenChangeset();
+  const replicaTeams = useReplicaRows("teams");
 
   const base = `/w/${slug}`;
   const link = (
@@ -105,7 +124,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
     ? changeset.ops[0].targetScopeKey.slice("team:".length)
     : null;
-  const draftTeam = (teams ?? []).find((row) => row.teamId === draftTeamId);
+  const draftTeam = findDraftTeam(teams, replicaTeams, draftTeamId);
   const draftItems: SidebarItemProps[] =
     changeset === null || changeset.ops.length === 0 || draftTeam === undefined
       ? []

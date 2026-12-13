@@ -3,7 +3,13 @@
 // "OPFS file" per pool directory (a real `SqliteReplicaCore` over `:memory:`). Workers run the real
 // `runSqliteWorker` in-process; `terminate()` releases their lock, as a browser does.
 import { createSyncEngine, TransportError, type SyncEngine } from "@rumik/application/sync";
-import type { ILocalStore, ISyncTransport } from "@rumik/domain/repositories";
+import type {
+  BootstrapResult,
+  FeedOp,
+  ILocalStore,
+  ISyncTransport,
+  SyncPullResult,
+} from "@rumik/domain/repositories";
 import { SqliteReplicaCore, type WorkerPortLike } from "@rumik/infra-sync/web-sqlite";
 import { FakeBroadcastNetwork, FakeLockManager } from "@rumik/infra-sync/testing";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
@@ -89,6 +95,93 @@ export class StubTransport implements ISyncTransport {
   }
 }
 
+/**
+ * An online server holding one scope (`team:A`) of issues. `bootstrap` snapshots `rows` at `seq`,
+ * `pull` returns the `ops` after the client's cursor, and `call` records the pushed writes.
+ */
+export class ServerTransport implements ISyncTransport {
+  watchCalls = 0;
+  active = 0;
+  online = true;
+  accessVersion = 1;
+  scopeKey = "team:A";
+  seq = 10;
+  rows: Record<string, unknown>[] = [];
+  ops: FeedOp[] = [];
+  bootstraps: string[] = [];
+  pushed: string[] = [];
+  pull = async ({
+    clientAccessVersion,
+    cursors,
+  }: {
+    clientAccessVersion: number;
+    cursors: Record<string, number>;
+  }): Promise<SyncPullResult> =>
+    clientAccessVersion !== this.accessVersion
+      ? { kind: "reconcile", accessVersion: this.accessVersion, scopes: [this.scopeKey] }
+      : {
+          kind: "ok",
+          accessVersion: this.accessVersion,
+          scopes: [
+            {
+              scopeKey: this.scopeKey,
+              ops: this.ops.filter((op) => op.seq > (cursors[this.scopeKey] ?? 0)),
+              hasMore: false,
+            },
+          ],
+        };
+  bootstrap = async ({ scopeKey }: { scopeKey: string }): Promise<BootstrapResult> => {
+    this.bootstraps.push(scopeKey);
+    return {
+      startSeq: this.seq,
+      rows: this.rows.map((row) => ({ table: "issues", row: structuredClone(row) })),
+      next: null,
+    };
+  };
+  fetchRoot = () => Promise.resolve({ kind: "gone" as const });
+  query = () => Promise.reject(new TransportError("OFFLINE", "not served"));
+  call = async (_fn: string, args: Record<string, unknown>): Promise<unknown> => {
+    this.pushed.push(String(args.operationId));
+    return null;
+  };
+  isOnline = () => this.online;
+  private readonly watchers = new Set<() => void>();
+  watchHeads(onChange: () => void): () => void {
+    this.watchers.add(onChange);
+    this.watchCalls += 1;
+    this.active += 1;
+    return () => {
+      if (this.watchers.delete(onChange)) this.active -= 1;
+    };
+  }
+  fireHeads(): void {
+    for (const watcher of this.watchers) watcher();
+  }
+
+  /** The server moves ahead: one issue changes and the feed gets the matching update. */
+  update(id: string, title: string): void {
+    this.seq += 1;
+    const row = this.rows.find((candidate) => candidate.id === id);
+    if (row === undefined) throw new Error(`No issue ${id}`);
+    row.title = title;
+    row.rev = Number(row.rev) + 1;
+    this.ops.push({
+      seq: this.seq,
+      operationId: `server-${this.seq}`,
+      kind: "update",
+      scopeKey: this.scopeKey,
+      rootKind: "issue",
+      rootId: id,
+      entityKind: "issue",
+      entityId: id,
+      patch: { title },
+      rootRev: Number(row.rev),
+      actor: { kind: "member", id: "m1" },
+      createdAt: 1,
+    });
+  }
+}
+
 export type StoreHooks = {
   /** Runs before the real call reaches the "file". */
   before?: (method: string, args: unknown[]) => Promise<void>;
@@ -100,7 +193,7 @@ export type Tab = {
   name: string;
   coordinator: WebSqliteCoordinator;
   engine: SyncEngine;
-  transport: StubTransport;
+  transport: StubTransport | ServerTransport;
   page: FakePage;
   degraded: { reason: DegradeReason; error?: unknown }[];
   /** The owners of the workers this tab spawned, oldest first. */
@@ -135,8 +228,12 @@ export class World {
 
   async tab(
     name: string,
-    overrides: Partial<WebSqliteCoordinatorOptions> & { profile?: typeof PROFILE } = {},
+    overrides: Partial<WebSqliteCoordinatorOptions> & {
+      profile?: typeof PROFILE;
+      transport?: StubTransport | ServerTransport;
+    } = {},
   ): Promise<Tab> {
+    const { transport: givenTransport, ...coordinatorOverrides } = overrides;
     const degraded: Tab["degraded"] = [];
     const workers: string[] = [];
     const page = new FakePage();
@@ -152,9 +249,9 @@ export class World {
         workers.push(owner);
         return this.spawnWorker(name, owner);
       },
-      ...overrides,
+      ...coordinatorOverrides,
     });
-    const transport = new StubTransport();
+    const transport = givenTransport ?? new StubTransport();
     const engine = coordinator.attachEngine(
       createSyncEngine({ store: coordinator.store, transport, now: Date.now }),
     );
@@ -191,6 +288,14 @@ export class World {
     for (const [owner, port] of this.ports) {
       if (owner.startsWith(`${name}/`)) port.terminate();
     }
+  }
+
+  /** The tab's newest worker throws outside any call (`worker.onerror`). */
+  failWorker(name: string): void {
+    const owners = [...this.ports.keys()].filter((owner) => owner.startsWith(`${name}/`));
+    const latest = owners[owners.length - 1];
+    if (latest === undefined) throw new Error(`Tab ${name} has no worker`);
+    this.ports.get(latest)?.onerror?.(new Error("worker crashed"));
   }
 
   /** The tab's main thread freezes (Chrome's background freeze): silent, but its worker keeps the lock. */

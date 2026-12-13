@@ -84,6 +84,11 @@ export type WebSqliteCoordinatorOptions = {
   closeTimeoutMs?: number;
 };
 
+/** What the coordinated engine adds for `ReplicaReader` (`ReaderEngine.subscribeTables`). */
+type ReaderEngineExtension = {
+  subscribeTables(listener: (tables: readonly string[]) => void): () => void;
+};
+
 /**
  * Why a tab runs on memory. `storage-full` and `corrupt` are the replica failing for good while it
  * was open: the worker hands over what the outbox still held, the tab keeps working online, and a
@@ -136,39 +141,82 @@ const isReplayable = (error: unknown): boolean =>
   error instanceof LeaderChangedError || error instanceof WorkerClosedError;
 
 /**
+ * Calls the user made, which survive a reset to a fresh `FallbackStore`: the write is replayed
+ * there, under the same `operationId`. Everything else comes from a sync round or a reader that is
+ * bound to the replica that is gone.
+ */
+const USER_MUTATIONS: ReadonlySet<RpcMethod> = new Set(["enqueue", "dismissRejected"]);
+
+/**
  * The store a tab's engine and readers use. It forwards to whichever store the tab has right now
  * (RPC to the leader, the worker, memory) and waits while there is none. A call that fails because
  * the leader or the worker went away is replayed on the next store with the same arguments, so the
  * same `operationId`; an `enqueue` the new store already holds counts as done.
+ *
+ * Moving between the leader's worker and an RPC client keeps the same database, so every call is
+ * replayed. A switch to a fresh `FallbackStore` starts an empty one: only the user's own writes
+ * (`USER_MUTATIONS`) are replayed there. A sync round's write (`applyBatch` that advances a
+ * cursor, `setAccessState`, ...) or read fails with `WorkerClosedError` instead, so the stale round
+ * ends and the new engine bootstraps the fallback from scratch; replaying a cursor onto an empty
+ * store would make the engine skip that scope's bootstrap for the rest of the session.
  */
 class SwitchableStore extends RpcLocalStore {
   private backend: ILocalStore | null = null;
   private waiters: (() => void)[] = [];
+  private lost = false;
+
+  constructor(private readonly onSwitched: () => void = () => undefined) {
+    super();
+  }
 
   set(next: ILocalStore | null): void {
     this.backend = next;
     if (next === null) return;
+    this.lost = false;
     const waiters = this.waiters;
     this.waiters = [];
     for (const wake of waiters) wake();
+    this.onSwitched();
   }
 
   get current(): ILocalStore | null {
     return this.backend;
   }
 
-  private async next(after: ILocalStore | null): Promise<ILocalStore> {
-    while (this.backend === null || this.backend === after) {
+  /**
+   * The replica the in-flight calls are bound to is gone and no store is in place yet: calls that
+   * are not the user's own writes fail at once instead of parking, so the engine's round ends.
+   * Cleared by the next `set` of a store.
+   */
+  markLost(): void {
+    this.lost = true;
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  private async next(after: ILocalStore | null, method: RpcMethod): Promise<ILocalStore> {
+    for (;;) {
+      if (this.lost && !USER_MUTATIONS.has(method)) throw new WorkerClosedError();
+      if (this.backend !== null && this.backend !== after) return this.backend;
       await new Promise<void>((resolve) => this.waiters.push(resolve));
     }
-    return this.backend;
   }
 
   protected async call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
     let replay = false;
     let failed: ILocalStore | null = null;
     for (;;) {
-      const backend = await this.next(failed);
+      const backend = await this.next(failed, method);
+      // A different database: what this call was part of (a sync round, a read) is over.
+      if (
+        failed !== null &&
+        backend instanceof FallbackStore &&
+        !(failed instanceof FallbackStore) &&
+        !USER_MUTATIONS.has(method)
+      ) {
+        throw new WorkerClosedError();
+      }
       try {
         if (replay && method === "enqueue") {
           await enqueueOnce(backend, args[0] as OutboxItem, args[1] as LocalRow | undefined);
@@ -201,7 +249,8 @@ class SwitchableStore extends RpcLocalStore {
  */
 export class WebSqliteCoordinator {
   readonly store: ILocalStore;
-  private readonly switcher = new SwitchableStore();
+  // A store in place means every reader must read again, whatever table the old one last named.
+  private readonly switcher = new SwitchableStore(() => this.notifyChanged(["*"]));
   private readonly roleListeners = new Set<() => void>();
   private readonly changeListeners = new Set<(tables: string[]) => void>();
   private readonly engineListeners = new Set<() => void>();
@@ -219,6 +268,9 @@ export class WebSqliteCoordinator {
   private engine: SyncEngine | null = null;
   private engineWanted = false;
   private engineRunning = false;
+  /** A reset onto the fallback waits for the old round to end; the engine must not start before. */
+  private engineResetting = false;
+  private resetToken = 0;
   private unsubscribeEngine: (() => void) | null = null;
   private remoteStatus: SyncStatus | null = null;
   private lastBroadcastStatus = "";
@@ -302,9 +354,11 @@ export class WebSqliteCoordinator {
     this.unsubscribeEngine?.();
     this.unsubscribeEngine = engine.subscribe(() => {
       this.broadcastStatus();
+      // A memory store reports no `store-changed`: any engine event may have changed its rows.
+      if (this.currentRole === "degraded") this.notifyChanged(["*"]);
       this.notifyEngineListeners();
     });
-    const coordinated: SyncEngine = {
+    const coordinated: SyncEngine & ReaderEngineExtension = {
       ...engine,
       start: () => {
         this.engineWanted = true;
@@ -327,6 +381,8 @@ export class WebSqliteCoordinator {
         this.engineListeners.add(listener);
         return () => this.engineListeners.delete(listener);
       },
+      // Table-scoped refreshes for `ReplicaReader`: it re-reads only the keys a table event names.
+      subscribeTables: (listener) => this.subscribeStoreChanged((tables) => listener(tables)),
     };
     return coordinated;
   }
@@ -417,6 +473,12 @@ export class WebSqliteCoordinator {
       onLeaderLost: () => {
         if (generation === this.generation) this.degrade("leader-lost");
       },
+      // The leader's replica failed for good. This tab must not take the lock and reopen the same
+      // full or corrupt file, nor duplicate the outbox the leader rescued: it releases its queued
+      // worker and runs on memory too.
+      onLeaderFallback: (reason) => {
+        if (generation === this.generation) this.degrade(reason, undefined, true);
+      },
       onProtocolMismatch: (theirVersion) => {
         // A newer build leads: this older tab stops queuing, so it never takes over from it. An
         // older leader is only waited out: this newer tab keeps its place in the queue.
@@ -491,7 +553,9 @@ export class WebSqliteCoordinator {
       store,
       heartbeatMs: this.heartbeatMs,
       getStatus: () => this.engine?.getStatus(),
-      onFollowerWrite: () => void this.engine?.syncOnce(),
+      onFollowerWrite: () => {
+        if (this.runsEngine() && !this.engineResetting) void this.engine?.syncOnce();
+      },
     });
     this.setRole("loading");
     // A degraded tab's engine stops here: it must not run on memory while the replica opens.
@@ -505,10 +569,11 @@ export class WebSqliteCoordinator {
     const generation = this.generation;
     const stale = () => generation !== this.generation || this.currentRole === "retired";
     if (this.fallback !== null) {
-      this.switcher.set(null);
-      // A sync pass that started on the memory store finishes before its items move.
+      // A sync pass that started on the memory store finishes there, before its items move: the
+      // switcher still points at the memory store, so the round is not parked on a gate.
       await this.engine?.idle().catch(() => undefined);
       if (stale()) return;
+      this.switcher.set(null);
       try {
         await migrateFallback(this.fallback, store);
         this.fallback = null;
@@ -536,6 +601,9 @@ export class WebSqliteCoordinator {
         ? "corrupt"
         : "open-failed";
     const { queue } = event;
+    // The followers queue for the lock this worker is about to release: tell them the file is
+    // unusable before they take it, so no tab reopens it or queues the rescued outbox twice.
+    if (reason === "storage-full" || reason === "corrupt") this.endpoint?.broadcastFallback(reason);
     if (queue === undefined || (queue.outbox.length === 0 && queue.rejected.length === 0)) {
       // The worker returned from its lock callback, so the lock is already free for another tab.
       this.degrade(reason, error);
@@ -548,6 +616,9 @@ export class WebSqliteCoordinator {
     // tab's own calls until the fallback is in place, before the queue moves over.
     this.endpoint?.close();
     this.endpoint = null;
+    // The round in flight is bound to this replica: its calls fail from now on, the user's own
+    // writes park until the fallback holds the rescued queue.
+    this.switcher.markLost();
     this.workerStore?.fail(new WorkerClosedError());
     this.workerStore = null;
     this.switcher.set(null);
@@ -555,7 +626,10 @@ export class WebSqliteCoordinator {
     this.fallback ??= new FallbackStore();
     const fallback = this.fallback;
     void restoreQueue(fallback, queue)
-      .catch(() => 0)
+      .catch((error: unknown) => {
+        console.warn("The replica's queued changes could not be rescued into memory", error);
+        return 0;
+      })
       .then(() => {
         if (generation !== this.generation) return;
         this.degrade(reason, error);
@@ -574,7 +648,14 @@ export class WebSqliteCoordinator {
    */
   private degrade(reason: DegradeReason, error?: unknown, releaseLock = false): void {
     if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    // The engine runs on a replica that is going away: its round ends on that replica, and a new
+    // one bootstraps the memory store (see `resetEngineOnFallback`).
+    const resetEngine =
+      this.engine !== null &&
+      this.engineRunning &&
+      !(this.switcher.current instanceof FallbackStore);
     this.fallback ??= new FallbackStore();
+    if (resetEngine) this.switcher.markLost();
     this.remote?.close(new LeaderChangedError());
     this.remote = null;
     const losesWorker =
@@ -591,10 +672,36 @@ export class WebSqliteCoordinator {
       this.worker?.terminate();
       this.worker = null;
     }
-    this.switcher.set(this.fallback);
     this.setRole("degraded");
+    if (resetEngine) this.resetEngineOnFallback(this.fallback);
+    else this.switcher.set(this.fallback);
     this.applyEngine();
     this.options.onDegraded?.(reason, error);
+  }
+
+  /**
+   * The leader's replica died while its engine ran. The fallback is an empty database: the engine
+   * stops, the round in flight ends on the failed calls (`SwitchableStore` refuses them), and only
+   * then the fallback is mounted, the engine starts again and runs a round that bootstraps every
+   * scope and pushes the rescued outbox. Starting earlier would let the old round's remaining calls
+   * write cursors into the empty store, which the next round reads as "bootstrapped".
+   */
+  private resetEngineOnFallback(fallback: FallbackStore): void {
+    const engine = this.engine;
+    if (engine === null) return;
+    const token = ++this.resetToken;
+    this.engineResetting = true;
+    this.engineRunning = false;
+    engine.stop();
+    void engine.idle().then(() => {
+      if (token !== this.resetToken) return;
+      this.engineResetting = false;
+      // A close, sign-out or suspend meanwhile decided the store; this reset has nothing left to do.
+      if (this.currentRole !== "degraded" || this.fallback !== fallback) return;
+      this.switcher.set(fallback);
+      this.applyEngine();
+      if (this.engineRunning) void engine.syncOnce();
+    });
   }
 
   // ---- engine, status and change notifications --------------------------------------------------
@@ -606,7 +713,7 @@ export class WebSqliteCoordinator {
   private applyEngine(): void {
     const engine = this.engine;
     if (engine === null) return;
-    const shouldRun = this.engineWanted && this.runsEngine();
+    const shouldRun = this.engineWanted && this.runsEngine() && !this.engineResetting;
     if (shouldRun && !this.engineRunning) {
       this.engineRunning = true;
       engine.start();
@@ -633,8 +740,12 @@ export class WebSqliteCoordinator {
   }
 
   private notifyStoreChanged(tables: string[]): void {
-    for (const listener of Array.from(this.changeListeners)) listener(tables);
+    this.notifyChanged(tables);
     this.notifyEngineListeners();
+  }
+
+  private notifyChanged(tables: string[]): void {
+    for (const listener of Array.from(this.changeListeners)) listener(tables);
   }
 
   private notifyEngineListeners(): void {

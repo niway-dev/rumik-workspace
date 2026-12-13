@@ -42,6 +42,7 @@ vi.mock("@/env/client", () => ({
 
 import { SyncProvider } from "../sync-provider";
 import { openWebReplica } from "../open-web-replica";
+import { WebSqliteCoordinator } from "../web-sqlite-coordinator";
 import { PROFILE, World, warmSqlite } from "./webSqliteWorld";
 
 /** Real timers here: React and the testing library need them; the worker runs in-process. */
@@ -291,5 +292,26 @@ describe("SyncProvider over the SQLite replica", () => {
     const userHash = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
     // The mocked env points at `PROFILE.deploymentUrl`, so the marker is the member's own.
     expect(world.storage.getItem(retiredKeyOf(userHash))).not.toBeNull();
+  });
+
+  it("flushes body reads when the tab is hidden, and does not on pagehide (the worker is gone by then)", async () => {
+    const flush = vi.spyOn(WebSqliteCoordinator.prototype, "flushBodyAccess");
+    render(
+      <SyncProvider workspaceId={PROFILE.workspaceId} userId="user-1" deps={world.replicaDeps("T")}>
+        <Pending />
+      </SyncProvider>,
+    );
+    await screen.findByTestId("pending");
+    flush.mockClear();
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(flush).not.toHaveBeenCalled();
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).not.toHaveBeenCalled();
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).toHaveBeenCalledTimes(1);
   });
 });

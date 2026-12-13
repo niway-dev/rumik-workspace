@@ -15,7 +15,8 @@ export class DraftActionError extends Error {}
 /**
  * The live half of a private draft: the two mutations that need the server's re-check and the
  * connection state that gates them. The app supplies it from its Convex client, so this package
- * never depends on Convex or on the generated API.
+ * imports neither Convex nor its generated API directly (it uses `@rumik/infra-sync` only for the
+ * pure row builders that write a draft into the outbox).
  */
 export type DraftServer = {
   /** True while the socket is up: a mutation sent on a closed one fires on reconnect, racing the outbox. */

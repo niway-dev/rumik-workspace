@@ -24,7 +24,7 @@ const { stylexOptions } = require("./stylex.options.cjs") as {
  * chunk still refers to one of them by import or by a referenced file.
  */
 const SQLITE_WORKER_ASSET =
-  /(?:^|\/)(?:spike[.-]|sqlite3|sqlite[.-]worker|open-opfs-replica)[^/]*\.(?:js|mjs|wasm)$/;
+  /(?:^|\/)(?:sqlite3|sqlite[.-]worker|open-opfs-replica)[^/]*\.(?:js|mjs|wasm)$/;
 
 /**
  * The WASM glue that `import("@sqlite.org/sqlite-wasm")` bundles in the worker is named after the

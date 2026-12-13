@@ -42,6 +42,31 @@ export function isProfileRetired(storage: MarkerStorageLike | null, userHash: st
   }
 }
 
+/**
+ * Written next to the retired marker when the sign-out wipe left something behind (a lock another
+ * tab never released, an OPFS refusal). It is what lets a later start retry the wipe before the
+ * retired marker is lifted; `rumik.sqlite.retired:*` itself keeps its original shape.
+ */
+export const wipePendingKeyOf = (userHash: string): string =>
+  `rumik.sqlite.wipePending:${userHash}`;
+
+export function isWipePending(storage: MarkerStorageLike | null, userHash: string): boolean {
+  try {
+    return storage?.getItem(wipePendingKeyOf(userHash)) != null;
+  } catch {
+    return false;
+  }
+}
+
+function setWipePending(storage: MarkerStorageLike | null, userHash: string, pending: boolean) {
+  try {
+    if (pending) storage?.setItem(wipePendingKeyOf(userHash), String(Date.now()));
+    else storage?.removeItem(wipePendingKeyOf(userHash));
+  } catch {
+    // Storage that refuses writes cannot hold the marker; the retired marker still guards.
+  }
+}
+
 /** A fresh sign-in for this member lifts the marker. */
 export function clearRetiredMarker(storage: MarkerStorageLike | null, userHash: string): void {
   try {
@@ -106,7 +131,8 @@ const DEFAULT_LOCK_TIMEOUT_MS = 10_000;
  * 5. Delete `/rumik-replicas/<userHash>` itself: `removeVfs` removes only the bottom folder.
  *
  * Other members' folders are never listed, locked or deleted. The marker stays when anything
- * failed, so a later start can run the wipe again.
+ * failed, and so does a `wipePending` marker, so a later start can retry the wipe
+ * (`retryPendingSignOutWipe`) before the retired marker is lifted.
  */
 export async function wipeReplicasOnSignOut(
   options: SignOutWipeOptions,
@@ -146,6 +172,37 @@ export async function wipeReplicasOnSignOut(
     console.warn("Clearing the legacy outbox failed", error);
   }
   if (result.failed.length === 0) await removeUserFolder(options, userHash, result);
+  setWipePending(options.storage, userHash, result.failed.length > 0);
+  return result;
+}
+
+export type RetryWipeOptions = Pick<
+  SignOutWipeOptions,
+  "deploymentUrl" | "userId" | "locks" | "storage" | "getOpfsRoot" | "clearLegacy" | "lockTimeoutMs"
+>;
+
+/**
+ * Runs the folder part of the sign-out wipe again for a member whose earlier wipe left folders
+ * behind: every workspace folder under its lock, the legacy outbox and hints, then the member's
+ * own folder. It broadcasts nothing and writes no retired marker. The `wipePending` marker is
+ * cleared only when nothing failed. Returns `null` when no wipe is pending.
+ */
+export async function retryPendingSignOutWipe(
+  options: RetryWipeOptions,
+): Promise<SignOutWipeResult | null> {
+  const userHash = await userHashOf(options.deploymentUrl, options.userId);
+  if (!isWipePending(options.storage, userHash)) return null;
+  const result: SignOutWipeResult = { userHash, wiped: [], failed: [] };
+  if (options.getOpfsRoot !== null) {
+    await wipeUserFolders(options, userHash, result);
+  }
+  try {
+    await options.clearLegacy?.();
+  } catch (error) {
+    console.warn("Clearing the legacy outbox failed", error);
+  }
+  if (result.failed.length === 0) await removeUserFolder(options, userHash, result);
+  if (result.failed.length === 0) setWipePending(options.storage, userHash, false);
   return result;
 }
 
@@ -183,7 +240,7 @@ export async function removeWithRetry(directory: OpfsDirectoryLike, name: string
 }
 
 async function wipeUserFolders(
-  options: SignOutWipeOptions,
+  options: Pick<SignOutWipeOptions, "locks" | "getOpfsRoot" | "lockTimeoutMs">,
   userHash: string,
   result: SignOutWipeResult,
 ): Promise<void> {
@@ -210,7 +267,7 @@ async function wipeUserFolders(
 }
 
 async function removeUserFolder(
-  options: SignOutWipeOptions,
+  options: Pick<SignOutWipeOptions, "getOpfsRoot">,
   userHash: string,
   result: SignOutWipeResult,
 ): Promise<void> {

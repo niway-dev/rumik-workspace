@@ -203,6 +203,38 @@ describe("leader endpoint and remote store", () => {
     expect(onRemoteStatus).toHaveBeenCalledWith({ state: "syncing" });
   });
 
+  it("tells the followers when the leader's replica failed for good", async () => {
+    const { endpoint } = leader("A");
+    endpoint.markReady();
+    const onLeaderFallback = vi.fn();
+    follower("B", { onLeaderFallback });
+    await settle();
+    endpoint.broadcastFallback("storage-full");
+    await settle();
+    expect(onLeaderFallback).toHaveBeenCalledWith("storage-full");
+    // A closed endpoint says nothing more.
+    endpoint.close();
+    endpoint.broadcastFallback("corrupt");
+    await settle();
+    expect(onLeaderFallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a leader-fallback from a leader it does not follow", async () => {
+    const { endpoint } = leader("A");
+    endpoint.markReady();
+    const onLeaderFallback = vi.fn();
+    follower("B", { onLeaderFallback });
+    await settle();
+    network.factoryFor("Z")(CHANNEL).postMessage({
+      protocolVersion: PROTOCOL_VERSION,
+      type: "leader-fallback",
+      leaderId: "Z",
+      reason: "corrupt",
+    });
+    await settle();
+    expect(onLeaderFallback).not.toHaveBeenCalled();
+  });
+
   it("rebuilds the leader's errors, including NewerSchemaError", async () => {
     const store = new MemoryLocalStore();
     store.getAccessState = () => Promise.reject(new NewerSchemaError(9, 1));

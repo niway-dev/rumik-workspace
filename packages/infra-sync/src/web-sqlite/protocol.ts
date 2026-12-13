@@ -134,6 +134,13 @@ export type ChannelMessage =
   | Versioned<{ type: "pong"; pingId: string; tabId: string; leaderId: string }>
   | Versioned<{ type: "store-changed"; leaderId: string; tables: string[] }>
   | Versioned<{ type: "sync-status"; leaderId: string; status: unknown }>
+  // The leader's replica failed for good mid-session (disk full, corrupt file) and it fell back to
+  // memory: followers must not queue for the lock and reopen the same file.
+  | Versioned<{
+      type: "leader-fallback";
+      leaderId: string;
+      reason: "storage-full" | "corrupt";
+    }>
   // either side
   | Versioned<{ type: "protocol-mismatch"; to?: string }>;
 

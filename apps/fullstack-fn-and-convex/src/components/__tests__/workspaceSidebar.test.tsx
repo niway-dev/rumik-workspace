@@ -13,12 +13,16 @@ import {
 
 /** Every live query the sidebar subscribed to. */
 const subscribed: string[] = [];
+/** When true, `listTeams` has not answered yet (`data` is `undefined`). */
+let liveTeamsPending = false;
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => {
     const name = getFunctionName(options.queryKey[1] as never);
     subscribed.push(name);
     const data: Record<string, unknown> = {
-      "teams:listTeams": [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }],
+      "teams:listTeams": liveTeamsPending
+        ? undefined
+        : [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }],
     };
     return { data: data[name], error: null };
   },
@@ -72,6 +76,25 @@ describe("workspace sidebar private drafts (AC16)", () => {
     expect(screen.getByText("Draft 2026-12-11")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(subscribed).not.toContain("changesets:listMyChangesets");
+  });
+
+  it("lists the draft from the replica's teams while listTeams has not answered", async () => {
+    liveTeamsPending = true;
+    try {
+      renderInSync(
+        <WorkspaceSidebar {...props} />,
+        await seed([
+          row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
+          changeset,
+          op("o1", 1),
+        ]),
+      );
+
+      expect(await screen.findByText("Private drafts")).toBeInTheDocument();
+      expect(screen.getByText("Draft 2026-12-11")).toBeInTheDocument();
+    } finally {
+      liveTeamsPending = false;
+    }
   });
 
   it("shows no drafts section for a draft with no ops", async () => {

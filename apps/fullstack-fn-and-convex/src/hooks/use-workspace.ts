@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
 import { env } from "@/env/client";
+import { wipeRevokedWorkspace } from "@/lib/sync/open-web-replica";
 import { forgetWorkspace, readWorkspaceHint, rememberWorkspaces } from "@/lib/sync/workspace-hint";
 
 type WorkspaceRole = "owner" | "admin" | "member";
@@ -20,7 +21,8 @@ const noopSubscribe = () => () => {};
  * Finds `slug` among the caller's workspaces. While the live query has no data yet, the id the
  * last live answer gave for this slug stands in (stale-while-revalidate), so a reload of a warm
  * workspace mounts the replica and paints cached rows before Convex answers. The stand-in never
- * grants more than `member`: the live role replaces it. `loading` when there is neither.
+ * grants more than `member`: the live role replaces it. `loading` when there is neither. A
+ * workspace the last answer listed and this one does not has its replica folder deleted.
  */
 export function useWorkspaceBySlug(slug: string): WorkspaceState {
   const { data } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
@@ -36,7 +38,12 @@ export function useWorkspaceBySlug(slug: string): WorkspaceState {
   );
   useEffect(() => {
     if (data === undefined || userId == null) return;
-    rememberWorkspaces(safeLocalStorage(), env.VITE_CONVEX_URL, userId, data);
+    const removed = rememberWorkspaces(safeLocalStorage(), env.VITE_CONVEX_URL, userId, data);
+    // A workspace the member no longer sees (removed or revoked while this browser was away) leaves
+    // its OPFS folder behind: delete it. Never throws, and waits for any lock another tab holds.
+    for (const workspaceId of removed) {
+      void wipeRevokedWorkspace({ deploymentUrl: env.VITE_CONVEX_URL, userId, workspaceId });
+    }
   }, [data, userId]);
 
   if (data === undefined) {

@@ -37,6 +37,11 @@ vi.mock("@rumik/sync-react", () => ({
   useReplicaScopes: () => (warmScopes === undefined ? undefined : { warm: warmScopes, ready: [] }),
 }));
 vi.mock("@/env/client", () => ({ env: { VITE_CONVEX_URL: "https://x.convex.cloud" } }));
+const wipeRevokedWorkspace = vi.fn(async () => ({ wiped: true }));
+vi.mock("@/lib/sync/open-web-replica", () => ({
+  wipeRevokedWorkspace: (...args: unknown[]) =>
+    (wipeRevokedWorkspace as (...a: unknown[]) => unknown)(...args),
+}));
 
 import { useTeamByKey, useWorkspaceBySlug } from "../use-workspace";
 import { readWorkspaceHint, rememberWorkspaces } from "@/lib/sync/workspace-hint";
@@ -50,6 +55,7 @@ const storage = {
 
 beforeEach(() => {
   stored.clear();
+  wipeRevokedWorkspace.mockClear();
   liveWorkspaces = undefined;
   liveTeams = undefined;
   replicaTeams = undefined;
@@ -91,6 +97,38 @@ describe("useWorkspaceBySlug", () => {
     liveWorkspaces = [];
     const { result } = renderHook(() => useWorkspaceBySlug("acme"));
     expect(result.current).toEqual({ status: "missing" });
+  });
+});
+
+describe("useWorkspaceBySlug: workspaces that left the live answer", () => {
+  it("wipes the replica folder of every workspace the last answer listed and this one does not", async () => {
+    rememberWorkspaces(storage, DEPLOYMENT, "user-1", [
+      { slug: "acme", workspaceId: "w1" },
+      { slug: "beta", workspaceId: "w2" },
+      { slug: "gamma", workspaceId: "w3" },
+    ]);
+    liveWorkspaces = [{ workspaceId: "w2", slug: "beta", name: "Beta", role: "member" }];
+    renderHook(() => useWorkspaceBySlug("beta"));
+    await waitFor(() => expect(wipeRevokedWorkspace).toHaveBeenCalledTimes(2));
+    const wiped = wipeRevokedWorkspace.mock.calls.map((call) => (call as unknown[])[0]);
+    expect(wiped).toEqual(
+      expect.arrayContaining([
+        { deploymentUrl: DEPLOYMENT, userId: "user-1", workspaceId: "w1" },
+        { deploymentUrl: DEPLOYMENT, userId: "user-1", workspaceId: "w3" },
+      ]),
+    );
+  });
+
+  it("wipes nothing while every remembered workspace is still listed, or before any answer", async () => {
+    rememberWorkspaces(storage, DEPLOYMENT, "user-1", [{ slug: "acme", workspaceId: "w1" }]);
+    const { rerender } = renderHook(() => useWorkspaceBySlug("acme"));
+    expect(wipeRevokedWorkspace).not.toHaveBeenCalled();
+    liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme", role: "member" }];
+    rerender();
+    await waitFor(() =>
+      expect(readWorkspaceHint(storage, DEPLOYMENT, "user-1", "acme")).toBe("w1"),
+    );
+    expect(wipeRevokedWorkspace).not.toHaveBeenCalled();
   });
 });
 
