@@ -66,10 +66,7 @@ export async function grantToTeam(
   }
   await loadTeam(ctx, access, input.granteeTeamId);
 
-  const existing = await ctx.sys.db
-    .query("docGrants")
-    .withIndex("by_ws_doc", (q) => q.eq("workspaceId", access.workspaceId).eq("docId", doc.id))
-    .collect();
+  const existing = await ctx.sys.docGrantRows(doc.id);
   const active = existing.filter((row) => row.archivedAt === undefined);
   const current = existing.find((row) => row.granteeTeamId === input.granteeTeamId);
   if (current !== undefined && current.archivedAt === undefined) {
@@ -107,21 +104,20 @@ export async function grantToTeam(
   if (current !== undefined) {
     // Revive: the scrubbed row gets its snapshot back.
     const rev = current.rev + 1;
-    await ctx.db.patch(current._id, {
-      archivedAt: undefined,
+    const revived = {
       role: input.role,
       grantedByMemberId: access.member.id,
       docNumber: doc.number,
       docTitle: doc.title,
       docSlug: doc.slug,
-      docIcon: doc.icon,
       docStatus: doc.status,
       sourceTeamId,
       sourceScopeKey: doc.scopeKey,
       rev,
       updatedAt: now,
-    });
-    const after = (await ctx.sys.db.get(current._id)) as Doc<"docGrants">;
+    };
+    await ctx.db.patch(current._id, { ...revived, archivedAt: undefined, docIcon: doc.icon });
+    const { archivedAt: _archived, ...live } = current;
     await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       operationId: meta.operationId,
       source: meta.source,
@@ -133,7 +129,15 @@ export async function grantToTeam(
       rootRev: rev,
       entityKind: "docGrant",
       entityId: current.id,
-      patch: { ...toLogicalRow("docGrants", after), archivedAt: null },
+      patch: {
+        ...toLogicalRow("docGrants", {
+          ...live,
+          ...revived,
+          ...(doc.icon === undefined ? {} : { docIcon: doc.icon }),
+        }),
+        archivedAt: null,
+        ...(doc.icon === undefined ? { docIcon: null } : {}),
+      },
     });
     return { grantId: current.id, rev };
   }

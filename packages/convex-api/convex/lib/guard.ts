@@ -242,6 +242,8 @@ export type Sys = {
    * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
    */
   revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
+  /** Every `docGrants` row of the doc, archived ones included (raw db: policy hides revoked rows). */
+  docGrantRows(docId: string): Promise<Doc<"docGrants">[]>;
   /** May the caller change the doc's body and comments (its scope's write rule, or an `edit` grant)? Raw db. */
   canWriteDoc(docId: string): Promise<boolean>;
   /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
@@ -349,6 +351,13 @@ function wrapCtx(
             ? await refreshGrantSnapshots(db, sysDb, access, doc)
             : 0;
         },
+        docGrantRows: (docId) =>
+          db
+            .query("docGrants")
+            .withIndex("by_ws_doc", (q) =>
+              q.eq("workspaceId", access.workspaceId).eq("docId", docId),
+            )
+            .collect(),
         revokeDocGrants: (docId, granteeTeamId) =>
           revokeGrants(db, sysDb, access, docId, granteeTeamId),
         canWriteDoc: async (docId) => {

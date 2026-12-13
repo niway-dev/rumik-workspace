@@ -512,9 +512,6 @@ export async function publishDoc(
 ): Promise<{ rev: number; otEpoch: number }> {
   requireMemberActor(access);
   const doc = await loadDoc(ctx, access, input.docId);
-  if (doc.scopeKey !== scopeKey.user(access.member.id)) {
-    throw appError("VALIDATION", "Only your own draft can be published", { field: "docId" });
-  }
   const toScope = await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
   if (toScope.startsWith("user:")) {
     throw appError("VALIDATION", "toScopeKey must be the workspace or a team scope", {
@@ -534,6 +531,9 @@ export async function publishDoc(
     scopeKey: toScope,
   });
   if (replay !== null) return { rev: replay.rootRev ?? doc.rev, otEpoch: doc.otEpoch };
+  if (doc.scopeKey !== scopeKey.user(access.member.id)) {
+    throw appError("VALIDATION", "Only your own draft can be published", { field: "docId" });
+  }
   requireLogicalId(input.operationId, "operationId");
   if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
   if (input.folderId !== undefined) {

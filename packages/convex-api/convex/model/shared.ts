@@ -21,6 +21,7 @@ export type WriteCtx = {
     canWriteDoc: (docId: string) => Promise<boolean>;
     refreshDocGrantSnapshots: (docId: string) => Promise<number>;
     revokeDocGrants: (docId: string, granteeTeamId?: string) => Promise<number>;
+    docGrantRows: (docId: string) => Promise<Doc<"docGrants">[]>;
     teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
     clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;

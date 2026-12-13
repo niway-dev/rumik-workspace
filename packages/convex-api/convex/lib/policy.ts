@@ -385,8 +385,9 @@ export const policy: Policy = {
   // revoked. Only a member of the source scope writes it; an agent never grants or revokes.
   docGrants: {
     mode: "rule",
-    read: (a, row) =>
-      (canRead(a, row.scopeKey) || canRead(a, row.sourceScopeKey)) && row.archivedAt === undefined,
+    // A revoked row stays readable: it is scrubbed (no title, slug or icon), and the source's
+    // writers must still reach it to revive it on a re-grant.
+    read: (a, row) => canRead(a, row.scopeKey) || canRead(a, row.sourceScopeKey),
     insert: (a, row) =>
       allow(
         a.actor.kind === "member" && canWrite(a, row.sourceScopeKey),

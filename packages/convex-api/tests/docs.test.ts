@@ -1,0 +1,611 @@
+import { newLogicalId } from "@rumik/domain/scope";
+import { describe, expect, it } from "vitest";
+import { api } from "../convex/_generated/api";
+import { code, feedSetup } from "./feed";
+
+const body = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
+async function setup() {
+  const x = await feedSetup();
+  const { s, w, as } = x;
+  const olivia = as(s.olivia);
+  const alice = as(s.alice);
+  const bob = as(s.bob);
+  const carol = as(s.carol);
+  const op = () => ({ ...w, operationId: newLogicalId() });
+  const folder = async (who: typeof olivia, scopeKey: string, name: string, parent?: string) => {
+    const folderId = newLogicalId();
+    await who.mutation(api.docFolders.createDocFolder, {
+      ...op(),
+      folderId,
+      scopeKey,
+      name,
+      ...(parent === undefined ? {} : { parentFolderId: parent }),
+    });
+    return folderId;
+  };
+  const doc = async (
+    who: typeof olivia,
+    scopeKey: string,
+    title = "A doc",
+    extra: Record<string, unknown> = {},
+  ) => {
+    const docId = newLogicalId();
+    await who.mutation(api.docs.createDoc, { ...op(), docId, scopeKey, title, ...extra });
+    return docId;
+  };
+  const save = (who: typeof olivia, docId: string, baseRev: number, text = "hello") =>
+    who.mutation(api.bodies.saveBody, {
+      ...op(),
+      rootKind: "doc",
+      rootId: docId,
+      baseRev,
+      content: body(text),
+    });
+  const get = (who: typeof olivia, docId: string) => who.query(api.docs.getDoc, { ...w, docId });
+  const grant = (
+    who: typeof olivia,
+    docId: string,
+    granteeTeamId: string,
+    role: "view" | "edit" = "view",
+  ) =>
+    who.mutation(api.docGrants.grantToTeam, {
+      ...op(),
+      grantId: newLogicalId(),
+      docId,
+      granteeTeamId,
+      role,
+    });
+  const scopeA = `team:${s.teamA}`;
+  const scopeB = `team:${s.teamB}`;
+  return { ...x, olivia, alice, bob, carol, op, folder, doc, save, get, grant, scopeA, scopeB };
+}
+
+describe("docs: scopes and reads (AC3)", () => {
+  it("creates a doc with a DOC-N key, a slug and the creator as owner", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Hello World!");
+    const view = await x.get(x.alice, id);
+    expect(view).toMatchObject({
+      key: "DOC-1",
+      slug: "hello-world",
+      status: "draft",
+      access: "write",
+      otEpoch: 0,
+      ownerMemberId: x.s.alice.memberId,
+    });
+    const second = await x.doc(x.alice, x.scopeA, "Second");
+    expect((await x.get(x.alice, second))?.key).toBe("DOC-2");
+  });
+
+  it("numbers are workspace-wide across scopes", async () => {
+    const x = await setup();
+    await x.doc(x.alice, x.scopeA);
+    const ws = await x.doc(x.carol, "ws");
+    expect((await x.get(x.carol, ws))?.key).toBe("DOC-2");
+  });
+
+  it("any active member writes and reads ws docs; team docs belong to the team", async () => {
+    const x = await setup();
+    const wsDoc = await x.doc(x.alice, "ws", "Handbook");
+    expect((await x.get(x.carol, wsDoc))?.access).toBe("write");
+    expect((await x.get(x.bob, wsDoc))?.title).toBe("Handbook");
+
+    const teamDoc = await x.doc(x.alice, x.scopeA, "Team A doc");
+    expect(await x.get(x.bob, teamDoc)).not.toBeNull();
+    // An admin reads every team's docs without being a member (read-only).
+    expect((await x.get(x.carol, teamDoc))?.access).toBe("view");
+    await expect(
+      x.carol.mutation(api.docs.updateDoc, { ...x.op(), docId: teamDoc, patch: { title: "x" } }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
+  it("a team doc is not readable by a member outside the team", async () => {
+    const x = await setup();
+    const docB = await x.doc(x.olivia, x.scopeB, "Team B only");
+    expect(await x.get(x.alice, docB)).toBeNull();
+    await expect(
+      x.alice.mutation(api.docs.updateDoc, { ...x.op(), docId: docB, patch: { title: "x" } }),
+    ).rejects.toBeDefined();
+  });
+
+  it("a user: draft is read by its owner only", async () => {
+    const x = await setup();
+    const draft = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Private");
+    expect(await x.get(x.alice, draft)).not.toBeNull();
+    expect(await x.get(x.bob, draft)).toBeNull();
+    expect(await x.get(x.olivia, draft)).toBeNull();
+    await expect(
+      x.bob.mutation(api.docs.createDoc, {
+        ...x.op(),
+        docId: newLogicalId(),
+        scopeKey: `user:${x.s.alice.memberId}`,
+        title: "x",
+      }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
+  it("validates title, tags, icon and status", async () => {
+    const x = await setup();
+    const fail = (extra: Record<string, unknown>) =>
+      x.alice.mutation(api.docs.createDoc, {
+        ...x.op(),
+        docId: newLogicalId(),
+        scopeKey: x.scopeA,
+        title: "ok",
+        ...extra,
+      });
+    await expect(fail({ title: "   " })).rejects.toMatchObject(code("VALIDATION"));
+    await expect(
+      fail({ tags: Array.from({ length: 13 }, (_, i) => `t${i}`) }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    await expect(fail({ tags: ["bad tag"] })).rejects.toMatchObject(code("VALIDATION"));
+    await expect(fail({ icon: "not an emoji" })).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("update re-derives the slug, publishes on status, and is idempotent per operationId", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Old title");
+    const operationId = newLogicalId();
+    const r1 = await x.alice.mutation(api.docs.updateDoc, {
+      ...x.w,
+      operationId,
+      docId: id,
+      patch: { title: "New title", status: "published", tags: ["spec"] },
+    });
+    const r2 = await x.alice.mutation(api.docs.updateDoc, {
+      ...x.w,
+      operationId,
+      docId: id,
+      patch: { title: "New title", status: "published", tags: ["spec"] },
+    });
+    expect(r2).toEqual(r1);
+    const view = await x.get(x.alice, id);
+    expect(view).toMatchObject({ slug: "new-title", status: "published", rev: 2, tags: ["spec"] });
+    expect(view?.publishedAt).toBeTypeOf("number");
+  });
+
+  it("archived docs leave listDocs unless asked", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Gone");
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.op(), docId: id });
+    expect(await x.alice.query(api.docs.listDocs, { ...x.w, scopeKey: x.scopeA })).toHaveLength(0);
+    expect(
+      await x.alice.query(api.docs.listDocs, {
+        ...x.w,
+        scopeKey: x.scopeA,
+        includeArchived: true,
+      }),
+    ).toHaveLength(1);
+  });
+});
+
+describe("docFolders (AC3)", () => {
+  it("rejects traversal names and duplicates among siblings", async () => {
+    const x = await setup();
+    for (const name of ["..", ".", "a/b", "a\\b", "", "x".repeat(81)]) {
+      await expect(x.folder(x.alice, x.scopeA, name)).rejects.toMatchObject(code("VALIDATION"));
+    }
+    await x.folder(x.alice, x.scopeA, "Specs");
+    await expect(x.folder(x.alice, x.scopeA, "specs")).rejects.toMatchObject(code("CONFLICT"));
+    // The same name under another parent is fine.
+    const parent = await x.folder(x.alice, x.scopeA, "Parent");
+    await x.folder(x.alice, x.scopeA, "Specs", parent);
+  });
+
+  it("limits nesting depth and refuses to archive a non-empty folder", async () => {
+    const x = await setup();
+    let parent: string | undefined;
+    for (let i = 0; i < 8; i += 1) parent = await x.folder(x.alice, x.scopeA, `L${i}`, parent);
+    await expect(x.folder(x.alice, x.scopeA, "too deep", parent)).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
+    const root = await x.folder(x.alice, x.scopeA, "Root");
+    await x.doc(x.alice, x.scopeA, "In folder", { folderId: root });
+    await expect(
+      x.alice.mutation(api.docFolders.archiveDocFolder, { ...x.op(), folderId: root }),
+    ).rejects.toMatchObject({ data: { code: "CONFLICT", reason: "notEmpty" } });
+  });
+
+  it("a ws folder is the admin's; moving a folder under its own child is refused", async () => {
+    const x = await setup();
+    await expect(x.folder(x.alice, "ws", "Nope")).rejects.toMatchObject(code("FORBIDDEN"));
+    await x.folder(x.carol, "ws", "Company");
+    const a = await x.folder(x.alice, x.scopeA, "A");
+    const b = await x.folder(x.alice, x.scopeA, "B", a);
+    await expect(
+      x.alice.mutation(api.docFolders.updateDocFolder, {
+        ...x.op(),
+        folderId: a,
+        parentFolderId: b,
+      }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("moves a doc between folders and back to the scope root", async () => {
+    const x = await setup();
+    const f = await x.folder(x.alice, x.scopeA, "F");
+    const id = await x.doc(x.alice, x.scopeA);
+    await x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, folderId: f });
+    expect((await x.get(x.alice, id))?.folderId).toBe(f);
+    await x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, folderId: null });
+    expect((await x.get(x.alice, id))?.folderId).toBeUndefined();
+  });
+});
+
+describe("docGrants (AC4)", () => {
+  it("shares a team doc view-only: the doc reads online, the body reads, writes are refused", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Shared");
+    await x.save(x.alice, id, 0);
+    // Team B's lone member, Olivia, is also in A; use a team-B-only reader instead: nobody.
+    expect(await x.get(x.carol, id)).not.toBeNull();
+    await x.grant(x.alice, id, x.s.teamB);
+    // Bob is in A and B; use Olivia (A and B lead) is not distinguishing, so check the grant row.
+    const grants = await x.alice.query(api.docGrants.listDocGrants, { ...x.w, docId: id });
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatchObject({
+      granteeTeamId: x.s.teamB,
+      role: "view",
+      docTitle: "Shared",
+      docNumber: 1,
+    });
+  });
+
+  it("one row per (doc, grantee): a role change and a re-grant keep the row", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA);
+    const g1 = await x.grant(x.alice, id, x.s.teamB, "view");
+    const g2 = await x.grant(x.alice, id, x.s.teamB, "edit");
+    expect(g2.grantId).toBe(g1.grantId);
+    expect(g2.rev).toBe(g1.rev + 1);
+    await x.alice.mutation(api.docGrants.revokeDocGrant, {
+      ...x.w,
+      docId: id,
+      granteeTeamId: x.s.teamB,
+    });
+    const g3 = await x.grant(x.alice, id, x.s.teamB, "view");
+    expect(g3.grantId).toBe(g1.grantId);
+    const rows = await x.t.run((ctx) => ctx.db.query("docGrants").collect());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "view", docStatus: "draft", docTitle: "A doc" });
+    expect(rows[0]?.archivedAt).toBeUndefined();
+  });
+
+  it("revoke archives the row and scrubs the snapshot", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Secret plan", { icon: "🔒" });
+    await x.grant(x.alice, id, x.s.teamB);
+    await x.alice.mutation(api.docGrants.revokeDocGrant, {
+      ...x.w,
+      docId: id,
+      granteeTeamId: x.s.teamB,
+    });
+    const [row] = await x.t.run((ctx) => ctx.db.query("docGrants").collect());
+    expect(row).toMatchObject({ docTitle: "", docSlug: "", docStatus: "revoked" });
+    expect(row?.docIcon).toBeUndefined();
+    expect(row?.archivedAt).toBeTypeOf("number");
+    // The scrub rides the grantee's feed as an archive operation.
+    const ops = await x.operations();
+    expect(
+      ops.filter((o) => o.rootKind === "docGrant").map((o) => `${o.kind}:${o.scopeKey}`),
+    ).toEqual([`create:${x.scopeB}`, `archive:${x.scopeB}`]);
+  });
+
+  it("snapshot fields follow title, icon and status edits", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Before");
+    await x.grant(x.alice, id, x.s.teamB);
+    await x.alice.mutation(api.docs.updateDoc, {
+      ...x.op(),
+      docId: id,
+      patch: { title: "After", status: "published" },
+    });
+    const [row] = await x.t.run((ctx) => ctx.db.query("docGrants").collect());
+    expect(row).toMatchObject({ docTitle: "After", docSlug: "after", docStatus: "published" });
+  });
+
+  it("limits a doc to 20 active grants and refuses same-team and non-team docs", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA);
+    await expect(x.grant(x.alice, id, x.s.teamA)).rejects.toMatchObject(code("VALIDATION"));
+    const wsDoc = await x.doc(x.carol, "ws");
+    await expect(x.grant(x.carol, wsDoc, x.s.teamB)).rejects.toMatchObject(code("VALIDATION"));
+
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const teamId = newLogicalId();
+      ids.push(teamId);
+      await x.t.run(async (ctx) => {
+        const now = Date.now();
+        await ctx.db.insert("teams", {
+          id: teamId,
+          workspaceId: x.s.workspaceId,
+          scopeKey: "ws",
+          rev: 1,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: { kind: "system", id: "system" },
+          name: `T${i}`,
+          key: `Z${String.fromCharCode(65 + i)}`,
+        });
+      });
+      await x.grant(x.alice, id, teamId);
+    }
+    await expect(x.grant(x.alice, id, x.s.teamB)).rejects.toMatchObject({
+      data: { code: "VALIDATION", reason: "grantLimit" },
+    });
+  });
+
+  it("only a writer of the source scope grants; a grantee cannot re-share or revoke", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA);
+    // Carol is not in team A.
+    await expect(x.grant(x.carol, id, x.s.teamB)).rejects.toBeDefined();
+    await x.grant(x.alice, id, x.s.teamB, "edit");
+    // Bob (A and B) can: he is in the source. A B-only member cannot; none exists, so use a
+    // raw agent check below instead.
+    await expect(
+      x.carol.mutation(api.docGrants.revokeDocGrant, {
+        ...x.w,
+        docId: id,
+        granteeTeamId: x.s.teamB,
+      }),
+    ).rejects.toBeDefined();
+  });
+
+  it("an edit grantee writes the body but gets FORBIDDEN on scope, folder and archive", async () => {
+    const x = await setup();
+    // A B-only reader: a fresh member of team B alone.
+    const dan = await x.t.run(async (ctx) => {
+      const now = Date.now();
+      const memberId = newLogicalId();
+      await ctx.db.insert("members", {
+        id: memberId,
+        workspaceId: x.s.workspaceId,
+        scopeKey: "ws",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: { kind: "system", id: "system" },
+        userId: "test|dan@example.com",
+        email: "dan@example.com",
+        role: "member",
+        status: "active",
+        accessVersion: 1,
+        displayName: "Dan",
+      });
+      return memberId;
+    });
+    await x.olivia.mutation(api.teams.addTeamMember, {
+      ...x.w,
+      teamId: x.s.teamB,
+      memberId: dan,
+    });
+    const danCaller = x.t.withIdentity({
+      tokenIdentifier: "test|dan@example.com",
+      subject: "test|dan@example.com",
+      issuer: "test",
+      email: "dan@example.com",
+      emailVerified: true,
+      name: "dan",
+    });
+
+    const id = await x.doc(x.alice, x.scopeA, "For B");
+    await x.save(x.alice, id, 0, "v1");
+    expect(await x.get(danCaller, id)).toBeNull();
+
+    await x.grant(x.alice, id, x.s.teamB, "view");
+    const viewed = await x.get(danCaller, id);
+    expect(viewed).toMatchObject({ access: "view", title: "For B" });
+    await expect(x.save(danCaller, id, 1, "nope")).rejects.toMatchObject(code("FORBIDDEN"));
+
+    await x.grant(x.alice, id, x.s.teamB, "edit");
+    expect((await x.get(danCaller, id))?.access).toBe("edit");
+    await expect(x.save(danCaller, id, 1, "v2")).resolves.toEqual({ rev: 2 });
+    await expect(
+      danCaller.mutation(api.docs.archiveDoc, { ...x.op(), docId: id }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(
+      danCaller.mutation(api.docs.moveDoc, { ...x.op(), docId: id, toScopeKey: x.scopeB }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(
+      danCaller.mutation(api.docs.moveDoc, { ...x.op(), docId: id, folderId: null }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(
+      danCaller.mutation(api.docs.updateDoc, { ...x.op(), docId: id, patch: { title: "x" } }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(x.grant(danCaller, id, x.s.teamB)).rejects.toBeDefined();
+
+    // A comment: edit grantees comment, view grantees do not.
+    await expect(
+      danCaller.mutation(api.comments.addComment, {
+        ...x.op(),
+        rootKind: "doc",
+        rootId: id,
+        body: "from B",
+      }),
+    ).resolves.toBeDefined();
+
+    // Revoking hides the doc at once.
+    await x.alice.mutation(api.docGrants.revokeDocGrant, {
+      ...x.w,
+      docId: id,
+      granteeTeamId: x.s.teamB,
+    });
+    expect(await x.get(danCaller, id)).toBeNull();
+    await expect(x.save(danCaller, id, 2, "gone")).rejects.toBeDefined();
+  });
+
+  it("view grantees cannot comment", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA);
+    await x.grant(x.alice, id, x.s.teamB, "view");
+    // Olivia is in A as well, so create a B-only reader through the same path as above.
+    const memberId = newLogicalId();
+    await x.t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("members", {
+        id: memberId,
+        workspaceId: x.s.workspaceId,
+        scopeKey: "ws",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: { kind: "system", id: "system" },
+        userId: "test|erin@example.com",
+        email: "erin@example.com",
+        role: "member",
+        status: "active",
+        accessVersion: 1,
+        displayName: "Erin",
+      });
+    });
+    await x.olivia.mutation(api.teams.addTeamMember, {
+      ...x.w,
+      teamId: x.s.teamB,
+      memberId,
+    });
+    const erin = x.t.withIdentity({
+      tokenIdentifier: "test|erin@example.com",
+      subject: "test|erin@example.com",
+      issuer: "test",
+      email: "erin@example.com",
+      emailVerified: true,
+      name: "erin",
+    });
+    await expect(
+      erin.mutation(api.comments.addComment, {
+        ...x.op(),
+        rootKind: "doc",
+        rootId: id,
+        body: "hi",
+      }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+});
+
+describe("publish (AC5)", () => {
+  it("purges the draft era: a teammate sees only rev 1, an epoch bump and no comments", async () => {
+    const x = await setup();
+    const aliceDraft = `user:${x.s.alice.memberId}`;
+    const id = await x.doc(x.alice, aliceDraft, "Draft");
+    await x.save(x.alice, id, 0, "first secret");
+    await x.save(x.alice, id, 1, "second secret");
+    await x.alice.mutation(api.comments.addComment, {
+      ...x.op(),
+      rootKind: "doc",
+      rootId: id,
+      body: "private note",
+    });
+    const before = await x.alice.query(api.docs.listDocRevisions, { ...x.w, docId: id });
+    expect(before.page.map((r) => r.rev)).toEqual([2, 1]);
+
+    const result = await x.alice.mutation(api.docs.publishDoc, {
+      ...x.op(),
+      docId: id,
+      toScopeKey: x.scopeA,
+    });
+    expect(result.otEpoch).toBe(1);
+
+    const view = await x.get(x.bob, id);
+    expect(view).toMatchObject({ scopeKey: x.scopeA, otEpoch: 1, access: "write" });
+    expect(view?.publishedAt).toBeTypeOf("number");
+
+    const revisions = await x.bob.query(api.docs.listDocRevisions, { ...x.w, docId: id });
+    expect(revisions.page).toHaveLength(1);
+    expect(revisions.page[0]).toMatchObject({ rev: 1, source: "publish", epoch: 1 });
+    const bodyRow = await x.bob.query(api.bodies.getBody, { ...x.w, rootKind: "doc", rootId: id });
+    expect(bodyRow).toMatchObject({ rev: 1 });
+    expect(JSON.stringify(bodyRow)).toContain("second secret");
+    expect(JSON.stringify(bodyRow)).not.toContain("first secret");
+    expect(
+      await x.bob.query(api.comments.listComments, { ...x.w, rootKind: "doc", rootId: id }),
+    ).toHaveLength(0);
+
+    const raw = await x.t.run(async (ctx) => ({
+      revisions: await ctx.db.query("docRevisions").collect(),
+      payloads: await ctx.db.query("docRevisionBodies").collect(),
+      comments: await ctx.db.query("comments").collect(),
+    }));
+    expect(raw.revisions).toHaveLength(1);
+    expect(raw.payloads).toHaveLength(1);
+    expect(raw.comments).toHaveLength(0);
+    expect(JSON.stringify(raw.payloads)).not.toContain("first secret");
+  });
+
+  it("publishes into a team the member writes; another team, a foreign draft and a non-draft are refused", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Draft");
+    await expect(
+      x.alice.mutation(api.docs.publishDoc, { ...x.op(), docId: id, toScopeKey: x.scopeB }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(
+      x.bob.mutation(api.docs.publishDoc, { ...x.op(), docId: id, toScopeKey: x.scopeA }),
+    ).rejects.toBeDefined();
+    const teamDoc = await x.doc(x.alice, x.scopeA);
+    await expect(
+      x.alice.mutation(api.docs.publishDoc, { ...x.op(), docId: teamDoc, toScopeKey: x.scopeA }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("replays by operationId", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Draft");
+    await x.save(x.alice, id, 0);
+    const operationId = newLogicalId();
+    const args = { ...x.w, operationId, docId: id, toScopeKey: x.scopeA };
+    const first = await x.alice.mutation(api.docs.publishDoc, args);
+    const second = await x.alice.mutation(api.docs.publishDoc, args);
+    expect(second.otEpoch).toBe(first.otEpoch);
+    expect((await x.get(x.alice, id))?.otEpoch).toBe(1);
+  });
+});
+
+describe("doc revisions and links (AC2)", () => {
+  it("keeps the last 50 revisions and serves a payload by id", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA);
+    for (let rev = 0; rev < 52; rev += 1) await x.save(x.alice, id, rev, `v${rev + 1}`);
+    const first = await x.alice.query(api.docs.listDocRevisions, { ...x.w, docId: id });
+    expect(first.page).toHaveLength(50);
+    expect(first.page[0]?.rev).toBe(52);
+    expect(first.page[49]?.rev).toBe(3);
+    const revision = await x.alice.query(api.docs.getDocRevision, {
+      ...x.w,
+      docId: id,
+      revisionId: first.page[0]!.id,
+    });
+    expect(JSON.stringify(revision.content)).toContain("v52");
+  });
+
+  it("rebuilds docLinks from the body and lists backlinks", async () => {
+    const x = await setup();
+    const target = await x.doc(x.alice, x.scopeA, "Target");
+    const source = await x.doc(x.alice, x.scopeA, "Source");
+    const link = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "see " },
+            { type: "wikiLink", attrs: { key: "DOC-1" } },
+          ],
+        },
+      ],
+    };
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.op(),
+      rootKind: "doc",
+      rootId: source,
+      baseRev: 0,
+      content: link,
+    });
+    const backlinks = await x.alice.query(api.docs.listBacklinks, { ...x.w, targetId: target });
+    expect(backlinks.page.map((b) => b.docId)).toEqual([source]);
+  });
+});

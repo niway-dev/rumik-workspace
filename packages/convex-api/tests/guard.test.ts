@@ -1064,6 +1064,7 @@ describe("wrappers at runtime", () => {
         "canWriteDoc",
         "clearUnreadableSpecDocLinks",
         "db",
+        "docGrantRows",
         "refreshDocGrantSnapshots",
         "revokeAgentKeysOfMember",
         "revokeDocGrants",
