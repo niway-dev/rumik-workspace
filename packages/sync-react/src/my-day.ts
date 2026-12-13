@@ -228,3 +228,30 @@ export function useMyDay(view: MyDayView): MyDay {
     };
   }, [ready, clock, zone, view]);
 }
+
+const dayFormat = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** The English heading of a day group: "Overdue", "Today", "Tomorrow", "Thu, Dec 17", "In progress". */
+export function dayGroupHeading(group: {
+  kind: DayGroup<MyDayItem>["kind"];
+  date?: string;
+}): string {
+  switch (group.kind) {
+    case "overdue":
+      return "Overdue";
+    case "today":
+      return "Today";
+    case "tomorrow":
+      return "Tomorrow";
+    case "in-progress":
+      return "In progress";
+    case "day":
+      // The civil date is formatted as UTC midnight so the member's zone cannot move it.
+      return group.date === undefined ? "" : dayFormat.format(new Date(`${group.date}T00:00:00Z`));
+  }
+}

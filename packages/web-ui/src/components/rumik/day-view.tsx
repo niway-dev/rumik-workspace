@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { IssueItemProps } from "./issue-card";
 import { IssueRow } from "./issue-row";
+import type { LeaseChipProps } from "./lease-chip";
+import type { Priority } from "./priority-icon";
+import type { StatusCategory } from "./status-glyph";
 
 const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "12px 0" },
@@ -62,4 +65,45 @@ export function DayView({ groups, syncing = false, emptyMessage, notice }: DayVi
       ))}
     </div>
   );
+}
+
+/** What a day view needs of an issue; `MyDayItem` of `@rumik/sync-react` fits it. */
+export type DayViewSource = {
+  id: string;
+  key: string | null;
+  title: string;
+  unsynced: boolean;
+  statusName: string;
+  statusCategory: StatusCategory | null;
+  priority: number;
+  lease: LeaseChipProps | null;
+};
+
+const isPriority = (value: number): value is Priority =>
+  Number.isInteger(value) && value >= 0 && value <= 4;
+
+/** Turns day groups of the sync layer into the rows `DayView` draws. */
+export function toDayViewGroups<T extends DayViewSource, G extends { id: string; items: T[] }>(
+  groups: readonly G[],
+  headingOf: (group: G) => string,
+  onOpen: (item: T) => void,
+): DayViewGroup[] {
+  return groups.map((group) => ({
+    id: group.id,
+    heading: headingOf(group),
+    items: group.items.map((item) => ({
+      id: item.id,
+      issueKey: item.key,
+      title: item.title,
+      statusCategory: item.statusCategory ?? "unstarted",
+      statusName: item.statusName,
+      priority: isPriority(item.priority) ? item.priority : 0,
+      labels: [],
+      // Every row is the viewer's own, so the avatar would repeat on each line.
+      assigneeName: null,
+      unsynced: item.unsynced,
+      lease: item.lease,
+      onOpen: () => onOpen(item),
+    })),
+  }));
 }

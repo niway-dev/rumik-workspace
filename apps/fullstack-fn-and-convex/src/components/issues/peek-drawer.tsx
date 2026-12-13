@@ -15,6 +15,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueDateFields,
   LeaseChip,
   PriorityIcon,
   StatusGlyph,
@@ -126,6 +127,8 @@ type Patch = {
   priority?: number;
   assigneeMemberId?: string | null;
   labelIds?: string[];
+  startDate?: string | null;
+  dueDate?: string | null;
 };
 
 type Props = {
@@ -425,9 +428,12 @@ function PeekBody({
 
         <dt {...stylex.props(styles.label)}>Dates</dt>
         <dd {...stylex.props(styles.value)}>
-          {view.startDate || view.dueDate
-            ? `${view.startDate ?? "…"} → ${view.dueDate ?? "…"}`
-            : "No dates"}
+          <IssueDateFields
+            startDate={view.startDate ?? null}
+            dueDate={view.dueDate ?? null}
+            disabled={readOnly}
+            onChange={save}
+          />
         </dd>
       </dl>
 

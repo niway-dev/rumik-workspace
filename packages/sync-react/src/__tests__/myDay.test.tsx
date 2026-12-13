@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { SyncContextProvider, useMemberPrefs, useMyDay } from "../index";
+import { SyncContextProvider, dayGroupHeading, useMemberPrefs, useMyDay } from "../index";
 
 type Seed = {
   /** Scopes in the access state; default `ws`, `user:M`, `team:T`. */
@@ -516,5 +516,15 @@ describe("useMemberPrefs (AC26)", () => {
     await until(() => expect(result.current.ready).toBe(true));
     await expect(result.current.setTimezone("Not/AZone")).rejects.toThrow(/time zone/i);
     expect(writes).toHaveLength(0);
+  });
+});
+
+describe("dayGroupHeading", () => {
+  it("names each kind and formats a day without moving it across zones", () => {
+    expect(dayGroupHeading({ kind: "overdue" })).toBe("Overdue");
+    expect(dayGroupHeading({ kind: "today" })).toBe("Today");
+    expect(dayGroupHeading({ kind: "tomorrow" })).toBe("Tomorrow");
+    expect(dayGroupHeading({ kind: "in-progress" })).toBe("In progress");
+    expect(dayGroupHeading({ kind: "day", date: "2026-12-17" })).toBe("Thu, Dec 17");
   });
 });

@@ -66,10 +66,17 @@ export type {
 export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
 export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
 export { SyncFooter, footerStateOf, formatLastSynced } from "./components/rumik/sync-footer";
-export { DayView } from "./components/rumik/day-view";
-export type { DayViewGroup, DayViewItem, DayViewProps } from "./components/rumik/day-view";
+export { DayView, toDayViewGroups } from "./components/rumik/day-view";
+export type {
+  DayViewGroup,
+  DayViewItem,
+  DayViewProps,
+  DayViewSource,
+} from "./components/rumik/day-view";
 export { IssueDateFields } from "./components/rumik/issue-date-fields";
 export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
+export { PreferencesForm } from "./components/rumik/preferences-form";
+export type { PreferencesFormProps } from "./components/rumik/preferences-form";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities

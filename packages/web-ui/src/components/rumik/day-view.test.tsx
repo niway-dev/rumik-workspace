@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { DayView, type DayViewGroup } from "./day-view";
+import { DayView, toDayViewGroups, type DayViewGroup } from "./day-view";
 import { IssueDateFields } from "./issue-date-fields";
 import { SyncFooter, formatLastSynced } from "./sync-footer";
 
@@ -198,5 +198,34 @@ describe("SyncFooter last synced line (AC24)", () => {
     );
     expect(screen.queryByText(/Last synced|Never synced/)).toBeNull();
     expect(within(document.body).getByRole("status")).toHaveTextContent("Offline");
+  });
+});
+
+describe("toDayViewGroups", () => {
+  const source = (over: Record<string, unknown> = {}) => ({
+    id: "i1",
+    key: "RUM-1",
+    title: "One",
+    unsynced: false,
+    statusName: "Todo",
+    statusCategory: null,
+    priority: 9,
+    lease: null,
+    ...over,
+  });
+
+  it("maps rows, falls back on an unknown status or priority, and opens the source", () => {
+    const open = vi.fn();
+    const one = source();
+    const [group] = toDayViewGroups([{ id: "today", items: [one] }], (g) => `H-${g.id}`, open);
+    expect(group).toMatchObject({ id: "today", heading: "H-today" });
+    expect(group!.items[0]).toMatchObject({
+      issueKey: "RUM-1",
+      statusCategory: "unstarted",
+      priority: 0,
+      assigneeName: null,
+    });
+    group!.items[0]!.onOpen();
+    expect(open).toHaveBeenCalledWith(one);
   });
 });
