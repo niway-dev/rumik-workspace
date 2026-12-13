@@ -29,6 +29,10 @@ export type ItemView = {
   labels: { name: string; color: string }[];
   assigneeMemberId: string | null;
   assigneeName: string | null;
+  projectId: string | null;
+  /** When the row was created and last changed (ms); a row without them has neither. */
+  createdAt?: number;
+  updatedAt?: number;
   /** Civil dates `YYYY-MM-DD`, or `null` when unset. */
   startDate: string | null;
   dueDate: string | null;
@@ -135,6 +139,9 @@ export function toItemView(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    projectId: typeof data.projectId === "string" ? data.projectId : null,
+    ...(typeof data.createdAt === "number" ? { createdAt: data.createdAt } : {}),
+    ...(typeof data.updatedAt === "number" ? { updatedAt: data.updatedAt } : {}),
     startDate: typeof data.startDate === "string" ? data.startDate : null,
     dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
     sortKey: str(data.sortKey),
@@ -209,6 +216,11 @@ export function toIssueLike(item: ItemView, rev: number): IssueLike {
     priority: item.priority,
     labelIds: item.labelIds,
     ...(item.assigneeMemberId === null ? {} : { assigneeMemberId: item.assigneeMemberId }),
+    ...(item.projectId === null ? {} : { projectId: item.projectId }),
+    ...(item.startDate === null ? {} : { startDate: item.startDate }),
+    ...(item.dueDate === null ? {} : { dueDate: item.dueDate }),
+    ...(item.createdAt === undefined ? {} : { createdAt: item.createdAt }),
+    ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
     rev,
     sortKey: item.sortKey,
   };

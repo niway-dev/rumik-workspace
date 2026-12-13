@@ -57,6 +57,45 @@ describe("my-day locations", () => {
   });
 });
 
+describe("team locations with a view", () => {
+  const onView = (view: string, teamId = "t1", peekIssueId: string | null = null) =>
+    ({ ...team(teamId, peekIssueId), view }) as DesktopLocation;
+
+  it("deduplicates per view: two views of one team are two tabs", () => {
+    expect(dedupKey(onView("active"))).toBe("team:t1:view:active");
+    expect(dedupKey(onView("active"))).not.toBe(dedupKey(onView("my-active-work")));
+    expect(dedupKey(onView("active"))).not.toBe(dedupKey(team("t1")));
+    expect(dedupKey(onView("active"))).not.toBe(dedupKey(onView("active", "t2")));
+  });
+
+  it("still keys an open peek by its issue, whatever the view", () => {
+    expect(dedupKey(onView("active", "t1", "i9"))).toBe("issue:i9");
+  });
+
+  it("keeps the root on the team, so a pinned tab can change view inside it", () => {
+    expect(rootKey(onView("active"))).toBe(rootKey(team("t1")));
+    expect(rootKey(onView("active"))).toBe(rootKey(onView("mine")));
+  });
+
+  it("compares the view", () => {
+    expect(sameLocation(onView("a"), onView("a"))).toBe(true);
+    expect(sameLocation(onView("a"), onView("b"))).toBe(false);
+    expect(sameLocation(onView("a"), team("t1"))).toBe(false);
+    expect(sameLocation(team("t1"), team("t1"))).toBe(true);
+  });
+
+  it("parses a stored view and rebuilds the location without it when it is not a string", () => {
+    const stored = { kind: "team-issues", teamId: "t", layout: "list", peekIssueId: null };
+    expect(parseLocation({ ...stored, view: "saved-1" })).toEqual({ ...stored, view: "saved-1" });
+    for (const view of [3, null, {}, ["x"], true, ""]) {
+      const parsed = parseLocation({ ...stored, view });
+      expect(parsed).toEqual(stored);
+      expect(parsed).not.toHaveProperty("view");
+    }
+    expect(parseLocation(stored)).not.toHaveProperty("view");
+  });
+});
+
 describe("rootKey", () => {
   it("is the team for any peek or layout of it", () => {
     expect(rootKey(team("t1", "i9"))).toBe(

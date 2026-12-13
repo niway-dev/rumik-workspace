@@ -61,3 +61,19 @@ export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
 export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
 export type { MemberPrefs, PrefsSnapshot } from "./member-prefs";
+export {
+  NEWER_VERSION_MESSAGE,
+  toSavedView,
+  useViewActions,
+  useViewEvalContext,
+  useViews,
+} from "./views";
+export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
+export { AGENT_LEASES_EMPTY, useTeamViews, viewRows } from "./team-views";
+export type {
+  TeamFilterBar,
+  TeamViewSwitcher,
+  TeamViewsInput,
+  TeamViewsState,
+  ViewRows,
+} from "./team-views";

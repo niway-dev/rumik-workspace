@@ -77,6 +77,14 @@ export { IssueDateFields } from "./components/rumik/issue-date-fields";
 export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
+export { ViewSwitcher } from "./components/rumik/view-switcher";
+export type {
+  SavedViewSwitcherItem,
+  ViewSwitcherItem,
+  ViewSwitcherProps,
+} from "./components/rumik/view-switcher";
+export { FilterBar } from "./components/rumik/filter-bar";
+export type { FilterBarGroup, FilterBarProps } from "./components/rumik/filter-bar";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities

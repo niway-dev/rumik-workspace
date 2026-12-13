@@ -5,6 +5,7 @@ import {
   countOpen,
   groupForList,
   lookups,
+  toIssueLike,
   toItemView,
   toStatusView,
   type StatusView,
@@ -102,6 +103,39 @@ describe("toItemView", () => {
     const view = toItemView(issue({ priority: 9, statusId: "zz" }), workspace, ctx);
     expect(view.priority).toBe(0);
     expect(view).toMatchObject({ statusName: "Unknown", statusCategory: "backlog" });
+  });
+});
+
+describe("toIssueLike", () => {
+  const ctx = lookups({ statuses: [], labels: [], members: [] });
+  const issue = (data: Record<string, unknown>) =>
+    row("issues", "i1", "team:t1", { teamId: "t1", statusId: "s1", number: 1, ...data });
+
+  it("carries what a view filters, groups and orders by, as the web's mapper does", () => {
+    const like = toIssueLike(
+      toItemView(
+        issue({ projectId: "p1", dueDate: "2026-12-14", createdAt: 10, updatedAt: 20 }),
+        undefined,
+        ctx,
+      ),
+      3,
+    );
+    expect(like).toMatchObject({
+      projectId: "p1",
+      dueDate: "2026-12-14",
+      createdAt: 10,
+      updatedAt: 20,
+      rev: 3,
+    });
+  });
+
+  it("leaves a field out when the row has none, or it is not the right type", () => {
+    const like = toIssueLike(
+      toItemView(issue({ projectId: 4, createdAt: 10, updatedAt: "late" }), undefined, ctx),
+      1,
+    );
+    expect(like).toMatchObject({ createdAt: 10 });
+    for (const key of ["projectId", "dueDate", "updatedAt"]) expect(like).not.toHaveProperty(key);
   });
 });
 

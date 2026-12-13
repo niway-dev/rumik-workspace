@@ -76,6 +76,8 @@ export type MemberPrefs = {
   timezone: string | undefined;
   weekStartsOn: IsoWeekday | undefined;
   workspaceTimezone: string | null;
+  /** The signed-in member's id, read from the `user:` scope; `null` until it is ready. */
+  memberId: string | null;
   /** The zone Today uses: the member's, else the workspace's, else `UTC`. */
   effectiveZone: string;
   /** Set when the stored zone is not a name this device knows. */
@@ -135,6 +137,7 @@ export function useMemberPrefs(): MemberPrefs {
       ? ((snapshot.weekStartsOn as IsoWeekday | null) ?? undefined)
       : undefined,
     workspaceTimezone,
+    memberId: snapshot?.ready ? snapshot.memberId : null,
     effectiveZone,
     zoneNotice: zoneNoticeOf(timezone, effectiveZone),
     setTimezone: async (zone) => {

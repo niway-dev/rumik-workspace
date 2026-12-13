@@ -61,6 +61,8 @@ export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefine
     ...optional("estimate", data.estimate, "number"),
     ...optional("startDate", data.startDate, "string"),
     ...optional("dueDate", data.dueDate, "string"),
+    ...optional("createdAt", data.createdAt, "number"),
+    ...optional("updatedAt", data.updatedAt, "number"),
     rev: row.rev,
     sortKey: str(data.sortKey),
   } as IssueLike;

@@ -12,14 +12,24 @@ import {
 /** The deployment, user and workspace a tab set belongs to: the same triple the replica is keyed by. */
 export type DesktopProfile = { deploymentUrl: string; userId: string; workspaceId: string };
 
-const KEY_PREFIX = "rumik.desktop.tabs:v1:";
+const KEY_PREFIX = "rumik.desktop.tabs:v2:";
+/** Where builds before the team location's `view` field kept the tabs; read once, never deleted. */
+const V1_KEY_PREFIX = "rumik.desktop.tabs:v1:";
 const LAST_TEAM_PREFIX = "rumik.lastTeam:";
 const VIEW_KEY = "rumik.desktop.view";
-const VERSION = 1;
+/** The envelope written now. Version 1 (a team location with no `view`) is still read. */
+const VERSION = 2;
+const READABLE_VERSIONS: readonly unknown[] = [1, 2];
 
-export function tabsStorageKey({ deploymentUrl, userId, workspaceId }: DesktopProfile): string {
-  return `${KEY_PREFIX}${[deploymentUrl, userId, workspaceId].map(encodeURIComponent).join("|")}`;
+const profileParts = ({ deploymentUrl, userId, workspaceId }: DesktopProfile): string =>
+  [deploymentUrl, userId, workspaceId].map(encodeURIComponent).join("|");
+
+export function tabsStorageKey(profile: DesktopProfile): string {
+  return `${KEY_PREFIX}${profileParts(profile)}`;
 }
+
+const v1StorageKey = (profile: DesktopProfile): string =>
+  `${V1_KEY_PREFIX}${profileParts(profile)}`;
 
 /**
  * Profiles whose local data was just removed. A write for one of them is refused, so a store that
@@ -107,9 +117,10 @@ function parseSnapshot(value: unknown): ClosedTabSnapshot | null {
 
 /**
  * Reads a persisted envelope. A broken history entry is dropped (see `parseHistory`); anything else
- * that breaks an invariant of `TabsState` rejects the whole envelope. A state from another version
- * counts as no state and the next save replaces it: the storage key already carries `v1`, so a
- * newer build writes elsewhere, and a downgrade of a local app is not worth a second code path.
+ * that breaks an invariant of `TabsState` rejects the whole envelope. Versions 1 and 2 are read (a
+ * version 1 team location simply has no `view`); any other version counts as no state and the next
+ * save replaces it. The key carries the version, so an older build keeps reading its own `v1` key
+ * and a newer one writes elsewhere; a downgrade loses only what was done after the upgrade.
  */
 function parseTabs(raw: string | null): TabsState | null {
   if (raw === null) return null;
@@ -121,7 +132,8 @@ function parseTabs(raw: string | null): TabsState | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const { v, tabs, activeTabId, closedStack } = value as Record<string, unknown>;
-  if (v !== VERSION || !Array.isArray(tabs) || !Array.isArray(closedStack)) return null;
+  if (!READABLE_VERSIONS.includes(v) || !Array.isArray(tabs) || !Array.isArray(closedStack))
+    return null;
   if (tabs.length < 1 || tabs.length > MAX_TABS || closedStack.length > MAX_CLOSED) return null;
   const parsedTabs = tabs.map(parseTab);
   if (!parsedTabs.every((tab) => tab !== null)) return null;
@@ -150,7 +162,9 @@ export function loadTabs(
   newId: () => string = createTabId,
   isWarmTeam: (teamId: string) => boolean = () => true,
 ): TabsState | null {
-  const saved = parseTabs(readItem(tabsStorageKey(profile)));
+  // The version 2 key wins; only while it holds nothing at all does the version 1 key seed it.
+  const current = readItem(tabsStorageKey(profile));
+  const saved = parseTabs(current ?? readItem(v1StorageKey(profile)));
   if (saved !== null) return saved;
   const legacy = readItem(`${LAST_TEAM_PREFIX}${profile.workspaceId}`);
   const teamId = legacy && isWarmTeam(legacy) ? legacy : fallbackTeamId;
@@ -176,7 +190,7 @@ export function saveTabs(profile: DesktopProfile, state: TabsState): boolean {
 }
 
 /**
- * "Sign out and remove local data": drops the profile's tabs and the legacy last team, and makes
+ * "Sign out and remove local data": drops the profile's tabs (both key versions) and the legacy last team, and makes
  * `saveTabs` refuse every later write for it until `openTabsProfile` starts the next session.
  * Nothing writes the legacy `rumik.lastTeam` key any more (team clicks are tab actions), so the
  * removal here cannot be undone by a later click. A plain sign out never calls this: the tabs stay
@@ -187,6 +201,7 @@ export function clearTabsForProfile(profile: DesktopProfile): void {
   disposed.add(key);
   try {
     localStorage.removeItem(key);
+    localStorage.removeItem(v1StorageKey(profile));
     localStorage.removeItem(`${LAST_TEAM_PREFIX}${profile.workspaceId}`);
   } catch {
     // Storage is unavailable: there is nothing on disk to wipe.
