@@ -13,6 +13,8 @@ export interface WikiLink extends Omit<Break, "type"> {
   type: "wikiLink";
   key: string;
   label: string | null;
+  /** `ghost`: `key` is the title of a document that does not exist yet. */
+  kind: "key" | "ghost";
 }
 
 declare module "mdast" {

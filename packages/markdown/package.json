@@ -19,12 +19,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./links": "./src/links.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
       "./schema": "./dist/schema.mjs",
+      "./links": "./dist/links.mjs",
       "./package.json": "./package.json"
     }
   },

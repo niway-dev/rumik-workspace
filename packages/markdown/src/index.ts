@@ -10,3 +10,18 @@ export {
   type ScannedFile,
 } from "./mirror/classify";
 export { readFrontmatterId } from "./mirror/frontmatter-id";
+export {
+  extractWikiLinks,
+  isGhostTitle,
+  MAX_GHOST_TITLE_LENGTH,
+  WIKI_KEY,
+  type ExtractedLink,
+} from "./links";
+export {
+  DOC_STATUSES,
+  parseDocFrontmatter,
+  serializeDocFrontmatter,
+  type DocFrontmatterFields,
+  type DocStatus,
+  type ParsedFrontmatter,
+} from "./frontmatter";

@@ -122,6 +122,20 @@ const wikiLink = (marks: fc.Arbitrary<MarkJson[]>): fc.Arbitrary<JSONContent> =>
       ...(set.length > 0 ? { marks: set } : {}),
     }));
 
+/** `[[Ghost Title]]`: words of letters and digits joined by one space (`isGhostTitle`). */
+const ghostLink = (marks: fc.Arbitrary<MarkJson[]>): fc.Arbitrary<JSONContent> =>
+  fc
+    .tuple(
+      fc.array(fc.stringMatching(/^[A-Za-z][a-z0-9]{0,8}$/), { minLength: 1, maxLength: 4 }),
+      optionalLabel,
+      marks,
+    )
+    .map(([words, label, set]) => ({
+      type: "wikiLink",
+      attrs: { key: words.join(" "), label, kind: "ghost" },
+      ...(set.length > 0 ? { marks: set } : {}),
+    }));
+
 const image = (marks: fc.Arbitrary<MarkJson[]>): fc.Arbitrary<JSONContent> =>
   fc
     .tuple(
@@ -152,6 +166,7 @@ function inlines(
     { weight: 6, arbitrary: textNode(markSet(allowedMarks)) },
     { weight: 2, arbitrary: codeText },
     wikiLink(markSet(allowedMarks.filter((name) => name !== "link"))),
+    ghostLink(markSet(allowedMarks.filter((name) => name !== "link"))),
     image(markSet(allowedMarks)),
   );
   const any = allowHardBreak
@@ -335,7 +350,7 @@ export const documentArbitrary: fc.Arbitrary<MarkdownDocument> = fc
 const NODE_DEFAULTS: Record<string, Record<string, unknown>> = {
   orderedList: { start: 1 },
   callout: { kind: "note", title: null },
-  wikiLink: { label: null },
+  wikiLink: { label: null, kind: null },
   codeBlock: { language: null },
   taskItem: { checked: false },
   image: { title: null },

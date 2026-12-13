@@ -81,11 +81,11 @@ describe("markdown round trip", () => {
     expect(doc.frontmatter).toBe("title: A document\nid: doc-1");
   });
 
-  it("keeps escaped brackets and lowercase keys as plain text", () => {
+  it("keeps double brackets that are neither a key nor a ghost title as plain text", () => {
     const doc = markdownToProsemirror(readFileSync(join(fixturesDir, "escaping.md"), "utf8"));
     expect(typesIn(doc.content).has("wikiLink")).toBe(false);
     expect(textIn(doc.content)).toContain("*not bold*");
-    expect(textIn(doc.content)).toContain("[[rmk-1]]");
+    expect(textIn(doc.content)).toContain("[[a/b]]");
   });
 
   it("editor direction round-trips arbitrary documents", () => {

@@ -19,6 +19,7 @@ import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import type { MarkdownDocument } from "./from-markdown";
 import type { Callout, WikiLink } from "./mdast";
+import { isGhostTitle } from "./links";
 import { markRank } from "./schema";
 
 type Mark = { type: string; attrs?: Record<string, unknown> };
@@ -174,10 +175,20 @@ function leaf(item: Inline): PhrasingContent {
         type: "wikiLink",
         key: String(node.attrs?.key ?? ""),
         label: (node.attrs?.label as string | null) ?? null,
+        kind: ghostKind(node),
       };
     default:
       throw new Error(`Unsupported inline node: ${node.type}`);
   }
+}
+
+/** `ghost` only for a ghost whose title reads back as one; any other title would corrupt the file. */
+function ghostKind(node: JSONContent): "key" | "ghost" {
+  if (node.attrs?.kind !== "ghost") return "key";
+  const title = String(node.attrs.key ?? "");
+  if (!isGhostTitle(title))
+    throw new Error(`Unsupported ghost link title: ${JSON.stringify(title)}`);
+  return "ghost";
 }
 
 function wrap(mark: Mark, children: PhrasingContent[]): PhrasingContent {

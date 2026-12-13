@@ -1,6 +1,10 @@
 import { Node } from "@tiptap/core";
 
-/** `[[KEY]]` and `[[KEY|label]]`: a reference to an issue by its key. */
+/**
+ * `[[KEY]]` and `[[KEY|label]]`: a reference to an issue or a document by its key (`RMK-12`,
+ * `DOC-42`). With `kind: "ghost"` the `key` is the title of a document that does not exist yet:
+ * `[[Ghost Title]]` (`isGhostTitle`).
+ */
 export const WikiLink = Node.create({
   name: "wikiLink",
   group: "inline",
@@ -21,6 +25,11 @@ export const WikiLink = Node.create({
         },
         parseHTML: (element) => element.getAttribute("data-wiki-link"),
         renderHTML: (attributes) => ({ "data-wiki-link": attributes.key }),
+      },
+      kind: {
+        default: null,
+        parseHTML: (element) => (element.getAttribute("data-kind") === "ghost" ? "ghost" : null),
+        renderHTML: (attributes) => (attributes.kind === "ghost" ? { "data-kind": "ghost" } : {}),
       },
       label: {
         default: null,
