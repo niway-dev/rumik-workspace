@@ -33,7 +33,9 @@ const run = (
     batch,
     latencyMs: 40,
     heartbeatMs: 30_000,
-    advance: (ms) => vi.advanceTimersByTimeAsync(ms),
+    advance: async (ms) => {
+      await vi.advanceTimersByTimeAsync(ms);
+    },
   });
 
 const row = (label: string, r: LoadModelResult) =>

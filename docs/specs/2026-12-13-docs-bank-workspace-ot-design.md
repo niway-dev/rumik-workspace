@@ -457,6 +457,48 @@ Dev-only route `/dev/docs-ot-spike` (excluded from production builds) measured v
    - **Go with `@convex-dev/prosemirror-sync`:** 3-editor batched calls/min ≤ 220, auth-check read I/O ≤ 12 KB/call, V8 schema + 3-way `transform` + handover tests pass, OCC failure rate < 1%.
    - **Trigger Plan B (~900-line OT fork in Rumik tables):** if any gate fails or component isolation blocks backup/export or cost targets.
 
+### 8.1 Result of the Layer 7.0 build (what was measured, what was not)
+
+**Go vs. Plan B is not decided yet.** Two gates passed in tests, one fails on the model, two cannot be measured without a live deployment. Layer 7.4 does not start until the live run below fills the open rows.
+
+| Gate (§8 step 5)                           | Result                                                     | How it was measured                                                                                                                                                                                                                                                                |
+| ------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@rumik/markdown/schema` runs in Convex V8 | Pass                                                       | `docsOtSpike.test.ts` runs the schema, `transform` and `materializeOt` in the `edge-runtime` environment (no DOM). `docsOtSpikeBundle.test.ts` bundles `docsCollab.ts` and `docsOtSpike.ts` with esbuild: about 1.4 MiB, 150 inputs, no remark, unified, mdast, micromark or jsdom |
+| Solo to OT handover, all-clients-crash     | Pass                                                       | Convex-test with fake timers: `OT_ACTIVE` while a session is live, replay, scheduled materialization 5 s after the last step, solo works again                                                                                                                                     |
+| 3-way `transform` + Markdown round trip    | Pass for the spike merge                                   | A per-index block merge applied through `prosemirrorSync.transform`; disjoint edits merge, same-block edits answer `MERGE_CONFLICT`. The production LCS merge is Layer 7.3                                                                                                         |
+| Guarded hooks and Presence                 | Pass                                                       | 13 new `content` entries in `FUNCTION_CLASSES`, `guardCoverage.test.ts` green; the presence `userId` is `ctx.access.member.id`; `leave` is explicit; the heartbeat is 30 s; there is no `sendBeacon`                                                                               |
+| 3-editor batched calls/min <= 220          | **Fails on the model** (499; 331 with a 5 s pull throttle) | `load-model.test.ts`: real controller, fake component server, fake timers, 60 WPM x 5 min on a 20 KB document. Client-initiated calls only; Convex Log Streams were not available                                                                                                  |
+| Auth-check read I/O <= 12 KB/call          | **Open**                                                   | `database_io_read_bytes` exists only in Convex Log Streams on a deployment                                                                                                                                                                                                         |
+| 10-writer OCC failure rate < 1%            | **Open**                                                   | convex-test serializes mutations, so it shows the `needs-rebase` path (1 synced, 9 rebase) but not an OCC retry rate                                                                                                                                                               |
+
+Modelled calls per minute, all editors together (heartbeats included, subscription reruns in the last column):
+
+| Editors | Unbatched | Batched 400/1,000 ms | Batched + `getSteps` at most every 2 s | Batched + every 5 s | Batched, with reruns |
+| ------- | --------- | -------------------- | -------------------------------------- | ------------------- | -------------------- |
+| 1       | 302       | 57                   | 57                                     | 57                  | 111                  |
+| 3       | 2,407     | 499                  | 362                                    | 331                 | 991                  |
+| 10      | 10,829    | 5,478                | 1,653                                  | 1,581               | 10,322               |
+
+What the numbers say:
+
+- Batching alone cuts `submitSteps` by 5 to 11 times, but each peer then re-reads the new steps on every version bump of the others, so `getSteps` dominates at 3 and 10 editors (1,641 and 21,653 reads in 5 minutes). Throttling those reads (the new `remotePullMs` option) cuts them by 40 to 87%. The 220 calls/min gate is not reachable by client-side batching of writes alone at 3 typists; it needs the read throttle and probably a looser definition of "call".
+- The gate does not say whether a reactive query rerun is a call. Counting reruns, the 3-editor figure is 797 to 991. Layer 7.4 must fix the definition before the live run, or the gate cannot pass or fail honestly.
+- Zero lost keystrokes in every configuration: every editor converges to the same document and the typed characters in it equal the typed keystrokes.
+
+**Findings that change the spec text:**
+
+- The component's first snapshot is version 1, not 0: `ProsemirrorSync.create` submits version 1. `enterOt` records `materializedVersion` 1.
+- `@rumik/markdown/schema` is a new package export (`src/schema.ts`). `convex-api` may import only that subpath; the AC20 test in `agentIssues.test.ts` now allows exactly it, and the `issues.get` decision in `docs/features/agents.md` is rewritten to match.
+- The stock `useTiptapSync` submits on every transaction and cannot pass `workspaceId`, so it is not used. The spike controller (`ot-sync-controller.ts`) reproduces its loop (catch up, send, apply the answer) behind the batcher and a custom transport. A pull that overlaps a submit would apply the editor's own steps twice, so the controller applies only the part of an answer that is newer than the local version.
+- The spike functions are gated by `DOCS_OT_SPIKE=1` on the Convex deployment and answer `NOT_FOUND` otherwise, so the spike tables and routes cannot be used in production by accident.
+
+**Live run (open, needs a dev deployment and a Log Streams sink):**
+
+1. Set `DOCS_OT_SPIKE=1` on a dev deployment and open `/dev/docs-ot-spike?workspaceId=<id>&docId=<id>` in 1, 3 and 10 tabs; tick "Virtual typist" and, in a second run, untick "Batch steps".
+2. For 5 minutes per configuration, read from the Log Streams sink: function calls per minute by name, and `database_io_read_bytes` of `docsCollab:getSteps`, `latestVersion` and `submitSteps`. Isolate the auth-check I/O by comparing with the reads of the component call alone (the guard's own reads are the rest).
+3. For the OCC rate, count `submitSteps` retries (`OptimisticConcurrencyControl` entries) over total calls in the 10-tab run.
+4. Fill the three open rows above, then record Go or Plan B here.
+
 ---
 
 ## 9. Recorded decisions touched & feature docs produced

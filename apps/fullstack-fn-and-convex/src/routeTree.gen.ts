@@ -13,6 +13,7 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
+import { Route as DevDocsOtSpikeRouteImport } from './routes/dev/docs-ot-spike'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
@@ -45,6 +46,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const DevMarkdownRoute = DevMarkdownRouteImport.update({
   id: '/dev/markdown',
   path: '/dev/markdown',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevDocsOtSpikeRoute = DevDocsOtSpikeRouteImport.update({
+  id: '/dev/docs-ot-spike',
+  path: '/dev/docs-ot-spike',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthSignupRoute = AuthSignupRouteImport.update({
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/docs-ot-spike': typeof DevDocsOtSpikeRoute
   '/dev/markdown': typeof DevMarkdownRoute
   '/invite/$token': typeof InviteTokenRoute
   '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
@@ -148,6 +155,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/docs-ot-spike': typeof DevDocsOtSpikeRoute
   '/dev/markdown': typeof DevMarkdownRoute
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/dev/docs-ot-spike': typeof DevDocsOtSpikeRoute
   '/dev/markdown': typeof DevMarkdownRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/auth/login'
     | '/auth/signup'
+    | '/dev/docs-ot-spike'
     | '/dev/markdown'
     | '/invite/$token'
     | '/w/$slug'
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/auth/login'
     | '/auth/signup'
+    | '/dev/docs-ot-spike'
     | '/dev/markdown'
     | '/invite/$token'
     | '/api/auth/$'
@@ -227,6 +238,7 @@ export interface FileRouteTypes {
     | '/_authenticated/onboarding'
     | '/auth/login'
     | '/auth/signup'
+    | '/dev/docs-ot-spike'
     | '/dev/markdown'
     | '/invite/$token'
     | '/_authenticated/w/$slug'
@@ -247,6 +259,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSignupRoute: typeof AuthSignupRoute
+  DevDocsOtSpikeRoute: typeof DevDocsOtSpikeRoute
   DevMarkdownRoute: typeof DevMarkdownRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -280,6 +293,13 @@ declare module '@tanstack/react-router' {
       path: '/dev/markdown'
       fullPath: '/dev/markdown'
       preLoaderRoute: typeof DevMarkdownRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/docs-ot-spike': {
+      id: '/dev/docs-ot-spike'
+      path: '/dev/docs-ot-spike'
+      fullPath: '/dev/docs-ot-spike'
+      preLoaderRoute: typeof DevDocsOtSpikeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/signup': {
@@ -432,6 +452,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AuthLoginRoute: AuthLoginRoute,
   AuthSignupRoute: AuthSignupRoute,
+  DevDocsOtSpikeRoute: DevDocsOtSpikeRoute,
   DevMarkdownRoute: DevMarkdownRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
