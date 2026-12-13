@@ -4,8 +4,7 @@ import { describe, expect, it } from "vitest";
 import { exerciseDatabase, syntheticTitle } from "./exercise";
 
 // Layer 1 acceptance: `@sqlite.org/sqlite-wasm` loads in Vitest's Node environment with FTS5 and
-// `json_valid`, so Layer 2 can run the `ILocalStore` contract suite against `:memory:` in
-// `bun run verify`. Layer 2 replaces this file with the real contract tests.
+// `json_valid`. The `ILocalStore` contract suite itself runs in `@rumik/infra-sync/web-sqlite`.
 describe("@sqlite.org/sqlite-wasm in Node", () => {
   it("opens :memory: and runs the desktop v1 schema, FTS5 and json_valid", async () => {
     const sqlite3 = await sqlite3InitModule();

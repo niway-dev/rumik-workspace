@@ -1,3 +1,4 @@
+import { titleWords } from "@rumik/domain/sync";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   HEARTBEAT_CHANNEL,
@@ -68,9 +69,9 @@ async function spawn(options: RunOptions): Promise<Running> {
 
 /** Spike stub that shows the fallback activating: an in-memory title scan. Layer 4 wires the real memory store. */
 function memoryFallback(count: number): { items: number; hits: number } {
-  const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const titles = Array.from({ length: count }, (_, i) => `Canción de prueba ${i}`);
-  return { items: titles.length, hits: titles.filter((t) => fold(t).includes("cancion")).length };
+  const hits = titles.filter((t) => titleWords(t).some((word) => word.startsWith("cancion")));
+  return { items: titles.length, hits: hits.length };
 }
 
 function describeEnvironment() {
