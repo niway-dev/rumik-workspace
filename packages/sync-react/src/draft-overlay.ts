@@ -31,6 +31,8 @@ export type IssueLike = {
   estimate?: number;
   startDate?: string;
   dueDate?: string;
+  createdAt?: number;
+  updatedAt?: number;
   rev: number;
   sortKey: string;
 };
@@ -82,6 +84,13 @@ export type BoardItem = {
   /** A draft create has no peek until it is published. */
   clickable: boolean;
   sortKey: string;
+  /** What a view groups, orders and filters by; a draft create carries only what its op names. */
+  labelIds: string[];
+  assigneeMemberId: string | null;
+  projectId: string | null;
+  dueDate: string | null;
+  createdAt?: number;
+  updatedAt?: number;
 };
 
 export type BoardColumn = { status: StatusRow; items: BoardItem[] };
@@ -133,6 +142,10 @@ type Fields = {
   priority: unknown;
   labelIds: string[];
   assigneeMemberId: string | null;
+  projectId?: string | null;
+  dueDate?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
 };
 
 function toItem(
@@ -157,6 +170,12 @@ function toItem(
       return label === undefined ? [] : [{ name: label.name, color: label.color }];
     }),
     assigneeName: memberName(input.members, fields.assigneeMemberId),
+    labelIds: fields.labelIds,
+    assigneeMemberId: fields.assigneeMemberId,
+    projectId: fields.projectId ?? null,
+    dueDate: fields.dueDate ?? null,
+    ...(fields.createdAt === undefined ? {} : { createdAt: fields.createdAt }),
+    ...(fields.updatedAt === undefined ? {} : { updatedAt: fields.updatedAt }),
     draft: flags.draft,
     edited: flags.edited,
     clickable: !flags.draft,
@@ -232,6 +251,12 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
         assigneeMemberId: has("assigneeMemberId")
           ? (patch.assigneeMemberId as string | null)
           : (issue.assigneeMemberId ?? null),
+        projectId: has("projectId")
+          ? (patch.projectId as string | null)
+          : (issue.projectId ?? null),
+        dueDate: has("dueDate") ? (patch.dueDate as string | null) : (issue.dueDate ?? null),
+        createdAt: issue.createdAt,
+        updatedAt: issue.updatedAt,
       },
       { draft: false, edited: touched },
     );

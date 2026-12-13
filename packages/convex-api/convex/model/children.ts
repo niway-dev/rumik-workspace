@@ -1,7 +1,7 @@
 import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import { appendOperationWith, type Access } from "../lib/guard";
+import type { Access } from "../lib/guard";
 import { canRead, canWrite, requireWrite } from "../lib/policy";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
@@ -166,7 +166,7 @@ export async function saveBody(
   }
 
   const rev = currentRev + 1;
-  const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+  const { seq } = await ctx.sys.appendOperation({
     operationId: input.operationId,
     kind: "pointer",
     scopeKey: root.scopeKey as ScopeKey,
@@ -254,12 +254,11 @@ async function commentById(ctx: ReadCtx, commentId: string): Promise<Doc<"commen
 /** The comment's pointer: no text, only the root's current rev and the child name. */
 async function appendCommentPointer(
   ctx: WriteCtx,
-  access: Access,
   root: Issue,
   commentId: string,
   operationId: string,
 ): Promise<void> {
-  await appendOperationWith(ctx.sys.db, access.workspaceId, access.actor, {
+  await ctx.sys.appendOperation({
     operationId,
     kind: "pointer",
     scopeKey: root.scopeKey as ScopeKey,
@@ -297,7 +296,7 @@ export async function addComment(
   }
 
   const commentId = newLogicalId();
-  await appendCommentPointer(ctx, access, root, commentId, input.operationId);
+  await appendCommentPointer(ctx, root, commentId, input.operationId);
   await ctx.db.insert("comments", {
     id: commentId,
     workspaceId: access.workspaceId,
@@ -334,7 +333,7 @@ export async function editComment(
   requireLogicalId(input.operationId, "operationId");
   const body = validateCommentBody(input.body);
 
-  await appendCommentPointer(ctx, access, root, comment.id, input.operationId);
+  await appendCommentPointer(ctx, root, comment.id, input.operationId);
   await ctx.db.patch(comment._id, { body, editedAt: Date.now() });
   return null;
 }
@@ -364,7 +363,7 @@ export async function deleteComment(
   }
   requireLogicalId(input.operationId, "operationId");
 
-  await appendCommentPointer(ctx, access, root, comment.id, input.operationId);
+  await appendCommentPointer(ctx, root, comment.id, input.operationId);
   await ctx.db.patch(comment._id, { body: "", deletedAt: Date.now() });
   return null;
 }

@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as agentApi from "../agentApi.js";
+import type * as agentAuth from "../agentAuth.js";
+import type * as agents from "../agents.js";
 import type * as auth from "../auth.js";
 import type * as bodies from "../bodies.js";
 import type * as changesets from "../changesets.js";
@@ -17,19 +20,29 @@ import type * as invitations from "../invitations.js";
 import type * as issues from "../issues.js";
 import type * as joinRequests from "../joinRequests.js";
 import type * as labels from "../labels.js";
+import type * as leases from "../leases.js";
+import type * as lib_agentGuard from "../lib/agentGuard.js";
+import type * as lib_agentRoutes from "../lib/agentRoutes.js";
+import type * as lib_agentTransport from "../lib/agentTransport.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_desktopOrigins from "../lib/desktopOrigins.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_functionClasses from "../lib/functionClasses.js";
 import type * as lib_guard from "../lib/guard.js";
 import type * as lib_identity from "../lib/identity.js";
 import type * as lib_issueKey from "../lib/issueKey.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
+import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_rootKinds from "../lib/rootKinds.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as memberPrefs from "../memberPrefs.js";
 import type * as members from "../members.js";
 import type * as model_access from "../model/access.js";
+import type * as model_agentIssues from "../model/agentIssues.js";
+import type * as model_agentTracker from "../model/agentTracker.js";
+import type * as model_agents from "../model/agents.js";
 import type * as model_changesets from "../model/changesets.js";
 import type * as model_children from "../model/children.js";
 import type * as model_defaultStatuses from "../model/defaultStatuses.js";
@@ -37,6 +50,8 @@ import type * as model_invitations from "../model/invitations.js";
 import type * as model_issues from "../model/issues.js";
 import type * as model_joinRequests from "../model/joinRequests.js";
 import type * as model_labels from "../model/labels.js";
+import type * as model_leases from "../model/leases.js";
+import type * as model_memberPrefs from "../model/memberPrefs.js";
 import type * as model_members from "../model/members.js";
 import type * as model_moveIssue from "../model/moveIssue.js";
 import type * as model_projects from "../model/projects.js";
@@ -45,11 +60,13 @@ import type * as model_statuses from "../model/statuses.js";
 import type * as model_sync from "../model/sync.js";
 import type * as model_teams from "../model/teams.js";
 import type * as model_validation from "../model/validation.js";
+import type * as model_views from "../model/views.js";
 import type * as model_workspaces from "../model/workspaces.js";
 import type * as projects from "../projects.js";
 import type * as statuses from "../statuses.js";
 import type * as sync from "../sync.js";
 import type * as teams from "../teams.js";
+import type * as views from "../views.js";
 import type * as workspaces from "../workspaces.js";
 
 import type {
@@ -59,6 +76,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agentApi: typeof agentApi;
+  agentAuth: typeof agentAuth;
+  agents: typeof agents;
   auth: typeof auth;
   bodies: typeof bodies;
   changesets: typeof changesets;
@@ -68,19 +88,29 @@ declare const fullApi: ApiFromModules<{
   issues: typeof issues;
   joinRequests: typeof joinRequests;
   labels: typeof labels;
+  leases: typeof leases;
+  "lib/agentGuard": typeof lib_agentGuard;
+  "lib/agentRoutes": typeof lib_agentRoutes;
+  "lib/agentTransport": typeof lib_agentTransport;
   "lib/authEnv": typeof lib_authEnv;
   "lib/desktopOrigins": typeof lib_desktopOrigins;
   "lib/errors": typeof lib_errors;
+  "lib/functionClasses": typeof lib_functionClasses;
   "lib/guard": typeof lib_guard;
   "lib/identity": typeof lib_identity;
   "lib/issueKey": typeof lib_issueKey;
   "lib/policy": typeof lib_policy;
   "lib/publicAllowlist": typeof lib_publicAllowlist;
+  "lib/rateLimits": typeof lib_rateLimits;
   "lib/rootKinds": typeof lib_rootKinds;
   "lib/tokens": typeof lib_tokens;
   "lib/validators": typeof lib_validators;
+  memberPrefs: typeof memberPrefs;
   members: typeof members;
   "model/access": typeof model_access;
+  "model/agentIssues": typeof model_agentIssues;
+  "model/agentTracker": typeof model_agentTracker;
+  "model/agents": typeof model_agents;
   "model/changesets": typeof model_changesets;
   "model/children": typeof model_children;
   "model/defaultStatuses": typeof model_defaultStatuses;
@@ -88,6 +118,8 @@ declare const fullApi: ApiFromModules<{
   "model/issues": typeof model_issues;
   "model/joinRequests": typeof model_joinRequests;
   "model/labels": typeof model_labels;
+  "model/leases": typeof model_leases;
+  "model/memberPrefs": typeof model_memberPrefs;
   "model/members": typeof model_members;
   "model/moveIssue": typeof model_moveIssue;
   "model/projects": typeof model_projects;
@@ -96,11 +128,13 @@ declare const fullApi: ApiFromModules<{
   "model/sync": typeof model_sync;
   "model/teams": typeof model_teams;
   "model/validation": typeof model_validation;
+  "model/views": typeof model_views;
   "model/workspaces": typeof model_workspaces;
   projects: typeof projects;
   statuses: typeof statuses;
   sync: typeof sync;
   teams: typeof teams;
+  views: typeof views;
   workspaces: typeof workspaces;
 }>;
 

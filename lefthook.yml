@@ -36,7 +36,8 @@ pre-push:
     - name: verify
       run: bun run verify
     # desktop-tauri:
-    # Only when the push touches the Rust core, or the i18n catalogs its tray embeds.
+    # Only when the push touches the Rust core, the i18n catalogs its tray embeds, or the shared
+    # replica v1 SQL it `include_str!`s.
     - name: verify-rust
-      glob: "{apps/desktop-tauri/src-tauri/**,packages/i18n/messages/**}"
+      glob: "{apps/desktop-tauri/src-tauri/**,packages/i18n/messages/**,packages/domain/src/sync/replica-v1.sql}"
       run: bun run --cwd apps/desktop-tauri verify:rust

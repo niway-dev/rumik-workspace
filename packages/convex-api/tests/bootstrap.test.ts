@@ -126,18 +126,18 @@ describe("bootstrapScope", () => {
     await bad(bootstrap(alice, `team:${s.teamB}`, { tableIndex: 99, cursor: null }), "ACCESS_LOST");
 
     // A warm scope with a bad tableIndex or cursor is VALIDATION.
-    for (const tableIndex of [-1, 5, 9, 1.5, Number.NaN]) {
+    for (const tableIndex of [-1, 7, 9, 1.5, Number.NaN]) {
       await bad(bootstrap(alice, `team:${s.teamA}`, { tableIndex, cursor: null }), "VALIDATION");
     }
     await bad(bootstrap(alice, "ws", { tableIndex: 6, cursor: null }), "VALIDATION");
     await bad(
-      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 2, cursor: null }),
+      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 4, cursor: null }),
       "VALIDATION",
     );
     await bad(bootstrap(alice, "ws", { tableIndex: 1, cursor: "not-a-cursor" }), "VALIDATION");
   });
 
-  it("bootstrapScope returns the rows of one team, archived ones included, without lease secrets", async () => {
+  it("bootstrapScope returns the rows of one team, archived ones included", async () => {
     const { t, s, w, as, olivia, bootstrapAll, issue } = await feedSetup();
     const alice = as(s.alice);
     const keep = await issue(olivia, s.teamA, { title: "keep" });
@@ -149,18 +149,6 @@ describe("bootstrapScope", () => {
     });
     await issue(olivia, s.teamB, { title: "in B" });
     await t.run(async (ctx) => {
-      const row = await ctx.db
-        .query("issues")
-        .withIndex("by_logical_id", (q) => q.eq("id", keep))
-        .first();
-      await ctx.db.patch(row!._id, {
-        lease: {
-          agentId: "agent-1",
-          tokenHash: "secret-hash",
-          expiresAt: 5,
-          runUrl: "https://x.test/run",
-        },
-      });
       await ctx.db.insert("externalIdentities", {
         id: newLogicalId(),
         workspaceId: s.workspaceId,
@@ -180,12 +168,6 @@ describe("bootstrapScope", () => {
     const issues = team.rows.filter((entry) => entry.table === "issues").map((entry) => entry.row);
     expect(issues.map((row) => row.id).sort()).toEqual([keep, gone].sort());
     expect(issues.find((row) => row.id === gone)).toMatchObject({ archivedAt: expect.any(Number) });
-    expect(issues.find((row) => row.id === keep)!.lease).toEqual({
-      agentId: "agent-1",
-      expiresAt: 5,
-      runUrl: "https://x.test/run",
-    });
-    expect(JSON.stringify(team.rows)).not.toContain("secret-hash");
     // Statuses and team members of A come with it; B's rows do not.
     expect(team.rows.filter((entry) => entry.table === "statuses")).toHaveLength(7);
     expect(team.rows.filter((entry) => entry.table === "teamMembers")).toHaveLength(3);
@@ -320,14 +302,9 @@ describe("fetchRoot", () => {
     );
   });
 
-  it("toLogicalRow hides secrets but keeps a cleared lease", () => {
-    const row = { _id: "x", _creationTime: 1, id: "i", lease: null };
-    expect(toLogicalRow("issues", row)).toEqual({ id: "i", lease: null });
-    const lease = { agentId: "a", tokenHash: "secret", expiresAt: 5 };
-    expect(toLogicalRow("issues", { id: "i", lease })).toEqual({
-      id: "i",
-      lease: { agentId: "a", expiresAt: 5 },
-    });
+  it("toLogicalRow drops system fields, keeps an explicit clear and hides member emails", () => {
+    const row = { _id: "x", _creationTime: 1, id: "i", projectId: null };
+    expect(toLogicalRow("issues", row)).toEqual({ id: "i", projectId: null });
     expect(
       toLogicalRow("members", { id: "m", email: "a@b.c", userId: "u", displayName: "A" }),
     ).toEqual({

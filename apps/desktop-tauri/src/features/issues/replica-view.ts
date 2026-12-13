@@ -1,6 +1,12 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueKeyOf, type IssueLike, type LabelRow, type MemberRow } from "@rumik/sync-react";
-import type { Priority, StatusCategory } from "@rumik/web-ui";
+import {
+  issueKeyOf,
+  type IssueLeaseView,
+  type IssueLike,
+  type LabelRow,
+  type MemberRow,
+} from "@rumik/sync-react";
+import type { LeaseChipProps, Priority, StatusCategory } from "@rumik/web-ui";
 
 /** Pure joins from replica rows to what the issue screens draw. Nothing here reads a store. */
 
@@ -26,6 +32,12 @@ export type ItemView = {
   projectId: string | null;
   /** `null` without a project, and for one that is archived or not on this device. */
   projectName: string | null;
+  /** When the row was created and last changed (ms); a row without them has neither. */
+  createdAt?: number;
+  updatedAt?: number;
+  /** Civil dates `YYYY-MM-DD`, or `null` when unset. */
+  startDate: string | null;
+  dueDate: string | null;
   sortKey: string;
 };
 
@@ -137,6 +149,10 @@ export function toItemView(
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
     projectId,
     projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
+    ...(typeof data.createdAt === "number" ? { createdAt: data.createdAt } : {}),
+    ...(typeof data.updatedAt === "number" ? { updatedAt: data.updatedAt } : {}),
+    startDate: typeof data.startDate === "string" ? data.startDate : null,
+    dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
     sortKey: str(data.sortKey),
   };
 }
@@ -209,6 +225,11 @@ export function toIssueLike(item: ItemView, rev: number): IssueLike {
     priority: item.priority,
     labelIds: item.labelIds,
     ...(item.assigneeMemberId === null ? {} : { assigneeMemberId: item.assigneeMemberId }),
+    ...(item.projectId === null ? {} : { projectId: item.projectId }),
+    ...(item.startDate === null ? {} : { startDate: item.startDate }),
+    ...(item.dueDate === null ? {} : { dueDate: item.dueDate }),
+    ...(item.createdAt === undefined ? {} : { createdAt: item.createdAt }),
+    ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
     rev,
     sortKey: item.sortKey,
   };
@@ -273,5 +294,24 @@ export function withDraftedPatch(
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
     projectId,
     projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
+    startDate: "startDate" in patch ? dateOf(patch.startDate) : item.startDate,
+    dueDate: "dueDate" in patch ? dateOf(patch.dueDate) : item.dueDate,
   };
 }
+
+/**
+ * The lease chip's props for an issue held by an agent. The desktop never opens the run URL (the app
+ * has no opener) and has no Release action: the URL is copyable text, and a release is a web action.
+ */
+export function leaseChipOf(lease: IssueLeaseView | undefined): LeaseChipProps | null {
+  if (lease === undefined) return null;
+  return {
+    agentName: lease.agentName,
+    expiresAt: lease.expiresAt,
+    runUrl: lease.runUrl,
+    runUrlMode: "text",
+  };
+}
+
+/** A drafted date: the civil date, or `null` for a cleared one. */
+const dateOf = (value: unknown): string | null => (typeof value === "string" ? value : null);

@@ -36,7 +36,17 @@
     "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark",
+    "agentsLabel": "Agents and keys",
+    "agentsHint": "Create agents and mint their API keys on the web. Open this address in your browser; the desktop app does not manage them.",
     "storageHint": "Saved locally — nothing leaves this device."
+  },
+  "myDay": {
+    "today": "Today",
+    "thisWeek": "This week"
+  },
+  "memberPreferences": {
+    "title": "Your preferences",
+    "description": "Saved to your account, so web and desktop use the same time zone and week start."
   },
   "tray": {
     "show": "Show window",

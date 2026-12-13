@@ -3,6 +3,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
+import { LeaseChip } from "./lease-chip";
 import { UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
@@ -55,6 +56,7 @@ export function IssueRow({
   edited = false,
   unsynced = false,
   selected = false,
+  lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
@@ -82,6 +84,7 @@ export function IssueRow({
         {title}
       </button>
       {draft || edited ? <DraftBadge kind={draft ? "draft" : "edited"} /> : null}
+      {lease == null ? null : <LeaseChip {...lease} />}
       {labels.map((label, index) => (
         <Chip key={`${label.name}-${index}`} dotColor={label.color}>
           {label.name}

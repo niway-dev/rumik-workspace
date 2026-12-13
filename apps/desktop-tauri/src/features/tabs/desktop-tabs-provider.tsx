@@ -109,11 +109,14 @@ export function useTabsDirty(): boolean {
 
 /** The editor is the active tab's, so it unmounts when the active tab, team or peeked issue changes. */
 const editorKey = (location: DesktopLocation) =>
-  location.kind === "settings" ? "settings" : `${location.teamId}|${location.peekIssueId}`;
+  location.kind === "team-issues" ? `${location.teamId}|${location.peekIssueId}` : location.kind;
+
+/** The `view` field of a location, or nothing: a tab on All issues carries no key at all. */
+const viewOf = (view: string | undefined) => (view === undefined ? {} : { view });
 
 /**
  * A `replace` carries the whole location it was built from. Re-applied later, only the fields it
- * changed (layout, peek) are laid over the location current at commit time.
+ * changed (layout, peek, view) are laid over the location current at commit time.
  */
 function rebase(
   action: TabsAction,
@@ -125,12 +128,14 @@ function rebase(
   const next = action.location;
   if (built.kind !== "team-issues" || next.kind !== "team-issues" || now.kind !== "team-issues")
     return action;
+  const { view: _nowView, ...nowWithoutView } = now;
   return {
     type: "replace",
     location: {
-      ...now,
+      ...nowWithoutView,
       layout: next.layout !== built.layout ? next.layout : now.layout,
       peekIssueId: next.peekIssueId !== built.peekIssueId ? next.peekIssueId : now.peekIssueId,
+      ...viewOf(next.view !== built.view ? next.view : now.view),
     },
   };
 }
@@ -160,6 +165,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
+  const views = useReplicaRows("views");
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
   const firstWarmTeam = warmTeams[0]?.id ?? null;
@@ -324,6 +330,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       workspace: workspaces?.[0] ?? null,
       teams: teams ?? [],
       issues: issues ?? [],
+      views: views ?? [],
       warm,
     };
     const states = (state?.tabs ?? []).map(
@@ -333,7 +340,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, warm]);
+  }, [state, workspaces, teams, issues, views, warm]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

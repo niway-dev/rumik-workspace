@@ -4,7 +4,7 @@ import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
 import { canRead } from "../lib/policy";
-import { requireAdmin, requireTeamManager } from "./access";
+import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
 import { validateName, validateUppercaseKey } from "./validation";
 
@@ -185,6 +185,7 @@ export async function createTeam(
   access: Access,
   input: { name: string; key: string },
 ): Promise<{ teamId: string }> {
+  requireMemberActor(access);
   requireAdmin(access);
   const name = validateName(input.name, "name");
   const key = validateUppercaseKey(input.key, "key");
@@ -205,6 +206,7 @@ export async function updateTeam(
   access: Access,
   input: { teamId: string; name?: string; key?: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   requireTeamManager(access, team.id);
   const patch: { name?: string; key?: string } = {};
@@ -238,6 +240,7 @@ export async function updateTeam(
 
 /** Readers of the team only: the guarded reader would return `[]` silently, so this refuses. */
 export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { teamId: string }) {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   if (!access.isAdmin && !canRead(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No read access to this team");
@@ -325,6 +328,7 @@ export async function addTeamMember(
   access: Access,
   input: { teamId: string; memberId: string; role?: TeamRole },
 ): Promise<null> {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireTeamManager(access, team.id);
@@ -344,6 +348,7 @@ export async function removeTeamMember(
   access: Access,
   input: { teamId: string; memberId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   const target = await loadLiveMember(ctx, access, input.memberId);
   const row = await findTeamMember(ctx, access, team.id, target.id);
@@ -375,6 +380,7 @@ export async function setTeamMemberRole(
   access: Access,
   input: { teamId: string; memberId: string; role: TeamRole },
 ): Promise<null> {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   const target = await loadLiveMember(ctx, access, input.memberId);
   const row = await findTeamMember(ctx, access, team.id, target.id);

@@ -1,0 +1,229 @@
+import type { ILocalStore, LocalBatch, LocalRow, OutboxItem } from "@rumik/domain/repositories";
+import { CorruptReplicaError, NewerSchemaError, WorkerClosedError } from "./errors";
+
+/** Bumped by any change a tab running the previous build cannot read. */
+export const PROTOCOL_VERSION = 1;
+/** The leader's beat. A follower treats {@link MISSED_HEARTBEATS} silent beats as a suspect leader. */
+export const HEARTBEAT_MS = 2000;
+export const MISSED_HEARTBEATS = 3;
+/** How long a follower waits for an answer to its direct `ping` before it gives up on the leader. */
+export const PING_TIMEOUT_MS = 1000;
+/** The code of {@link LeaderChangedError}: the in-flight call is replayed on the next leader. */
+export const LEADER_CHANGED = "LEADER_CHANGED";
+
+/**
+ * What a follower may call on the leader's store. `clear` is missing on purpose: sign-out wipes
+ * the OPFS folders under the workspace locks and never empties a replica over RPC.
+ */
+export const RPC_METHODS = [
+  "getAccessState",
+  "setAccessState",
+  "getCursors",
+  "applyBatch",
+  "purgeScope",
+  "getChildHead",
+  "getRow",
+  "listRows",
+  "searchIssues",
+  "enqueue",
+  "listOutbox",
+  "removeOutbox",
+  "bumpAttempts",
+  "reject",
+  "listRejected",
+  "dismissRejected",
+  "listPendingHydration",
+] as const satisfies readonly (keyof ILocalStore)[];
+
+export type RpcMethod = (typeof RPC_METHODS)[number];
+
+const RPC_METHOD_SET: ReadonlySet<string> = new Set(RPC_METHODS);
+
+export function isRpcMethod(value: unknown): value is RpcMethod {
+  return typeof value === "string" && RPC_METHOD_SET.has(value);
+}
+
+// ---- table-scoped change events ---------------------------------------------------------------
+
+/**
+ * `store-changed` names tables, not rows, so a follower re-reads only the keys it holds. Entity
+ * tables use their own name; everything else a reader can hold has one of these names. `"*"` means
+ * any table may have changed (a purge, a clear).
+ */
+export const META_TABLES = {
+  outbox: "$outbox",
+  rejected: "$rejected",
+  access: "$access",
+  cursors: "$cursors",
+  hydration: "$hydration",
+  childHeads: "$childHeads",
+  all: "*",
+} as const;
+
+/** The tables a successful call to `method` may have changed. Reads change nothing. */
+export function tablesChangedBy(method: string, args: readonly unknown[]): string[] {
+  switch (method) {
+    case "applyBatch": {
+      const batch = args[0] as LocalBatch;
+      const tables = new Set<string>();
+      for (const row of batch.upserts) tables.add(row.table);
+      for (const row of batch.deletes) tables.add(row.table);
+      if (batch.cursor !== undefined) tables.add(META_TABLES.cursors);
+      if (batch.hydrate !== undefined || batch.hydrated !== undefined) {
+        tables.add(META_TABLES.hydration);
+      }
+      if (batch.childHeads !== undefined || batch.childHeadDeletes !== undefined) {
+        tables.add(META_TABLES.childHeads);
+      }
+      return [...tables];
+    }
+    case "setAccessState":
+      return [META_TABLES.access];
+    case "purgeScope":
+    case "clear":
+      return [META_TABLES.all];
+    case "enqueue": {
+      const optimistic = args[1] as LocalRow | undefined;
+      return optimistic === undefined
+        ? [META_TABLES.outbox]
+        : [META_TABLES.outbox, optimistic.table];
+    }
+    case "removeOutbox":
+    case "bumpAttempts":
+      return [META_TABLES.outbox];
+    case "reject":
+      return [META_TABLES.outbox, META_TABLES.rejected];
+    case "dismissRejected":
+      return [META_TABLES.rejected];
+    default:
+      return [];
+  }
+}
+
+// ---- BroadcastChannel messages ----------------------------------------------------------------
+
+type Versioned<T> = { protocolVersion: number } & T;
+
+/** One message on `rumik-sqlite-rpc:<profileKey>`. Every message carries `protocolVersion`. */
+export type ChannelMessage =
+  // follower -> leader
+  | Versioned<{ type: "hello"; tabId: string }>
+  | Versioned<{ type: "rpc"; reqId: string; tabId: string; method: string; args: unknown[] }>
+  | Versioned<{ type: "ping"; pingId: string; tabId: string }>
+  | Versioned<{ type: "nudge-sync"; tabId: string }>
+  // leader -> followers
+  | Versioned<{ type: "leader-starting"; leaderId: string }>
+  | Versioned<{ type: "leader-ready"; leaderId: string }>
+  | Versioned<{ type: "heartbeat"; leaderId: string; ready: boolean }>
+  | Versioned<{
+      type: "rpc-result";
+      reqId: string;
+      tabId: string;
+      leaderId: string;
+      ok: true;
+      value: unknown;
+    }>
+  | Versioned<{
+      type: "rpc-result";
+      reqId: string;
+      tabId: string;
+      leaderId: string;
+      ok: false;
+      error: SerializedError;
+    }>
+  | Versioned<{ type: "pong"; pingId: string; tabId: string; leaderId: string }>
+  | Versioned<{ type: "store-changed"; leaderId: string; tables: string[] }>
+  | Versioned<{ type: "sync-status"; leaderId: string; status: unknown }>
+  // The leader's replica failed for good mid-session (disk full, corrupt file) and it fell back to
+  // memory: followers must not queue for the lock and reopen the same file.
+  | Versioned<{
+      type: "leader-fallback";
+      leaderId: string;
+      reason: "storage-full" | "corrupt";
+    }>
+  // either side
+  | Versioned<{ type: "protocol-mismatch"; to?: string }>;
+
+export function isChannelMessage(data: unknown): data is ChannelMessage {
+  if (typeof data !== "object" || data === null) return false;
+  const message = data as { protocolVersion?: unknown; type?: unknown };
+  return typeof message.protocolVersion === "number" && typeof message.type === "string";
+}
+
+/** `Omit` that keeps each member of a union apart. */
+type FieldsOf<T> = T extends unknown ? Omit<T, "type" | "protocolVersion"> : never;
+
+export function message<T extends ChannelMessage["type"]>(
+  type: T,
+  fields: FieldsOf<Extract<ChannelMessage, { type: T }>>,
+): Extract<ChannelMessage, { type: T }> {
+  return { protocolVersion: PROTOCOL_VERSION, type, ...fields } as unknown as Extract<
+    ChannelMessage,
+    { type: T }
+  >;
+}
+
+// ---- errors across a process boundary ---------------------------------------------------------
+
+export type SerializedError = {
+  name: string;
+  message: string;
+  userVersion?: number;
+  supportedVersion?: number;
+  /** The SQLite result code, when the error carries one (`SQLITE_FULL` is told apart by it). */
+  resultCode?: number;
+};
+
+export function serializeError(error: unknown): SerializedError {
+  if (error instanceof NewerSchemaError) {
+    return {
+      name: error.name,
+      message: error.message,
+      userVersion: error.userVersion,
+      supportedVersion: error.supportedVersion,
+    };
+  }
+  if (error instanceof Error) {
+    const resultCode = (error as { resultCode?: unknown }).resultCode;
+    return {
+      name: error.name,
+      message: error.message,
+      ...(typeof resultCode === "number" ? { resultCode } : {}),
+    };
+  }
+  return { name: "Error", message: String(error) };
+}
+
+export function deserializeError(serialized: SerializedError): Error {
+  if (serialized.name === "NewerSchemaError") {
+    return new NewerSchemaError(serialized.userVersion ?? 0, serialized.supportedVersion ?? 0);
+  }
+  if (serialized.name === "CorruptReplicaError") {
+    return new CorruptReplicaError(new Error(serialized.message));
+  }
+  // A call the worker answered after giving up: the tab replays it on the next store.
+  if (serialized.name === "WorkerClosedError") return new WorkerClosedError(serialized.message);
+  const error = new Error(serialized.message);
+  error.name = serialized.name;
+  if (serialized.resultCode !== undefined) {
+    (error as { resultCode?: number }).resultCode = serialized.resultCode;
+  }
+  return error;
+}
+
+// ---- idempotent enqueue -----------------------------------------------------------------------
+
+/**
+ * `enqueue` for a call that may be a replay: an `operationId` the outbox already holds means the
+ * first attempt committed, so it is success. `ILocalStore.enqueue` itself stays strict for fresh
+ * calls.
+ */
+export async function enqueueOnce(
+  store: ILocalStore,
+  item: OutboxItem,
+  optimistic?: LocalRow,
+): Promise<void> {
+  const queued = await store.listOutbox();
+  if (queued.some((entry) => entry.operationId === item.operationId)) return;
+  await store.enqueue(item, optimistic);
+}

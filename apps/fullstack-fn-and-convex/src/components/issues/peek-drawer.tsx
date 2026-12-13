@@ -5,7 +5,7 @@ import { GitBranch, X } from "lucide-react";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { COPY_BRANCH_SHORTCUT_LABEL } from "@rumik/sync-react";
+import { COPY_BRANCH_SHORTCUT_LABEL, type IssueLeaseView } from "@rumik/sync-react";
 import {
   Avatar,
   Button,
@@ -16,6 +16,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   IssueActionsMenu,
+  IssueDateFields,
+  LeaseChip,
   PriorityIcon,
   StatusGlyph,
   priorityName,
@@ -98,6 +100,7 @@ const styles = stylex.create({
     margin: 0,
   },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  lease: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   sectionTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
@@ -127,6 +130,8 @@ type Patch = {
   assigneeMemberId?: string | null;
   projectId?: string | null;
   labelIds?: string[];
+  startDate?: string | null;
+  dueDate?: string | null;
 };
 
 type Props = {
@@ -142,6 +147,11 @@ type Props = {
   readOnly: boolean;
   /** The issue is in a team the member is in: its body comes from the sync engine. */
   warm: boolean;
+  /** The agent that holds this issue, from the replica's `issueLease` row; `null` when none. */
+  lease: IssueLeaseView | null;
+  /** The caller may force-release: an admin, the team's lead or the delegating member. */
+  canRelease: boolean;
+  onRelease(): Promise<void>;
   statuses: StatusRow[];
   labels: LabelRow[];
   members: MemberRow[];
@@ -213,6 +223,9 @@ function PeekBody({
   draftMode,
   readOnly,
   warm,
+  lease,
+  canRelease,
+  onRelease,
   statuses,
   labels,
   members,
@@ -279,6 +292,22 @@ function PeekBody({
         <p {...stylex.props(styles.muted)}>You are not in this team, so you can read it only.</p>
       ) : null}
       {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
+      {lease === null ? null : (
+        <div {...stylex.props(styles.lease)}>
+          <LeaseChip
+            agentName={lease.agentName}
+            expiresAt={lease.expiresAt}
+            runUrl={lease.runUrl}
+            runUrlMode="link"
+            expanded
+          />
+          {canRelease ? (
+            <Button variant="outline" size="sm" onClick={() => void onRelease()}>
+              Release lease
+            </Button>
+          ) : null}
+        </div>
+      )}
       <label {...stylex.props(styles.autoStart)}>
         <input
           type="checkbox"
@@ -435,9 +464,12 @@ function PeekBody({
 
         <dt {...stylex.props(styles.label)}>Dates</dt>
         <dd {...stylex.props(styles.value)}>
-          {view.startDate || view.dueDate
-            ? `${view.startDate ?? "…"} → ${view.dueDate ?? "…"}`
-            : "No dates"}
+          <IssueDateFields
+            startDate={view.startDate ?? null}
+            dueDate={view.dueDate ?? null}
+            disabled={readOnly}
+            onChange={save}
+          />
         </dd>
       </dl>
 

@@ -1,4 +1,4 @@
-- **Status:** approved (2026-12-09); layers 0–3b and the desktop replica are shipped on `main` (PRs #7–#34). Section 9 (GitHub linking and branch names) and the Layers 4–9 wave plan were revised on 2026-12-11 after auditing the built schema and sync engine. Tracker: [NIW2-956](https://linear.app/niway/issue/NIW2-956/rumik-design-the-scoped-data-model-teams-issues-sprints-docs-bank).
+- **Status:** approved (2026-12-09); layers 0–3b and the desktop replica are shipped on `main` (PRs #7–#34), and so are layers 4 and 9a and the sync-schema guard. Section 9 (GitHub linking and branch names) and the Layers 4–9 wave plan were revised on 2026-12-11 after auditing the built schema and sync engine. Tracker: [NIW2-956](https://linear.app/niway/issue/NIW2-956/rumik-design-the-scoped-data-model-teams-issues-sprints-docs-bank).
 - **Records:** no ADRs. This spec is the temporary record of the decisions. Each build layer writes the feature doc it ships (section 14), and the last layer deletes this spec.
 
 ## Summary (one minute)
@@ -52,7 +52,7 @@ Each decision's full record (what was rejected, consequences) is in section 13.
 | 7   | A personal document is a draft only its author sees; publishing moves it to a team or `ws` without its draft history                                                         | The owner's rule: publishing says whose it is; earlier drafts stay private                                                                                        | —                                                     |
 | 8   | Membership is app-owned Convex tables; agents are delegated actors that never perform governance actions                                                                     | Access is checked in the data's transaction; a hijacked agent cannot grant itself access                                                                          | Automation must outlive any one person                |
 | 9   | A sprint belongs to one team; an issue is in at most one sprint; a team move drops it                                                                                        | The team owns its cadence                                                                                                                                         | —                                                     |
-| 10  | Calendar and timeline are view layouts over dates; there is no calendar entity                                                                                               | Dates keep one source each: issue, sprint, project                                                                                                                | Meetings or events become a feature                   |
+| 10  | The calendar is a month layout of a saved view over issue due dates; no calendar entity, no issue timeline ([Layer 5 spec](2026-12-12-views-and-today-design.md))            | Dates keep one source each: issue, sprint, project                                                                                                                | Meetings become a feature, or a roadmap is needed     |
 | 11  | GitHub: only pull request state, through one GitHub App per deployment                                                                                                       | The owner asked for merged or not; no central service is allowed                                                                                                  | Someone needs GitHub issues or fields kept in step    |
 | 12  | A webhook only triggers a re-read of the pull request; a rule fires when its computed target changes                                                                         | GitHub neither orders nor reliably retries deliveries, and manual moves must stick                                                                                | —                                                     |
 | 13  | Document bodies and comments never ride the live feed; the feed carries revision pointers                                                                                    | The tiered sync invariant: subscribing everyone to every body blows up Convex I/O                                                                                 | Convex stops metering reactive reads                  |
@@ -60,24 +60,25 @@ Each decision's full record (what was rejected, consequences) is in section 13.
 
 ## Layers
 
-Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are shipped on `main` (PRs #7–#34). Layers 4 to 9b below reflect the splits and prerequisites found against the built codebase.
+Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are shipped on `main` (PRs #7–#34), and so are layer 4 (#37), layer 9a (#36) and the sync-schema upgrade guard (#38). The other layers below reflect the splits and prerequisites found against the built codebase.
 
-| #   | Status  | What it builds                                                                                                                               | Criteria            | Risk      | Depends on |
-| --- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ---------- |
-| 0   | Shipped | Prerequisites: Better Auth inside Convex with verified email, the desktop SQLite driver, the shared core package                             | —                   | 🟡 Medium | —          |
-| 1   | Shipped | Spike: Markdown round trip (`@rumik/markdown`), file edit classifier, ProseMirror JSON body snapshots                                        | AC1, AC11 (partial) | 🔴 High   | —          |
-| 2   | Shipped | Contract: schema, scope helpers, the guard and its public allowlist; workspaces, members, teams, invitations, join requests                  | AC2, AC3, AC5, AC19 | 🟡 Medium | 0          |
-| 3a  | Shipped | Issues core: statuses, labels, projects, issues, keys, private drafts                                                                        | AC6                 | 🟡 Medium | 2          |
-| 3b  | Shipped | Scoped sync: per-scope feed, exit and enter, access version, hydration, desktop SQLite replica, bodies on open                               | AC4, AC22           | 🔴 High   | 3a         |
-| 4   | Planned | Moving an issue between teams (`moveIssue`, target `sortKey`, display names in activity)                                                     | AC7, AC8            | 🟡 Medium | 3b         |
-| 5   | Planned | Sync-schema upgrade guard, saved views, pins, `teamPrefs`, `memberPrefs`, calendar and timeline layouts                                      | AC9, AC21, AC23     | 🟡 Medium | 3b         |
-| 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on calendar and timeline                                                                | AC14                | 🟢 Low    | 3a, 5      |
-| 7a  | Planned | Docs bank in Convex: generalize `bodies`/`comments`/`changesets`/`policy.ts` to docs, personal drafts, publish, `specDocId`, UI              | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
-| 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                  | AC11                | 🔴 High   | 7a, 8b     |
-| 8a  | Planned | Agents server: `agents`, `agentKeys`, authenticated HTTP/RPC transport in `convex/http.ts`, governance block, leases, `startIssue`           | AC12, AC13          | 🟡 Medium | 3a         |
-| 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                  | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
-| 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action | AC24, AC25          | 🟢 Low    | 3b         |
-| 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
+| #   | Status  | What it builds                                                                                                                                       | Criteria            | Risk      | Depends on |
+| --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ---------- |
+| 0   | Shipped | Prerequisites: Better Auth inside Convex with verified email, the desktop SQLite driver, the shared core package                                     | —                   | 🟡 Medium | —          |
+| 1   | Shipped | Spike: Markdown round trip (`@rumik/markdown`), file edit classifier, ProseMirror JSON body snapshots                                                | AC1, AC11 (partial) | 🔴 High   | —          |
+| 2   | Shipped | Contract: schema, scope helpers, the guard and its public allowlist; workspaces, members, teams, invitations, join requests                          | AC2, AC3, AC5, AC19 | 🟡 Medium | 0          |
+| 3a  | Shipped | Issues core: statuses, labels, projects, issues, keys, private drafts                                                                                | AC6                 | 🟡 Medium | 2          |
+| 3b  | Shipped | Scoped sync: per-scope feed, exit and enter, access version, hydration, desktop SQLite replica, bodies on open                                       | AC4, AC22           | 🔴 High   | 3a         |
+| —   | Shipped | Sync-schema upgrade guard: a scope re-bootstraps when a build syncs more tables, PR #38                                                              | AC23                | 🟡 Medium | 3b         |
+| 4   | Shipped | Moving an issue between teams (`moveIssue`, target `sortKey`, display names in activity), PR #37                                                     | AC7, AC8            | 🟡 Medium | 3b         |
+| 5   | Planned | Saved views, `memberPrefs`, Today, This week, month calendar: [Layer 5 spec](2026-12-12-views-and-today-design.md), PRs 5a.1–5b.2                    | AC9, AC21           | 🟡 Medium | 4, 9a      |
+| 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on the month calendar                                                                           | AC14                | 🟢 Low    | 3a, 5      |
+| 7a  | Planned | Docs bank in Convex: generalize `bodies`/`comments`/`changesets`/`policy.ts` to docs, personal drafts, publish, `specDocId`, UI                      | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
+| 7b  | Planned | Desktop `.md` mirror (`mirror_manifest` SQLite migration v2, Rust FS/hash ↔ TS `@rumik/markdown`) and `rumik docs checkout`                          | AC11                | 🔴 High   | 7a, 8b     |
+| 8a  | Shipped | Agents server: see [agents](../features/agents.md)                                                                                                   | AC12, AC13          | 🟡 Medium | 3a         |
+| 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                          | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
+| 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action, PR #36 | AC24, AC25          | 🟢 Low    | 3b         |
+| 9b  | Planned | GitHub App (manifest setup in Web Settings + CLI), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules         | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
 
 Layer 4 tests the sprint and lease guards with fixtures, since the fields exist from layer 3a; `specDocId` clearing hooks in at layer 7a and `pullRequestLinks` rule deactivation at layer 9b.
 
@@ -87,7 +88,7 @@ Layer 4 tests the sprint and lease guards with fixtures, since the fields exist 
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | 0 (active)             | First live release 0.2.0 (`NIW2-957`) · Web/desktop parity (`NIW2-958`) · This design update                             | Yes, already running                                                                                     |
 | 1                      | Sync-schema upgrade guard · **9a** (branch names + PR key parser in `@rumik/domain` + UI) · **4** (`moveIssue`)          | Sync guard + `@rumik/domain` in parallel; UI changes touching `issue-peek.tsx` sequentially after parity |
-| 2                      | **5** (saved views, `memberPrefs`, calendar/timeline) · **8a** (agents server, HTTP/RPC transport, leases, `startIssue`) | Yes (coordinate merge order on `schema.ts`/`policy.ts`)                                                  |
+| 2                      | **5a/5b** (views, `memberPrefs`, Today, the calendar) · **8a** (agents server, HTTP/RPC transport, leases, `startIssue`) | Yes (coordinate merge order on `schema.ts`/`policy.ts`)                                                  |
 | 3                      | **6** (sprints + rollover) · **8b** (CLI `rumik` + MCP) · **9b** (GitHub App, OAuth identities, webhooks, rules)         | Up to 2 at once (e.g. 8b + 9b, then 6)                                                                   |
 | 4                      | **7a** (docs bank in Convex + UI) → **7b** (desktop `.md` mirror + `rumik docs checkout`)                                | Solo, with independent review on both 7a and 7b                                                          |
 | Deferred (post-Wave 4) | `issueRelations`, `attachments`/`pendingUploads`, `issueKeyAliases` (issue merge)                                        | Scheduled when prioritized                                                                               |
@@ -115,7 +116,8 @@ Each has a default that applies unless the owner changes it.
 - GitHub "ready for merge" check-status triggers (would require extra GitHub App check permissions).
 - GitLab and other providers. The link and rule tables are provider-neutral.
 - `issueRelations`, `attachments`/`pendingUploads`, and `issueKeyAliases` (deferred post-Wave 4; modeled in §3.2 so their scope rules are fixed).
-- Meetings, external calendar sync and ICS feeds.
+- Meetings, external calendar sync and ICS feeds; hour, week or day calendar grids.
+- An issue-level timeline (removed 2026-12-12; reopen with a project roadmap need).
 - Sprint analytics (burndown, velocity), milestones, initiatives, roadmaps.
 - Notifications and the Inbox model.
 - Workspace-level views and views shared by link.
@@ -172,7 +174,7 @@ None of these has been observed: the product is not built. They are risks found 
 - [ ] **AC18** Pull request events ignore issues that are still private drafts and never write into changesets; once the issue is published, the next event for its key links it.
 - [ ] **AC19** A member can request to join a team; the request is visible only to the requester, the team's lead and admins; approving it adds the member and raises their access version.
 - [ ] **AC20** Publishing a personal document moves it to the chosen team or `ws` scope and folder, records its author, exposes only the published revision, and readers of that scope receive it through an enter event.
-- [ ] **AC21** Calendar and timeline layouts show issues and projects by their dates with no calendar entity; dragging keeps `startDate` no later than `dueDate`, and is disabled where the member cannot write.
+- [ ] **AC21** The month calendar layout shows issues on their `dueDate` with no calendar entity and no timeline layout; dragging keeps `startDate` no later than `dueDate`, and is disabled where the member cannot write.
 - [ ] **AC22** Editing a document body or comment sends other readers only a revision pointer on the feed; the body is fetched when opened, or by the desktop's background pull for the mirror and search.
 - [ ] **AC23** When a client upgrades to a version whose `ENTITY_TABLES` / synced scope table set grew, each affected scope re-bootstraps automatically rather than resuming past skipped operations.
 - [ ] **AC24** `formatBranchName` in `@rumik/domain` formats `{type}/{key}-{slug}` (or the workspace's configured template, validated to contain `{key}` or `{KEY}`) as a valid `git check-ref-format` ref capped at 72 characters with deterministic label-to-type mapping; web, desktop, CLI and MCP return the same string; copying a branch with `autoStartOnBranchCopy` enabled moves an issue forward only (`backlog`/`unstarted` → `started`) when the caller can write, and is disabled on `DRAFT` issues.
@@ -182,9 +184,9 @@ None of these has been observed: the product is not built. They are risks found 
 
 # Detail
 
-Everything below supports the block above and makes no decision the tables lack. Layers 0 to 3b
-and the Layer 1 Markdown spikes are implemented on `main` (see section 11); Layers 4 to 9b are
-planned.
+Everything below supports the block above and makes no decision the tables lack. Layers 0 to 3b,
+the Layer 1 Markdown spikes, Layer 4 and Layer 9a are implemented on `main` (see section 11); the
+other layers up to 9b are planned.
 
 ## 1. Vocabulary
 
@@ -208,21 +210,21 @@ owner's or admin's readable scopes are `ws`, their own `user:<id>` and every tea
 computes this set once per request from `members` and `teamMembers`. Every member sees the list of
 teams (name and key), so they can ask to join one; they do not see its content.
 
-| Action                                                                                               | Who                                                      |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Read a team's rows                                                                                   | Its members, and every owner and admin                   |
-| Create and edit issues, comments, docs in a team                                                     | Its members                                              |
-| Move an issue from team A to team B                                                                  | A member of both teams                                   |
-| Change a team's statuses, labels, sprints, rules                                                     | The team's lead or a workspace admin                     |
-| Add or remove team members, approve a join request                                                   | The team's lead or a workspace admin                     |
-| Force-release an agent lease                                                                         | The team's lead or a workspace admin                     |
-| Ask to join a team                                                                                   | Any member                                               |
-| Publish a document to `ws`, propose edits to one                                                     | Any active member                                        |
-| Manage `ws` projects, labels and top-level folders                                                   | Owner or admin                                           |
-| Invite, suspend or remove workspace members                                                          | Owner or admin                                           |
-| Change roles, delete the workspace, connect GitHub                                                   | Owner                                                    |
-| Read a `user:<id>` row (personal docs, drafts, views)                                                | That member only. Owners and admins are not an exception |
-| Any governance action (the rows above that change who can do what, plus integrations and agent keys) | Never an agent                                           |
+| Action                                                                                               | Who                                                         |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Read a team's rows                                                                                   | Its members, and every owner and admin                      |
+| Create and edit issues, comments, docs in a team                                                     | Its members                                                 |
+| Move an issue from team A to team B                                                                  | A member of both teams                                      |
+| Change a team's statuses, labels, sprints, rules                                                     | The team's lead or a workspace admin                        |
+| Add or remove team members, approve a join request                                                   | The team's lead or a workspace admin                        |
+| Force-release an agent lease                                                                         | The team's lead, a workspace admin or the delegating member |
+| Ask to join a team                                                                                   | Any member                                                  |
+| Publish a document to `ws`, propose edits to one                                                     | Any active member                                           |
+| Manage `ws` projects, labels and top-level folders                                                   | Owner or admin                                              |
+| Invite, suspend or remove workspace members                                                          | Owner or admin                                              |
+| Change roles, delete the workspace, connect GitHub                                                   | Owner                                                       |
+| Read a `user:<id>` row (personal docs, drafts, views)                                                | That member only. Owners and admins are not an exception    |
+| Any governance action (the rows above that change who can do what, plus integrations and agent keys) | Never an agent                                              |
 
 Reading and writing are checked separately from authentication: a valid token proves identity
 and nothing else. A suspended or removed member's calls return `MEMBER_REVOKED`, and the client
@@ -292,7 +294,7 @@ erDiagram
   ISSUE |o--o| DOC : spec
   ISSUE {
     int number "RMK-n, empty while a draft"
-    date dueDate "feeds calendar and timeline"
+    date dueDate "feeds the calendar and Today"
   }
 ```
 
@@ -322,7 +324,7 @@ erDiagram
 | `priority`                    | 0 none, 1 urgent, 2 high, 3 medium, 4 low, as in the design                                  |
 | `labelIds`                    | Up to 25 labels, stored on the issue so a move rewrites one row                              |
 | `assigneeMemberId?`           | A person who can read the team. An agent never becomes the assignee                          |
-| `lease?`                      | `{ agentId, tokenHash, expiresAt, runUrl? }`: the chip `Claude · 14m`                        |
+| (lease)                       | Not a field: a sibling `issueLeases` row per issue, see [agents](../features/agents.md)      |
 | `projectId?`                  | A project of the same team, or a workspace project                                           |
 | `sprintId?`                   | A sprint of the same team; at most one                                                       |
 | `parentIssueId?`              | Sub-issues. A parent may be in another team; the client shows it only when it can read it    |
@@ -345,18 +347,19 @@ client from relations it holds, so a relation never tells a reader about an issu
 
 ### 3.3 Views
 
-| Table         | Scope                   | Fields                                                                                                                  |
-| ------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `views`       | user, team (`ws` later) | `teamId?` (empty for cross-team), `name`, `filters`, `display` (`layout`, `groupBy`, `orderBy`, `fields`, `dateFields`) |
-| `pins`        | user                    | `targetKind`, `targetId`, `sortKey`                                                                                     |
-| `teamPrefs`   | user                    | `teamId`, `defaultViewId`                                                                                               |
-| `memberPrefs` | user                    | `autoStartOnBranchCopy` (default `false`), and future per-member synced preferences                                     |
+| Table         | Scope                   | Fields                                                                                                                             |
+| ------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `views`       | user, team (`ws` later) | `teamId?` (empty for cross-team), `name`, `filters` (`v: 1`), `display` (`layout`, `groupBy`, `orderBy`, `fields`)                 |
+| `memberPrefs` | user                    | One row per member, id equal to the member id: `autoStartOnBranchCopy`, `timezone?`, `weekStartsOn?`, `pins`, `defaultViewsByTeam` |
 
-`layout` is `list`, `board`, `calendar` or `timeline`. A view stores filters, never row ids, and is
-evaluated against the client's store. The built-in views of the design (`All issues`, `Active`,
-`Needs attention`, `Ready for agents`, `Agent leases`) are presets in code. Changing a view's
-visibility from `Private` to `Dev team` is a scope change and uses the exit and enter events; a
-view shared to a team must filter only that team. A missing default view falls back to the preset.
+`layout` is `list`, `board` or `calendar`; the issue timeline was removed on 2026-12-12. Pins and
+per-team default views are fields of `memberPrefs`, not tables of their own. A view stores filters,
+never row ids, and is evaluated against the client's store. The built-in views (`All issues`,
+`Active`, `Needs attention`, `Agent leases`, `My active work`, Today and This week) are presets in
+code; their exact filters, and who may edit or move a view, are in the
+[Layer 5 spec](2026-12-12-views-and-today-design.md). Changing a view's visibility from `Private` to
+`Dev team` is a scope change and uses the exit and enter events; a view shared to a team must filter
+only that team. A missing default view falls back to the preset.
 
 ### 3.4 Documents
 
@@ -521,7 +524,8 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
   roles, invitations, teams, join requests, integrations, repository links, rules and agent keys. A
   test enumerates governance functions and fails if any accepts an agent actor.
 - Agent writes go to changesets owned by the delegating member unless the key has `publish`.
-- A lease is a field of the issue.
+- A lease is a sibling row of the issue (`issueLeases`, one per issue, in its team scope), so
+  claims and heartbeats never bump the issue's `rev` ([agents](../features/agents.md)).
   The human assignee stays; the lease shows who is working now. An expired lease counts as none,
   and the team's lead or an admin can release one.
 - **Start issue (8a):** a single `startIssue` mutation assigns/claims the issue, moves it forward to
@@ -531,7 +535,7 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
   transport (`rumik issue start RMK-12`, `issue list/get/create`, `draft`, `lease`).
 - An agent that must outlive any one person is a service account. That is not modeled here.
 
-## 8. Sprints, calendar and timeline
+## 8. Sprints and the calendar
 
 - A team creates sprints with a start and an end date, in the team's time zone. Sprints of one team
   never overlap, so "the next sprint" is the earliest unclosed one after the current. Its state
@@ -544,14 +548,14 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
   as closing first, and running it twice changes nothing. It writes as the actor `system` (or the
   calling member for manual close), and the activity shows the rollover.
 - An issue is in at most one sprint. Past sprints are found in the issue's activity.
-- The `calendar` layout places issues on their `dueDate` and shows sprints and project target
-  dates. Dragging an issue to a day edits its `dueDate`; a day before its `startDate` moves the start
-  by the same amount.
-- The `timeline` layout draws a bar from `startDate` to `dueDate` per issue, with sprints and
-  projects as ranges behind them. An issue with one date shows as a one-day marker whose edge sets
-  the other. Dragging edits those dates, as field-level patches the outbox merges per issue.
-- Drag is disabled where the member cannot write, including a team an admin only reads, and for
-  dates that are not editable (`createdAt`, `completedAt`).
+- The `calendar` layout is a month grid that places issues on their `dueDate`; Layer 6 adds sprint
+  bands behind the days. Dragging an issue to a day edits its `dueDate`; a day before its `startDate`
+  moves the start by the same amount, in the same patch. There is no hour, week or day grid, no
+  external calendar sync, and no issue timeline (removed on 2026-12-12; reopen when a project roadmap
+  is needed). Today, This week and the calendar are specified in the
+  [Layer 5 spec](2026-12-12-views-and-today-design.md).
+- Drag is disabled where the member cannot write, including a team an admin only reads, and while
+  desktop draft mode is on.
 
 ## 9. GitHub integration
 
@@ -749,8 +753,10 @@ As of `9378d44` (2026-12-11), Layers 0 to 3b and the Layer 1 spikes are shipped 
   `NIW2-957` and `NIW2-958`.
 - **Markdown spike (`packages/markdown`):** ProseMirror ↔ Markdown round-trip and mirrored file edit
   classifier shipped in PRs #13 and #14.
-- **Not built yet:** Layers 4–9b (team moves, saved views, sprints, docs bank and mirror, agents +
-  CLI/MCP, GitHub linking and branch names).
+- **Shipped since:** Layer 4 (team moves, PR #37), Layer 8a (agents server, PRs #59–#65), Layer 9a
+  (branch names and the PR key parser, PR #36) and the sync-schema upgrade guard (PR #38).
+- **Not built yet:** Layers 5–7b, 8b and 9b (saved views and Today, sprints, docs bank and mirror,
+  CLI/MCP, GitHub linking and rules).
 
 ## 12. Recorded decisions this design touches
 
@@ -829,10 +835,11 @@ would keep a team after their human lost it; agents inheriting their delegator's
 because a prompt-injected agent could add its delegator to any team. _Reopen when:_ automation must
 outlive any one person (service accounts).
 
-**9–10. Team sprints; calendar and timeline as layouts.** Linear configures cycles per team and rolls
+**9–10. Team sprints; the calendar as a layout.** Linear configures cycles per team and rolls
 unfinished issues over ([Linear](https://linear.app/docs/use-cycles)); Plane's calendar is a layout
 over due dates ([Plane](https://docs.plane.so/core-concepts/issues/layouts)). The owner wants to see
-dates and a timeline, nothing more. _Rejected:_ a calendar event entity, which would give dates a
+dates, nothing more; on 2026-12-12 the issue timeline was removed and the calendar narrowed to a
+month layout ([Layer 5 spec](2026-12-12-views-and-today-design.md)). _Rejected:_ a calendar event entity, which would give dates a
 second source; overlapping sprints, which make rollover ambiguous. _Reopen when:_ meetings or events
 become a feature.
 
@@ -879,7 +886,7 @@ lines. The scope rule spans more than three features, so it goes to `docs/archit
 | `docs/features/workspace-and-teams.md` | 2                | Members, roles, teams, join requests, invitations                     |
 | `docs/features/scoped-sync.md`         | 3b               | Feed per scope, exit and enter, hydration, SQLite replica             |
 | `docs/features/issues.md`              | 3a, 4            | Issues, keys, statuses, moving between teams                          |
-| `docs/features/views.md`               | 5                | Saved views, pins, calendar and timeline                              |
+| `docs/features/views.md`               | 5a, 5b           | Saved views, pins, Today, This week, the month calendar               |
 | `docs/features/sprints.md`             | 6                | Sprints and rollover                                                  |
 | `docs/features/docs-bank.md`           | 1, 7a, 7b        | Personal drafts, publishing, the file mirror                          |
 | `docs/features/agents.md`              | 8a, 8b           | Delegated keys, HTTP/RPC transport, governance block, leases, CLI/MCP |

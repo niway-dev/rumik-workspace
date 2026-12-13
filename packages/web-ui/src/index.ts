@@ -41,6 +41,8 @@ export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";
 export { DraftBar } from "./components/rumik/draft-bar";
+export { LeaseChip, formatLeaseTimeLeft, isSafeRunUrl } from "./components/rumik/lease-chip";
+export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
@@ -76,7 +78,26 @@ export type {
 } from "./components/rumik/issue-actions-menu";
 export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
 export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
-export { SyncFooter, footerStateOf } from "./components/rumik/sync-footer";
+export { SyncFooter, footerStateOf, formatLastSynced } from "./components/rumik/sync-footer";
+export { DayView, toDayViewGroups } from "./components/rumik/day-view";
+export type {
+  DayViewGroup,
+  DayViewItem,
+  DayViewProps,
+  DayViewSource,
+} from "./components/rumik/day-view";
+export { IssueDateFields } from "./components/rumik/issue-date-fields";
+export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
+export { PreferencesForm } from "./components/rumik/preferences-form";
+export type { PreferencesFormProps } from "./components/rumik/preferences-form";
+export { ViewSwitcher } from "./components/rumik/view-switcher";
+export type {
+  SavedViewSwitcherItem,
+  ViewSwitcherItem,
+  ViewSwitcherProps,
+} from "./components/rumik/view-switcher";
+export { FilterBar } from "./components/rumik/filter-bar";
+export type { FilterBarGroup, FilterBarProps } from "./components/rumik/filter-bar";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities

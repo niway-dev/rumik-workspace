@@ -5,11 +5,15 @@ import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "@rumik/infra-sync";
+import { isTeamOnlyFilter } from "@rumik/domain/views";
 import {
+  AGENT_LEASES_EMPTY,
   buildBoard,
   copyIssueBranch,
+  DraftActionError,
   draftSummary,
   isCopyBranchShortcut,
+  leasesByIssue,
   mergeOps,
   publishFailureCopy,
   useAutoStartOnBranchCopy,
@@ -18,33 +22,37 @@ import {
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
+  useTeamViews,
   useWarmScope,
+  viewRows,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
   DraftBar,
+  FilterBar,
   IssueCard,
   IssueRow,
   NewIssueDialog,
   PageHeader,
   Skeleton,
   StatusGlyph,
+  ViewSwitcher,
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
-import { DraftActionError, useDesktopDraft } from "./use-desktop-draft";
+import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
   boardColumns,
-  groupForList,
   isLive,
   lookups,
   orderStatuses,
   toIssueLike,
+  leaseChipOf,
   toItemView,
   toLabelRows,
   toMemberRows,
@@ -119,6 +127,7 @@ const styles = stylex.create({
     paddingInline: "12px",
   },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
   skeleton: { height: "30px", width: "100%" },
@@ -169,7 +178,9 @@ export function TeamIssuesScreen({
   teamId,
   layout,
   peekId,
+  view,
   onLayoutChange,
+  onViewChange,
   onPeekChange,
   onFocusIssue,
   onOpenIssueInNewTab,
@@ -183,7 +194,11 @@ export function TeamIssuesScreen({
   teamId: string;
   layout: Layout;
   peekId: string | null;
+  /** The tab's view: a preset id or a saved view's id; `undefined` is All issues. */
+  view: string | undefined;
   onLayoutChange(layout: Layout): void;
+  /** Picking a pill changes the tab's view in place: no history entry and no engine write. */
+  onViewChange(view: string | undefined): void;
   /** A plain click on a card or row: the peek of this tab changes, with no history entry. */
   onPeekChange(issueId: string | null): void;
   /** A search result: the tab already showing that issue is focused, else this tab opens it. */
@@ -220,6 +235,8 @@ export function TeamIssuesScreen({
   const statusRows = useReplicaRows("statuses");
   const teamIssues = useReplicaRows("issues", { scopeKey });
   const allIssues = useReplicaRows("issues");
+  // Every warm scope's lease rows: search results and the peek can show another team's issue.
+  const leaseRows = useReplicaRows("issueLeases");
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -297,10 +314,61 @@ export function TeamIssuesScreen({
       }).flatMap((column) => column.items),
     [teamId, teamDefaultStatusId, teamStatuses, teamIssues, workspace, ctx, labels, members, ops],
   );
+  // The team's own labels and projects, with the workspace's: what the filter bar can offer.
+  const labelRows = useMemo(
+    () =>
+      toLabelRows(
+        (labels ?? []).filter((row) => row.scopeKey === "ws" || row.scopeKey === scopeKey),
+      ),
+    [labels, scopeKey],
+  );
+  const memberRows = useMemo(() => toMemberRows(members ?? []), [members]);
+  const projects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({
+          id: row.id,
+          name: typeof row.data.name === "string" ? row.data.name : row.id,
+        })),
+    [projectRows, scopeKey],
+  );
+  const views = useTeamViews({
+    team: { teamId },
+    statuses: teamStatuses,
+    labels: labelRows,
+    members: memberRows,
+    projects,
+    view,
+    // All issues is the absence of a view, so one place has one key.
+    onSelect: (id) => onViewChange(id === "all-issues" ? undefined : id),
+  });
+  const rows = useMemo(
+    () => viewRows(cards, views, teamId, { statuses: teamStatuses, members: memberRows, projects }),
+    [cards, views, teamId, teamStatuses, memberRows, projects],
+  );
+  // A board is a column per status, so only a view that groups by status can draw one.
+  const boardOffered = views.display.groupBy === "status";
+  const effectiveLayout: Layout = boardOffered ? layout : "list";
+  const shownGroups = rows.status === "ready" ? rows.groups.filter((g) => g.items.length > 0) : [];
+  const emptyText =
+    views.selection.kind === "preset" &&
+    views.selection.id === "agent-leases" &&
+    views.filters.lease?.includes("active") === true
+      ? AGENT_LEASES_EMPTY
+      : views.newer
+        ? "This view shows no issues."
+        : isTeamOnlyFilter(views.filters)
+          ? "No issues in this team yet."
+          : "No issues match these filters.";
+
   const teamKeyOf = useMemo(
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
+
+  // The chip ticks on its own, but the set of live leases is recomputed with the replica rows.
+  const leases = useMemo(() => leasesByIssue(leaseRows ?? [], Date.now()), [leaseRows]);
 
   // The peek can open a search result of another team, so it resolves against every issue.
   const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
@@ -638,6 +706,7 @@ export function TeamIssuesScreen({
   // Board and list clicks stay in the tab; a result of the search focuses the tab that shows the
   // issue; mod-click and middle click always open another tab.
   const itemProps = (item: CardItem, fromSearch = false) => ({
+    lease: leaseChipOf(leases.get(item.id)),
     issueKey: item.issueKey,
     title: item.title,
     statusCategory: item.statusCategory,
@@ -687,9 +756,15 @@ export function TeamIssuesScreen({
         ))}
       </div>
     );
-  } else if (cards.length === 0) {
-    body = <p {...stylex.props(styles.message)}>No issues in this team yet.</p>;
-  } else if (layout === "board") {
+  } else if (rows.status === "syncing") {
+    body = (
+      <p role="status" {...stylex.props(styles.message)}>
+        Syncing your workspace
+      </p>
+    );
+  } else if (shownGroups.length === 0) {
+    body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
+  } else if (effectiveLayout === "board") {
     body = (
       <div
         ref={boardRef}
@@ -698,22 +773,27 @@ export function TeamIssuesScreen({
         onScroll={(event) => scroll.set(tabId, teamId, { left: event.currentTarget.scrollLeft })}
         {...stylex.props(styles.board)}
       >
-        {boardColumns(cards, teamStatuses).map(({ status, items: column }) => (
-          <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
-            <h2 {...stylex.props(styles.columnTitle)}>
-              <StatusGlyph
-                category={status.category}
-                label={status.name}
-                specReview={status.name === "Spec Review"}
-              />
-              {status.name}
-              <span {...stylex.props(styles.count)}>{column.length}</span>
-            </h2>
-            {column.map((item) => (
-              <IssueCard key={item.id} {...itemProps(item)} />
-            ))}
-          </section>
-        ))}
+        {boardColumns(cards, teamStatuses).map(({ status }) => {
+          // The view's rows, in the view's order, one column per status (empty ones included).
+          const column =
+            rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [];
+          return (
+            <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
+              <h2 {...stylex.props(styles.columnTitle)}>
+                <StatusGlyph
+                  category={status.category}
+                  label={status.name}
+                  specReview={status.name === "Spec Review"}
+                />
+                {status.name}
+                <span {...stylex.props(styles.count)}>{column.length}</span>
+              </h2>
+              {column.map((item) => (
+                <IssueCard key={item.id} {...itemProps(item)} />
+              ))}
+            </section>
+          );
+        })}
       </div>
     );
   } else {
@@ -725,10 +805,10 @@ export function TeamIssuesScreen({
         onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
         {...stylex.props(styles.scroll)}
       >
-        {groupForList(cards, teamStatuses).map(({ status, items: group }) => (
-          <div key={status.id}>
+        {shownGroups.map(({ key, label, items: group }) => (
+          <div key={key}>
             <h2 {...stylex.props(styles.groupTitle)}>
-              {status.name}
+              {label}
               <span {...stylex.props(styles.count)}>{group.length}</span>
             </h2>
             {group.map((item) => (
@@ -749,21 +829,23 @@ export function TeamIssuesScreen({
             <>
               <div role="group" aria-label="Layout" {...stylex.props(styles.toggle)}>
                 <Button
-                  variant={layout === "list" ? "secondary" : "ghost"}
+                  variant={effectiveLayout === "list" ? "secondary" : "ghost"}
                   size="sm"
-                  aria-pressed={layout === "list"}
+                  aria-pressed={effectiveLayout === "list"}
                   onClick={() => onLayoutChange("list")}
                 >
                   List
                 </Button>
-                <Button
-                  variant={layout === "board" ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-pressed={layout === "board"}
-                  onClick={() => onLayoutChange("board")}
-                >
-                  Board
-                </Button>
+                {boardOffered ? (
+                  <Button
+                    variant={effectiveLayout === "board" ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-pressed={effectiveLayout === "board"}
+                    onClick={() => onLayoutChange("board")}
+                  >
+                    Board
+                  </Button>
+                ) : null}
               </div>
               <SearchField
                 value={text}
@@ -777,6 +859,12 @@ export function TeamIssuesScreen({
             </>
           }
         />
+        {warm === false ? null : (
+          <div {...stylex.props(styles.bars)}>
+            <ViewSwitcher {...views.switcher} />
+            {views.newer ? null : <FilterBar {...views.filterBar} />}
+          </div>
+        )}
         {body}
       </div>
       <NewIssueDialog
@@ -801,6 +889,7 @@ export function TeamIssuesScreen({
           key={peekItem.id}
           workspaceId={workspace?.id ?? null}
           item={peekItem}
+          lease={leaseChipOf(leases.get(peekItem.id))}
           statuses={peekStatuses}
           members={peekMembers}
           labels={peekLabels}

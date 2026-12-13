@@ -6,7 +6,7 @@ import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
 import { hashToken, newInviteToken } from "../lib/tokens";
-import { requireAdmin, requireOwner } from "./access";
+import { requireAdmin, requireMemberActor, requireOwner } from "./access";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TEAMS = 20;
@@ -38,6 +38,7 @@ export async function createInvitation(
   access: Access,
   input: { email: string; role: "admin" | "member"; teamIds: string[] },
 ): Promise<{ invitationId: string; token: string }> {
+  requireMemberActor(access);
   requireAdmin(access);
   if (input.role === "admin") requireOwner(access);
   const email = input.email.trim().toLowerCase();
@@ -96,6 +97,7 @@ export async function createInvitation(
 
 /** Admin only. Pending means not accepted and not revoked, so an expired one is listed. */
 export async function listInvitations(ctx: ReadCtx, access: Access) {
+  requireMemberActor(access);
   requireAdmin(access);
   const rows = (
     await ctx.sys.db
@@ -132,6 +134,7 @@ export async function revokeInvitation(
   access: Access,
   input: { invitationId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const row = await ctx.sys.db
     .query("invitations")
     .withIndex("by_logical_id", (q) => q.eq("id", input.invitationId))

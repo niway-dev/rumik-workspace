@@ -591,7 +591,7 @@ fn search_folds_e_acute_and_n_tilde() {
 #[test]
 fn fold_title_matches_the_fixture() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../packages/application/src/sync/__tests__/titleWords.fixture.json"
+        "../../../../../packages/domain/src/sync/__tests__/titleWords.fixture.json"
     ))
     .unwrap();
     let inputs = fixture["inputs"].as_array().unwrap();

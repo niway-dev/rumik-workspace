@@ -1,4 +1,4 @@
-import { publishFailureCopy } from "@rumik/sync-react";
+import { DraftActionError, publishFailureCopy } from "@rumik/sync-react";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 
 // The draft overlay is shared with the desktop: it lives in `@rumik/sync-react`.
@@ -22,7 +22,12 @@ export type {
   StatusRow,
 } from "@rumik/sync-react";
 
+/** Toast text for a failed draft action: a `DraftActionError` carries its own reason, shown as is. */
+export function draftErrorMessage(error: unknown): string {
+  return error instanceof DraftActionError ? error.message : errorMessage(error);
+}
+
 /** Toast text for a failed publish: the shared copy over the error's parsed data. */
 export function publishErrorMessage(error: unknown): string {
-  return publishFailureCopy(errorData(error), errorMessage(error));
+  return publishFailureCopy(errorData(error), draftErrorMessage(error));
 }

@@ -4,7 +4,15 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
-import { completionFor, loadIssue, nextSortKey, type OperationMeta, workspaceOf } from "./issues";
+import {
+  completionFor,
+  loadIssue,
+  nextSortKey,
+  operationMeta,
+  type OperationMeta,
+  workspaceOf,
+} from "./issues";
+import { archiveLeaseRow, findLeaseRow } from "./leases";
 import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 import { formatIssueKey } from "../lib/issueKey";
@@ -62,7 +70,9 @@ async function assigneeKeepsAccess(
  *
  * Status maps to the destination's first status of the same category (else its default), team
  * labels to the destination's label of the same name, and the sprint is dropped. A project of the
- * old team, an assignee who cannot read the destination and an expired lease are cleared. `sortKey`
+ * old team and an assignee who cannot read the destination are cleared. An unexpired lease holder
+ * refuses the move (`leased`); the issue's lease row is archived in the old scope with it (a lease
+ * row never changes scope), and `lease.expired` records a holder that had run out. `sortKey`
  * is fresh at the end of the destination, since fractional keys of two teams could collide.
  * `specDocId` is cleared from layer 7a, when the field exists.
  */
@@ -84,8 +94,8 @@ export async function applyIssueMove(
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
 
   const now = Date.now();
-  const lease = issue.lease;
-  if (lease !== undefined && lease.expiresAt > now) {
+  const leaseRow = await findLeaseRow(ctx, access, issue.id);
+  if (leaseRow?.holder !== undefined && leaseRow.holder.expiresAt > now) {
     throw appError("CONFLICT", "An agent holds a lease on this issue", { reason: "leased" });
   }
 
@@ -216,10 +226,11 @@ export async function applyIssueMove(
     summary.sprint = { dropped: { id: issue.sprintId } };
   }
 
-  // Lease: an unexpired one refused the move above; an expired one is cleared with it.
-  if (lease !== undefined) {
-    clear("lease");
-    summary.lease = { expired: true };
+  // Lease: an unexpired holder refused the move above; an expired one is cleared with it, and the
+  // row (empty or not) is archived in the old scope.
+  if (leaseRow !== null) {
+    if (leaseRow.holder !== undefined) summary.lease = { expired: true };
+    await archiveLeaseRow(ctx, access, leaseRow, meta);
   }
 
   set.sortKey = await nextSortKey(ctx, access, toTeam.id);
@@ -237,6 +248,7 @@ export async function applyIssueMove(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: `${meta.operationId}:exit`,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "exit",
     scopeKey: fromScope,
     fromScopeKey: fromScope,
@@ -250,6 +262,7 @@ export async function applyIssueMove(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "enter",
     scopeKey: toScope,
     fromScopeKey: fromScope,
@@ -271,6 +284,7 @@ export async function applyIssueMove(
   if (body !== null) {
     const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       source: meta.source,
+      onBehalfOf: meta.onBehalfOf,
       kind: "pointer",
       scopeKey: toScope,
       rootKind: "issue",
@@ -318,10 +332,6 @@ export async function moveIssue(
     ctx,
     access,
     { issue, toTeam },
-    {
-      operationId: input.operationId,
-      source: "app",
-      actor: access.actor,
-    },
+    operationMeta(access, input.operationId),
   );
 }

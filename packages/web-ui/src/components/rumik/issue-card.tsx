@@ -4,6 +4,7 @@ import type { MouseEvent } from "react";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
+import { LeaseChip, type LeaseChipProps } from "./lease-chip";
 import { PriorityIcon, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -25,6 +26,8 @@ export type IssueItemProps = {
    */
   unsynced?: boolean;
   selected?: boolean;
+  /** The agent that holds this issue's lease, from the replica's `issueLease` row; absent when none. */
+  lease?: LeaseChipProps | null;
   /** Gets the click, so a caller can tell a plain open from a mod-click. Zero-argument callers keep working. */
   onOpen(event?: MouseEvent<HTMLElement>): void;
   /** Middle-click (`event.button === 1`) and other non-primary buttons; absent on the web. */
@@ -92,6 +95,7 @@ export function IssueCard({
   edited = false,
   unsynced = false,
   selected = false,
+  lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
@@ -125,6 +129,7 @@ export function IssueCard({
       </button>
       <div {...stylex.props(styles.foot)}>
         <PriorityIcon priority={priority} />
+        {lease == null ? null : <LeaseChip {...lease} />}
         {labels.map((label, index) => (
           <Chip key={`${label.name}-${index}`} dotColor={label.color}>
             {label.name}

@@ -23,7 +23,10 @@ vi.mock("@tanstack/react-query", () => ({
     refetch: async () => ({ data: undefined, isError: false }),
   }),
 }));
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => {
+  const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: vi.fn() };
+  return { useConvex: () => client, useMutation: () => vi.fn() };
+});
 
 import { TeamIssues } from "../team-issues";
 

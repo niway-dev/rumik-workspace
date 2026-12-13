@@ -32,7 +32,9 @@ describe("rejected drawer (desktop footer)", () => {
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
     expect(screen.getByRole("status")).toHaveTextContent("Synced");
-    expect(screen.queryByRole("button", { name: /attention/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /changes? needs? attention/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("counts the rejected changes in the footer and opens the drawer with what was typed", async () => {

@@ -18,4 +18,4 @@ Desarrolladores individuales, equipos pequeños, empresas con agentes, organizac
 
 Your projects. Your data. Your infrastructure. Unlimited people and agents. Pay for what you use.
 
-El nombre del producto es **Rumik** (repositorio `rumik-workspace`): _Rumi_ (piedra) + _K'uchu_ (ángulo), en quechua "piedra de ángulos", como la piedra de los 12 ángulos de Cusco. "Open Linear" fue solo un nombre de trabajo y no se usa como marca. No incorporar chat tipo Slack al MVP: es una oportunidad separada.
+El nombre del producto es **Rumik** (repositorio `rumik-workspace`): _Rumi_ (piedra) + _K'uchu_ (ángulo), en quechua "piedra de ángulos", como la piedra de los 12 ángulos de Cusco. "Open Linear" fue solo un nombre de trabajo y no se usa como marca. Nunca incorporar chat tipo Slack dentro de `rumik-workspace`: si se construye en el futuro, será una app separada del ecosistema sobre bases de datos BYOC Convex distribuidas.

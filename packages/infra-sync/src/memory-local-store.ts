@@ -7,23 +7,9 @@ import {
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
+import { titleWords } from "@rumik/domain/sync";
 
 const SEARCH_LIMIT = 50;
-
-/**
- * The same fold as `titleWords` in `@rumik/application/sync`. It is repeated here because this
- * package may not import `application` (the ports it implements live in `domain`); the contract
- * suite checks the shared Latin fixture so the two cannot drift unnoticed.
- */
-function foldWords(text: string): string[] {
-  return (
-    text
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .match(/[\p{L}\p{N}]+/gu) ?? []
-  );
-}
 
 function copy<T>(value: T): T {
   return structuredClone(value);
@@ -37,7 +23,7 @@ function hydrationKey(rootKind: string, rootId: string): string {
   return `${rootKind}:${rootId}`;
 }
 
-/** An in-memory `ILocalStore`: the test double and the base of the web replica. */
+/** An in-memory `ILocalStore`: the test double and the web's fallback when OPFS is unavailable. */
 export class MemoryLocalStore implements ILocalStore {
   private access: AccessState | null = null;
   private cursors = new Map<string, number>();
@@ -134,13 +120,13 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async searchIssues(text: string): Promise<LocalRow[]> {
-    const query = foldWords(text);
+    const query = titleWords(text);
     if (query.length === 0) return [];
     const matches = [...(this.tables.get("issues")?.values() ?? [])].filter((row) => {
       const { title, archivedAt } = row.data;
       if (typeof title !== "string") return false;
       if (archivedAt !== undefined && archivedAt !== null) return false;
-      const words = foldWords(title);
+      const words = titleWords(title);
       return query.every((q) => words.some((word) => word.startsWith(q)));
     });
     const updatedAt = (row: LocalRow) =>

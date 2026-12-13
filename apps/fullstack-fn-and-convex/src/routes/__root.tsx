@@ -17,6 +17,8 @@ export interface RouterAppContext {
   queryClient: QueryClient;
   convexQueryClient: ConvexQueryClient;
   isAuthenticated: boolean;
+  /** The signed-in member's id from the server session, or `null`; keys the local replica. */
+  userId: string | null;
 }
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
@@ -49,12 +51,13 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   // staleTime like loaders). The cost is minimal since it only happens on
   // sign-in/sign-up/sign-out, not during normal navigation.
   beforeLoad: async ({ context }) => {
-    const { token } = await getAuthSession();
+    const { token, userId } = await getAuthSession();
     if (token !== null) {
       context.convexQueryClient.serverHttpClient?.setAuth(token);
     }
     return {
       token,
+      userId,
       isAuthenticated: token !== null,
     };
   },

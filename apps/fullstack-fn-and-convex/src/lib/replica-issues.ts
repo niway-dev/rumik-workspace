@@ -1,5 +1,6 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueKeyOf } from "@rumik/sync-react";
+import { issueKeyOf, type IssueLeaseView } from "@rumik/sync-react";
+import type { LeaseChipProps } from "@rumik/web-ui";
 
 import type { IssueLike, LabelRow, MemberRow, StatusRow } from "@/lib/issue-board";
 
@@ -60,9 +61,22 @@ export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefine
     ...optional("estimate", data.estimate, "number"),
     ...optional("startDate", data.startDate, "string"),
     ...optional("dueDate", data.dueDate, "string"),
+    ...optional("createdAt", data.createdAt, "number"),
+    ...optional("updatedAt", data.updatedAt, "number"),
     rev: row.rev,
     sortKey: str(data.sortKey),
   } as IssueLike;
 }
 
 export { lastSortKey } from "@rumik/infra-sync";
+
+/** The chip of a live lease. The web turns a re-validated run URL into a link (`runUrlMode`). */
+export function leaseChipOf(lease: IssueLeaseView | undefined): LeaseChipProps | null {
+  if (lease === undefined) return null;
+  return {
+    agentName: lease.agentName,
+    expiresAt: lease.expiresAt,
+    ...(lease.runUrl === undefined ? {} : { runUrl: lease.runUrl }),
+    runUrlMode: "link",
+  };
+}

@@ -86,6 +86,7 @@
         "@rumik/markdown": "workspace:*",
         "@rumik/sync-react": "workspace:*",
         "@rumik/tokens": "workspace:*",
+        "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@stylexjs/stylex": "catalog:",
         "@tanstack/react-form": "^1.23.5",
         "@tanstack/react-query": "^5.90.12",
@@ -139,6 +140,7 @@
       },
       "devDependencies": {
         "@rumik/infra-sync": "workspace:*",
+        "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@types/node": "^22.14.1",
         "tsdown": "catalog:",
         "typescript": "catalog:",
@@ -209,6 +211,7 @@
         "fractional-indexing": "3.2.0",
       },
       "devDependencies": {
+        "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "@types/node": "^22.14.1",
         "fake-indexeddb": "6.2.9",
         "tsdown": "catalog:",
@@ -248,9 +251,9 @@
       "dependencies": {
         "@rumik/application": "workspace:*",
         "@rumik/domain": "workspace:*",
+        "@rumik/infra-sync": "workspace:*",
       },
       "devDependencies": {
-        "@rumik/infra-sync": "workspace:*",
         "@testing-library/dom": "^10.4.0",
         "@testing-library/react": "catalog:",
         "@types/react": "19.2.7",
@@ -936,6 +939,8 @@
     "@sindresorhus/merge-streams": ["@sindresorhus/merge-streams@4.0.0", "", {}, "sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ=="],
 
     "@speed-highlight/core": ["@speed-highlight/core@1.2.14", "", {}, "sha512-G4ewlBNhUtlLvrJTb88d2mdy2KRijzs4UhnlrOSRT4bmjh/IqNElZa3zkrZ+TC47TwtlDWzVLFADljF1Ijp5hA=="],
+
+    "@sqlite.org/sqlite-wasm": ["@sqlite.org/sqlite-wasm@3.55.0-build1", "", {}, "sha512-2ajHNbyUy2uYQRSRJzHOV/AofeV2Cf0EuXg/3oCvlvJa7QXurx2BEn5YiDsCpnUcilXbtc178Tf5um1ZpYZ5BA=="],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 

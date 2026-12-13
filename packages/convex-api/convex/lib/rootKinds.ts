@@ -1,4 +1,4 @@
-import type { Doc, TableNames } from "../_generated/dataModel";
+import type { TableNames } from "../_generated/dataModel";
 
 /** rootKind -> table. Every synced root lives in one of these tables. */
 export const ROOT_KINDS = {
@@ -12,7 +12,11 @@ export const ROOT_KINDS = {
   project: { table: "projects" },
   issue: { table: "issues" },
   changeset: { table: "changesets" }, // changesetOps ride as entityKind "changesetOp"
-  // invitations and teamJoinRequests are serverOnly: never synced, so no root kind
+  issueLease: { table: "issueLeases" }, // sibling of its issue, in the issue's team scope
+  view: { table: "views" }, // `user:` scope (private) or `team:` scope (shared with the team)
+  memberPrefs: { table: "memberPrefs" }, // one row per member, `user:` scope, id = member id
+  // invitations and teamJoinRequests are serverOnly: never synced, so no root kind. `agents` keep
+  // their `user:` scope key but are not synced yet (layer 8a), so they are no root kind either.
 } as const satisfies Record<string, { table: TableNames }>;
 
 export type RootKind = keyof typeof ROOT_KINDS;
@@ -20,35 +24,32 @@ export type RootKind = keyof typeof ROOT_KINDS;
 /** The tables `bootstrapScope` reads for each scope kind, in page order. */
 export const BOOTSTRAP_TABLES = {
   ws: ["workspaces", "members", "teams", "externalIdentities", "labels", "projects"],
-  team: ["teamMembers", "statuses", "labels", "projects", "issues"],
-  user: ["changesets", "changesetOps"],
+  team: ["teamMembers", "statuses", "labels", "projects", "issues", "issueLeases", "views"],
+  user: ["changesets", "changesetOps", "views", "memberPrefs"],
 } as const satisfies Record<string, readonly TableNames[]>;
 
 export function isRootKind(value: string): value is RootKind {
   return Object.keys(ROOT_KINDS).includes(value);
 }
 
-type Lease = NonNullable<Doc<"issues">["lease"]>;
+/** Server-only fields of an `issueLeases` row: they never leave the server, not even in a patch. */
+const ISSUE_LEASE_SERVER_FIELDS = ["tokenHash", "expireJobId"] as const;
 
 /**
- * The logical fields of a row (or of a partial patch) as a client may see them: no `_id`,
- * `_creationTime` or `lease.tokenHash`; for `members` also no `email` and no `userId` (member
- * privacy holds on the feed, admins read emails through `listMembers`). `externalIdentities` stay
- * whole. Used for bootstrap rows, `fetchRoot`, the `enter` operation of a scope move and, as a
- * last defense, for every operation patch the feed serves.
+ * The logical fields of a row (or of a partial patch) as a client may see them: no `_id` or
+ * `_creationTime`; for `members` also no `email` and no `userId` (member privacy holds on the feed,
+ * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`.
+ * `externalIdentities` stay whole. Used for bootstrap rows, `fetchRoot`, the `enter` operation of a
+ * scope move and, as a last defense, for every operation patch the feed serves.
  */
 export function toLogicalRow(table: string, row: Record<string, unknown>) {
-  const { _id, _creationTime, lease, ...rest } = row;
-  const out: Record<string, unknown> = rest;
+  const { _id, _creationTime, ...out } = row;
   if (table === "members") {
     delete out.email;
     delete out.userId;
   }
-  if (lease !== undefined && lease !== null) {
-    const { tokenHash: _tokenHash, ...publicLease } = lease as Lease;
-    out.lease = publicLease;
-  } else if (lease === null) {
-    out.lease = null; // an explicit clear still has to reach the client
+  if (table === "issueLeases") {
+    for (const field of ISSUE_LEASE_SERVER_FIELDS) delete out[field];
   }
   return out;
 }

@@ -2,7 +2,19 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  ChevronsUpDown,
+  CircleDot,
+  Home,
+  ListTree,
+  Lock,
+  Plus,
+  Settings,
+  SlidersHorizontal,
+  Sun,
+} from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   DropdownMenu,
@@ -15,8 +27,9 @@ import {
   type SidebarItemProps,
   type SidebarSection,
 } from "@rumik/web-ui";
+import type { LocalRow } from "@rumik/domain/repositories";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useSyncEngine } from "@rumik/sync-react";
+import { useOpenChangeset, useReplicaRows, useSyncEngine } from "@rumik/sync-react";
 
 import { AccountFooter } from "@/components/sync/account-footer";
 import { useSignOut } from "@/hooks/use-session";
@@ -42,6 +55,23 @@ const styles = stylex.create({
   switcherName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
+/**
+ * The team the draft targets. Live `listTeams` wins when it has answered; until then the replica's
+ * `teams` rows stand in, so the Private drafts section paints before Convex does.
+ */
+function findDraftTeam(
+  teams: { teamId: string; key: string }[] | undefined,
+  replicaTeams: LocalRow[] | undefined,
+  draftTeamId: string | null,
+): { key: string } | undefined {
+  if (draftTeamId === null) return undefined;
+  if (teams !== undefined) return teams.find((team) => team.teamId === draftTeamId);
+  const row = (replicaTeams ?? []).find(
+    (team) => team.id === draftTeamId && team.data.archivedAt === undefined,
+  );
+  return typeof row?.data.key === "string" ? { key: row.data.key } : undefined;
+}
+
 type Props = {
   slug: string;
   workspaceId: string;
@@ -58,14 +88,21 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
-  const { data: changesets } = useQuery(
-    convexQuery(api.changesets.listMyChangesets, { workspaceId, status: "open" }),
-  );
+  // The private draft comes from the replica, so a reload lists it before Convex answers.
+  const { changeset } = useOpenChangeset();
+  const replicaTeams = useReplicaRows("teams");
 
   const base = `/w/${slug}`;
   const link = (
     label: string,
-    to: "/w/$slug" | "/w/$slug/teams" | "/w/$slug/settings/members",
+    to:
+      | "/w/$slug"
+      | "/w/$slug/teams"
+      | "/w/$slug/settings/members"
+      | "/w/$slug/settings/agents"
+      | "/w/$slug/today"
+      | "/w/$slug/this-week"
+      | "/w/$slug/preferences",
     icon: SidebarItemProps["icon"],
     path: string,
   ): SidebarItemProps => ({
@@ -102,28 +139,37 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       },
     ]);
 
-  // Open drafts with ops; each opens the issues page of the team its first op targets.
-  const draftItems: SidebarItemProps[] = (changesets ?? []).flatMap((changeset) => {
-    const team = (teams ?? []).find((row) => row.teamId === changeset.teamId);
-    if (changeset.opCount === 0 || team === undefined) return [];
-    return [
-      {
-        label: changeset.name,
-        icon: <Lock size={14} />,
-        count: changeset.opCount,
-        render: (
-          <Link
-            to="/w/$slug/team/$teamKey/issues"
-            params={{ slug, teamKey: team.key }}
-            search={{ layout: "board", peek: undefined }}
-          />
-        ),
-      },
-    ];
-  });
+  // The open draft, when it has ops; it opens the issues page of the team its first op targets.
+  const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
+    ? changeset.ops[0].targetScopeKey.slice("team:".length)
+    : null;
+  const draftTeam = findDraftTeam(teams, replicaTeams, draftTeamId);
+  const draftItems: SidebarItemProps[] =
+    changeset === null || changeset.ops.length === 0 || draftTeam === undefined
+      ? []
+      : [
+          {
+            label: changeset.name,
+            icon: <Lock size={14} />,
+            count: changeset.ops.length,
+            render: (
+              <Link
+                to="/w/$slug/team/$teamKey/issues"
+                params={{ slug, teamKey: draftTeam.key }}
+                search={{ layout: "board", peek: undefined }}
+              />
+            ),
+          },
+        ];
 
   const sections: SidebarSection[] = [
-    { items: [link("Home", "/w/$slug", <Home size={14} />, base)] },
+    {
+      items: [
+        link("Home", "/w/$slug", <Home size={14} />, base),
+        link("Today", "/w/$slug/today", <Sun size={14} />, `${base}/today`),
+        link("This week", "/w/$slug/this-week", <CalendarDays size={14} />, `${base}/this-week`),
+      ],
+    },
     {
       label: "Teams",
       items: [
@@ -133,19 +179,28 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     },
   ];
   if (draftItems.length > 0) sections.push({ label: "Private drafts", items: draftItems });
+  // Agents and Preferences belong to the member, not the workspace: every member reaches them.
+  // Settings is added below for admins only.
+  const workspaceItems: SidebarItemProps[] = [
+    link(
+      "Preferences",
+      "/w/$slug/preferences",
+      <SlidersHorizontal size={14} />,
+      `${base}/preferences`,
+    ),
+    link("Agents", "/w/$slug/settings/agents", <Bot size={14} />, `${base}/settings/agents`),
+  ];
   if (isAdmin) {
-    sections.push({
-      label: "Workspace",
-      items: [
-        link(
-          "Settings",
-          "/w/$slug/settings/members",
-          <Settings size={14} />,
-          `${base}/settings/members`,
-        ),
-      ],
-    });
+    workspaceItems.unshift(
+      link(
+        "Settings",
+        "/w/$slug/settings/members",
+        <Settings size={14} />,
+        `${base}/settings/members`,
+      ),
+    );
   }
+  sections.push({ label: "Workspace", items: workspaceItems });
 
   return (
     <RumikSidebar

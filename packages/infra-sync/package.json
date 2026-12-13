@@ -20,12 +20,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
+    "./web-sqlite": "./src/web-sqlite/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
       "./testing": "./dist/testing.mjs",
+      "./web-sqlite": "./dist/web-sqlite.mjs",
       "./package.json": "./package.json"
     }
   },
@@ -44,6 +46,7 @@
     "fractional-indexing": "3.2.0"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@types/node": "^22.14.1",
     "fake-indexeddb": "6.2.9",
     "tsdown": "catalog:",

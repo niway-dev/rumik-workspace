@@ -394,17 +394,42 @@ describe("moveIssue (AC8): who may move and when", () => {
     expect((await issueRow(x, archived))!.teamId).toBe(s.teamA);
   });
 
-  it("refuses an issue while an agent lease is active and clears an expired one", async () => {
+  it("refuses an issue while a lease holder is unexpired and clears an expired one", async () => {
     const x = await feedSetup();
     const { s, olivia, issue, operations } = x;
     const move = moverFor(x)(s.olivia);
     const leased = await issue(olivia, s.teamA, { title: "leased" });
-    const lease = (expiresAt: number) => ({
+    const leaseId = newLogicalId();
+    const holder = (expiresAt: number) => ({
       agentId: newLogicalId(),
-      tokenHash: "hash",
+      agentName: "Builder",
+      onBehalfOfMemberId: s.olivia.memberId,
+      claimedAt: Date.now() - 120_000,
       expiresAt,
     });
-    await patchRow(x, leased, { lease: lease(Date.now() + 60_000) });
+    const now = Date.now();
+    await x.t.run((ctx) =>
+      ctx.db.insert("issueLeases", {
+        id: leaseId,
+        workspaceId: s.workspaceId,
+        scopeKey: `team:${s.teamA}`,
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: { kind: "system", id: "system" },
+        issueId: leased,
+        holder: holder(now + 60_000),
+        tokenHash: "hash",
+      }),
+    );
+    const patchLease = (fields: Record<string, unknown>) =>
+      x.t.run(async (ctx) => {
+        const row = await ctx.db
+          .query("issueLeases")
+          .withIndex("by_logical_id", (q) => q.eq("id", leaseId))
+          .first();
+        await ctx.db.patch(row!._id, fields);
+      });
     const before = (await issueRow(x, leased))!;
     const opsBefore = (await operations()).length;
 
@@ -414,14 +439,16 @@ describe("moveIssue (AC8): who may move and when", () => {
     expect((await operations()).length).toBe(opsBefore);
     expect(await issueRow(x, leased)).toEqual(before);
 
-    // The lease runs out: the move goes through, drops it and tells the client with a null.
-    await patchRow(x, leased, { lease: lease(Date.now() - 1_000) });
+    // The lease runs out: the move goes through, archives the row and tells the client.
+    await patchLease({ holder: holder(Date.now() - 1_000) });
     await move(leased, s.teamB);
-    const after = (await issueRow(x, leased))!;
-    expect(after.teamId).toBe(s.teamB);
-    expect(after.lease).toBeUndefined();
+    expect((await issueRow(x, leased))!.teamId).toBe(s.teamB);
+    const lease = (await x.t.run((ctx) => ctx.db.query("issueLeases").collect()))[0]!;
+    expect(lease.archivedAt).toBeDefined();
+    expect(lease.holder).toBeUndefined();
+    expect(lease.tokenHash).toBeUndefined();
     const enter = (await operations()).find((op) => op.kind === "enter" && op.rootId === leased)!;
-    expect(enter.patch).toMatchObject({ lease: null, move: { lease: { expired: true } } });
+    expect(enter.patch).toMatchObject({ move: { lease: { expired: true } } });
     expect(JSON.stringify(enter.patch)).not.toContain("tokenHash");
   });
 });

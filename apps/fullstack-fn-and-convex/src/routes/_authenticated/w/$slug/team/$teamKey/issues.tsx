@@ -7,9 +7,10 @@ import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/issues")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { layout: Layout; peek: string | undefined } => ({
+  ): { layout: Layout; peek: string | undefined; view?: string | undefined } => ({
     layout: search.layout === "list" ? "list" : "board",
     peek: typeof search.peek === "string" ? search.peek : undefined,
+    view: typeof search.view === "string" && search.view !== "" ? search.view : undefined,
   }),
   component: TeamIssuesPage,
 });
@@ -35,8 +36,8 @@ function TeamLoader(props: {
   isAdmin: boolean;
 }) {
   const { slug, workspaceId, isAdmin } = props;
-  const team = useTeamByKey(workspaceId, props.teamKey);
-  const { layout, peek } = Route.useSearch();
+  const team = useTeamByKey(workspaceId, props.teamKey, { fromReplica: true });
+  const { layout, peek, view } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   if (team.status === "loading") return null;
   if (team.status === "missing") {
@@ -57,6 +58,7 @@ function TeamLoader(props: {
       isAdmin={isAdmin}
       layout={layout}
       peek={peek}
+      view={view}
       onSearchChange={(next) =>
         void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true })
       }

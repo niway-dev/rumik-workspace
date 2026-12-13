@@ -1,12 +1,15 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { rateLimitTables } from "convex-helpers/server/rateLimit";
 import {
   actorValidator,
+  agentKeyScopeValidator,
+  agentStatusValidator,
   changesetOpTypeValidator,
   changesetSourceValidator,
   changesetStatusValidator,
   joinStatusValidator,
-  leaseValidator,
+  leaseHolderValidator,
   memberStatusValidator,
   projectStateValidator,
   roleValidator,
@@ -16,6 +19,9 @@ import {
 } from "./lib/validators";
 
 export default defineSchema({
+  // `rateLimits`: owned by convex-helpers, serverOnly in `lib/policy.ts`; the limits are in `lib/rateLimits.ts`.
+  ...rateLimitTables,
+
   workspaces: defineTable({
     ...rootFields,
     name: v.string(),
@@ -150,7 +156,6 @@ export default defineSchema({
     priority: v.number(),
     labelIds: v.array(v.string()),
     assigneeMemberId: v.optional(v.string()),
-    lease: v.optional(leaseValidator),
     projectId: v.optional(v.string()),
     sprintId: v.optional(v.string()),
     parentIssueId: v.optional(v.string()),
@@ -164,6 +169,56 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  // Scope `user:<delegatingMemberId>`; not synced in layer 8a (no root kind), so the feed never
+  // carries it. Only the delegator reads it (`rule` in `lib/policy.ts`).
+  agents: defineTable({
+    ...rootFields,
+    delegatingMemberId: v.string(),
+    name: v.string(),
+    status: agentStatusValidator,
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_member", ["workspaceId", "delegatingMemberId"]),
+
+  // serverOnly and never synced: the plaintext key is shown once at mint and never stored.
+  agentKeys: defineTable({
+    workspaceId: v.string(),
+    id: v.string(),
+    agentId: v.string(),
+    /** SHA-256 hex of the key; the only form of it the database holds. */
+    keyHash: v.string(),
+    /** Display prefix: `rmk_` plus 8 characters. */
+    keyPrefix: v.string(),
+    label: v.optional(v.string()),
+    scopes: v.array(agentKeyScopeValidator),
+    /** Cuts the delegator's teams down to this subset; absent means all of them. */
+    teamIds: v.optional(v.array(v.string())),
+    /** Read-only: also read the delegator's other drafts in their `user:` scope. */
+    personalScope: v.boolean(),
+    createdAt: v.number(),
+    expiresAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    lastUsedAt: v.optional(v.number()),
+  })
+    .index("by_key_hash", ["keyHash"])
+    .index("by_logical_id", ["id"])
+    .index("by_ws_agent", ["workspaceId", "agentId"]),
+
+  // One row per issue, created on the first claim, in the issue's team scope. A sibling root, so a
+  // heartbeat bumps this row's `rev` and never the issue's.
+  issueLeases: defineTable({
+    ...rootFields,
+    issueId: v.string(),
+    holder: v.optional(leaseHolderValidator),
+    /** Server-only (stripped by `toLogicalRow`): SHA-256 hex of the caller's lease token. */
+    tokenHash: v.optional(v.string()),
+    /** Server-only (stripped by `toLogicalRow`): the scheduled job that expires the holder. */
+    expireJobId: v.optional(v.id("_scheduled_functions")),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_issue", ["workspaceId", "issueId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   changesets: defineTable({
@@ -193,9 +248,47 @@ export default defineSchema({
     unknownBase: v.optional(v.literal(true)),
     patch: v.any(),
     createdAt: v.number(),
+    /** Copied from the changeset at append so a policy rule can check ownership synchronously; absent on rows older than layer 8a. */
+    createdBy: v.optional(actorValidator),
   })
     .index("by_logical_id", ["id"])
     .index("by_changeset_seq", ["changesetId", "seq"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  /**
+   * A saved view of issues: private (`user:<memberId>` scope) or shared with a team (`team:<id>`
+   * scope, with `teamId`). `filters` and `display` are the closed schemas of `@rumik/domain/views`,
+   * validated by the writers; a row from a newer build may hold filters this build cannot read.
+   */
+  views: defineTable({
+    ...rootFields,
+    teamId: v.optional(v.string()),
+    name: v.string(),
+    filters: v.any(),
+    display: v.any(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  /**
+   * One row per member in their own `user:<memberId>` scope; its `id` is the member id, and the
+   * server upserts it by (`workspaceId`, `memberId`) so two devices cannot create two rows.
+   */
+  memberPrefs: defineTable({
+    ...rootFields,
+    memberId: v.string(),
+    autoStartOnBranchCopy: v.optional(v.boolean()),
+    /** An IANA zone name. */
+    timezone: v.optional(v.string()),
+    /** 1 Monday to 7 Sunday. */
+    weekStartsOn: v.optional(v.number()),
+    /** Ordered view refs, at most 50 (`@rumik/domain/views`). */
+    pins: v.array(v.any()),
+    /** Team id to view ref. */
+    defaultViewsByTeam: v.record(v.string(), v.any()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_member", ["workspaceId", "memberId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   // Children of an issue root: no `scopeKey` of their own, they inherit the root's (policy `child`).

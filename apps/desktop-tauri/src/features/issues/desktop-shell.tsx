@@ -4,6 +4,8 @@ import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
+import { agentsUrlOf } from "@/features/settings/agents-url";
+import { MemberPreferencesCard } from "@/features/settings/member-preferences-card";
 import { SettingsPage } from "@/features/settings/settings-page";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
@@ -12,6 +14,7 @@ import { LeaveBar } from "@/features/tabs/leave-bar";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
+import { MyDayScreen } from "./my-day-screen";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
@@ -101,7 +104,24 @@ export function DesktopShell() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
+  const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
   const sections: SidebarSection[] = [
+    {
+      items: [
+        {
+          label: t("myDay.today"),
+          selected: location?.kind === "my-day" && location.view === "today",
+          onClick: (event) => openPlace(myDay("today"), event),
+          onAuxClick: (event) => openInNewTab(myDay("today"), event),
+        },
+        {
+          label: t("myDay.thisWeek"),
+          selected: location?.kind === "my-day" && location.view === "this-week",
+          onClick: (event) => openPlace(myDay("this-week"), event),
+          onAuxClick: (event) => openInNewTab(myDay("this-week"), event),
+        },
+      ],
+    },
     {
       label: "My teams",
       items: warmTeams.map((team) => {
@@ -168,8 +188,26 @@ export function DesktopShell() {
         >
           {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
             <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
-              <SettingsPage />
+              <SettingsPage
+                agentsUrl={agentsUrlOf(
+                  import.meta.env.VITE_WEB_URL,
+                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
+                )}
+              />
+              <MemberPreferencesCard />
             </div>
+          ) : location?.kind === "my-day" ? (
+            <MyDayScreen
+              key={location.view}
+              view={location.view}
+              onOpenIssue={(teamId, issueId) =>
+                dispatch({
+                  type: "go",
+                  location: { kind: "team-issues", teamId, layout: "list", peekIssueId: issueId },
+                  id: createTabId(),
+                })
+              }
+            />
           ) : active !== null && location?.kind === "team-issues" ? (
             <TeamIssuesScreen
               key={`${active.tab.id}|${location.teamId}`}
@@ -177,9 +215,18 @@ export function DesktopShell() {
               teamId={location.teamId}
               layout={location.layout}
               peekId={location.peekIssueId}
+              view={location.view}
               onLayoutChange={(layout) =>
                 dispatch({ type: "replace", location: { ...location, layout } })
               }
+              onViewChange={(view) => {
+                // All issues is the absence of the key, so one place has one location.
+                const { view: _current, ...rest } = location;
+                dispatch({
+                  type: "replace",
+                  location: view === undefined ? rest : { ...rest, view },
+                });
+              }}
               onPeekChange={(peekIssueId) =>
                 dispatch({ type: "replace", location: { ...location, peekIssueId } })
               }

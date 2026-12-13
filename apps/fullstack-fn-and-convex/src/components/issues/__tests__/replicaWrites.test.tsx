@@ -20,7 +20,17 @@ vi.mock("@tanstack/react-query", () => ({
     };
   },
 }));
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+const convexClient = vi.hoisted(() => ({
+  online: true,
+  mutation: vi.fn(async (_ref: unknown, _args: unknown) => ({ ok: true })),
+}));
+vi.mock("convex/react", () => {
+  const client = {
+    connectionState: () => ({ isWebSocketConnected: convexClient.online }),
+    mutation: convexClient.mutation,
+  };
+  return { useConvex: () => client, useMutation: () => vi.fn() };
+});
 
 import { TeamIssues } from "../team-issues";
 

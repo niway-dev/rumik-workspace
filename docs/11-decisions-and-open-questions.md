@@ -1,6 +1,6 @@
 # Dirección del producto y preguntas abiertas
 
-> Actualizado: 2026-12-09. Este documento guarda la dirección del producto, la investigación verificada, las preguntas de negocio abiertas y las cautelas. Las decisiones técnicas no viven aquí: el modelo de datos y la sincronización están en el [diseño de datos aprobado](specs/2026-12-09-scoped-data-model-design.md), las reglas transversales en [architecture.md](architecture.md) y, a medida que se construyan, las decisiones de cada feature en `docs/features/`.
+> Actualizado: 2026-12-13. Este documento guarda la dirección del producto, la investigación verificada, las preguntas de negocio abiertas y las cautelas. Las decisiones técnicas no viven aquí: el modelo de datos y la sincronización están en el [diseño de datos aprobado](specs/2026-12-09-scoped-data-model-design.md), las reglas transversales en [architecture.md](architecture.md) y, a medida que se construyan, las decisiones de cada feature en `docs/features/`.
 
 ## Dirección definida por el usuario
 
@@ -12,6 +12,7 @@
 - **Suscripciones acotadas:** el tablero activo va en tiempo real, pero sin suscribirse permanentemente a cuerpos de documentos cerrados ni a canales masivos inactivos.
 - **Auth descentralizada:** Better Auth dentro de cada deployment Convex, sin depender del proveedor ni de la BD central de Niway.
 - Agentes nativos: CLI + MCP sobre un núcleo compartido, skills y playbooks; R2 para evaluar después.
+- **Chat fuera del núcleo (app separada):** nunca se incorporará chat tipo Slack dentro de `rumik-workspace` (el workspace conserva solo comentarios en contexto sobre issues/docs/drafts e integraciones/webhooks opcionales). Si en el futuro (post-tracción de Rumik Work) se construye chat, será una app separada del ecosistema (modelo Notion + Notion Calendar/Mail) sobre bases de datos BYOC Convex distribuidas propiedad del cliente, aislando fanout, costos y retención.
 - Nombre del producto: **Rumik** (`rumik-workspace`).
 
 ## Hallazgos verificados en investigación inicial (2026-12-08)
@@ -29,6 +30,7 @@
 - **Dominio y marca comercial:** verificar disponibilidad del dominio y de marcas para **Rumik** antes de lanzar públicamente.
 - **Precio real y unidad de facturación:** definir tras 2 semanas de dogfooding y metering real en Niway.
 - **Preguntas del modelo de datos** (nombre `sprint`, aprobación de solicitudes de ingreso, carpeta del espejo, entre otras): viven con su valor por defecto en el diseño de datos aprobado.
+- **Hipótesis para una futura app de chat separada (post-tracción de Rumik Work):** validar con benchmark el unit economics de Convex ante fanout de chat masivo (frente a una capa efímera para presencia/typing) y la federación de identidad y búsqueda local-first entre deployments BYOC antes de iniciar desarrollo.
 
 ## Correcciones y cautelas vigentes
 

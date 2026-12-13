@@ -4,11 +4,13 @@ import {
   type BootstrapResult,
   type FeedOp,
   type FetchRootResult,
+  type ILocalStore,
   type ISyncTransport,
   type LocalRow,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { createSyncEngine } from "../engine";
+import { SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 
 export { TransportError, MemoryLocalStore };
 
@@ -117,23 +119,49 @@ export class FakeTransport implements ISyncTransport {
   }
 }
 
-export function setup(now = 1000, options: { prefetchBodies?: boolean } = {}) {
-  const store = new MemoryLocalStore();
+export function setup(now = 1000, options: { prefetchBodies?: boolean; store?: ILocalStore } = {}) {
+  const { store = new MemoryLocalStore(), ...engineOptions } = options;
   const transport = new FakeTransport();
   const clock = { value: now };
-  const engine = createSyncEngine({ store, transport, now: () => clock.value, ...options });
+  const engine = createSyncEngine({ store, transport, now: () => clock.value, ...engineOptions });
   return { store, transport, engine, clock };
 }
 
 /** Stores an access state and a cursor per scope, as a finished bootstrap leaves them. */
 export async function warm(
-  store: MemoryLocalStore,
+  store: ILocalStore,
   accessVersion: number,
   scopes: Record<string, number>,
 ) {
   await store.setAccessState({ accessVersion, scopes: Object.keys(scopes) });
   for (const [scopeKey, seq] of Object.entries(scopes)) {
     await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey, seq } });
+  }
+}
+
+/**
+ * Like {@link warm}, and records that each scope holds this build's whole synced table set, as a
+ * finished snapshot of this build does: the upgrade guard then has nothing to backfill.
+ */
+export async function warmCurrent(
+  store: ILocalStore,
+  accessVersion: number,
+  scopes: Record<string, number>,
+) {
+  await warm(store, accessVersion, scopes);
+  for (const scopeKey of Object.keys(scopes)) {
+    await store.applyBatch({
+      upserts: [
+        {
+          table: SYNC_SCHEMA_TABLE,
+          id: scopeKey,
+          scopeKey,
+          rev: 0,
+          data: { tables: syncedTables() },
+        },
+      ],
+      deletes: [],
+    });
   }
 }
 

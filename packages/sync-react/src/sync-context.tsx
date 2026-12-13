@@ -21,10 +21,16 @@ export const SyncContext = createContext<SyncContextValue | null>(null);
 export function SyncContextProvider({
   engine,
   store,
+  signOutLocal,
   children,
 }: {
   engine: SyncEngine;
   store: ILocalStore;
+  /**
+   * Replaces the default sign-out (stop the engine, wait for the round, `store.clear()`) for a
+   * store that cannot clear itself: the web's OPFS replica wipes its folders under locks instead.
+   */
+  signOutLocal?: () => Promise<void>;
   children: ReactNode;
 }) {
   const value = useMemo<SyncContextValue>(
@@ -32,14 +38,16 @@ export function SyncContextProvider({
       engine,
       store,
       reader: new ReplicaReader(store, engine),
-      signOutLocal: async () => {
-        engine.stop();
-        // A round in flight would write its rows back into the store after it is cleared.
-        await engine.idle();
-        await store.clear();
-      },
+      signOutLocal:
+        signOutLocal ??
+        (async () => {
+          engine.stop();
+          // A round in flight would write its rows back into the store after it is cleared.
+          await engine.idle();
+          await store.clear();
+        }),
     }),
-    [engine, store],
+    [engine, store, signOutLocal],
   );
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 }

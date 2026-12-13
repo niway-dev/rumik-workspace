@@ -6,21 +6,32 @@ export {
   useReplicaRow,
   useReplicaRows,
   useReplicaScopes,
+  useReplicaSnapshot,
   useRejected,
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
   useWarmScope,
 } from "./hooks";
+export { DraftActionError, useOpenChangeset, useReplicaDraft } from "./replica-draft";
+export type { DraftServer, OpenChangesetView, ReplicaDraft } from "./replica-draft";
 export { issueKeyOf } from "./issue-key";
+export { leasesByIssue } from "./issue-lease";
+export type { IssueLeaseView } from "./issue-lease";
 export {
   COPY_BRANCH_SHORTCUT_LABEL,
   branchNameOf,
   copyIssueBranch,
   isCopyBranchShortcut,
+  planBranchCopyMigration,
   useAutoStartOnBranchCopy,
 } from "./branch-copy";
-export type { CopyBranchInput, CopyBranchResult } from "./branch-copy";
+export type {
+  BranchCopyMigration,
+  BranchCopyMigrationInput,
+  CopyBranchInput,
+  CopyBranchResult,
+} from "./branch-copy";
 export {
   buildBoard,
   draftSummary,
@@ -44,3 +55,25 @@ export type {
   PublishFailure,
   StatusRow,
 } from "./draft-overlay";
+export { useClock } from "./use-clock";
+export type { Clock } from "./use-clock";
+export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
+export type { MyDay, MyDayItem, MyDayView } from "./my-day";
+export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
+export type { MemberPrefs, PrefsSnapshot } from "./member-prefs";
+export {
+  NEWER_VERSION_MESSAGE,
+  toSavedView,
+  useViewActions,
+  useViewEvalContext,
+  useViews,
+} from "./views";
+export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
+export { AGENT_LEASES_EMPTY, useTeamViews, viewRows } from "./team-views";
+export type {
+  TeamFilterBar,
+  TeamViewSwitcher,
+  TeamViewsInput,
+  TeamViewsState,
+  ViewRows,
+} from "./team-views";

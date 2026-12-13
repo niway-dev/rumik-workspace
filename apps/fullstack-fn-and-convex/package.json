@@ -22,6 +22,7 @@
     "@rumik/markdown": "workspace:*",
     "@rumik/sync-react": "workspace:*",
     "@rumik/tokens": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-form": "^1.23.5",
     "@tanstack/react-query": "^5.90.12",

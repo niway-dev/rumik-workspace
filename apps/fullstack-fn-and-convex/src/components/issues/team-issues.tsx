@@ -7,23 +7,33 @@ import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import {
+  AGENT_LEASES_EMPTY,
   copyIssueBranch,
   isCopyBranchShortcut,
+  leasesByIssue,
   useAutoStartOnBranchCopy,
   useReplicaRows,
   useReplicaScopes,
   useScopeReady,
   useSyncEngine,
+  useTeamViews,
   useWarmScope,
+  viewRows,
+  type TeamViewsState,
+  type ViewRows,
 } from "@rumik/sync-react";
+import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import type { IssueLeaseView } from "@rumik/sync-react";
 import {
   Button,
   DraftBar,
+  FilterBar,
   Input,
   NewIssueDialog,
   PageHeader,
   Skeleton,
+  ViewSwitcher,
   type IssueMoveTarget,
   type NewIssueValues,
 } from "@rumik/web-ui";
@@ -41,7 +51,10 @@ import {
   buildBoard,
   draftSummary,
   mergeOps,
+  draftErrorMessage,
   publishErrorMessage,
+  type BoardColumn,
+  type BoardItem,
   type IssueLike,
   type LabelRow,
   type MemberRow,
@@ -59,17 +72,32 @@ import {
 
 export type Layout = "board" | "list";
 
+export type SearchChange = {
+  layout?: Layout;
+  peek?: string | undefined;
+  view?: string | undefined;
+};
+
 export type TeamIssuesProps = {
   workspaceId: string;
-  team: { teamId: string; name: string; key: string; defaultStatusId: string | null };
+  team: {
+    teamId: string;
+    name: string;
+    key: string;
+    defaultStatusId: string | null;
+    /** The caller's role in the team (`listTeams`); a lead may force-release a lease. */
+    myRole?: "lead" | "member" | null;
+  };
   /** `owner` or `admin`: may read a team they have not joined, through the live queries. */
   isAdmin: boolean;
   layout: Layout;
   /** `?peek=`: an issue key, or an issue id while the issue has no number. */
   peek: string | undefined;
-  onSearchChange(next: { layout?: Layout; peek?: string | undefined }): void;
+  /** `?view=`: a preset id or a saved view's id; anything unknown opens All issues. */
+  view?: string | undefined;
+  onSearchChange(next: SearchChange): void;
   /** Opens an issue of another team: that team's issues page with `?peek=<token>`. */
-  onOpenIssue(teamKey: string, token: string): void;
+  onOpenIssue?(teamKey: string, token: string): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -89,6 +117,10 @@ type TeamData = {
   peeked: IssueLike | null | undefined;
   /** The other teams the member is in (warm), where an issue can move to. */
   moveTargets: IssueMoveTarget[];
+  /** Live leases by issue id, from the replica's `issueLease` rows (empty on the live path). */
+  leases: Map<string, IssueLeaseView>;
+  /** The caller's member id; `""` until `getWorkspace` answers. */
+  memberId: string;
 };
 
 type Writes = {
@@ -125,6 +157,8 @@ const styles = stylex.create({
   },
   tabOn: { backgroundColor: v5.hov, color: v5.ink },
   search: { width: "220px" },
+  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
+  status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
   hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
@@ -171,6 +205,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const memberRows = useReplicaRows("members", { scopeKey: "ws" });
   const teamRows = useReplicaRows("teams");
   const scopes = useReplicaScopes();
+  const leaseRows = useReplicaRows("issueLeases", { scopeKey: scope });
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const moveIssue = useMutation(api.issues.moveIssue);
 
@@ -186,6 +221,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
       wsProjects,
       teamProjects,
       memberRows,
+      leaseRows,
     ].some((rows) => rows === undefined);
 
   const data = useMemo<TeamData>(() => {
@@ -218,6 +254,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
           : null,
       peeked: peek === undefined || loading ? undefined : byToken(peek),
       moveTargets: moveTargetsOf(teamRows, scopes?.warm, team.teamId),
+      leases: leasesByIssue(leaseRows, Date.now()),
+      memberId: me.data?.me.memberId ?? "",
     };
   }, [
     loading,
@@ -233,6 +271,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
     teamRows,
     scopes,
     team.teamId,
+    leaseRows,
+    me.data,
   ]);
 
   const statusesRef = useRef(data.statuses);
@@ -307,7 +347,19 @@ function ReplicaTeam(props: TeamIssuesProps) {
     },
   };
 
-  return <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm />;
+  const views = useTeamViews({
+    team,
+    statuses: data.statuses,
+    labels: data.labels,
+    members: data.members,
+    projects: data.projects,
+    view: props.view,
+    onSelect: (view) => props.onSearchChange({ view }),
+  });
+
+  return (
+    <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm views={views} />
+  );
 }
 
 // ---- the live source (an admin outside the team) --------------------------------------------
@@ -343,6 +395,9 @@ function LiveTeam(props: TeamIssuesProps) {
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
+      // The live path (an admin outside the team) reads no replica, so it shows no lease chip.
+      leases: new Map<string, IssueLeaseView>(),
+      memberId: workspaceInfo.data?.me.memberId ?? "",
     }),
     [
       statuses,
@@ -356,7 +411,7 @@ function LiveTeam(props: TeamIssuesProps) {
       scope,
     ],
   );
-  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} />;
+  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} views={null} />;
 }
 
 // ---- the screen -----------------------------------------------------------------------------
@@ -376,6 +431,7 @@ function isTyping(target: EventTarget | null): boolean {
 function TeamIssuesView({
   workspaceId,
   team,
+  isAdmin,
   layout,
   peek,
   onSearchChange,
@@ -384,10 +440,17 @@ function TeamIssuesView({
   writes,
   readOnly,
   warm,
-}: TeamIssuesProps & { data: TeamData; writes: Writes | null; readOnly: boolean; warm: boolean }) {
+  views,
+}: TeamIssuesProps & {
+  data: TeamData;
+  writes: Writes | null;
+  readOnly: boolean;
+  warm: boolean;
+  /** `null` for the admin's read-only live view: no switcher, no filter bar. */
+  views: TeamViewsState | null;
+}) {
   const { teamId } = team;
   const draft = useOpenDraft(workspaceId);
-  const appendOp = useMutation(api.changesets.appendChangesetOp);
 
   const [draftMode, setDraftMode] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; statusId: string | null }>({
@@ -400,7 +463,6 @@ function TeamIssuesView({
   const searching = query.trim() !== "";
   const results = useIssueSearch(query);
 
-  const scope = scopeKey.team(teamId);
   const ops = draft.changeset?.ops ?? [];
 
   const columns = useMemo(
@@ -417,7 +479,47 @@ function TeamIssuesView({
     [teamId, team.defaultStatusId, data.statuses, data.issues, data.labels, data.members, ops],
   );
 
-  const setSearch = (next: { layout?: Layout; peek?: string | undefined }) => onSearchChange(next);
+  const setSearch = (next: SearchChange) => onSearchChange(next);
+
+  // What the screen shows: the replica's saved views filter, group and order the rows; the live
+  // admin view keeps the plain status columns.
+  const statusGroups: ViewGroup<BoardItem>[] = columns.map(({ status, items }) => ({
+    key: `status:${status.id}`,
+    label: status.name,
+    category: status.category,
+    items,
+  }));
+  const rows: ViewRows =
+    views === null
+      ? { status: "ready", groups: statusGroups, count: 0 }
+      : viewRows(
+          columns.flatMap((column) => column.items),
+          views,
+          teamId,
+          { statuses: data.statuses, members: data.members, projects: data.projects },
+        );
+  const boardOffered = views === null || views.display.groupBy === "status";
+  const effectiveLayout: Layout = boardOffered ? layout : "list";
+  // The board keeps every status as a column, with the rows the view matched.
+  const boardColumns: BoardColumn[] =
+    rows.status === "ready" && views !== null
+      ? columns.map(({ status }) => ({
+          status,
+          items: rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [],
+        }))
+      : columns;
+  const emptyText =
+    views === null
+      ? undefined
+      : views.selection.kind === "preset" &&
+          views.selection.id === "agent-leases" &&
+          views.filters.lease?.includes("active") === true
+        ? AGENT_LEASES_EMPTY
+        : views.newer
+          ? "This view shows no issues."
+          : isTeamOnlyFilter(views.filters)
+            ? "No issues here yet."
+            : "No issues match these filters.";
 
   const openNewIssue = (statusId?: string) => {
     // Before the statuses load there is no column to put the issue in: the dialog would start
@@ -431,6 +533,32 @@ function TeamIssuesView({
 
   const peekIssue = peek === undefined ? undefined : data.peeked;
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
+
+  // The chip hides itself at expiry; the Release action must not outlive it either.
+  const peekLease = peekIssue == null ? null : (data.leases.get(peekIssue.id) ?? null);
+  // The server decides (admin, the team's lead or the delegating member); this only hides a button
+  // that would be refused.
+  const canRelease =
+    peekLease !== null &&
+    peekLease.expiresAt > Date.now() &&
+    (isAdmin ||
+      team.myRole === "lead" ||
+      // An empty id is "not loaded yet" or "no delegator on the row": it never matches.
+      (data.memberId !== "" && peekLease.onBehalfOfMemberId === data.memberId));
+  const releaseLeaseMutation = useMutation(api.issues.releaseLease);
+  const releaseLease = async () => {
+    if (peekIssue == null) return;
+    try {
+      await releaseLeaseMutation({
+        workspaceId,
+        issueId: peekIssue.id,
+        operationId: newLogicalId(),
+      });
+      toast.success("Lease released");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
 
   // The same `formatBranchName` as desktop, CLI and MCP. A draft issue has no key, so no branch yet.
   const copyBranch = async () => {
@@ -471,7 +599,7 @@ function TeamIssuesView({
   const openResult = (result: SearchResult) => {
     setQuery("");
     if (result.teamId === teamId) setSearch({ peek: result.token });
-    else onOpenIssue(result.teamKey, result.token);
+    else onOpenIssue?.(result.teamKey, result.token);
   };
 
   // `C` opens the dialog; `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
@@ -516,28 +644,21 @@ function TeamIssuesView({
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     try {
       if (asDraft) {
-        const changesetId = await draft.ensure();
-        await appendOp({
-          workspaceId,
+        await draft.appendCreate({
           operationId: values.operationId,
-          changesetId,
-          op: {
-            opType: "create",
-            targetKind: "issue",
-            targetId: values.issueId,
-            targetScopeKey: scope,
-            patch: {
-              issueId: values.issueId,
-              teamId,
-              title: values.title,
-              statusId: values.statusId,
-              priority: values.priority,
-              labelIds: values.labelIds,
-              ...(values.assigneeMemberId === null
-                ? {}
-                : { assigneeMemberId: values.assigneeMemberId }),
-              ...(values.projectId === null ? {} : { projectId: values.projectId }),
-            },
+          issueId: values.issueId,
+          teamId,
+          patch: {
+            issueId: values.issueId,
+            teamId,
+            title: values.title,
+            statusId: values.statusId,
+            priority: values.priority,
+            labelIds: values.labelIds,
+            ...(values.assigneeMemberId === null
+              ? {}
+              : { assigneeMemberId: values.assigneeMemberId }),
+            ...(values.projectId === null ? {} : { projectId: values.projectId }),
           },
         });
         toast.success("Added to your private draft");
@@ -547,7 +668,7 @@ function TeamIssuesView({
         toast.success("Issue created");
       }
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(draftErrorMessage(error));
       throw error;
     }
   };
@@ -555,26 +676,18 @@ function TeamIssuesView({
   const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
     try {
       if (draftMode) {
-        const changesetId = await draft.ensure();
-        await appendOp({
-          workspaceId,
-          operationId: newLogicalId(),
-          changesetId,
-          op: {
-            opType: "update",
-            targetKind: "issue",
-            targetId: issue.id,
-            targetScopeKey: scopeKey.team(issue.teamId),
-            baseRev: issue.rev,
-            patch,
-          },
+        await draft.appendUpdate({
+          issueId: issue.id,
+          teamId: issue.teamId,
+          baseRev: issue.rev,
+          patch,
         });
       } else {
         if (writes === null) throw new Error("This team is read-only for you.");
         await writes.update(issue, patch);
       }
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(draftErrorMessage(error));
       throw error;
     }
   };
@@ -597,7 +710,11 @@ function TeamIssuesView({
     }
   };
 
-  const run = async (action: () => Promise<unknown>, success: string, onError = errorMessage) => {
+  const run = async (
+    action: () => Promise<unknown>,
+    success: string,
+    onError = draftErrorMessage,
+  ) => {
     setBusy(true);
     try {
       await action();
@@ -645,13 +762,13 @@ function TeamIssuesView({
             />
             <span {...stylex.props(styles.hint)}>/</span>
             <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
-              {(["board", "list"] as const).map((value) => (
+              {(boardOffered ? (["board", "list"] as const) : (["list"] as const)).map((value) => (
                 <button
                   key={value}
                   type="button"
-                  aria-pressed={layout === value}
+                  aria-pressed={effectiveLayout === value}
                   onClick={() => setSearch({ layout: value })}
-                  {...stylex.props(styles.tab, layout === value && styles.tabOn)}
+                  {...stylex.props(styles.tab, effectiveLayout === value && styles.tabOn)}
                 >
                   {value === "board" ? "Board" : "List"}
                 </button>
@@ -669,6 +786,12 @@ function TeamIssuesView({
           </>
         }
       />
+      {views === null ? null : (
+        <div {...stylex.props(styles.bars)}>
+          <ViewSwitcher {...views.switcher} />
+          {views.newer ? null : <FilterBar {...views.filterBar} />}
+        </div>
+      )}
       <div {...stylex.props(styles.content)}>
         <div {...stylex.props(styles.scroll)}>
           {searching ? (
@@ -679,15 +802,22 @@ function TeamIssuesView({
                 <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
               ))}
             </div>
-          ) : layout === "list" ? (
+          ) : rows.status === "syncing" ? (
+            <p role="status" {...stylex.props(styles.status)}>
+              Syncing your workspace
+            </p>
+          ) : effectiveLayout === "list" ? (
             <IssueList
-              columns={columns}
+              groups={rows.groups}
+              leases={data.leases}
+              emptyText={emptyText}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
             />
           ) : (
             <Board
-              columns={columns}
+              columns={boardColumns}
+              leases={data.leases}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
               onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
@@ -704,6 +834,9 @@ function TeamIssuesView({
             draftMode={draftMode}
             readOnly={readOnly}
             warm={warm}
+            lease={peekLease}
+            canRelease={canRelease}
+            onRelease={releaseLease}
             statuses={data.statuses}
             labels={data.labels}
             members={data.members}
@@ -750,7 +883,7 @@ function TeamIssuesView({
           draftMode={draftMode}
           onDraftModeChange={setDraftMode}
           summary={summary}
-          busy={busy || !draft.ready}
+          busy={busy || draft.userScope === null}
           onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
           onPublish={() => void run(() => draft.publish(), "Draft published", publishErrorMessage)}
         />

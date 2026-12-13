@@ -1,5 +1,5 @@
 import { isLogicalId, parseScopeKey, ScopeKeyError } from "@rumik/domain/scope";
-import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
+import type { GenericDatabaseReader, GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput } from "../lib/guard";
@@ -11,10 +11,13 @@ export type ReadCtx = {
 
 export type WriteCtx = {
   db: GenericDatabaseWriter<DataModel>;
+  /** The mutation's scheduler: a lease's expiry job is scheduled and cancelled through it. */
+  scheduler: Scheduler;
   sys: {
     db: GenericDatabaseWriter<DataModel>;
     appendOperation: (op: AppendOperationInput) => Promise<{ seq: number }>;
     allocateIssueNumber: () => Promise<number>;
+    revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
   };
 };
 

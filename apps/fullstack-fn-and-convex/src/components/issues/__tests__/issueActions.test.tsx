@@ -35,7 +35,9 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("convex/react", async () => {
   const { getFunctionName: nameOf } = await import("convex/server");
   const { vi: viMock } = await import("vitest");
+  const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: viMock.fn() };
   return {
+    useConvex: () => client,
     useMutation: (ref: never) => {
       const name = nameOf(ref);
       if (!mutations.has(name))

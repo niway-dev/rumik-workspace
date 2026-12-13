@@ -1,9 +1,15 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import type { SyncEngine } from "@rumik/application/sync";
+import type { LocalRow } from "@rumik/domain/repositories";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   branchNameOf,
   copyIssueBranch,
   isCopyBranchShortcut,
+  planBranchCopyMigration,
+  SyncContextProvider,
   useAutoStartOnBranchCopy,
   type CopyBranchInput,
 } from "../index";
@@ -155,16 +161,234 @@ describe("copyIssueBranch", () => {
   });
 });
 
+const KEY = "rumik.autoStartOnBranchCopy";
+
+describe("planBranchCopyMigration", () => {
+  const base = { scopeReady: true, synced: undefined, legacy: true, writePending: false };
+
+  it("waits for the user scope", () => {
+    expect(planBranchCopyMigration({ ...base, scopeReady: false })).toEqual({ action: "none" });
+  });
+
+  it("copies the old value only when the row has none", () => {
+    expect(planBranchCopyMigration(base)).toEqual({ action: "push", value: true });
+    expect(planBranchCopyMigration({ ...base, legacy: false })).toEqual({
+      action: "push",
+      value: false,
+    });
+  });
+
+  it("never sends over a stored value, and asks to drop the key", () => {
+    expect(planBranchCopyMigration({ ...base, synced: false })).toEqual({
+      action: "clearLegacy",
+    });
+    expect(planBranchCopyMigration({ ...base, synced: true, legacy: false })).toEqual({
+      action: "clearLegacy",
+    });
+  });
+
+  it("keeps the key while a write is unconfirmed, and does nothing without a key", () => {
+    expect(planBranchCopyMigration({ ...base, synced: true, writePending: true })).toEqual({
+      action: "none",
+    });
+    expect(planBranchCopyMigration({ ...base, legacy: null })).toEqual({ action: "none" });
+  });
+});
+
+function prefsHarness(
+  options: { ready?: boolean; prefs?: Record<string, unknown> | null; tables?: string[] } = {},
+) {
+  const { ready = true, prefs = null, tables = ["memberPrefs"] } = options;
+  const store = new MemoryLocalStore();
+  const writes: { fn: string; args: Record<string, unknown>; scopeKey: string }[] = [];
+  const listeners = new Set<() => void>();
+  const tableListeners = new Set<(tables: readonly string[]) => void>();
+  const emitTables = (changed: readonly string[]) => {
+    tableListeners.forEach((listener) => listener(changed));
+    listeners.forEach((listener) => listener());
+  };
+  const engine = {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    subscribeTables: (listener: (changed: readonly string[]) => void) => {
+      tableListeners.add(listener);
+      return () => tableListeners.delete(listener);
+    },
+    getStatus: () => ({
+      state: "idle",
+      pending: 0,
+      rejected: 0,
+      skippedOps: 0,
+      lastSyncedAt: null,
+    }),
+    write: async (input: {
+      fn: string;
+      args: Record<string, unknown>;
+      scopeKey: string;
+      operationId: string;
+      optimistic?: LocalRow;
+    }) => {
+      writes.push({ fn: input.fn, args: input.args, scopeKey: input.scopeKey });
+      await store.enqueue(
+        {
+          operationId: input.operationId,
+          fn: input.fn,
+          args: input.args,
+          scopeKey: input.scopeKey,
+          createdAt: 0,
+          attempts: 0,
+        },
+        input.optimistic,
+      );
+      emitTables(input.optimistic ? ["$outbox", input.optimistic.table] : ["$outbox"]);
+    },
+    stop: () => {},
+    idle: async () => {},
+  } as unknown as SyncEngine;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <SyncContextProvider engine={engine} store={store}>
+      {children}
+    </SyncContextProvider>
+  );
+  const seed = async () => {
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", "user:M"] });
+    await store.applyBatch({
+      upserts: [
+        { table: "workspaces", id: "W", scopeKey: "ws", rev: 1, data: { id: "W" } },
+        {
+          table: "syncSchema",
+          id: "user:M",
+          scopeKey: "user:M",
+          rev: 0,
+          data: { tables },
+        },
+        ...(prefs === null
+          ? []
+          : [
+              {
+                table: "memberPrefs",
+                id: "M",
+                scopeKey: "user:M",
+                rev: 1,
+                data: { id: "M", memberId: "M", scopeKey: "user:M", rev: 1, ...prefs },
+              },
+            ]),
+      ],
+      deletes: [],
+      cursor: ready ? { scopeKey: "user:M", seq: 1 } : undefined,
+    });
+  };
+  return { store, writes, wrapper, seed, emitTables };
+}
+
 describe("useAutoStartOnBranchCopy", () => {
-  it("defaults to off, persists, and updates every reader", () => {
-    const first = renderHook(() => useAutoStartOnBranchCopy());
-    const second = renderHook(() => useAutoStartOnBranchCopy());
-    expect(first.result.current[0]).toBe(false);
-    act(() => first.result.current[1](true));
-    expect(first.result.current[0]).toBe(true);
-    expect(second.result.current[0]).toBe(true);
-    expect(localStorage.getItem("rumik.autoStartOnBranchCopy")).toBe("true");
-    act(() => second.result.current[1](false));
-    expect(first.result.current[0]).toBe(false);
+  it("copies the old localStorage value once the user scope is ready, then keeps the key", async () => {
+    localStorage.setItem(KEY, "true");
+    const { writes, wrapper, seed, store } = prefsHarness();
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: expect.objectContaining({
+        workspaceId: "W",
+        autoStartOnBranchCopy: true,
+        ifUnset: true,
+      }),
+      scopeKey: "user:M",
+    });
+    expect(result.current[0]).toBe(true);
+    // The write is still queued: the synced row does not hold the value yet.
+    expect(localStorage.getItem(KEY)).toBe("true");
+    expect(await store.listOutbox()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(writes).toHaveLength(1);
+  });
+
+  it("does not migrate while the scope has not yet taken this table's rows, then migrates as soon as syncSchema updates", async () => {
+    localStorage.setItem(KEY, "false");
+    const { store, writes, wrapper, seed, emitTables } = prefsHarness({ tables: ["issues"] });
+    await seed();
+    renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(writes).toHaveLength(0);
+    expect(localStorage.getItem(KEY)).toBe("false");
+
+    // Backfill finishes with zero memberPrefs rows: only syncSchema changes on the SQLite store.
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "syncSchema",
+          id: "user:M",
+          scopeKey: "user:M",
+          rev: 0,
+          data: { tables: ["issues", "memberPrefs"] },
+        },
+      ],
+      deletes: [],
+    });
+    act(() => emitTables(["syncSchema"]));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.args).toMatchObject({ autoStartOnBranchCopy: false, ifUnset: true });
+  });
+
+  it("a plain change does not send ifUnset", async () => {
+    const { writes, wrapper, seed } = prefsHarness({ prefs: { pins: [] } });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(result.current[0]).toBe(false));
+    act(() => result.current[1](true));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.args).not.toHaveProperty("ifUnset");
+  });
+
+  it("does not migrate before the scope has a cursor", async () => {
+    localStorage.setItem(KEY, "true");
+    const { writes, wrapper, seed } = prefsHarness({ ready: false });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(result.current[0]).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(writes).toHaveLength(0);
+    expect(localStorage.getItem(KEY)).toBe("true");
+  });
+
+  it("never overwrites a stored value and removes the key", async () => {
+    localStorage.setItem(KEY, "true");
+    const { writes, wrapper, seed } = prefsHarness({ prefs: { autoStartOnBranchCopy: false } });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+    expect(writes).toHaveLength(0);
+    expect(result.current[0]).toBe(false);
+  });
+
+  it("defaults to off, and a change writes the synced row optimistically", async () => {
+    const { writes, wrapper, seed, store } = prefsHarness({ prefs: { pins: [] } });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(result.current[0]).toBe(false));
+    act(() => result.current[1](true));
+    await waitFor(() => expect(result.current[0]).toBe(true));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.args).toMatchObject({ workspaceId: "W", autoStartOnBranchCopy: true });
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect((await store.getRow("memberPrefs", "M"))?.data).toMatchObject({
+      autoStartOnBranchCopy: true,
+      pins: [],
+    });
+  });
+
+  it("keeps a change on this device while the scope is not ready", async () => {
+    const { writes, wrapper, seed } = prefsHarness({ ready: false });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(result.current[0]).toBe(false));
+    act(() => result.current[1](true));
+    expect(result.current[0]).toBe(true);
+    expect(localStorage.getItem(KEY)).toBe("true");
+    expect(writes).toHaveLength(0);
   });
 });

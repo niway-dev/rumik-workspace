@@ -20,7 +20,9 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("convex/react", async () => {
   const { getFunctionName: nameOf } = await import("convex/server");
   const { vi: viMock } = await import("vitest");
+  const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: viMock.fn() };
   return {
+    useConvex: () => client,
     useMutation: (ref: never) => {
       const name = nameOf(ref);
       if (!mutations.has(name))
@@ -169,9 +171,13 @@ describe("project in the new issue dialog", () => {
   });
 
   it("carries projectId in the draft create op", async () => {
-    const store = await warmTeamWithProject();
-    // `useOpenDraft` waits for the (empty) list of open drafts, then `ensure` creates one.
-    live = { ...live, "changesets:listMyChangesets": [] };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Sign in", sortKey: "a0" })], "user:m1");
+    await store.applyBatch({
+      upserts: [row("projects", "p1", "ws", { name: "Roadmap" })],
+      deletes: [],
+      cursor: { scopeKey: "ws", seq: 2 },
+    });
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
@@ -181,11 +187,16 @@ describe("project in the new issue dialog", () => {
     await user.selectOptions(await screen.findByLabelText("Project"), "p1");
     await user.click(screen.getByRole("button", { name: /add to draft/i }));
 
-    await waitFor(() => expect(mutations.get("changesets:appendChangesetOp")).toHaveBeenCalled());
-    const call = mutations.get("changesets:appendChangesetOp")!.mock.calls[0]![0] as {
-      op: { patch: Record<string, unknown> };
-    };
-    expect(call.op.patch).toMatchObject({ title: "Drafted", projectId: "p1" });
-    expect(engine.write).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        engine.write.mock.calls.some(
+          ([call]) => (call as { fn: string }).fn === "changesets:appendChangesetOp",
+        ),
+      ).toBe(true),
+    );
+    const appendCall = engine.write.mock.calls
+      .map(([call]) => call as { fn: string; args: { op: { patch: Record<string, unknown> } } })
+      .find((call) => call.fn === "changesets:appendChangesetOp");
+    expect(appendCall?.args.op.patch).toMatchObject({ title: "Drafted", projectId: "p1" });
   });
 });

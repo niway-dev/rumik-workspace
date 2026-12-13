@@ -9,6 +9,7 @@ import {
   pending,
   setup,
   warm,
+  warmCurrent,
   type FakeTransport,
 } from "./helpers";
 
@@ -1123,7 +1124,7 @@ describe("syncEngine", () => {
 
     it("syncEngine repeats when the push shrank the outbox", async () => {
       const { store, transport, engine } = setup();
-      await warm(store, 1, { ws: 1 });
+      await warmCurrent(store, 1, { ws: 1 });
       await store.enqueue(pending("w1", "ws"));
       transport.onPull = () => emptyPull(1, ["ws"]);
       await engine.syncOnce();

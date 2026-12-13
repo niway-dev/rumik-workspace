@@ -6,7 +6,10 @@ import { TEAM_SCOPE, issueRow, renderInSync, seedWarmTeam, team } from "./replic
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: undefined, error: null, isFetching: false }),
 }));
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => {
+  const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: vi.fn() };
+  return { useConvex: () => client, useMutation: () => vi.fn() };
+});
 
 import { TeamIssues } from "../team-issues";
 

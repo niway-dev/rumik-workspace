@@ -13,9 +13,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   IssueActionsMenu,
+  IssueDateFields,
+  LeaseChip,
   PriorityIcon,
   StatusGlyph,
   priorityName,
+  type LeaseChipProps,
   type Priority,
 } from "@rumik/web-ui";
 import { CommentsSection } from "./comments-section";
@@ -102,6 +105,8 @@ export type IssuePatch = {
   assigneeMemberId?: string | null;
   labelIds?: string[];
   projectId?: string | null;
+  startDate?: string | null;
+  dueDate?: string | null;
 };
 
 export type PeekMember = { memberId: string; displayName: string };
@@ -118,6 +123,7 @@ export type PeekMoveTarget = { id: string; name: string; key: string };
 export function IssuePeek({
   workspaceId,
   item,
+  lease,
   statuses,
   members,
   labels,
@@ -139,6 +145,8 @@ export function IssuePeek({
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
   item: ItemView;
+  /** An agent holds the issue: shown read-only, the desktop has no Release action. */
+  lease?: LeaseChipProps | null;
   statuses: StatusView[];
   /** The active members an issue can be assigned to. */
   members: PeekMember[];
@@ -365,6 +373,15 @@ export function IssuePeek({
             </DropdownMenu>
           </dd>
 
+          {lease ? (
+            <>
+              <dt {...stylex.props(styles.label)}>Held by</dt>
+              <dd {...stylex.props(styles.value)}>
+                <LeaseChip {...lease} runUrlMode="text" expanded />
+              </dd>
+            </>
+          ) : null}
+
           <dt {...stylex.props(styles.label)}>{t("assignee")}</dt>
           <dd {...stylex.props(styles.value)}>
             <DropdownMenu>
@@ -401,6 +418,15 @@ export function IssuePeek({
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+          </dd>
+
+          <dt {...stylex.props(styles.label)}>Dates</dt>
+          <dd {...stylex.props(styles.value)}>
+            <IssueDateFields
+              startDate={item.startDate}
+              dueDate={item.dueDate}
+              onChange={onChange}
+            />
           </dd>
 
           <dt {...stylex.props(styles.label)}>{t("labels")}</dt>

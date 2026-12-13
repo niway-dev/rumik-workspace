@@ -1054,7 +1054,13 @@ describe("wrappers at runtime", () => {
     expect(mutation).toEqual({
       argKeys: ["note"],
       dbHasInsert: true,
-      sysKeys: ["allocateIssueNumber", "appendOperation", "bumpAccessVersion", "db"],
+      sysKeys: [
+        "allocateIssueNumber",
+        "appendOperation",
+        "bumpAccessVersion",
+        "db",
+        "revokeAgentKeysOfMember",
+      ],
       teamCount: 1,
     });
 

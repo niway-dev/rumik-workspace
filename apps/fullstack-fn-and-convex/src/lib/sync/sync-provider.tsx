@@ -1,70 +1,140 @@
 import { useConvex } from "convex/react";
-import { useEffect, useState, type ReactNode } from "react";
-import { createSyncEngine } from "@rumik/application/sync";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { toast } from "sonner";
+import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import { createConvexSyncTransport } from "@rumik/infra-sync";
 import { SyncContextProvider } from "@rumik/sync-react";
 import Loader from "@/components/loader";
 import { env } from "@/env/client";
 import { useSession } from "@/hooks/use-session";
-import { openWebReplica, type WebReplica } from "./open-web-replica";
+import { openWebReplica, type WebReplica, type WebReplicaDeps } from "./open-web-replica";
+import type { DegradeReason } from "./web-sqlite-coordinator";
 
 let openCount = 0;
+
+/** What the member sees when this tab runs without a local copy; the quiet reasons only log. */
+const DEGRADED_NOTICE: Partial<Record<DegradeReason, string>> = {
+  "open-failed": "This browser can't keep a local copy of your workspace. Working online.",
+  "storage-full": "Your browser has no room for the local copy. Working online.",
+  corrupt: "The local copy was damaged. Working online; it is rebuilt when you reload.",
+  "worker-error": "The local copy stopped unexpectedly. Working online.",
+};
 
 /**
  * The web wiring of the sync engine: one replica and one engine per member and workspace. The
  * route renders it with `key={workspaceId}`, so a workspace change remounts it and builds a new
- * engine. Rows live in memory and bootstrap again on every load; the outbox, the rejected list
- * and the optimistic rows of queued writes live in IndexedDB (`IndexedDbLocalStore`), so a reload
- * keeps the edits that were not pushed yet. The web is reliable, not offline: the page needs the
- * network to load. Unmounting stops the engine and releases the tab's lock; only sign-out clears
- * the stored outbox (`signOutLocal`).
+ * engine.
+ *
+ * The replica is a SQLite file in OPFS behind a tab election (`WebSqliteCoordinator`): one tab
+ * leads, runs the engine and owns the file, the others mirror it. A reload of a warm workspace
+ * therefore paints from disk before Convex answers, and the engine revalidates in the first
+ * round. A browser that cannot keep the file (private mode, a full quota, a corrupt file) runs
+ * the same engine online on memory; queued writes survive in the outbox of the database or move
+ * with the tab. The member id comes from the SSR session (`userId`), so the replica opens
+ * without waiting for the client's `getSession` round trip.
+ *
+ * Unmounting stops the engine and releases the tab's lock. Only sign-out wipes the folders
+ * (`signOutLocal`), and revocation wipes one workspace (`onRevoked`).
  */
 export function SyncProvider({
   workspaceId,
+  userId: serverUserId,
+  onRevoked,
+  deps,
   children,
 }: {
   workspaceId: string;
+  /** The member id the server rendered with (`getAuthSession`); the session fills in when absent. */
+  userId?: string | null;
+  /** The engine reported `MEMBER_REVOKED`: the workspace is gone for this member. */
+  onRevoked?: () => void;
+  /** Test seam: replaces the browser services the replica uses. */
+  deps?: Partial<WebReplicaDeps>;
   children: ReactNode;
 }) {
+  const client = useConvex();
   const { session } = useSession();
   // `getSession` answers null on a network error, and an expired session refetches on focus: a
   // member who was seen stays the owner of this replica until a different member shows up or the
   // route unmounts. Sign-out empties the replica itself (`signOutLocal`).
   const sessionUserId = session?.user.id;
-  const [userId, setUserId] = useState(sessionUserId);
+  const [userId, setUserId] = useState<string | undefined>(
+    serverUserId ?? sessionUserId ?? undefined,
+  );
   useEffect(() => {
-    if (sessionUserId !== undefined) setUserId(sessionUserId);
-  }, [sessionUserId]);
+    const next = sessionUserId ?? serverUserId ?? undefined;
+    if (next !== undefined) setUserId(next);
+  }, [sessionUserId, serverUserId]);
   // `id` keys the engine to the replica it was built for: a new replica never reuses an engine.
-  const [opened, setOpened] = useState<{ id: number; replica: WebReplica } | null>(null);
+  const [opened, setOpened] = useState<{
+    id: number;
+    replica: WebReplica;
+    engine: SyncEngine;
+  } | null>(null);
+  // Read when a replica opens, never a reason to open another one.
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
+  const clientRef = useRef(client);
+  clientRef.current = client;
 
   useEffect(() => {
     if (userId === undefined) return;
     let cancelled = false;
     let current: WebReplica | null = null;
+    let engine: SyncEngine | null = null;
     void openWebReplica(
       { deploymentUrl: env.VITE_CONVEX_URL, userId, workspaceId },
-      () => cancelled,
+      {
+        isCancelled: () => cancelled,
+        deps: depsRef.current,
+        // Records moved out of the legacy IndexedDB outbox are pushed by the next round.
+        onMigrated: () => void engine?.syncOnce(),
+        onDegraded: (reason) => {
+          const notice = DEGRADED_NOTICE[reason];
+          if (notice !== undefined && !cancelled) toast.warning(notice, { id: "replica-degraded" });
+        },
+      },
     ).then((next) => {
       if (cancelled) {
         void next.close();
         return;
       }
       current = next;
+      // Built here, not while rendering: `attachEngine` registers the engine on the replica, and
+      // StrictMode renders twice.
+      engine = next.attachEngine(
+        createSyncEngine({
+          store: next.store,
+          transport: createConvexSyncTransport(clientRef.current, workspaceId),
+          now: Date.now,
+        }),
+      );
       openCount += 1;
-      setOpened({ id: openCount, replica: next });
+      setOpened({ id: openCount, replica: next, engine });
     });
     return () => {
       cancelled = true;
       setOpened(null);
-      // `close()` first drains the engine, which `ReplicaSyncProvider` registered on the replica.
+      // `close()` first stops the engine and lets the round in flight finish.
       if (current !== null) void current.close();
     };
   }, [userId, workspaceId]);
 
   if (opened === null) return <Loader />;
   return (
-    <ReplicaSyncProvider key={opened.id} replica={opened.replica} workspaceId={workspaceId}>
+    <ReplicaSyncProvider
+      key={opened.id}
+      replica={opened.replica}
+      engine={opened.engine}
+      onRevoked={onRevoked}
+    >
       {children}
     </ReplicaSyncProvider>
   );
@@ -72,29 +142,21 @@ export function SyncProvider({
 
 function ReplicaSyncProvider({
   replica,
-  workspaceId,
+  engine,
+  onRevoked,
   children,
 }: {
   replica: WebReplica;
-  workspaceId: string;
+  engine: SyncEngine;
+  onRevoked: (() => void) | undefined;
   children: ReactNode;
 }) {
-  const client = useConvex();
-  const { store } = replica;
-  const [engine] = useState(() =>
-    createSyncEngine({
-      store,
-      transport: createConvexSyncTransport(client, workspaceId),
-      now: Date.now,
-    }),
-  );
   // StrictMode runs this effect twice (start, stop, start): `stop()` then `start()` is valid.
   useEffect(() => {
     engine.start();
-    // Queued changes restored from IndexedDB are counted and pushed by the first round.
-    if (replica.restored > 0) void engine.syncOnce();
     return () => engine.stop();
-  }, [engine, replica]);
+  }, [engine]);
+
   // A reconnect with nothing new on the server does not change the feed heads, so nothing else
   // would flush the changes queued while offline. The offline event lets the footer say so too.
   useEffect(() => {
@@ -106,34 +168,48 @@ function ReplicaSyncProvider({
       window.removeEventListener("offline", sync);
     };
   }, [engine]);
-  // A tab that was still open when this one started is adopted by the store the moment it closes.
-  // Anything else that slipped by (a lock released late) is picked up whenever this tab comes back
-  // to the front or the network returns.
+
+  // The worker keeps body read times in memory; persist them best-effort when the tab goes out of
+  // sight (`visibilitychange`). There is no `pagehide` flush: the coordinator's own `pagehide`
+  // listener terminates the worker synchronously, so a flush on that event would find it gone.
   useEffect(() => {
-    replica.setDrain(async () => {
-      engine.stop();
-      await engine.idle();
-    });
-    replica.setOnAdopted(() => void engine.syncOnce());
-    const adopt = () => {
-      void replica.adopt().then((adopted) => {
-        if (adopted > 0) void engine.syncOnce();
-      });
+    const flush = () => void replica.flushBodyAccess();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
     };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") adopt();
-    };
-    window.addEventListener("online", adopt);
-    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      replica.setOnAdopted(null);
-      replica.setDrain(null);
-      window.removeEventListener("online", adopt);
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
+  }, [replica]);
+
+  // The server stopped answering this member for this workspace. Every tab sees the status (the
+  // leader mirrors it), so each one hands over to the route, which wipes the folder once this
+  // provider has released its lock.
+  const status = useSyncExternalStore(engine.subscribe, engine.getStatus, engine.getStatus);
+  const revoked = status.errorCode === "MEMBER_REVOKED";
+  const handledRevocation = useRef(false);
+  useEffect(() => {
+    if (!revoked || handledRevocation.current) return;
+    handledRevocation.current = true;
+    engine.stop();
+    onRevoked?.();
+  }, [revoked, engine, onRevoked]);
+
+  // The default sign-out clears the store; the OPFS replica refuses that (its folders are wiped
+  // under the workspace locks instead) and the memory replica clears itself in `signOut`.
+  const signOutLocal = useCallback(async () => {
+    engine.stop();
+    // A round in flight would write its rows back after the wipe.
+    await engine.idle();
+    const result = await replica.signOut();
+    if (result.failed.length > 0) {
+      console.warn("Some replica folders could not be deleted on sign-out", result.failed);
+    }
   }, [engine, replica]);
+
   return (
-    <SyncContextProvider engine={engine} store={store}>
+    <SyncContextProvider engine={engine} store={replica.store} signOutLocal={signOutLocal}>
       {children}
     </SyncContextProvider>
   );

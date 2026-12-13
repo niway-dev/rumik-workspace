@@ -1,3 +1,6 @@
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ENTITY_TABLES,
@@ -5,13 +8,15 @@ import {
   SYNC_SCHEMA_TABLE,
   syncedTables,
 } from "../entity-tables";
+import type { ILocalStore } from "@rumik/domain/repositories";
 import {
   TransportError,
   emptyPull,
   localRow,
   op,
-  setup,
+  setup as baseSetup,
   warm,
+  warmCurrent,
   type FakeTransport,
 } from "./helpers";
 
@@ -23,8 +28,18 @@ function addTable() {
   ENTITY_TABLES[ADDED_KIND] = ADDED_TABLE;
 }
 
+/** A build whose synced set is still the legacy one: the tables added since are taken out. */
+const SINCE_LEGACY = Object.entries(ENTITY_TABLES).filter(
+  ([, table]) => !LEGACY_SYNCED_TABLES.includes(table),
+);
+
+function legacySet() {
+  for (const [kind] of SINCE_LEGACY) delete ENTITY_TABLES[kind];
+}
+
 afterEach(() => {
   delete ENTITY_TABLES[ADDED_KIND];
+  for (const [kind, table] of SINCE_LEGACY) ENTITY_TABLES[kind] = table;
 });
 
 function serve(transport: FakeTransport, scopes: string[]) {
@@ -35,12 +50,25 @@ function serve(transport: FakeTransport, scopes: string[]) {
 }
 
 /** The set a client recorded for a scope, as the store holds it. */
-async function recorded(store: ReturnType<typeof setup>["store"], scopeKey: string) {
+async function recorded(store: ReturnType<typeof baseSetup>["store"], scopeKey: string) {
   const row = await store.getRow(SYNC_SCHEMA_TABLE, scopeKey);
   return row === null ? null : row.data.tables;
 }
 
-describe("sync schema upgrade guard", () => {
+// The guard is a property of the engine over any `ILocalStore`: run it over the web's real SQLite
+// store too (`:memory:` on the real WASM build), so a build N -> N+1 backfill is proven on it.
+const sqlite3 = await sqlite3InitModule();
+const stores: [string, () => ILocalStore][] = [
+  ["MemoryLocalStore", () => new MemoryLocalStore()],
+  [
+    "SqliteReplicaCore on SQLite WASM",
+    () => SqliteReplicaCore.open(new sqlite3.oo1.DB(":memory:", "c")),
+  ],
+];
+
+describe.each(stores)("sync schema upgrade guard (%s)", (_name, makeStore) => {
+  const setup = () => baseSetup(1000, { store: makeStore() });
+
   it("records the synced table set of a scope when it is first bootstrapped", async () => {
     const { store, transport, engine } = setup();
     serve(transport, ["ws"]);
@@ -51,11 +79,34 @@ describe("sync schema upgrade guard", () => {
   });
 
   it("does not bootstrap a legacy scope (cursor, no record) when the set did not grow", async () => {
+    legacySet();
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 5 });
     serve(transport, ["ws"]);
     await engine.syncOnce();
     expect(transport.bootstraps).toEqual([]);
+    expect(await recorded(store, "ws")).toEqual(syncedTables());
+  });
+
+  it("does not bootstrap a scope that already records this build's whole set", async () => {
+    const { store, transport, engine } = setup();
+    await warmCurrent(store, 1, { ws: 5 });
+    serve(transport, ["ws"]);
+    await engine.syncOnce();
+    expect(transport.bootstraps).toEqual([]);
+    expect(await recorded(store, "ws")).toEqual(syncedTables());
+  });
+
+  it("backfills a legacy scope (cursor, no record) for the layer 5 tables", async () => {
+    // Layer 5 added `views` and `memberPrefs`; every pre-5 client held the legacy set.
+    expect(syncedTables()).toEqual(expect.arrayContaining(["views", "memberPrefs"]));
+    expect(LEGACY_SYNCED_TABLES).not.toContain("views");
+    expect(LEGACY_SYNCED_TABLES).not.toContain("memberPrefs");
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 5 });
+    serve(transport, ["ws"]);
+    await engine.syncOnce();
+    expect(transport.bootstraps).toEqual([{ scopeKey: "ws" }]);
     expect(await recorded(store, "ws")).toEqual(syncedTables());
   });
 
@@ -246,6 +297,7 @@ describe("sync schema upgrade guard", () => {
   });
 
   it("repairs a record that is not a list of table names", async () => {
+    legacySet();
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 5 });
     await store.applyBatch({
