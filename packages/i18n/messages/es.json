@@ -58,6 +58,21 @@
     "projectValue": "Proyecto: {name}",
     "noProject": "Sin proyecto"
   },
+  "comments": {
+    "title": "Comentarios",
+    "placeholder": "Añade un comentario",
+    "hint": "Ctrl/⌘ + Intro para enviar",
+    "send": "Comentar",
+    "deleted": "Este comentario fue eliminado.",
+    "edited": "editado",
+    "justNow": "justo ahora",
+    "formerMember": "Antiguo miembro",
+    "agent": "Agente",
+    "integration": "GitHub",
+    "system": "Sistema",
+    "offline": "Estás sin conexión. Los comentarios necesitan conexión.",
+    "noWorkspace": "El espacio de trabajo no está disponible ahora. Los comentarios son de solo lectura hasta que vuelva."
+  },
   "tabs": {
     "back": "Atrás en esta pestaña",
     "forward": "Adelante en esta pestaña",

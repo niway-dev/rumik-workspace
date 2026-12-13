@@ -17,6 +17,7 @@ import {
   priorityName,
   type Priority,
 } from "@rumik/web-ui";
+import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
 import type { ItemView, StatusView } from "./replica-view";
 
@@ -449,12 +450,15 @@ export function IssuePeek({
             <p {...stylex.props(styles.muted)}>No description yet.</p>
           </>
         ) : (
-          <DescriptionSection
-            key={item.id}
-            workspaceId={workspaceId}
-            issueId={item.id}
-            onLeave={onDescriptionLeave}
-          />
+          <>
+            <DescriptionSection
+              key={item.id}
+              workspaceId={workspaceId}
+              issueId={item.id}
+              onLeave={onDescriptionLeave}
+            />
+            <CommentsSection workspaceId={workspaceId} issueId={item.id} members={members} />
+          </>
         )}
       </div>
     </aside>

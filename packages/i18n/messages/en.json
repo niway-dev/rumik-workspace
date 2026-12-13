@@ -58,6 +58,21 @@
     "projectValue": "Project: {name}",
     "noProject": "No project"
   },
+  "comments": {
+    "title": "Comments",
+    "placeholder": "Add a comment",
+    "hint": "Ctrl/⌘ + Enter to send",
+    "send": "Comment",
+    "deleted": "This comment was deleted.",
+    "edited": "edited",
+    "justNow": "just now",
+    "formerMember": "Former member",
+    "agent": "Agent",
+    "integration": "GitHub",
+    "system": "System",
+    "offline": "You're offline. Comments need a connection.",
+    "noWorkspace": "The workspace is not available right now. Comments are read-only until it is back."
+  },
   "tabs": {
     "back": "Back in this tab",
     "forward": "Forward in this tab",

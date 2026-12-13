@@ -1,5 +1,8 @@
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
 import { act, render } from "@testing-library/react";
+import { ConvexProvider } from "convex/react";
+import { getFunctionName } from "convex/server";
 import { vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -148,13 +151,41 @@ export function fakeEngine(
   return { engine, emit, setStatus };
 }
 
-const clientWith = (mutation: (...args: unknown[]) => Promise<unknown>, connected: boolean) =>
-  ({
+/** One comment as `comments:listComments` returns it. */
+export type FakeComment = {
+  id: string;
+  author: { kind: string; id: string };
+  createdAt: number;
+  body: string;
+  editedAt?: number;
+  deletedAt?: number;
+};
+
+/**
+ * The Convex client the shell runs against: the real `useQuery` reads `watchQuery`, whose result
+ * for a function name comes from `results` (a missing name stays loading, as a pending query does).
+ */
+function clientWith(
+  mutation: (...args: unknown[]) => Promise<unknown>,
+  connected: boolean,
+  results: Map<string, unknown>,
+  listeners: Set<() => void>,
+) {
+  return {
     connectionState: () => ({ isWebSocketConnected: connected }),
     query: async () => ({}),
     mutation,
-    watchQuery: () => ({ onUpdate: () => () => {}, localQueryResult: () => undefined }),
-  }) as never;
+    watchQuery: (ref: never) => ({
+      onUpdate: (callback: () => void) => {
+        listeners.add(callback);
+        return () => listeners.delete(callback);
+      },
+      localQueryResult: () => results.get(getFunctionName(ref)),
+      localQueryLogs: () => undefined,
+      journal: () => undefined,
+    }),
+  } as never;
+}
 
 /** Hands the tab API of the tree it sits in to the test, which drives tabs without a tab bar. */
 function CaptureTabs({ onTabs }: { onTabs: (api: DesktopTabsApi) => void }) {
@@ -177,26 +208,45 @@ export async function renderShell(
     connected?: boolean;
     /** The UI language of the plain (non-chrome) render. Default `en`. */
     locale?: Locale;
+    /** What `comments:listComments` answers. Default: no comments. */
+    comments?: FakeComment[];
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
   const { engine, emit, setStatus } = fakeEngine(store, options);
   let tabsApi: DesktopTabsApi | null = null;
+  const results = new Map<string, unknown>([
+    [getFunctionName(api.comments.listComments), options.comments ?? []],
+  ]);
+  const listeners = new Set<() => void>();
+  const convexClient = clientWith(
+    options.mutation ?? (async () => ({})),
+    options.connected ?? true,
+    results,
+    listeners,
+  );
+  const setComments = (comments: FakeComment[]) =>
+    act(async () => {
+      results.set(getFunctionName(api.comments.listComments), comments);
+      listeners.forEach((listener) => listener());
+    });
   const tree = (
-    <DesktopSyncProvider
-      profile={PROFILE}
-      convexClient={clientWith(options.mutation ?? (async () => ({})), options.connected ?? true)}
-      openStore={async () => store}
-      engine={engine}
-      authenticated
-      onSessionExpired={() => {}}
-      onSignOut={() => {}}
-    >
-      <DesktopTabsProvider>
-        <DesktopShell />
-        <CaptureTabs onTabs={(api) => (tabsApi = api)} />
-      </DesktopTabsProvider>
-    </DesktopSyncProvider>
+    <ConvexProvider client={convexClient}>
+      <DesktopSyncProvider
+        profile={PROFILE}
+        convexClient={convexClient}
+        openStore={async () => store}
+        engine={engine}
+        authenticated
+        onSessionExpired={() => {}}
+        onSignOut={() => {}}
+      >
+        <DesktopTabsProvider>
+          <DesktopShell />
+          <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+        </DesktopTabsProvider>
+      </DesktopSyncProvider>
+    </ConvexProvider>
   );
   // The shell reads translated labels, so every render has an i18n provider. The chrome strip
   // brings the app's own (settings-backed) one; the rest use a plain English provider.
@@ -222,6 +272,7 @@ export async function renderShell(
     engine,
     emit,
     setStatus,
+    setComments,
     ...view,
     refresh: () => act(async () => emit()),
     /** The live tab API; throws before the first render. */
