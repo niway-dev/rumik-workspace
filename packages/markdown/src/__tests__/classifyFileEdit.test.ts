@@ -295,7 +295,7 @@ describe("classifyFileEdit", () => {
       }),
       { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
     );
-  });
+  }, 60_000);
 
   it("classifyFileEdit edge cases", () => {
     const ID_C = "01900000-0000-7000-8000-00000000000c";

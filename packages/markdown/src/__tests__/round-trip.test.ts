@@ -99,7 +99,8 @@ describe("markdown round trip", () => {
       }),
       { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
     );
-  });
+    // 500 runs of the whole converter take seconds, and `verify` runs every package's tests at once.
+  }, 60_000);
 
   // Round-trip failures the property found in the converters, kept as small cases. Each names the
   // node or mark that must survive, so a case cannot pass by turning into plain paragraphs.

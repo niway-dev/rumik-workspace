@@ -18,15 +18,15 @@
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema.ts",
     "./links": "./src/links.ts",
+    "./schema": "./src/schema.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
-      "./schema": "./dist/schema.mjs",
       "./links": "./dist/links.mjs",
+      "./schema": "./dist/schema.mjs",
       "./package.json": "./package.json"
     }
   },
