@@ -108,17 +108,31 @@ async function findLeaseReplay(
   const kind = kinds.find((candidate) => candidate === peek.kind) ?? kinds[kinds.length - 1]!;
   const op = await findReplay(ctx, access, operationId, { kind, rootKind: "issueLease" });
   if (op === null) return null;
+  // A replay is the same caller's own retry: another actor reusing the id is a conflict, never a
+  // read of the first caller's lease.
+  const sameActor = op.actor.kind === access.actor.kind && op.actor.id === access.actor.id;
   const lease = await ctx.db
     .query("issueLeases")
     .withIndex("by_logical_id", (q) => q.eq("id", op.rootId))
     .first();
-  if (lease === null || lease.issueId !== issueId) {
+  if (!sameActor || lease === null || lease.issueId !== issueId) {
     throw appError("CONFLICT", "operationId was used by another operation", { operationId });
   }
   return { op, lease };
 }
 
 type Terms = { holder: LeaseHolder; tokenHash: string };
+
+/**
+ * Cancels the row's pending expiry job. A job that already ran, failed or was purged (Convex
+ * keeps finished jobs for a limited time) cannot be cancelled and would throw, so only a pending
+ * one is.
+ */
+async function cancelExpiry(ctx: WriteCtx, row: Doc<"issueLeases">): Promise<void> {
+  if (row.expireJobId === undefined) return;
+  const job = await ctx.db.system.get(row.expireJobId);
+  if (job !== null && job.state.kind === "pending") await ctx.scheduler.cancel(row.expireJobId);
+}
 
 /**
  * Sets or clears the holder of an existing row: cancels the previous expiry job, schedules a new
@@ -133,7 +147,7 @@ async function changeHolder(
 ): Promise<Doc<"issueLeases">> {
   const now = Date.now();
   const rev = row.rev + 1;
-  if (row.expireJobId !== undefined) await ctx.scheduler.cancel(row.expireJobId);
+  await cancelExpiry(ctx, row);
   const expireJobId =
     next === null
       ? undefined
@@ -193,7 +207,15 @@ export async function claimLease(
     "create",
     "update",
   ]);
-  if (replay !== null) return { lease: toLeaseView(replay.lease), replayed: true };
+  if (replay !== null) {
+    // A claim never clears the holder: a release's operationId reused here is a different call.
+    if ((replay.op.patch as { holder?: unknown }).holder === null) {
+      throw appError("CONFLICT", "operationId was used by another operation", {
+        operationId: input.operationId,
+      });
+    }
+    return { lease: toLeaseView(replay.lease), replayed: true };
+  }
   requireLogicalId(input.operationId, "operationId");
   if (issue.archivedAt !== undefined) {
     throw appError("CONFLICT", "The issue is archived", { reason: "archived" });
@@ -407,7 +429,7 @@ export async function archiveLeaseRow(
 ): Promise<void> {
   const now = Date.now();
   const rev = row.rev + 1;
-  if (row.expireJobId !== undefined) await ctx.scheduler.cancel(row.expireJobId);
+  await cancelExpiry(ctx, row);
   await ctx.db.patch(row._id, {
     holder: undefined,
     tokenHash: undefined,

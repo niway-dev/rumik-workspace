@@ -1,10 +1,25 @@
 import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import { computeAgentAccess } from "./lib/guard";
 import { rateLimit } from "./lib/rateLimits";
 
 /** `lastUsedAt` is refreshed at most this often per key: a read writes at most one row a minute. */
 const TOUCH_INTERVAL_MS = 60_000;
+
+/** Patches `lastUsedAt` when it is unset or a minute old. */
+async function touchKeyRow(
+  ctx: Pick<MutationCtx, "db">,
+  keyHash: string,
+  now: number,
+): Promise<void> {
+  const key = await ctx.db
+    .query("agentKeys")
+    .withIndex("by_key_hash", (q) => q.eq("keyHash", keyHash))
+    .first();
+  if (key !== null && (key.lastUsedAt === undefined || now - key.lastUsedAt >= TOUCH_INTERVAL_MS)) {
+    await ctx.db.patch(key._id, { lastUsedAt: now });
+  }
+}
 
 /**
  * The first step of every agent write route, in its own mutation so the debit commits even when the
@@ -26,6 +41,7 @@ export const debitWrite = internalMutation({
       key: access.agentKey!.id,
       throws: false,
     });
+    await touchKeyRow(ctx, keyHash, now);
     if (result.ok) return { ok: true };
     return { ok: false, retryAfterMs: Math.max(0, (result.retryAt ?? now) - now) };
   },
@@ -35,17 +51,7 @@ export const debitWrite = internalMutation({
 export const touchKey = internalMutation({
   args: { keyHash: v.string() },
   handler: async (ctx, { keyHash }): Promise<null> => {
-    const key = await ctx.db
-      .query("agentKeys")
-      .withIndex("by_key_hash", (q) => q.eq("keyHash", keyHash))
-      .first();
-    const now = Date.now();
-    if (
-      key !== null &&
-      (key.lastUsedAt === undefined || now - key.lastUsedAt >= TOUCH_INTERVAL_MS)
-    ) {
-      await ctx.db.patch(key._id, { lastUsedAt: now });
-    }
+    await touchKeyRow(ctx, keyHash, Date.now());
     return null;
   },
 });

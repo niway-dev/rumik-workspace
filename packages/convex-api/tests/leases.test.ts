@@ -359,6 +359,52 @@ describe("renewLease and releaseAgentLease", () => {
     expect(await leaseOps(x.t)).toEqual(before);
   });
 
+  it("never replays another actor's operationId, and a release id is not a claim", async () => {
+    const x = await setup();
+    await claim(x, x.aliceAgent);
+    const renewId = newLogicalId();
+    await renew(x, x.aliceAgent, { operationId: renewId });
+    const stolen = await errorOf(() =>
+      renew(x, x.bobAgent, { operationId: renewId, tokenHash: "hash-b" }),
+    );
+    expect(stolen).toMatchObject({ code: "CONFLICT" });
+
+    const releaseId = newLogicalId();
+    await release(x, x.aliceAgent, { operationId: releaseId });
+    expect(await errorOf(() => claim(x, x.aliceAgent, { operationId: releaseId }))).toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await errorOf(() => claim(x, x.bobAgent, { operationId: releaseId }))).toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("survives an expiry job that already finished when the lease changes", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    await claim(x, x.aliceAgent);
+    // Point the row at a job that already ran: cancelling it would throw on a real deployment.
+    const rowId = await x.t.run(async (ctx) => {
+      const row = (await ctx.db.query("issueLeases").first())!;
+      await ctx.scheduler.cancel(row.expireJobId!);
+      const finished = await ctx.scheduler.runAfter(0, internal.leases.expire, {
+        leaseId: row._id,
+        tokenHash: "nobody",
+        expiresAt: 0,
+      });
+      await ctx.db.patch(row._id, { expireJobId: finished });
+      return row._id;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    await x.t.finishInProgressScheduledFunctions();
+    expect(await jobs(x.t, "success")).toHaveLength(1);
+    const renewed = await renew(x, x.aliceAgent);
+    expect(renewed.lease.holder).toBeDefined();
+    const jobId = await x.t.run(async (ctx) => (await ctx.db.get(rowId))!.expireJobId ?? null);
+    expect(jobId).not.toBeNull();
+    await release(x, x.aliceAgent);
+  });
+
   it("replays a renewal with the same operationId without a second operation", async () => {
     const x = await setup();
     await claim(x, x.aliceAgent);
@@ -655,5 +701,36 @@ describe("the feed", () => {
     expect(JSON.stringify(pulled)).toContain('"rootKind":"issueLease"');
     expect(JSON.stringify(pulled)).not.toContain("secret-hash-xyz");
     expect(JSON.stringify(team.rows)).not.toContain("secret-hash-xyz");
+  });
+
+  it("strips the server-only fields from a lease operation patch, whatever wrote it", async () => {
+    const x = await feedSetup();
+    const { t, s } = x;
+    const issueId = await x.issue(x.olivia, s.teamA, { title: "Leased" });
+    const agent = await seedAgent(t, { workspaceId: s.workspaceId, memberId: s.alice.memberId });
+    await runAsAgent(t, agent.keyHash, async (ctx) =>
+      claimLease(ctx, ctx.access, {
+        issue: await loadIssue(ctx, ctx.access, issueId),
+        operationId: newLogicalId(),
+        tokenHash: "hash-for-op",
+      }),
+    );
+    await t.run(async (ctx) => {
+      const op = (await ctx.db.query("operations").collect()).find(
+        (row) => row.entityKind === "issueLease",
+      )!;
+      await ctx.db.patch(op._id, {
+        patch: { ...(op.patch as object), tokenHash: "leaked-hash", expireJobId: "leaked-job" },
+      });
+    });
+    const reconcile = (await x.pull(x.as(s.alice), 1, {})) as unknown as {
+      accessVersion: number;
+      scopes: string[];
+    };
+    const cursors = Object.fromEntries(reconcile.scopes.map((scope) => [scope, 0]));
+    const pulled = JSON.stringify(await x.pull(x.as(s.alice), reconcile.accessVersion, cursors));
+    expect(pulled).toContain('"rootKind":"issueLease"');
+    expect(pulled).not.toContain("leaked-hash");
+    expect(pulled).not.toContain("leaked-job");
   });
 });

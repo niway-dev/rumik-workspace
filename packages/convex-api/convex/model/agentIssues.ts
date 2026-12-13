@@ -3,6 +3,7 @@ import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
+import { canWrite } from "../lib/policy";
 import { appendChangesetOp, createChangeset, publishChangeset } from "./changesets";
 import type { ChangesetOpInput } from "./changesets";
 import { getBody } from "./children";
@@ -22,8 +23,9 @@ import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases"
 import { loadTeam } from "./teams";
 import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
-// The reads behind `issues.list` and `issues.get`. They run for an agent through its guarded `ctx.db`
-// (an unreadable row is absent), and they are plain reads: nothing here is agent-only.
+// The reads behind `issues.list` and `issues.get` (plain reads, run through the caller's guarded
+// `ctx.db`, so an unreadable row is absent) and the agent write handlers below them: `issues.start`,
+// `issues.create`, `drafts.create` and `drafts.publish`.
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -322,6 +324,9 @@ export async function createIssueForAgent(
     .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
     .first();
   if (team === null) throw appError("NOT_FOUND", "Team not found");
+  if (!canWrite(access, scopeKey.team(team.id))) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
 
   if (access.agentKey?.scopes.includes("publish") === true) {
     const created = await createIssue(ctx, access, {
@@ -339,14 +344,19 @@ export async function createIssueForAgent(
     .withIndex("by_operation_id", (q) => q.eq("operationId", operationId))
     .first();
   if (earlier !== null) {
-    const patch = earlier.patch as { targetId?: unknown; opType?: unknown };
+    const patch = earlier.patch as {
+      targetId?: unknown;
+      opType?: unknown;
+      targetScopeKey?: unknown;
+    };
     if (
       earlier.workspaceId === access.workspaceId &&
       earlier.rootKind === "changeset" &&
       earlier.entityKind === "changesetOp" &&
       earlier.actor.id === access.actor.id &&
       patch.opType === "create" &&
-      patch.targetId === issueId
+      patch.targetId === issueId &&
+      patch.targetScopeKey === scopeKey.team(team.id)
     ) {
       return { draft: true, changesetId: earlier.rootId };
     }
@@ -411,6 +421,11 @@ export async function appendAgentDraftOp(
 ): Promise<{ changesetId: string; opCount: number }> {
   requireLogicalId(input.operationId, "operationId");
   requireLogicalId(input.changesetId, "changesetId");
+  if (input.op.opType === "archive") {
+    throw appError("VALIDATION", "drafts.create takes create and update operations", {
+      field: "opType",
+    });
+  }
   if (!(await requireOwnChangeset(ctx, access, input.changesetId))) {
     await createChangeset(ctx, access, {
       operationId: newLogicalId(),

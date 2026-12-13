@@ -23,12 +23,12 @@ import { isRootKind, type RootKind } from "./rootKinds";
 export type Access = {
   workspaceId: string;
   member: Doc<"members">;
-  /** `{ kind: "member", id: member.id }` */
+  /** A member call: `{ kind: "member", id: member.id }`. An agent call: `{ kind: "agent", id }`. */
   actor: Actor;
   accessVersion: number;
   /** `ws`, `user:<memberId>`, `team:<id>` for the caller's own teams, and every team for an admin. */
   readableScopes: ReadonlySet<string>;
-  /** `ws`, `user:<memberId>` and `team:<id>` for the caller's own teams only. */
+  /** `ws` (members only), `user:<memberId>` and `team:<id>` for the caller's own teams only. */
   writableScopes: ReadonlySet<string>;
   /** Memberships only: an admin's `teamIds` hold just the teams they belong to. */
   teamIds: ReadonlySet<string>;
@@ -317,9 +317,14 @@ function wrapCtx(
             ...op,
           }),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
-        bumpAccessVersion: (memberId) => bumpAccessVersion(db, access.workspaceId, memberId),
-        revokeAgentKeysOfMember: (memberId) =>
-          revokeAgentKeysOfMember(db, access.workspaceId, memberId),
+        bumpAccessVersion: (memberId) => {
+          requireMemberSys(access);
+          return bumpAccessVersion(db, access.workspaceId, memberId);
+        },
+        revokeAgentKeysOfMember: (memberId) => {
+          requireMemberSys(access);
+          return revokeAgentKeysOfMember(db, access.workspaceId, memberId);
+        },
       } satisfies Sys,
     };
   }
@@ -421,6 +426,13 @@ async function allocateIssueNumber(
   if (counter === null) throw appError("INTERNAL", "Issue counter missing");
   await sysDb.patch(counter._id, { next: counter.next + 1 });
   return counter.next;
+}
+
+/** The identity helpers on `ctx.sys` change who may read what: an agent never calls them. */
+function requireMemberSys(access: Access): void {
+  if (access.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
 }
 
 async function bumpAccessVersion(

@@ -472,6 +472,27 @@ describe("AC9 and AC13: drafts.create and drafts.publish", () => {
     patch,
   });
 
+  it("refuses an archive op in a draft with 400 on opType", async () => {
+    const x = await setup();
+    const issue = await x.createIssue(x.s.teamA, "To keep");
+    const row = (await issueRow(x, issue.issueId))!;
+    const before = (await operations(x)).length;
+    const response = await call(x.t, "drafts.create", x.agent.key, {
+      operationId: newLogicalId(),
+      changesetId: newLogicalId(),
+      op: {
+        opType: "archive",
+        targetKind: "issue",
+        targetId: issue.issueId,
+        targetScopeKey: `team:${x.s.teamA}`,
+        baseRev: row.rev,
+        patch: {},
+      },
+    });
+    expect(response.status).toBe(400);
+    expect((await operations(x)).length).toBe(before);
+  });
+
   it("creates the changeset on the first call and appends to it on the next, replay-safe", async () => {
     const x = await setup();
     const issue = await x.createIssue(x.s.teamA, "To rename");
@@ -698,6 +719,22 @@ describe("AC9 and AC13: drafts.create and drafts.publish", () => {
   });
 });
 
+describe("write routes record key use", () => {
+  it("sets lastUsedAt on a key that only ever writes", async () => {
+    const x = await setup({ scopes: FULL });
+    const { key } = await x.createIssue(x.s.teamA, "Write only");
+    expect((await call(x.t, "issues.start", x.agent.key, startBody(key))).status).toBe(200);
+    const used = await x.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("agentKeys")
+        .withIndex("by_key_hash", (q) => q.eq("keyHash", x.agent.keyHash))
+        .first();
+      return row!.lastUsedAt ?? null;
+    });
+    expect(used).not.toBeNull();
+  });
+});
+
 describe("AC10: writes follow the delegator's current teams", () => {
   it("refuses issues.start and issues.create on team B after the delegator leaves B", async () => {
     const x = await setup({ scopes: FULL });
@@ -725,6 +762,21 @@ describe("AC10: writes follow the delegator's current teams", () => {
     expect(await inScopeB()).toBe(before.scoped);
     expect((await operations(x)).length).toBe(before.all);
     expect(await leaseRows(x)).toHaveLength(0);
+  });
+
+  it("does not replay an earlier draft of team B once the delegator left B, nor under another team", async () => {
+    const x = await setup();
+    const body = createBody({ teamKey: "TMB" });
+    expect((await call(x.t, "issues.create", x.agent.key, body)).status).toBe(200);
+    expect(
+      (await call(x.t, "issues.create", x.agent.key, { ...body, teamKey: "TMA" })).status,
+    ).toBe(409);
+    await x.olivia.mutation(api.teams.removeTeamMember, {
+      ...x.w,
+      teamId: x.s.teamB,
+      memberId: x.s.bob.memberId,
+    });
+    expect([403, 404]).toContain((await call(x.t, "issues.create", x.agent.key, body)).status);
   });
 });
 
