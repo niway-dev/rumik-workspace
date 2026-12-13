@@ -1,0 +1,6 @@
+# Wachiman settings, read from the pull request's base commit.
+# See https://github.com/niway-dev/wachiman/blob/main/docs/configuration.md
+# v2 defaults apply (Patrol v2, Context Graph, Adaptive Squad, Verifier on,
+# sibling_conventions, rewritten_assertions, lockfile_check).
+review:
+  comments_point_to_docs: true
