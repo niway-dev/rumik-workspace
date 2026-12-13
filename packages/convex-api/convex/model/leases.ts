@@ -127,7 +127,6 @@ type Terms = { holder: LeaseHolder; tokenHash: string };
  */
 async function changeHolder(
   ctx: WriteCtx,
-  access: Access,
   row: Doc<"issueLeases">,
   operationId: string,
   next: Terms | null,
@@ -222,7 +221,7 @@ export async function claimLease(
   };
 
   if (row !== null) {
-    const updated = await changeHolder(ctx, access, row, input.operationId, {
+    const updated = await changeHolder(ctx, row, input.operationId, {
       holder,
       tokenHash: input.tokenHash,
     });
@@ -328,7 +327,7 @@ export async function renewLease(
     expiresAt: now + ttl * MINUTE,
     ...(runUrl === undefined ? {} : { runUrl }),
   };
-  const updated = await changeHolder(ctx, access, row, input.operationId, {
+  const updated = await changeHolder(ctx, row, input.operationId, {
     holder,
     tokenHash: input.tokenHash,
   });
@@ -350,7 +349,7 @@ export async function releaseAgentLease(
   if (row.tokenHash !== input.tokenHash || row.holder.agentId !== access.actor.id) {
     throw appError("FORBIDDEN", "Wrong lease token", { reason: "token" });
   }
-  const updated = await changeHolder(ctx, access, row, input.operationId, null);
+  const updated = await changeHolder(ctx, row, input.operationId, null);
   return { lease: toLeaseView(updated), replayed: false };
 }
 
@@ -392,7 +391,7 @@ export async function releaseLease(
   }
   if (row === null || row.holder === undefined) return { released: false };
   requireLogicalId(input.operationId, "operationId");
-  await changeHolder(ctx, access, row, input.operationId, null);
+  await changeHolder(ctx, row, input.operationId, null);
   return { released: true };
 }
 
