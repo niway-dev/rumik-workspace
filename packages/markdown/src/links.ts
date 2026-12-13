@@ -23,7 +23,9 @@ export function isGhostTitle(title: string): boolean {
   return GHOST_TITLE.test(title);
 }
 
-export type ExtractedLink = { kind: "key"; key: string } | { kind: "ghost"; key: string };
+export type ExtractedLink =
+  | { kind: "key"; key: string; label?: string }
+  | { kind: "ghost"; key: string; label?: string };
 
 /**
  * Every wiki link of a ProseMirror JSON document, in document order, without duplicates (same kind
@@ -37,7 +39,7 @@ export function extractWikiLinks(doc: unknown): ExtractedLink[] {
     if (typeof node !== "object" || node === null) return;
     const { type, attrs, content } = node as {
       type?: unknown;
-      attrs?: { key?: unknown; kind?: unknown };
+      attrs?: { key?: unknown; kind?: unknown; label?: unknown };
       content?: unknown;
     };
     if (type === "wikiLink" && typeof attrs?.key === "string" && attrs.key !== "") {
@@ -45,7 +47,9 @@ export function extractWikiLinks(doc: unknown): ExtractedLink[] {
       const id = `${kind}:${attrs.key}`;
       if (!seen.has(id)) {
         seen.add(id);
-        out.push({ kind, key: attrs.key });
+        const label =
+          typeof attrs.label === "string" && attrs.label !== "" ? attrs.label : undefined;
+        out.push({ kind, key: attrs.key, ...(label === undefined ? {} : { label }) });
       }
     }
     if (Array.isArray(content)) for (const child of content) walk(child);

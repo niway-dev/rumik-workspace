@@ -3,7 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import { slugFromTitle, validateDocIcon, validateDocTags, validateDocTitle } from "../lib/docNames";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
-import { canRead, canWrite, docScopeWritable } from "../lib/policy";
+import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadFolder, requireDocScope } from "./docFolders";
@@ -49,8 +49,17 @@ async function grantRoleOf(
   return best;
 }
 
+/** Does the scope's own write rule let the caller change the doc (an agent and a `user:` draft included)? */
+function scopeWritable(access: Access, doc: DocRow): boolean {
+  try {
+    return docScopeWritable(access, doc);
+  } catch {
+    return false;
+  }
+}
+
 async function toDocView(ctx: ReadCtx, access: Access, doc: DocRow): Promise<DocView> {
-  const level: DocAccessLevel = canWrite(access, doc.scopeKey)
+  const level: DocAccessLevel = scopeWritable(access, doc)
     ? "write"
     : (await grantRoleOf(ctx, access, doc)) === "edit"
       ? "edit"
@@ -158,11 +167,10 @@ export async function applyDocCreate(
       throw appError("VALIDATION", "The folder is not in this scope", { field: "folderId" });
     }
   }
-  const known = await ctx.db
-    .query("docs")
-    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
-    .first();
-  if (known !== null) throw appError("CONFLICT", "docId is already used", { field: "docId" });
+  // The raw db: the policy db hides a doc of another scope, whose id would then look free.
+  if (await ctx.sys.docIdUsed("doc", input.docId)) {
+    throw appError("CONFLICT", "docId is already used", { field: "docId" });
+  }
 
   const number = await ctx.sys.allocateDocNumber();
   const now = Date.now();
@@ -420,18 +428,31 @@ export async function moveDoc(
 ): Promise<{ rev: number }> {
   const doc = await loadDoc(ctx, access, input.docId);
   requireDocWrite(access, doc);
+  // A retry after a scope change finds the doc already in the destination, so the replay is the
+  // stored `enter` (or `update`) operation of this doc, looked up by `operationId` alone.
+  const prior = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_operation_id", (q) => q.eq("operationId", input.operationId))
+    .first();
+  if (prior !== null) {
+    if (
+      prior.workspaceId !== access.workspaceId ||
+      prior.rootKind !== "doc" ||
+      prior.rootId !== doc.id ||
+      (prior.kind !== "enter" && prior.kind !== "update") ||
+      (input.toScopeKey !== undefined && prior.scopeKey !== input.toScopeKey)
+    ) {
+      throw appError("CONFLICT", "operationId was used by another operation", {
+        operationId: input.operationId,
+      });
+    }
+    return { rev: prior.rootRev ?? doc.rev };
+  }
   const toScope =
     input.toScopeKey === undefined || input.toScopeKey === doc.scopeKey
       ? (doc.scopeKey as ScopeKey)
       : await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
   const scopeChanges = toScope !== doc.scopeKey;
-  const replay = await findReplay(ctx, access, input.operationId, {
-    kind: scopeChanges ? "enter" : "update",
-    rootKind: "doc",
-    rootId: doc.id,
-    ...(scopeChanges ? { scopeKey: toScope } : {}),
-  });
-  if (replay !== null) return { rev: replay.rootRev ?? doc.rev };
   requireLogicalId(input.operationId, "operationId");
   if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
 
@@ -530,7 +551,10 @@ export async function publishDoc(
     rootId: doc.id,
     scopeKey: toScope,
   });
-  if (replay !== null) return { rev: replay.rootRev ?? doc.rev, otEpoch: doc.otEpoch };
+  if (replay !== null) {
+    const stored = (replay.patch as { otEpoch?: number } | undefined)?.otEpoch;
+    return { rev: replay.rootRev ?? doc.rev, otEpoch: stored ?? doc.otEpoch };
+  }
   if (doc.scopeKey !== scopeKey.user(access.member.id)) {
     throw appError("VALIDATION", "Only your own draft can be published", { field: "docId" });
   }
@@ -580,12 +604,14 @@ export async function publishDoc(
         publishedAt: doc.publishedAt ?? now,
         ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
       },
-      cleared: input.folderId === undefined && doc.folderId !== undefined ? ["folderId"] : [],
+      cleared: [
+        ...(input.folderId === undefined && doc.folderId !== undefined ? ["folderId"] : []),
+        ...(doc.otSession === undefined ? [] : ["otSession"]),
+      ],
       bodyRev: 1,
     },
     meta,
   );
-  await ctx.db.patch(doc._id, { otSession: undefined });
 
   // 3. One clean revision of the body as it stands.
   const body = await ctx.db

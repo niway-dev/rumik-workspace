@@ -95,6 +95,23 @@ async function requireRootWrite(
  * every other check, so a replay never fails on what the first call changed. Another caller's
  * operation, another entity or another kind of operation is `CONFLICT`.
  */
+/**
+ * The root kind a comment write replays under. A comment that is gone (a publish deleted it, a
+ * grant was revoked) has no kind: the stored pointer operation says which root it rode.
+ */
+async function commentRootKind(
+  ctx: ReadCtx,
+  comment: { rootKind: ChildRootKind } | null,
+  operationId: string,
+): Promise<ChildRootKind> {
+  if (comment !== null) return comment.rootKind;
+  const op = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_operation_id", (q) => q.eq("operationId", operationId))
+    .first();
+  return op?.rootKind === "doc" ? "doc" : "issue";
+}
+
 async function findChildReplay(
   ctx: ReadCtx,
   access: Access,
@@ -401,7 +418,7 @@ export async function editComment(
 ): Promise<null> {
   const comment = await commentById(ctx, input.commentId);
   const replay = await findChildReplay(ctx, access, input.operationId, {
-    rootKind: comment?.rootKind ?? "issue",
+    rootKind: await commentRootKind(ctx, comment, input.operationId),
     entityKind: "comment",
     entityId: input.commentId,
   });
@@ -430,7 +447,7 @@ export async function deleteComment(
 ): Promise<null> {
   const comment = await commentById(ctx, input.commentId);
   const replay = await findChildReplay(ctx, access, input.operationId, {
-    rootKind: comment?.rootKind ?? "issue",
+    rootKind: await commentRootKind(ctx, comment, input.operationId),
     entityKind: "comment",
     entityId: input.commentId,
   });

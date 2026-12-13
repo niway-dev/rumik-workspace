@@ -380,7 +380,7 @@ describe("AC20: no Markdown conversion in the Convex package", () => {
   // Markdown conversion and stays out.
   const allowedImport = /@rumik\/markdown\/(?:schema|links)(?=["'])/g;
 
-  it("imports only the schema entry of @rumik/markdown from sources under convex/", () => {
+  it("imports only the schema entry and the links entry of @rumik/markdown from sources under convex/", () => {
     const offenders = Object.entries(sources)
       .filter(([, source]) => source.replace(allowedImport, "").includes("@rumik/markdown"))
       .map(([file]) => file);

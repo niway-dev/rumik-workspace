@@ -33,6 +33,9 @@ const TYPED = new Set<string>(TYPED_ORDER);
 const KEY_LINE = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*)|[ \t]*)$/;
 const DOC_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 const ICON_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
+// The same rule as the server's `validateDocIcon` (`@rumik/convex-api` `lib/docNames.ts`): keep both in step.
+const EMOJI_ICON =
+  /^\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*$/u;
 const TAG = /^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
 const PLAIN_SCALAR = /^[A-Za-z0-9_][A-Za-z0-9_.@/-]*$/;
 const RESERVED_PLAIN = /^(?:true|false|yes|no|on|off|null|~|y|n)$/i;
@@ -88,16 +91,11 @@ function normalizeTags(values: string[], line: number): string[] {
   return tags;
 }
 
-function isGrapheme(value: string): boolean {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return [...segmenter.segment(value)].length === 1;
-}
-
 function validateIcon(value: string, line: number): string {
   const ok =
     value.length >= 1 &&
     value.length <= MAX_ICON_LENGTH &&
-    (ICON_TOKEN.test(value) || (!/[\p{Cc}\s]/u.test(value) && isGrapheme(value)));
+    (ICON_TOKEN.test(value) || EMOJI_ICON.test(value));
   return ok ? value : fail("frontmatter:icon", line);
 }
 

@@ -4,7 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import { folderNameLower, MAX_FOLDER_DEPTH, validateFolderName } from "../lib/docNames";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
-import { canRead, canWrite } from "../lib/policy";
+import { canRead, canWrite, docFolderWritable } from "../lib/policy";
 import { operationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
@@ -159,11 +159,10 @@ export async function createDocFolder(
       });
     }
   }
-  const known = await ctx.db
-    .query("docFolders")
-    .withIndex("by_logical_id", (q) => q.eq("id", input.folderId))
-    .first();
-  if (known !== null) throw appError("CONFLICT", "folderId is already used", { field: "folderId" });
+  // The raw db: the policy db hides a folder of another scope, whose id would then look free.
+  if (await ctx.sys.docIdUsed("docFolder", input.folderId)) {
+    throw appError("CONFLICT", "folderId is already used", { field: "folderId" });
+  }
   if (
     (await siblingNamed(ctx, access, scope, input.parentFolderId, folderNameLower(name))) !== null
   ) {
@@ -214,7 +213,7 @@ export async function updateDocFolder(
   },
 ): Promise<{ rev: number }> {
   const folder = await loadFolder(ctx, access, input.folderId);
-  requireFolderWrite(access, folder.scopeKey);
+  docFolderWritable(access, folder);
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "docFolder",
@@ -326,7 +325,7 @@ export async function archiveDocFolder(
   input: { operationId: string; folderId: string },
 ): Promise<null> {
   const folder = await loadFolder(ctx, access, input.folderId);
-  requireFolderWrite(access, folder.scopeKey);
+  docFolderWritable(access, folder);
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "archive",
     rootKind: "docFolder",

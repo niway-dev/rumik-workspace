@@ -237,7 +237,7 @@ export async function canWriteDoc(
 }
 
 /** Folders: `ws` is the admin's, a team's folder any member of the team's, a `user:` folder its owner's. */
-function docFolderWritable(a: Access, row: DocAccessRow): true {
+export function docFolderWritable(a: Access, row: DocAccessRow): true {
   if (isUserScope(row.scopeKey)) return allowDraftWrite(a, row);
   if (row.scopeKey === "ws") {
     return allow(a.actor.kind === "member" && a.isAdmin, "Admin role required");
@@ -370,7 +370,10 @@ export const policy: Policy = {
   // Folders never read through a grant: only the doc's own shell does.
   docFolders: {
     mode: "rule",
-    read: (a, row) => canRead(a, row.scopeKey),
+    // A `user:` folder reads like a draft: an agent sees only its own, or all with `personalScope`.
+    read: (a, row) =>
+      canRead(a, row.scopeKey) &&
+      (!isUserScope(row.scopeKey) || a.actor.kind !== "agent" || agentMayRead(a, row)),
     insert: (a, row) => docFolderWritable(a, row),
     modify: (a, row) => docFolderWritable(a, row),
   },
@@ -385,9 +388,10 @@ export const policy: Policy = {
   // revoked. Only a member of the source scope writes it; an agent never grants or revokes.
   docGrants: {
     mode: "rule",
-    // A revoked row stays readable: it is scrubbed (no title, slug or icon), and the source's
-    // writers must still reach it to revive it on a re-grant.
-    read: (a, row) => canRead(a, row.scopeKey) || canRead(a, row.sourceScopeKey),
+    // A revoked row is hidden at once (its replica copy is scrubbed by the `archive` operation).
+    // Reviving it on a re-grant goes through the raw db (`ctx.sys.reviveDocGrant`).
+    read: (a, row) =>
+      row.archivedAt === undefined && (canRead(a, row.scopeKey) || canRead(a, row.sourceScopeKey)),
     insert: (a, row) =>
       allow(
         a.actor.kind === "member" && canWrite(a, row.sourceScopeKey),

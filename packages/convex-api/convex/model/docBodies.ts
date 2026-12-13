@@ -92,6 +92,10 @@ export async function rebuildDocLinks(
     .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
     .first();
   const issuePrefix = workspace?.issuePrefix;
+  const knownPrefixes = new Set([
+    ...(issuePrefix === undefined ? [] : [issuePrefix]),
+    ...(workspace?.previousPrefixes ?? []),
+  ]);
 
   for (const link of links) {
     let row: {
@@ -113,7 +117,7 @@ export async function rebuildDocLinks(
           targetKey: link.key,
           ...(target === null ? {} : { targetId: target.id }),
         };
-      } else if (parsed !== null && parsed.prefix === issuePrefix) {
+      } else if (parsed !== null && knownPrefixes.has(parsed.prefix)) {
         const target = await ctx.db
           .query("issues")
           .withIndex("by_ws_number", (q) =>
@@ -135,6 +139,7 @@ export async function rebuildDocLinks(
       rootKind: "doc",
       rootId: doc.id,
       ...row,
+      ...(link.label === undefined ? {} : { label: link.label }),
     });
   }
 }

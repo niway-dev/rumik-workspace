@@ -43,6 +43,8 @@ export async function grantToTeam(
   }
   const sourceTeamId = doc.scopeKey.slice("team:".length);
   // A grant is a create, a role change or a revive (both `update`): any of them replays as itself.
+  const scope = `team:${input.granteeTeamId}` as const;
+  const existing = await ctx.sys.docGrantRows(doc.id);
   const prior = await ctx.sys.db
     .query("operations")
     .withIndex("by_operation_id", (q) => q.eq("operationId", input.operationId))
@@ -51,7 +53,9 @@ export async function grantToTeam(
     if (
       prior.workspaceId !== access.workspaceId ||
       prior.rootKind !== "docGrant" ||
-      (prior.kind !== "create" && prior.kind !== "update")
+      (prior.kind !== "create" && prior.kind !== "update") ||
+      prior.scopeKey !== scope ||
+      !existing.some((row) => row.id === prior.rootId)
     ) {
       throw appError("CONFLICT", "operationId was used by another operation", {
         operationId: input.operationId,
@@ -66,7 +70,6 @@ export async function grantToTeam(
   }
   await loadTeam(ctx, access, input.granteeTeamId);
 
-  const existing = await ctx.sys.docGrantRows(doc.id);
   const active = existing.filter((row) => row.archivedAt === undefined);
   const current = existing.find((row) => row.granteeTeamId === input.granteeTeamId);
   if (current !== undefined && current.archivedAt === undefined) {
@@ -100,7 +103,6 @@ export async function grantToTeam(
 
   const now = Date.now();
   const meta = operationMeta(access, input.operationId);
-  const scope = `team:${input.granteeTeamId}` as const;
   if (current !== undefined) {
     // Revive: the scrubbed row gets its snapshot back.
     const rev = current.rev + 1;
@@ -116,7 +118,7 @@ export async function grantToTeam(
       rev,
       updatedAt: now,
     };
-    await ctx.db.patch(current._id, { ...revived, archivedAt: undefined, docIcon: doc.icon });
+    await ctx.sys.reviveDocGrant(current._id, { ...revived, docIcon: doc.icon });
     const { archivedAt: _archived, ...live } = current;
     await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       operationId: meta.operationId,
@@ -143,6 +145,9 @@ export async function grantToTeam(
   }
 
   requireLogicalId(input.grantId, "grantId");
+  if (await ctx.sys.docIdUsed("docGrant", input.grantId)) {
+    throw appError("CONFLICT", "grantId is already used", { field: "grantId" });
+  }
   const row = {
     id: input.grantId,
     workspaceId: access.workspaceId,

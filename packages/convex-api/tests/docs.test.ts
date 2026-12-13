@@ -237,14 +237,11 @@ describe("docFolders (AC3)", () => {
 });
 
 describe("docGrants (AC4)", () => {
-  it("shares a team doc view-only: the doc reads online, the body reads, writes are refused", async () => {
+  it("shares a team doc view-only: the grant lists with its snapshot", async () => {
     const x = await setup();
     const id = await x.doc(x.alice, x.scopeA, "Shared");
     await x.save(x.alice, id, 0);
-    // Team B's lone member, Olivia, is also in A; use a team-B-only reader instead: nobody.
-    expect(await x.get(x.carol, id)).not.toBeNull();
     await x.grant(x.alice, id, x.s.teamB);
-    // Bob is in A and B; use Olivia (A and B lead) is not distinguishing, so check the grant row.
     const grants = await x.alice.query(api.docGrants.listDocGrants, { ...x.w, docId: id });
     expect(grants).toHaveLength(1);
     expect(grants[0]).toMatchObject({
@@ -343,18 +340,17 @@ describe("docGrants (AC4)", () => {
   it("only a writer of the source scope grants; a grantee cannot re-share or revoke", async () => {
     const x = await setup();
     const id = await x.doc(x.alice, x.scopeA);
-    // Carol is not in team A.
-    await expect(x.grant(x.carol, id, x.s.teamB)).rejects.toBeDefined();
+    // Carol is an admin outside team A: she reads the doc but does not write its scope.
+    await expect(x.grant(x.carol, id, x.s.teamB)).rejects.toMatchObject(code("FORBIDDEN"));
     await x.grant(x.alice, id, x.s.teamB, "edit");
-    // Bob (A and B) can: he is in the source. A B-only member cannot; none exists, so use a
-    // raw agent check below instead.
     await expect(
       x.carol.mutation(api.docGrants.revokeDocGrant, {
         ...x.w,
         docId: id,
         granteeTeamId: x.s.teamB,
       }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    expect(await x.alice.query(api.docGrants.listDocGrants, { ...x.w, docId: id })).toHaveLength(1);
   });
 
   it("an edit grantee writes the body but gets FORBIDDEN on scope, folder and archive", async () => {

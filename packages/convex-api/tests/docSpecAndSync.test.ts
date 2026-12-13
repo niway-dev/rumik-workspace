@@ -247,7 +247,7 @@ describe("changeset doc operations (AC2)", () => {
     ).rejects.toBeDefined();
   });
 
-  it("refuses a body larger than 512 KB and a ws op from a non-writer of that scope", async () => {
+  it("refuses a body larger than 512 KB and a doc op in a scope the caller does not write", async () => {
     const x = await setup();
     const id = await newChangeset(x);
     const targetId = newLogicalId();
@@ -269,7 +269,7 @@ describe("changeset doc operations (AC2)", () => {
         targetScopeKey: x.scopeB,
         patch: { docId: targetId, title: "Other" },
       }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject(code("FORBIDDEN"));
   });
 
   it("publishing a changeset with doc ops is refused until layer 7.5", async () => {
@@ -322,12 +322,11 @@ describe("sync of the new root kinds (AC2)", () => {
     expect(docRow).not.toHaveProperty("_id");
 
     const fetched = await x.fetchRoot(x.bob, "doc", docId);
-    expect(fetched).toBeDefined();
-    // A member outside the team does not receive it.
+    expect(fetched).not.toMatchObject({ kind: "gone" });
+    expect(JSON.stringify(fetched)).toContain(docId);
+    // A member outside the team is refused the scope and gets no root.
     const outsider = await setupOutsider(x);
-    expect(
-      (await x.bootstrapAll(outsider, x.scopeA).catch(() => ({ rows: [] }))).rows,
-    ).toHaveLength(0);
+    await expect(x.bootstrapAll(outsider, x.scopeA)).rejects.toMatchObject(code("ACCESS_LOST"));
   });
 
   it("publishing and sharing ride the right scopes", async () => {

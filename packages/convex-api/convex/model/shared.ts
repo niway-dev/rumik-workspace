@@ -1,6 +1,6 @@
 import { isLogicalId, parseScopeKey, ScopeKeyError } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter, Scheduler } from "convex/server";
-import type { DataModel, Doc } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput } from "../lib/guard";
 
@@ -21,6 +21,11 @@ export type WriteCtx = {
     canWriteDoc: (docId: string) => Promise<boolean>;
     refreshDocGrantSnapshots: (docId: string) => Promise<number>;
     revokeDocGrants: (docId: string, granteeTeamId?: string) => Promise<number>;
+    docIdUsed: (rootKind: "doc" | "docFolder" | "docGrant", id: string) => Promise<boolean>;
+    reviveDocGrant: (
+      rowId: Id<"docGrants">,
+      fields: Partial<Omit<Doc<"docGrants">, "_id" | "_creationTime">>,
+    ) => Promise<void>;
     docGrantRows: (docId: string) => Promise<Doc<"docGrants">[]>;
     teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
     clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;

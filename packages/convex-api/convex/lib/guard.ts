@@ -12,7 +12,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import { customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import { wrapDatabaseReader, wrapDatabaseWriter } from "convex-helpers/server/rowLevelSecurity";
 import { v } from "convex/values";
-import type { DataModel, Doc } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
@@ -242,8 +242,22 @@ export type Sys = {
    * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
    */
   revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
-  /** Every `docGrants` row of the doc, archived ones included (raw db: policy hides revoked rows). */
+  /** Every `docGrants` row of the doc, archived ones included (raw db: the policy hides revoked rows). */
   docGrantRows(docId: string): Promise<Doc<"docGrants">[]>;
+  /**
+   * Is the logical id already taken by a doc, folder or grant row, or by an operation of that root
+   * kind? Raw db: the policy db hides rows the caller cannot read, so an id of another scope would
+   * look free. Any workspace counts (`by_logical_id` is global).
+   */
+  docIdUsed(rootKind: "doc" | "docFolder" | "docGrant", id: string): Promise<boolean>;
+  /**
+   * Revives a revoked `docGrants` row (raw db: the policy hides revoked rows) with `fields` and no
+   * `archivedAt`. The model has already checked the caller may grant; it appends the `update` operation.
+   */
+  reviveDocGrant(
+    rowId: Id<"docGrants">,
+    fields: Partial<Omit<Doc<"docGrants">, "_id" | "_creationTime">>,
+  ): Promise<void>;
   /** May the caller change the doc's body and comments (its scope's write rule, or an `edit` grant)? Raw db. */
   canWriteDoc(docId: string): Promise<boolean>;
   /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
@@ -350,6 +364,34 @@ function wrapCtx(
           return doc !== null && doc.workspaceId === access.workspaceId
             ? await refreshGrantSnapshots(db, sysDb, access, doc)
             : 0;
+        },
+        docIdUsed: async (rootKind, id) => {
+          const row =
+            rootKind === "doc"
+              ? await db
+                  .query("docs")
+                  .withIndex("by_logical_id", (q) => q.eq("id", id))
+                  .first()
+              : rootKind === "docFolder"
+                ? await db
+                    .query("docFolders")
+                    .withIndex("by_logical_id", (q) => q.eq("id", id))
+                    .first()
+                : await db
+                    .query("docGrants")
+                    .withIndex("by_logical_id", (q) => q.eq("id", id))
+                    .first();
+          if (row !== null) return true;
+          const ops = await db
+            .query("operations")
+            .withIndex("by_ws_root", (q) =>
+              q.eq("workspaceId", access.workspaceId).eq("rootId", id),
+            )
+            .collect();
+          return ops.some((op) => op.rootKind === rootKind);
+        },
+        reviveDocGrant: async (rowId, fields) => {
+          await db.patch(rowId, { ...fields, archivedAt: undefined });
         },
         docGrantRows: (docId) =>
           db
@@ -517,6 +559,7 @@ async function clearUnreadableSpecDocLinks(
     .query("docs")
     .withIndex("by_logical_id", (q) => q.eq("id", docId))
     .first();
+  if (doc !== null && doc.workspaceId !== access.workspaceId) return 0;
   const linked = await db
     .query("issues")
     .withIndex("by_ws_spec_doc", (q) =>

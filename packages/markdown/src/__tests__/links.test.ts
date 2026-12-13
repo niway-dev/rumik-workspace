@@ -26,6 +26,15 @@ describe("extractWikiLinks", () => {
     ]);
   });
 
+  it("keeps a non-empty alias label and drops an empty one", () => {
+    const aliased = { type: "wikiLink", attrs: { key: "DOC-1", label: "Alias" } };
+    const empty = { type: "wikiLink", attrs: { key: "DOC-2", label: "" } };
+    expect(extractWikiLinks(doc(para(aliased, empty)))).toEqual([
+      { kind: "key", key: "DOC-1", label: "Alias" },
+      { kind: "key", key: "DOC-2" },
+    ]);
+  });
+
   it("returns nothing for a body without links and tolerates junk", () => {
     expect(extractWikiLinks(doc(para({ type: "text", text: "plain" })))).toEqual([]);
     expect(extractWikiLinks(null)).toEqual([]);

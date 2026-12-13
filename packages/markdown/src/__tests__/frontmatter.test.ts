@@ -61,6 +61,8 @@ describe("typed document frontmatter", () => {
   it.each([
     ["status: finished", "frontmatter:status"],
     ["icon: has space", "frontmatter:icon"],
+    ["icon: A", "frontmatter:icon"],
+    ["icon: '!'", "frontmatter:icon"],
     ["tags: [a, b, c, d, e, f, g, h, i, j, k, l, m]", "frontmatter:tags"],
     ["tags: [Bad Tag!]", "frontmatter:tags"],
     ["title: ''", "frontmatter:title"],
