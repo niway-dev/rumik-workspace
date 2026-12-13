@@ -183,18 +183,13 @@ describe("statuses section", () => {
     });
   });
 
-  it("moves a status down by swapping positions with its neighbour", async () => {
+  it("moves a status down with one call that never duplicates a position", async () => {
     render(<StatusesSection {...base} canManage canRead />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Move Todo down" }));
-    await waitFor(() => expect(calls("statuses:updateStatus")).toHaveLength(2));
-    const sent = calls("statuses:updateStatus").map(([args]) => [args.statusId, args.position]);
-    expect(sent).toEqual(
-      expect.arrayContaining([
-        ["s1", 1],
-        ["s2", 0],
-      ]),
-    );
+    await waitFor(() => expect(calls("statuses:updateStatus")).toHaveLength(1));
+    // Todo (0) moves past Done (1): it lands after it, on a position Done does not hold.
+    expect(calls("statuses:updateStatus")[0]![0]).toMatchObject({ statusId: "s1", position: 2 });
     expect(screen.getByRole("button", { name: "Move Todo up" }).hasAttribute("disabled")).toBe(
       true,
     );

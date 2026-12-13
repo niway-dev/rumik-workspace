@@ -223,6 +223,8 @@ export function TeamIssuesScreen({
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
+  // A failed edit, archive or move belongs to the issue it happened on, not to the next peek.
+  useEffect(() => setWriteError(null), [peekId]);
   // The unsaved description of the last peek that unmounted, keyed by issue. It is shown (read-only)
   // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
   const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
@@ -462,8 +464,8 @@ export function TeamIssuesScreen({
         optimistic: buildUpdateIssueRow(existing, { archivedAt: now }, now),
       });
       onPeekChange(null);
-    } catch {
-      setWriteError("Could not archive the issue.");
+    } catch (error) {
+      setWriteError(errorMessage(error));
     }
   };
   const movePeeked = async (toTeamId: string) => {

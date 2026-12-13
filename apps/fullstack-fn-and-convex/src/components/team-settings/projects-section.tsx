@@ -102,7 +102,7 @@ function ProjectItem(props: {
             kind="project"
             name={row.name}
             draft={name}
-            dirty={name !== row.name}
+            dirty={name.trim() !== row.name}
             onChange={setName}
             onSave={() =>
               void run(() =>

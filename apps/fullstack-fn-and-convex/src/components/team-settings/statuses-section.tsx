@@ -39,26 +39,27 @@ export function StatusesSection({ workspaceId, teamId, canManage, canRead }: Sec
     (a, b) => a.position - b.position || a.name.localeCompare(b.name),
   );
 
-  /** Swaps `position` with the neighbour; positions are unique (the backend appends max + 1). */
+  /**
+   * Moves one status past its neighbour with a single `updateStatus`: its new `position` sits
+   * between the neighbour and the status beyond it, so no two statuses ever share a position and
+   * a failed call changes nothing.
+   */
   const move = (index: number, delta: -1 | 1) => {
-    const a = rows[index];
-    const b = rows[index + delta];
-    if (a === undefined || b === undefined) return;
+    const moving = rows[index];
+    const neighbour = rows[index + delta];
+    if (moving === undefined || neighbour === undefined) return;
+    const beyond = rows[index + 2 * delta];
+    const position =
+      beyond === undefined
+        ? neighbour.position + delta
+        : (neighbour.position + beyond.position) / 2;
     void run(() =>
-      Promise.all([
-        updateStatus({
-          operationId: newLogicalId(),
-          workspaceId,
-          statusId: a.id,
-          position: b.position,
-        }),
-        updateStatus({
-          operationId: newLogicalId(),
-          workspaceId,
-          statusId: b.id,
-          position: a.position,
-        }),
-      ]),
+      updateStatus({
+        operationId: newLogicalId(),
+        workspaceId,
+        statusId: moving.id,
+        position,
+      }),
     );
   };
 
@@ -152,7 +153,7 @@ function StatusItem(props: {
                 kind="status"
                 name={row.name}
                 draft={name}
-                dirty={name !== row.name}
+                dirty={name.trim() !== row.name}
                 onChange={setName}
                 onSave={() =>
                   void run(() =>

@@ -103,7 +103,8 @@ export function CommentsView({
     try {
       await onSend(body, attempt.current.operationId);
       attempt.current = null;
-      setDraft("");
+      // Text typed while the send was in flight is a new comment: keep it.
+      setDraft((current) => (current.trim() === body ? "" : current));
     } catch {
       // The caller already showed the error; the text stays for a retry.
     } finally {

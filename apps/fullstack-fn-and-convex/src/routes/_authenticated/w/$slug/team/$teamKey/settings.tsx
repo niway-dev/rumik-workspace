@@ -70,6 +70,7 @@ function TeamLoader(props: {
       team={team}
       canManage={canManage}
       canRead={props.isAdmin || team.isMember}
+      isMember={team.isMember}
     />
   );
 }
@@ -80,9 +81,17 @@ type TeamSettingsProps = {
   team: { teamId: string; name: string; key: string };
   canManage: boolean;
   canRead: boolean;
+  isMember: boolean;
 };
 
-function TeamSettings({ slug, workspaceId, team, canManage, canRead }: TeamSettingsProps) {
+function TeamSettings({
+  slug,
+  workspaceId,
+  team,
+  canManage,
+  canRead,
+  isMember,
+}: TeamSettingsProps) {
   const { teamId } = team;
   const members = useQuery(
     convexQuery(api.teams.listTeamMembers, canRead ? { workspaceId, teamId } : "skip"),
@@ -261,7 +270,8 @@ function TeamSettings({ slug, workspaceId, team, canManage, canRead }: TeamSetti
         <ProjectsSection
           workspaceId={workspaceId}
           teamId={teamId}
-          canManage={canManage}
+          // Team projects need team membership: an admin outside the team reads them only.
+          canManage={canManage && isMember}
           canRead={canRead}
         />
       </PageBody>

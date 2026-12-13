@@ -264,7 +264,7 @@ function PeekBody({
         onChange={(event) => setTitle(event.target.value)}
         onBlur={commitTitle}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.currentTarget.blur();
           } else if (event.key === "Escape" && title !== view.title) {
             // First Esc cancels the edit; a second one (nothing left to cancel) closes the drawer.

@@ -101,7 +101,7 @@ function LabelItem(props: { row: LabelRow; workspaceId: string; canManage: boole
   const run = useRun();
   const [name, setName] = useState(row.name);
   const [color, setColor] = useState(row.color);
-  const dirty = name !== row.name || color !== row.color;
+  const dirty = name.trim() !== row.name || color !== row.color;
 
   if (!canManage) {
     return (

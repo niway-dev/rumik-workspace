@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { CommentsView, type CommentsViewProps, type CommentViewItem } from "./comments-view";
@@ -13,9 +13,9 @@ const comment = (over: Partial<CommentViewItem> = {}): CommentViewItem => ({
   ...over,
 });
 
-function setup(props: Partial<CommentsViewProps> = {}) {
+function setup(props: Partial<CommentsViewProps> = {}, send?: () => Promise<void>) {
   let n = 0;
-  const onSend = vi.fn<CommentsViewProps["onSend"]>(async () => {});
+  const onSend = vi.fn<CommentsViewProps["onSend"]>(send ?? (async () => {}));
   render(
     <CommentsView comments={[comment()]} onSend={onSend} newId={() => `op-${++n}`} {...props} />,
   );
@@ -61,6 +61,22 @@ describe("CommentsView", () => {
     await user.type(box, "next");
     await user.click(screen.getByRole("button", { name: "Comment" }));
     expect(onSend).toHaveBeenLastCalledWith("next", "op-2");
+  });
+
+  it("keeps text typed while a send is in flight", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { onSend } = setup({}, () => pending);
+    const box = screen.getByLabelText("Add a comment");
+    await user.type(box, "first");
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    await user.type(box, " and more");
+    finish();
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(box).toHaveValue("first and more"));
   });
 
   it("sends on Ctrl+Enter", async () => {
