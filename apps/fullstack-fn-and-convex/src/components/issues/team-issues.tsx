@@ -238,6 +238,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         priority: values.priority,
         labelIds: values.labelIds,
         ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
+        ...(values.projectId === null ? {} : { projectId: values.projectId }),
       };
       const optimistic = buildCreateIssueRow(input, {
         now: Date.now(),
@@ -484,6 +485,7 @@ function TeamIssuesView({
               ...(values.assigneeMemberId === null
                 ? {}
                 : { assigneeMemberId: values.assigneeMemberId }),
+              ...(values.projectId === null ? {} : { projectId: values.projectId }),
             },
           },
         });
@@ -636,6 +638,7 @@ function TeamIssuesView({
         initialStatusId={dialog.statusId ?? columns[0]?.status.id ?? ""}
         labels={data.labels}
         members={data.members}
+        projects={data.projects}
         draftMode={draftMode}
         newId={newLogicalId}
         onSubmit={submitNewIssue}

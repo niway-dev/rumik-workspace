@@ -123,6 +123,7 @@ type Patch = {
   statusId?: string;
   priority?: number;
   assigneeMemberId?: string | null;
+  projectId?: string | null;
   labelIds?: string[];
 };
 
@@ -395,7 +396,25 @@ function PeekBody({
         </dd>
 
         <dt {...stylex.props(styles.label)}>Project</dt>
-        <dd {...stylex.props(styles.value)}>{project?.name ?? "No project"}</dd>
+        <dd {...stylex.props(styles.value)}>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Project" disabled={readOnly} />}
+            >
+              {project?.name ?? "No project"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => save({ projectId: null })}>
+                No project
+              </DropdownMenuItem>
+              {projects.map((row) => (
+                <DropdownMenuItem key={row.id} onClick={() => save({ projectId: row.id })}>
+                  {row.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
 
         <dt {...stylex.props(styles.label)}>Dates</dt>
         <dd {...stylex.props(styles.value)}>
@@ -451,6 +470,7 @@ function describeChange(
         : `assignee to ${memberName(lookup.members, String(value))}`;
     }
     if (field === "priority") return `priority to ${priorityName(Number(value) as Priority)}`;
+    if (field === "projectId") return value === null ? "project to none" : "project";
     return field === "labelIds" ? "labels" : field;
   });
   return parts.length === 0 ? "changed the issue" : `changed ${parts.join(", ")}`;
