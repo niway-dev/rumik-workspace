@@ -11,6 +11,11 @@ export type DesktopLocation =
       teamId: string;
       layout: "list" | "board";
       peekIssueId: string | null;
+      /**
+       * The view the screen opens: a team-screen preset id or a saved view's id. Absent means All
+       * issues; an id that no longer resolves opens All issues too, so a stale tab never breaks.
+       */
+      view?: string;
     }
   | { kind: "settings" }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
@@ -18,19 +23,21 @@ export type DesktopLocation =
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
- * open issue is the issue, a team view is the team, and the layout never matters.
+ * open issue is the issue, a team screen is the team and its view, and the layout never matters.
+ * Two tabs on different views of one team are different places.
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
   if (location.kind === "my-day") return `my-day:${location.view}`;
-  return location.peekIssueId === null
+  if (location.peekIssueId !== null) return `issue:${location.peekIssueId}`;
+  return location.view === undefined
     ? `team:${location.teamId}`
-    : `issue:${location.peekIssueId}`;
+    : `team:${location.teamId}:view:${location.view}`;
 }
 
 /**
- * What a pinned tab is pinned to: its team (or Settings). A pinned tab may change layout and peek
- * inside its root; any other place opens a different tab.
+ * What a pinned tab is pinned to: its team (or Settings). A pinned tab may change layout, peek and
+ * view inside its root; any other place opens a different tab.
  */
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
@@ -42,7 +49,12 @@ export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
   if (a.kind === "my-day") return b.kind === "my-day" && a.view === b.view;
   if (b.kind === "my-day") return false;
-  return a.teamId === b.teamId && a.layout === b.layout && a.peekIssueId === b.peekIssueId;
+  return (
+    a.teamId === b.teamId &&
+    a.layout === b.layout &&
+    a.peekIssueId === b.peekIssueId &&
+    a.view === b.view
+  );
 }
 
 /** Reads one location out of untrusted JSON; rebuilds it so unknown fields never survive. */
@@ -56,9 +68,16 @@ export function parseLocation(value: unknown): DesktopLocation | null {
       : null;
   }
   if (record.kind !== "team-issues") return null;
-  const { teamId, layout, peekIssueId } = record;
+  const { teamId, layout, peekIssueId, view } = record;
   if (typeof teamId !== "string" || teamId === "") return null;
   if (layout !== "list" && layout !== "board") return null;
   if (peekIssueId !== null && typeof peekIssueId !== "string") return null;
-  return { kind: "team-issues", teamId, layout, peekIssueId };
+  // A view that is not a non-empty string is dropped, not the tab: it opens All issues.
+  return {
+    kind: "team-issues",
+    teamId,
+    layout,
+    peekIssueId,
+    ...(typeof view === "string" && view !== "" ? { view } : {}),
+  };
 }

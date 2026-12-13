@@ -42,6 +42,40 @@ describe("tabTitle", () => {
     expect(tabTitle(team("i1"), rows)).toBe("Engineering · RUM-7");
   });
 
+  it("adds the view's name so two views of one team read apart", () => {
+    const on = (view: string, peek: string | null = null) =>
+      ({ ...team(peek), view }) as DesktopLocation;
+    const withViews: TitleRows = {
+      ...rows,
+      views: [
+        row("views", "v1", "user:m1", { name: "Urgent only" }),
+        row("views", "v2", "user:m1", { name: "Old", archivedAt: 3 }),
+      ],
+    };
+    expect(tabTitle(on("active"), withViews)).toBe("Engineering · Active");
+    expect(tabTitle(on("agent-leases"), rows)).toBe("Engineering · Agent leases");
+    expect(tabTitle(on("v1"), withViews)).toBe("Engineering · Urgent only");
+  });
+
+  it("names the team alone for All issues and for a view that is unknown or archived", () => {
+    const on = (view: string) => ({ ...team(null), view }) as DesktopLocation;
+    const withViews: TitleRows = {
+      ...rows,
+      views: [row("views", "v2", "user:m1", { name: "Old", archivedAt: 3 })],
+    };
+    expect(tabTitle(on("all-issues"), withViews)).toBe("Engineering");
+    expect(tabTitle(on("today"), withViews)).toBe("Engineering");
+    expect(tabTitle(on("v2"), withViews)).toBe("Engineering");
+    expect(tabTitle(on("never"), withViews)).toBe("Engineering");
+    expect(tabTitle(on("v1"), rows)).toBe("Engineering");
+  });
+
+  it("prefers the open issue's key over the view", () => {
+    expect(tabTitle({ ...team("i1"), view: "active" } as DesktopLocation, rows)).toBe(
+      "Engineering · RUM-7",
+    );
+  });
+
   it("shows DRAFT for an issue the server has not numbered", () => {
     expect(tabTitle(team("i4"), rows)).toBe("Engineering · DRAFT");
   });

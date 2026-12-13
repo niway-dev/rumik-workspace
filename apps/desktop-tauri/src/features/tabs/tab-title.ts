@@ -1,4 +1,5 @@
 import type { LocalRow } from "@rumik/domain/repositories";
+import { DEFAULT_SELECTION, PRESET_LABELS, resolveSelection } from "@rumik/domain/views";
 import { issueKeyOf } from "@rumik/sync-react";
 import type { DesktopLocation } from "./desktop-location";
 
@@ -7,6 +8,8 @@ export type TitleRows = {
   workspace: LocalRow | null;
   teams: LocalRow[];
   issues: LocalRow[];
+  /** The member's saved views; a tab on one is titled with its name. Absent reads as none. */
+  views?: LocalRow[];
   /** The warm scope keys; `undefined` while the access state is still loading. */
   warm: ReadonlySet<string> | undefined;
 };
@@ -16,6 +19,17 @@ export const UNAVAILABLE = "Unavailable";
 
 const isWarm = (rows: TitleRows, scopeKey: string) =>
   rows.warm === undefined || rows.warm.has(scopeKey);
+
+/** The name of the view a team tab is on; `null` for All issues and for a view that cannot open. */
+function viewTitle(view: string | undefined, rows: TitleRows): string | null {
+  const live = (rows.views ?? []).filter((row) => row.data.archivedAt === undefined);
+  const selection = resolveSelection([view], new Set(live.map((row) => row.id)));
+  if (selection.kind === "preset") {
+    return selection.id === DEFAULT_SELECTION.id ? null : PRESET_LABELS[selection.id];
+  }
+  const name = live.find((row) => row.id === selection.id)?.data.name;
+  return typeof name === "string" && name !== "" ? name : null;
+}
 
 /** A tab's title, and whether it is the lost-team placeholder rather than a real name. */
 export type TabTitle = { title: string; lost: boolean };
@@ -36,7 +50,10 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   const teamName =
     typeof name === "string" && name !== "" ? name : typeof key === "string" ? key : "";
   if (teamName === "") return lost;
-  if (location.peekIssueId === null) return shown(teamName);
+  if (location.peekIssueId === null) {
+    const viewName = viewTitle(location.view, rows);
+    return shown(viewName === null ? teamName : `${teamName} · ${viewName}`);
+  }
   const issue = rows.issues.find((row) => row.id === location.peekIssueId);
   if (issue === undefined || issue.data.archivedAt !== undefined || !isWarm(rows, issue.scopeKey)) {
     return shown(teamName);
