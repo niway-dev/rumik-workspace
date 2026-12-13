@@ -7,6 +7,7 @@ import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "@rumik/in
 import {
   buildBoard,
   copyIssueBranch,
+  DraftActionError,
   draftSummary,
   isCopyBranchShortcut,
   leasesByIssue,
@@ -35,7 +36,7 @@ import {
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
-import { DraftActionError, useDesktopDraft } from "./use-desktop-draft";
+import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
   boardColumns,

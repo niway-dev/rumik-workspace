@@ -1,6 +1,5 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -38,6 +37,7 @@ import {
   buildBoard,
   draftSummary,
   mergeOps,
+  draftErrorMessage,
   publishErrorMessage,
   type IssueLike,
   type LabelRow,
@@ -371,7 +371,6 @@ function TeamIssuesView({
 }: TeamIssuesProps & { data: TeamData; writes: Writes | null; readOnly: boolean; warm: boolean }) {
   const { teamId } = team;
   const draft = useOpenDraft(workspaceId);
-  const appendOp = useMutation(api.changesets.appendChangesetOp);
 
   const [draftMode, setDraftMode] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; statusId: string | null }>({
@@ -380,7 +379,6 @@ function TeamIssuesView({
   });
   const [busy, setBusy] = useState(false);
 
-  const scope = scopeKey.team(teamId);
   const ops = draft.changeset?.ops ?? [];
 
   const columns = useMemo(
@@ -513,27 +511,20 @@ function TeamIssuesView({
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     try {
       if (asDraft) {
-        const changesetId = await draft.ensure();
-        await appendOp({
-          workspaceId,
+        await draft.appendCreate({
           operationId: values.operationId,
-          changesetId,
-          op: {
-            opType: "create",
-            targetKind: "issue",
-            targetId: values.issueId,
-            targetScopeKey: scope,
-            patch: {
-              issueId: values.issueId,
-              teamId,
-              title: values.title,
-              statusId: values.statusId,
-              priority: values.priority,
-              labelIds: values.labelIds,
-              ...(values.assigneeMemberId === null
-                ? {}
-                : { assigneeMemberId: values.assigneeMemberId }),
-            },
+          issueId: values.issueId,
+          teamId,
+          patch: {
+            issueId: values.issueId,
+            teamId,
+            title: values.title,
+            statusId: values.statusId,
+            priority: values.priority,
+            labelIds: values.labelIds,
+            ...(values.assigneeMemberId === null
+              ? {}
+              : { assigneeMemberId: values.assigneeMemberId }),
           },
         });
         toast.success("Added to your private draft");
@@ -543,7 +534,7 @@ function TeamIssuesView({
         toast.success("Issue created");
       }
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(draftErrorMessage(error));
       throw error;
     }
   };
@@ -551,31 +542,27 @@ function TeamIssuesView({
   const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
     try {
       if (draftMode) {
-        const changesetId = await draft.ensure();
-        await appendOp({
-          workspaceId,
-          operationId: newLogicalId(),
-          changesetId,
-          op: {
-            opType: "update",
-            targetKind: "issue",
-            targetId: issue.id,
-            targetScopeKey: scopeKey.team(issue.teamId),
-            baseRev: issue.rev,
-            patch,
-          },
+        await draft.appendUpdate({
+          issueId: issue.id,
+          teamId: issue.teamId,
+          baseRev: issue.rev,
+          patch,
         });
       } else {
         if (writes === null) throw new Error("This team is read-only for you.");
         await writes.update(issue, patch);
       }
     } catch (error) {
-      toast.error(errorMessage(error));
+      toast.error(draftErrorMessage(error));
       throw error;
     }
   };
 
-  const run = async (action: () => Promise<unknown>, success: string, onError = errorMessage) => {
+  const run = async (
+    action: () => Promise<unknown>,
+    success: string,
+    onError = draftErrorMessage,
+  ) => {
     setBusy(true);
     try {
       await action();
@@ -700,7 +687,7 @@ function TeamIssuesView({
           draftMode={draftMode}
           onDraftModeChange={setDraftMode}
           summary={summary}
-          busy={busy || !draft.ready}
+          busy={busy || draft.userScope === null}
           onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
           onPublish={() => void run(() => draft.publish(), "Draft published", publishErrorMessage)}
         />
