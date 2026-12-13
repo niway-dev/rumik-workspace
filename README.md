@@ -3,10 +3,11 @@
 A local-first, keyboard-first workspace for docs, specs and issues, built for human and AI agent
 teams on Convex. Open-source core under the [MIT License](LICENSE).
 
-> **Status:** active implementation (Layers 0–3b shipped on `main`). Auth inside Convex,
+> **Status:** active implementation (Layers 0–3b and 8a shipped on `main`). Auth inside Convex,
 > workspaces/teams, issues with workspace-wide keys, private drafts, the scoped sync engine, the
-> desktop SQLite replica and the Markdown round-trip spike are built; Layers 4–9b (team moves,
-> views, sprints, docs bank, agents/CLI/MCP and GitHub integration) are specified in the
+> desktop SQLite replica, the agents server (keys, `/agent/v1` routes, leases) and the Markdown
+> round-trip spike are built; Layers 4–7b, 8b and 9b (team moves, views, sprints, docs bank, CLI/MCP
+> and GitHub integration) are specified in the
 > [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md).
 
 Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.

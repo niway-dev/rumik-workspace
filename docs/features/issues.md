@@ -1,7 +1,7 @@
 ---
 title: Issues
 description: Statuses, labels, projects and issues with workspace-wide keys, in a team's scope
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/issues.tsx
   - apps/fullstack-fn-and-convex/src/components/issues
@@ -18,6 +18,8 @@ paths:
   - packages/convex-api/convex/model/defaultStatuses.ts
   - packages/convex-api/convex/model/changesets.ts
   - packages/convex-api/convex/model/shared.ts
+  - packages/convex-api/convex/model/leases.ts
+  - packages/convex-api/convex/leases.ts
   - packages/convex-api/convex/lib/issueKey.ts
   - packages/convex-api/convex/issues.ts
   - packages/convex-api/convex/changesets.ts
@@ -32,8 +34,8 @@ An issue lives in one team's scope (`team:<id>`) and carries a workspace-wide ke
 
 ## How it works
 
-- **Tables.** `statuses`, `labels`, `projects` and `issues` are root tables (`rootFields`) with logical ids. `statuses` and `issues` are always in a team scope; `labels` and `projects` are in `ws` or a team scope. `issues.lease` and `sprintId` exist in the schema, and no function sets them yet (`moveIssue` already honors them: see below).
-- **Reading.** The `issues`, `statuses`, `labels` and `projects` rows are read through the guarded `ctx.db`, so a member never gets a row of a team they cannot read. `listStatuses` and `listTeamIssues` first check the team explicitly: a missing team is `NOT_FOUND`, an existing unreadable one is `FORBIDDEN` (the guarded reader would silently return `[]`). `getIssueByKey` returns `null` for an unreadable issue. `IssueView` never carries `_id` or `lease.tokenHash`.
+- **Tables.** `statuses`, `labels`, `projects` and `issues` are root tables (`rootFields`) with logical ids. `statuses` and `issues` are always in a team scope; `labels` and `projects` are in `ws` or a team scope. `sprintId` exists in the schema and no function sets it yet. An agent's lease is not an issue field: it is a sibling `issueLeases` row (root kind `issueLease`, in the issue's team scope), so a heartbeat never bumps the issue's `rev` (see [agents](agents.md)).
+- **Reading.** The `issues`, `statuses`, `labels` and `projects` rows are read through the guarded `ctx.db`, so a member never gets a row of a team they cannot read. `listStatuses` and `listTeamIssues` first check the team explicitly: a missing team is `NOT_FOUND`, an existing unreadable one is `FORBIDDEN` (the guarded reader would silently return `[]`). `getIssueByKey` returns `null` for an unreadable issue. `IssueView` never carries `_id`.
 - **Writing.** Statuses need an admin or the team's lead; `ws` labels and projects an admin; team labels an admin or lead; team projects and issues any member who can write the team (an admin writes in a team only after joining it, see `workspace-and-teams.md`). The policy rows are in `lib/policy.ts` and the models re-check them before validating, so the error order is `NOT_FOUND`, `FORBIDDEN`, then `VALIDATION`, then `CONFLICT`.
 - **Keys.** `createIssue` takes the next number from `ctx.sys.allocateIssueNumber()` (one counter row per workspace, so Convex serializes concurrent creations) and returns `{ issueId, number, key }`. `getIssueByKey` accepts the current prefix and every `previousPrefixes` value; keys are uppercase with no leading zeros (`lib/issueKey.ts`).
 - **Default statuses.** Every new team (`createTeamRows`, so `createWorkspace` and `createTeam`) gets seven statuses, in this order: Backlog, Todo, Spec Review (`unstarted`), In Progress, In Review (`review`), Done, Canceled. New issues start in `team.defaultStatusId` (Backlog). A team created before this change has no `defaultStatusId`, and its first status is used.
@@ -52,11 +54,15 @@ The route `/w/$slug/team/$teamKey/issues` (search `layout=board|list`, `peek=<KE
 - **Peek.** Clicking a card sets `peek=<KEY>` and opens a right drawer: title (Enter or blur saves, Esc cancels), status, priority, assignee, labels and the activity from `listIssueActivity`. The description area is reserved for the docs layer. Edits call `updateIssue`, or append an `update` op with `baseRev = issue.rev` when Draft mode is on.
 - **Drafts.** The bottom bar's **Draft mode** switch is always visible. `useOpenDraft` (`hooks/use-draft.ts`) finds the newest open changeset and creates one on the first op (`Draft <date>`); two quick ops share one creation. Draft creates show as `DRAFT` cards above the live ones, edited issues carry an `Edited` badge, and only the author sees either. **Publish** calls `publishChangeset`; a `CONFLICT` or `ACCESS_LOST` shows its own message and the failing op number, and the draft stays open.
 
+## Agent leases
+
+An agent that starts work holds the issue through one `issueLeases` row (see [agents](agents.md) for the routes and the decisions). The peek drawer, the board card and the list row show the lease chip (`@rumik/web-ui` `LeaseChip`: agent name, time left, run link) from the replica's `issueLease` rows, so the chip disappears when the scheduled expiry clears the holder. The peek also offers **Release lease** to an admin, the team's lead or the delegating member, which calls `issues:releaseLease`, a member-only (governance) mutation. A move is refused while a lease is active.
+
 ## Moving an issue between teams
 
 `moveIssue({ operationId, issueId, toTeamId })` (`model/moveIssue.ts`) moves an issue in one mutation and returns `{ rev, key, teamId }`. The issue keeps its row, logical id, key, comments, body and history (children inherit the root's scope, so none is rewritten; only the body's head pointer is re-pointed). The writes are the issue row, an `exit` in the old scope, an `enter` in the new one and, when the issue has a body, one `pointer`: a constant number whatever it holds.
 
-- **Who and when.** The mover must be able to write both teams (a member of both: an admin outside a team joins it first). Order of errors: `NOT_FOUND` (issue or team), `FORBIDDEN`, `VALIDATION` (same team), `CONFLICT` (archived, or an unexpired agent lease: `reason: "leased"`). An expired lease is cleared by the move.
+- **Who and when.** The mover must be able to write both teams (a member of both: an admin outside a team joins it first). Order of errors: `NOT_FOUND` (issue or team), `FORBIDDEN`, `VALIDATION` (same team), `CONFLICT` (archived, or an unexpired agent lease on the issue's `issueLeases` row: `reason: "leased"`). An expired lease is cleared by the move: its row is archived in the old scope, and a later claim inserts a fresh one.
 - **What maps.** Status goes to the destination's lowest-position status of the same category, else its default status, and `completedAt`/`canceledAt` follow the new category. A workspace label stays; a team label becomes the destination's label of the same name (case-insensitive) and is dropped when none matches. A workspace project stays and a project of the old team is cleared. The sprint is always cleared. The assignee stays only if still an active member who can read the destination. The parent stays: a parent may live in another team. `sortKey` is a fresh key at the end of the destination team, since fractional keys of two teams could collide.
 - **`specDocId`.** The field does not exist yet; the docs layer clears it on a move when it adds it.
 - **Idempotency.** The client's `operationId` is the `enter` operation's id (the `exit` is `<id>:exit`); a retry returns the first answer and writes nothing.
@@ -86,4 +92,4 @@ A member prepares several issue changes in a **changeset** and publishes them al
 - **Desktop drafts read the replica; the writes go through the outbox; Publish and Discard are online only**: the changesets are already in the member's `user:` scope, so a draft survives a restart and can be built offline, while publishing needs the server's re-check. `appendChangesetOp` names the op row after the call's `operationId` so the optimistic row is replaced rather than duplicated. _Rejected:_ live queries as on the web (no drafts offline). _Reopen when:_ members need to publish offline.
 - **Draft cards are not clickable**: a draft create has no key or server row to peek at yet. _Rejected:_ a peek on the op itself (it would need its own edit path through `appendChangesetOp`). _Reopen when:_ users ask to edit a drafted issue before publishing.
 - **A move keeps the parent and workspace projects, and takes a fresh `sortKey`**: a parent may be in another team and only its readers see it, a workspace project is valid in every team, and fractional keys of two teams could collide. _Rejected:_ clearing everything outside the destination (it lost data the issue could still use), and keeping the source `sortKey`. _Reopen when:_ a reader of the new team is confused by a parent they cannot open.
-- **A move is refused while an agent lease is active**: the agent works against the issue's current team and would write into a scope it no longer reads. _Rejected:_ moving and revoking the lease (the agent would learn only when its next call failed). _Reopen when:_ the agents layer can force-release a lease from a move.
+- **A move is refused while an agent lease is active**: the agent works against the issue's current team and would write into a scope it no longer reads. Force release is a separate action (`issues:releaseLease`), and a move afterwards succeeds. _Rejected:_ moving and revoking the lease (the agent would learn only when its next call failed). _Reopen when:_ a move should force-release a lease itself.
