@@ -1,79 +1,282 @@
+import type { SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore } from "@rumik/domain/repositories";
-import { IndexedDbLocalStore, MemoryLocalStore, type OutboxProfile } from "@rumik/infra-sync";
+import { MemoryLocalStore, type LockManagerLike } from "@rumik/infra-sync";
+import {
+  clearLegacyIdbOutbox,
+  migrateLegacyIdbOutbox,
+  userHashOf,
+  type BroadcastChannelLike,
+  type ChannelFactory,
+  type WorkerPortLike,
+} from "@rumik/infra-sync/web-sqlite";
+import { createSqliteWorker } from "./create-sqlite-worker";
+import { wipeWorkspaceReplica, type WipeWorkspaceResult } from "./replica-recovery";
+import {
+  WebSqliteCoordinator,
+  type DegradeReason,
+  type PageEventsLike,
+} from "./web-sqlite-coordinator";
+import {
+  clearRetiredMarker,
+  wipeReplicasOnSignOut,
+  type MarkerStorageLike,
+  type OpfsDirectoryLike,
+  type SignOutWipeResult,
+} from "./web-sqlite-sign-out";
+import { clearWorkspaceHints, forgetWorkspace } from "./workspace-hint";
 
-/** The web's local store plus what the provider does with it besides reading and writing. */
+/** Who owns the replica: one member in one workspace of one deployment. */
+export type WebProfile = { deploymentUrl: string; userId: string; workspaceId: string };
+
+/**
+ * The web's local store plus what the provider does with it besides reading and writing.
+ *
+ * - `opfs`: the SQLite replica behind the tab election (`WebSqliteCoordinator`). The leader tab
+ *   runs the engine; a follower mirrors it. A tab whose replica cannot open or dies mid-session
+ *   keeps working online on a memory store inside the coordinator (`role === "degraded"`).
+ * - `memory`: no coordinator at all (no Worker, Web Locks or OPFS, or the member signed out of
+ *   this browser): the web works online on a plain `MemoryLocalStore`, and a reload loses what
+ *   was still queued.
+ */
 export type WebReplica = {
+  mode: "opfs" | "memory";
   store: ILocalStore;
-  /** How many closed tabs' outboxes this tab took over while opening. */
-  restored: number;
-  /** Takes over the outboxes of tabs closed since; resolves with how many. */
-  adopt(): Promise<number>;
-  /** What to do when a tab that was still open closes and its queue is adopted (run a sync round). */
-  setOnAdopted(handler: (() => void) | null): void;
+  /** Wraps the engine for the UI; the identity function in memory mode. */
+  attachEngine(engine: SyncEngine): SyncEngine;
+  /** Persists the body read times the worker keeps in memory (idle, `pagehide`). */
+  flushBodyAccess(): Promise<void>;
   /**
-   * What `close()` waits for before it releases anything: stop the engine and let the round in
-   * flight finish, so no push or sign-out clear runs on a closed store.
+   * Server sign-out succeeded: write the retired marker, tell the other tabs, wipe every
+   * workspace folder of the member, the legacy IndexedDB outbox and the workspace hints.
    */
-  setDrain(drain: (() => Promise<void>) | null): void;
-  /** Releases this tab's lock so another tab can adopt what is still queued. */
+  signOut(): Promise<SignOutWipeResult>;
+  /** Stops the engine, closes the database and lets go of the lock. */
   close(): Promise<void>;
 };
 
+export type WebReplicaOptions = {
+  /** A mount that was already replaced (StrictMode's first effect) opens and closes at once. */
+  isCancelled?: () => boolean;
+  /** Called with how many stranded legacy IndexedDB records moved into this replica. */
+  onMigrated?: (count: number) => void;
+  /** Called when this tab falls back to memory (private mode, quota, corruption, lost leader). */
+  onDegraded?: (reason: DegradeReason, error?: unknown) => void;
+  deps?: Partial<WebReplicaDeps>;
+};
+
+/** The browser services the replica uses; tests pass fakes, the app passes the globals. */
+export type WebReplicaDeps = {
+  /** `null` when this browser has no Dedicated Workers. */
+  createWorker: (() => WorkerPortLike) | null;
+  createChannel: ChannelFactory;
+  storage: MarkerStorageLike | null;
+  pageEvents: PageEventsLike | null;
+  /** `null` when this browser has no Web Locks. */
+  locks: LockManagerLike | null;
+  /** `null` when this browser has no OPFS. */
+  getOpfsRoot: (() => Promise<OpfsDirectoryLike>) | null;
+  /** The legacy IndexedDB outbox's factory and per-tab locks (defaults: the globals). */
+  legacy: { indexedDB?: IDBFactory; locks?: LockManagerLike };
+  /** Asks the browser not to evict the origin's storage; `null` where the prompt is not silent. */
+  persist: (() => Promise<unknown>) | null;
+};
+
+const NO_CHANNEL: ChannelFactory = (): BroadcastChannelLike => ({
+  postMessage: () => {},
+  onmessage: null,
+  close: () => {},
+});
+
+/** Without Web Locks nothing else can hold a workspace lock, so the wipe just runs. */
+const UNCONTENDED_LOCKS: LockManagerLike = {
+  request: async (_name, _options, callback) => callback({}),
+};
+
+/** The services of this browser. Safe to call without a DOM: every missing piece is `null`. */
+export function browserDeps(): WebReplicaDeps {
+  const nav = typeof navigator === "undefined" ? undefined : navigator;
+  const hasOpfs = typeof nav?.storage?.getDirectory === "function";
+  const hasLocks = nav?.locks !== undefined;
+  const silentPersist =
+    typeof nav?.storage?.persist === "function" && !nav.userAgent.includes("Firefox");
+  return {
+    createWorker: typeof Worker === "undefined" ? null : createSqliteWorker,
+    createChannel:
+      typeof BroadcastChannel === "undefined"
+        ? NO_CHANNEL
+        : (name) => new BroadcastChannel(name) as unknown as BroadcastChannelLike,
+    storage: safeLocalStorage(),
+    pageEvents: typeof window === "undefined" ? null : window,
+    locks: hasLocks ? (nav.locks as unknown as LockManagerLike) : null,
+    getOpfsRoot: hasOpfs
+      ? () => nav.storage.getDirectory() as unknown as Promise<OpfsDirectoryLike>
+      : null,
+    legacy: {},
+    // Firefox shows a permission prompt for `persist()`; the replica is a cache, so it never asks.
+    persist: silentPersist ? () => nav.storage.persist() : null,
+  };
+}
+
+function safeLocalStorage(): MarkerStorageLike | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Opens the replica of one member in one workspace: rows in memory, the outbox, the rejected list
- * and the optimistic rows of queued writes in IndexedDB. A browser without IndexedDB or Web Locks
- * (or one that refuses to open the database, as private modes sometimes do) gets a plain memory
- * store: the web works as before, and a reload loses what was still queued.
- *
- * `isCancelled` is checked before any adoption, so a mount that was already replaced (StrictMode's
- * first effect) opens and closes without taking another mount's records.
+ * Opens the replica of one member in one workspace. The SQLite replica needs Workers, Web Locks
+ * and OPFS; a browser without them, or a member who signed out of this browser (the `retired`
+ * marker, lifted by the next sign-in), gets an online memory store instead, so the web always
+ * works. A replica that opens but cannot keep its file (private mode, a full quota, a corrupt
+ * file) degrades inside the coordinator and never reaches this fallback.
  */
 export async function openWebReplica(
-  profile: OutboxProfile,
-  isCancelled: () => boolean,
+  profile: WebProfile,
+  options: WebReplicaOptions = {},
 ): Promise<WebReplica> {
-  try {
-    let onAdopted: (() => void) | null = null;
-    // An adoption that lands before the provider has a handler is not lost: it runs on arrival.
-    let adoptedEarly = false;
-    let drain: (() => Promise<void>) | null = null;
-    const store = await IndexedDbLocalStore.open({
-      ...profile,
-      adoptOnOpen: false,
-      onAdopted: () => {
-        if (onAdopted === null) adoptedEarly = true;
-        else onAdopted();
+  const deps: WebReplicaDeps = { ...browserDeps(), ...options.deps };
+  const { createWorker } = deps;
+  let coordinator: WebSqliteCoordinator | null = null;
+  if (createWorker !== null && deps.locks !== null && deps.getOpfsRoot !== null) {
+    try {
+      coordinator = await WebSqliteCoordinator.open({
+        profile,
+        createWorker,
+        createChannel: deps.createChannel,
+        storage: deps.storage,
+        pageEvents: deps.pageEvents,
+        onDegraded: (reason, error) => {
+          console.warn(`The local replica is unavailable (${reason}); working online`, error);
+          options.onDegraded?.(reason, error);
+        },
+      });
+    } catch (error) {
+      // `ReplicaRetiredError` (signed out here) and a worker that cannot start both land here.
+      console.warn("The local replica cannot open; working online", error);
+    }
+  }
+  return coordinator === null
+    ? memoryReplica(profile, deps)
+    : sqliteReplica(profile, coordinator, deps, options);
+}
+
+function signOutOf(
+  profile: WebProfile,
+  deps: WebReplicaDeps,
+  coordinator: WebSqliteCoordinator | null,
+): () => Promise<SignOutWipeResult> {
+  return () =>
+    wipeReplicasOnSignOut({
+      deploymentUrl: profile.deploymentUrl,
+      userId: profile.userId,
+      tabId: coordinator?.id ?? crypto.randomUUID(),
+      coordinator,
+      locks: deps.locks ?? UNCONTENDED_LOCKS,
+      createChannel: deps.createChannel,
+      storage: deps.storage,
+      getOpfsRoot: deps.getOpfsRoot,
+      clearLegacy: async () => {
+        await clearLegacyIdbOutbox(
+          { deploymentUrl: profile.deploymentUrl, userId: profile.userId },
+          "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
+        );
+        clearWorkspaceHints(deps.storage, profile.deploymentUrl, profile.userId);
       },
     });
-    const restored = isCancelled() ? 0 : await store.adoptOrphans();
-    return {
-      store,
-      restored,
-      adopt: () => store.adoptOrphans(),
-      setOnAdopted: (handler) => {
-        onAdopted = handler;
-        if (handler !== null && adoptedEarly) {
-          adoptedEarly = false;
-          handler();
-        }
-      },
-      setDrain: (next) => {
-        drain = next;
-      },
-      close: async () => {
-        await drain?.();
-        await store.close();
-      },
-    };
-  } catch (error) {
-    console.warn("Queued changes cannot be kept across reloads in this browser", error);
-    return {
-      store: new MemoryLocalStore(),
-      restored: 0,
-      adopt: async () => 0,
-      setOnAdopted: () => {},
-      setDrain: () => {},
-      close: async () => {},
-    };
-  }
+}
+
+function memoryReplica(profile: WebProfile, deps: WebReplicaDeps): WebReplica {
+  const store = new MemoryLocalStore();
+  return {
+    mode: "memory",
+    store,
+    attachEngine: (engine) => engine,
+    flushBodyAccess: async () => {},
+    signOut: async () => {
+      const result = await signOutOf(profile, deps, null)();
+      await store.clear();
+      return result;
+    },
+    close: async () => {},
+  };
+}
+
+function sqliteReplica(
+  profile: WebProfile,
+  coordinator: WebSqliteCoordinator,
+  deps: WebReplicaDeps,
+  options: WebReplicaOptions,
+): WebReplica {
+  let closed = false;
+
+  // The legacy `rumik-web-outbox` records move into SQLite once this tab leads: only the leader
+  // writes the database, and a degraded tab must not delete from IndexedDB what only memory holds.
+  // The records are idempotent (`enqueueOnce`), so a second promotion finds nothing left to move.
+  let migrating: Promise<void> = Promise.resolve();
+  const migrate = (): void => {
+    migrating = migrating.then(async () => {
+      if (closed || coordinator.role !== "leader") return;
+      const result = await migrateLegacyIdbOutbox({
+        profile,
+        store: coordinator.store,
+        ...deps.legacy,
+      });
+      if (result.migrated > 0 && !closed) options.onMigrated?.(result.migrated);
+    });
+  };
+  const unsubscribeRole = coordinator.subscribeRole(() => {
+    if (coordinator.role === "leader") migrate();
+  });
+  if (coordinator.role === "leader") migrate();
+
+  // The browser may evict an origin's storage under pressure; asking is silent where it is silent.
+  void deps.persist?.().catch(() => undefined);
+
+  const release = (): void => {
+    closed = true;
+    unsubscribeRole();
+  };
+
+  return {
+    mode: "opfs",
+    store: coordinator.store,
+    attachEngine: (engine) => coordinator.attachEngine(engine),
+    flushBodyAccess: () => coordinator.flushBodyAccess(),
+    signOut: async () => {
+      release();
+      return signOutOf(profile, deps, coordinator)();
+    },
+    close: async () => {
+      release();
+      await coordinator.close();
+    },
+  };
+}
+
+/**
+ * The member lost this workspace (`MEMBER_REVOKED`, or it left `listMyWorkspaces`): forget its
+ * slug hint and delete its OPFS folder. Safe to call while this tab's replica is still open: the
+ * delete waits for the workspace lock, which the replica's worker releases when the provider
+ * unmounts. Never throws.
+ */
+export async function wipeRevokedWorkspace(
+  profile: WebProfile,
+  overrides: Partial<WebReplicaDeps> = {},
+): Promise<WipeWorkspaceResult> {
+  const deps: WebReplicaDeps = { ...browserDeps(), ...overrides };
+  forgetWorkspace(deps.storage, profile.deploymentUrl, profile.userId, profile.workspaceId);
+  return wipeWorkspaceReplica({
+    ...profile,
+    locks: deps.locks ?? UNCONTENDED_LOCKS,
+    getOpfsRoot: deps.getOpfsRoot,
+  });
+}
+
+/** A fresh sign-in lifts the retired marker so the next mount opens the replica again. */
+export async function liftRetiredMarker(deploymentUrl: string, userId: string): Promise<void> {
+  const storage = safeLocalStorage();
+  if (storage === null) return;
+  clearRetiredMarker(storage, await userHashOf(deploymentUrl, userId));
 }

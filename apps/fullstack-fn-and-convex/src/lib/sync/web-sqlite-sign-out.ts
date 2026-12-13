@@ -149,8 +149,8 @@ export async function wipeReplicasOnSignOut(
   return result;
 }
 
-async function openUserFolder(
-  options: SignOutWipeOptions,
+export async function openUserFolder(
+  options: Pick<SignOutWipeOptions, "getOpfsRoot">,
   userHash: string,
 ): Promise<{ replicas: OpfsDirectoryLike; user: OpfsDirectoryLike } | null> {
   try {
@@ -169,7 +169,7 @@ async function openUserFolder(
 const REMOVE_ATTEMPTS = 3;
 
 /** A terminated worker's handles can take a moment to close: retry the delete a few times. */
-async function removeWithRetry(directory: OpfsDirectoryLike, name: string): Promise<void> {
+export async function removeWithRetry(directory: OpfsDirectoryLike, name: string): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       await directory.removeEntry(name, { recursive: true });
@@ -223,12 +223,12 @@ async function removeUserFolder(
   }
 }
 
-function describe(error: unknown): string {
+export function describe(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
-async function withLock<T>(
-  options: SignOutWipeOptions,
+export async function withLock<T>(
+  options: { locks: LockManagerLike; lockTimeoutMs?: number },
   name: string,
   run: () => Promise<T>,
 ): Promise<T> {

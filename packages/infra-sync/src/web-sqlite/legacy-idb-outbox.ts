@@ -118,8 +118,9 @@ export async function migrateLegacyIdbOutbox(
 
   let db: IDBDatabase | null = null;
   try {
-    db = await openExisting(factory);
-    if (db === null) return result;
+    const opened = await openExisting(factory);
+    if (opened === null) return result;
+    db = opened;
     const { deploymentUrl, userId, workspaceId } = options.profile;
     const keys = (await keysOf(db)).filter(
       (key) => key[0] === deploymentUrl && key[1] === userId && key[2] === workspaceId,
@@ -129,7 +130,7 @@ export async function migrateLegacyIdbOutbox(
         const outcome = await locks.request(
           legacyOutboxLockName(key),
           { ifAvailable: true },
-          async (lock) => (lock === null ? "skipped" : await transfer(db, key, options.store)),
+          async (lock) => (lock === null ? "skipped" : await transfer(opened, key, options.store)),
         );
         result[outcome] += 1;
       } catch (error) {

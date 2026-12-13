@@ -21,6 +21,7 @@ export const getRouter = () => {
         queryClient,
         convexQueryClient,
         isAuthenticated: false,
+        userId: null,
       },
       defaultPendingComponent: () => <Loader />,
       defaultNotFoundComponent: () => <div>Not Found</div>,
