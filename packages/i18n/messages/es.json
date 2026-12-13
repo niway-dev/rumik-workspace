@@ -56,7 +56,17 @@
     "editLabelsButton": "Editar",
     "project": "Proyecto",
     "projectValue": "Proyecto: {name}",
-    "noProject": "Sin proyecto"
+    "noProject": "Sin proyecto",
+    "actions": {
+      "menu": "Acciones de la incidencia",
+      "archive": "Archivar incidencia",
+      "moveTo": "Mover a {name} ({key})",
+      "noTeams": "No hay otro equipo al que mover",
+      "draftMode": "Archivar y mover son cambios en vivo. Desactiva primero el modo borrador.",
+      "unsynced": "Esta incidencia aún se está sincronizando.",
+      "noWorkspace": "El espacio de trabajo no está disponible ahora.",
+      "offline": "Estás sin conexión. Archivar y mover necesitan conexión."
+    }
   },
   "comments": {
     "title": "Comentarios",

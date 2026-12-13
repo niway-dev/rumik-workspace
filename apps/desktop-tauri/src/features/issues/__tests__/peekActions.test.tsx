@@ -1,0 +1,168 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
+import { getFunctionName } from "convex/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
+});
+beforeEach(() => localStorage.clear());
+
+type WriteCall = {
+  fn: string;
+  args: Record<string, unknown>;
+  scopeKey: string;
+  optimistic: { table: string; id: string; scopeKey: string; data: Record<string, unknown> };
+};
+const writes = (engine: unknown): WriteCall[] =>
+  (engine as { write: { mock: { calls: [WriteCall][] } } }).write.mock.calls.map(([call]) => call);
+
+const MOVE_ISSUE = getFunctionName(api.issues.moveIssue);
+
+const openPeek = async (user: ReturnType<typeof userEvent.setup>, title = "Fix login redirect") => {
+  await user.click(await screen.findByRole("button", { name: title }));
+  return screen.findByRole("complementary", { name: "Issue peek" });
+};
+const menuOf = (peek: HTMLElement) => within(peek).getByRole("button", { name: "Issue actions" });
+
+describe("archive and move from the peek (desktop)", () => {
+  it("archives through the outbox with an optimistic archivedAt, and closes the peek", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    const peek = await openPeek(user);
+
+    await user.click(menuOf(peek));
+    await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
+
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:archiveIssue",
+      scopeKey: "team:t1",
+      args: { workspaceId: WORKSPACE_ID, issueId: "i1" },
+      optimistic: { table: "issues", id: "i1", data: { archivedAt: expect.any(Number) } },
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write the docs" })).toBeInTheDocument();
+  });
+
+  it("moves with a live moveIssue to the chosen team, and closes the peek", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const { engine } = await renderShell({ mutation });
+    const peek = await openPeek(user);
+
+    await user.click(menuOf(peek));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to Operations (OPS)" }));
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [never, Record<string, unknown>];
+    expect(getFunctionName(ref)).toBe(MOVE_ISSUE);
+    expect(args).toEqual({
+      workspaceId: WORKSPACE_ID,
+      operationId: expect.any(String),
+      issueId: "i1",
+      toTeamId: "t2",
+    });
+    expect(engine.write).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows the error and keeps the peek open when the move fails", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw new ConvexError({ code: "FORBIDDEN", message: "no" });
+    });
+    await renderShell({ mutation });
+    const peek = await openPeek(user);
+
+    await user.click(menuOf(peek));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to Operations (OPS)" }));
+
+    expect(await within(peek).findByRole("alert")).toHaveTextContent(
+      "You don't have permission to do that.",
+    );
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
+  it("offers only the other warm teams", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t3"],
+      rows: [...ROWS, row("teams", "t3", "ws", { key: "PLT", name: "Platform" })],
+    });
+    await renderShell({ store });
+    const peek = await openPeek(user);
+
+    await user.click(menuOf(peek));
+
+    expect(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /Operations/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Engineering/ })).not.toBeInTheDocument();
+  });
+
+  it("says there is no team to move to when this is the only warm one", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: ["ws", "team:t1"] });
+    await renderShell({ store });
+    const peek = await openPeek(user);
+
+    await user.click(menuOf(peek));
+
+    expect(await screen.findByRole("menuitem", { name: "No other team to move to" })).toBeVisible();
+  });
+
+  it("is disabled in Draft mode, with the reason", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
+    await renderShell({ store });
+    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    const peek = await openPeek(user);
+
+    expect(menuOf(peek)).toBeDisabled();
+    expect(menuOf(peek)).toHaveAttribute(
+      "title",
+      "Archive and move are live changes. Turn Draft mode off first.",
+    );
+  });
+
+  it("is disabled for an issue the server has not accepted yet", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    const peek = await openPeek(user, "Offline draft login");
+
+    expect(menuOf(peek)).toBeDisabled();
+    expect(menuOf(peek)).toHaveAttribute("title", "This issue is still syncing.");
+  });
+
+  it("is disabled while offline, with the reason", async () => {
+    const user = userEvent.setup();
+    await renderShell({ status: { state: "offline" } });
+    const peek = await openPeek(user);
+
+    expect(menuOf(peek)).toBeDisabled();
+    expect(menuOf(peek)).toHaveAttribute(
+      "title",
+      "You're offline. Archive and move need a connection.",
+    );
+  });
+
+  it("renders its labels in Spanish", async () => {
+    const user = userEvent.setup();
+    await renderShell({ locale: "es" });
+    const peek = await openPeek(user);
+
+    await user.click(within(peek).getByRole("button", { name: "Acciones de la incidencia" }));
+
+    expect(await screen.findByRole("menuitem", { name: "Archivar incidencia" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Mover a Operations (OPS)" })).toBeVisible();
+  });
+});

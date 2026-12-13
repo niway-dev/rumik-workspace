@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
-import { COPY_BRANCH_SHORTCUT_LABEL } from "@rumik/sync-react";
+import { COPY_BRANCH_SHORTCUT_LABEL, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Avatar,
@@ -12,6 +12,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueActionsMenu,
   PriorityIcon,
   StatusGlyph,
   priorityName,
@@ -106,6 +107,8 @@ export type IssuePatch = {
 export type PeekMember = { memberId: string; displayName: string };
 export type PeekLabel = { id: string; name: string; color: string };
 export type PeekProject = { id: string; name: string };
+/** A team the issue can move to: a warm team other than its own. */
+export type PeekMoveTarget = { id: string; name: string; key: string };
 
 /**
  * The right-hand peek of one issue. The title, status, priority, assignee, labels and project
@@ -121,6 +124,9 @@ export function IssuePeek({
   projects,
   onChange,
   onCopyBranch,
+  moveTargets,
+  onArchive,
+  onMove,
   autoStart,
   onAutoStartChange,
   notice,
@@ -144,6 +150,11 @@ export function IssuePeek({
   onChange(patch: IssuePatch): void | Promise<boolean>;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
   onCopyBranch(): void;
+  /** The warm teams other than the issue's own. */
+  moveTargets: PeekMoveTarget[];
+  /** Archive and move are live changes: the screen runs them and closes the peek on success. */
+  onArchive(): void;
+  onMove(teamId: string): void;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
@@ -160,6 +171,17 @@ export function IssuePeek({
   draftMode: boolean;
 }) {
   const t = useTranslations("issuePeek");
+  const online = useSyncStatus().state !== "offline";
+  // Archive and move cannot be drafted, and move is never queued: say why the menu is off.
+  const actionsReason = draftMode
+    ? t("actions.draftMode")
+    : item.unsynced
+      ? t("actions.unsynced")
+      : workspaceId === null
+        ? t("actions.noWorkspace")
+        : !online
+          ? t("actions.offline")
+          : null;
   const [title, setTitle] = useState(item.title);
   const [syncedTitle, setSyncedTitle] = useState(item.title);
   if (syncedTitle !== item.title) {
@@ -219,6 +241,19 @@ export function IssuePeek({
               <path d="M3.5 4.5v5M10.5 6.5c0 2.5-7 1-7 3" />
             </svg>
           </Button>
+          <IssueActionsMenu
+            moveTargets={moveTargets}
+            onArchive={onArchive}
+            onMove={onMove}
+            disabled={actionsReason !== null}
+            disabledReason={actionsReason}
+            labels={{
+              menu: t("actions.menu"),
+              archive: t("actions.archive"),
+              moveTo: (name, key) => t("actions.moveTo", { name, key }),
+              noTeams: t("actions.noTeams"),
+            }}
+          />
           <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
             <svg
               width="14"

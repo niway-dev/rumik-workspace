@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -31,6 +32,7 @@ import {
   StatusGlyph,
   type NewIssueValues,
 } from "@rumik/web-ui";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
@@ -47,6 +49,7 @@ import {
   toLabelRows,
   toMemberRows,
   toStatusView,
+  warmTeamsOf,
   withDraftedPatch,
   type ItemView,
 } from "./replica-view";
@@ -206,6 +209,7 @@ export function TeamIssuesScreen({
   } = draftState;
   const scopeKey = `team:${teamId}`;
   const { engine, store } = useSyncEngine();
+  const client = useConvexClient();
   const warm = useWarmScope(scopeKey);
   const ready = useScopeReady(scopeKey);
   const scopes = useReplicaScopes();
@@ -429,6 +433,54 @@ export function TeamIssuesScreen({
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
+
+  // Archive goes through the outbox like any write; its optimistic `archivedAt` drops the row
+  // from the live board. Move is a live mutation (the server re-checks both teams). Either one
+  // closes the peek once it succeeds; a failed move leaves it open with the error.
+  const moveTargets = useMemo(
+    () =>
+      warmTeamsOf(teams, scopes?.warm)
+        .filter((row) => row.id !== peekItem?.teamId)
+        .map((row) => ({
+          id: row.id,
+          name: String(row.data.name ?? row.id),
+          key: String(row.data.key ?? ""),
+        })),
+    [teams, scopes, peekItem?.teamId],
+  );
+  const archivePeeked = async () => {
+    if (peekItem === null || workspace === null) return;
+    setWriteError(null);
+    try {
+      const existing = await store.getRow("issues", peekItem.id);
+      if (existing === null) throw new Error("This issue is not on this device.");
+      const now = Date.now();
+      await engine.write({
+        fn: "issues:archiveIssue",
+        args: { workspaceId: workspace.id, issueId: peekItem.id },
+        scopeKey: existing.scopeKey,
+        optimistic: buildUpdateIssueRow(existing, { archivedAt: now }, now),
+      });
+      onPeekChange(null);
+    } catch {
+      setWriteError("Could not archive the issue.");
+    }
+  };
+  const movePeeked = async (toTeamId: string) => {
+    if (peekItem === null || workspace === null) return;
+    setWriteError(null);
+    try {
+      await client.mutation(api.issues.moveIssue, {
+        workspaceId: workspace.id,
+        operationId: newLogicalId(),
+        issueId: peekItem.id,
+        toTeamId,
+      });
+      onPeekChange(null);
+    } catch (error) {
+      setWriteError(errorMessage(error));
+    }
+  };
 
   const team = teamRow;
   const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
@@ -753,6 +805,9 @@ export function TeamIssuesScreen({
           projects={peekProjects}
           onChange={(patch) => change(peekItem, patch)}
           onCopyBranch={() => void copyBranch()}
+          moveTargets={moveTargets}
+          onArchive={() => void archivePeeked()}
+          onMove={(toTeamId) => void movePeeked(toTeamId)}
           autoStart={autoStart}
           onAutoStartChange={setAutoStart}
           notice={notice}

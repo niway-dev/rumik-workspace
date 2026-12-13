@@ -56,7 +56,17 @@
     "editLabelsButton": "Edit",
     "project": "Project",
     "projectValue": "Project: {name}",
-    "noProject": "No project"
+    "noProject": "No project",
+    "actions": {
+      "menu": "Issue actions",
+      "archive": "Archive issue",
+      "moveTo": "Move to {name} ({key})",
+      "noTeams": "No other team to move to",
+      "draftMode": "Archive and move are live changes. Turn Draft mode off first.",
+      "unsynced": "This issue is still syncing.",
+      "noWorkspace": "The workspace is not available right now.",
+      "offline": "You're offline. Archive and move need a connection."
+    }
   },
   "comments": {
     "title": "Comments",
