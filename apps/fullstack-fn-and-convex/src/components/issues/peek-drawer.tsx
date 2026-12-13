@@ -15,9 +15,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueActionsMenu,
   PriorityIcon,
   StatusGlyph,
   priorityName,
+  type IssueMoveTarget,
   type Priority,
 } from "@rumik/web-ui";
 
@@ -147,6 +149,12 @@ type Props = {
   onSave(issue: IssueLike, patch: Patch): Promise<void>;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
   onCopyBranch(): void;
+  /** The teams the issue can move to (never its own). */
+  moveTargets: IssueMoveTarget[];
+  onArchive(): void;
+  onMove(teamId: string): void;
+  /** Why Archive and Move are unavailable, or `null` when they are on. */
+  actionsDisabledReason: string | null;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
@@ -172,6 +180,15 @@ export function PeekDrawer(props: Props) {
           >
             <GitBranch size={16} aria-hidden />
           </Button>
+          {issue == null ? null : (
+            <IssueActionsMenu
+              moveTargets={props.moveTargets}
+              onArchive={props.onArchive}
+              onMove={props.onMove}
+              disabled={props.actionsDisabledReason !== null}
+              disabledReason={props.actionsDisabledReason}
+            />
+          )}
           <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
             <X size={16} aria-hidden />
           </Button>
