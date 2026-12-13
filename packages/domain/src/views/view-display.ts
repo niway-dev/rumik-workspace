@@ -95,7 +95,7 @@ export function resolveSelection(
 
 // ---- filters --------------------------------------------------------------------------------
 
-type FilterField = Exclude<keyof ViewFiltersV1, "v">;
+export type FilterField = Exclude<keyof ViewFiltersV1, "v">;
 
 /** The same filters, whatever the key order. */
 export function filtersEqual(a: ViewFiltersV1, b: ViewFiltersV1): boolean {
