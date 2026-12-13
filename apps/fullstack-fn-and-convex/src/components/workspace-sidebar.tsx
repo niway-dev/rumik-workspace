@@ -2,7 +2,19 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import { Bot, ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  ChevronsUpDown,
+  CircleDot,
+  Home,
+  ListTree,
+  Lock,
+  Plus,
+  Settings,
+  SlidersHorizontal,
+  Sun,
+} from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   DropdownMenu,
@@ -83,7 +95,14 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const base = `/w/${slug}`;
   const link = (
     label: string,
-    to: "/w/$slug" | "/w/$slug/teams" | "/w/$slug/settings/members" | "/w/$slug/settings/agents",
+    to:
+      | "/w/$slug"
+      | "/w/$slug/teams"
+      | "/w/$slug/settings/members"
+      | "/w/$slug/settings/agents"
+      | "/w/$slug/today"
+      | "/w/$slug/this-week"
+      | "/w/$slug/preferences",
     icon: SidebarItemProps["icon"],
     path: string,
   ): SidebarItemProps => ({
@@ -144,7 +163,13 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         ];
 
   const sections: SidebarSection[] = [
-    { items: [link("Home", "/w/$slug", <Home size={14} />, base)] },
+    {
+      items: [
+        link("Home", "/w/$slug", <Home size={14} />, base),
+        link("Today", "/w/$slug/today", <Sun size={14} />, `${base}/today`),
+        link("This week", "/w/$slug/this-week", <CalendarDays size={14} />, `${base}/this-week`),
+      ],
+    },
     {
       label: "Teams",
       items: [
@@ -154,8 +179,15 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     },
   ];
   if (draftItems.length > 0) sections.push({ label: "Private drafts", items: draftItems });
-  // Agents belong to the member, not the workspace: every member reaches Settings → Agents.
+  // Agents and Preferences belong to the member, not the workspace: every member reaches them.
+  // Settings is added below for admins only.
   const workspaceItems: SidebarItemProps[] = [
+    link(
+      "Preferences",
+      "/w/$slug/preferences",
+      <SlidersHorizontal size={14} />,
+      `${base}/preferences`,
+    ),
     link("Agents", "/w/$slug/settings/agents", <Bot size={14} />, `${base}/settings/agents`),
   ];
   if (isAdmin) {

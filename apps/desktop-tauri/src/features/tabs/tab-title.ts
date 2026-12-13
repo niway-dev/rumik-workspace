@@ -29,6 +29,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   const lost: TabTitle = { title: UNAVAILABLE, lost: true };
   const shown = (title: string): TabTitle => ({ title, lost: false });
   if (location.kind === "settings") return shown("Settings");
+  if (location.kind === "my-day") return shown(location.view === "today" ? "Today" : "This week");
   const team = rows.teams.find((row) => row.id === location.teamId);
   if (team === undefined || !isWarm(rows, `team:${location.teamId}`)) return lost;
   const { name, key } = team.data;

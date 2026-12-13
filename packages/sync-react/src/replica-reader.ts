@@ -90,10 +90,14 @@ export class ReplicaReader {
   }
 
   /** Registers one holder of `key`. The returned release is idempotent. */
-  acquire(key: string, read: () => Promise<unknown>): () => void {
+  acquire(
+    key: string,
+    read: () => Promise<unknown>,
+    explicitTables?: readonly string[],
+  ): () => void {
     let entry = this.entries.get(key);
     if (entry === undefined) {
-      const tables = tablesOfKey(key);
+      const tables = explicitTables ?? tablesOfKey(key);
       entry = {
         count: 0,
         tables: tables === undefined ? undefined : new Set(tables),

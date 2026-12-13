@@ -1,6 +1,6 @@
 import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import type { SyncStatus } from "@rumik/application/sync";
-import type { LocalRow, RejectedItem } from "@rumik/domain/repositories";
+import type { ILocalStore, LocalRow, RejectedItem } from "@rumik/domain/repositories";
 import { SyncContext, type SyncContextValue } from "./sync-context";
 import { readyKey, rejectedKey, rowKey, rowsKey, scopesKey, warmKey } from "./replica-reader";
 
@@ -11,18 +11,24 @@ export function useSyncEngine(): SyncContextValue {
 }
 
 /** One reader key as an external store: `undefined` until the first read. */
-function useReaderKey<T>(key: string, read: () => Promise<T>): T | undefined {
+function useReaderKey<T>(
+  key: string,
+  read: () => Promise<T>,
+  tables?: readonly string[],
+): T | undefined {
   const { reader } = useSyncEngine();
   // `read` changes identity on every render; the key is what identifies it. The reader keeps the
   // closure of the first hook that acquires a key, so each subscription hands it a frozen one: a
   // later render of another hook must not change what a shared key reads.
   const latest = useRef(read);
   latest.current = read;
+  const latestTables = useRef(tables);
+  latestTables.current = tables;
   const subscribe = useCallback(
     (listener: () => void) => {
       const off = reader.subscribe(listener);
       const frozen = latest.current;
-      const release = reader.acquire(key, () => frozen());
+      const release = reader.acquire(key, () => frozen(), latestTables.current);
       return () => {
         release();
         off();
@@ -35,6 +41,22 @@ function useReaderKey<T>(key: string, read: () => Promise<T>): T | undefined {
     () => reader.get(key) as T | undefined,
     () => undefined,
   );
+}
+
+/**
+ * One derived snapshot of the replica, kept under `key` and re-read when one of `tables` changes
+ * (or after every engine event when `tables` is omitted or the engine reports no table names). It
+ * is replaced only when its JSON changed, so a screen that reads several tables re-renders once
+ * per real change. `read` must not depend on anything but the store: the first holder's closure
+ * serves every holder of the key. `undefined` until the first read.
+ */
+export function useReplicaSnapshot<T>(
+  key: string,
+  read: (store: ILocalStore) => Promise<T>,
+  tables?: readonly string[],
+) {
+  const { store } = useSyncEngine();
+  return useReaderKey(`snapshot|${key}`, () => read(store), tables);
 }
 
 /**

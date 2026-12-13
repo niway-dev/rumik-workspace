@@ -32,6 +32,31 @@ describe("dedupKey", () => {
   });
 });
 
+describe("my-day locations", () => {
+  const today: DesktopLocation = { kind: "my-day", view: "today" };
+  const week: DesktopLocation = { kind: "my-day", view: "this-week" };
+
+  it("deduplicates and roots per view", () => {
+    expect(dedupKey(today)).toBe("my-day:today");
+    expect(dedupKey(week)).toBe("my-day:this-week");
+    expect(rootKey(today)).toBe("my-day:today");
+    expect(rootKey(today)).not.toBe(rootKey(team("t1")));
+  });
+
+  it("compares by kind and view", () => {
+    expect(sameLocation(today, { kind: "my-day", view: "today" })).toBe(true);
+    expect(sameLocation(today, week)).toBe(false);
+    expect(sameLocation(today, { kind: "settings" })).toBe(false);
+    expect(sameLocation(today, team("t1"))).toBe(false);
+  });
+
+  it("parses a stored location and drops an unknown view", () => {
+    expect(parseLocation({ kind: "my-day", view: "today", extra: 1 })).toEqual(today);
+    expect(parseLocation({ kind: "my-day", view: "month" })).toBeNull();
+    expect(parseLocation({ kind: "my-day" })).toBeNull();
+  });
+});
+
 describe("rootKey", () => {
   it("is the team for any peek or layout of it", () => {
     expect(rootKey(team("t1", "i9"))).toBe(

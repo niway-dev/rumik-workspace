@@ -13,7 +13,30 @@ const styles = stylex.create({
     padding: "2px 4px",
     textAlign: "left",
   },
+  last: { color: v5.ink3, display: "block", fontSize: "11px", paddingInline: "4px" },
 });
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long ago `at` was, in the footer's short form ("5 min ago"). */
+export function formatLastSynced(at: number, now: number): string {
+  const age = Math.max(0, now - at);
+  if (age < MINUTE) return "just now";
+  if (age < HOUR) return `${Math.floor(age / MINUTE)} min ago`;
+  if (age < DAY) return `${Math.floor(age / HOUR)} h ago`;
+  return `${Math.floor(age / DAY)} d ago`;
+}
+
+/** The "Last synced" line, only while the engine cannot reach the server. */
+function lastSyncedLine(status: FooterStatus, now: number): string | null {
+  if (status.state !== "offline" && status.state !== "error") return null;
+  if (status.lastSyncedAt === undefined) return null;
+  return status.lastSyncedAt === null
+    ? "Never synced on this device"
+    : `Last synced ${formatLastSynced(status.lastSyncedAt, now)}`;
+}
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -23,6 +46,11 @@ export type FooterStatus = {
   pending: number;
   rejected: number;
   errorCode?: string | undefined;
+  /**
+   * When the last sync finished, from the previous session too. `undefined` means the caller
+   * does not provide it (no line is shown); `null` means this device never synced.
+   */
+  lastSyncedAt?: number | null | undefined;
 };
 
 /** The engine's state as the sidebar footer shows it; `rejected > 0` overrides every state. */
@@ -57,12 +85,17 @@ export function footerStateOf(status: FooterStatus): SyncStatusProps {
 export type SyncFooterProps = Pick<
   RejectedDrawerProps,
   "items" | "reasonOf" | "onCopy" | "onDismiss"
-> & { status: FooterStatus };
+> & {
+  status: FooterStatus;
+  /** The clock for the "Last synced" age; defaults to `Date.now()`. */
+  now?: number;
+};
 
 /** The sync state in the sidebar; with rejected changes it opens the rejected drawer. */
-export function SyncFooter({ status, ...drawer }: SyncFooterProps) {
+export function SyncFooter({ status, now = Date.now(), ...drawer }: SyncFooterProps) {
   const [open, setOpen] = useState(false);
   const { state, label } = footerStateOf(status);
+  const last = lastSyncedLine(status, now);
   return (
     <>
       {status.rejected > 0 ? (
@@ -72,6 +105,7 @@ export function SyncFooter({ status, ...drawer }: SyncFooterProps) {
       ) : (
         <SyncStatus state={state} label={label} />
       )}
+      {last === null ? null : <span {...stylex.props(styles.last)}>{last}</span>}
       <RejectedDrawer open={open} onOpenChange={setOpen} {...drawer} />
     </>
   );

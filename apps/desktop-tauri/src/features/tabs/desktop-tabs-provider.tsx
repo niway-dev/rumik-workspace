@@ -109,7 +109,7 @@ export function useTabsDirty(): boolean {
 
 /** The editor is the active tab's, so it unmounts when the active tab, team or peeked issue changes. */
 const editorKey = (location: DesktopLocation) =>
-  location.kind === "settings" ? "settings" : `${location.teamId}|${location.peekIssueId}`;
+  location.kind === "team-issues" ? `${location.teamId}|${location.peekIssueId}` : location.kind;
 
 /**
  * A `replace` carries the whole location it was built from. Re-applied later, only the fields it

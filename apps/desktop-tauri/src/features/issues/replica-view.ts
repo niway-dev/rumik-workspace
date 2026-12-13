@@ -29,6 +29,9 @@ export type ItemView = {
   labels: { name: string; color: string }[];
   assigneeMemberId: string | null;
   assigneeName: string | null;
+  /** Civil dates `YYYY-MM-DD`, or `null` when unset. */
+  startDate: string | null;
+  dueDate: string | null;
   sortKey: string;
 };
 
@@ -132,6 +135,8 @@ export function toItemView(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    startDate: typeof data.startDate === "string" ? data.startDate : null,
+    dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
     sortKey: str(data.sortKey),
   };
 }
@@ -260,6 +265,8 @@ export function withDraftedPatch(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    startDate: "startDate" in patch ? dateOf(patch.startDate) : item.startDate,
+    dueDate: "dueDate" in patch ? dateOf(patch.dueDate) : item.dueDate,
   };
 }
 
@@ -276,3 +283,6 @@ export function leaseChipOf(lease: IssueLeaseView | undefined): LeaseChipProps |
     runUrlMode: "text",
   };
 }
+
+/** A drafted date: the civil date, or `null` for a cleared one. */
+const dateOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
