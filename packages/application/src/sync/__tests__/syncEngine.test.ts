@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedOp, LocalBatch, LocalRow, SyncPullResult } from "@rumik/domain/repositories";
 import { applyOp } from "../apply";
-import { SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 import {
   TransportError,
   emptyPull,
