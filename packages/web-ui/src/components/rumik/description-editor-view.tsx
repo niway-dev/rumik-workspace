@@ -40,8 +40,6 @@ const styles = stylex.create({
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
-const CONFLICT_COPY = "Someone changed this description. Reload it to see their version.";
-
 /** The stored body of one issue. */
 export type DescriptionBody = { rev: number; content: unknown };
 
@@ -90,6 +88,12 @@ export type DescriptionEditorViewProps = {
   editorHandleRef?: Ref<DescriptionEditorHandle>;
   /** Optional. Called when the dirty state changes, so a host can show it (the desktop tab dot). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The section heading; `null` hides it (a doc body has the page title instead). Default `Description`. */
+  heading?: string | null;
+  /** The accessible name of the editing field. Default `Description`. */
+  ariaLabel?: string;
+  /** What the body is called in the member's messages (`description`, `doc`). Default `description`. */
+  noun?: string;
 };
 
 /**
@@ -106,6 +110,9 @@ export function DescriptionEditorView({
   onNotify,
   editorHandleRef,
   onDirtyChange,
+  heading = "Description",
+  ariaLabel = "Description",
+  noun = "description",
 }: DescriptionEditorViewProps) {
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
@@ -136,7 +143,7 @@ export function DescriptionEditorView({
     content: EMPTY_DOC,
     // Read-only until the stored body arrived: text typed before it would be replaced by it.
     editable: false,
-    editorProps: { attributes: { "aria-label": "Description" } },
+    editorProps: { attributes: { "aria-label": ariaLabel } },
     onUpdate: () => updated.current(),
   });
 
@@ -265,7 +272,7 @@ export function DescriptionEditorView({
     const fresh = await onReload();
     // A failed reload keeps the typed text: discarding it for nothing would lose the member's work.
     if (fresh === undefined) {
-      onNotify("Could not reload the description. Try again.", "error");
+      onNotify(`Could not reload the ${noun}. Try again.`, "error");
       return;
     }
     if (fresh === null) setFrom(0, EMPTY_DOC);
@@ -276,7 +283,7 @@ export function DescriptionEditorView({
 
   return (
     <section {...stylex.props(styles.section)}>
-      <h2 {...stylex.props(styles.title)}>Description</h2>
+      {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       <div
         {...stylex.props(styles.editor)}
         aria-busy={!ready}
@@ -292,7 +299,7 @@ export function DescriptionEditorView({
       </div>
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
-          {CONFLICT_COPY}
+          Someone changed this {noun}. Reload it to see their version.
           <Button size="sm" variant="outline" disabled={saving} onClick={() => void reload()}>
             Reload
           </Button>
