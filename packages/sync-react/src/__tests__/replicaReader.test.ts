@@ -252,6 +252,29 @@ describe("replicaReader with table-scoped events", () => {
     expect([statuses, labels]).toEqual([2, 2]);
   });
 
+  it("re-reads a snapshot key only when one of its declared tables changes", async () => {
+    const { engine, emitTables } = tableEngine();
+    const reader = new ReplicaReader(new MemoryLocalStore(), engine);
+    let reads = 0;
+    reader.acquire("snapshot|prefs", async () => ++reads, ["$access", "$cursors", "memberPrefs"]);
+    await tick();
+    expect(reads).toBe(1);
+
+    // Unrelated writes (such as syncMeta on every idle round or body caches) do not re-read it.
+    emitTables(["syncMeta"]);
+    emitTables(["bodies", "issues"]);
+    await tick();
+    expect(reads).toBe(1);
+
+    emitTables(["memberPrefs"]);
+    await tick();
+    expect(reads).toBe(2);
+
+    emitTables(["*"]);
+    await tick();
+    expect(reads).toBe(3);
+  });
+
   it("stops listening when the last key is released", async () => {
     const { engine, emitTables } = tableEngine();
     const reader = new ReplicaReader(new MemoryLocalStore(), engine);

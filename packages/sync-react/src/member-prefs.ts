@@ -86,10 +86,12 @@ export type MemberPrefs = {
   setWeekStartsOn(day: IsoWeekday | null): Promise<void>;
 };
 
+const PREFS_TABLES = ["$access", "$cursors", "workspaces", "memberPrefs"] as const;
+
 /** The member's zone and week start, with writers that go through `memberPrefs:updateMemberPrefs`. */
 export function useMemberPrefs(): MemberPrefs {
   const { engine } = useSyncEngine();
-  const snapshot = useReplicaSnapshot("prefs", readPrefsSnapshot);
+  const snapshot = useReplicaSnapshot("prefs", readPrefsSnapshot, PREFS_TABLES);
 
   const write = useCallback(
     async (patch: { timezone?: string | null; weekStartsOn?: number | null }) => {

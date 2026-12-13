@@ -169,9 +169,20 @@ export type MyDay =
 
 const SYNCING: MyDay = { state: "syncing" };
 
+const MY_DAY_TABLES = [
+  "$access",
+  "$cursors",
+  "workspaces",
+  "memberPrefs",
+  "teams",
+  "statuses",
+  "issues",
+  "issueLeases",
+] as const;
+
 /** Today and tomorrow, or This week, for the signed-in member. Waits for the `ws` and `user:` scopes. */
 export function useMyDay(view: MyDayView): MyDay {
-  const snapshot = useReplicaSnapshot("myday", readMyDaySnapshot);
+  const snapshot = useReplicaSnapshot("myday", readMyDaySnapshot, MY_DAY_TABLES);
   const ready = snapshot?.state === "ready" ? snapshot : null;
 
   const zone = resolveTimeZone([ready?.prefsTimezone, ready?.workspaceTimezone]);
