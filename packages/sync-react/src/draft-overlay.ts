@@ -85,6 +85,7 @@ export type BoardItem = {
   clickable: boolean;
   sortKey: string;
   /** What a view groups, orders and filters by; a draft create carries only what its op names. */
+  labelIds: string[];
   assigneeMemberId: string | null;
   projectId: string | null;
   dueDate: string | null;
@@ -169,6 +170,7 @@ function toItem(
       return label === undefined ? [] : [{ name: label.name, color: label.color }];
     }),
     assigneeName: memberName(input.members, fields.assigneeMemberId),
+    labelIds: fields.labelIds,
     assigneeMemberId: fields.assigneeMemberId,
     projectId: fields.projectId ?? null,
     dueDate: fields.dueDate ?? null,

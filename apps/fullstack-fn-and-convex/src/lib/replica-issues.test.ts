@@ -39,6 +39,15 @@ describe("replica row mappers", () => {
     expect(issue).not.toHaveProperty("estimate");
   });
 
+  it("carries createdAt and updatedAt only when the row has them as numbers", () => {
+    const stamped = toIssueLike(
+      row("issues", "i1", { number: 1, createdAt: 10, updatedAt: "late" }),
+      workspace,
+    );
+    expect(stamped).toMatchObject({ createdAt: 10 });
+    expect(stamped).not.toHaveProperty("updatedAt");
+  });
+
   it("falls back to backlog for an unknown status category and maps members without an email", () => {
     expect(
       toStatusRow(row("statuses", "s", { name: "X", category: "weird", position: 2 })),

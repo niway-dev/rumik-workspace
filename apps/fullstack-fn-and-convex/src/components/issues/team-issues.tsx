@@ -16,14 +16,17 @@ import {
   useSyncEngine,
   useWarmScope,
 } from "@rumik/sync-react";
+import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
   Button,
   DraftBar,
+  FilterBar,
   NewIssueDialog,
   PageHeader,
   Skeleton,
+  ViewSwitcher,
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -31,6 +34,13 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
+import {
+  AGENT_LEASES_EMPTY,
+  useTeamViews,
+  viewRows,
+  type TeamViewsState,
+  type ViewRows,
+} from "@/components/issues/team-views";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
 import { errorMessage } from "@/lib/convex-errors";
@@ -40,6 +50,8 @@ import {
   mergeOps,
   draftErrorMessage,
   publishErrorMessage,
+  type BoardColumn,
+  type BoardItem,
   type IssueLike,
   type LabelRow,
   type MemberRow,
@@ -57,6 +69,12 @@ import {
 
 export type Layout = "board" | "list";
 
+export type SearchChange = {
+  layout?: Layout;
+  peek?: string | undefined;
+  view?: string | undefined;
+};
+
 export type TeamIssuesProps = {
   workspaceId: string;
   team: {
@@ -72,7 +90,9 @@ export type TeamIssuesProps = {
   layout: Layout;
   /** `?peek=`: an issue key, or an issue id while the issue has no number. */
   peek: string | undefined;
-  onSearchChange(next: { layout?: Layout; peek?: string | undefined }): void;
+  /** `?view=`: a preset id or a saved view's id; anything unknown opens All issues. */
+  view?: string | undefined;
+  onSearchChange(next: SearchChange): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -125,6 +145,8 @@ const styles = stylex.create({
     paddingInline: "10px",
   },
   tabOn: { backgroundColor: v5.hov, color: v5.ink },
+  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
+  status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
   hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
@@ -290,7 +312,19 @@ function ReplicaTeam(props: TeamIssuesProps) {
     },
   };
 
-  return <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm />;
+  const views = useTeamViews({
+    team,
+    statuses: data.statuses,
+    labels: data.labels,
+    members: data.members,
+    projects: data.projects,
+    view: props.view,
+    onSelect: (view) => props.onSearchChange({ view }),
+  });
+
+  return (
+    <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm views={views} />
+  );
 }
 
 // ---- the live source (an admin outside the team) --------------------------------------------
@@ -341,7 +375,7 @@ function LiveTeam(props: TeamIssuesProps) {
       scope,
     ],
   );
-  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} />;
+  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} views={null} />;
 }
 
 // ---- the screen -----------------------------------------------------------------------------
@@ -369,7 +403,15 @@ function TeamIssuesView({
   writes,
   readOnly,
   warm,
-}: TeamIssuesProps & { data: TeamData; writes: Writes | null; readOnly: boolean; warm: boolean }) {
+  views,
+}: TeamIssuesProps & {
+  data: TeamData;
+  writes: Writes | null;
+  readOnly: boolean;
+  warm: boolean;
+  /** `null` for the admin's read-only live view: no switcher, no filter bar. */
+  views: TeamViewsState | null;
+}) {
   const { teamId } = team;
   const draft = useOpenDraft(workspaceId);
 
@@ -396,7 +438,45 @@ function TeamIssuesView({
     [teamId, team.defaultStatusId, data.statuses, data.issues, data.labels, data.members, ops],
   );
 
-  const setSearch = (next: { layout?: Layout; peek?: string | undefined }) => onSearchChange(next);
+  const setSearch = (next: SearchChange) => onSearchChange(next);
+
+  // What the screen shows: the replica's saved views filter, group and order the rows; the live
+  // admin view keeps the plain status columns.
+  const statusGroups: ViewGroup<BoardItem>[] = columns.map(({ status, items }) => ({
+    key: `status:${status.id}`,
+    label: status.name,
+    category: status.category,
+    items,
+  }));
+  const rows: ViewRows =
+    views === null
+      ? { status: "ready", groups: statusGroups, count: 0 }
+      : viewRows(
+          columns.flatMap((column) => column.items),
+          views,
+          teamId,
+          { statuses: data.statuses, members: data.members, projects: data.projects },
+        );
+  const boardOffered = views === null || views.display.groupBy === "status";
+  const effectiveLayout: Layout = boardOffered ? layout : "list";
+  // The board keeps every status as a column, with the rows the view matched.
+  const boardColumns: BoardColumn[] =
+    rows.status === "ready" && views !== null
+      ? columns.map(({ status }) => ({
+          status,
+          items: rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [],
+        }))
+      : columns;
+  const emptyText =
+    views === null
+      ? undefined
+      : views.selection.kind === "preset" && views.selection.id === "agent-leases"
+        ? AGENT_LEASES_EMPTY
+        : views.newer
+          ? "This view shows no issues."
+          : isTeamOnlyFilter(views.filters)
+            ? "No issues here yet."
+            : "No issues match these filters.";
 
   const openNewIssue = (statusId?: string) => {
     // Before the statuses load there is no column to put the issue in: the dialog would start
@@ -595,13 +675,13 @@ function TeamIssuesView({
         actions={
           <>
             <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
-              {(["board", "list"] as const).map((value) => (
+              {(boardOffered ? (["board", "list"] as const) : (["list"] as const)).map((value) => (
                 <button
                   key={value}
                   type="button"
-                  aria-pressed={layout === value}
+                  aria-pressed={effectiveLayout === value}
                   onClick={() => setSearch({ layout: value })}
-                  {...stylex.props(styles.tab, layout === value && styles.tabOn)}
+                  {...stylex.props(styles.tab, effectiveLayout === value && styles.tabOn)}
                 >
                   {value === "board" ? "Board" : "List"}
                 </button>
@@ -619,6 +699,12 @@ function TeamIssuesView({
           </>
         }
       />
+      {views === null ? null : (
+        <div {...stylex.props(styles.bars)}>
+          <ViewSwitcher {...views.switcher} />
+          {views.newer ? null : <FilterBar {...views.filterBar} />}
+        </div>
+      )}
       <div {...stylex.props(styles.content)}>
         <div {...stylex.props(styles.scroll)}>
           {data.loading ? (
@@ -627,16 +713,21 @@ function TeamIssuesView({
                 <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
               ))}
             </div>
-          ) : layout === "list" ? (
+          ) : rows.status === "syncing" ? (
+            <p role="status" {...stylex.props(styles.status)}>
+              Syncing your workspace
+            </p>
+          ) : effectiveLayout === "list" ? (
             <IssueList
-              columns={columns}
+              groups={rows.groups}
               leases={data.leases}
+              emptyText={emptyText}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
             />
           ) : (
             <Board
-              columns={columns}
+              columns={boardColumns}
               leases={data.leases}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}

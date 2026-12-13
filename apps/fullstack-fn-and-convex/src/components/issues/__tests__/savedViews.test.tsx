@@ -1,0 +1,249 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  issueRow,
+  renderInSync,
+  row,
+  seedWarmTeam,
+  team,
+} from "./replicaFixtures";
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[] }) => ({
+    data:
+      getFunctionName(options.queryKey[1] as never) === "workspaces:getWorkspace"
+        ? { me: { memberId: "m1" } }
+        : undefined,
+    error: null,
+    isFetching: false,
+    refetch: async () => ({ data: undefined, isError: false }),
+  }),
+}));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+
+import { TeamIssues } from "../team-issues";
+
+const USER_SCOPE = "user:m1";
+const LIST_DISPLAY = { layout: "list", groupBy: "none", orderBy: "manual" };
+
+/** The screen with the URL held in state, as the route does. */
+function Screen(props: { initialView?: string; onSearchChange?: (next: unknown) => void }) {
+  const [view, setView] = useState(props.initialView);
+  return (
+    <TeamIssues
+      workspaceId="w1"
+      team={team}
+      isAdmin={false}
+      layout="list"
+      peek={undefined}
+      view={view}
+      onSearchChange={(next) => {
+        props.onSearchChange?.(next);
+        if ("view" in next) setView(next.view);
+      }}
+      onLeave={() => {}}
+    />
+  );
+}
+
+type SeedView = { id: string; data?: Record<string, unknown> };
+
+/** A warm team with a Todo, a Doing and a Done status, the member's scope and these views. */
+async function warm(issues: ReturnType<typeof issueRow>[], views: SeedView[] = []) {
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, issues);
+  await store.applyBatch({
+    upserts: [
+      row("statuses", "s2", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        name: "Doing",
+        category: "started",
+        position: 1,
+      }),
+      row("statuses", "s3", TEAM_SCOPE, {
+        teamId: TEAM_ID,
+        name: "Done",
+        category: "completed",
+        position: 2,
+      }),
+    ],
+    deletes: [],
+    cursor: { scopeKey: TEAM_SCOPE, seq: 2 },
+  });
+  await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE, USER_SCOPE] });
+  await store.applyBatch({
+    upserts: views.map((view) =>
+      row("views", view.id, USER_SCOPE, {
+        name: `View ${view.id}`,
+        filters: { v: 1, teams: [TEAM_ID], priority: [1] },
+        display: LIST_DISPLAY,
+        ...view.data,
+      }),
+    ),
+    deletes: [],
+    cursor: { scopeKey: USER_SCOPE, seq: 1 },
+  });
+  return store;
+}
+
+const todo = issueRow("i1", 1, { title: "Alpha todo" });
+const done = issueRow("i2", 2, { title: "Beta done", statusId: "s3", priority: 1 });
+const doing = issueRow("i3", 3, { title: "Gamma doing", statusId: "s2", priority: 2 });
+
+const pill = (name: string) => screen.findByRole("button", { name });
+
+describe("saved views on the team screen", () => {
+  it("shows the rows of the selected preset and sends no engine write", async () => {
+    const store = await warm([todo, done, doing]);
+    const { engine } = renderInSync(<Screen />, store);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("Beta done")).toBeInTheDocument();
+    expect(screen.getByText("Alpha todo")).toBeInTheDocument();
+
+    await user.click(await pill("Active"));
+
+    await waitFor(() => expect(screen.queryByText("Beta done")).toBeNull());
+    expect(screen.getByText("Alpha todo")).toBeInTheDocument();
+    expect(screen.getByText("Gamma doing")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("opens a saved view of the member by ?view= and lists it after the presets", async () => {
+    const store = await warm([todo, done, doing], [{ id: "mine" }]);
+    renderInSync(<Screen initialView="mine" />, store);
+
+    // The screen opens on All issues until the views have loaded, then narrows to the view.
+    await waitFor(() => expect(screen.queryByText("Alpha todo")).toBeNull());
+    expect(await screen.findByText("Beta done")).toBeInTheDocument();
+    expect(screen.queryByText("Gamma doing")).toBeNull();
+    expect(await pill("View mine")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("falls back to All issues for an unknown or archived view (AC13)", async () => {
+    const store = await warm([todo, done], [{ id: "gone", data: { archivedAt: 5 } }]);
+    const { unmount } = renderInSync(<Screen initialView="never-existed" />, store);
+    expect(await screen.findByText("Alpha todo")).toBeInTheDocument();
+    expect(screen.getByText("Beta done")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    unmount();
+
+    renderInSync(<Screen initialView="gone" />, store);
+    expect(await screen.findByText("Alpha todo")).toBeInTheDocument();
+    expect(screen.getByText("Beta done")).toBeInTheDocument();
+  });
+
+  it("opens a view made by a newer version with a notice and no rows (AC6)", async () => {
+    const store = await warm([todo, done], [{ id: "future", data: { filters: { v: 2 } } }]);
+    renderInSync(<Screen initialView="future" />, store);
+
+    expect(await screen.findByText(/made by a newer version of Rumik/)).toBeInTheDocument();
+    expect(screen.queryByText("Alpha todo")).toBeNull();
+    expect(screen.queryByText("Beta done")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Filters" })).toBeNull();
+  });
+
+  it("tells an empty Agent leases view in the agreed words and does not throw (AC23)", async () => {
+    const store = await warm([todo, done]);
+    renderInSync(<Screen initialView="agent-leases" />, store);
+
+    expect(await screen.findByText("No issue is held by an agent right now.")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha todo")).toBeNull();
+  });
+
+  it("orders priority groups Urgent, High, Medium, Low, No priority (AC13)", async () => {
+    const issues = [
+      issueRow("p0", 10, { title: "No pri", priority: 0 }),
+      issueRow("p4", 11, { title: "Low pri", priority: 4 }),
+      issueRow("p1", 12, { title: "Urgent pri", priority: 1 }),
+      issueRow("p3", 13, { title: "Medium pri", priority: 3 }),
+      issueRow("p2", 14, { title: "High pri", priority: 2 }),
+    ];
+    const store = await warm(issues, [
+      {
+        id: "by-priority",
+        data: {
+          filters: { v: 1, teams: [TEAM_ID] },
+          display: { layout: "list", groupBy: "priority", orderBy: "manual" },
+        },
+      },
+    ]);
+    renderInSync(<Screen initialView="by-priority" />, store);
+
+    await screen.findByText("Urgent pri");
+    expect(
+      screen.getAllByRole("region").map((section) => section.getAttribute("aria-label")),
+    ).toEqual(["Urgent", "High", "Medium", "Low", "No priority"]);
+  });
+
+  it("waits for the member's scope before it shows a view on me", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [todo]);
+    renderInSync(<Screen initialView="my-active-work" />, store);
+
+    expect(await screen.findByText("Syncing your workspace")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha todo")).toBeNull();
+  });
+
+  it("saves the bar's filters as a view and opens it (AC11, AC12)", async () => {
+    const store = await warm([todo, done, doing]);
+    const onSearchChange = vi.fn();
+    const { engine } = renderInSync(<Screen onSearchChange={onSearchChange} />, store);
+    const user = userEvent.setup();
+
+    await screen.findByText("Alpha todo");
+    expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
+
+    const bar = within(screen.getByRole("group", { name: "Filters" }));
+    await user.click(bar.getByText("Priority"));
+    await user.click(bar.getByLabelText("Urgent"));
+    await waitFor(() => expect(screen.queryByText("Alpha todo")).toBeNull());
+    expect(screen.getByText("Beta done")).toBeInTheDocument();
+    // Editing the bar never writes a view.
+    expect(engine.write).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole("button", { name: "Save as view" }));
+    await user.type(screen.getByLabelText("View name"), "Urgent only");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const item = engine.write.mock.calls[0]![0] as {
+      fn: string;
+      scopeKey: string;
+      args: { name: string; filters: unknown; display: unknown };
+    };
+    expect(item.fn).toBe("views:createView");
+    expect(item.scopeKey).toBe(USER_SCOPE);
+    expect(item.args.name).toBe("Urgent only");
+    expect(item.args.filters).toEqual({ v: 1, teams: [TEAM_ID], priority: [1] });
+    expect(item.args.display).toMatchObject({ groupBy: "status", orderBy: "manual" });
+    await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ view: expect.any(String) }));
+  });
+
+  it("archives the selected view and goes back to All issues", async () => {
+    const store = await warm([todo, done], [{ id: "mine" }]);
+    const onSearchChange = vi.fn();
+    const { engine } = renderInSync(
+      <Screen initialView="mine" onSearchChange={onSearchChange} />,
+      store,
+    );
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Archive" }));
+    await user.click(screen.getByRole("button", { name: "Confirm archive" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(engine.write.mock.calls[0]![0]).toMatchObject({ fn: "views:archiveView" });
+    await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ view: "all-issues" }));
+  });
+});
