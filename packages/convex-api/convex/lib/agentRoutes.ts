@@ -43,6 +43,22 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: [],
   },
   {
+    name: "issues.list",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesList,
+    handlerName: "agentApi:issuesList",
+    models: ["model/access:requireKeyScope", "model/agentIssues:listTeamIssuesPage"],
+  },
+  {
+    name: "issues.get",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesGet,
+    handlerName: "agentApi:issuesGet",
+    models: ["model/access:requireKeyScope", "model/agentIssues:getIssueForAgent"],
+  },
+  {
     name: "leases.renew",
     kind: "write",
     scope: "lease",

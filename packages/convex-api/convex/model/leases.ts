@@ -7,7 +7,7 @@ import { canRead, canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadIssue, type OperationMeta } from "./issues";
-import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
+import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
 const MINUTE = 60_000;
 const DEFAULT_TTL_MINUTES = 15;
@@ -66,7 +66,7 @@ export function validateRunUrl(value?: string): string | undefined {
 
 /** The issue's live (not archived) lease row, or `null`. */
 export async function findLeaseRow(
-  ctx: Pick<WriteCtx, "db">,
+  ctx: Pick<ReadCtx, "db">,
   access: Access,
   issueId: string,
 ): Promise<Doc<"issueLeases"> | null> {

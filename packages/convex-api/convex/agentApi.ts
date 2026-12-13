@@ -3,6 +3,13 @@ import { agentMutation, agentQuery } from "./lib/agentGuard";
 import { requireRouteScope } from "./lib/agentRoutes";
 import { appError } from "./lib/errors";
 import type { Access } from "./lib/guard";
+import { statusCategoryValidator } from "./lib/validators";
+import {
+  getIssueForAgent,
+  listTeamIssuesPage,
+  type IssueForAgent,
+  type IssuePage,
+} from "./model/agentIssues";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
 import { requireLogicalId, type WriteCtx } from "./model/shared";
@@ -62,6 +69,29 @@ export const whoami = agentQuery({
       teams,
       ...(key?.expiresAt === undefined ? {} : { keyExpiresAt: key.expiresAt }),
     };
+  },
+});
+
+/** A page of a team's live issues, by team key, in sort-key order. */
+export const issuesList = agentQuery({
+  args: {
+    teamKey: v.string(),
+    statusCategory: v.optional(statusCategoryValidator),
+    cursor: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<IssuePage> => {
+    requireRouteScope(ctx.access, "issues.list");
+    return await listTeamIssuesPage(ctx, ctx.access, args);
+  },
+});
+
+/** One issue by key with its lease holder, description (ProseMirror JSON) and branch name. */
+export const issuesGet = agentQuery({
+  args: { key: v.string() },
+  handler: async (ctx, args): Promise<IssueForAgent> => {
+    requireRouteScope(ctx.access, "issues.get");
+    return await getIssueForAgent(ctx, ctx.access, args);
   },
 });
 

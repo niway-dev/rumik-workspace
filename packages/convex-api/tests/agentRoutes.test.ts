@@ -199,6 +199,8 @@ describe("AC7: the route table", () => {
 
 /** A body of the right shape for each route, so the scope check (not argument validation) answers. */
 const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
+  "issues.list": () => ({ teamKey: "TMA" }),
+  "issues.get": () => ({ key: "RMK-1" }),
   "leases.renew": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

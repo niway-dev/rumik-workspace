@@ -621,7 +621,7 @@ export async function archiveIssue(
   return null;
 }
 
-async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
+export async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
   const team = await loadTeam(ctx, access, teamId);
   if (!canRead(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No read access to this team");
