@@ -1,15 +1,6 @@
 import { useState } from "react";
-import {
-  useViewActions,
-  useViewEvalContext,
-  useViews,
-  type BoardItem,
-  type LabelRow,
-  type MemberRow,
-  type StatusRow,
-  type ViewEvalState,
-} from "@rumik/sync-react";
-import type { FilterBarProps, ViewSwitcherProps } from "@rumik/web-ui";
+import type { BoardItem, LabelRow, MemberRow, StatusRow } from "./draft-overlay";
+import { useViewActions, useViewEvalContext, useViews, type ViewEvalState } from "./views";
 import {
   DEFAULT_SELECTION,
   PRESET_LABELS,
@@ -23,11 +14,35 @@ import {
   presetOf,
   resolveSelection,
   type FilterBarField,
+  type FilterGroupSpec,
   type ViewDisplay,
   type ViewFiltersV1,
   type ViewGroup,
   type ViewSelection,
 } from "@rumik/domain/views";
+
+/**
+ * What the view switcher draws. These two shapes are the props of `ViewSwitcher` and `FilterBar`
+ * in `@rumik/web-ui`, which this package must not import; the apps spread them into the
+ * components, and the type-check of each app proves the two stay equal.
+ */
+export type TeamViewSwitcher = {
+  presets: readonly { id: string; label: string }[];
+  views: readonly { id: string; label: string; newer: boolean }[];
+  selectedId: string;
+  ready: boolean;
+  canSave: boolean;
+  onSelect(id: string): void;
+  onSave(name: string): Promise<void>;
+  onRename(id: string, name: string): Promise<void>;
+  onArchive(id: string): Promise<void>;
+};
+
+export type TeamFilterBar = {
+  groups: readonly FilterGroupSpec[];
+  onChange(field: string, selected: string[]): void;
+  onClear(): void;
+};
 
 export const AGENT_LEASES_EMPTY = "No issue is held by an agent right now.";
 
@@ -37,7 +52,7 @@ export type TeamViewsInput = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
-  /** `?view=`: a preset id or a saved view's row id. */
+  /** The view the screen was opened on: a preset id or a saved view's row id (a URL or a tab). */
   view: string | undefined;
   onSelect(view: string): void;
 };
@@ -51,8 +66,8 @@ export type TeamViewsState = {
   /** A saved view made by a newer version: no rows, no edits. */
   newer: boolean;
   evalState: ViewEvalState;
-  switcher: ViewSwitcherProps;
-  filterBar: FilterBarProps;
+  switcher: TeamViewSwitcher;
+  filterBar: TeamFilterBar;
 };
 
 const BAR_KEEPS = new Set(["v", "teams"]);
@@ -95,7 +110,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   const differs = !base.newer && !filtersEqual(filters, base.filters);
   const canSave = differs && (selection.kind === "preset" || !isEmptyDraft(filters));
 
-  const switcher: ViewSwitcherProps = {
+  const switcher: TeamViewSwitcher = {
     presets: TEAM_SCREEN_PRESET_IDS.map((id) => ({ id, label: PRESET_LABELS[id] })),
     views: views.map((row) => ({ id: row.id, label: row.name, newer: row.state === "newer" })),
     selectedId: selection.id,
@@ -113,7 +128,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     },
   };
 
-  const filterBar: FilterBarProps = {
+  const filterBar: TeamFilterBar = {
     groups: filterGroupsOf(filters, {
       statuses,
       members: members.map((member) => ({ id: member.memberId, name: member.displayName })),

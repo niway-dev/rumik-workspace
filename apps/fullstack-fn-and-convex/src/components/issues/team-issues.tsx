@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import {
+  AGENT_LEASES_EMPTY,
   copyIssueBranch,
   isCopyBranchShortcut,
   leasesByIssue,
@@ -14,7 +15,11 @@ import {
   useReplicaRows,
   useScopeReady,
   useSyncEngine,
+  useTeamViews,
   useWarmScope,
+  viewRows,
+  type TeamViewsState,
+  type ViewRows,
 } from "@rumik/sync-react";
 import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -34,13 +39,6 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
-import {
-  AGENT_LEASES_EMPTY,
-  useTeamViews,
-  viewRows,
-  type TeamViewsState,
-  type ViewRows,
-} from "@/components/issues/team-views";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
 import { errorMessage } from "@/lib/convex-errors";
