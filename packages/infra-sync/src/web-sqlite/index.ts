@@ -8,6 +8,9 @@ export {
 } from "./sqlite-replica-core";
 export type { ReplicaPragmas, SqliteReplicaCoreOptions } from "./sqlite-replica-core";
 export type { Oo1DatabaseLike } from "./sql-db";
+export { SQLITE_FULL, isSqliteFull } from "./sql-db";
+export { rescueQueue, restoreQueue } from "./rescue";
+export type { RescuedQueue } from "./rescue";
 export { ChangeCoalescer } from "./change-coalescer";
 export { LeaderChangedError, ReplicaRetiredError, WorkerClosedError } from "./errors";
 export { LeaderEndpoint } from "./leader-endpoint";
@@ -48,3 +51,13 @@ export { RpcLocalStore, dispatchStoreCall } from "./rpc-local-store";
 export { WorkerSqliteLocalStore } from "./worker-sqlite-local-store";
 export type { WorkerSqliteLocalStoreOptions } from "./worker-sqlite-local-store";
 export type { WorkerEvent, WorkerRequest } from "./worker-protocol";
+export {
+  clearLegacyIdbOutbox,
+  legacyOutboxLockName,
+  migrateLegacyIdbOutbox,
+} from "./legacy-idb-outbox";
+export type {
+  LegacyLockManager,
+  LegacyMigrationOptions,
+  LegacyMigrationResult,
+} from "./legacy-idb-outbox";

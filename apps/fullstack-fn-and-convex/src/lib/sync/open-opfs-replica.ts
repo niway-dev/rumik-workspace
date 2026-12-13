@@ -1,6 +1,13 @@
 // Runs inside the Dedicated Worker, after the Web Lock is held. The only module that loads the
 // SQLite WASM for the real replica; `sqlite.worker.ts` imports it lazily.
-import { SqliteReplicaCore, type Oo1DatabaseLike } from "@rumik/infra-sync/web-sqlite";
+import {
+  CorruptReplicaError,
+  SqliteReplicaCore,
+  rescueQueue,
+  restoreQueue,
+  type Oo1DatabaseLike,
+  type RescuedQueue,
+} from "@rumik/infra-sync/web-sqlite";
 import type { OpenedReplica } from "./sqlite-worker-host";
 
 /** The part of the module `@sqlite.org/sqlite-wasm` returns that the replica uses. */
@@ -11,6 +18,8 @@ export type Sqlite3Like = {
 export type SahPoolLike = {
   OpfsSAHPoolDb: new (filename: string) => Oo1DatabaseLike;
   pauseVfs(): Promise<unknown> | unknown;
+  /** Empties every file of this pool and keeps the VFS installed (`removeVfs` would unregister it). */
+  wipeFiles(): Promise<unknown> | unknown;
 };
 
 const DB_FILE = "/replica.db";
@@ -53,7 +62,12 @@ export async function openReplicaOnSqlite(
   const installed = pool;
   let core: SqliteReplicaCore;
   try {
-    core = SqliteReplicaCore.open(new installed.OpfsSAHPoolDb(DB_FILE));
+    try {
+      core = SqliteReplicaCore.open(new installed.OpfsSAHPoolDb(DB_FILE));
+    } catch (error) {
+      if (!(error instanceof CorruptReplicaError)) throw error;
+      core = await resetCorruptReplica(installed);
+    }
   } catch (error) {
     // `SqliteReplicaCore.open` already closed the database; the pool still holds its handles.
     await Promise.resolve(installed.pauseVfs()).catch(() => undefined);
@@ -68,6 +82,27 @@ export async function openReplicaOnSqlite(
       await Promise.resolve(installed.pauseVfs()).catch(() => undefined);
     },
   };
+}
+
+/**
+ * The file is not a readable database (`SQLITE_CORRUPT` / `SQLITE_NOTADB`, never a busy lock or
+ * a newer schema): read what the outbox still holds, empty this profile's pool, open a fresh
+ * database and put the rescued writes back. The engine bootstraps the rows again from Convex.
+ */
+async function resetCorruptReplica(pool: SahPoolLike): Promise<SqliteReplicaCore> {
+  let rescued: RescuedQueue = { outbox: [], rejected: [] };
+  try {
+    rescued = rescueQueue(new pool.OpfsSAHPoolDb(DB_FILE));
+  } catch (error) {
+    console.warn("The corrupt replica's queued writes could not be read", error);
+  }
+  await pool.wipeFiles();
+  const core = SqliteReplicaCore.open(new pool.OpfsSAHPoolDb(DB_FILE));
+  const restored = await restoreQueue(core, rescued);
+  console.warn(
+    `The replica file was corrupt and was reset; ${restored} queued write(s) were rescued`,
+  );
+  return core;
 }
 
 /** The real entry: loads the WASM, then opens the replica on OPFS. */

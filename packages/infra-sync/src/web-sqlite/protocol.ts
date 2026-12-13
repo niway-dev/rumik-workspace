@@ -1,5 +1,5 @@
 import type { ILocalStore, LocalBatch, LocalRow, OutboxItem } from "@rumik/domain/repositories";
-import { CorruptReplicaError, NewerSchemaError } from "./errors";
+import { CorruptReplicaError, NewerSchemaError, WorkerClosedError } from "./errors";
 
 /** Bumped by any change a tab running the previous build cannot read. */
 export const PROTOCOL_VERSION = 1;
@@ -163,6 +163,8 @@ export type SerializedError = {
   message: string;
   userVersion?: number;
   supportedVersion?: number;
+  /** The SQLite result code, when the error carries one (`SQLITE_FULL` is told apart by it). */
+  resultCode?: number;
 };
 
 export function serializeError(error: unknown): SerializedError {
@@ -174,7 +176,14 @@ export function serializeError(error: unknown): SerializedError {
       supportedVersion: error.supportedVersion,
     };
   }
-  if (error instanceof Error) return { name: error.name, message: error.message };
+  if (error instanceof Error) {
+    const resultCode = (error as { resultCode?: unknown }).resultCode;
+    return {
+      name: error.name,
+      message: error.message,
+      ...(typeof resultCode === "number" ? { resultCode } : {}),
+    };
+  }
   return { name: "Error", message: String(error) };
 }
 
@@ -185,8 +194,13 @@ export function deserializeError(serialized: SerializedError): Error {
   if (serialized.name === "CorruptReplicaError") {
     return new CorruptReplicaError(new Error(serialized.message));
   }
+  // A call the worker answered after giving up: the tab replays it on the next store.
+  if (serialized.name === "WorkerClosedError") return new WorkerClosedError(serialized.message);
   const error = new Error(serialized.message);
   error.name = serialized.name;
+  if (serialized.resultCode !== undefined) {
+    (error as { resultCode?: number }).resultCode = serialized.resultCode;
+  }
   return error;
 }
 
