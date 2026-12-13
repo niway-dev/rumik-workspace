@@ -1,5 +1,4 @@
 import { newLogicalId } from "@rumik/domain/scope";
-import { allIssuesPreset } from "@rumik/domain/views";
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
 import { code, feedSetup } from "./feed";
@@ -9,7 +8,7 @@ const display = { layout: "list", groupBy: "none", orderBy: "manual" } as const;
 /** A seeded workspace plus helpers to write views as any seeded person. */
 async function setup() {
   const f = await feedSetup();
-  const { t, s, w } = f;
+  const { t, w } = f;
   type Caller = ReturnType<typeof f.as>;
   const createView = async (
     who: Caller,

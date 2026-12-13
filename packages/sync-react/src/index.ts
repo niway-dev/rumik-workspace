@@ -22,9 +22,15 @@ export {
   branchNameOf,
   copyIssueBranch,
   isCopyBranchShortcut,
+  planBranchCopyMigration,
   useAutoStartOnBranchCopy,
 } from "./branch-copy";
-export type { CopyBranchInput, CopyBranchResult } from "./branch-copy";
+export type {
+  BranchCopyMigration,
+  BranchCopyMigrationInput,
+  CopyBranchInput,
+  CopyBranchResult,
+} from "./branch-copy";
 export {
   buildBoard,
   draftSummary,

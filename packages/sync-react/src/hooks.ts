@@ -98,7 +98,7 @@ export function useSyncStatus(): SyncStatus {
 const NO_ITEMS: RejectedItem[] = [];
 
 /** Tables whose optimistic rows carry the `pendingOperationId` of the write that made them. */
-const OPTIMISTIC_DRAFT_TABLES = ["changesets", "changesetOps"];
+const OPTIMISTIC_DRAFT_TABLES = ["changesets", "changesetOps", "memberPrefs"];
 
 export function useRejected(): {
   items: RejectedItem[];
