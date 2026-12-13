@@ -117,12 +117,17 @@ describe("IssueDateFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ dueDate: "2026-12-22" });
   });
 
-  it("clears a date with its clear button and by emptying the input (AC25)", () => {
+  it("clears a date only with its clear button (AC25)", () => {
     const onChange = setup("2026-12-15", "2026-12-20");
     fireEvent.click(screen.getByRole("button", { name: "Clear start date" }));
     expect(onChange).toHaveBeenLastCalledWith({ startDate: null });
+  });
+
+  it("does not save a half-typed date as a cleared one", () => {
+    const onChange = setup("2026-12-15", "2026-12-20");
+    // A browser reports "" while the day segment is being retyped.
     fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "" } });
-    expect(onChange).toHaveBeenLastCalledWith({ dueDate: null });
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("hides the clear button of an empty date", () => {

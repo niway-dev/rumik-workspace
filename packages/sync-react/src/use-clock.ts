@@ -8,7 +8,7 @@ export type Clock = {
   today: string;
 };
 
-type Reading = Clock & { leaseKey: string };
+type Reading = Clock & { leaseKey: string; zone: string };
 
 /**
  * The day a screen draws, kept fresh without scheduling local midnight: it re-reads the clock every
@@ -23,6 +23,7 @@ export function useClock(zone: string, leaseExpiries: readonly number[]): Clock 
     return {
       nowMs,
       today: civilDateInZone(nowMs, zone),
+      zone,
       leaseKey: leaseExpiries.map((expiresAt) => leaseMinutesLeft(expiresAt, nowMs) ?? 0).join(","),
     };
     // `expiriesKey` stands for `leaseExpiries`: a new array with the same values reads the same.
@@ -33,7 +34,11 @@ export function useClock(zone: string, leaseExpiries: readonly number[]): Clock 
   const tick = useCallback(() => {
     setReading((previous) => {
       const next = read();
-      return next.today === previous.today && next.leaseKey === previous.leaseKey ? previous : next;
+      return next.zone === previous.zone &&
+        next.today === previous.today &&
+        next.leaseKey === previous.leaseKey
+        ? previous
+        : next;
     });
   }, [read]);
 
@@ -52,5 +57,6 @@ export function useClock(zone: string, leaseExpiries: readonly number[]): Clock 
     };
   }, [tick]);
 
-  return reading;
+  // A new zone must not draw one render of the old zone's day before the effect re-reads.
+  return reading.zone === zone ? reading : read();
 }

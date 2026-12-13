@@ -54,7 +54,7 @@ export function IssueDateFields({
   const [rejected, setRejected] = useState<{ field: Field; value: string } | null>(null);
 
   const commit = (field: Field, value: string) => {
-    const next = value === "" ? null : value;
+    const next = value;
     const start = field === "startDate" ? next : startDate;
     const due = field === "dueDate" ? next : dueDate;
     if (start !== null && due !== null && start > due) {
@@ -78,7 +78,10 @@ export function IssueDateFields({
         type="date"
         disabled={disabled}
         value={shown(field, stored)}
-        onChange={(event) => commit(field, event.target.value)}
+        onChange={(event) => {
+          // A browser reports "" while a half-typed date is incomplete; only the Clear button clears.
+          if (event.target.value !== "") commit(field, event.target.value);
+        }}
         {...stylex.props(styles.input)}
       />
       {stored !== null || rejected?.field === field ? (
