@@ -1,0 +1,739 @@
+import { scopeKey, type ScopeKey } from "@rumik/domain/scope";
+import type { Doc } from "../_generated/dataModel";
+import { slugFromTitle, validateDocIcon, validateDocTags, validateDocTitle } from "../lib/docNames";
+import { appError } from "../lib/errors";
+import { appendOperationWith, type Access } from "../lib/guard";
+import { canRead, canWrite, docScopeWritable } from "../lib/policy";
+import { toLogicalRow } from "../lib/rootKinds";
+import { requireMemberActor } from "./access";
+import { loadFolder, requireDocScope } from "./docFolders";
+import { recordDocRevision } from "./docBodies";
+import { operationMeta, type OperationMeta } from "./issues";
+import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+
+type DocRow = Doc<"docs">;
+export type DocStatus = DocRow["status"];
+const DOC_STATUS_VALUES: readonly string[] = ["draft", "in_review", "published", "deprecated"];
+
+/** What the caller can do with a doc: its scope's write rule, an `edit` grant, or a `view` grant. */
+export type DocAccessLevel = "write" | "edit" | "view";
+
+export type DocView = Omit<DocRow, "_id" | "_creationTime" | "otSession"> & {
+  key: string;
+  access: DocAccessLevel;
+  otSession?: { epoch: number; baseBodyRev: number; activeUntil: number };
+};
+
+export const docKey = (number: number): string => `DOC-${number}`;
+
+/** The role the caller's teams hold on a `team:` doc through grants (read through the guarded db). */
+async function grantRoleOf(
+  ctx: ReadCtx,
+  access: Access,
+  doc: DocRow,
+): Promise<"edit" | "view" | null> {
+  if (!doc.scopeKey.startsWith("team:")) return null;
+  let best: "edit" | "view" | null = null;
+  for (const teamId of access.teamIds) {
+    const grant = await ctx.db
+      .query("docGrants")
+      .withIndex("by_ws_doc_grantee", (q) =>
+        q.eq("workspaceId", doc.workspaceId).eq("docId", doc.id).eq("granteeTeamId", teamId),
+      )
+      .first();
+    if (grant !== null && grant.archivedAt === undefined) {
+      if (grant.role === "edit") return "edit";
+      best = "view";
+    }
+  }
+  return best;
+}
+
+async function toDocView(ctx: ReadCtx, access: Access, doc: DocRow): Promise<DocView> {
+  const level: DocAccessLevel = canWrite(access, doc.scopeKey)
+    ? "write"
+    : (await grantRoleOf(ctx, access, doc)) === "edit"
+      ? "edit"
+      : "view";
+  return {
+    ...(toLogicalRow("docs", doc) as Omit<DocView, "key" | "access">),
+    key: docKey(doc.number),
+    access: level,
+  };
+}
+
+/** The doc the caller can read (its scope or an active grant), else `NOT_FOUND`. */
+export async function loadDoc(ctx: ReadCtx, access: Access, docId: string): Promise<DocRow> {
+  const row = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", docId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) {
+    throw appError("NOT_FOUND", "Document not found");
+  }
+  return row;
+}
+
+/**
+ * The scope's own write rule, before any change to the doc itself. An `edit` grantee fails here,
+ * and so does a `view` grantee: a grant opens the body and the comments only, never `scopeKey`,
+ * `folderId`, `archivedAt`, `ownerMemberId`, `title`, `status` or the grants.
+ */
+function requireDocWrite(access: Access, doc: DocRow): void {
+  docScopeWritable(access, doc);
+}
+
+function requireStatus(value: string): DocStatus {
+  if (!DOC_STATUS_VALUES.includes(value)) {
+    throw appError("VALIDATION", "status must be draft, in_review, published or deprecated", {
+      field: "status",
+    });
+  }
+  return value as DocStatus;
+}
+
+async function requireOwner(ctx: ReadCtx, access: Access, memberId: string): Promise<void> {
+  const member = await ctx.db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", memberId))
+    .first();
+  if (member === null || member.workspaceId !== access.workspaceId || member.status !== "active") {
+    throw appError("VALIDATION", "ownerMemberId must be an active member", {
+      field: "ownerMemberId",
+    });
+  }
+}
+
+export type DocCreateInput = {
+  docId: string;
+  scopeKey: string;
+  folderId?: string;
+  title: string;
+  icon?: string;
+  tags?: string[];
+  status?: string;
+};
+
+export async function createDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: DocCreateInput & { operationId: string },
+): Promise<{ docId: string; number: number; key: string; rev: number }> {
+  const scope = await requireDocScope(ctx, access, input.scopeKey);
+  docScopeWritable(access, {
+    id: input.docId,
+    workspaceId: access.workspaceId,
+    scopeKey: scope,
+    createdBy: access.actor,
+  });
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "doc",
+    rootId: input.docId,
+    scopeKey: scope,
+  });
+  if (replay !== null) {
+    const number = (replay.patch as { number: number }).number;
+    return { docId: input.docId, number, key: docKey(number), rev: 1 };
+  }
+  requireLogicalId(input.operationId, "operationId");
+  requireLogicalId(input.docId, "docId");
+  return await applyDocCreate(ctx, access, input, operationMeta(access, input.operationId));
+}
+
+export async function applyDocCreate(
+  ctx: WriteCtx,
+  access: Access,
+  input: DocCreateInput,
+  meta: OperationMeta,
+): Promise<{ docId: string; number: number; key: string; rev: number }> {
+  const scope = await requireDocScope(ctx, access, input.scopeKey);
+  const title = validateDocTitle(input.title);
+  const icon = input.icon === undefined ? undefined : validateDocIcon(input.icon);
+  const tags = validateDocTags(input.tags ?? []);
+  const status = requireStatus(input.status ?? "draft");
+  if (input.folderId !== undefined) {
+    const folder = await loadFolder(ctx, access, input.folderId);
+    if (folder.scopeKey !== scope || folder.archivedAt !== undefined) {
+      throw appError("VALIDATION", "The folder is not in this scope", { field: "folderId" });
+    }
+  }
+  const known = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
+    .first();
+  if (known !== null) throw appError("CONFLICT", "docId is already used", { field: "docId" });
+
+  const number = await ctx.sys.allocateDocNumber();
+  const now = Date.now();
+  const row = {
+    id: input.docId,
+    workspaceId: access.workspaceId,
+    scopeKey: scope,
+    rev: 1,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: meta.actor,
+    number,
+    ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
+    title,
+    slug: slugFromTitle(title),
+    ...(icon === undefined ? {} : { icon }),
+    status,
+    ownerMemberId: access.member.id,
+    tags,
+    ...(status === "published" ? { publishedAt: now } : {}),
+    otEpoch: 0,
+  };
+  await ctx.db.insert("docs", row);
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "create",
+    scopeKey: scope,
+    rootKind: "doc",
+    rootId: row.id,
+    rootRev: 1,
+    entityKind: "doc",
+    entityId: row.id,
+    patch: row,
+  });
+  return { docId: row.id, number, key: docKey(number), rev: 1 };
+}
+
+export type DocPatch = {
+  title?: string;
+  icon?: string | null;
+  status?: string;
+  tags?: string[];
+  ownerMemberId?: string;
+};
+
+export async function updateDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string; patch: DocPatch },
+): Promise<{ rev: number }> {
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "doc",
+    rootId: doc.id,
+  });
+  if (replay !== null) return { rev: replay.rootRev ?? doc.rev };
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
+  const patch = input.patch;
+  if (Object.keys(patch).length === 0) {
+    throw appError("VALIDATION", "patch must change at least one field", { field: "patch" });
+  }
+
+  const set: Record<string, unknown> = {};
+  const opPatch: Record<string, unknown> = {};
+  const changed = (key: string, next: unknown, stored: unknown, opValue = next) => {
+    if (JSON.stringify(next) === JSON.stringify(stored)) return;
+    set[key] = next;
+    opPatch[key] = opValue;
+  };
+  if (patch.title !== undefined) {
+    const title = validateDocTitle(patch.title);
+    changed("title", title, doc.title);
+    changed("slug", slugFromTitle(title), doc.slug);
+  }
+  if (patch.icon !== undefined) {
+    const icon = patch.icon === null ? undefined : validateDocIcon(patch.icon);
+    changed("icon", icon, doc.icon, patch.icon);
+  }
+  if (patch.status !== undefined) {
+    const status = requireStatus(patch.status);
+    changed("status", status, doc.status);
+    if (status === "published" && doc.publishedAt === undefined) {
+      const publishedAt = Date.now();
+      set.publishedAt = publishedAt;
+      opPatch.publishedAt = publishedAt;
+    }
+  }
+  if (patch.tags !== undefined) changed("tags", validateDocTags(patch.tags), doc.tags);
+  if (patch.ownerMemberId !== undefined) {
+    await requireOwner(ctx, access, patch.ownerMemberId);
+    changed("ownerMemberId", patch.ownerMemberId, doc.ownerMemberId);
+  }
+  if (Object.keys(set).length === 0) return { rev: doc.rev };
+
+  const rev = doc.rev + 1;
+  const meta = operationMeta(access, input.operationId);
+  await ctx.db.patch(doc._id, { ...set, rev, updatedAt: Date.now() });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: opPatch,
+  });
+  if ("title" in set || "icon" in set || "status" in set) {
+    await ctx.sys.refreshDocGrantSnapshots(doc.id);
+  }
+  return { rev };
+}
+
+export async function archiveDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string },
+): Promise<null> {
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "archive",
+    rootKind: "doc",
+    rootId: doc.id,
+  });
+  if (replay !== null) return null;
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.archivedAt !== undefined) return null;
+
+  const now = Date.now();
+  const rev = doc.rev + 1;
+  const meta = operationMeta(access, input.operationId);
+  await ctx.db.patch(doc._id, { archivedAt: now, rev, updatedAt: now });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "archive",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: { archivedAt: now },
+  });
+  // An archived doc is unreadable to every grantee team and to any issue that pointed at it.
+  await ctx.sys.revokeDocGrants(doc.id);
+  await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  return null;
+}
+
+/**
+ * Moves the doc row to `toScope` in one mutation: the `exit` and `enter` operations, and one
+ * `pointer` for the body so its `headRev` belongs to the new scope's log (as `moveIssue` does).
+ * `set` adds fields to the row (and `cleared` names fields it drops); `bodyRev` also resets the
+ * body's `rev` (a publish restarts it at 1). Children follow the root's scope by themselves.
+ */
+async function moveDocScope(
+  ctx: WriteCtx,
+  access: Access,
+  doc: DocRow,
+  toScope: ScopeKey,
+  options: { set: Record<string, unknown>; cleared: string[]; bodyRev?: number },
+  meta: OperationMeta,
+): Promise<{ rev: number }> {
+  const fromScope = doc.scopeKey as ScopeKey;
+  const rev = doc.rev + 1;
+  const now = Date.now();
+  const set: Record<string, unknown> = { ...options.set, scopeKey: toScope, rev, updatedAt: now };
+  for (const field of options.cleared) set[field] = undefined;
+  await ctx.db.patch(doc._id, set);
+
+  const after: Record<string, unknown> = { ...doc, ...set };
+  for (const field of options.cleared) delete after[field];
+  const enterPatch = {
+    ...toLogicalRow("docs", after),
+    ...Object.fromEntries(options.cleared.map((field) => [field, null])),
+  };
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: `${meta.operationId}:exit`,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "exit",
+    scopeKey: fromScope,
+    fromScopeKey: fromScope,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: {},
+  });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "enter",
+    scopeKey: toScope,
+    fromScopeKey: fromScope,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: enterPatch,
+  });
+  const body = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  if (body !== null) {
+    const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+      source: meta.source,
+      onBehalfOf: meta.onBehalfOf,
+      kind: "pointer",
+      scopeKey: toScope,
+      rootKind: "doc",
+      rootId: doc.id,
+      rootRev: rev,
+      entityKind: "body",
+      entityId: doc.id,
+      patch: { child: "body" },
+    });
+    await ctx.db.patch(body._id, {
+      headRev: seq,
+      ...(options.bodyRev === undefined ? {} : { rev: options.bodyRev }),
+    });
+  }
+  return { rev };
+}
+
+/**
+ * Moves a doc to another folder, and (a member only) to another shared scope (`ws` or a team).
+ * Leaving a team scope revokes the doc's grants and clears the `specDocId` links that can no
+ * longer read it. `folderId: null` is the scope root; a scope change without a folder lands there.
+ */
+export async function moveDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: {
+    operationId: string;
+    docId: string;
+    folderId?: string | null;
+    toScopeKey?: string;
+  },
+): Promise<{ rev: number }> {
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const toScope =
+    input.toScopeKey === undefined || input.toScopeKey === doc.scopeKey
+      ? (doc.scopeKey as ScopeKey)
+      : await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
+  const scopeChanges = toScope !== doc.scopeKey;
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: scopeChanges ? "enter" : "update",
+    rootKind: "doc",
+    rootId: doc.id,
+    ...(scopeChanges ? { scopeKey: toScope } : {}),
+  });
+  if (replay !== null) return { rev: replay.rootRev ?? doc.rev };
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
+
+  if (scopeChanges) {
+    requireMemberActor(access);
+    if (doc.scopeKey.startsWith("user:") || toScope.startsWith("user:")) {
+      throw appError("VALIDATION", "A draft is published, not moved", { field: "toScopeKey" });
+    }
+    docScopeWritable(access, {
+      id: doc.id,
+      workspaceId: doc.workspaceId,
+      scopeKey: toScope,
+      createdBy: access.actor,
+    });
+  }
+  let folderId = scopeChanges ? undefined : doc.folderId;
+  if (input.folderId !== undefined) {
+    if (input.folderId === null) {
+      folderId = undefined;
+    } else {
+      const folder = await loadFolder(ctx, access, input.folderId);
+      if (folder.scopeKey !== toScope || folder.archivedAt !== undefined) {
+        throw appError("VALIDATION", "The folder is not in the destination scope", {
+          field: "folderId",
+        });
+      }
+      folderId = folder.id;
+    }
+  }
+  if (!scopeChanges && folderId === doc.folderId) return { rev: doc.rev };
+
+  const meta = operationMeta(access, input.operationId);
+  if (scopeChanges) {
+    const { rev } = await moveDocScope(
+      ctx,
+      access,
+      doc,
+      toScope,
+      {
+        set: folderId === undefined ? {} : { folderId },
+        cleared: folderId === undefined ? ["folderId"] : [],
+      },
+      meta,
+    );
+    await ctx.sys.revokeDocGrants(doc.id);
+    await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+    return { rev };
+  }
+  const rev = doc.rev + 1;
+  await ctx.db.patch(doc._id, { folderId, rev, updatedAt: Date.now() });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: { folderId: folderId ?? null },
+  });
+  return { rev };
+}
+
+/**
+ * Publishes a `user:` draft to `ws` or a team (a member only). Nothing of the draft era survives
+ * for a teammate: its revisions, revision bodies and comments are deleted, `otEpoch` goes up by one
+ * (so the OT component key `${docId}:${otEpoch}` is new), the body restarts at `rev: 1`, and one
+ * clean `publish` revision is written. The owner's changesets stay in the `user:` scope.
+ * (Clearing the OT component state itself is layer 7.4's: no OT session exists before it.)
+ */
+export async function publishDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string; toScopeKey: string; folderId?: string },
+): Promise<{ rev: number; otEpoch: number }> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  if (doc.scopeKey !== scopeKey.user(access.member.id)) {
+    throw appError("VALIDATION", "Only your own draft can be published", { field: "docId" });
+  }
+  const toScope = await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
+  if (toScope.startsWith("user:")) {
+    throw appError("VALIDATION", "toScopeKey must be the workspace or a team scope", {
+      field: "toScopeKey",
+    });
+  }
+  docScopeWritable(access, {
+    id: doc.id,
+    workspaceId: doc.workspaceId,
+    scopeKey: toScope,
+    createdBy: access.actor,
+  });
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "enter",
+    rootKind: "doc",
+    rootId: doc.id,
+    scopeKey: toScope,
+  });
+  if (replay !== null) return { rev: replay.rootRev ?? doc.rev, otEpoch: doc.otEpoch };
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
+  if (input.folderId !== undefined) {
+    const folder = await loadFolder(ctx, access, input.folderId);
+    if (folder.scopeKey !== toScope || folder.archivedAt !== undefined) {
+      throw appError("VALIDATION", "The folder is not in the destination scope", {
+        field: "folderId",
+      });
+    }
+  }
+
+  // 1. The draft era goes: revisions and their payloads, comments (and so their pointers' targets).
+  for (const row of await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+    .collect()) {
+    await ctx.db.delete(row._id);
+  }
+  for (const row of await ctx.db
+    .query("docRevisionBodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .collect()) {
+    await ctx.db.delete(row._id);
+  }
+  for (const row of await ctx.db
+    .query("comments")
+    .withIndex("by_root_created", (q) => q.eq("rootId", doc.id))
+    .collect()) {
+    await ctx.db.delete(row._id);
+  }
+
+  // 2. A new epoch, the new scope, `bodies.rev = 1`.
+  const otEpoch = doc.otEpoch + 1;
+  const now = Date.now();
+  const meta = operationMeta(access, input.operationId);
+  const { rev } = await moveDocScope(
+    ctx,
+    access,
+    doc,
+    toScope,
+    {
+      set: {
+        otEpoch,
+        publishedAt: doc.publishedAt ?? now,
+        ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
+      },
+      cleared: input.folderId === undefined && doc.folderId !== undefined ? ["folderId"] : [],
+      bodyRev: 1,
+    },
+    meta,
+  );
+  await ctx.db.patch(doc._id, { otSession: undefined });
+
+  // 3. One clean revision of the body as it stands.
+  const body = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  if (body !== null) {
+    await recordDocRevision(
+      ctx,
+      access,
+      { id: doc.id, otEpoch },
+      {
+        rev: 1,
+        contentJson: body.contentJson,
+        source: "publish",
+      },
+    );
+  }
+  return { rev, otEpoch };
+}
+
+export async function getDoc(
+  ctx: ReadCtx,
+  access: Access,
+  input: { docId: string },
+): Promise<DocView | null> {
+  const row = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
+    .first();
+  if (row === null || row.workspaceId !== access.workspaceId) return null;
+  return await toDocView(ctx, access, row);
+}
+
+const MAX_LISTED_DOCS = 1000;
+
+/** Docs of one scope the caller can read, newest number last; `folderId: null` lists the scope root. */
+export async function listDocs(
+  ctx: ReadCtx,
+  access: Access,
+  input: { scopeKey: string; folderId?: string | null; includeArchived?: boolean },
+): Promise<DocView[]> {
+  const scope = await requireDocScope(ctx, access, input.scopeKey);
+  if (!canRead(access, scope)) throw appError("FORBIDDEN", "No read access to this scope");
+  const rows =
+    input.folderId === undefined
+      ? await ctx.db
+          .query("docs")
+          .withIndex("by_ws_scope", (q) =>
+            q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
+          )
+          .take(MAX_LISTED_DOCS)
+      : await ctx.db
+          .query("docs")
+          .withIndex("by_ws_scope_folder", (q) =>
+            q
+              .eq("workspaceId", access.workspaceId)
+              .eq("scopeKey", scope)
+              .eq("folderId", input.folderId ?? undefined),
+          )
+          .take(MAX_LISTED_DOCS);
+  const live = rows
+    .filter((row) => input.includeArchived === true || row.archivedAt === undefined)
+    .sort((a, b) => a.number - b.number);
+  return await Promise.all(live.map((row) => toDocView(ctx, access, row)));
+}
+
+const PAGE_SIZE = 50;
+
+export type PageResult<T> = { page: T[]; isDone: boolean; continueCursor: string };
+
+/** The docs whose body links to `targetId` (a doc or an issue), 50 per page; unreadable docs are hidden. */
+export async function listBacklinks(
+  ctx: ReadCtx,
+  access: Access,
+  input: { targetId: string; cursor?: string | null },
+): Promise<
+  PageResult<{ docId: string; docKey: string; title: string; targetKey: string; label?: string }>
+> {
+  const result = await ctx.db
+    .query("docLinks")
+    .withIndex("by_ws_target", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("targetId", input.targetId),
+    )
+    .paginate({ numItems: PAGE_SIZE, cursor: input.cursor ?? null });
+  const page: Array<{
+    docId: string;
+    docKey: string;
+    title: string;
+    targetKey: string;
+    label?: string;
+  }> = [];
+  for (const link of result.page) {
+    const source = await ctx.db
+      .query("docs")
+      .withIndex("by_logical_id", (q) => q.eq("id", link.rootId))
+      .first();
+    if (source === null || source.archivedAt !== undefined) continue;
+    page.push({
+      docId: source.id,
+      docKey: docKey(source.number),
+      title: source.title,
+      targetKey: link.targetKey,
+      ...(link.label === undefined ? {} : { label: link.label }),
+    });
+  }
+  return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+}
+
+export type RevisionView = Omit<Doc<"docRevisions">, "_id" | "_creationTime">;
+
+/** Revision metadata of a doc, newest first, 50 per page: no payloads. */
+export async function listDocRevisions(
+  ctx: ReadCtx,
+  access: Access,
+  input: { docId: string; cursor?: string | null },
+): Promise<PageResult<RevisionView>> {
+  const doc = await loadDoc(ctx, access, input.docId);
+  const result = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+    .order("desc")
+    .paginate({ numItems: PAGE_SIZE, cursor: input.cursor ?? null });
+  return {
+    page: result.page.map(({ _id, _creationTime, ...rest }) => rest),
+    isDone: result.isDone,
+    continueCursor: result.continueCursor,
+  };
+}
+
+export async function getDocRevision(
+  ctx: ReadCtx,
+  access: Access,
+  input: { docId: string; revisionId: string },
+): Promise<{ revision: RevisionView; content: unknown }> {
+  const doc = await loadDoc(ctx, access, input.docId);
+  const revision = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.revisionId))
+    .first();
+  if (revision === null || revision.rootId !== doc.id) {
+    throw appError("NOT_FOUND", "Revision not found");
+  }
+  const payload = await ctx.db
+    .query("docRevisionBodies")
+    .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+    .first();
+  if (payload === null) throw appError("NOT_FOUND", "Revision not found");
+  const { _id, _creationTime, ...meta } = revision;
+  return { revision: meta, content: JSON.parse(payload.contentJson) as unknown };
+}

@@ -184,7 +184,7 @@ export async function teamCanReadDoc(
   return grant !== null && grant.archivedAt === undefined;
 }
 
-type DocAccessRow = { id: string; workspaceId: string; scopeKey: string; createdBy?: Actor };
+export type DocAccessRow = { id: string; workspaceId: string; scopeKey: string; createdBy?: Actor };
 
 /** A `user:` doc reads like a changeset; a `ws:` or `team:` doc also through a grant. */
 async function docReadable(rawDb: DatabaseReader, a: Access, row: DocAccessRow): Promise<boolean> {
@@ -195,7 +195,7 @@ async function docReadable(rawDb: DatabaseReader, a: Access, row: DocAccessRow):
 }
 
 /** The scope's own write rule for a doc (a grant is not included). */
-function docScopeWritable(a: Access, row: DocAccessRow): true {
+export function docScopeWritable(a: Access, row: DocAccessRow): true {
   if (isUserScope(row.scopeKey)) return allowDraftWrite(a, row);
   const ok =
     a.actor.kind === "member"

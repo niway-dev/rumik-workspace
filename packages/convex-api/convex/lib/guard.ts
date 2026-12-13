@@ -17,6 +17,7 @@ import { mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
+import { refreshGrantSnapshots, revokeGrants } from "./docGrants";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 
@@ -234,6 +235,13 @@ export type Sys = {
   allocateIssueNumber(): Promise<number>;
   /** Returns the workspace's next `DOC-N` number and advances the counter; the counter row is created on first use. */
   allocateDocNumber(): Promise<number>;
+  /** Copies the doc's title, slug, icon and status into its active grants (raw db); returns how many changed. */
+  refreshDocGrantSnapshots(docId: string): Promise<number>;
+  /**
+   * Revokes the doc's active grants, or only the one for `granteeTeamId`: archived and scrubbed, with
+   * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
+   */
+  revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
   /** May the caller change the doc's body and comments (its scope's write rule, or an `edit` grant)? Raw db. */
   canWriteDoc(docId: string): Promise<boolean>;
   /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
@@ -332,6 +340,17 @@ function wrapCtx(
           }),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
         allocateDocNumber: () => allocateDocNumber(sysDb, access.workspaceId),
+        refreshDocGrantSnapshots: async (docId) => {
+          const doc = await db
+            .query("docs")
+            .withIndex("by_logical_id", (q) => q.eq("id", docId))
+            .first();
+          return doc !== null && doc.workspaceId === access.workspaceId
+            ? await refreshGrantSnapshots(db, sysDb, access, doc)
+            : 0;
+        },
+        revokeDocGrants: (docId, granteeTeamId) =>
+          revokeGrants(db, sysDb, access, docId, granteeTeamId),
         canWriteDoc: async (docId) => {
           const doc = await db
             .query("docs")
