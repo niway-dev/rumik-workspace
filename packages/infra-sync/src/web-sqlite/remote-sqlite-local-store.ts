@@ -126,6 +126,7 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
     if (this.pingTimer !== null) clearTimeout(this.pingTimer);
     this.pingTimer = null;
     this.channel.onmessage = null;
+    this.channel.close();
     for (const [reqId, pending] of this.pending) {
       this.pending.delete(reqId);
       pending.reject(error);

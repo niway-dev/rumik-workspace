@@ -158,9 +158,27 @@ async function openUserFolder(
     if (root === undefined) return null;
     const replicas = await root.getDirectoryHandle(OPFS_REPLICAS_ROOT);
     return { replicas, user: await replicas.getDirectoryHandle(userHash) };
-  } catch {
-    // No folder of this member: nothing was ever stored for them.
-    return null;
+  } catch (error) {
+    // No folder of this member: nothing was ever stored for them. Any other error is a failure
+    // the caller reports, so the marker stays and the wipe can run again.
+    if (error instanceof Error && error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+const REMOVE_ATTEMPTS = 3;
+
+/** A terminated worker's handles can take a moment to close: retry the delete a few times. */
+async function removeWithRetry(directory: OpfsDirectoryLike, name: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await directory.removeEntry(name, { recursive: true });
+      return;
+    } catch (error) {
+      const busy = error instanceof Error && error.name === "NoModificationAllowedError";
+      if (!busy || attempt >= REMOVE_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+    }
   }
 }
 
@@ -169,19 +187,24 @@ async function wipeUserFolders(
   userHash: string,
   result: SignOutWipeResult,
 ): Promise<void> {
-  const folders = await openUserFolder(options, userHash);
+  let folders: Awaited<ReturnType<typeof openUserFolder>>;
+  try {
+    folders = await openUserFolder(options, userHash);
+  } catch (error) {
+    result.failed.push({ wsHash: "", reason: describe(error) });
+    return;
+  }
   if (folders === null) return;
   const wsHashes: string[] = [];
   for await (const name of folders.user.keys()) wsHashes.push(name);
   for (const wsHash of wsHashes) {
     try {
       await withLock(options, lockNameOf(userHash, wsHash), () =>
-        folders.user.removeEntry(wsHash, { recursive: true }),
+        removeWithRetry(folders.user, wsHash),
       );
       result.wiped.push(wsHash);
     } catch (error) {
-      const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-      result.failed.push({ wsHash, reason });
+      result.failed.push({ wsHash, reason: describe(error) });
     }
   }
 }
@@ -191,14 +214,17 @@ async function removeUserFolder(
   userHash: string,
   result: SignOutWipeResult,
 ): Promise<void> {
-  const folders = await openUserFolder(options, userHash);
-  if (folders === null) return;
   try {
-    await folders.replicas.removeEntry(userHash, { recursive: true });
+    const folders = await openUserFolder(options, userHash);
+    if (folders === null) return;
+    await removeWithRetry(folders.replicas, userHash);
   } catch (error) {
-    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    result.failed.push({ wsHash: "", reason });
+    result.failed.push({ wsHash: "", reason: describe(error) });
   }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
 async function withLock<T>(

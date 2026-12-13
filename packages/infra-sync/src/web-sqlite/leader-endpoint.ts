@@ -72,6 +72,7 @@ export class LeaderEndpoint {
     this.closed = true;
     clearInterval(this.timer);
     this.channel.onmessage = null;
+    this.channel.close();
   }
 
   private beat(): void {

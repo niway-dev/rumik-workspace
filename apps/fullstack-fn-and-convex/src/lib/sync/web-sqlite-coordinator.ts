@@ -6,6 +6,7 @@ import {
   LEGACY_SIGN_OUT_CHANNEL,
   LeaderChangedError,
   LeaderEndpoint,
+  PROTOCOL_VERSION,
   RemoteSqliteLocalStore,
   ReplicaRetiredError,
   RpcLocalStore,
@@ -97,6 +98,21 @@ class FallbackStore extends MemoryLocalStore {
   override async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
     await super.enqueue(item, optimistic);
     if (optimistic !== undefined) this.optimistic.set(item.operationId, optimistic);
+  }
+
+  override async removeOutbox(operationId: string): Promise<void> {
+    await super.removeOutbox(operationId);
+    this.optimistic.delete(operationId);
+  }
+
+  override async reject(
+    item: OutboxItem,
+    code: string,
+    message: string,
+    rejectedAt: number,
+  ): Promise<void> {
+    await super.reject(item, code, message, rejectedAt);
+    this.optimistic.delete(item.operationId);
   }
 }
 
@@ -219,10 +235,19 @@ export class WebSqliteCoordinator {
     const keys = await profileKeysOf(options.profile);
     if (isProfileRetired(options.storage ?? null, keys.userHash)) throw new ReplicaRetiredError();
     const coordinator = new WebSqliteCoordinator(options, keys);
-    coordinator.listenForSignOut();
-    options.pageEvents?.addEventListener("pagehide", coordinator.onPageHide);
-    options.pageEvents?.addEventListener("pageshow", coordinator.onPageShow);
-    coordinator.enterElection();
+    try {
+      coordinator.listenForSignOut();
+      options.pageEvents?.addEventListener("pagehide", coordinator.onPageHide);
+      options.pageEvents?.addEventListener("pageshow", coordinator.onPageShow);
+      coordinator.enterElection();
+    } catch (error) {
+      // A worker that cannot be created must not leave channels, listeners or timers behind.
+      options.pageEvents?.removeEventListener("pagehide", coordinator.onPageHide);
+      options.pageEvents?.removeEventListener("pageshow", coordinator.onPageShow);
+      coordinator.teardown(new ReplicaRetiredError());
+      coordinator.closeAuthChannels();
+      throw error;
+    }
     return coordinator;
   }
 
@@ -274,10 +299,8 @@ export class WebSqliteCoordinator {
         this.remote?.nudgeSync();
         return Promise.resolve();
       },
-      write: async (input) => {
-        await engine.write(input);
-        this.remote?.nudgeSync();
-      },
+      // The leader starts a sync pass when the follower's `enqueue` reaches it.
+      write: (input) => engine.write(input),
       getStatus: () =>
         this.runsEngine() ? engine.getStatus() : (this.remoteStatus ?? engine.getStatus()),
       subscribe: (listener) => {
@@ -300,14 +323,24 @@ export class WebSqliteCoordinator {
     this.applyEngine();
     const worker = this.worker;
     if (this.currentRole === "leader" && worker !== null) {
+      // Followers' calls stop being answered, so they wait and replay on the next leader instead
+      // of reaching a database that is closing.
+      this.endpoint?.close();
+      this.endpoint = null;
+      await this.engine?.idle().catch(() => undefined);
       const closed = new Promise<void>((resolve) => {
         this.closing = resolve;
       });
       worker.postMessage({ type: "close" } satisfies WorkerRequest);
-      const timeout = new Promise<void>((resolve) =>
-        setTimeout(resolve, this.options.closeTimeoutMs ?? 2000),
-      );
-      await Promise.race([closed, timeout]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, this.options.closeTimeoutMs ?? 2000);
+      });
+      try {
+        await Promise.race([closed, timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
     }
     this.teardown(new LeaderChangedError());
     this.options.pageEvents?.removeEventListener("pagehide", this.onPageHide);
@@ -352,8 +385,12 @@ export class WebSqliteCoordinator {
       onLeaderLost: () => {
         if (generation === this.generation) this.degrade("leader-lost");
       },
-      onProtocolMismatch: () => {
-        if (generation === this.generation) this.degrade("protocol-mismatch");
+      onProtocolMismatch: (theirVersion) => {
+        // A newer build leads: this older tab stops queuing, so it never takes over from it. An
+        // older leader is only waited out: this newer tab keeps its place in the queue.
+        if (generation === this.generation) {
+          this.degrade("protocol-mismatch", undefined, theirVersion > PROTOCOL_VERSION);
+        }
       },
     });
     // A fallback store that survived a suspend keeps serving until the election decides.
@@ -425,6 +462,8 @@ export class WebSqliteCoordinator {
       onFollowerWrite: () => void this.engine?.syncOnce(),
     });
     this.setRole("loading");
+    // A degraded tab's engine stops here: it must not run on memory while the replica opens.
+    this.applyEngine();
   }
 
   private async onReplicaOpen(): Promise<void> {
@@ -432,12 +471,17 @@ export class WebSqliteCoordinator {
     const endpoint = this.endpoint;
     if (store === null || endpoint === null) return;
     const generation = this.generation;
+    const stale = () => generation !== this.generation || this.currentRole === "retired";
     if (this.fallback !== null) {
       this.switcher.set(null);
+      // A sync pass that started on the memory store finishes before its items move.
+      await this.engine?.idle().catch(() => undefined);
+      if (stale()) return;
       try {
         await migrateFallback(this.fallback, store);
         this.fallback = null;
       } catch (error) {
+        if (stale()) return;
         // The items stay queued in memory; the next promotion tries again.
         console.warn("Queued changes could not move into the replica", error);
         this.degrade("open-failed", error);
@@ -467,12 +511,12 @@ export class WebSqliteCoordinator {
    * a worker crash the tab lets go of the lock and does not queue for it again; after a lost
    * leader or a protocol mismatch its lock request stays queued, and a later grant promotes it.
    */
-  private degrade(reason: DegradeReason, error?: unknown): void {
+  private degrade(reason: DegradeReason, error?: unknown, releaseLock = false): void {
     if (this.currentRole === "retired" || this.currentRole === "suspended") return;
     this.fallback ??= new FallbackStore();
     this.remote?.close(new LeaderChangedError());
     this.remote = null;
-    if (reason === "open-failed" || reason === "worker-error") {
+    if (releaseLock || reason === "open-failed" || reason === "worker-error") {
       this.generation += 1;
       this.endpoint?.close();
       this.endpoint = null;
@@ -559,6 +603,7 @@ export class WebSqliteCoordinator {
     this.worker = null;
     this.closing?.();
     this.closing = null;
+    this.lastBroadcastStatus = "";
   }
 
   /** `pagehide`: the leader terminates its worker synchronously; rollback and replay recover it. */
@@ -575,8 +620,14 @@ export class WebSqliteCoordinator {
   /** `pageshow` after the back/forward cache: the tab joins the election again. */
   private resume(): void {
     if (this.currentRole !== "suspended") return;
+    // The sign-out broadcast does not reach a tab frozen in the back/forward cache.
+    if (isProfileRetired(this.storage, this.keys.userHash)) {
+      void this.retire();
+      return;
+    }
     this.engineWanted = this.engineBeforeSuspend;
     this.enterElection();
+    this.applyEngine();
   }
 
   private listenForSignOut(): void {
@@ -607,8 +658,8 @@ async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<vo
   const queued = new Set((await to.listRejected()).map((rejected) => rejected.operationId));
   for (const rejected of await from.listRejected()) {
     if (queued.has(rejected.operationId)) continue;
+    // A rejected write has no optimistic row to bring: the engine already reverted it.
     const { code, message, rejectedAt, ...item } = rejected as RejectedItem;
-    await enqueueOnce(to, item, from.optimistic.get(item.operationId));
     await to.reject(item, code, message, rejectedAt);
   }
 }

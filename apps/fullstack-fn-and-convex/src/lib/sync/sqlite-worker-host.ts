@@ -6,6 +6,7 @@ import {
   dispatchStoreCall,
   isRpcMethod,
   serializeError,
+  WorkerClosedError,
   type WorkerEvent,
   type WorkerRequest,
 } from "@rumik/infra-sync/web-sqlite";
@@ -39,6 +40,8 @@ export function runSqliteWorker(
 ): void {
   const post = (event: WorkerEvent) => scope.postMessage(event);
   let started = false;
+  // Set the moment a `close` arrives: calls that come after it must not touch a closing database.
+  let closing = false;
   let replica: OpenedReplica | null = null;
   let failure: Error | null = null;
   let releaseLock: (() => void) | null = null;
@@ -77,6 +80,15 @@ export function runSqliteWorker(
   }
 
   function handleCall(request: Extract<WorkerRequest, { type: "call" }>): void {
+    if (closing) {
+      post({
+        type: "result",
+        id: request.id,
+        ok: false,
+        error: serializeError(new WorkerClosedError()),
+      });
+      return;
+    }
     chain = chain.then(async () => {
       await opened;
       try {
@@ -108,6 +120,7 @@ export function runSqliteWorker(
         handleCall(request);
         return;
       case "close":
+        closing = true;
         // After the calls already queued: the database closes with nothing half done.
         chain = chain.then(async () => {
           await opened;

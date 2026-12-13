@@ -32,12 +32,11 @@ export class ChangeCoalescer {
   }
 }
 
-/** A frame in a window, a short timeout elsewhere (workers, Node). */
+/**
+ * A short timeout, never `requestAnimationFrame`: the leader is often a background tab (the user
+ * works in a follower), and browsers pause frames there, which would stall every broadcast.
+ */
 function defaultSchedule(run: () => void): () => void {
-  if (typeof requestAnimationFrame === "function") {
-    const id = requestAnimationFrame(run);
-    return () => cancelAnimationFrame(id);
-  }
   const id = setTimeout(run, 16);
   return () => clearTimeout(id);
 }

@@ -306,7 +306,7 @@ describe("web SQLite coordinator", () => {
       expect(world.locks.queuedOwners(lock)).toEqual([]);
     });
 
-    it("a follower that hears another build degrades but keeps its place in the lock queue", async () => {
+    it("a follower that hears a newer build degrades and stops queuing for the lock", async () => {
       const { rpc, lock } = await channels();
       await world.tab("A");
       const b = await world.tab("B");
@@ -320,7 +320,70 @@ describe("web SQLite coordinator", () => {
       await settle();
       expect(b.coordinator.role).toBe("degraded");
       expect(b.degraded.map((entry) => entry.reason)).toEqual(["protocol-mismatch"]);
+      // An older tab must never take over from a newer leader.
+      expect(world.locks.queuedOwners(lock)).toEqual([]);
+    });
+
+    it("a follower that hears an older build degrades but keeps its place in the lock queue", async () => {
+      const { rpc, lock } = await channels();
+      await world.tab("A");
+      const b = await world.tab("B");
+      const intruder = world.network.factoryFor("past")(rpc);
+      intruder.postMessage({
+        protocolVersion: PROTOCOL_VERSION - 1,
+        type: "heartbeat",
+        leaderId: "p",
+        ready: true,
+      });
+      await settle();
+      expect(b.coordinator.role).toBe("degraded");
       expect(world.locks.queuedOwners(lock)).toEqual([b.workers[0]]);
+    });
+
+    it("moves a degraded tab's rejected writes without bringing back their optimistic rows", async () => {
+      await world.tab("A");
+      const b = await world.tab("B");
+      world.freeze("A");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(b.coordinator.role).toBe("degraded");
+      const item = {
+        operationId: "op-r",
+        fn: "issues:create",
+        args: { id: "r" },
+        scopeKey: "team:A",
+        createdAt: 1,
+        attempts: 1,
+      };
+      await b.coordinator.store.enqueue(item, issueRow("r"));
+      await b.coordinator.store.reject(item, "FORBIDDEN", "no", 2);
+
+      world.crash("A");
+      await settle();
+
+      expect(b.coordinator.role).toBe("leader");
+      expect((await world.disk().listRejected()).map((r) => r.operationId)).toEqual(["op-r"]);
+      expect(await world.disk().listOutbox()).toEqual([]);
+      expect(await world.disk().getRow("issues", "r")).toBeNull();
+    });
+
+    it("keeps a degraded tab's engine off while the replica opens, then restarts it on SQLite", async () => {
+      await world.tab("A");
+      const b = await world.tab("B");
+      world.freeze("A");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(b.transport.active).toBe(1);
+
+      let release: () => void = () => {};
+      world.openGate = new Promise<void>((resolve) => (release = resolve));
+      world.crash("A");
+      await settle();
+      expect(b.coordinator.role).toBe("loading");
+      expect(b.transport.active).toBe(0);
+
+      release();
+      await settle();
+      expect(b.coordinator.role).toBe("leader");
+      expect(b.transport.active).toBe(1);
     });
   });
 
@@ -336,6 +399,56 @@ describe("web SQLite coordinator", () => {
       expect(a.coordinator.role).toBe("leader");
       expect(a.transport.active).toBe(1);
       expect(a.workers).toHaveLength(2);
+    });
+
+    it("pageshow from the back/forward cache checks the sign-out marker before it spawns a worker", async () => {
+      const { keys } = await channels();
+      const a = await world.tab("A");
+      a.page.fire("pagehide");
+      world.storage.setItem(`rumik.sqlite.retired:${keys.userHash}`, "1");
+      a.page.fire("pageshow", { persisted: true });
+      await settle();
+      expect(a.coordinator.role).toBe("retired");
+      expect(a.workers).toHaveLength(1);
+      expect(world.opens).toBe(1);
+    });
+
+    it("pageshow restarts the engine of a tab that was degraded when it was frozen", async () => {
+      await world.tab("A");
+      const b = await world.tab("B");
+      world.freeze("A");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(b.transport.active).toBe(1);
+      b.page.fire("pagehide");
+      expect(b.transport.active).toBe(0);
+      b.page.fire("pageshow", { persisted: true });
+      await settle();
+      expect(b.transport.active).toBe(1);
+    });
+
+    it("a follower's write that is in flight while the leader closes gracefully is replayed on the next leader", async () => {
+      const a = await world.tab("A");
+      const b = await world.tab("B");
+      const closing = a.coordinator.close();
+      const pending = write(b, "1");
+      await settle();
+      await closing;
+      await settle();
+      await pending;
+      expect(b.coordinator.role).toBe("leader");
+      expect((await world.disk().listOutbox()).map((item) => item.operationId)).toEqual(["op-1"]);
+      expect(a.coordinator.role).toBe("retired");
+    });
+
+    it("leaves nothing running when the worker cannot be created", async () => {
+      const failing = world.tab("Z", {
+        createWorker: () => {
+          throw new Error("blocked by CSP");
+        },
+      });
+      await expect(failing).rejects.toThrow("blocked by CSP");
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it("refuses to open once the member signed out of this browser", async () => {

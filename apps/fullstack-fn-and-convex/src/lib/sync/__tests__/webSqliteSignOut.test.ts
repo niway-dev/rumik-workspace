@@ -6,6 +6,7 @@ import {
   authChannelNameOf,
   lockNameOf,
   userHashOf,
+  workspaceHashOf,
 } from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -25,7 +26,7 @@ class FakeDirectory implements OpfsDirectoryLike {
     if (child === undefined) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
     return child;
   }
-  async removeEntry(name: string): Promise<void> {
+  async removeEntry(name: string, _options?: { recursive?: boolean }): Promise<void> {
     if (!this.children.delete(name)) {
       throw Object.assign(new Error("not found"), { name: "NotFoundError" });
     }
@@ -49,6 +50,7 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
   let userA: string;
   let userB: string;
   let wsFolders: string[];
+  let realWs: string;
 
   beforeEach(async () => {
     await warmSqlite();
@@ -57,7 +59,9 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
     root = new FakeDirectory();
     userA = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
     userB = await userHashOf(OTHER.deploymentUrl, OTHER.userId);
-    wsFolders = ["ws-one", "ws-two"];
+    // The member's open workspace is one of the folders: its lock is really held by a worker.
+    realWs = await workspaceHashOf(PROFILE.workspaceId);
+    wsFolders = [realWs, "ws-two"];
     for (const ws of wsFolders) root.folder(OPFS_REPLICAS_ROOT).folder(userA).folder(ws);
     root.folder(OPFS_REPLICAS_ROOT).folder(userB).folder("ws-one");
   });
@@ -118,12 +122,15 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
       expect.objectContaining({ deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId }),
     );
     expect(cleared).toHaveBeenCalledTimes(1);
-    // Each workspace lock was taken by the wipe, after the workers let go.
-    for (const ws of wsFolders) {
-      expect(
-        world.locks.grants.filter((entry) => entry.name === lockNameOf(userA, ws)),
-      ).toHaveLength(1);
-    }
+    // The open workspace's lock went to the leader's worker first, then to the wipe, which waited
+    // for the worker to close its database. The other folder had no holder.
+    const owners = (ws: string) =>
+      world.locks.grants
+        .filter((entry) => entry.name === lockNameOf(userA, ws))
+        .map((entry) => entry.owner);
+    expect(owners(realWs)[0]).toBe(a.workers[0]);
+    expect(owners(realWs).at(-1)).toBe("A/main");
+    expect(owners("ws-two")).toEqual(["A/main"]);
     // The member's whole folder is gone, the other member's is intact and still led by its tab.
     const replicas = root.folder(OPFS_REPLICAS_ROOT);
     expect([...replicas.children.keys()]).toEqual([userB]);
@@ -150,13 +157,57 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
 
     const result = await run(wipe("A", { lockTimeoutMs: 500 }));
 
-    expect(result.wiped).toEqual(["ws-one"]);
+    expect(result.wiped).toEqual([realWs]);
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]?.wsHash).toBe("ws-two");
     expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userA)).toBe(true);
     expect(isProfileRetired(world.storage, userA)).toBe(true);
     // The abandoned request does not stay queued behind the stuck holder.
     expect(world.locks.queuedOwners(stuckName)).toEqual([]);
+  });
+
+  it("a follower tab can sign out while another tab leads: the wipe waits for the leader's worker", async () => {
+    const a = await world.tab("A");
+    const b = await world.tab("B");
+    const result = await run(wipe("B", { coordinator: b.coordinator }));
+    await settle();
+    expect(result.failed).toEqual([]);
+    expect(result.wiped.slice().sort()).toEqual(wsFolders.slice().sort());
+    // The leader heard the broadcast, closed its replica and let go; the wipe took the lock after.
+    expect(a.coordinator.role).toBe("retired");
+    expect(b.coordinator.role).toBe("retired");
+    const owners = world.locks.grants
+      .filter((entry) => entry.name === lockNameOf(userA, realWs))
+      .map((entry) => entry.owner);
+    expect(owners[0]).toBe(a.workers[0]);
+    expect(owners.at(-1)).toBe("B/main");
+  });
+
+  it("retries a delete the terminated worker's handles still block", async () => {
+    const folder = root.folder(OPFS_REPLICAS_ROOT).folder(userA);
+    const remove = folder.removeEntry.bind(folder);
+    let blocked = 2;
+    folder.removeEntry = async (name, options) => {
+      if (name === wsFolders[1] && blocked-- > 0) {
+        throw Object.assign(new Error("handles in use"), { name: "NoModificationAllowedError" });
+      }
+      return remove(name, options);
+    };
+    const result = await run(wipe("A"));
+    expect(result.failed).toEqual([]);
+    expect(result.wiped.slice().sort()).toEqual(wsFolders.slice().sort());
+  });
+
+  it("reports an OPFS error that is not 'not found' instead of pretending the wipe worked", async () => {
+    const result = await run(
+      wipe("A", {
+        getOpfsRoot: async () => {
+          throw Object.assign(new Error("denied"), { name: "SecurityError" });
+        },
+      }),
+    );
+    expect(result.failed).toEqual([{ wsHash: "", reason: "SecurityError: denied" }]);
+    expect(isProfileRetired(world.storage, userA)).toBe(true);
   });
 
   it("works without OPFS and without a coordinator: it still retires the member", async () => {
