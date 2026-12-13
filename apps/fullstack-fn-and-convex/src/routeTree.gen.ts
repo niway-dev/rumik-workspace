@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
-import { Route as DevSqliteRouteImport } from './routes/dev/sqlite'
 import { Route as DevMarkdownRouteImport } from './routes/dev/markdown'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
@@ -38,11 +37,6 @@ const IndexRoute = IndexRouteImport.update({
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DevSqliteRoute = DevSqliteRouteImport.update({
-  id: '/dev/sqlite',
-  path: '/dev/sqlite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevMarkdownRoute = DevMarkdownRouteImport.update({
@@ -116,7 +110,6 @@ export interface FileRoutesByFullPath {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
-  '/dev/sqlite': typeof DevSqliteRoute
   '/invite/$token': typeof InviteTokenRoute
   '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -133,7 +126,6 @@ export interface FileRoutesByTo {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
-  '/dev/sqlite': typeof DevSqliteRoute
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -151,7 +143,6 @@ export interface FileRoutesById {
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
   '/dev/markdown': typeof DevMarkdownRoute
-  '/dev/sqlite': typeof DevSqliteRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -170,7 +161,6 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
-    | '/dev/sqlite'
     | '/invite/$token'
     | '/w/$slug'
     | '/api/auth/$'
@@ -187,7 +177,6 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
-    | '/dev/sqlite'
     | '/invite/$token'
     | '/api/auth/$'
     | '/w/$slug/teams'
@@ -204,7 +193,6 @@ export interface FileRouteTypes {
     | '/auth/login'
     | '/auth/signup'
     | '/dev/markdown'
-    | '/dev/sqlite'
     | '/invite/$token'
     | '/_authenticated/w/$slug'
     | '/api/auth/$'
@@ -222,7 +210,6 @@ export interface RootRouteChildren {
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSignupRoute: typeof AuthSignupRoute
   DevMarkdownRoute: typeof DevMarkdownRoute
-  DevSqliteRoute: typeof DevSqliteRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
@@ -248,13 +235,6 @@ declare module '@tanstack/react-router' {
       path: '/invite/$token'
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dev/sqlite': {
-      id: '/dev/sqlite'
-      path: '/dev/sqlite'
-      fullPath: '/dev/sqlite'
-      preLoaderRoute: typeof DevSqliteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev/markdown': {
@@ -389,7 +369,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthLoginRoute: AuthLoginRoute,
   AuthSignupRoute: AuthSignupRoute,
   DevMarkdownRoute: DevMarkdownRoute,
-  DevSqliteRoute: DevSqliteRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }

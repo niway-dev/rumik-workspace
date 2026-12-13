@@ -3,7 +3,7 @@ import { runLocalStoreContract } from "../../testing";
 import { SqliteReplicaCore } from "../sqlite-replica-core";
 import { openMemoryDb } from "./memoryDb";
 
-// AC4: the same suite `MemoryLocalStore` and `IndexedDbLocalStore` pass, against real SQLite WASM.
+// AC4: the same suite `MemoryLocalStore` passes, against real SQLite WASM.
 runLocalStoreContract(async () => SqliteReplicaCore.open(await openMemoryDb()));
 
 describe("SqliteReplicaCore pragmas", () => {

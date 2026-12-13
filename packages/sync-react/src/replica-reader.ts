@@ -1,7 +1,39 @@
 import type { ILocalStore } from "@rumik/domain/repositories";
 
-/** The part of the sync engine the reader follows: it re-reads after every engine event. */
-export type ReaderEngine = { subscribe(listener: () => void): () => void };
+/**
+ * The part of the sync engine the reader follows. Without `subscribeTables` it re-reads every held
+ * key after every engine event. With it the reader re-reads only the keys that depend on a table
+ * the event names (`"*"` means any table), so a `store-changed(["issues"])` from the leader never
+ * makes a follower read statuses, labels or teams.
+ */
+export type ReaderEngine = {
+  subscribe(listener: () => void): () => void;
+  subscribeTables?(listener: (tables: readonly string[]) => void): () => void;
+};
+
+/** The meta tables the store's own changes name; see `META_TABLES` in infra-sync. */
+const ACCESS_TABLE = "$access";
+const CURSORS_TABLE = "$cursors";
+const REJECTED_TABLE = "$rejected";
+
+/** The tables a key's read depends on; `undefined` for a key this reader does not know. */
+function tablesOfKey(key: string): readonly string[] | undefined {
+  const [kind, table] = key.split("|");
+  switch (kind) {
+    case "rows":
+    case "row":
+      return table === undefined ? undefined : [table];
+    case "warm":
+      return [ACCESS_TABLE];
+    case "ready":
+    case "scopes":
+      return [ACCESS_TABLE, CURSORS_TABLE];
+    case "rejected":
+      return [REJECTED_TABLE];
+    default:
+      return undefined;
+  }
+}
 
 export const rowsKey = (table: string, scopeKey?: string) => `rows|${table}|${scopeKey ?? "*"}`;
 export const rowKey = (table: string, id: string) => `row|${table}|${id}`;
@@ -12,6 +44,8 @@ export const rejectedKey = () => "rejected|*";
 
 type Entry = {
   count: number;
+  /** The tables the read depends on; `undefined` refreshes on every table event. */
+  tables: ReadonlySet<string> | undefined;
   read: () => Promise<unknown>;
   value: unknown;
   serialized: string | undefined;
@@ -23,8 +57,9 @@ type Entry = {
 /**
  * Store reads are async and `useSyncExternalStore` wants a synchronous snapshot, so the reader
  * keeps the last result of every key a hook holds. A key is registered by its first holder and
- * dropped with its last; each engine event re-reads the held keys and replaces an entry only when
- * the result's JSON changed, so unchanged snapshots keep their identity. An event during a read
+ * dropped with its last; each engine event (or, with `subscribeTables`, each table event) re-reads
+ * the affected held keys and replaces an entry only when the result's JSON changed, so unchanged
+ * snapshots keep their identity. An event during a read
  * triggers one more read after it, and the result of the older read is not published.
  */
 export class ReplicaReader {
@@ -58,8 +93,10 @@ export class ReplicaReader {
   acquire(key: string, read: () => Promise<unknown>): () => void {
     let entry = this.entries.get(key);
     if (entry === undefined) {
+      const tables = tablesOfKey(key);
       entry = {
         count: 0,
+        tables: tables === undefined ? undefined : new Set(tables),
         read,
         value: undefined,
         serialized: undefined,
@@ -85,9 +122,25 @@ export class ReplicaReader {
   }
 
   private followEngine(): void {
-    this.unsubscribeEngine ??= this.engine.subscribe(() => {
-      for (const entry of this.entries.values()) void this.refresh(entry);
-    });
+    if (this.unsubscribeEngine !== null) return;
+    const { subscribeTables } = this.engine;
+    this.unsubscribeEngine =
+      subscribeTables === undefined
+        ? this.engine.subscribe(() => {
+            for (const entry of this.entries.values()) void this.refresh(entry);
+          })
+        : subscribeTables.call(this.engine, (tables) => {
+            const everything = tables.includes("*");
+            for (const entry of this.entries.values()) {
+              if (
+                everything ||
+                entry.tables === undefined ||
+                tables.some((table) => entry.tables?.has(table) === true)
+              ) {
+                void this.refresh(entry);
+              }
+            }
+          });
   }
 
   private stopFollowing(): void {

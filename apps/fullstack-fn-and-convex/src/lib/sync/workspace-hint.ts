@@ -50,16 +50,26 @@ export function readWorkspaceHint(
   return id ?? null;
 }
 
-/** Replaces the member's hints with the live `listMyWorkspaces` answer. */
+/**
+ * Replaces the member's hints with the live `listMyWorkspaces` answer. Returns the workspace ids
+ * the previous hints held that the answer no longer lists (removed or revoked while this browser
+ * was away), so the caller can delete their OPFS folders.
+ */
 export function rememberWorkspaces(
   storage: MarkerStorageLike | null,
   deploymentUrl: string,
   userId: string,
   workspaces: readonly { slug: string; workspaceId: string }[],
-): void {
+): string[] {
+  const key = workspaceHintKey(deploymentUrl, userId);
+  const previous = new Set(Object.values(read(storage, key)));
   const next: WorkspaceHints = {};
-  for (const workspace of workspaces) next[workspace.slug] = workspace.workspaceId;
-  write(storage, workspaceHintKey(deploymentUrl, userId), next);
+  for (const workspace of workspaces) {
+    next[workspace.slug] = workspace.workspaceId;
+    previous.delete(workspace.workspaceId);
+  }
+  write(storage, key, next);
+  return [...previous];
 }
 
 /** One workspace is gone for this member (revoked or removed): its slug no longer paints. */

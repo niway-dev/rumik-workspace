@@ -1,6 +1,6 @@
 import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { describe, expect, it } from "vitest";
-import type { LockManagerLike } from "./indexed-db-local-store";
+import type { LockManagerLike } from "./lock-manager";
 
 const row = (table: string, id: string, scopeKey: string, data: Record<string, unknown> = {}) =>
   ({ table, id, scopeKey, rev: 1, data: { id, scopeKey, ...data } }) satisfies LocalRow;
@@ -387,3 +387,10 @@ export class FakeLocks implements LockManagerLike {
   }
 }
 export { FakeBroadcastNetwork, FakeLockManager } from "./web-sqlite/fakes";
+
+export {
+  countLegacyOutboxes,
+  holdLegacyTabLock,
+  writeLegacyOutbox,
+  type LegacyOutboxInput,
+} from "./legacy-outbox-fixture";

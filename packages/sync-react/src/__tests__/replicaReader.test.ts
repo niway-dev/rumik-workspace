@@ -170,3 +170,97 @@ describe("replicaReader refcounts keys and keeps the latest read", () => {
     expect(reader.get(key)).toBeUndefined();
   });
 });
+
+describe("replicaReader with table-scoped events", () => {
+  /** An engine that reports changed tables; plain `subscribe` must not refresh anything. */
+  function tableEngine() {
+    const tableListeners = new Set<(tables: readonly string[]) => void>();
+    const plain = new Set<() => void>();
+    const engine: ReaderEngine = {
+      subscribe(listener) {
+        plain.add(listener);
+        return () => plain.delete(listener);
+      },
+      subscribeTables(listener) {
+        tableListeners.add(listener);
+        return () => tableListeners.delete(listener);
+      },
+    };
+    return {
+      engine,
+      emitTables: (tables: string[]) => tableListeners.forEach((listener) => listener(tables)),
+      emitStatus: () => plain.forEach((listener) => listener()),
+    };
+  }
+
+  it("re-reads only the keys that depend on a changed table", async () => {
+    const { engine, emitTables, emitStatus } = tableEngine();
+    const store = new MemoryLocalStore();
+    const reader = new ReplicaReader(store, engine);
+    const reads: Record<string, number> = {};
+    const counted = (name: string) => async () => {
+      reads[name] = (reads[name] ?? 0) + 1;
+      return null;
+    };
+    reader.acquire(rowsKey("issues", "team:t1"), counted("issues"));
+    reader.acquire(rowsKey("statuses"), counted("statuses"));
+    reader.acquire("row|labels|l1", counted("label"));
+    reader.acquire("warm|team:t1", counted("warm"));
+    reader.acquire("ready|team:t1", counted("ready"));
+    reader.acquire("scopes|*", counted("scopes"));
+    reader.acquire("rejected|*", counted("rejected"));
+    await tick();
+    const initial = { ...reads };
+
+    // A sync-status event is not a data event.
+    emitStatus();
+    await tick();
+    expect(reads).toEqual(initial);
+
+    emitTables(["issues", "$outbox"]);
+    await tick();
+    expect(reads).toEqual({ ...initial, issues: initial.issues! + 1 });
+
+    emitTables(["$cursors"]);
+    await tick();
+    expect(reads.ready).toBe(initial.ready! + 1);
+    expect(reads.scopes).toBe(initial.scopes! + 1);
+    expect(reads.warm).toBe(initial.warm);
+
+    emitTables(["$access"]);
+    await tick();
+    expect(reads.warm).toBe(initial.warm! + 1);
+
+    emitTables(["$rejected"]);
+    await tick();
+    expect(reads.rejected).toBe(initial.rejected! + 1);
+    expect(reads.statuses).toBe(initial.statuses);
+    expect(reads.label).toBe(initial.label);
+  });
+
+  it("re-reads every held key on a change of any table", async () => {
+    const { engine, emitTables } = tableEngine();
+    const store = new MemoryLocalStore();
+    const reader = new ReplicaReader(store, engine);
+    let statuses = 0;
+    let labels = 0;
+    reader.acquire(rowsKey("statuses"), async () => ++statuses);
+    reader.acquire(rowsKey("labels"), async () => ++labels);
+    await tick();
+    emitTables(["*"]);
+    await tick();
+    expect([statuses, labels]).toEqual([2, 2]);
+  });
+
+  it("stops listening when the last key is released", async () => {
+    const { engine, emitTables } = tableEngine();
+    const reader = new ReplicaReader(new MemoryLocalStore(), engine);
+    let reads = 0;
+    const release = reader.acquire(rowsKey("issues"), async () => ++reads);
+    await tick();
+    release();
+    emitTables(["issues"]);
+    await tick();
+    expect(reads).toBe(1);
+  });
+});

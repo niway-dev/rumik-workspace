@@ -169,17 +169,17 @@ function ReplicaSyncProvider({
     };
   }, [engine]);
 
-  // The worker keeps body read times in memory; persist them whenever the tab goes out of sight.
+  // The worker keeps body read times in memory; persist them best-effort when the tab goes out of
+  // sight (`visibilitychange`). There is no `pagehide` flush: the coordinator's own `pagehide`
+  // listener terminates the worker synchronously, so a flush on that event would find it gone.
   useEffect(() => {
     const flush = () => void replica.flushBodyAccess();
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", flush);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", flush);
     };
   }, [replica]);
 

@@ -17,7 +17,10 @@ vi.mock("@tanstack/react-query", () => ({
     isFetching: false,
   }),
 }));
-vi.mock("convex/react", () => ({ useMutation: () => mutate }));
+vi.mock("convex/react", () => {
+  const client = { connectionState: () => ({ isWebSocketConnected: true }), mutation: vi.fn() };
+  return { useConvex: () => client, useMutation: () => mutate };
+});
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The peek's description editor needs a browser editor that jsdom cannot host.
 vi.mock("../description-editor", () => ({ DescriptionEditor: () => null }));

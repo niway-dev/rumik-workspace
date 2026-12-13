@@ -68,8 +68,16 @@ export function fakeEngine() {
 }
 
 /** A warm team: access state, a cursor per scope, the workspace row, one status, and `issues`. */
-export async function seedWarmTeam(store: MemoryLocalStore, issues: LocalRow[]) {
-  await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE] });
+export async function seedWarmTeam(
+  store: MemoryLocalStore,
+  issues: LocalRow[],
+  /** The member's `user:` scope, when the server granted it (private drafts need it). */
+  userScope?: string,
+) {
+  await store.setAccessState({
+    accessVersion: 1,
+    scopes: userScope === undefined ? ["ws", TEAM_SCOPE] : ["ws", TEAM_SCOPE, userScope],
+  });
   await store.applyBatch({
     upserts: [row("workspaces", "w1", "ws", { issuePrefix: "NIW", name: "Niway" })],
     deletes: [],
@@ -88,6 +96,9 @@ export async function seedWarmTeam(store: MemoryLocalStore, issues: LocalRow[]) 
     deletes: [],
     cursor: { scopeKey: TEAM_SCOPE, seq: 1 },
   });
+  if (userScope !== undefined) {
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: userScope, seq: 0 } });
+  }
 }
 
 export function renderInSync(ui: ReactElement, store: MemoryLocalStore) {

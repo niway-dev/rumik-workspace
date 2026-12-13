@@ -25,7 +25,7 @@ type Props = { email: string; onSignOut(): Promise<void> };
 
 /**
  * The sidebar footer: the sync state, the account and Sign out. A reload keeps the queued changes
- * (IndexedDB), but signing out deletes them with the replica, so the member confirms first. The
+ * (the OPFS replica), but signing out deletes them with the replica, so the member confirms first. The
  * next member on this browser never reads this one's rows or queue.
  */
 export function AccountFooter({ email, onSignOut }: Props) {

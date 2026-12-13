@@ -12,6 +12,8 @@ export {
   useSyncStatus,
   useWarmScope,
 } from "./hooks";
+export { DraftActionError, useOpenChangeset, useReplicaDraft } from "./replica-draft";
+export type { DraftServer, OpenChangesetView, ReplicaDraft } from "./replica-draft";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
 export type { IssueLeaseView } from "./issue-lease";

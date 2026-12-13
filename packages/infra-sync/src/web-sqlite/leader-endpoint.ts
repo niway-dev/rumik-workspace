@@ -68,6 +68,15 @@ export class LeaderEndpoint {
     this.channel.postMessage(message("sync-status", { leaderId: this.leaderId, status }));
   }
 
+  /**
+   * The replica failed for good (`SQLITE_FULL` after the retry, a corrupt file): tell the
+   * followers to degrade to memory too, instead of taking the lock and reopening the same file.
+   */
+  broadcastFallback(reason: "storage-full" | "corrupt"): void {
+    if (this.closed) return;
+    this.channel.postMessage(message("leader-fallback", { leaderId: this.leaderId, reason }));
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;

@@ -1,7 +1,7 @@
 ---
 title: Issues
 description: Statuses, labels, projects and issues with workspace-wide keys, in a team's scope
-lastVerified: 2026-12-12
+lastVerified: 2026-12-13
 paths:
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/issues.tsx
   - apps/fullstack-fn-and-convex/src/components/issues
@@ -52,7 +52,7 @@ The route `/w/$slug/team/$teamKey/issues` (search `layout=board|list`, `peek=<KE
 - **Board and list.** One column (or group) per status, in `position` order. The board keeps empty columns; the list hides empty groups. Cards come from `@rumik/web-ui` (`IssueCard`, `IssueRow`, `StatusGlyph`, `PriorityIcon`, `Avatar`, `Chip`, `DraftBadge`). `buildBoard` (`packages/sync-react/src/draft-overlay.ts`, shared with the desktop) is the pure function that turns statuses, issues and the open draft's ops into columns.
 - **Creating.** `C` or the **New issue** button opens a dialog (ignored while focus is in a field). It calls `createIssue`, or, with **Save to private draft** on, appends a `create` op. The ids come from `newLogicalId()` once per open, so a double submit creates one issue.
 - **Peek.** Clicking a card sets `peek=<KEY>` and opens a right drawer: title (Enter or blur saves, Esc cancels), status, priority, assignee, labels and the activity from `listIssueActivity`. The description area is reserved for the docs layer. Edits call `updateIssue`, or append an `update` op with `baseRev = issue.rev` when Draft mode is on.
-- **Drafts.** The bottom bar's **Draft mode** switch is always visible. `useOpenDraft` (`hooks/use-draft.ts`) finds the newest open changeset and creates one on the first op (`Draft <date>`); two quick ops share one creation. Draft creates show as `DRAFT` cards above the live ones, edited issues carry an `Edited` badge, and only the author sees either. **Publish** calls `publishChangeset`; a `CONFLICT` or `ACCESS_LOST` shows its own message and the failing op number, and the draft stays open.
+- **Drafts.** The bottom bar's **Draft mode** switch is always visible. `useOpenDraft` (`hooks/use-draft.ts`, over `useReplicaDraft`) reads the newest open changeset from the local replica and creates one on the first op (`Draft <date>`); two quick ops share one creation, and the ops go through the outbox like any write. Draft creates show as `DRAFT` cards above the live ones, edited issues carry an `Edited` badge, and only the author sees either. **Publish** calls `publishChangeset`; a `CONFLICT` or `ACCESS_LOST` shows its own message and the failing op number, and the draft stays open.
 
 ## Agent leases
 
@@ -76,7 +76,7 @@ A member prepares several issue changes in a **changeset** and publishes them al
 - **Drafting.** `createChangeset` (name 1 to 120, `source` of `app`, `cli`, `mcp` or `file`), then `appendChangesetOp` for `create`, `update` or `archive` of an issue. An op records the target scope (`team:<id>`, which the caller must be able to write), the issue's `baseRev` (or `unknownBase: true`) and the patch. Append checks shape only; values are checked at publish. A changeset holds at most 100 ops, and ops are never deleted, so `seq` equals `opCount`.
 - **Publishing.** `publishChangeset` runs in one mutation, ops in `seq` order, through `applyIssueCreate`, `applyIssueUpdate` and `applyIssueArchive` with the owner as actor, the changeset's `source` and the operation id `<publish operationId>:<seq>`. Each op first re-checks that the target scope is still writable (else `ACCESS_LOST`), that the target is still readable in that scope (else `ACCESS_LOST`), and that its `baseRev` equals the issue's `rev` when the publish first touched it (else `CONFLICT` with `reason: "stale"`; several updates of one issue share a `baseRev` and all apply). Any failure carries the failing op's `opSeq` and rolls the whole mutation back. A retry with the same `operationId` returns the same `{ seq, targetId, key }` list without writing.
 - **States.** `open`, `published`, `discarded`. Only an open changeset takes ops, a discard or a publish (`CONFLICT` with `reason` of `discarded`, `published` or `empty`).
-- **Desktop.** The desktop drafts the same way, from the replica and through the outbox (see [desktop-tauri](desktop-tauri.md#private-drafts)). Publish and Discard stay live calls.
+- **Replica.** The web and the desktop both draft from the replica and through the outbox with the same `useReplicaDraft` hook (see [scoped-sync](scoped-sync.md) and [desktop-tauri](desktop-tauri.md#private-drafts)). Publish and Discard stay live calls.
 - **Operations.** `createChangeset` writes `create`, `appendChangesetOp` an `update` of the changeset root (entity `changesetOp`, patch = the new row plus `opCount`), `discardChangeset` an `archive`, `publishChangeset` an `update` plus the issue operations.
 - **Error order.** `NOT_FOUND`, `FORBIDDEN`, `VALIDATION`, `CONFLICT`. A replay lookup by `operationId` runs after the access checks and compares the stored operation's root, scope and entity.
 

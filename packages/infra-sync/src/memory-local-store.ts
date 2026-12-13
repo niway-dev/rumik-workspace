@@ -23,7 +23,7 @@ function hydrationKey(rootKind: string, rootId: string): string {
   return `${rootKind}:${rootId}`;
 }
 
-/** An in-memory `ILocalStore`: the test double and the base of the web replica. */
+/** An in-memory `ILocalStore`: the test double and the web's fallback when OPFS is unavailable. */
 export class MemoryLocalStore implements ILocalStore {
   private access: AccessState | null = null;
   private cursors = new Map<string, number>();

@@ -1,0 +1,238 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  issueRow,
+  renderInSync,
+  row,
+  seedWarmTeam,
+  team,
+} from "./replicaFixtures";
+
+/** Every live query the screen subscribed to: `"skip"` arguments are not subscriptions. */
+const subscribed: string[] = [];
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[] }) => {
+    const name = getFunctionName(options.queryKey[1] as never);
+    if (options.queryKey[2] !== "skip") subscribed.push(name);
+    return {
+      data: name === "workspaces:getWorkspace" ? { me: { memberId: "m1" } } : undefined,
+      error: null,
+      isFetching: false,
+      refetch: async () => ({ data: undefined, isError: false }),
+    };
+  },
+}));
+const convex = vi.hoisted(() => ({
+  online: true,
+  mutation: vi.fn(async (_ref: unknown, _args: unknown) => ({ ok: true })),
+}));
+vi.mock("convex/react", () => {
+  const client = {
+    connectionState: () => ({ isWebSocketConnected: convex.online }),
+    mutation: convex.mutation,
+  };
+  return { useConvex: () => client, useMutation: () => vi.fn() };
+});
+
+import { TeamIssues } from "../team-issues";
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
+});
+
+const USER_SCOPE = "user:m1";
+const props = {
+  workspaceId: "w1",
+  team,
+  isAdmin: false,
+  layout: "board" as const,
+  onSearchChange: vi.fn(),
+  onLeave: vi.fn(),
+};
+
+const changeset = (id: string, data: Record<string, unknown> = {}) =>
+  row("changesets", id, USER_SCOPE, {
+    status: "open",
+    name: "Draft 2026-12-11",
+    ownerMemberId: "m1",
+    opCount: 0,
+    updatedAt: 10,
+    ...data,
+  });
+const op = (id: string, changesetId: string, seq: number, data: Record<string, unknown>) =>
+  row("changesetOps", id, USER_SCOPE, { changesetId, seq, targetKind: "issue", ...data });
+
+type WriteCall = {
+  fn: string;
+  args: Record<string, unknown>;
+  scopeKey: string;
+  optimistic: { table: string; data: Record<string, unknown> };
+};
+const writes = (engine: { write: { mock: { calls: unknown[][] } } }) =>
+  engine.write.mock.calls.map(([call]) => call as WriteCall);
+
+describe("web private drafts through the replica (AC16)", () => {
+  it("paints the draft from the replica and subscribes to no changeset query", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Live issue" })], USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "create",
+          targetId: "d1",
+          targetScopeKey: TEAM_SCOPE,
+          patch: { issueId: "d1", teamId: TEAM_ID, title: "Plan the migration", statusId: "s1" },
+        }),
+        op("o2", "c1", 2, {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { title: "Renamed in draft" },
+        }),
+      ],
+      deletes: [],
+    });
+    subscribed.length = 0;
+
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+
+    expect(await screen.findByRole("group", { name: "Private draft" })).toHaveTextContent(
+      "2 changes (1 new, 1 edited)",
+    );
+    expect(screen.getByText("Plan the migration")).toBeInTheDocument();
+    expect(screen.getByText("Renamed in draft")).toBeInTheDocument();
+    expect(subscribed).not.toContain("changesets:listMyChangesets");
+    expect(subscribed).not.toContain("changesets:getChangeset");
+  });
+
+  it("ignores a draft whose queued createChangeset the server refused", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1)], USER_SCOPE);
+    const create = {
+      operationId: "op-create",
+      fn: "changesets:createChangeset",
+      args: {},
+      scopeKey: USER_SCOPE,
+      createdAt: 1,
+      attempts: 0,
+    };
+    await store.applyBatch({
+      upserts: [changeset("c1", { pendingOperationId: "op-create" })],
+      deletes: [],
+    });
+    await store.enqueue(create);
+    await store.reject(create, "VALIDATION", "bad name", 5);
+
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+
+    await screen.findByRole("switch", { name: "Draft mode" });
+    expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+  });
+
+  it("queues createChangeset, then the append, through the outbox with optimistic rows", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1)], USER_SCOPE);
+    const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("button", { name: /new issue/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Title"), "Sketch offline");
+    await user.click(within(dialog).getByRole("button", { name: "Add to draft" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    const [create, append] = writes(engine) as [WriteCall, WriteCall];
+    expect(create).toMatchObject({
+      fn: "changesets:createChangeset",
+      scopeKey: USER_SCOPE,
+      args: { workspaceId: "w1" },
+      optimistic: { table: "changesets", data: { status: "open" } },
+    });
+    expect(append).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        workspaceId: "w1",
+        changesetId: create.args.changesetId,
+        op: {
+          opType: "create",
+          targetKind: "issue",
+          targetScopeKey: TEAM_SCOPE,
+          patch: { teamId: TEAM_ID, title: "Sketch offline" },
+        },
+      },
+      optimistic: { table: "changesetOps", data: { seq: 1, opType: "create" } },
+    });
+  });
+
+  it("sends a peek edit in draft mode as an update op with the row's revision", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Before" })], USER_SCOPE);
+    await store.applyBatch({ upserts: [changeset("c1")], deletes: [] });
+    const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    const input = await screen.findByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "After");
+    await user.tab();
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        changesetId: "c1",
+        op: { opType: "update", targetId: "i1", baseRev: 1, patch: { title: "After" } },
+      },
+    });
+  });
+
+  it("keeps Draft controls busy until the member's user scope is known", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1)]);
+    await store.applyBatch({ upserts: [changeset("c1")], deletes: [] });
+
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+
+    await screen.findByRole("switch", { name: "Draft mode" });
+    expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+  });
+
+  it("publishes live only while the outbox of the draft is empty", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1)], USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "create",
+          targetId: "d1",
+          targetScopeKey: TEAM_SCOPE,
+          patch: { issueId: "d1", teamId: TEAM_ID, title: "Ready", statusId: "s1" },
+        }),
+      ],
+      deletes: [],
+    });
+    convex.mutation.mockClear();
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(convex.mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = convex.mutation.mock.calls[0]!;
+    expect(getFunctionName(ref as never)).toBe("changesets:publishChangeset");
+    expect(args).toMatchObject({ workspaceId: "w1", changesetId: "c1" });
+  });
+});

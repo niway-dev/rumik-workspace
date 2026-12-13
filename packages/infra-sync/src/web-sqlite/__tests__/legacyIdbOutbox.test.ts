@@ -1,8 +1,13 @@
 import { IDBFactory } from "fake-indexeddb";
 import type { ILocalStore, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { describe, expect, it, vi } from "vitest";
-import { IndexedDbLocalStore } from "../../indexed-db-local-store";
-import { FakeLocks } from "../../testing";
+import {
+  FakeLocks,
+  countLegacyOutboxes,
+  holdLegacyTabLock,
+  writeLegacyOutbox,
+  type LegacyOutboxInput,
+} from "../../testing";
 import {
   clearLegacyIdbOutbox,
   legacyOutboxLockName,
@@ -34,53 +39,32 @@ type World = { indexedDB: IDBFactory; locks: FakeLocks };
 const world = (): World => ({ indexedDB: new IDBFactory(), locks: new FakeLocks() });
 
 let tabs = 0;
-/** What a pre-deploy tab leaves behind: a record under its own key. `close()` frees its lock. */
+/** What a pre-deploy tab leaves behind: a record under its own key. `keepOpen` holds its lock. */
 async function strand(
   w: World,
-  fill: (store: IndexedDbLocalStore) => Promise<void>,
+  fill: Pick<LegacyOutboxInput, "outbox" | "rejected" | "optimistic">,
   overrides: Partial<typeof profile> = {},
   keepOpen = false,
-): Promise<IndexedDbLocalStore> {
+): Promise<void> {
   tabs += 1;
-  const store = await IndexedDbLocalStore.open({
-    ...profile,
-    ...overrides,
-    indexedDB: w.indexedDB,
-    locks: w.locks,
-    tabId: `old-tab-${tabs}`,
-    adoptOnOpen: false,
-  });
-  await fill(store);
-  if (!keepOpen) await store.close();
-  return store;
+  const input = { profile: { ...profile, ...overrides }, tabId: `old-tab-${tabs}`, ...fill };
+  await writeLegacyOutbox(w.indexedDB, input);
+  if (keepOpen) await holdLegacyTabLock(w.locks, input);
 }
 
 const sqlite = async () => SqliteReplicaCore.open(await openMemoryDb());
 const ids = async (store: ILocalStore) =>
   (await store.listOutbox()).map((entry) => entry.operationId);
 
-async function recordCount(w: World): Promise<number> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = w.indexedDB.open("rumik-web-outbox", 1);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  const keys = await new Promise<IDBValidKey[]>((resolve) => {
-    const request = db.transaction("outboxes").objectStore("outboxes").getAllKeys();
-    request.onsuccess = () => resolve(request.result);
-  });
-  db.close();
-  return keys.length;
-}
+const recordCount = (w: World) => countLegacyOutboxes(w.indexedDB);
 
 describe("migrateLegacyIdbOutbox", () => {
   it("moves a stranded record into SQLite and deletes it from IndexedDB afterwards", async () => {
     const w = world();
-    await strand(w, async (store) => {
-      await store.enqueue(item("a", 1), issueRow("i1", "typed before the deploy", 1));
-      await store.enqueue(item("b", 2));
-      await store.enqueue(item("r", 3));
-      await store.reject(item("r", 3), "CONFLICT", "stale", 8);
+    await strand(w, {
+      outbox: [item("a", 1), item("b", 2)],
+      optimistic: [["a", issueRow("i1", "typed before the deploy", 1)]],
+      rejected: [{ ...item("r", 3), code: "CONFLICT", message: "stale", rejectedAt: 8 }],
     });
     const store = await sqlite();
 
@@ -95,7 +79,7 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("holds the legacy lock across the read, the SQLite commit and the delete", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a")));
+    await strand(w, { outbox: [item("a")] });
     const store = await sqlite();
     const name = legacyOutboxLockName(["https://a.convex.cloud", "u1", "w1", "old-tab-" + tabs]);
     const heldDuring: boolean[] = [];
@@ -119,7 +103,7 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("leaves the record of a pre-deploy tab that is still open", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a")), {}, true);
+    await strand(w, { outbox: [item("a")] }, {}, true);
     const store = await sqlite();
 
     const result = await migrateLegacyIdbOutbox({ profile, store, ...w });
@@ -131,7 +115,7 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("keeps the record when the SQLite commit fails, so the next open tries again", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a")));
+    await strand(w, { outbox: [item("a")] });
     const store = await sqlite();
     const failing: ILocalStore = new Proxy(store, {
       get(target, property, receiver) {
@@ -155,7 +139,7 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("is idempotent: a record that outlived its delete imports nothing twice", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a")));
+    await strand(w, { outbox: [item("a")] });
     const store = await sqlite();
     // The first run commits to SQLite, then its IndexedDB delete fails.
     const realOpen = w.indexedDB.open.bind(w.indexedDB);
@@ -187,7 +171,10 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("does not bring an optimistic row the server has already moved past", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a"), issueRow("i1", "typed offline", 1)));
+    await strand(w, {
+      outbox: [item("a")],
+      optimistic: [["a", issueRow("i1", "typed offline", 1)]],
+    });
     const store = await sqlite();
     await store.applyBatch({ upserts: [issueRow("i1", "server title", 5)], deletes: [] });
 
@@ -199,9 +186,9 @@ describe("migrateLegacyIdbOutbox", () => {
 
   it("migrates only this member's records of this workspace", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("other-user")), { userId: "u2" });
-    await strand(w, (store) => store.enqueue(item("other-ws")), { workspaceId: "w2" });
-    await strand(w, (store) => store.enqueue(item("mine")));
+    await strand(w, { outbox: [item("other-user")] }, { userId: "u2" });
+    await strand(w, { outbox: [item("other-ws")] }, { workspaceId: "w2" });
+    await strand(w, { outbox: [item("mine")] });
     const store = await sqlite();
 
     await migrateLegacyIdbOutbox({ profile, store, ...w });
@@ -251,9 +238,9 @@ describe("migrateLegacyIdbOutbox", () => {
 describe("clearLegacyIdbOutbox", () => {
   it("deletes every record of the member, in every workspace, and no one else's", async () => {
     const w = world();
-    await strand(w, (store) => store.enqueue(item("a")));
-    await strand(w, (store) => store.enqueue(item("b")), { workspaceId: "w2" });
-    await strand(w, (store) => store.enqueue(item("c")), { userId: "u2" });
+    await strand(w, { outbox: [item("a")] });
+    await strand(w, { outbox: [item("b")] }, { workspaceId: "w2" });
+    await strand(w, { outbox: [item("c")] }, { userId: "u2" });
 
     await clearLegacyIdbOutbox({ deploymentUrl: profile.deploymentUrl, userId: "u1" }, w);
 

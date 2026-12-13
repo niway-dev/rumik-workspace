@@ -56,6 +56,13 @@ export function runSqliteWorker(
   // One call at a time: SQLite is synchronous underneath, and a write must see the one before it.
   let chain: Promise<void> = Promise.resolve();
 
+  /** Closes the database once, whether `giveUp` or a `close` request gets there first. */
+  let shutdown: Promise<void> | null = null;
+  function shutdownOnce(): Promise<void> {
+    shutdown ??= (replica?.shutdown() ?? Promise.resolve()).catch(() => undefined);
+    return shutdown;
+  }
+
   async function hold(request: Extract<WorkerRequest, { type: "start" }>): Promise<void> {
     try {
       await deps.locks.request(request.lockName, {}, async () => {
@@ -66,6 +73,14 @@ export function runSqliteWorker(
           failure = error instanceof Error ? error : new Error(String(error));
           post({ type: "failed", error: serializeError(error) });
           resolveOpen?.();
+          // A full or corrupt file stays locked until the tab terminates this worker: freeing the
+          // lock would let a follower's worker reopen the same file before the tab's
+          // `leader-fallback` broadcast reaches that follower (see `giveUp`).
+          if (error instanceof CorruptReplicaError || isSqliteFull(error)) {
+            await new Promise<void>((resolve) => {
+              releaseLock = resolve;
+            });
+          }
           return;
         }
         post({ type: "ready" });
@@ -73,7 +88,7 @@ export function runSqliteWorker(
         await new Promise<void>((resolve) => {
           releaseLock = resolve;
         });
-        await replica.shutdown().catch(() => undefined);
+        await shutdownOnce();
         post({ type: "closed" });
       });
     } catch (error) {
@@ -86,9 +101,12 @@ export function runSqliteWorker(
   /**
    * The replica cannot be used any more (the disk is full beyond what dropping cached bodies
    * frees, or the file went corrupt while open). The tab gets what the replica still owed the
-   * server, and the lock is released so the database closes: it falls back to memory, replays the
-   * call that failed, and a reload resets a corrupt file (spec 5.2). No result is posted for the
-   * failing call: the tab fails it with `WorkerClosedError`, which it replays.
+   * server and the database closes, but the lock stays held: the tab broadcasts `leader-fallback`
+   * and terminates the worker, which frees it. Releasing it here would hand it to a follower's
+   * worker, which would reopen the same full or corrupt file before the broadcast reaches the
+   * follower's page. The tab falls back to memory and a reload resets a corrupt file (spec 5.2).
+   * No result is posted for the failing call: the tab fails it with `WorkerClosedError`, which it
+   * only replays when it is the user's own write.
    */
   async function giveUp(error: unknown): Promise<void> {
     abandoned = true;
@@ -110,7 +128,7 @@ export function runSqliteWorker(
       error: serializeError(error),
       ...(queue === undefined ? {} : { queue }),
     });
-    releaseLock?.();
+    await shutdownOnce();
   }
 
   function handleCall(request: Extract<WorkerRequest, { type: "call" }>): void {

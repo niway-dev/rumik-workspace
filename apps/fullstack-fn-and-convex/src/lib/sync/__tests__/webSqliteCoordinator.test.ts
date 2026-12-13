@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   ReplicaRetiredError,
 } from "@rumik/infra-sync/web-sqlite";
+import { ReplicaReader } from "@rumik/sync-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROFILE, World, settle, warmSqlite, type Tab } from "./webSqliteWorld";
 import { lockNameOf, profileKeysOf, rpcChannelNameOf } from "@rumik/infra-sync/web-sqlite";
@@ -16,6 +17,9 @@ const issueRow = (id: string): LocalRow => ({
   rev: 1,
   data: { id, title: `Issue ${id}`, scopeKey: "team:A", updatedAt: 1 },
 });
+
+/** The reader's key for `useReplicaRows(table)` without a scope filter. */
+const rowsKey = (table: string) => `rows|${table}|*`;
 
 const write = (tab: Tab, id: string, operationId = `op-${id}`) =>
   tab.engine.write({
@@ -469,6 +473,53 @@ describe("web SQLite coordinator", () => {
       // The worker may already be opening when the grant reaches the page; the page lets go of it.
       expect(world.locks.holderOf((await channels()).lock)).toBeNull();
       expect(a.coordinator.role).not.toBe("follower");
+    });
+  });
+
+  describe("table-scoped reads (ReplicaReader)", () => {
+    it("a follower re-reads only the tables a store-changed names", async () => {
+      const a = await world.tab("A");
+      const b = await world.tab("B");
+      const reads: string[] = [];
+      const reader = new ReplicaReader(b.coordinator.store, b.engine as never);
+      for (const table of ["issues", "statuses", "labels", "teams"]) {
+        reader.acquire(rowsKey(table), async () => {
+          reads.push(table);
+          return b.coordinator.store.listRows(table);
+        });
+      }
+      await settle();
+      reads.length = 0;
+
+      // The leader writes an issue: `store-changed` names `$outbox` and `issues`.
+      await write(a, "1");
+      await vi.advanceTimersByTimeAsync(50); // the leader's change coalescer waits one frame
+      await settle();
+
+      expect(reads).toEqual(["issues"]);
+      expect(reader.get(rowsKey("issues"))).toHaveLength(1);
+    });
+
+    it("a degraded tab re-reads every key: its memory store reports no table", async () => {
+      world.openError = new NewerSchemaError(9, 1);
+      const a = await world.tab("A");
+      await settle();
+      expect(a.coordinator.role).toBe("degraded");
+      const reads: string[] = [];
+      const reader = new ReplicaReader(a.coordinator.store, a.engine as never);
+      for (const table of ["issues", "statuses"]) {
+        reader.acquire(rowsKey(table), async () => {
+          reads.push(table);
+          return a.coordinator.store.listRows(table);
+        });
+      }
+      await settle();
+      reads.length = 0;
+
+      await write(a, "1");
+      await settle();
+
+      expect([...new Set(reads)].sort()).toEqual(["issues", "statuses"]);
     });
   });
 });
