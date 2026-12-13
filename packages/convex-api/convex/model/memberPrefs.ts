@@ -25,7 +25,15 @@ export type MemberPrefsPatch = {
   pins?: unknown[];
   /** Team id to view ref, merged by key; `null` removes a key. */
   defaultViewsByTeam?: Record<string, unknown>;
+  /**
+   * The branch-copy migration sends its old per-device value with this: the toggle is written only
+   * while no value is stored, so a device that has not caught up cannot overwrite another's choice.
+   */
+  ifUnset?: boolean;
 };
+
+/** Teams a member can set a default for; the row is part of every `user:` bootstrap. */
+const MAX_DEFAULT_TEAMS = 200;
 
 function parsePins(raw: unknown[]): PinRef[] {
   if (raw.length > MAX_PINS) {
@@ -50,6 +58,7 @@ function mergeDefaults(
 ): Record<string, DefaultViewRef> {
   const next = { ...current };
   for (const [teamId, value] of Object.entries(patch)) {
+    requireLogicalId(teamId, "defaultViewsByTeam");
     if (value === null) {
       delete next[teamId];
       continue;
@@ -68,6 +77,11 @@ function mergeDefaults(
       });
     }
     next[teamId] = parsed.data;
+  }
+  if (Object.keys(next).length > MAX_DEFAULT_TEAMS) {
+    throw appError("VALIDATION", `At most ${MAX_DEFAULT_TEAMS} default views`, {
+      field: "defaultViewsByTeam",
+    });
   }
   return next;
 }
@@ -167,7 +181,8 @@ export async function updateMemberPrefs(
   const patch: Record<string, unknown> = {};
   if (
     input.autoStartOnBranchCopy !== undefined &&
-    input.autoStartOnBranchCopy !== row.autoStartOnBranchCopy
+    input.autoStartOnBranchCopy !== row.autoStartOnBranchCopy &&
+    !(input.ifUnset === true && row.autoStartOnBranchCopy !== undefined)
   ) {
     set.autoStartOnBranchCopy = input.autoStartOnBranchCopy;
     patch.autoStartOnBranchCopy = input.autoStartOnBranchCopy;

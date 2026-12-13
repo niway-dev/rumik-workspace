@@ -195,8 +195,10 @@ describe("planBranchCopyMigration", () => {
   });
 });
 
-function prefsHarness(options: { ready?: boolean; prefs?: Record<string, unknown> | null } = {}) {
-  const { ready = true, prefs = null } = options;
+function prefsHarness(
+  options: { ready?: boolean; prefs?: Record<string, unknown> | null; tables?: string[] } = {},
+) {
+  const { ready = true, prefs = null, tables = ["memberPrefs"] } = options;
   const store = new MemoryLocalStore();
   const writes: { fn: string; args: Record<string, unknown>; scopeKey: string }[] = [];
   const listeners = new Set<() => void>();
@@ -246,6 +248,13 @@ function prefsHarness(options: { ready?: boolean; prefs?: Record<string, unknown
     await store.applyBatch({
       upserts: [
         { table: "workspaces", id: "W", scopeKey: "ws", rev: 1, data: { id: "W" } },
+        {
+          table: "syncSchema",
+          id: "user:M",
+          scopeKey: "user:M",
+          rev: 0,
+          data: { tables },
+        },
         ...(prefs === null
           ? []
           : [
@@ -274,7 +283,11 @@ describe("useAutoStartOnBranchCopy", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       fn: "memberPrefs:updateMemberPrefs",
-      args: expect.objectContaining({ workspaceId: "W", autoStartOnBranchCopy: true }),
+      args: expect.objectContaining({
+        workspaceId: "W",
+        autoStartOnBranchCopy: true,
+        ifUnset: true,
+      }),
       scopeKey: "user:M",
     });
     expect(result.current[0]).toBe(true);
@@ -283,6 +296,26 @@ describe("useAutoStartOnBranchCopy", () => {
     expect(await store.listOutbox()).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(writes).toHaveLength(1);
+  });
+
+  it("does not migrate while the scope has not yet taken this table's rows (an upgraded client)", async () => {
+    localStorage.setItem(KEY, "false");
+    const { writes, wrapper, seed } = prefsHarness({ tables: ["issues"] });
+    await seed();
+    renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(writes).toHaveLength(0);
+    expect(localStorage.getItem(KEY)).toBe("false");
+  });
+
+  it("a plain change does not send ifUnset", async () => {
+    const { writes, wrapper, seed } = prefsHarness({ prefs: { pins: [] } });
+    await seed();
+    const { result } = renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
+    await waitFor(() => expect(result.current[0]).toBe(false));
+    act(() => result.current[1](true));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.args).not.toHaveProperty("ifUnset");
   });
 
   it("does not migrate before the scope has a cursor", async () => {

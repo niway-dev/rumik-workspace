@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { newLogicalId } from "@rumik/domain/scope";
+import { SYNC_SCHEMA_TABLE } from "@rumik/application/sync";
 import { useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
 import { formatBranchName, resolveAutoStartStatus, type AutoStartStatus } from "@rumik/domain/git";
 
@@ -54,7 +55,7 @@ function subscribeLegacy(listener: () => void): () => void {
 }
 
 export type BranchCopyMigrationInput = {
-  /** The `user:` scope is warm and bootstrapped, so an empty row means "none yet", not "not loaded". */
+  /** The replica holds the `user:` scope's `memberPrefs` rows, so an empty row means "none yet", not "not loaded". */
   scopeReady: boolean;
   /** The member's synced value; `undefined` when the row or the field is missing. */
   synced: boolean | undefined;
@@ -113,13 +114,24 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
     migrating = true;
     void (async () => {
       try {
-        const [outbox, rejected] = await Promise.all([store.listOutbox(), store.listRejected()]);
+        // Decide from the store, not from what this render saw: the reads below are async.
+        const [outbox, rejected, row, schema] = await Promise.all([
+          store.listOutbox(),
+          store.listRejected(),
+          store.getRow("memberPrefs", memberId),
+          store.getRow(SYNC_SCHEMA_TABLE, userScope),
+        ]);
+        // A scope with a cursor may still lack this table's rows: an upgraded client backfills
+        // them in its next round, and "no row yet" before that is not "no value".
+        const holdsTable =
+          Array.isArray(schema?.data.tables) && schema.data.tables.includes("memberPrefs");
         const writePending =
           outbox.some((item) => item.fn === UPDATE_PREFS_FN) ||
           rejected.some((item) => item.fn === UPDATE_PREFS_FN);
+        const storedValue = row?.data.autoStartOnBranchCopy;
         const plan = planBranchCopyMigration({
-          scopeReady,
-          synced,
+          scopeReady: holdsTable,
+          synced: typeof storedValue === "boolean" ? storedValue : undefined,
           legacy: readLegacy(),
           writePending,
         });
@@ -127,7 +139,8 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
           removeLegacy();
           for (const listener of listeners) listener();
         } else if (plan.action === "push") {
-          await writePrefs(plan.value);
+          // `ifUnset`: the server keeps a value another device already stored.
+          await writePrefs(plan.value, true);
         }
       } catch {
         // The next change of the row tries again; the key stays until the row holds the value.
@@ -148,20 +161,20 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
     store,
   ]);
 
-  async function writePrefs(next: boolean): Promise<void> {
+  async function writePrefs(next: boolean, ifUnset = false): Promise<void> {
     if (userScope === null || memberId === null || workspaceId === null) return;
     const operationId = newLogicalId();
-    const base = prefs?.data ?? {
-      id: memberId,
-      memberId,
-      scopeKey: userScope,
-      rev: 0,
-      pins: [],
-      defaultViewsByTeam: {},
-    };
+    // Only the fields this write sets: a row built here that merges over a real one (the server
+    // may already hold it) must not carry empty `pins` or defaults.
+    const base = prefs?.data ?? { id: memberId, memberId, scopeKey: userScope, rev: 0 };
     await engine.write({
       fn: UPDATE_PREFS_FN,
-      args: { workspaceId, operationId, autoStartOnBranchCopy: next },
+      args: {
+        workspaceId,
+        operationId,
+        autoStartOnBranchCopy: next,
+        ...(ifUnset ? { ifUnset } : {}),
+      },
       scopeKey: userScope,
       operationId,
       optimistic: {
@@ -169,14 +182,14 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
         id: memberId,
         scopeKey: userScope,
         rev: prefs?.rev ?? 0,
-        data: { ...base, autoStartOnBranchCopy: next, pendingOperationId: operationId },
+        data: { ...base, autoStartOnBranchCopy: next },
       },
     });
   }
 
   const set = useCallback(
     (next: boolean) => {
-      if (scopeReady) {
+      if (scopeReady && workspaceId !== null) {
         void writePrefs(next);
         return;
       }

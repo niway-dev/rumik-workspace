@@ -233,4 +233,37 @@ describe("memberPrefs", () => {
       expect(await fetchRoot(as(other), "memberPrefs", s.alice.memberId)).toEqual({ kind: "gone" });
     }
   });
+
+  it("ifUnset sets the toggle only when no value is stored", async () => {
+    const { s, write, prefsOf, operations } = await setup();
+    await write(s.alice, { autoStartOnBranchCopy: true, ifUnset: true }); // creates the row
+    await write(s.alice, { autoStartOnBranchCopy: false, ifUnset: true }); // already stored
+    expect((await prefsOf(s.alice.memberId))[0]).toMatchObject({
+      autoStartOnBranchCopy: true,
+      rev: 1,
+    });
+    await write(s.alice, { timezone: "Asia/Tokyo" });
+    await write(s.alice, { autoStartOnBranchCopy: false, ifUnset: true });
+    expect((await prefsOf(s.alice.memberId))[0]).toMatchObject({ autoStartOnBranchCopy: true });
+    // A row that exists without the field takes it.
+    await write(s.bob, { timezone: "Asia/Tokyo" });
+    await write(s.bob, { autoStartOnBranchCopy: false, ifUnset: true });
+    expect((await prefsOf(s.bob.memberId))[0]).toMatchObject({ autoStartOnBranchCopy: false });
+    expect(
+      (await operations()).filter((op) => op.rootKind === "memberPrefs").map((op) => op.kind),
+    ).toEqual(["create", "update", "create", "update"]);
+  });
+
+  it("bounds defaultViewsByTeam: ids must be logical ids and at most 200 keys", async () => {
+    const { s, write } = await setup();
+    await expect(
+      write(s.alice, { defaultViewsByTeam: { "not-an-id": null } }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    const many = Object.fromEntries(
+      Array.from({ length: 201 }, () => [newLogicalId(), { kind: "preset", id: "active" }]),
+    );
+    await expect(write(s.alice, { defaultViewsByTeam: many })).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
+  });
 });
