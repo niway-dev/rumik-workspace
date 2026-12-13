@@ -1,18 +1,22 @@
-import { formatBranchName } from "@rumik/domain/git";
+import { formatBranchName, resolveAutoStartStatus } from "@rumik/domain/git";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { getBody } from "./children";
 import {
+  applyIssueUpdate,
   getIssueByKey,
+  loadIssue,
+  operationMeta,
   requireReadableTeam,
   toIssueView,
   workspaceOf,
+  type IssuePatch,
   type IssueView,
 } from "./issues";
-import { findLeaseRow, toLeaseView, type LeaseView } from "./leases";
+import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadTeam } from "./teams";
-import type { ReadCtx } from "./shared";
+import type { ReadCtx, WriteCtx } from "./shared";
 
 // The reads behind `issues.list` and `issues.get`. They run for an agent through its guarded `ctx.db`
 // (an unreadable row is absent), and they are plain reads: nothing here is agent-only.
@@ -169,6 +173,20 @@ export async function getIssueForAgent(
   const body = await getBody(ctx, access, { rootKind: "issue", rootId: issue.id });
   const description = body === null ? null : { doc: body.content, bodyRev: body.rev };
 
+  const branchName = await branchNameFor(ctx, access, issue);
+  return { issue, lease, description, branchName };
+}
+
+/**
+ * The branch name for an issue: the workspace template, the issue's label names, its team key and
+ * the optional explicit type. The one place both `issues.get` and `issues.start` compute it.
+ */
+async function branchNameFor(
+  ctx: ReadCtx,
+  access: Access,
+  issue: IssueView,
+  typeOverride?: string,
+): Promise<string> {
   const workspace = await workspaceOf(ctx, access);
   const team = await loadTeam(ctx, access, issue.teamId);
   const labelNames: string[] = [];
@@ -179,12 +197,83 @@ export async function getIssueForAgent(
       .first();
     if (label !== null) labelNames.push(label.name);
   }
-  const branchName = formatBranchName({
+  return formatBranchName({
     key: issue.key,
     title: issue.title,
     labelNames,
     teamKey: team.key,
     ...(workspace.branchNameTemplate ? { template: workspace.branchNameTemplate } : {}),
+    ...(typeOverride === undefined ? {} : { typeOverride }),
   });
-  return { issue, lease, description, branchName };
+}
+
+export type StartedIssue = { issue: IssueView; branchName: string; lease: LeaseView };
+
+/**
+ * `issues.start`, in the caller's one mutation: claims the issue's lease, then (unless the claim
+ * was a retry) assigns the delegator when nobody is assigned and moves a backlog or unstarted issue
+ * to the team's first started status, as ONE update. An issue already started or beyond is claimed
+ * without moving. Any refusal (unknown key, archived, leased, bad `runUrl` or TTL) throws before or
+ * rolls back the whole mutation, so nothing is written. `leaseTokenHash` is the hash of the token.
+ */
+export async function startIssue(
+  ctx: WriteCtx,
+  access: Access,
+  input: {
+    key: string;
+    operationId: string;
+    leaseTokenHash: string;
+    ttlMinutes?: number;
+    runUrl?: string;
+    typeOverride?: string;
+  },
+): Promise<StartedIssue> {
+  const found = await getIssueByKey(ctx, access, { key: input.key });
+  if (found === null) throw appError("NOT_FOUND", "Issue not found");
+  const issue = await loadIssue(ctx, access, found.id);
+
+  const { lease, replayed } = await claimLease(ctx, access, {
+    issue,
+    operationId: input.operationId,
+    tokenHash: input.leaseTokenHash,
+    ...(input.ttlMinutes === undefined ? {} : { ttlMinutes: input.ttlMinutes }),
+    ...(input.runUrl === undefined ? {} : { runUrl: input.runUrl }),
+  });
+
+  if (!replayed) {
+    const patch: IssuePatch = {};
+    if (issue.assigneeMemberId === undefined && access.onBehalfOf !== undefined) {
+      patch.assigneeMemberId = access.onBehalfOf.id;
+    }
+    const statuses = await ctx.db
+      .query("statuses")
+      .withIndex("by_ws_team", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("teamId", issue.teamId),
+      )
+      .collect();
+    const current = statuses.find((status) => status.id === issue.statusId);
+    if (current !== undefined) {
+      const next = resolveAutoStartStatus(
+        current.category,
+        statuses.filter((status) => status.archivedAt === undefined),
+      );
+      if (next !== null && next !== issue.statusId) patch.statusId = next;
+    }
+    if (Object.keys(patch).length > 0) {
+      await applyIssueUpdate(
+        ctx,
+        access,
+        { issueId: issue.id, patch },
+        operationMeta(access, `${input.operationId}:issue`),
+      );
+    }
+  }
+
+  const workspace = await workspaceOf(ctx, access);
+  const view = toIssueView(await loadIssue(ctx, access, issue.id), workspace.issuePrefix);
+  return {
+    issue: view,
+    branchName: await branchNameFor(ctx, access, view, input.typeOverride),
+    lease,
+  };
 }

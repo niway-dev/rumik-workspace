@@ -7,8 +7,10 @@ import { statusCategoryValidator } from "./lib/validators";
 import {
   getIssueForAgent,
   listTeamIssuesPage,
+  startIssue,
   type IssueForAgent,
   type IssuePage,
+  type StartedIssue,
 } from "./model/agentIssues";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
@@ -105,6 +107,23 @@ async function issueIdOf(
   if (issue === null) throw appError("NOT_FOUND", "Issue not found");
   return issue.id;
 }
+
+/** Claims the lease and starts the issue (assignee, status, branch name) in one mutation. */
+export const issuesStart = agentMutation({
+  args: {
+    key: v.string(),
+    operationId: v.string(),
+    leaseTokenHash: v.string(),
+    ttlMinutes: v.optional(v.number()),
+    runUrl: v.optional(v.string()),
+    typeOverride: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<StartedIssue> => {
+    requireRouteScope(ctx.access, "issues.start");
+    requireLogicalId(args.operationId, "operationId");
+    return await startIssue(ctx as WriteCtx, ctx.access, args);
+  },
+});
 
 const leaseArgs = {
   key: v.string(),

@@ -148,6 +148,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/leases:releaseAgentLease": "content",
   "model/agentIssues:listTeamIssuesPage": "content",
   "model/agentIssues:getIssueForAgent": "content",
+  "model/agentIssues:startIssue": "content",
   "model/children:getBody": "content",
   "model/children:saveBody": "content",
   "model/children:listComments": "content",
