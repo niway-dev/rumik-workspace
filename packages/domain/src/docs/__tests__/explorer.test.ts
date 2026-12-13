@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildExplorerSections,
+  compactTree,
+  docKey,
+  extractOutline,
+  filterTree,
+  specDocCandidates,
+  type DocFolderRow,
+  type DocGrantRow,
+  type DocRow,
+  type TreeNode,
+} from "../index";
+
+const folder = (id: string, name: string, parent?: string, scopeKey = "ws"): DocFolderRow => ({
+  id,
+  scopeKey,
+  name,
+  sortKey: name.toLowerCase(),
+  ...(parent === undefined ? {} : { parentFolderId: parent }),
+});
+
+const doc = (id: string, number: number, title: string, extra: Partial<DocRow> = {}): DocRow => ({
+  id,
+  number,
+  scopeKey: "ws",
+  title,
+  status: "draft",
+  ownerMemberId: "m1",
+  tags: [],
+  ...extra,
+});
+
+const names = (nodes: TreeNode[]): string[] =>
+  nodes.map((node) => (node.kind === "folder" ? `${node.label}/` : node.label));
+
+describe("docKey", () => {
+  it("writes the immutable workspace-wide key", () => {
+    expect(docKey(42)).toBe("DOC-42");
+  });
+});
+
+describe("buildExplorerSections", () => {
+  const folders = [
+    folder("f-eng", "Engineering"),
+    folder("f-adr", "ADR", "f-eng"),
+    folder("f-design", "Design", undefined, "team:t1"),
+  ];
+  const docs = [
+    doc("d-root", 1, "Welcome"),
+    doc("d-adr", 2, "Use Convex", { folderId: "f-adr" }),
+    doc("d-team", 3, "Team notes", { scopeKey: "team:t1", folderId: "f-design" }),
+    doc("d-draft", 4, "My draft", { scopeKey: "user:m1" }),
+    doc("d-old", 5, "Archived", { archivedAt: 9 }),
+    doc("d-other-draft", 6, "Not mine", { scopeKey: "user:m2" }),
+  ];
+  const grants: DocGrantRow[] = [
+    {
+      id: "g1",
+      docId: "d-x",
+      scopeKey: "team:t1",
+      sourceTeamId: "t2",
+      granteeTeamId: "t1",
+      role: "view",
+      docNumber: 42,
+      docTitle: "Shared spec",
+      docStatus: "published",
+    },
+    {
+      id: "g2",
+      docId: "d-y",
+      scopeKey: "team:t1",
+      sourceTeamId: "t2",
+      granteeTeamId: "t1",
+      role: "edit",
+      docNumber: 43,
+      docTitle: "",
+      docStatus: "revoked",
+      archivedAt: 5,
+    },
+  ];
+  const teams = [{ id: "t1", name: "Dev", key: "DEV" }];
+  const sections = buildExplorerSections({
+    folders: [...folders, { ...folder("f-arch", "Archived folder"), archivedAt: 1 }],
+    docs,
+    grants,
+    teams,
+    memberId: "m1",
+    teamNames: { t2: "Design" },
+  });
+
+  it("returns the four sections in order: workspace, team, shared, my drafts", () => {
+    expect(sections.map((section) => [section.kind, section.title])).toEqual([
+      ["workspace", "WORKSPACE"],
+      ["team", "DEV"],
+      ["shared", "SHARED WITH DEV"],
+      ["drafts", "MY DRAFTS"],
+    ]);
+  });
+
+  it("nests docs in folders, folders before docs, and hides archived rows", () => {
+    expect(names(sections[0]?.nodes ?? [])).toEqual(["Engineering/", "Welcome"]);
+    const engineering = sections[0]?.nodes[0];
+    expect(engineering?.kind === "folder" ? names(engineering.children) : []).toEqual(["ADR/"]);
+  });
+
+  it("keeps each scope to its own rows and a draft to its owner", () => {
+    expect(names(sections[1]?.nodes ?? [])).toEqual(["Design/"]);
+    expect(names(sections[3]?.nodes ?? [])).toEqual(["My draft"]);
+  });
+
+  it("lists active grants as minimal shell rows and drops revoked ones", () => {
+    const shared = sections[2]?.nodes ?? [];
+    expect(shared).toHaveLength(1);
+    expect(shared[0]).toMatchObject({
+      kind: "shared",
+      id: "d-x",
+      label: "Shared spec",
+      sourceLabel: "Design (shared)",
+      role: "view",
+      number: 42,
+    });
+  });
+
+  it("carries the key and status on a doc leaf", () => {
+    const welcome = sections[0]?.nodes[1];
+    expect(welcome).toMatchObject({ kind: "doc", id: "d-root", key: "DOC-1", status: "draft" });
+  });
+});
+
+describe("compactTree (a/b)", () => {
+  const nodes = (): TreeNode[] => [
+    {
+      kind: "folder",
+      id: "a",
+      label: "a",
+      children: [
+        {
+          kind: "folder",
+          id: "b",
+          label: "b",
+          children: [{ kind: "doc", id: "d1", label: "Leaf", key: "DOC-1", status: "draft" }],
+        },
+      ],
+    },
+    {
+      kind: "folder",
+      id: "c",
+      label: "c",
+      children: [
+        { kind: "folder", id: "e", label: "e", children: [] },
+        { kind: "doc", id: "d2", label: "Two", key: "DOC-2", status: "draft" },
+      ],
+    },
+  ];
+
+  it("merges a folder whose only child is a folder into `a/b`", () => {
+    const compact = compactTree(nodes());
+    expect(compact[0]).toMatchObject({ kind: "folder", id: "b", label: "a/b" });
+  });
+
+  it("keeps a folder that holds a doc or several children as it is", () => {
+    expect(compactTree(nodes())[1]).toMatchObject({ id: "c", label: "c" });
+  });
+});
+
+describe("filterTree", () => {
+  const tree: TreeNode[] = [
+    {
+      kind: "folder",
+      id: "f",
+      label: "Engineering",
+      children: [
+        { kind: "doc", id: "d1", label: "Release checklist", key: "DOC-1", status: "draft" },
+        { kind: "doc", id: "d2", label: "Postmortem", key: "DOC-2", status: "draft" },
+      ],
+    },
+    { kind: "doc", id: "d3", label: "Welcome", key: "DOC-3", status: "draft" },
+  ];
+
+  it("keeps the matching docs and their folders, case and accent insensitive", () => {
+    const out = filterTree(tree, "RELEASE");
+    expect(names(out)).toEqual(["Engineering/"]);
+    const first = out[0];
+    expect(first?.kind === "folder" ? names(first.children) : []).toEqual(["Release checklist"]);
+  });
+
+  it("matches the key too and returns everything for an empty filter", () => {
+    expect(names(filterTree(tree, "doc-3"))).toEqual(["Welcome"]);
+    expect(filterTree(tree, "  ")).toBe(tree);
+    expect(filterTree(tree, "zzz")).toEqual([]);
+  });
+});
+
+describe("extractOutline", () => {
+  it("lists headings with their level, in order, from a ProseMirror document", () => {
+    const content = {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Intro" }] },
+        { type: "paragraph", content: [{ type: "text", text: "body" }] },
+        {
+          type: "heading",
+          attrs: { level: 2 },
+          content: [
+            { type: "text", text: "Why " },
+            { type: "text", text: "Convex", marks: [{ type: "bold" }] },
+          ],
+        },
+        { type: "heading", attrs: { level: 3 }, content: [] },
+      ],
+    };
+    expect(extractOutline(content)).toEqual([
+      { level: 1, text: "Intro" },
+      { level: 2, text: "Why Convex" },
+    ]);
+  });
+
+  it("tolerates a missing or malformed body", () => {
+    expect(extractOutline(null)).toEqual([]);
+    expect(extractOutline("x")).toEqual([]);
+    expect(extractOutline({ type: "doc" })).toEqual([]);
+  });
+});
+
+describe("specDocCandidates", () => {
+  const docs = [
+    doc("w", 1, "Workspace spec"),
+    doc("t", 2, "Team spec", { scopeKey: "team:t1" }),
+    doc("o", 3, "Other team", { scopeKey: "team:t2" }),
+    doc("u", 4, "Draft", { scopeKey: "user:m1" }),
+    doc("a", 5, "Archived", { archivedAt: 1 }),
+  ];
+  const grants: DocGrantRow[] = [
+    {
+      id: "g",
+      docId: "o2",
+      scopeKey: "team:t1",
+      sourceTeamId: "t2",
+      granteeTeamId: "t1",
+      role: "view",
+      docNumber: 9,
+      docTitle: "Granted",
+      docStatus: "published",
+    },
+  ];
+
+  it("offers only what the issue's whole team can read: ws, its team, its active grants", () => {
+    const out = specDocCandidates({ docs, grants, teamId: "t1" });
+    expect(out.map((candidate) => [candidate.id, candidate.source])).toEqual([
+      ["w", "workspace"],
+      ["t", "team"],
+      ["o2", "shared"],
+    ]);
+    expect(out[0]).toMatchObject({ key: "DOC-1", title: "Workspace spec" });
+  });
+});
