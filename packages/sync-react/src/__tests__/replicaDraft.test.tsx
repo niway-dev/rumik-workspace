@@ -68,6 +68,18 @@ const create = (issueId: string, title: string) => ({
 });
 
 describe("useReplicaDraft", () => {
+  it("answers no scope while the user scope is warm but has no snapshot yet", async () => {
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", USER_SCOPE] });
+    const { wrapper } = setup(store);
+    const { result } = renderHook(() => useReplicaDraft("w1", server()), { wrapper });
+    await waitFor(() => expect(result.current).not.toBeUndefined());
+    expect(result.current.userScope).toBeNull();
+    await expect(result.current.appendCreate(create("i1", "x"))).rejects.toThrow(
+      "Private drafts need a synced workspace.",
+    );
+  });
+
   it("answers no scope and no draft until the first sync stored an access state", async () => {
     const { wrapper } = setup(new MemoryLocalStore());
     const { result } = renderHook(() => useReplicaDraft("w1", server()), { wrapper });

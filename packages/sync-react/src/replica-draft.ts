@@ -47,7 +47,9 @@ export type OpenChangesetView = {
  */
 export function useOpenChangeset(): OpenChangesetView {
   const scopes = useReplicaScopes();
-  const userScope = scopes?.warm.find((scope) => scope.startsWith("user:")) ?? null;
+  // Ready, not just warm: before the scope's first snapshot the store holds no changesets, and an
+  // append would find "no open draft" and queue a second `createChangeset`.
+  const userScope = scopes?.ready.find((scope) => scope.startsWith("user:")) ?? null;
   const changesets = useReplicaRows("changesets");
   const ops = useReplicaRows("changesetOps");
   const rejected = useRejected();
@@ -167,9 +169,22 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
     // Behind the appends in flight: the outbox check below must see an op that is still being
     // queued, or the publish would leave it out and send it to a closed changeset.
     serial(async () => {
-      if (workspaceId === null || changeset === null) {
+      if (workspaceId === null || userScope === null) {
         throw new DraftActionError("There is no open draft.");
       }
+      // From the store, like `append`: a draft whose first op is still being queued is not in
+      // the last render yet.
+      const [changesetRows, opRows, rejectedItems] = await Promise.all([
+        store.listRows("changesets", { scopeKey: userScope }),
+        store.listRows("changesetOps", { scopeKey: userScope }),
+        store.listRejected(),
+      ]);
+      const open = openChangesetOf(
+        changesetRows,
+        opRows,
+        new Set(rejectedItems.map((item) => item.operationId)),
+      );
+      if (open === null) throw new DraftActionError("There is no open draft.");
       // A mutation sent while the socket is down is held by the client and fires on reconnect,
       // where it can race with the queued writes.
       if (!serverRef.current.isConnected()) {
@@ -180,10 +195,11 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
       if ((await store.listOutbox()).some((item) => item.scopeKey === userScope)) {
         throw new DraftActionError("Your draft is still syncing. Try again in a moment.");
       }
-      const args = { workspaceId, operationId: newLogicalId(), changesetId: changeset.changesetId };
+      const args = { workspaceId, operationId: newLogicalId(), changesetId: open.changesetId };
       const result = await serverRef.current[name](args);
       // The changeset is closed on the server: pull it now, so a following edit does not append
-      // to a draft this device still shows as open.
+      // to a draft this device still shows as open. On a follower tab `syncOnce` only nudges the
+      // leader, so that window is as long as the leader's pull.
       await engine.syncOnce().catch(() => {});
       return result;
     });
