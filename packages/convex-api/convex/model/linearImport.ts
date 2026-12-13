@@ -88,11 +88,14 @@ export async function guardedFor(ctx: MutationCtx, workspaceId: string, memberId
   if (member === null || member.status !== "active") {
     throw appError("NOT_FOUND", "Acting member not found or not active");
   }
-  return await buildGuardedCtx(
-    ctx,
-    { tokenIdentifier: member.userId, email: member.email, name: member.displayName },
-    workspaceId,
-  );
+  return {
+    scheduler: ctx.scheduler,
+    ...(await buildGuardedCtx(
+      ctx,
+      { tokenIdentifier: member.userId, email: member.email, name: member.displayName },
+      workspaceId,
+    )),
+  };
 }
 
 async function memberById(ctx: QueryCtx, workspaceId: string, memberId: string) {
