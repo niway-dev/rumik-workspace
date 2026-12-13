@@ -10,8 +10,10 @@ Read `AGENTS.md` first. Repo-wide invariants live in `docs/architecture.md`; eac
 current behavior and its decisions live in `docs/features/<slug>.md` (`## Decisions`). Record a new
 decision there, or in `docs/architecture.md` when it spans 3 or more features; never create
 ADR files (there are none left). Layers 0 to 3b of the scoped data model (auth, workspaces/teams,
-issues, private drafts, scoped sync and the desktop SQLite replica) are implemented on `main`, and so is
-Layer 9a (branch names and the issue-reference parser); Layers 4 to 8b and 9b remain planned in `docs/specs/2026-12-09-scoped-data-model-design.md`.
+issues, private drafts, scoped sync and the desktop SQLite replica) are implemented on `main`, and so are
+Layer 8a (the agents server: keys, `/agent/v1` routes, leases, the Agents screen; see
+`docs/features/agents.md`) and Layer 9a (branch names and the issue-reference parser); Layers 4 to 7b,
+8b (CLI and MCP) and 9b remain planned in `docs/specs/2026-12-09-scoped-data-model-design.md`.
 
 ## Knowledge lives in the hub, not here
 

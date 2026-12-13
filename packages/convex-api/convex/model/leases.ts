@@ -41,7 +41,9 @@ export function validateTtlMinutes(minutes?: number): number {
 }
 
 /**
- * An absolute `https:` URL, or `http:` on `localhost` or `127.0.0.1`, of at most 2048 characters.
+ * An absolute `https:` URL, or `http:` on `localhost` or `127.0.0.1`, of at most 2048 characters,
+ * with no `user:password@` part (`https://ci.example.com@evil.example/` reads as one host and
+ * opens another).
  * Anything else (`javascript:`, `data:`, `file:`, `tauri:`, a relative path, an unparsable string)
  * is `VALIDATION`: clients render the value as a link.
  */
@@ -59,7 +61,9 @@ export function validateRunUrl(value?: string): string | undefined {
     throw invalid();
   }
   const ok =
-    url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
+    url.username === "" &&
+    url.password === "" &&
+    (url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname)));
   if (!ok) throw invalid();
   return value;
 }

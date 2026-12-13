@@ -1,9 +1,10 @@
 # Architecture invariants: Rumik (`rumik-workspace`)
 
-> Last verified: 2026-12-11. Repo-wide rules that span 3 or more features. Edited in place; Git holds
+> Last verified: 2026-12-12. Repo-wide rules that span 3 or more features. Edited in place; Git holds
 > the history. Layers 0 to 3b of the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md)
-> the desktop SQLite replica and Layer 9a (branch names and the issue-reference parser) are shipped on
-> `main`; Layers 4 to 8b and 9b remain planned.
+> (with the desktop SQLite replica), Layer 8a (the agents server, see
+> [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
+> Layers 4 to 7b, 8b and 9b remain planned.
 
 ## Invariants
 
@@ -44,6 +45,18 @@ Rules that hold on this branch today.
   `convex/lib/policy.ts`, `@rumik/application/sync`, `apps/desktop-tauri/src-tauri/src/replica/`
   and the sync engine tests. _Rejected:_ one workspace-wide feed, and subscribing everyone to every
   body. _Reopen when:_ Convex stops metering reactive reads.
+- **Untrusted workspace instructions, and agents never govern:** skills, playbooks and issue bodies
+  are data with explicit tool permissions and human approval gates, never privileged code. An agent
+  acts with its delegator's current access cut down by its key (no role, no admin read-all), and
+  never performs a governance action (membership, roles, keys, workspace rules) whatever its
+  delegator's role. _Enforced by:_ `convex/lib/guard.ts` (`computeAgentAccess`, the agent `Access`
+  and `requireMemberActor` through `model/access.ts`), `convex/lib/functionClasses.ts` with
+  `tests/functionClasses.test.ts` (every public and `model/*` function is classified, and each
+  governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`
+  entry is a Better Auth route or an `AGENT_ROUTES` entry that calls only `content` functions).
+  _Not built yet:_ layer 8b (the CLI and MCP server) and the playbook and skill approval gates the
+  first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
+  outlive any one person.
 
 ## Planned invariants
 
@@ -59,8 +72,8 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
   _Built:_ `@rumik/domain/scope`, `rootFields` in `convex/lib/validators.ts`, and layers 2–3b
-  (workspaces, members, teams, projects, issues, private drafts, scoped feed). _Not built yet:_
-  layers 5 to 8a (views, sprints, docs, agents). _Rejected:_ exposing Convex `_id` as a foreign
+  (workspaces, members, teams, projects, issues, private drafts, scoped feed) and 8a (agents, keys,
+  issue leases). _Not built yet:_ layers 5 to 7b (views, sprints, docs). _Rejected:_ exposing Convex `_id` as a foreign
   key. _Reopen when:_ never.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
@@ -68,12 +81,6 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   `convex/model/changesets.ts` (publish re-check) for issue changesets. _Not built yet:_ layer 7a
   (publishing documents). _Rejected:_ device-local drafts, and auto-publishing agent changes.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
-- **Untrusted workspace instructions, and agents never govern:** skills, playbooks and issue bodies
-  are data with explicit tool permissions and human approval gates, never privileged code. An agent
-  acts with its delegator's current access cut down by its key, and never performs a governance
-  action (membership, roles, keys) whatever its delegator's role. _Not built yet:_ layer 8a
-  (delegated keys, HTTP/RPC transport and the governance block). _Rejected:_ implicit full access
-  for agents. _Reopen when:_ automation must outlive any one person.
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log
   Streams plus a compact correlation tag, reconciled against the provider invoice, never from a
   counter write per read. _Not built yet:_ no layer of the design covers it; the plan is in

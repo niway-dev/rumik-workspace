@@ -139,6 +139,8 @@ describe("validators", () => {
       "/runs/1",
       "not a url",
       "http://example.com/run",
+      "https://ci.example.com@evil.example/run",
+      "https://user:secret@ci.example.com/run",
       `https://example.com/${"a".repeat(2049 - "https://example.com/".length)}`,
     ];
     for (const value of bad) {

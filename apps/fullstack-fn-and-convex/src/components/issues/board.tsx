@@ -1,9 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import type { IssueLeaseView } from "@rumik/sync-react";
 import { IssueCard, StatusGlyph } from "@rumik/web-ui";
 
 import { isSelected, openTokenOf, type BoardColumn } from "@/lib/issue-board";
+import { leaseChipOf } from "@/lib/replica-issues";
 
 const styles = stylex.create({
   board: {
@@ -57,6 +59,8 @@ const styles = stylex.create({
 
 type Props = {
   columns: BoardColumn[];
+  /** Live leases by issue id: a card shows the agent that holds its issue. */
+  leases: Map<string, IssueLeaseView>;
   selectedKey: string | undefined;
   onOpen(key: string): void;
   /** Omitted when the member cannot create issues in this team: the `+` buttons are not shown. */
@@ -64,7 +68,7 @@ type Props = {
 };
 
 /** One column per status; empty columns stay; draft cards sit above the live ones. */
-export function Board({ columns, selectedKey, onOpen, onAdd }: Props) {
+export function Board({ columns, leases, selectedKey, onOpen, onAdd }: Props) {
   return (
     <div {...stylex.props(styles.board)}>
       {columns.map(({ status, items }) => {
@@ -109,6 +113,7 @@ export function Board({ columns, selectedKey, onOpen, onAdd }: Props) {
                   edited={item.edited}
                   unsynced={item.unsynced}
                   selected={isSelected(item, selectedKey)}
+                  lease={leaseChipOf(leases.get(item.id))}
                   onOpen={() => {
                     const token = openTokenOf(item);
                     if (token !== null) onOpen(token);

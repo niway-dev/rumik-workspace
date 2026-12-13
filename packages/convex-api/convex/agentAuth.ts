@@ -23,7 +23,7 @@ async function touchKeyRow(
 
 /**
  * The first step of every agent write route, in its own mutation so the debit commits even when the
- * write that follows throws a 403 or a 409 (spec decision 4). It checks the key exactly like an agent
+ * write that follows throws a 403 or a 409 (see docs/features/agents.md). It checks the key exactly like an agent
  * call does (`computeAgentAccess`, which throws `UNAUTHENTICATED`) and takes one token from the key's
  * bucket. A limited key is a returned result, never a throw: a throw would roll the debit back.
  * Internal: the key hash is the credential, there is no `ctx.auth`.

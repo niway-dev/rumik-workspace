@@ -3,7 +3,7 @@ import { AGENT_KEY_PATTERN, AGENT_KEY_PREFIX, hashToken } from "./tokens";
 
 // The pure half of `/agent/v1/*`: parse and refuse a request before any database call, and turn a
 // result or a thrown error into a response. Nothing here touches `ctx`, and nothing may reference
-// the auth context of the platform: a bearer that is not a JWT makes it throw (spec §9), and the key
+// the auth context of the platform: a bearer that is not a JWT makes it throw (docs/features/agents.md, Contracts), and the key
 // hash is the whole credential. `tests/agentRoutes.test.ts` scans this file for it.
 
 const MAX_BODY_BYTES = 64 * 1024;

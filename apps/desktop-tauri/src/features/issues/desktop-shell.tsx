@@ -4,6 +4,7 @@ import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
+import { agentsUrlOf } from "@/features/settings/agents-url";
 import { SettingsPage } from "@/features/settings/settings-page";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
@@ -168,7 +169,12 @@ export function DesktopShell() {
         >
           {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
             <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
-              <SettingsPage />
+              <SettingsPage
+                agentsUrl={agentsUrlOf(
+                  import.meta.env.VITE_WEB_URL,
+                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
+                )}
+              />
             </div>
           ) : active !== null && location?.kind === "team-issues" ? (
             <TeamIssuesScreen

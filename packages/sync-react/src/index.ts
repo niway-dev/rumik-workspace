@@ -13,6 +13,8 @@ export {
   useWarmScope,
 } from "./hooks";
 export { issueKeyOf } from "./issue-key";
+export { leasesByIssue } from "./issue-lease";
+export type { IssueLeaseView } from "./issue-lease";
 export {
   COPY_BRANCH_SHORTCUT_LABEL,
   branchNameOf,

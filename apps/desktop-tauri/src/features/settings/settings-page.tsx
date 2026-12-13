@@ -1,6 +1,7 @@
 import { SUPPORTED_LOCALES, isLocale, useTranslations } from "@rumik/i18n";
 import { THEME_PREFERENCES, isThemePreference } from "@/api/types";
 import { useSettings } from "@/app/settings-context";
+import { CopyLink } from "@/features/account/copy-link";
 import { Card } from "@/ui/card";
 import { Select } from "@/ui/select";
 import styles from "./settings.module.css";
@@ -13,7 +14,8 @@ const THEME_LABEL = {
   dark: "settings.themeDark",
 } as const;
 
-export function SettingsPage() {
+/** `agentsUrl` is absent signed out, where there is no workspace to manage agents in. */
+export function SettingsPage({ agentsUrl }: { agentsUrl?: string }) {
   const t = useTranslations();
   const { settings, setLocale, setTheme } = useSettings();
 
@@ -60,6 +62,16 @@ export function SettingsPage() {
           ))}
         </Select>
       </div>
+
+      {agentsUrl === undefined ? null : (
+        <div className={styles.row}>
+          <div>
+            <div className={styles.label}>{t("settings.agentsLabel")}</div>
+            <p className={styles.hint}>{t("settings.agentsHint")}</p>
+          </div>
+          <CopyLink url={agentsUrl} />
+        </div>
+      )}
     </Card>
   );
 }

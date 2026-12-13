@@ -36,6 +36,8 @@
     "themeSystem": "Sistema",
     "themeLight": "Claro",
     "themeDark": "Oscuro",
+    "agentsLabel": "Agentes y claves",
+    "agentsHint": "Crea agentes y genera sus claves de API en la web. Abre esta dirección en tu navegador; la app de escritorio no las gestiona.",
     "storageHint": "Se guarda localmente: nada sale de este dispositivo."
   },
   "tray": {

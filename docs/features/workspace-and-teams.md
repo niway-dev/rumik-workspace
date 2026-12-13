@@ -1,7 +1,7 @@
 ---
 title: Workspaces, members and teams
 description: Workspace roles, member status and team membership, and who sees what
-lastVerified: 2026-12-10
+lastVerified: 2026-12-12
 paths:
   - packages/convex-api/convex/model
   - packages/convex-api/convex/workspaces.ts
@@ -27,6 +27,7 @@ A workspace holds members, each with a workspace role (`owner`, `admin` or `memb
 - Adding a suspended member is refused. Adding a member whose team row was archived revives that row.
 - Every role, status or team change bumps the member's `accessVersion` through `ctx.sys.bumpAccessVersion`, and appends one `update` operation that carries the new version. The patch never includes `email` or `userId`.
 - Each mutation appends one operation per root row it writes (`member` or `teamMember`), with that row's new `rev`. A no-op, such as a role change to the current role, writes nothing.
+- Suspending or removing a member also revokes every agent key of every agent they delegate, in the same mutation (`ctx.sys.revokeAgentKeysOfMember`); reactivating the member does not restore them, and archiving an agent revokes its keys (see [agents](agents.md)).
 - Removal archives: `removeMember` sets `status: "removed"` on the `members` row and sets `archivedAt` on that member's `teamMembers` rows. `removeTeamMember` sets `archivedAt` on its `teamMembers` row. No member or team mutation deletes a row (cancelling a join request does, see below).
 
 ## Invitations
@@ -63,4 +64,5 @@ The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `
 - **An admin writes in a team only after adding themselves**: writes need team membership, while managing the team needs no membership. _Rejected:_ admins write everywhere. _Reopen when:_ the owner chooses admins writing in every team (the rejected alternative in the plan's overview).
 - **Removal archives, never deletes**: the archived row keeps the membership history, and the operations feed keeps pointing at it. _Rejected:_ deleting `teamMembers` rows. _Reopen when:_ log retention compaction exists.
 - **Cancelling a join request deletes the row**: the table is never synced, so no history is lost, and the schema keeps three statuses. _Rejected:_ a `canceled` status. _Reopen when:_ requests need an audit trail.
+- **Suspending or removing a member revokes their agents' keys, and reactivation brings none back**: suspension is the incident switch, so keys minted before it must not return silently. _Rejected:_ relying on the member-status check at call time (the keys would work again on reactivation). _Reopen when:_ admins need to suspend without revoking (a short leave).
 - **Invitations are shared by link, not emailed**: the admin copies the link, so no email service is required. _Rejected:_ sending the invitation from Convex. _Reopen when:_ the product wires an email provider.
