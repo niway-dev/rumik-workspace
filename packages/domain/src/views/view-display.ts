@@ -99,8 +99,17 @@ export type FilterField = Exclude<keyof ViewFiltersV1, "v">;
 
 /** The same filters, whatever the key order. */
 export function filtersEqual(a: ViewFiltersV1, b: ViewFiltersV1): boolean {
+  // Order inside a list does not matter (its entries are ORed), so unchecking and re-checking an
+  // option does not make the filters differ.
   const canonical = (filters: ViewFiltersV1) =>
-    JSON.stringify(Object.entries(filters).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+    JSON.stringify(
+      Object.entries(filters)
+        .map(([key, value]): [string, unknown] => [
+          key,
+          Array.isArray(value) ? [...value].sort() : value,
+        ])
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+    );
   return canonical(a) === canonical(b);
 }
 

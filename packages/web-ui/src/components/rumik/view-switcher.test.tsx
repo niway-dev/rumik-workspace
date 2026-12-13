@@ -72,6 +72,19 @@ describe("ViewSwitcher (AC11)", () => {
     await waitFor(() => expect(props.onArchive).toHaveBeenCalledWith("v1"));
   });
 
+  it("offers no rename or archive on a team's shared view", () => {
+    render(
+      <ViewSwitcher
+        {...base({
+          selectedId: "v1",
+          views: [{ id: "v1", label: "Shared", newer: false, readOnly: true }],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+  });
+
   it("offers no rename or archive on a preset", () => {
     render(<ViewSwitcher {...base()} />);
     expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();

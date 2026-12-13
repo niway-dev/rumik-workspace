@@ -202,6 +202,21 @@ describe("useViewActions", () => {
     expect(writes).toHaveLength(0);
   });
 
+  it("refuses a name the server would reject and sends nothing", async () => {
+    const { wrapper, seedStore, writes } = harness();
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await expect(
+      result.current.createView({
+        name: "x".repeat(81),
+        filters: { v: 1 },
+        display: DISPLAY as never,
+      }),
+    ).rejects.toThrow(/80 characters/);
+    expect(writes).toHaveLength(0);
+  });
+
   it("renames and archives, each through the shared server function, with the row updated at once", async () => {
     const { wrapper, seedStore, writes, store } = harness({
       views: [{ id: "v1", scopeKey: "user:M" }],

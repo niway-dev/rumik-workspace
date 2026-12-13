@@ -345,7 +345,9 @@ export function TeamIssuesScreen({
   const effectiveLayout: Layout = boardOffered ? layout : "list";
   const shownGroups = rows.status === "ready" ? rows.groups.filter((g) => g.items.length > 0) : [];
   const emptyText =
-    views.selection.kind === "preset" && views.selection.id === "agent-leases"
+    views.selection.kind === "preset" &&
+    views.selection.id === "agent-leases" &&
+    views.filters.lease?.includes("active") === true
       ? AGENT_LEASES_EMPTY
       : views.newer
         ? "This view shows no issues."

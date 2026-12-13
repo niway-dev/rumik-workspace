@@ -231,6 +231,20 @@ describe("useTeamViews", () => {
     expect(result.current.switcher.canSave).toBe(false);
   });
 
+  it("drops unsaved edits when the member picks a view, even the one they were on", async () => {
+    const { seed, wrapper } = harness([{ id: "mine" }]);
+    await seed();
+    const onSelect = vi.fn();
+    const { result } = renderHook(() => useTeamViews(input("all-issues", onSelect)), { wrapper });
+    await waitFor(() => expect(result.current.switcher.ready).toBe(true));
+    act(() => result.current.filterBar.onChange("priority", ["1"]));
+    expect(result.current.switcher.canSave).toBe(true);
+    act(() => result.current.switcher.onSelect("all-issues"));
+    expect(onSelect).toHaveBeenCalledWith("all-issues");
+    expect(result.current.filters).toEqual({ v: 1, teams: [TEAM] });
+    expect(result.current.switcher.canSave).toBe(false);
+  });
+
   it("saves the draft with the selection's display and selects the new view", async () => {
     const { seed, wrapper, engine } = harness();
     await seed();

@@ -223,6 +223,7 @@ describe("filters helpers", () => {
       filtersEqual({ v: 1, teams: ["T"], priority: [1] }, { priority: [1], teams: ["T"], v: 1 }),
     ).toBe(true);
     expect(filtersEqual({ v: 1, priority: [1] }, { v: 1, priority: [2] })).toBe(false);
+    expect(filtersEqual({ v: 1, priority: [1, 2] }, { v: 1, priority: [2, 1] })).toBe(true);
   });
 
   it("sets a field and removes it when cleared, never leaving an empty array", () => {

@@ -134,9 +134,15 @@ export type ViewActions = {
   archiveView(viewId: string): Promise<void>;
 };
 
+/** The server's limit on a view name; checking it here keeps an over-long name out of the outbox. */
+export const MAX_VIEW_NAME_LENGTH = 80;
+
 const cleanName = (name: string): string => {
   const trimmed = name.trim();
   if (trimmed === "") throw new Error("Give the view a name.");
+  if (trimmed.length > MAX_VIEW_NAME_LENGTH) {
+    throw new Error(`Keep the view name to ${MAX_VIEW_NAME_LENGTH} characters or fewer.`);
+  }
   return trimmed;
 };
 

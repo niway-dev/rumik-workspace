@@ -30,6 +30,8 @@ export type ViewSwitcherItem = { id: string; label: string };
 export type SavedViewSwitcherItem = ViewSwitcherItem & {
   /** Made by a newer version: listed so it can be archived, never opened or edited. */
   newer: boolean;
+  /** A view the member may not edit here (a team's shared view): no rename, no archive. */
+  readOnly?: boolean;
 };
 
 export type ViewSwitcherProps = {
@@ -56,6 +58,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const selectedView = views.find((view) => view.id === selectedId);
+  const editable = selectedView !== undefined && selectedView.readOnly !== true;
 
   const close = () => {
     setMode({ kind: "idle" });
@@ -126,6 +129,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
           <>
             <Input
               aria-label="View name"
+              maxLength={80}
               value={name}
               autoFocus
               placeholder="View name"
@@ -171,7 +175,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
                 Save as view
               </Button>
             ) : null}
-            {selectedView && !selectedView.newer ? (
+            {editable && !selectedView.newer ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -184,7 +188,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
                 Rename
               </Button>
             ) : null}
-            {selectedView ? (
+            {editable ? (
               <Button
                 size="sm"
                 variant="outline"

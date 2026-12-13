@@ -28,7 +28,7 @@ import {
  */
 export type TeamViewSwitcher = {
   presets: readonly { id: string; label: string }[];
-  views: readonly { id: string; label: string; newer: boolean }[];
+  views: readonly { id: string; label: string; newer: boolean; readOnly?: boolean }[];
   selectedId: string;
   ready: boolean;
   canSave: boolean;
@@ -106,25 +106,36 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   const filters =
     edits !== null && edits.selectionId === selection.id ? edits.filters : base.filters;
   const edit = (next: ViewFiltersV1) => setEdits({ selectionId: selection.id, filters: next });
+  // Moving to any view, or back to this one later, starts from the stored filters, never from old edits.
+  const select = (id: string) => {
+    setEdits(null);
+    onSelect(id);
+  };
 
   const differs = !base.newer && !filtersEqual(filters, base.filters);
   const canSave = differs && (selection.kind === "preset" || !isEmptyDraft(filters));
 
   const switcher: TeamViewSwitcher = {
     presets: TEAM_SCREEN_PRESET_IDS.map((id) => ({ id, label: PRESET_LABELS[id] })),
-    views: views.map((row) => ({ id: row.id, label: row.name, newer: row.state === "newer" })),
+    views: views.map((row) => ({
+      id: row.id,
+      label: row.name,
+      newer: row.state === "newer",
+      // A team's shared view is edited by its creator, a lead or an admin; this layer manages private ones.
+      readOnly: row.teamId !== null,
+    })),
     selectedId: selection.id,
     ready: actions.ready && viewsReady,
     canSave,
-    onSelect,
+    onSelect: select,
     onSave: async (name) => {
       const id = await actions.createView({ name, filters, display: base.display });
-      onSelect(id);
+      select(id);
     },
     onRename: (id, name) => actions.renameView(id, name),
     onArchive: async (id) => {
       await actions.archiveView(id);
-      if (id === selection.id) onSelect(DEFAULT_SELECTION.id);
+      if (id === selection.id) select(DEFAULT_SELECTION.id);
     },
   };
 
@@ -175,8 +186,10 @@ export function viewRows(
     projects: { id: string; name: string }[];
   },
 ): ViewRows {
-  const usesMe = views.filters.assignee?.includes("me") === true;
-  if (usesMe && !views.evalState.ready) return { status: "syncing" };
+  // `me` and the date tokens read the member's scope (id, zone, week start); before it they would be wrong.
+  const needsMember =
+    views.filters.assignee?.includes("me") === true || views.filters.due !== undefined;
+  if (needsMember && !views.evalState.ready) return { status: "syncing" };
   const matched = views.newer
     ? []
     : [
