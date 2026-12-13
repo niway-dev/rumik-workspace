@@ -10,6 +10,7 @@ import {
   serializeError,
   type RpcMethod,
 } from "./protocol";
+import { WorkerClosedError } from "./errors";
 import { dispatchStoreCall } from "./rpc-local-store";
 
 export type LeaderEndpointOptions = {
@@ -136,6 +137,9 @@ export class LeaderEndpoint {
       if (FOLLOWER_WRITES.has(method)) this.options.onFollowerWrite?.();
     } catch (error) {
       if (this.closed) return;
+      // A database that is going away is not an answer: the follower keeps waiting and replays
+      // on the next leader, instead of caching `WorkerClosedError` against this one.
+      if (error instanceof WorkerClosedError) return;
       this.channel.postMessage(
         message("rpc-result", {
           reqId,

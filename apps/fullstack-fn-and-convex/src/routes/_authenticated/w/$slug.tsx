@@ -11,6 +11,7 @@ import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { env } from "@/env/client";
 import { wipeRevokedWorkspace } from "@/lib/sync/open-web-replica";
 import { SyncProvider } from "@/lib/sync/sync-provider";
+import { useSession } from "@/hooks/use-session";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorData } from "@/lib/convex-errors";
 
@@ -21,7 +22,11 @@ export const Route = createFileRoute("/_authenticated/w/$slug")({
 function WorkspaceLayout() {
   const { slug } = Route.useParams();
   const navigate = useNavigate();
-  const { userId } = Route.useRouteContext();
+  const { userId: serverUserId } = Route.useRouteContext();
+  const { session } = useSession();
+  // The SSR id can be null (no token); the session names the member the provider opens for, so
+  // the revocation wipe must use the same id.
+  const userId = session?.user.id ?? serverUserId;
   const workspace = useWorkspaceBySlug(slug);
   // A slug that was found on this mount and then disappeared means access was lost while open.
   // The id is remembered because the slug no longer resolves once the workspace is gone.

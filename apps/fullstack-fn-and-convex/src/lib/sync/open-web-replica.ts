@@ -147,6 +147,7 @@ export async function openWebReplica(
         createChannel: deps.createChannel,
         storage: deps.storage,
         pageEvents: deps.pageEvents,
+        isCancelled: options.isCancelled,
         onDegraded: (reason, error) => {
           console.warn(`The local replica is unavailable (${reason}); working online`, error);
           options.onDegraded?.(reason, error);
@@ -167,8 +168,21 @@ function signOutOf(
   deps: WebReplicaDeps,
   coordinator: WebSqliteCoordinator | null,
 ): () => Promise<SignOutWipeResult> {
-  return () =>
-    wipeReplicasOnSignOut({
+  const clearLegacy = async (): Promise<void> => {
+    await clearLegacyIdbOutbox(
+      { deploymentUrl: profile.deploymentUrl, userId: profile.userId },
+      "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
+    );
+    clearWorkspaceHints(deps.storage, profile.deploymentUrl, profile.userId);
+  };
+  return async () => {
+    // A page without a secure context has no `crypto.subtle`, no Web Locks and no OPFS: there is
+    // no replica folder or marker to wipe, only what this tab itself keeps.
+    if (globalThis.crypto?.subtle === undefined) {
+      await clearLegacy().catch(() => undefined);
+      return { userHash: "", wiped: [], failed: [] };
+    }
+    return wipeReplicasOnSignOut({
       deploymentUrl: profile.deploymentUrl,
       userId: profile.userId,
       tabId: coordinator?.id ?? crypto.randomUUID(),
@@ -177,14 +191,9 @@ function signOutOf(
       createChannel: deps.createChannel,
       storage: deps.storage,
       getOpfsRoot: deps.getOpfsRoot,
-      clearLegacy: async () => {
-        await clearLegacyIdbOutbox(
-          { deploymentUrl: profile.deploymentUrl, userId: profile.userId },
-          "indexedDB" in deps.legacy ? { indexedDB: deps.legacy.indexedDB } : {},
-        );
-        clearWorkspaceHints(deps.storage, profile.deploymentUrl, profile.userId);
-      },
+      clearLegacy,
     });
+  };
 }
 
 function memoryReplica(profile: WebProfile, deps: WebReplicaDeps): WebReplica {
@@ -215,18 +224,25 @@ function sqliteReplica(
   // writes the database, and a degraded tab must not delete from IndexedDB what only memory holds.
   // The records are idempotent (`enqueueOnce`), so a second promotion finds nothing left to move.
   let migrating: Promise<void> = Promise.resolve();
+  let leadership = 0;
+  let lastRole = coordinator.role;
+  const leaderOnly = leaderOnlyStore(coordinator, () => leadership);
   const migrate = (): void => {
     migrating = migrating.then(async () => {
       if (closed || coordinator.role !== "leader") return;
       const result = await migrateLegacyIdbOutbox({
         profile,
-        store: coordinator.store,
+        store: leaderOnly,
         ...deps.legacy,
       });
       if (result.migrated > 0 && !closed) options.onMigrated?.(result.migrated);
     });
   };
   const unsubscribeRole = coordinator.subscribeRole(() => {
+    if (coordinator.role !== lastRole) {
+      lastRole = coordinator.role;
+      leadership += 1;
+    }
     if (coordinator.role === "leader") migrate();
   });
   if (coordinator.role === "leader") migrate();
@@ -256,6 +272,35 @@ function sqliteReplica(
 }
 
 /**
+ * The coordinator's store for the legacy migration, which must reach the leader's SQLite file and
+ * nothing else. The coordinator's own store quietly replays a call on its memory fallback when the
+ * database goes away mid-call, and the migration would then delete the IndexedDB record that only
+ * memory holds. Here a call that started, or finished, in a different leadership than the one it
+ * began in fails instead, so the record stays in IndexedDB for the next leader (the writes are
+ * idempotent: `enqueueOnce`).
+ */
+function leaderOnlyStore(coordinator: WebSqliteCoordinator, epoch: () => number): ILocalStore {
+  const assertLeading = (since: number): void => {
+    if (coordinator.role !== "leader" || epoch() !== since) {
+      throw new Error("The replica is no longer led by this tab");
+    }
+  };
+  return new Proxy(coordinator.store, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof property !== "string" || typeof value !== "function") return value;
+      return async (...args: unknown[]): Promise<unknown> => {
+        const since = epoch();
+        assertLeading(since);
+        const result: unknown = await value.apply(target, args);
+        assertLeading(since);
+        return result;
+      };
+    },
+  });
+}
+
+/**
  * The member lost this workspace (`MEMBER_REVOKED`, or it left `listMyWorkspaces`): forget its
  * slug hint and delete its OPFS folder. Safe to call while this tab's replica is still open: the
  * delete waits for the workspace lock, which the replica's worker releases when the provider
@@ -277,6 +322,11 @@ export async function wipeRevokedWorkspace(
 /** A fresh sign-in lifts the retired marker so the next mount opens the replica again. */
 export async function liftRetiredMarker(deploymentUrl: string, userId: string): Promise<void> {
   const storage = safeLocalStorage();
-  if (storage === null) return;
-  clearRetiredMarker(storage, await userHashOf(deploymentUrl, userId));
+  // Without a secure context there is no `crypto.subtle` to hash with, and no replica to open.
+  if (storage === null || globalThis.crypto?.subtle === undefined) return;
+  try {
+    clearRetiredMarker(storage, await userHashOf(deploymentUrl, userId));
+  } catch (error) {
+    console.warn("The retired marker could not be lifted", error);
+  }
 }

@@ -100,4 +100,29 @@ describe("a replica that fails for good while open (AC14, spec 5.2)", () => {
     expect((await outboxIds(a)).sort()).toEqual(["op-1", "op-2", "op-3"]);
     expect(a.coordinator.role).toBe("degraded");
   });
+
+  it("a follower's write made while the leader fails lands on the next leader", async () => {
+    const a = await world.tab("A");
+    const b = await world.tab("B");
+    failNextEnqueueWith(Object.assign(new Error("full"), { resultCode: 13 }));
+
+    await write(a, "1");
+    await write(b, "2");
+    await settle();
+
+    expect(b.coordinator.role).toBe("leader");
+    const all = [...(await outboxIds(a)), ...(await outboxIds(b))];
+    expect(all).toContain("op-1");
+    expect(all).toContain("op-2");
+  });
+
+  it("close() called twice is one close", async () => {
+    const a = await world.tab("A");
+    const first = a.coordinator.close();
+    const second = a.coordinator.close();
+    expect(second).toBe(first);
+    await settle();
+    await first;
+    expect(a.coordinator.role).toBe("retired");
+  });
 });

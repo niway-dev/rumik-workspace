@@ -234,6 +234,77 @@ describe("openWebReplica", () => {
     });
   });
 
+  describe("review fixes (Layer 4)", () => {
+    const strandOne = async (indexedDB: IDBFactory, locks: FakeLocks) => {
+      const tab = await IndexedDbLocalStore.open({
+        ...PROFILE,
+        indexedDB,
+        locks,
+        tabId: "old-tab",
+        adoptOnOpen: false,
+      });
+      await tab.enqueue(
+        {
+          operationId: "op-typed",
+          fn: "issues:updateIssue",
+          args: { operationId: "op-typed", title: "typed before the deploy" },
+          scopeKey: "team:A",
+          createdAt: 1,
+          attempts: 0,
+        },
+        issue("i1", 2, "typed before the deploy"),
+      );
+      await tab.close();
+    };
+
+    it("a replica that fails mid-migration keeps the legacy record for the next leader", async () => {
+      const indexedDB = new IDBFactory();
+      const locks = new FakeLocks();
+      await strandOne(indexedDB, locks);
+      let armed = true;
+      world.hook("A", {
+        before: async (method) => {
+          if (method === "enqueue" && armed) {
+            armed = false;
+            throw Object.assign(new Error("database or disk is full"), { resultCode: 13 });
+          }
+        },
+      });
+
+      await openReplica("A", {}, { legacy: { indexedDB, locks } });
+      await settle(40);
+
+      // The write was replayed on the memory fallback, but IndexedDB still holds the record.
+      const onMigrated = vi.fn();
+      const next = await openReplica("B", { onMigrated }, { legacy: { indexedDB, locks } });
+      await settle(40);
+      expect(onMigrated).toHaveBeenCalledWith(1);
+      expect((await next.store.listOutbox()).map((entry) => entry.operationId)).toEqual([
+        "op-typed",
+      ]);
+    });
+
+    it("a mount that was cancelled while the profile hashed opens nothing", async () => {
+      const replica = await openReplica("A", { isCancelled: () => true });
+      expect(replica.mode).toBe("memory");
+    });
+
+    it("a page without crypto.subtle signs in and out without throwing", async () => {
+      vi.stubGlobal("crypto", { randomUUID: () => "tab-1", subtle: undefined });
+      try {
+        const replica = await openReplica("M", {}, { createWorker: null });
+        await replica.store.applyBatch({ upserts: [issue("i1")], deletes: [] });
+        await expect(
+          liftRetiredMarker("https://x.convex.cloud", "user-1"),
+        ).resolves.toBeUndefined();
+        await expect(replica.signOut()).resolves.toMatchObject({ wiped: [], failed: [] });
+        expect(await replica.store.listRows("issues")).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   describe("sign-out", () => {
     it("retires the replica and clears the legacy outbox and the workspace hints", async () => {
       const indexedDB = new IDBFactory();

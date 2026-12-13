@@ -96,10 +96,10 @@ export function runSqliteWorker(
     let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
     try {
       if (replica !== null) {
-        queue = {
-          outbox: await replica.store.listOutbox(),
-          rejected: await replica.store.listRejected(),
-        };
+        // Each list on its own: a damaged `rejected_outbox` must not hide a readable outbox.
+        const outbox = await replica.store.listOutbox().catch(() => []);
+        const rejected = await replica.store.listRejected().catch(() => []);
+        queue = { outbox, rejected };
       }
     } catch {
       // A corrupt file may not even list its outbox; the next open tries to rescue it.
@@ -146,6 +146,11 @@ export function runSqliteWorker(
         }
         post({ type: "result", id: request.id, ok: true, value });
       } catch (error) {
+        // Body read times are best effort: a full disk must not abandon the replica for them.
+        if (request.method === "flushBodyAccess" && isSqliteFull(error)) {
+          post({ type: "result", id: request.id, ok: true, value: undefined });
+          return;
+        }
         if (error instanceof CorruptReplicaError || isSqliteFull(error)) {
           await giveUp(error);
           return;
