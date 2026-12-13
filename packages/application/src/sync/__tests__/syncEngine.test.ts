@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedOp, LocalBatch, LocalRow, SyncPullResult } from "@rumik/domain/repositories";
 import { applyOp } from "../apply";
-import { SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 import {
   TransportError,
   emptyPull,
@@ -10,6 +9,7 @@ import {
   pending,
   setup,
   warm,
+  warmCurrent,
   type FakeTransport,
 } from "./helpers";
 
@@ -1124,13 +1124,7 @@ describe("syncEngine", () => {
 
     it("syncEngine repeats when the push shrank the outbox", async () => {
       const { store, transport, engine } = setup();
-      await warm(store, 1, { ws: 1 });
-      // A scope bootstrapped by this build records its synced table set; without it the scope
-      // counts as legacy and is backfilled first.
-      await store.applyBatch({
-        upserts: [localRow(SYNC_SCHEMA_TABLE, "ws", "ws", 0, { tables: syncedTables() })],
-        deletes: [],
-      });
+      await warmCurrent(store, 1, { ws: 1 });
       await store.enqueue(pending("w1", "ws"));
       transport.onPull = () => emptyPull(1, ["ws"]);
       await engine.syncOnce();

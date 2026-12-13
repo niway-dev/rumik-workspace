@@ -15,6 +15,9 @@ export default defineConfig({
     // Sync primitives shared by every local store: `titleWords` and the replica v1 DDL,
     // consumed as `@rumik/domain/sync`.
     sync: "src/sync/index.ts",
+    // Saved views (filter schema, day math, evaluator, refs, presets), consumed as
+    // `@rumik/domain/views`.
+    views: "src/views/index.ts",
   },
 
   exports: {

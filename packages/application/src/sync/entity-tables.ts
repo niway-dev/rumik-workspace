@@ -16,6 +16,8 @@ export const ENTITY_TABLES: Record<string, string> = {
   changeset: "changesets",
   issueLease: "issueLeases",
   changesetOp: "changesetOps",
+  view: "views",
+  memberPrefs: "memberPrefs",
 };
 
 /**
@@ -49,6 +51,14 @@ export const LEGACY_SYNCED_TABLES: readonly string[] = [
  * with the scope. It lives in the generic row storage of both stores, so no migration is needed.
  */
 export const SYNC_SCHEMA_TABLE = "syncSchema";
+
+/**
+ * Local-only table for the engine's own facts, never synced. One row today: `lastSyncedAt` in
+ * scope `ws`, so `purgeScope("ws")` drops it with the workspace and `store.clear()` on sign-out
+ * drops it too. It lives in the generic row storage of both stores, so no migration is needed.
+ */
+export const SYNC_META_TABLE = "syncMeta";
+export const LAST_SYNCED_ID = "lastSyncedAt";
 
 /** The synced table set of this build: sorted, without duplicates. */
 export function syncedTables(): string[] {

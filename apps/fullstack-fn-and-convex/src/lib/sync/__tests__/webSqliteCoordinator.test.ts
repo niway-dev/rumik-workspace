@@ -7,7 +7,7 @@ import {
 } from "@rumik/infra-sync/web-sqlite";
 import { ReplicaReader } from "@rumik/sync-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROFILE, World, settle, warmSqlite, type Tab } from "./webSqliteWorld";
+import { PROFILE, ServerTransport, World, settle, warmSqlite, type Tab } from "./webSqliteWorld";
 import { lockNameOf, profileKeysOf, rpcChannelNameOf } from "@rumik/infra-sync/web-sqlite";
 
 const issueRow = (id: string): LocalRow => ({
@@ -520,6 +520,27 @@ describe("web SQLite coordinator", () => {
       await settle();
 
       expect([...new Set(reads)].sort()).toEqual(["issues", "statuses"]);
+    });
+
+    it("persists lastSyncedAt in SQLite WASM, broadcasts it to followers, and restores it offline on reload", async () => {
+      vi.setSystemTime(new Date(1_700_000_000_000));
+      const server = new ServerTransport();
+      const a = await world.tab("A", { transport: server });
+      const b = await world.tab("B");
+      await settle();
+
+      const syncedAt = a.engine.getStatus().lastSyncedAt;
+      expect(syncedAt).toBe(1_700_000_000_000);
+      expect(b.engine.getStatus().lastSyncedAt).toBe(syncedAt);
+
+      // Both tabs close; a new tab reloads offline against the same persisted OPFS SQLite disk.
+      await a.coordinator.close();
+      await b.coordinator.close();
+      const c = await world.tab("C");
+      await settle();
+
+      expect(c.coordinator.role).toBe("leader");
+      expect(c.engine.getStatus()).toMatchObject({ state: "offline", lastSyncedAt: syncedAt });
     });
   });
 });

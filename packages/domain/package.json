@@ -23,6 +23,7 @@
     "./scope": "./src/scope/index.ts",
     "./sync": "./src/sync/index.ts",
     "./types": "./src/types/index.ts",
+    "./views": "./src/views/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -34,6 +35,7 @@
       "./scope": "./dist/scope.mjs",
       "./sync": "./dist/sync.mjs",
       "./types": "./dist/types.mjs",
+      "./views": "./dist/views.mjs",
       "./package.json": "./package.json"
     }
   },

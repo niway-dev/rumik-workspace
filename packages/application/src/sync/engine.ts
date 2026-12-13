@@ -11,7 +11,9 @@ import { applyOp } from "./apply";
 import {
   CHILD_TABLES,
   ENTITY_TABLES,
+  LAST_SYNCED_ID,
   LEGACY_SYNCED_TABLES,
+  SYNC_META_TABLE,
   SYNC_SCHEMA_TABLE,
   syncedTables,
 } from "./entity-tables";
@@ -431,9 +433,36 @@ export function createSyncEngine(deps: {
     };
   }
 
+  /** Seeds `lastSyncedAt` from the previous session. Never throws: a missing time is cosmetic. */
+  async function load(): Promise<void> {
+    try {
+      const row = await store.getRow(SYNC_META_TABLE, LAST_SYNCED_ID);
+      const at = row?.data.at;
+      if (typeof at === "number" && Number.isFinite(at) && status.lastSyncedAt === null) {
+        setStatus({ lastSyncedAt: at });
+      }
+    } catch {
+      // The replica is unreadable: the first round surfaces it.
+    }
+  }
+
+  async function saveLastSynced(at: number): Promise<void> {
+    try {
+      await store.applyBatch({
+        upserts: [
+          { table: SYNC_META_TABLE, id: LAST_SYNCED_ID, scopeKey: "ws", rev: 0, data: { at } },
+        ],
+        deletes: [],
+      });
+    } catch {
+      // Best effort: the in-memory status is already right.
+    }
+  }
+
   async function runRound(): Promise<void> {
     setStatus({ state: "syncing" });
     try {
+      await load();
       // The queue may hold changes restored from a previous load: count them before the first pull.
       await refreshCounts();
       let last = { repeat: false, hasMore: false };
@@ -449,7 +478,9 @@ export function createSyncEngine(deps: {
         notify();
         return;
       }
-      setStatus({ state: "idle", lastSyncedAt: now(), errorCode: undefined });
+      const at = now();
+      setStatus({ state: "idle", lastSyncedAt: at, errorCode: undefined });
+      await saveLastSynced(at);
     } catch (error) {
       await endRound(error);
     }
@@ -513,6 +544,7 @@ export function createSyncEngine(deps: {
     if (started) return;
     started = true;
     setStatus({ skippedOps: 0 });
+    void load();
     unwatch = transport.watchHeads(() => {
       void syncOnce();
     });
@@ -587,6 +619,7 @@ export function createSyncEngine(deps: {
 
   return {
     syncOnce,
+    load,
     idle,
     start,
     stop,

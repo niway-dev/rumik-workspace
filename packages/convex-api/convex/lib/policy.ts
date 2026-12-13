@@ -113,6 +113,17 @@ function allowDraftWrite(
   return true;
 }
 
+const isUserScope = (scope: string): boolean => parseOrNull(scope)?.kind === "user";
+
+/** `scoped` write rule for a table only a member writes (`reason: "agent"` for an agent). */
+function allowMemberWrite(a: Access, scope: string): true {
+  if (a.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+  if (!canWrite(a, scope)) throw appError("FORBIDDEN", "No write access to this scope");
+  return true;
+}
+
 export const policy: Policy = {
   workspaces: {
     mode: "rule",
@@ -217,6 +228,21 @@ export const policy: Policy = {
       canRead(a, row.scopeKey) && (a.actor.kind !== "agent" || agentMayRead(a, row)),
     insert: (a, row) => allowDraftWrite(a, row),
     modify: (a, row) => allowDraftWrite(a, row),
+  },
+  // Saved views and preferences are a member's own: an agent shares the delegator's `user:` scope
+  // but never reads or writes the personal rows there. It may read a team's shared views.
+  views: {
+    mode: "rule",
+    read: (a, row) =>
+      canRead(a, row.scopeKey) && (a.actor.kind === "member" || !isUserScope(row.scopeKey)),
+    insert: (a, row) => allowMemberWrite(a, row.scopeKey),
+    modify: (a, row) => allowMemberWrite(a, row.scopeKey),
+  },
+  memberPrefs: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey) && a.actor.kind === "member",
+    insert: (a, row) => allowMemberWrite(a, row.scopeKey),
+    modify: (a, row) => allowMemberWrite(a, row.scopeKey),
   },
   bodies: { mode: "child", rootTable: "issues" },
   comments: { mode: "child", rootTable: "issues" },
