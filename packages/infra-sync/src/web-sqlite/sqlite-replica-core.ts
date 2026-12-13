@@ -9,7 +9,7 @@ import {
 } from "@rumik/domain/repositories";
 import { titleWords } from "@rumik/domain/sync";
 import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
-import { isSqliteFull, SqlDb, translateError, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
+import { isSqliteFull, SqlDb, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
 
 const SEARCH_LIMIT = 50;
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
@@ -130,6 +130,7 @@ export class SqliteReplicaCore implements ILocalStore {
       db.exec("PRAGMA auto_vacuum = INCREMENTAL");
       db.exec("PRAGMA journal_mode = TRUNCATE");
       db.exec("PRAGMA synchronous = FULL");
+      db.exec("PRAGMA foreign_keys = ON");
       migrate(db);
       db.exec(BODY_LRU_SQL);
     } catch (error) {
@@ -138,7 +139,7 @@ export class SqliteReplicaCore implements ILocalStore {
       } catch {
         // Closing a database that failed to open can fail too; the first error is the one to report.
       }
-      throw translateError(error);
+      throw error;
     }
     return new SqliteReplicaCore(db, options);
   }
@@ -173,10 +174,12 @@ export class SqliteReplicaCore implements ILocalStore {
 
   async setAccessState(state: AccessState): Promise<void> {
     const accessVersion = requireInt(state.accessVersion, "accessVersion");
-    this.db.run(
-      "INSERT OR REPLACE INTO access_state (singleton, access_version, scopes) VALUES (1, ?, ?)",
-      [accessVersion, JSON.stringify(state.scopes)],
-    );
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        "INSERT OR REPLACE INTO access_state (singleton, access_version, scopes) VALUES (1, ?, ?)",
+        [accessVersion, JSON.stringify(state.scopes)],
+      );
+    });
   }
 
   async getCursors(): Promise<Record<string, number>> {
@@ -241,7 +244,8 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
-    this.write(() => {
+    requireInt(rejectedAt, "rejectedAt");
+    this.writeWithBodyRelief(() => {
       this.db.run(
         `INSERT OR REPLACE INTO rejected_outbox
            (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
@@ -352,18 +356,21 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async bumpAttempts(operationId: string): Promise<number> {
-    const record = this.db.one<{ attempts: number }>(
-      "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ? RETURNING attempts",
-      [operationId],
-    );
-    if (record === undefined) throw new Error(`No outbox item ${operationId}`);
-    return Number(record.attempts);
+    return this.writeWithBodyRelief(() => {
+      const record = this.db.one<{ attempts: number }>(
+        "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ? RETURNING attempts",
+        [operationId],
+      );
+      if (record === undefined) throw new Error(`No outbox item ${operationId}`);
+      return Number(record.attempts);
+    });
   }
 
   async reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void> {
     const createdAt = requireInt(item.createdAt, "createdAt");
     const attempts = requireInt(item.attempts, "attempts");
-    this.write(() => {
+    requireInt(rejectedAt, "rejectedAt");
+    this.writeWithBodyRelief(() => {
       this.db.run("DELETE FROM outbox WHERE operation_id = ?", [item.operationId]);
       this.db.run(
         `INSERT OR REPLACE INTO rejected_outbox
@@ -458,16 +465,12 @@ export class SqliteReplicaCore implements ILocalStore {
 
   /** One write transaction; the cached read times join it first. */
   private write<T>(fn: () => T): T {
-    try {
-      const result = this.db.transaction(() => {
-        this.flushTouched();
-        return fn();
-      });
-      this.touched.clear();
-      return result;
-    } catch (error) {
-      throw translateError(error);
-    }
+    const result = this.db.transaction(() => {
+      this.flushTouched();
+      return fn();
+    });
+    this.touched.clear();
+    return result;
   }
 
   /**
@@ -535,7 +538,6 @@ export class SqliteReplicaCore implements ILocalStore {
       this.db.run("DELETE FROM issue_search_ids WHERE id = ?", [id]);
     } else if (table === "bodies") {
       this.db.run("DELETE FROM body_lru WHERE id = ?", [id]);
-      this.touched.delete(id);
     }
   }
 
@@ -582,23 +584,26 @@ export class SqliteReplicaCore implements ILocalStore {
       if (count <= this.maxBodies && bytes <= this.maxBodyBytes) break;
       this.db.run("DELETE FROM rows WHERE tbl = 'bodies' AND id = ?", [entry.id]);
       this.db.run("DELETE FROM body_lru WHERE id = ?", [entry.id]);
-      this.touched.delete(entry.id);
       count -= 1;
       bytes -= Number(entry.byte_size);
     }
   }
 
   /**
-   * `body_lru` mirrors the `bodies` rows. When the two disagree (a body row written outside this
-   * class, or an issue delete that left its body), the table is rebuilt from `rows` so a body can
-   * neither escape the cap nor count against it after it is gone.
+   * `body_lru` mirrors the `bodies` rows one to one. When the two disagree (a body row written
+   * outside this class, or a `body_lru` row left behind), the table is rebuilt from `rows` so a
+   * body can neither escape the cap nor count against it after it is gone. Comparing both counts
+   * with the matched count also catches a missing entry that is balanced by an orphaned one.
    */
   private repairBodyLru(): void {
-    const counts = this.db.one<{ bodies: number; tracked: number }>(
+    const counts = this.db.one<{ bodies: number; tracked: number; matched: number }>(
       `SELECT (SELECT COUNT(*) FROM rows WHERE tbl = 'bodies') AS bodies,
-              (SELECT COUNT(*) FROM body_lru) AS tracked`,
+              (SELECT COUNT(*) FROM body_lru) AS tracked,
+              (SELECT COUNT(*) FROM rows JOIN body_lru ON body_lru.id = rows.id
+               WHERE rows.tbl = 'bodies') AS matched`,
     );
-    if (Number(counts?.bodies) === Number(counts?.tracked)) return;
+    const bodies = Number(counts?.bodies);
+    if (bodies === Number(counts?.tracked) && bodies === Number(counts?.matched)) return;
     this.db.exec("DELETE FROM body_lru WHERE id NOT IN (SELECT id FROM rows WHERE tbl = 'bodies')");
     this.db.run(
       `INSERT OR IGNORE INTO body_lru (id, scope_key, last_accessed_at, byte_size)

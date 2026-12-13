@@ -18,3 +18,21 @@ describe("SqliteReplicaCore pragmas", () => {
     store.close();
   });
 });
+
+describe("SqliteReplicaCore input validation", () => {
+  it("rejects a rejectedAt that is not a whole number of 0 or more, as the desktop does", async () => {
+    const store = SqliteReplicaCore.open(await openMemoryDb());
+    const item = {
+      operationId: "op1",
+      fn: "issues.create",
+      args: {},
+      scopeKey: "team:A",
+      createdAt: 1,
+      attempts: 0,
+    };
+    await expect(store.purgeScope("team:A", Number.NaN)).rejects.toThrow(/rejectedAt/);
+    await expect(store.reject(item, "E", "m", -1.5)).rejects.toThrow(/rejectedAt/);
+    expect(await store.listRejected()).toEqual([]);
+    store.close();
+  });
+});

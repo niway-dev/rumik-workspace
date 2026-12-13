@@ -22,7 +22,6 @@ type ExecOptions = {
  */
 export interface Oo1DatabaseLike {
   exec: (...args: never[]) => unknown;
-  changes(): number;
   close(): void;
 }
 
@@ -30,8 +29,13 @@ export interface Oo1DatabaseLike {
 export class SqlDb {
   constructor(private readonly db: Oo1DatabaseLike) {}
 
+  /** Every statement goes through here, so a corrupt file is reported the same way on any path. */
   private execute(options: ExecOptions): unknown {
-    return (this.db.exec as (options: ExecOptions) => unknown)(options);
+    try {
+      return (this.db.exec as (options: ExecOptions) => unknown)(options);
+    } catch (error) {
+      throw translateError(error);
+    }
   }
 
   /** Runs one or more statements with no parameters. */
@@ -49,11 +53,6 @@ export class SqlDb {
 
   one<T extends Record<string, unknown>>(sql: string, bind: SqlValue[] = []): T | undefined {
     return this.all<T>(sql, bind)[0];
-  }
-
-  /** Rows the last INSERT, UPDATE or DELETE changed. */
-  changes(): number {
-    return this.db.changes();
   }
 
   close(): void {

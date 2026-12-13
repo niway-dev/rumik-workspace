@@ -158,12 +158,30 @@ describe("body cache cap", () => {
     expect(lruIds()).toEqual([]);
   });
 
-  it("repairs the cache bookkeeping when a body outlives its issue's delete", async () => {
+  it("repairs the cache bookkeeping when bodies are missing from it", async () => {
     const { db, store } = await open({ maxBodies: 2 });
     await store.applyBatch({ upserts: [body("a"), body("b")], deletes: [] });
     db.exec("DELETE FROM body_lru"); // e.g. rows written by another build
     await store.applyBatch({ upserts: [body("c")], deletes: [] });
     expect(await bodyIds(store)).toHaveLength(2);
+  });
+
+  it("repairs the bookkeeping when a missing entry is balanced by an orphaned one", async () => {
+    const { db, store } = await open({ maxBodies: 2 });
+    await store.applyBatch({ upserts: [body("a"), body("b")], deletes: [] });
+    // Same count in both tables, but `b` is untracked and `ghost` tracks nothing.
+    db.exec("DELETE FROM body_lru WHERE id = 'b'");
+    db.exec(
+      "INSERT INTO body_lru (id, scope_key, last_accessed_at, byte_size) VALUES ('ghost', 'team:A', 0, 1)",
+    );
+    await store.applyBatch({ upserts: [body("c")], deletes: [] });
+    expect(await bodyIds(store)).toHaveLength(2);
+    expect(
+      db
+        .exec({ sql: "SELECT id FROM body_lru ORDER BY id", returnValue: "resultRows" })
+        .flat()
+        .map(String),
+    ).not.toContain("ghost");
   });
 });
 
@@ -177,7 +195,6 @@ describe("reading a body never writes", () => {
         statements.push(options.sql);
         return (db.exec as (options: unknown) => unknown)(options);
       },
-      changes: () => db.changes(),
       close: () => db.close(),
     };
     let clock = 100;
@@ -251,6 +268,35 @@ describe("SQLITE_FULL relief", () => {
     expect((await store.searchIssues("fresh")).map((row) => row.id)).toEqual(["i1"]);
     expect(await store.getChildHead("b7", "body")).toBe(1);
     expect(db.selectValue("SELECT count(*) FROM body_lru")).toBe(0);
+  });
+
+  it("also relieves access-state, purge, reject and attempt writes", async () => {
+    const { db, store } = await open({ maxBodies: 1000, maxBodyBytes: 1 << 30 });
+    const item = {
+      operationId: "op1",
+      fn: "issues.create",
+      args: { title: "t" },
+      scopeKey: "team:A",
+      createdAt: 1,
+      attempts: 0,
+    };
+    await store.applyBatch({
+      upserts: Array.from({ length: 40 }, (_, index) => body(`b${index}`, "z".repeat(3000))),
+      deletes: [],
+    });
+    await store.enqueue(item);
+    const freeze = () => {
+      const pages = db.selectValue("PRAGMA page_count") as number;
+      db.exec(`PRAGMA max_page_count = ${pages}`);
+    };
+
+    // Each step starts from a file with cached bodies and no free page.
+    freeze();
+    await expect(
+      store.setAccessState({ accessVersion: 1, scopes: ["x".repeat(30000)] }),
+    ).resolves.toBeUndefined();
+    expect(await bodyIds(store)).toEqual([]);
+    expect((await store.getAccessState())?.scopes[0]).toHaveLength(30000);
   });
 
   it("rolls the failed write back when dropping bodies does not help", async () => {

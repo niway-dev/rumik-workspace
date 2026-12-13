@@ -70,9 +70,21 @@ describe("replica schema", () => {
     db.exec(`PRAGMA user_version = ${REPLICA_MIGRATIONS.length + 1}`);
     const before = await exportBytes(db);
 
+    // Export once more right before the refusal closes the handle: those are the bytes `open`
+    // leaves behind.
+    let after: Uint8Array | undefined;
+    const { capi } = await loadSqlite();
+    const watched: Oo1DatabaseLike = {
+      exec: db.exec.bind(db) as Oo1DatabaseLike["exec"],
+      close: () => {
+        after = capi.sqlite3_js_db_export(db.pointer as number);
+        db.close();
+      },
+    };
+
     let thrown: unknown;
     try {
-      SqliteReplicaCore.open(db);
+      SqliteReplicaCore.open(watched);
     } catch (error) {
       thrown = error;
     }
@@ -84,8 +96,11 @@ describe("replica schema", () => {
     // The database was closed by the refusal, so its handle is gone.
     expect(db.isOpen()).toBe(false);
 
-    // Re-open the same bytes and compare: nothing was written, no table, no pragma.
-    const { oo1, capi, wasm } = await loadSqlite();
+    // The file is byte-for-byte what it was: no table, no pragma, no journal change.
+    expect(after).toBeDefined();
+    expect(Buffer.from(after as Uint8Array).equals(Buffer.from(before))).toBe(true);
+
+    const { oo1, wasm } = await loadSqlite();
     const copy = new oo1.DB(":memory:", "c");
     const pointer = wasm.allocFromTypedArray(before);
     capi.sqlite3_deserialize(
@@ -112,7 +127,6 @@ describe("replica schema", () => {
           ? [{ user_version: REPLICA_MIGRATIONS.length + 5 }]
           : [];
       },
-      changes: () => 0,
       close: () => {
         closed = true;
       },
@@ -122,12 +136,43 @@ describe("replica schema", () => {
     expect(closed).toBe(true);
   });
 
+  it("reports corruption found after open on a read, not only at open", async () => {
+    const db = await openMemoryDb();
+    const store = SqliteReplicaCore.open(db);
+    await store.applyBatch({
+      upserts: [{ table: "teams", id: "t1", scopeKey: "team:A", rev: 1, data: { id: "t1" } }],
+      deletes: [],
+    });
+    const { oo1, capi, wasm } = await loadSqlite();
+    const bytes = capi.sqlite3_js_db_export(db.pointer as number);
+    const pageSize = Number(db.selectValue("PRAGMA page_size"));
+    const rowsPage = Number(
+      db.selectValue("SELECT rootpage FROM sqlite_master WHERE name = 'rows'"),
+    );
+    store.close();
+
+    // Page 1 (schema, user_version) stays intact; the `rows` b-tree page is overwritten.
+    const broken = new Uint8Array(bytes);
+    broken.fill(0xff, (rowsPage - 1) * pageSize, rowsPage * pageSize);
+    const target = new oo1.DB(":memory:", "c");
+    capi.sqlite3_deserialize(
+      target.pointer as number,
+      "main",
+      wasm.allocFromTypedArray(broken),
+      broken.length,
+      broken.length,
+      capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE,
+    );
+    const reopened = SqliteReplicaCore.open(target);
+    await expect(reopened.listRows("teams")).rejects.toBeInstanceOf(CorruptReplicaError);
+    reopened.close();
+  });
+
   it("reports a file that is not a database as CorruptReplicaError", () => {
     const broken: Oo1DatabaseLike = {
       exec() {
         throw Object.assign(new Error("file is not a database"), { resultCode: 26 });
       },
-      changes: () => 0,
       close: () => undefined,
     };
     expect(() => SqliteReplicaCore.open(broken)).toThrow(CorruptReplicaError);
