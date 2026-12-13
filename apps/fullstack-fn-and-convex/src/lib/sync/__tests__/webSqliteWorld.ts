@@ -8,6 +8,7 @@ import { SqliteReplicaCore, type WorkerPortLike } from "@rumik/infra-sync/web-sq
 import { FakeBroadcastNetwork, FakeLockManager } from "@rumik/infra-sync/testing";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { vi } from "vitest";
+import type { WebReplicaDeps } from "../open-web-replica";
 import { runSqliteWorker, type OpenedReplica } from "../sqlite-worker-host";
 import {
   WebSqliteCoordinator,
@@ -162,6 +163,26 @@ export class World {
     this.tabs.set(name, tab);
     await settle();
     return tab;
+  }
+
+  /**
+   * The browser services of one tab for `openWebReplica`: its worker, channels, locks and page,
+   * over this world's shared storage and "OPFS" (an empty directory tree: only the wipes read it).
+   */
+  replicaDeps(name: string, overrides: Partial<WebReplicaDeps> = {}): WebReplicaDeps {
+    return {
+      createWorker: () => this.spawnWorker(name, `${name}/w${++this.workerSeq}`),
+      createChannel: this.network.factoryFor(name),
+      storage: this.storage,
+      pageEvents: new FakePage(),
+      locks: this.locks.forOwner(`${name}/main`),
+      getOpfsRoot: async () => {
+        throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+      },
+      legacy: { indexedDB: undefined, locks: undefined },
+      persist: null,
+      ...overrides,
+    };
   }
 
   /** The tab's main thread dies: its channels go silent, its worker's lock is released. */

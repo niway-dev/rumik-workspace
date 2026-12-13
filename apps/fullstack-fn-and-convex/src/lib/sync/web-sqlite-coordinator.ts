@@ -13,6 +13,9 @@ import {
   WorkerClosedError,
   WorkerSqliteLocalStore,
   authChannelNameOf,
+  deserializeError,
+  isSqliteFull,
+  restoreQueue,
   dispatchStoreCall,
   enqueueOnce,
   lockNameOf,
@@ -73,13 +76,26 @@ export type WebSqliteCoordinatorOptions = {
   pageEvents?: PageEventsLike | null;
   tabId?: string;
   heartbeatMs?: number;
+  /** The caller no longer wants this replica (its mount was replaced): open nothing. */
+  isCancelled?: () => boolean;
   /** Called with the reason when this tab falls back to memory. */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
   /** How long `close()` waits for the worker to close its database. Default 2 s. */
   closeTimeoutMs?: number;
 };
 
-export type DegradeReason = "open-failed" | "leader-lost" | "protocol-mismatch" | "worker-error";
+/**
+ * Why a tab runs on memory. `storage-full` and `corrupt` are the replica failing for good while it
+ * was open: the worker hands over what the outbox still held, the tab keeps working online, and a
+ * reload resets a corrupt file.
+ */
+export type DegradeReason =
+  | "open-failed"
+  | "leader-lost"
+  | "protocol-mismatch"
+  | "worker-error"
+  | "storage-full"
+  | "corrupt";
 
 /** The retired replica: every call fails, nothing is read or written. */
 class RetiredStore extends RpcLocalStore {
@@ -208,6 +224,7 @@ export class WebSqliteCoordinator {
   private lastBroadcastStatus = "";
   private generation = 0;
   private closing: (() => void) | null = null;
+  private closePromise: Promise<void> | null = null;
   private engineBeforeSuspend = false;
   private readonly onPageHide = () => this.suspend();
   private readonly onPageShow = (event: unknown) => {
@@ -234,6 +251,9 @@ export class WebSqliteCoordinator {
   static async open(options: WebSqliteCoordinatorOptions): Promise<WebSqliteCoordinator> {
     const keys = await profileKeysOf(options.profile);
     if (isProfileRetired(options.storage ?? null, keys.userHash)) throw new ReplicaRetiredError();
+    // The hash is async: a mount replaced meanwhile must not spawn a worker, take the lock or
+    // create the OPFS folder that a revoked-workspace wipe is about to delete.
+    if (options.isCancelled?.() === true) throw new ReplicaRetiredError();
     const coordinator = new WebSqliteCoordinator(options, keys);
     try {
       coordinator.listenForSignOut();
@@ -317,7 +337,12 @@ export class WebSqliteCoordinator {
   }
 
   /** Stops the engine, closes the database and lets go of the lock. */
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    this.closePromise ??= this.closeNow();
+    return this.closePromise;
+  }
+
+  private async closeNow(): Promise<void> {
     if (this.currentRole === "retired") return;
     this.engineWanted = false;
     this.applyEngine();
@@ -328,20 +353,27 @@ export class WebSqliteCoordinator {
       this.endpoint?.close();
       this.endpoint = null;
       await this.engine?.idle().catch(() => undefined);
-      const closed = new Promise<void>((resolve) => {
-        this.closing = resolve;
-      });
-      worker.postMessage({ type: "close" } satisfies WorkerRequest);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, this.options.closeTimeoutMs ?? 2000);
-      });
-      try {
-        await Promise.race([closed, timeout]);
-      } finally {
-        clearTimeout(timer);
+      // The idle wait is long enough for the worker to fail or for the tab to be suspended or
+      // retired: a worker that is gone has nothing to close, and posting to it only waits out the
+      // timeout.
+      if (this.worker === worker && this.currentRole === "leader") {
+        const closed = new Promise<void>((resolve) => {
+          this.closing = resolve;
+        });
+        worker.postMessage({ type: "close" } satisfies WorkerRequest);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, this.options.closeTimeoutMs ?? 2000);
+        });
+        try {
+          await Promise.race([closed, timeout]);
+        } finally {
+          clearTimeout(timer);
+        }
       }
     }
+    // `retire()` may have finished while this close waited; TypeScript narrowed the role above.
+    if ((this.currentRole as CoordinatorRole) === "retired") return;
     this.teardown(new LeaderChangedError());
     this.options.pageEvents?.removeEventListener("pagehide", this.onPageHide);
     this.options.pageEvents?.removeEventListener("pageshow", this.onPageShow);
@@ -497,8 +529,37 @@ export class WebSqliteCoordinator {
   }
 
   private onOpenFailed(event: Extract<WorkerEvent, { type: "failed" }>): void {
-    // The worker returned from its lock callback, so the lock is already free for another tab.
-    this.degrade("open-failed", event.error);
+    const error = deserializeError(event.error);
+    const reason: DegradeReason = isSqliteFull(error)
+      ? "storage-full"
+      : error.name === "CorruptReplicaError"
+        ? "corrupt"
+        : "open-failed";
+    const { queue } = event;
+    if (queue === undefined || (queue.outbox.length === 0 && queue.rejected.length === 0)) {
+      // The worker returned from its lock callback, so the lock is already free for another tab.
+      this.degrade(reason, error);
+      return;
+    }
+    // A replica that failed while open hands over what it still owed the server: it moves into
+    // memory before the engine runs there, so a write the user made is pushed, not stranded.
+    // The worker already refuses calls and let go of the lock: stop answering followers (they
+    // would get `WorkerClosedError` for a call that only the next leader can serve) and park this
+    // tab's own calls until the fallback is in place, before the queue moves over.
+    this.endpoint?.close();
+    this.endpoint = null;
+    this.workerStore?.fail(new WorkerClosedError());
+    this.workerStore = null;
+    this.switcher.set(null);
+    const generation = this.generation;
+    this.fallback ??= new FallbackStore();
+    const fallback = this.fallback;
+    void restoreQueue(fallback, queue)
+      .catch(() => 0)
+      .then(() => {
+        if (generation !== this.generation) return;
+        this.degrade(reason, error);
+      });
   }
 
   private onWorkerCrashed(): void {
@@ -516,7 +577,12 @@ export class WebSqliteCoordinator {
     this.fallback ??= new FallbackStore();
     this.remote?.close(new LeaderChangedError());
     this.remote = null;
-    if (releaseLock || reason === "open-failed" || reason === "worker-error") {
+    const losesWorker =
+      reason === "open-failed" ||
+      reason === "worker-error" ||
+      reason === "storage-full" ||
+      reason === "corrupt";
+    if (releaseLock || losesWorker) {
       this.generation += 1;
       this.endpoint?.close();
       this.endpoint = null;

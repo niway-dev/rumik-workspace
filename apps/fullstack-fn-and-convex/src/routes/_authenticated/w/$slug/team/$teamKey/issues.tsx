@@ -35,7 +35,7 @@ function TeamLoader(props: {
   isAdmin: boolean;
 }) {
   const { slug, workspaceId, isAdmin } = props;
-  const team = useTeamByKey(workspaceId, props.teamKey);
+  const team = useTeamByKey(workspaceId, props.teamKey, { fromReplica: true });
   const { layout, peek } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   if (team.status === "loading") return null;

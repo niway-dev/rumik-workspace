@@ -7,7 +7,9 @@ import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { tokens } from "@rumik/tokens/tokens.stylex";
 import { sessionKeys } from "@/hooks/use-session";
+import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
+import { liftRetiredMarker } from "@/lib/sync/open-web-replica";
 
 const styles = stylex.create({
   form: {
@@ -36,7 +38,13 @@ export default function SignInForm() {
           password: value.password,
         },
         {
-          onSuccess: async () => {
+          onSuccess: async (context) => {
+            // A sign-out in this browser retired the member's local replica; a fresh sign-in
+            // lifts that marker so the next workspace mount opens it again.
+            const userId = context.data?.user?.id;
+            if (typeof userId === "string") {
+              await liftRetiredMarker(env.VITE_CONVEX_URL, userId);
+            }
             // The header reads the name from this cached query, which holds `null` from before sign-in.
             await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
             await router.invalidate();

@@ -1,6 +1,6 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -227,6 +227,24 @@ describe("signOutLocal", () => {
     release();
     await done;
     expect(await store.listRows("issues")).toEqual([]);
+  });
+});
+
+describe("signOutLocal override", () => {
+  it("runs the app's sign-out instead of clearing the store (the web's OPFS replica wipes folders)", async () => {
+    const store = new MemoryLocalStore();
+    await store.applyBatch({ upserts: [issue("i1")], deletes: [] });
+    const engine = { subscribe: () => () => {}, getStatus: () => ({}) } as unknown as SyncEngine;
+    const custom = vi.fn(async () => {});
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SyncContextProvider engine={engine} store={store} signOutLocal={custom}>
+        {children}
+      </SyncContextProvider>
+    );
+    const { result } = renderHook(() => useSyncEngine(), { wrapper });
+    await result.current.signOutLocal();
+    expect(custom).toHaveBeenCalledTimes(1);
+    expect(await store.listRows("issues")).toHaveLength(1);
   });
 });
 

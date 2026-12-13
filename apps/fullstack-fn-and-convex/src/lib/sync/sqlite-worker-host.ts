@@ -3,8 +3,10 @@
 import type { ILocalStore } from "@rumik/domain/repositories";
 import type { LockManagerLike } from "@rumik/infra-sync";
 import {
+  CorruptReplicaError,
   dispatchStoreCall,
   isRpcMethod,
+  isSqliteFull,
   serializeError,
   WorkerClosedError,
   type WorkerEvent,
@@ -42,6 +44,8 @@ export function runSqliteWorker(
   let started = false;
   // Set the moment a `close` arrives: calls that come after it must not touch a closing database.
   let closing = false;
+  // Set when the replica failed for good: the calls still queued are answered `WorkerClosedError`.
+  let abandoned = false;
   let replica: OpenedReplica | null = null;
   let failure: Error | null = null;
   let releaseLock: (() => void) | null = null;
@@ -79,6 +83,36 @@ export function runSqliteWorker(
     }
   }
 
+  /**
+   * The replica cannot be used any more (the disk is full beyond what dropping cached bodies
+   * frees, or the file went corrupt while open). The tab gets what the replica still owed the
+   * server, and the lock is released so the database closes: it falls back to memory, replays the
+   * call that failed, and a reload resets a corrupt file (spec 5.2). No result is posted for the
+   * failing call: the tab fails it with `WorkerClosedError`, which it replays.
+   */
+  async function giveUp(error: unknown): Promise<void> {
+    abandoned = true;
+    closing = true;
+    let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
+    try {
+      if (replica !== null) {
+        // Each list on its own: a damaged `rejected_outbox` must not hide a readable outbox.
+        const outbox = await replica.store.listOutbox().catch(() => []);
+        const rejected = await replica.store.listRejected().catch(() => []);
+        queue = { outbox, rejected };
+      }
+    } catch {
+      // A corrupt file may not even list its outbox; the next open tries to rescue it.
+    }
+    failure ??= error instanceof Error ? error : new Error(String(error));
+    post({
+      type: "failed",
+      error: serializeError(error),
+      ...(queue === undefined ? {} : { queue }),
+    });
+    releaseLock?.();
+  }
+
   function handleCall(request: Extract<WorkerRequest, { type: "call" }>): void {
     if (closing) {
       post({
@@ -91,6 +125,15 @@ export function runSqliteWorker(
     }
     chain = chain.then(async () => {
       await opened;
+      if (abandoned) {
+        post({
+          type: "result",
+          id: request.id,
+          ok: false,
+          error: serializeError(new WorkerClosedError()),
+        });
+        return;
+      }
       try {
         if (replica === null) throw failure ?? new Error("The replica is not open");
         let value: unknown;
@@ -103,6 +146,15 @@ export function runSqliteWorker(
         }
         post({ type: "result", id: request.id, ok: true, value });
       } catch (error) {
+        // Body read times are best effort: a full disk must not abandon the replica for them.
+        if (request.method === "flushBodyAccess" && isSqliteFull(error)) {
+          post({ type: "result", id: request.id, ok: true, value: undefined });
+          return;
+        }
+        if (error instanceof CorruptReplicaError || isSqliteFull(error)) {
+          await giveUp(error);
+          return;
+        }
         post({ type: "result", id: request.id, ok: false, error: serializeError(error) });
       }
     });
