@@ -30,6 +30,7 @@ const props = {
   isAdmin: false,
   layout: "board" as const,
   onSearchChange: vi.fn(),
+  onOpenIssue: () => {},
   onLeave: vi.fn(),
 };
 

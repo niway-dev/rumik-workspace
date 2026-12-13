@@ -20,6 +20,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   Button,
   DraftBar,
+  Input,
   NewIssueDialog,
   PageHeader,
   Skeleton,
@@ -30,6 +31,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
+import { SearchResults, useIssueSearch, type SearchResult } from "@/components/issues/issue-search";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
@@ -66,6 +68,8 @@ export type TeamIssuesProps = {
   /** `?peek=`: an issue key, or an issue id while the issue has no number. */
   peek: string | undefined;
   onSearchChange(next: { layout?: Layout; peek?: string | undefined }): void;
+  /** Opens an issue of another team: that team's issues page with `?peek=<token>`. */
+  onOpenIssue(teamKey: string, token: string): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -120,6 +124,7 @@ const styles = stylex.create({
     paddingInline: "10px",
   },
   tabOn: { backgroundColor: v5.hov, color: v5.ink },
+  search: { width: "220px" },
   hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
@@ -374,6 +379,7 @@ function TeamIssuesView({
   layout,
   peek,
   onSearchChange,
+  onOpenIssue,
   data,
   writes,
   readOnly,
@@ -389,6 +395,10 @@ function TeamIssuesView({
     statusId: null,
   });
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const searching = query.trim() !== "";
+  const results = useIssueSearch(query);
 
   const scope = scopeKey.team(teamId);
   const ops = draft.changeset?.ops ?? [];
@@ -458,7 +468,13 @@ function TeamIssuesView({
     }
   };
 
-  // `C` opens the dialog; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  const openResult = (result: SearchResult) => {
+    setQuery("");
+    if (result.teamId === teamId) setSearch({ peek: result.token });
+    else onOpenIssue(result.teamKey, result.token);
+  };
+
+  // `C` opens the dialog; `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   onKeyDownRef.current = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
@@ -473,6 +489,9 @@ function TeamIssuesView({
     if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
       event.preventDefault();
       openNewIssue();
+    } else if (event.key === "/" && !isTyping(event.target) && !dialog.open) {
+      event.preventDefault();
+      searchRef.current?.focus();
     } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
       if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
       setSearch({ peek: undefined });
@@ -609,6 +628,22 @@ function TeamIssuesView({
         title={`${team.name} · Issues`}
         actions={
           <>
+            <Input
+              ref={searchRef}
+              aria-label="Search issues"
+              placeholder="Search issues"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                // The box owns this Escape: it must not also close the peek.
+                event.preventDefault();
+                setQuery("");
+                event.currentTarget.blur();
+              }}
+              {...stylex.props(styles.search)}
+            />
+            <span {...stylex.props(styles.hint)}>/</span>
             <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
               {(["board", "list"] as const).map((value) => (
                 <button
@@ -636,7 +671,9 @@ function TeamIssuesView({
       />
       <div {...stylex.props(styles.content)}>
         <div {...stylex.props(styles.scroll)}>
-          {data.loading ? (
+          {searching ? (
+            <SearchResults results={results} onOpen={openResult} />
+          ) : data.loading ? (
             <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
               {[0, 1, 2, 3, 4].map((index) => (
                 <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
