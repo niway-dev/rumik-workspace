@@ -96,6 +96,9 @@ export async function seedWarmTeam(
     deletes: [],
     cursor: { scopeKey: TEAM_SCOPE, seq: 1 },
   });
+  if (userScope !== undefined) {
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: userScope, seq: 0 } });
+  }
 }
 
 export function renderInSync(ui: ReactElement, store: MemoryLocalStore) {
