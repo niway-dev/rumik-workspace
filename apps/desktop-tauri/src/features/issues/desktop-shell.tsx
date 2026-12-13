@@ -215,9 +215,18 @@ export function DesktopShell() {
               teamId={location.teamId}
               layout={location.layout}
               peekId={location.peekIssueId}
+              view={location.view}
               onLayoutChange={(layout) =>
                 dispatch({ type: "replace", location: { ...location, layout } })
               }
+              onViewChange={(view) => {
+                // All issues is the absence of the key, so one place has one location.
+                const { view: _current, ...rest } = location;
+                dispatch({
+                  type: "replace",
+                  location: view === undefined ? rest : { ...rest, view },
+                });
+              }}
               onPeekChange={(peekIssueId) =>
                 dispatch({ type: "replace", location: { ...location, peekIssueId } })
               }
