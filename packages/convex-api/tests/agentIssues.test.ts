@@ -367,27 +367,21 @@ describe("AC10: reads follow the delegator's current teams", () => {
   });
 });
 
-describe("AC20: no Markdown dependency in the Convex package", () => {
+describe("AC20: no Markdown conversion in the Convex package", () => {
   const sources = import.meta.glob("../convex/**/*.ts", {
     query: "?raw",
     import: "default",
     eager: true,
   }) as Record<string, string>;
-  const manifest = import.meta.glob("../package.json", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }) as Record<string, string>;
 
-  it("lists no @rumik/markdown dependency", () => {
-    const text = Object.values(manifest)[0]!;
-    expect(text).toContain("@rumik/domain");
-    expect(text).not.toContain("@rumik/markdown");
-  });
+  // Layer 7.0: the server may import the pure editor schema (`@rumik/markdown/schema`, Tiptap only,
+  // no remark/unified) to materialize OT documents. Any other subpath, the package root included,
+  // is the Markdown conversion and stays out.
+  const allowedImport = /@rumik\/markdown\/schema(?=["'])/g;
 
-  it("imports @rumik/markdown from no source under convex/", () => {
+  it("imports only the schema entry of @rumik/markdown from sources under convex/", () => {
     const offenders = Object.entries(sources)
-      .filter(([, source]) => source.includes("@rumik/markdown"))
+      .filter(([, source]) => source.replace(allowedImport, "").includes("@rumik/markdown"))
       .map(([file]) => file);
     expect(offenders).toEqual([]);
   });

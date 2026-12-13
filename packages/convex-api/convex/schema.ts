@@ -339,6 +339,30 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_root_created", ["rootId", "createdAt"]),
 
+  // Layer 7.0 spike scaffolding (replaced by `docs` + `bodies` in 7.1 and 7.4): one row per spike
+  // document with the materialized body and the server-owned OT session. Server only, read through
+  // `ctx.sys.db`; every function that touches it refuses unless `DOCS_OT_SPIKE=1` is set on the
+  // deployment (`lib/docOtSpike.ts`).
+  docOtSpike: defineTable({
+    workspaceId: v.string(),
+    docKey: v.string(),
+    /** Solo / materialized body: ProseMirror JSON text, `rev` is the `baseRev` counter. */
+    contentJson: v.string(),
+    rev: v.number(),
+    /** Component version `contentJson` was materialized from (0 = never). */
+    materializedVersion: v.number(),
+    /** Bumped on each solo -> OT handover; the component key is `${workspaceId}:${docKey}:${otEpoch}`. */
+    otEpoch: v.number(),
+    otSession: v.optional(
+      v.object({
+        baseBodyRev: v.number(),
+        activeUntil: v.number(),
+        jobId: v.optional(v.id("_scheduled_functions")),
+      }),
+    ),
+    updatedAt: v.number(),
+  }).index("by_doc", ["workspaceId", "docKey"]),
+
   externalIdentities: defineTable({
     ...rootFields,
     memberId: v.string(),

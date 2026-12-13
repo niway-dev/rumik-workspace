@@ -18,11 +18,13 @@
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
+      "./schema": "./dist/schema.mjs",
       "./package.json": "./package.json"
     }
   },
