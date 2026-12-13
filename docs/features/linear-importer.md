@@ -33,12 +33,13 @@ Both run from `packages/linear-importer`. The first command reads Linear and wri
 - **Idempotency**: the server-only `linearImportMap` table stores `(workspaceId, kind, linearId) -> rumikId`. A re-run, or a retried batch, finds the mapping and reports `existing`; before sending, the client also asks `mappedIds` and leaves those items out.
 - **Batch size**: at most 25 items and 90 KB of JSON per call. An issue writes about 8 documents and a comment about 4, so a full batch is near 200 writes, far inside Convex's 16,384 documents and 8 MiB per mutation. The byte cap is really the command-line argument size, because the client runs `bunx convex run --deployment dev <fn> '<json>'`.
 - **Target guard**: `refuseTarget` stops the run when `CONVEX_DEPLOY_KEY` is set (it would override `--deployment dev`) or `packages/convex-api` has no `dev:` deployment configured.
-- **Reports**: a dry run and a real run build the same plan. Error gaps (an unknown team on either side) block a real run; warnings (an unknown assignee, a triage state, a bad label color, a reversed date) are listed with counts and the value is left empty, never invented.
+- **Reports**: a dry run and a real run build the same plan, and a dry run also says which statuses, labels and projects the server would adopt because a same-name one exists. Error gaps block a real run: an unknown team on either side, a Linear team that `prepare` did not fetch, or an importing member who is not in a mapped Rumik team (an owner or admin writes team items only in teams they belong to). Warnings (an unknown assignee, a triage state, a label or project that is not imported, a reversed date) are listed with counts and the value is left empty. Two values are replaced by a named default, and the report says so: `#808080` for a label color that is not `#rrggbb`, and `planned` for an unknown project state.
 
 ## Contracts
 
 - `linearImport:*` functions are `internal`: they cannot be called from a browser, only from the Convex CLI or the dashboard of the deployment owner.
-- `describeTarget` accepts only a workspace owner or admin as the acting member (by email, or the only owner when omitted).
+- `describeTarget` and `importBatch` accept only a workspace owner or admin as the acting member (by email, or the only owner when omitted), and that member must also belong to each team it writes in.
+- A body travels as `contentJson`, a JSON string: Convex limits value nesting to 16 levels, and a ProseMirror document inside the `items` argument would pass it on a nested list.
 - `linearImportMap` is `serverOnly` in the policy table: it is never in a feed and never read by a client.
 - The importer never reads the environment except `LINEAR_API_KEY` in `src/cli.ts`; the stage functions take their inputs as arguments and never exit the process.
 
@@ -55,6 +56,7 @@ Both run from `packages/linear-importer`. The first command reads Linear and wri
 ## Gotchas
 
 - A comment's Rumik creation time is the import time; the original date is in the header text.
-- `convex run` takes the arguments as one command-line argument, so a single issue body over about 90 KB cannot be sent; it goes alone and the run reports it as failed.
-- `bun run import` goes through Varlock, which reads `LINEAR_API_KEY` from the shell or `packages/linear-importer/.env.local` (git-ignored). Never create `.dev.vars`.
+- `convex run` takes the arguments as one command-line argument, so an item over about 90 KB of JSON cannot be sent: the run lists it under failed items without calling Convex, and the rest goes on.
+- `bun run import` goes through Varlock, which reads `LINEAR_API_KEY` from the shell or `packages/linear-importer/.env.local` (git-ignored). Only `prepare` needs the key, so the schema does not require it and `upload` runs without it. Never create `.dev.vars`.
+- A description that opens with `---` is converted with a leading blank line, because `@rumik/markdown` would otherwise read a `---` ... `---` pair as YAML frontmatter and drop it.
 - Real nested-mutation rollback is reasoned from the Convex docs and checked in `convex-test`; the first real run against dev is the end-to-end check.

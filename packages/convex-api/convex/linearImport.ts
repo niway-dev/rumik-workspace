@@ -56,7 +56,9 @@ const itemValidator = v.union(
     estimate: v.optional(v.number()),
     startDate: v.optional(v.string()),
     dueDate: v.optional(v.string()),
-    content: v.any(),
+    // A JSON string, not a nested value: Convex limits value nesting to 16 levels and a ProseMirror
+    // document inside `items` would pass it (the same reason `bodies.contentJson` is text).
+    contentJson: v.string(),
   }),
   v.object({
     kind: v.literal("comment"),
@@ -113,6 +115,12 @@ export const describeTarget = internalQuery({
       throw appError("FORBIDDEN", "The importing member must be an owner or admin");
     }
 
+    const memberships = await ctx.db
+      .query("teamMembers")
+      .withIndex("by_ws_member", (q) =>
+        q.eq("workspaceId", workspaceId).eq("memberId", actingMember.id),
+      )
+      .collect();
     const teams = await ctx.db
       .query("teams")
       .withIndex("by_ws_key", (q) => q.eq("workspaceId", workspaceId))
@@ -135,6 +143,8 @@ export const describeTarget = internalQuery({
       workspaceId,
       issuePrefix: workspace.issuePrefix,
       actingMemberId: actingMember.id,
+      // An owner or admin reads every team but writes only in the teams they belong to.
+      actingTeamIds: memberships.filter((m) => m.archivedAt === undefined).map((m) => m.teamId),
       members,
       teams: live(teams).map((t) => ({ id: t.id, key: t.key, name: t.name })),
       statuses: live(statuses).map((s) => ({

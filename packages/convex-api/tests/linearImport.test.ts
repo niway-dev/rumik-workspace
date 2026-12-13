@@ -29,7 +29,7 @@ const issueItem = (teamId: string, over: Partial<Extract<ImportItem, { kind: "is
     title: "Fix the thing",
     priority: 2,
     labelLinearIds: [],
-    content: doc("Body"),
+    contentJson: JSON.stringify(doc("Body")),
     ...over,
   }) satisfies ImportItem;
 
@@ -257,6 +257,62 @@ describe("importBatch", () => {
     const [comment] = await t.run((ctx) => ctx.db.query("comments").collect());
     expect(comment?.author).toEqual({ kind: "member", id: seed.olivia.memberId });
     expect(comment?.body).toContain("by Alice");
+  });
+});
+
+describe("importBatch: assignees and acting member", () => {
+  it("leaves the assignee empty for a plain member outside the issue's team", async () => {
+    const { t, seed, run } = await setup();
+    // Alice is only in team A; the issue goes to team B.
+    const [result] = await run([
+      issueItem(seed.teamB, { linearId: "b-issue", assigneeEmail: "alice@example.com" }),
+    ]);
+    expect(result).toMatchObject({ outcome: "created" });
+    expect(result && "notes" in result ? result.notes.join("\n") : "").toContain(
+      "alice@example.com",
+    );
+    const [issue] = await t.run((ctx) => ctx.db.query("issues").collect());
+    expect(issue?.assigneeMemberId).toBeUndefined();
+  });
+
+  it("assigns a plain member who is in the issue's team", async () => {
+    const { t, seed, run } = await setup();
+    await run([issueItem(seed.teamA, { assigneeEmail: "alice@example.com" })]);
+    const [issue] = await t.run((ctx) => ctx.db.query("issues").collect());
+    expect(issue?.assigneeMemberId).toBe(seed.alice.memberId);
+  });
+
+  it("reports the teams the acting member can write in", async () => {
+    const { t, seed } = await setup();
+    const owner = await t.query(internal.linearImport.describeTarget, { workspaceSlug: "rumik" });
+    expect([...owner.actingTeamIds].sort()).toEqual([seed.teamA, seed.teamB].sort());
+    // An admin outside both teams reads every team but writes in none.
+    const carol = await t.query(internal.linearImport.describeTarget, {
+      workspaceSlug: "rumik",
+      actingEmail: "carol@example.com",
+    });
+    expect(carol.actingTeamIds).toEqual([]);
+  });
+
+  it("fails a team item cleanly when the acting admin is not in the team", async () => {
+    const { seed, t } = await setup();
+    const [result] = await t.mutation(internal.linearImport.importBatch, {
+      workspaceId: seed.workspaceId,
+      actingMemberId: seed.carol.memberId,
+      items: [issueItem(seed.teamA)],
+    });
+    expect(result).toMatchObject({ outcome: "failed" });
+  });
+
+  it("refuses to act as a plain member", async () => {
+    const { seed, t } = await setup();
+    const [result] = await t.mutation(internal.linearImport.importBatch, {
+      workspaceId: seed.workspaceId,
+      actingMemberId: seed.alice.memberId,
+      items: [issueItem(seed.teamA)],
+    });
+    expect(result).toMatchObject({ outcome: "failed" });
+    expect(result && "error" in result ? result.error : "").toContain("owner or admin");
   });
 });
 

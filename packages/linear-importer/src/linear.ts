@@ -77,6 +77,20 @@ export type LinearClient = {
 };
 
 const MAX_ATTEMPTS = 5;
+const MAX_WAIT_MS = 60_000;
+
+/**
+ * How long to wait before retrying: Linear's own `Retry-After` (seconds) or
+ * `X-RateLimit-Requests-Reset` (epoch milliseconds) when sent, else exponential backoff.
+ */
+function retryDelay(response: Response, attempt: number, now: number): number {
+  const retryAfter = Number(response.headers.get("retry-after"));
+  if (Number.isFinite(retryAfter) && retryAfter > 0)
+    return Math.min(retryAfter * 1000, MAX_WAIT_MS);
+  const reset = Number(response.headers.get("x-ratelimit-requests-reset"));
+  if (Number.isFinite(reset) && reset > now) return Math.min(reset - now, MAX_WAIT_MS);
+  return 2 ** attempt * 1000;
+}
 
 export class LinearApiError extends Error {}
 
@@ -103,7 +117,7 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
           response.status === 429 ||
           (payload?.errors ?? []).some((e) => e.extensions?.code === "RATELIMITED");
         if ((rateLimited || response.status >= 500) && attempt < MAX_ATTEMPTS) {
-          await sleep(2 ** attempt * 1000);
+          await sleep(retryDelay(response, attempt, Date.now()));
           continue;
         }
         if (response.status === 401 || response.status === 403) {
@@ -129,9 +143,10 @@ async function allPages<N, D>(
   query: string,
   variables: Record<string, unknown>,
   pick: (data: D) => Connection<N>,
+  startAfter: string | null = null,
 ): Promise<N[]> {
   const nodes: N[] = [];
-  let after: string | null = null;
+  let after: string | null = startAfter;
   for (;;) {
     const page = pick(await client.request<D>(query, { ...variables, after }));
     nodes.push(...page.nodes);
@@ -291,12 +306,12 @@ export async function fetchLinearData(
     for (const raw of raws) {
       const comments = raw.comments.nodes.map(toComment);
       if (raw.comments.pageInfo.hasNextPage && raw.comments.pageInfo.endCursor !== null) {
-        // `allPages` restarts from the first page, so keep only comments not already read.
         const more = await allPages<RawComment, { issue: { comments: Connection<RawComment> } }>(
           client,
           MORE_COMMENTS,
           { id: raw.id },
           (d) => d.issue.comments,
+          raw.comments.pageInfo.endCursor,
         );
         const seen = new Set(comments.map((c) => c.id));
         comments.push(...more.map(toComment).filter((c) => !seen.has(c.id)));

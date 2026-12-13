@@ -71,6 +71,9 @@ type ItemResult =
     }
   | { kind: ImportKind; linearId: string; outcome: "failed"; error: string };
 
+/** The same comparison the server makes when it adopts a row of the same name. */
+const norm = (name: string) => name.trim().toLowerCase();
+
 const emptyTally = (): Tally => ({ planned: 0, existing: 0, created: 0, adopted: 0, failed: 0 });
 
 /** The Linear ids of `items` that already have a Rumik row. */
@@ -134,6 +137,17 @@ export async function uploadBundle(options: UploadOptions): Promise<Report> {
     keys: [],
   };
 
+  const fetched = new Set(bundle.manifest.teamKeys.map((key) => key.toUpperCase()));
+  for (const linearKey of Object.keys(options.teamMap)) {
+    if (!fetched.has(linearKey.toUpperCase())) {
+      plan.gaps.push({
+        level: "error",
+        message: `Linear team ${linearKey} is not in the bundle (it holds ${[...fetched].join(", ")}); run prepare with --team ${linearKey}`,
+        count: 1,
+      });
+    }
+  }
+
   const blocking = plan.gaps.some((gap) => gap.level === "error");
   if (blocking) {
     if (!options.dryRun) throw new ImportBlockedError(report);
@@ -141,19 +155,36 @@ export async function uploadBundle(options: UploadOptions): Promise<Report> {
   }
 
   const mapped = await alreadyMapped(convex, target.workspaceId, plan.items);
+  const maxBytes = options.maxBatchBytes ?? MAX_BATCH_BYTES;
+  const taken = {
+    status: new Set(target.statuses.map((s) => `${s.teamId}|${norm(s.name)}`)),
+    label: new Set(target.labels.map((l) => `${l.scopeKey}|${norm(l.name)}`)),
+    project: new Set(target.projects.map((p) => `${p.scopeKey}|${norm(p.name)}`)),
+  };
+  const wouldAdopt = (item: ImportItem): boolean => {
+    if (item.kind === "status") return taken.status.has(`${item.teamId}|${norm(item.name)}`);
+    if (item.kind === "label") return taken.label.has(`${item.scopeKey}|${norm(item.name)}`);
+    if (item.kind === "project") return taken.project.has(`${item.scopeKey}|${norm(item.name)}`);
+    return false;
+  };
   const pending: ImportItem[] = [];
   for (const item of plan.items) {
     if (mapped.has(`${item.kind}:${item.linearId}`)) counts[item.kind].existing += 1;
-    else pending.push(item);
+    else if (options.dryRun && wouldAdopt(item)) counts[item.kind].adopted += 1;
+    else if (new TextEncoder().encode(JSON.stringify(item)).length > maxBytes) {
+      // One `convex run` argument cannot carry it; report it and go on instead of failing every retry.
+      counts[item.kind].failed += 1;
+      report.failures.push({
+        kind: item.kind,
+        linearId: item.linearId,
+        error: `too large to send (over ${maxBytes} bytes of JSON); import it by hand`,
+      });
+    } else pending.push(item);
   }
   if (options.dryRun) return report;
 
   const notes = new Map<string, number>();
-  const batches = chunkItems(
-    pending,
-    options.maxBatchBytes ?? MAX_BATCH_BYTES,
-    options.maxBatchItems ?? MAX_BATCH_ITEMS,
-  );
+  const batches = chunkItems(pending, maxBytes, options.maxBatchItems ?? MAX_BATCH_ITEMS);
   let done = 0;
   for (const batch of batches) {
     const results = await runBatch(convex, log, {
@@ -222,7 +253,7 @@ export function formatReport(report: Report): string {
   lines.push(
     "",
     report.dryRun
-      ? "kind       planned  already imported  would create"
+      ? "kind       planned  already imported  would adopt  would create"
       : "kind       planned  already imported  created  adopted  failed",
   );
   for (const kind of IMPORT_ORDER) {
@@ -230,7 +261,7 @@ export function formatReport(report: Report): string {
     const name = LABELS[kind].padEnd(10);
     lines.push(
       report.dryRun
-        ? `${name} ${String(c.planned).padStart(7)}  ${String(c.existing).padStart(16)}  ${String(c.planned - c.existing).padStart(12)}`
+        ? `${name} ${String(c.planned).padStart(7)}  ${String(c.existing).padStart(16)}  ${String(c.adopted).padStart(11)}  ${String(c.planned - c.existing - c.adopted - c.failed).padStart(12)}`
         : `${name} ${String(c.planned).padStart(7)}  ${String(c.existing).padStart(16)}  ${String(c.created).padStart(7)}  ${String(c.adopted).padStart(7)}  ${String(c.failed).padStart(6)}`,
     );
   }

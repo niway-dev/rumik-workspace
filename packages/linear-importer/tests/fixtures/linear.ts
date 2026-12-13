@@ -171,16 +171,25 @@ export function fakeLinear(): FakeLinear {
     const q = body.query;
     if (q.includes("teams(first: 100")) return respond({ teams: page([TEAM_ENG, TEAM_OPS]) });
     if (q.includes("workflowStates")) return respond({ workflowStates: page(states) });
-    if (q.includes("issueLabels")) return respond({ issueLabels: page(labels) });
+    if (q.includes("issueLabels")) {
+      // Two pages, so the cursor loop is exercised: the second page is asked for with the first's cursor.
+      const after = body.variables.after;
+      if (after === null || after === undefined) {
+        return respond({ issueLabels: page(labels.slice(0, 2), "labels-page-2") });
+      }
+      if (after !== "labels-page-2") throw new Error(`unexpected cursor ${String(after)}`);
+      return respond({ issueLabels: page(labels.slice(2)) });
+    }
     if (q.includes("projects(first: 50")) return respond({ projects: page(projects) });
     if (q.includes("issue(id: $id)")) {
       return respond({
         issue: {
-          comments: page([
-            comment("c-1", "2026-01-11T09:00:00.000Z"),
-            comment("c-2", "2026-01-12T09:00:00.000Z", { parent: { id: "c-1" } }),
-            comment("c-4", "2026-01-14T09:00:00.000Z", { user: { name: "Zed", email: null } }),
-          ]),
+          // Only what follows the cursor the importer was handed (`cursor-1`, after the first 50).
+          comments: page(
+            body.variables.after === "cursor-1"
+              ? [comment("c-4", "2026-01-14T09:00:00.000Z", { user: { name: "Zed", email: null } })]
+              : [],
+          ),
         },
       });
     }

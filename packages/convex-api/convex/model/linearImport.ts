@@ -48,8 +48,8 @@ export type ImportItem =
       estimate?: number;
       startDate?: string;
       dueDate?: string;
-      /** A ProseMirror document, converted from Markdown by the importer script. */
-      content: unknown;
+      /** A ProseMirror document as JSON text, converted from Markdown by the importer script. */
+      contentJson: string;
     }
   | {
       kind: "comment";
@@ -192,6 +192,9 @@ export async function importItem(
   item: ImportItem,
 ): Promise<ItemResult> {
   const g = await guardedFor(ctx, workspaceId, actingMemberId);
+  if (!g.access.isAdmin) {
+    throw appError("FORBIDDEN", "The importing member must be an owner or admin");
+  }
   const known = await mappedId(g, item.kind, item.linearId);
   if (known !== null) {
     return {
@@ -310,10 +313,14 @@ async function importIssue(
   let assigneeMemberId: string | undefined;
   if (item.assigneeEmail !== undefined) {
     const member = await activeMemberByEmail(ctx, g.access.workspaceId, item.assigneeEmail);
+    // An owner or admin can read every team; a plain member must belong to this one.
+    const teamMember =
+      member === null || member.role !== "member"
+        ? null
+        : await findTeamMember(g, g.access, item.teamId, member.id);
     const inTeam =
       member !== null &&
-      (member.role !== "member" ||
-        (await findTeamMember(g, g.access, item.teamId, member.id))?.archivedAt === undefined);
+      (member.role !== "member" || (teamMember !== null && teamMember.archivedAt === undefined));
     if (member === null || !inTeam) {
       notes.push(`assignee ${item.assigneeEmail} cannot be assigned in this team; left empty`);
     } else assigneeMemberId = member.id;
@@ -340,7 +347,7 @@ async function importIssue(
     rootKind: "issue",
     rootId: created.issueId,
     baseRev: 0,
-    content: item.content,
+    content: JSON.parse(item.contentJson) as unknown,
   });
   return { outcome: "created", rumikId: created.issueId, key: created.key, notes };
 }
@@ -357,6 +364,9 @@ async function importComment(
     .withIndex("by_logical_id", (q) => q.eq("id", issueId))
     .first();
   if (issue === null) throw appError("NOT_FOUND", "The imported issue no longer exists");
+  if (!g.access.writableScopes.has(issue.scopeKey)) {
+    throw appError("FORBIDDEN", "The importing member cannot write in this issue's team");
+  }
 
   // A Rumik member who can write in the issue's team posts as themselves; anyone else is named in the text.
   let author: Guarded = g;

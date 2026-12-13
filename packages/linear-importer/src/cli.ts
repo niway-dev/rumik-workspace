@@ -71,6 +71,12 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   const log = (line: string) => console.error(line);
+  if (stage === "upload" && values["include-closed"]) {
+    console.error(
+      "--include-closed belongs to prepare: the bundle already says which issues it holds.",
+    );
+    return 1;
+  }
 
   if (stage === "prepare") {
     const apiKey = process.env.LINEAR_API_KEY;

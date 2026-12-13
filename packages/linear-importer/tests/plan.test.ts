@@ -93,11 +93,11 @@ describe("buildPlan", () => {
   it("converts the description and keeps the Linear identifier and URL in the body footer", async () => {
     const { items } = await plan();
     const parent = ofKind(items, "issue")[0]!;
-    const text = JSON.stringify(parent.content);
+    const text = parent.contentJson;
     expect(text).toContain("Plan");
     expect(text).toContain("Imported from Linear: ");
     expect(text).toContain("https://linear.app/acme/issue/ENG-1/parent");
-    expect(parent.content.type).toBe("doc");
+    expect(JSON.parse(parent.contentJson).type).toBe("doc");
   });
 
   it("maps priority, estimate, dates, labels, project, status and assignee", async () => {
@@ -169,6 +169,58 @@ describe("buildPlan", () => {
       "Linear has no team with key NOPE",
       "The Rumik workspace has no team with key MISSING; create it first",
     ]);
+  });
+
+  it("converts a description that opens with a thematic break without losing it", async () => {
+    const linear = await linearData(false);
+    linear.issues[0]!.description = "---\n\nImportant spec\n\n---\n\nmore";
+    const { items } = buildPlan({
+      linear,
+      target: TARGET,
+      teamMap: { ENG: "RMK" },
+      includeClosed: false,
+    });
+    const issue = ofKind(items, "issue").find((i) => i.linearId === linear.issues[0]!.id)!;
+    expect(issue.contentJson).toContain("Important spec");
+    expect(issue.contentJson).toContain("more");
+  });
+
+  it("sends the document as JSON text, not a nested value", async () => {
+    const { items } = await plan();
+    const issue = ofKind(items, "issue")[0]!;
+    expect(typeof issue.contentJson).toBe("string");
+    expect(JSON.parse(issue.contentJson)).toMatchObject({ type: "doc" });
+  });
+
+  it("warns when an issue's label or project is not imported", async () => {
+    const linear = await linearData(false);
+    linear.issues[0]!.labelIds.push("l-group", "l-ops");
+    linear.issues[0]!.projectId = "p-ops";
+    const { gaps } = buildPlan({
+      linear,
+      target: TARGET,
+      teamMap: { ENG: "RMK" },
+      includeClosed: false,
+    });
+    const messages = gaps.map((g) => g.message).join("\n");
+    expect(messages).toContain("label that is not imported");
+    expect(messages).toContain("project that is not imported");
+  });
+
+  it("is an error when the importing member is not in the mapped Rumik team", async () => {
+    const linear = await linearData(false);
+    const { gaps } = buildPlan({
+      linear,
+      target: { ...TARGET, actingTeamIds: [] },
+      teamMap: { ENG: "RMK" },
+      includeClosed: false,
+    });
+    expect(gaps).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("not in the Rumik team RMK"),
+      }),
+    );
   });
 
   it("counts the plan by kind", async () => {

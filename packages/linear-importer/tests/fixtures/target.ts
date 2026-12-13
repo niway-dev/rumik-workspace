@@ -6,6 +6,7 @@ export const TARGET: Target = {
   workspaceId: "ws-1",
   issuePrefix: "RMK",
   actingMemberId: "member-owner",
+  actingTeamIds: ["team-rmk"],
   members: [
     { id: "member-owner", email: "Owner@Example.com", displayName: "Owner", role: "owner" },
   ],

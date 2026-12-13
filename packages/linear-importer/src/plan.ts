@@ -1,4 +1,4 @@
-import { bodyMarkdown, toDocument, type ProseDoc } from "./convert";
+import { bodyMarkdown, toDocument } from "./convert";
 import type { LinearData, LinearIssue } from "./linear";
 
 /** What `linearImport:describeTarget` returns: the Rumik workspace the import writes into. */
@@ -6,6 +6,8 @@ export type Target = {
   workspaceId: string;
   issuePrefix: string;
   actingMemberId: string;
+  /** Rumik teams the acting member belongs to: an owner or admin writes team items only there. */
+  actingTeamIds: string[];
   members: { id: string; email: string; displayName: string; role: string }[];
   teams: { id: string; key: string; name: string }[];
   statuses: { id: string; teamId: string; name: string; category: string }[];
@@ -53,7 +55,8 @@ export type ImportItem =
       estimate?: number;
       startDate?: string;
       dueDate?: string;
-      content: ProseDoc;
+      /** The ProseMirror document as JSON text (Convex limits value nesting, so it is sent as a string). */
+      contentJson: string;
     }
   | {
       kind: "comment";
@@ -161,6 +164,12 @@ export function buildPlan(input: PlanInput): Plan {
     if (linearTeam === undefined) gap("error", `Linear has no team with key ${linearKey}`);
     if (rumikTeam === undefined) {
       gap("error", `The Rumik workspace has no team with key ${rumikKey}; create it first`);
+    }
+    if (rumikTeam !== undefined && !target.actingTeamIds.includes(rumikTeam.id)) {
+      gap(
+        "error",
+        `The importing member is not in the Rumik team ${rumikKey}; an owner or admin writes team items only in teams they belong to. Add them to the team or pass --as <member email>`,
+      );
     }
     if (linearTeam !== undefined && rumikTeam !== undefined) {
       teams.set(linearTeam.id, { linearKey: linearTeam.key, rumikId: rumikTeam.id });
@@ -315,14 +324,27 @@ export function buildPlan(input: PlanInput): Plan {
       if (issueIds.has(issue.parentId)) parentLinearId = issue.parentId;
       else gap("warning", "A parent issue is outside the import; the sub-issue link was dropped");
     }
+    const keptLabels = issue.labelIds.filter((id) => labelIds.has(id));
+    if (keptLabels.length < issue.labelIds.length) {
+      gap(
+        "warning",
+        "An issue carries a label that is not imported (a group or an unmapped team's); it was left off",
+      );
+    }
+    if (issue.projectId !== null && !projectIds.has(issue.projectId)) {
+      gap(
+        "warning",
+        "An issue belongs to a project that is not imported; its project was left empty",
+      );
+    }
     items.push({
       kind: "issue",
       linearId: issue.id,
       teamId: rumikTeamOf(issue.teamId),
       title: issue.title,
       priority,
-      labelLinearIds: issue.labelIds.filter((id) => labelIds.has(id)),
-      content: converted.content,
+      labelLinearIds: keptLabels,
+      contentJson: JSON.stringify(converted.content),
       ...(statusLinearId === undefined ? {} : { statusLinearId }),
       ...(assigneeEmail === undefined ? {} : { assigneeEmail }),
       ...(issue.projectId !== null && projectIds.has(issue.projectId)

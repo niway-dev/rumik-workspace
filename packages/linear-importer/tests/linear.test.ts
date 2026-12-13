@@ -33,6 +33,31 @@ describe("createLinearClient", () => {
     expect(waits).toEqual([2000, 4000]);
   });
 
+  it("waits as long as Linear asks through Retry-After or the rate-limit reset", async () => {
+    const answers = [
+      () => new Response("{}", { status: 429, headers: { "retry-after": "7" } }),
+      () =>
+        new Response("{}", {
+          status: 429,
+          headers: { "x-ratelimit-requests-reset": String(Date.now() + 20_000) },
+        }),
+      () => new Response("{}", { status: 429, headers: { "retry-after": "9999" } }),
+      () => json({ data: { ok: true } }),
+    ];
+    const waits: number[] = [];
+    const fetch: Fetch = async () => answers.shift()!();
+    const client = createLinearClient({
+      apiKey: "k",
+      fetch,
+      sleep: async (ms) => void waits.push(ms),
+    });
+    await client.request("query { ok }");
+    expect(waits[0]).toBe(7000);
+    expect(waits[1]).toBeGreaterThan(15_000);
+    expect(waits[1]).toBeLessThanOrEqual(20_000);
+    expect(waits[2]).toBe(60_000);
+  });
+
   it("gives up after five attempts", async () => {
     let calls = 0;
     const fetch: Fetch = async () => {
@@ -68,6 +93,17 @@ describe("fetchLinearData", () => {
     const client = createLinearClient({ apiKey: "k", fetch: linear.fetch, sleep: noSleep });
     return fetchLinearData(client, options);
   };
+
+  it("follows the cursor of a paginated list to its last page", async () => {
+    const data = await read({ teamKeys: ["ENG"], includeClosed: false });
+    expect(data.labels.map((l) => l.id)).toEqual([
+      "l-bug",
+      "l-group",
+      "l-api",
+      "l-ops",
+      "l-badcolor",
+    ]);
+  });
 
   it("normalizes teams, states, labels and projects", async () => {
     const data = await read({ teamKeys: ["ENG"], includeClosed: false });

@@ -29,7 +29,9 @@ export function bodyMarkdown(issue: {
  */
 export function toDocument(markdown: string): { content: ProseDoc; fallback: boolean } {
   try {
-    const { content } = markdownToProsemirror(markdown);
+    // A leading newline keeps a description that opens with `---` (a thematic break) from being
+    // read as YAML frontmatter and dropped; it does not change how the Markdown renders.
+    const { content } = markdownToProsemirror(`\n${markdown}`);
     return { content: content as ProseDoc, fallback: false };
   } catch {
     const paragraphs = markdown

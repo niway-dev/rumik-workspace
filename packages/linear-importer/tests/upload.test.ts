@@ -71,6 +71,46 @@ describe("uploadBundle: dry run", () => {
   });
 });
 
+describe("uploadBundle: guards", () => {
+  it("is an error to map a Linear team the bundle did not fetch", async () => {
+    const convex = fakeConvex();
+    const report = await upload(convex, { dryRun: true, teamMap: { ENG: "RMK", OPS: "RMK" } });
+    expect(report.gaps).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("OPS is not in the bundle"),
+      }),
+    );
+    await expect(upload(convex, { teamMap: { ENG: "RMK", OPS: "RMK" } })).rejects.toBeInstanceOf(
+      ImportBlockedError,
+    );
+    expect(writes(convex)).toHaveLength(0);
+  });
+
+  it("reports an item too large for one call and goes on with the rest", async () => {
+    const convex = fakeConvex();
+    const report = await upload(convex, { maxBatchBytes: 350 });
+    expect(report.failures.length).toBeGreaterThan(0);
+    expect(report.failures[0]!.error).toContain("too large to send");
+    expect(report.counts.status.created).toBe(3);
+    expect(report.counts.issue.failed + report.counts.issue.created).toBe(2);
+  });
+
+  it("predicts in a dry run what the server will adopt", async () => {
+    const convex = fakeConvex({
+      target: {
+        ...TARGET,
+        statuses: [{ id: "st-1", teamId: "team-rmk", name: " backlog ", category: "backlog" }],
+        labels: [{ id: "lb-1", scopeKey: "ws", name: "BUG" }],
+      },
+    });
+    const report = await upload(convex, { dryRun: true });
+    expect(report.counts.status.adopted).toBe(1);
+    expect(report.counts.label.adopted).toBe(1);
+    expect(formatReport(report)).toContain("would adopt");
+  });
+});
+
 describe("uploadBundle: real run", () => {
   it("imports in dependency order and returns the new keys", async () => {
     const convex = fakeConvex();
@@ -112,7 +152,7 @@ describe("uploadBundle: real run", () => {
     await upload(byCount, { maxBatchItems: 4 });
     expect(byCount.batches.map((b) => b.length)).toEqual([4, 4, 4, 1]);
     const bySize = fakeConvex();
-    await upload(bySize, { maxBatchBytes: 600 });
+    await upload(bySize, { maxBatchBytes: 2000 });
     expect(bySize.batches.length).toBeGreaterThan(1);
     expect(bySize.batches.flat()).toHaveLength(13);
   });
