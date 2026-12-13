@@ -66,3 +66,6 @@ lefthook-local.yml
 # Convex local deployment state
 .convex/
 .evidence/
+
+# Linear importer bundle: private data fetched from Linear, never commit
+.linear-bundle

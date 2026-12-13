@@ -1,0 +1,21 @@
+{
+  "name": "@rumik/linear-importer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-shot, re-runnable import of a Linear workspace into a Rumik workspace (a dev tool, not a product feature)",
+  "type": "module",
+  "scripts": {
+    "import": "varlock run -- bun src/cli.ts",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rumik/markdown": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "varlock": "catalog:",
+    "vitest": "catalog:"
+  }
+}

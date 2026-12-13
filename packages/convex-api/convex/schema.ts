@@ -47,6 +47,18 @@ export default defineSchema({
     lastSeq: v.number(),
   }).index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  /**
+   * Server-only. Which Rumik row a Linear object became, so the one-shot Linear importer
+   * (`linearImport.ts`) never creates the same object twice. Not part of the sync feed.
+   */
+  linearImportMap: defineTable({
+    workspaceId: v.string(),
+    kind: v.string(),
+    linearId: v.string(),
+    rumikId: v.string(),
+    createdAt: v.number(),
+  }).index("by_ws_kind_linear", ["workspaceId", "kind", "linearId"]),
+
   members: defineTable({
     ...rootFields,
     userId: v.string(),

@@ -223,6 +223,13 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/leases:toLeaseView": "content",
   "model/leases:findLeaseRow": "content",
   "model/leases:archiveLeaseRow": "content",
+  // Internal-only Linear importer helpers (called from `internalQuery`/`internalMutation` in `linearImport.ts`).
+  "model/linearImport:guardedFor": "content",
+  "model/linearImport:activeMemberByEmail": "content",
+  "model/linearImport:formatImportedAt": "content",
+  "model/linearImport:importedCommentBody": "content",
+  "model/linearImport:errorText": "content",
+  "model/linearImport:importItem": "content",
   "model/shared:requireLogicalId": "content",
   "model/shared:stripSystem": "content",
   "model/shared:findReplay": "content",
