@@ -40,6 +40,7 @@ import type * as lib_validators from "../lib/validators.js";
 import type * as members from "../members.js";
 import type * as model_access from "../model/access.js";
 import type * as model_agentIssues from "../model/agentIssues.js";
+import type * as model_agentTracker from "../model/agentTracker.js";
 import type * as model_agents from "../model/agents.js";
 import type * as model_changesets from "../model/changesets.js";
 import type * as model_children from "../model/children.js";
@@ -103,6 +104,7 @@ declare const fullApi: ApiFromModules<{
   members: typeof members;
   "model/access": typeof model_access;
   "model/agentIssues": typeof model_agentIssues;
+  "model/agentTracker": typeof model_agentTracker;
   "model/agents": typeof model_agents;
   "model/changesets": typeof model_changesets;
   "model/children": typeof model_children;

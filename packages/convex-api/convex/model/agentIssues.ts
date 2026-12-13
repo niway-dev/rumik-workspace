@@ -2,6 +2,7 @@ import { formatBranchName, resolveAutoStartStatus } from "@rumik/domain/git";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { formatIssueKey } from "../lib/issueKey";
 import type { Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { appendChangesetOp, createChangeset, publishChangeset } from "./changesets";
@@ -13,12 +14,12 @@ import {
   getIssueByKey,
   loadIssue,
   operationMeta,
-  requireReadableTeam,
   toIssueView,
   workspaceOf,
   type IssuePatch,
   type IssueView,
 } from "./issues";
+import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadTeam } from "./teams";
 import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
@@ -33,6 +34,7 @@ const MAX_LIMIT = 100;
 const BATCH = 100;
 /** Rows one call examines before it returns a cursor, so a sparse filter cannot scan a whole team. */
 const SCAN_CAP = 500;
+const MAX_TEXT = 200;
 
 type StatusCategory = Doc<"statuses">["category"];
 type Position = { sortKey: string; id: string };
@@ -68,6 +70,24 @@ function validateLimit(limit: number | undefined): number {
   return limit;
 }
 
+/** The lower-cased search text: trimmed, 1 to 200 characters; `null` when the caller sent none. */
+function validateText(text: string | undefined): string | null {
+  if (text === undefined) return null;
+  const trimmed = text.trim().toLowerCase();
+  if (trimmed.length < 1 || trimmed.length > MAX_TEXT) {
+    throw appError("VALIDATION", `text must be 1 to ${MAX_TEXT} characters`, { field: "text" });
+  }
+  return trimmed;
+}
+
+/** A title containing `text`, or the issue key equal to it (both case-insensitive). */
+function matchesText(row: Doc<"issues">, prefix: string, text: string): boolean {
+  return (
+    row.title.toLowerCase().includes(text) ||
+    formatIssueKey(prefix, row.number).toLowerCase() === text
+  );
+}
+
 export type IssuePage = { issues: IssueView[]; nextCursor: string | null };
 
 /**
@@ -79,16 +99,18 @@ export type IssuePage = { issues: IssueView[]; nextCursor: string | null };
 export async function listTeamIssuesPage(
   ctx: ReadCtx,
   access: Access,
-  input: { teamKey: string; statusCategory?: StatusCategory; cursor?: string; limit?: number },
+  input: {
+    teamKey: string;
+    statusCategory?: StatusCategory;
+    text?: string;
+    cursor?: string;
+    limit?: number;
+  },
 ): Promise<IssuePage> {
   const limit = validateLimit(input.limit);
+  const text = validateText(input.text);
   let after = input.cursor === undefined ? null : decodeCursor(input.cursor);
-  const team = await ctx.db
-    .query("teams")
-    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", input.teamKey))
-    .first();
-  if (team === null) throw appError("NOT_FOUND", "Team not found");
-  await requireReadableTeam(ctx, access, team.id);
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
   const workspace = await workspaceOf(ctx, access);
 
   let categoryOf: Map<string, StatusCategory> | null = null;
@@ -131,6 +153,7 @@ export async function listTeamIssuesPage(
       after = position;
       if (row.archivedAt !== undefined) continue;
       if (categoryOf !== null && categoryOf.get(row.statusId) !== input.statusCategory) continue;
+      if (text !== null && !matchesText(row, workspace.issuePrefix, text)) continue;
       matches.push({ row, position });
       if (matches.length > limit) break;
     }

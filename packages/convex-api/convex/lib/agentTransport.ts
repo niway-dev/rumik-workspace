@@ -178,7 +178,7 @@ export function statusForCode(code: ErrorCode): number {
 const isKnownCode = (code: string): code is ErrorCode =>
   (ERROR_CODES as readonly string[]).includes(code);
 
-const EXTRA_FIELDS = ["reason", "field", "opSeq"] as const;
+const EXTRA_FIELDS = ["reason", "field", "opSeq", "currentRev"] as const;
 
 function isArgumentValidationFailure(error: unknown): boolean {
   return (

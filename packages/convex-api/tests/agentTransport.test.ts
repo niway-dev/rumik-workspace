@@ -188,14 +188,20 @@ describe("statusForCode and errorResponse", () => {
 
   it("maps an AppError with its extra fields", async () => {
     const response = errorResponse(
-      appError("CONFLICT", "taken", { reason: "leased", field: "key", opSeq: 4, secret: "no" }),
+      appError("CONFLICT", "taken", {
+        reason: "leased",
+        field: "key",
+        opSeq: 4,
+        currentRev: 3,
+        secret: "no",
+      }),
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       error: {
         code: "CONFLICT",
         message: "taken",
-        data: { reason: "leased", field: "key", opSeq: 4 },
+        data: { reason: "leased", field: "key", opSeq: 4, currentRev: 3 },
       },
     });
   });
