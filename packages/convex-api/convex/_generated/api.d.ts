@@ -27,6 +27,7 @@ import type * as lib_agentTransport from "../lib/agentTransport.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_desktopOrigins from "../lib/desktopOrigins.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_functionClasses from "../lib/functionClasses.js";
 import type * as lib_guard from "../lib/guard.js";
 import type * as lib_identity from "../lib/identity.js";
 import type * as lib_issueKey from "../lib/issueKey.js";
@@ -89,6 +90,7 @@ declare const fullApi: ApiFromModules<{
   "lib/authEnv": typeof lib_authEnv;
   "lib/desktopOrigins": typeof lib_desktopOrigins;
   "lib/errors": typeof lib_errors;
+  "lib/functionClasses": typeof lib_functionClasses;
   "lib/guard": typeof lib_guard;
   "lib/identity": typeof lib_identity;
   "lib/issueKey": typeof lib_issueKey;
