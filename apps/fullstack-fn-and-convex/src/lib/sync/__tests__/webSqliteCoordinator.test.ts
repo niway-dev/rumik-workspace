@@ -542,5 +542,60 @@ describe("web SQLite coordinator", () => {
       expect(c.coordinator.role).toBe("leader");
       expect(c.engine.getStatus()).toMatchObject({ state: "offline", lastSyncedAt: syncedAt });
     });
+
+    it("propagates a follower's saved view through SQLite WASM and refreshes only declared snapshot tables", async () => {
+      const a = await world.tab("A");
+      const b = await world.tab("B");
+      const reads: string[] = [];
+      const reader = new ReplicaReader(b.coordinator.store, b.engine as never);
+      reader.acquire("snapshot|views", async () => {
+        reads.push("views");
+        return b.coordinator.store.listRows("views");
+      }, ["$access", "$cursors", "workspaces", "memberPrefs", "views"]);
+      reader.acquire(rowsKey("statuses"), async () => {
+        reads.push("statuses");
+        return b.coordinator.store.listRows("statuses");
+      });
+      await settle();
+      reads.length = 0;
+
+      // Writing syncMeta (as every idle round does) must not re-read the views snapshot.
+      await a.coordinator.store.applyBatch({
+        upserts: [
+          {
+            table: "syncMeta",
+            id: "lastSyncedAt",
+            scopeKey: "ws",
+            rev: 0,
+            data: { at: 1234 },
+          },
+        ],
+        deletes: [],
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await settle();
+      expect(reads).toEqual([]);
+
+      // Saving a private view from the follower writes through the leader and wakes only `views`.
+      await b.engine.write({
+        fn: "views:createView",
+        args: { viewId: "v1" },
+        scopeKey: "user:M",
+        operationId: "op-v1",
+        optimistic: {
+          table: "views",
+          id: "v1",
+          scopeKey: "user:M",
+          rev: 0,
+          data: { id: "v1", name: "Urgent", scopeKey: "user:M" },
+        },
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await settle();
+
+      expect(reads).toEqual(["views"]);
+      expect(reader.get("snapshot|views")).toHaveLength(1);
+      expect(await world.disk().getRow("views", "v1")).toMatchObject({ id: "v1" });
+    });
   });
 });

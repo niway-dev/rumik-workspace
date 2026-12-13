@@ -97,10 +97,11 @@ export type TeamViews = {
 };
 
 const NO_VIEWS: SavedView[] = [];
+const VIEWS_TABLES = ["$access", "$cursors", "workspaces", "memberPrefs", "views"] as const;
 
 /** The saved views a team screen lists: the member's own and the team's, never archived ones. */
 export function useViews(teamId: string): TeamViews {
-  const snapshot = useReplicaSnapshot("views", readViewsSnapshot);
+  const snapshot = useReplicaSnapshot("views", readViewsSnapshot, VIEWS_TABLES);
   const rows = snapshot?.ready === true ? snapshot.rows : undefined;
   const views = useMemo(() => {
     if (rows === undefined) return NO_VIEWS;
@@ -149,7 +150,7 @@ const cleanName = (name: string): string => {
 /** Writers for a member's private views: each is one queued mutation with its row shown at once. */
 export function useViewActions(): ViewActions {
   const { engine, store } = useSyncEngine();
-  const snapshot = useReplicaSnapshot("views", readViewsSnapshot);
+  const snapshot = useReplicaSnapshot("views", readViewsSnapshot, VIEWS_TABLES);
   const ready = snapshot?.ready === true;
 
   const requireReady = useCallback(() => {
