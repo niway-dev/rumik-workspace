@@ -45,7 +45,18 @@
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
     "unsavedDescription": "Tu descripción sin guardar",
-    "close": "Cerrar panel"
+    "close": "Cerrar panel",
+    "title": "Título",
+    "assignee": "Responsable",
+    "assigneeValue": "Responsable: {name}",
+    "unassigned": "Sin asignar",
+    "labels": "Etiquetas",
+    "noLabels": "Ninguna",
+    "editLabels": "Editar etiquetas",
+    "editLabelsButton": "Editar",
+    "project": "Proyecto",
+    "projectValue": "Proyecto: {name}",
+    "noProject": "Sin proyecto"
   },
   "tabs": {
     "back": "Atrás en esta pestaña",

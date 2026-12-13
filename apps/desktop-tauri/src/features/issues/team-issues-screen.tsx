@@ -212,6 +212,7 @@ export function TeamIssuesScreen({
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
   const labels = useReplicaRows("labels");
+  const projectRows = useReplicaRows("projects");
   const statusRows = useReplicaRows("statuses");
   const teamIssues = useReplicaRows("issues", { scopeKey });
   const allIssues = useReplicaRows("issues");
@@ -259,8 +260,9 @@ export function TeamIssuesScreen({
         statuses: statusRows ?? [],
         labels: labels ?? [],
         members: members ?? [],
+        projects: projectRows ?? [],
       }),
-    [statusRows, labels, members],
+    [statusRows, labels, members, projectRows],
   );
   const teamStatuses = useMemo(
     () =>
@@ -318,6 +320,34 @@ export function TeamIssuesScreen({
     [statusRows, peekRow],
   );
 
+  // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
+  const peekScopeKey = peekRow?.scopeKey ?? null;
+  const peekMembers = useMemo(
+    () =>
+      toMemberRows(members ?? [])
+        .filter((member) => member.status === "active")
+        .map(({ memberId, displayName }) => ({ memberId, displayName })),
+    [members],
+  );
+  const peekLabels = useMemo(
+    () =>
+      (labels ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === peekScopeKey))
+        .map((row) => ({
+          id: row.id,
+          name: String(row.data.name ?? row.id),
+          color: String(row.data.color ?? ""),
+        })),
+    [labels, peekScopeKey],
+  );
+  const peekProjects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === peekScopeKey))
+        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    [projectRows, peekScopeKey],
+  );
+
   const write = async (item: ItemView, patch: IssuePatch) => {
     // Without the workspace row there is no workspace id to send: the server would reject it.
     if (workspace === null) return;
@@ -342,12 +372,15 @@ export function TeamIssuesScreen({
       optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
     });
   };
-  const change = async (item: ItemView, patch: IssuePatch) => {
+  /** `false` when the change could not be saved: the peek puts a typed title back then. */
+  const change = async (item: ItemView, patch: IssuePatch): Promise<boolean> => {
     setWriteError(null);
     try {
       await write(item, patch);
+      return true;
     } catch (error) {
       setWriteError(error instanceof DraftEditError ? error.message : "Could not save the change.");
+      return false;
     }
   };
 
@@ -421,6 +454,13 @@ export function TeamIssuesScreen({
         .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
     [labels, scopeKey],
   );
+  const dialogProjects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    [projectRows, scopeKey],
+  );
   const dialogMembers = useMemo(
     () =>
       (members ?? []).map((row) => ({
@@ -452,6 +492,7 @@ export function TeamIssuesScreen({
             ...(values.assigneeMemberId === null
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
+            ...(values.projectId === null ? {} : { projectId: values.projectId }),
           },
         });
       } catch (error) {
@@ -472,6 +513,7 @@ export function TeamIssuesScreen({
       priority: values.priority,
       labelIds: values.labelIds,
       ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
+      ...(values.projectId === null ? {} : { projectId: values.projectId }),
     };
     const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
     try {
@@ -692,6 +734,7 @@ export function TeamIssuesScreen({
         initialStatusId={initialStatusId}
         labels={dialogLabels}
         members={dialogMembers}
+        projects={dialogProjects}
         error={newIssue.error}
         newId={newLogicalId}
         onSubmit={submitNewIssue}
@@ -705,7 +748,10 @@ export function TeamIssuesScreen({
           workspaceId={workspace?.id ?? null}
           item={peekItem}
           statuses={peekStatuses}
-          onChange={(patch) => void change(peekItem, patch)}
+          members={peekMembers}
+          labels={peekLabels}
+          projects={peekProjects}
+          onChange={(patch) => change(peekItem, patch)}
           onCopyBranch={() => void copyBranch()}
           autoStart={autoStart}
           onAutoStartChange={setAutoStart}

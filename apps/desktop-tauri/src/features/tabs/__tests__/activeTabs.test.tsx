@@ -139,9 +139,12 @@ describe("tabs are independent", () => {
     await send(shell, { type: "navigate", location: place("t1", "i2"), id: "x" });
     await send(shell, { type: "back" });
     expect(activeLocation(shell)).toEqual(place("t1", "i1"));
-    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toHaveTextContent(
-      "Fix login redirect",
-    );
+    expect(
+      within(await screen.findByRole("complementary", { name: "Issue peek" })).getByRole(
+        "textbox",
+        { name: "Title" },
+      ),
+    ).toHaveValue("Fix login redirect");
 
     await send(shell, { type: "activate", tabId: "b" });
     await send(shell, { type: "back" });
@@ -276,9 +279,12 @@ describe("persistence", () => {
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Open" })).toBeInTheDocument();
     expect(second.tabs().state!.tabs).toHaveLength(2);
-    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toHaveTextContent(
-      "Rotate login keys",
-    );
+    expect(
+      within(await screen.findByRole("complementary", { name: "Issue peek" })).getByRole(
+        "textbox",
+        { name: "Title" },
+      ),
+    ).toHaveValue("Rotate login keys");
   });
 });
 

@@ -7,6 +7,7 @@ import {
   lookups,
   toItemView,
   toStatusView,
+  withDraftedPatch,
   type StatusView,
 } from "../replica-view";
 
@@ -45,6 +46,7 @@ describe("toItemView", () => {
     ],
     labels: [row("labels", "l1", "ws", { name: "Bug", color: "#f00" })],
     members: [row("members", "m1", "ws", { displayName: "Ada Lovelace" })],
+    projects: [row("projects", "p1", "ws", { name: "Launch" })],
   });
   const issue = (data: Record<string, unknown>) =>
     row("issues", "i1", "team:t1", {
@@ -75,6 +77,21 @@ describe("toItemView", () => {
     });
   });
 
+  it("joins the project, and shows none for an issue without one or with an unknown one", () => {
+    expect(toItemView(issue({ projectId: "p1" }), workspace, ctx)).toMatchObject({
+      projectId: "p1",
+      projectName: "Launch",
+    });
+    expect(toItemView(issue({}), workspace, ctx)).toMatchObject({
+      projectId: null,
+      projectName: null,
+    });
+    expect(toItemView(issue({ projectId: "gone" }), workspace, ctx)).toMatchObject({
+      projectId: "gone",
+      projectName: null,
+    });
+  });
+
   it("marks a row without a number as unsynced with no key", () => {
     expect(toItemView(issue({ number: undefined }), workspace, ctx)).toMatchObject({
       issueKey: null,
@@ -102,6 +119,72 @@ describe("toItemView", () => {
     const view = toItemView(issue({ priority: 9, statusId: "zz" }), workspace, ctx);
     expect(view.priority).toBe(0);
     expect(view).toMatchObject({ statusName: "Unknown", statusCategory: "backlog" });
+  });
+});
+
+describe("withDraftedPatch", () => {
+  const ctx = lookups({
+    statuses: [
+      row("statuses", "s1", "team:t1", { name: "Todo", category: "unstarted", position: 1 }),
+    ],
+    labels: [
+      row("labels", "l1", "ws", { name: "Bug", color: "#f00" }),
+      row("labels", "l2", "ws", { name: "Docs", color: "#00f" }),
+    ],
+    members: [
+      row("members", "m1", "ws", { displayName: "Ada Lovelace" }),
+      row("members", "m2", "ws", { displayName: "Grace Hopper" }),
+    ],
+    projects: [row("projects", "p1", "ws", { name: "Launch" })],
+  });
+  const base = toItemView(
+    row("issues", "i1", "team:t1", {
+      teamId: "t1",
+      title: "Fix login",
+      statusId: "s1",
+      labelIds: ["l1"],
+      assigneeMemberId: "m1",
+      number: 1,
+    }),
+    undefined,
+    ctx,
+  );
+
+  it("lays the drafted title, assignee, labels and project over the live item", () => {
+    const view = withDraftedPatch(
+      base,
+      { title: "Fix the login", assigneeMemberId: "m2", labelIds: ["l1", "l2"], projectId: "p1" },
+      ctx,
+    );
+    expect(view).toMatchObject({
+      title: "Fix the login",
+      assigneeMemberId: "m2",
+      assigneeName: "Grace Hopper",
+      labelIds: ["l1", "l2"],
+      projectId: "p1",
+      projectName: "Launch",
+    });
+    expect(view.labels.map((label) => label.name)).toEqual(["Bug", "Docs"]);
+  });
+
+  it("clears the assignee and the project when the patch sets them to null", () => {
+    const withProject = { ...base, projectId: "p1", projectName: "Launch" };
+    expect(
+      withDraftedPatch(withProject, { assigneeMemberId: null, projectId: null }, ctx),
+    ).toMatchObject({
+      assigneeMemberId: null,
+      assigneeName: null,
+      projectId: null,
+      projectName: null,
+    });
+  });
+
+  it("keeps the live values for a field the patch does not carry", () => {
+    expect(withDraftedPatch(base, { priority: 3 }, ctx)).toMatchObject({
+      title: "Fix login",
+      assigneeMemberId: "m1",
+      projectId: null,
+    });
   });
 });
 

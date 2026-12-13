@@ -1,4 +1,4 @@
-import { I18nProvider, messages } from "@rumik/i18n";
+import { I18nProvider, messages, type Locale } from "@rumik/i18n";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
@@ -175,6 +175,8 @@ export async function renderShell(
     chromeShortcuts?: boolean;
     /** The Convex client's socket state; the engine's own status is `status`. Default connected. */
     connected?: boolean;
+    /** The UI language of the plain (non-chrome) render. Default `en`. */
+    locale?: Locale;
   } = {},
 ) {
   const store = options.store ?? (await seedStore());
@@ -210,7 +212,7 @@ export async function renderShell(
         </I18nRoot>
       </SettingsProvider>
     ) : (
-      <I18nProvider initialLocale="en" messagesByLocale={messages}>
+      <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
         {tree}
       </I18nProvider>
     ),

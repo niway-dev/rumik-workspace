@@ -23,6 +23,9 @@ export type ItemView = {
   labels: { name: string; color: string }[];
   assigneeMemberId: string | null;
   assigneeName: string | null;
+  projectId: string | null;
+  /** `null` without a project, and for one that is archived or not on this device. */
+  projectName: string | null;
   sortKey: string;
 };
 
@@ -30,6 +33,7 @@ export type Lookups = {
   statusesById: Map<string, StatusView>;
   labelsById: Map<string, { name: string; color: string }>;
   membersById: Map<string, string>;
+  projectsById: Map<string, string>;
 };
 
 /** Started first: the work in flight is what the list is opened for. */
@@ -77,11 +81,12 @@ const UNKNOWN_STATUS: Omit<StatusView, "id"> = {
 const asPriority = (value: unknown): Priority =>
   value === 1 || value === 2 || value === 3 || value === 4 ? value : 0;
 
-/** The three maps `toItemView` joins on; build them once per render, not once per issue. */
+/** The maps `toItemView` joins on; build them once per render, not once per issue. */
 export function lookups(rows: {
   statuses: LocalRow[];
   labels: LocalRow[];
   members: LocalRow[];
+  projects?: LocalRow[];
 }): Lookups {
   return {
     statusesById: new Map(rows.statuses.filter(isLive).map((row) => [row.id, toStatusView(row)])),
@@ -91,6 +96,9 @@ export function lookups(rows: {
         .map((row) => [row.id, { name: str(row.data.name), color: str(row.data.color) }]),
     ),
     membersById: new Map(rows.members.map((row) => [row.id, str(row.data.displayName)])),
+    projectsById: new Map(
+      (rows.projects ?? []).filter(isLive).map((row) => [row.id, str(row.data.name)]),
+    ),
   };
 }
 
@@ -106,6 +114,7 @@ export function toItemView(
     ? data.labelIds.filter((id): id is string => typeof id === "string")
     : [];
   const assigneeMemberId = typeof data.assigneeMemberId === "string" ? data.assigneeMemberId : null;
+  const projectId = typeof data.projectId === "string" ? data.projectId : null;
   const issueKey = issueKeyOf(row, workspace);
   return {
     id: row.id,
@@ -126,6 +135,8 @@ export function toItemView(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    projectId,
+    projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
     sortKey: str(data.sortKey),
   };
 }
@@ -238,6 +249,12 @@ export function withDraftedPatch(
         ? patch.assigneeMemberId
         : null
       : item.assigneeMemberId;
+  const projectId =
+    "projectId" in patch
+      ? typeof patch.projectId === "string"
+        ? patch.projectId
+        : null
+      : item.projectId;
   return {
     ...item,
     title: typeof patch.title === "string" ? patch.title : item.title,
@@ -254,5 +271,7 @@ export function withDraftedPatch(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+    projectId,
+    projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
   };
 }
