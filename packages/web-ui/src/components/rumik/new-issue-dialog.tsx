@@ -33,6 +33,7 @@ const styles = stylex.create({
 export type NewIssueStatus = { id: string; name: string };
 export type NewIssueLabel = { id: string; name: string };
 export type NewIssueMember = { memberId: string; displayName: string; status: string };
+export type NewIssueProject = { id: string; name: string };
 
 export type NewIssueValues = {
   operationId: string;
@@ -42,6 +43,8 @@ export type NewIssueValues = {
   priority: Priority;
   assigneeMemberId: string | null;
   labelIds: string[];
+  /** The chosen project; null when none (always present, also when no project select is shown). */
+  projectId: string | null;
 };
 
 export type NewIssueDialogProps = {
@@ -53,6 +56,8 @@ export type NewIssueDialogProps = {
   initialStatusId: string;
   labels: NewIssueLabel[];
   members: NewIssueMember[];
+  /** The team's projects; the dialog shows a Project select only when this is non-empty. */
+  projects?: NewIssueProject[];
   /**
    * The page's draft switch: when set, the dialog shows `Save to private draft` starting at this
    * value. Leave it out where there are no private drafts (the desktop today).
@@ -82,6 +87,7 @@ function NewIssueContent({
   initialStatusId,
   labels,
   members,
+  projects,
   draftMode,
   error,
   newId,
@@ -92,6 +98,7 @@ function NewIssueContent({
   const [statusId, setStatusId] = useState(initialStatusId);
   const [priority, setPriority] = useState<Priority>(0);
   const [assignee, setAssignee] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [busy, setBusy] = useState(false);
@@ -111,6 +118,7 @@ function NewIssueContent({
           priority,
           assigneeMemberId: assignee === "" ? null : assignee,
           labelIds,
+          projectId: projectId === "" ? null : projectId,
         },
         asDraft,
       );
@@ -190,6 +198,23 @@ function NewIssueContent({
               ))}
           </NativeSelect>
         </Field>
+        {projects !== undefined && projects.length > 0 ? (
+          <Field>
+            <FieldLabel htmlFor="new-issue-project">Project</FieldLabel>
+            <NativeSelect
+              id="new-issue-project"
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value)}
+            >
+              <option value="">No project</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
         {labels.length > 0 ? (
           <Field>
             <FieldLabel>Labels</FieldLabel>
