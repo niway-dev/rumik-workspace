@@ -58,9 +58,24 @@ export const changesetOpTypeValidator = v.union(
   v.literal("update"),
   v.literal("archive"),
 );
-export const leaseValidator = v.object({
+export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));
+/** What an agent key may do; a call needs the scope of the route it hits. */
+export const agentKeyScopeValidator = v.union(
+  v.literal("read"),
+  v.literal("drafts:write"),
+  v.literal("publish"),
+  v.literal("lease"),
+);
+/**
+ * The public part of an issue lease: who holds it and until when. `agentName` is a snapshot (team
+ * readers cannot read the agent row in the delegator's `user:` scope). The token hash and the
+ * expiry job id live beside it on the row and never reach a client.
+ */
+export const leaseHolderValidator = v.object({
   agentId: v.string(),
-  tokenHash: v.string(),
+  agentName: v.string(),
+  onBehalfOfMemberId: v.string(),
+  claimedAt: v.number(),
   expiresAt: v.number(),
   runUrl: v.optional(v.string()),
 });

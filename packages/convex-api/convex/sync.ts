@@ -28,10 +28,14 @@ export type FeedOp = {
 /** What a client may see of a stored operation. The strip list applies to patches too. */
 function toFeedOp(op: Doc<"operations">): FeedOp {
   if (op.rootRev === undefined) throw appError("INTERNAL", "Operation without rootRev");
-  const patch = toLogicalRow(
-    op.entityKind === "member" ? "members" : op.entityKind,
-    op.patch as Record<string, unknown>,
-  );
+  // `entityKind` is a root kind (`issueLease`) or a child kind; the strip rules key on the table.
+  const table =
+    op.entityKind === "member"
+      ? "members"
+      : isRootKind(op.entityKind)
+        ? ROOT_KINDS[op.entityKind].table
+        : op.entityKind;
+  const patch = toLogicalRow(table, op.patch as Record<string, unknown>);
   return {
     seq: op.seq,
     operationId: op.operationId,

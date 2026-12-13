@@ -58,7 +58,6 @@ describe("issues", () => {
       scopeKey: `team:${s.teamA}`,
     });
     expect(row).not.toHaveProperty("_id");
-    expect(row).not.toHaveProperty("lease");
 
     // Create: every rule.
     await bad(create(alice, s.teamA, { title: "   " }));

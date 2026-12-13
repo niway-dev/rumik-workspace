@@ -4,6 +4,7 @@ import type { StatusCategory } from "./defaultStatuses";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canRead, canWriteStatus } from "../lib/policy";
+import { requireMemberActor } from "./access";
 import { loadTeam } from "./teams";
 import { validateName } from "./validation";
 import {
@@ -52,6 +53,7 @@ export async function createStatus(
   access: Access,
   input: { operationId: string; teamId: string; name: string; category: StatusCategory },
 ): Promise<{ statusId: string }> {
+  requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   if (!canWriteStatus(access, team.id)) throw appError("FORBIDDEN", "Team lead role required");
   const replay = await findReplay(ctx, access, input.operationId, {
@@ -104,6 +106,7 @@ export async function updateStatus(
   access: Access,
   input: { operationId: string; statusId: string; name?: string; position?: number },
 ): Promise<null> {
+  requireMemberActor(access);
   const status = await loadStatus(ctx, access, input.statusId);
   if (!canWriteStatus(access, status.teamId)) {
     throw appError("FORBIDDEN", "Team lead role required");

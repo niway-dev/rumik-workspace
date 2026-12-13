@@ -3,7 +3,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput } from "../lib/guard";
-import { requireTeamManager } from "./access";
+import { requireMemberActor, requireTeamManager } from "./access";
 import { bumpMember, findTeamMember, loadTeam, writeTeamMember } from "./teams";
 
 const MAX_MESSAGE_LENGTH = 500;
@@ -40,6 +40,7 @@ export async function requestToJoinTeam(
   access: Access,
   input: { teamId: string; message?: string },
 ): Promise<{ requestId: string }> {
+  requireMemberActor(access);
   const team = await loadLiveTeam(ctx, access, input.teamId);
   const message = input.message?.trim();
   if (message !== undefined && message.length > MAX_MESSAGE_LENGTH) {
@@ -89,6 +90,7 @@ export async function cancelJoinRequest(
   access: Access,
   input: { requestId: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const row = await loadRequest(ctx, access, input.requestId);
   // Another member's request is not revealed.
   if (row.memberId !== access.member.id) throw appError("NOT_FOUND", "Join request not found");
@@ -99,6 +101,7 @@ export async function cancelJoinRequest(
 
 /** The caller's own requests, newest first. `decidedBy` is never returned. */
 export async function listMyJoinRequests(ctx: ReadCtx, access: Access) {
+  requireMemberActor(access);
   const rows = await ctx.sys.db
     .query("teamJoinRequests")
     .withIndex("by_ws_member", (q) =>
@@ -130,6 +133,7 @@ export async function listTeamJoinRequests(
   access: Access,
   input: { teamId: string },
 ) {
+  requireMemberActor(access);
   const team = await loadLiveTeam(ctx, access, input.teamId);
   requireTeamManager(access, team.id);
   const rows = await ctx.sys.db
@@ -167,6 +171,7 @@ export async function decideJoinRequest(
   access: Access,
   input: { requestId: string; approve: boolean },
 ): Promise<null> {
+  requireMemberActor(access);
   const request = await loadRequest(ctx, access, input.requestId);
   const team = await loadLiveTeam(ctx, access, request.teamId);
   requireTeamManager(access, team.id);

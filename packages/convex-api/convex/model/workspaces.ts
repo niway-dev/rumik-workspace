@@ -5,7 +5,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
-import { requireAdmin } from "./access";
+import { requireAdmin, requireMemberActor } from "./access";
 import { createTeamRows } from "./teams";
 import {
   validateBranchNameTemplate,
@@ -175,6 +175,7 @@ export async function updateWorkspace(
   access: Access,
   input: { name?: string; timezone?: string; branchNameTemplate?: string | null },
 ): Promise<null> {
+  requireMemberActor(access);
   requireAdmin(access);
   const workspace = await loadWorkspace(ctx, access.workspaceId);
 
@@ -188,7 +189,7 @@ export async function updateWorkspace(
     if (timezone !== workspace.timezone) patch.timezone = timezone;
   }
   if (input.branchNameTemplate !== undefined) {
-    // `null` goes back to the default; it reaches clients as an explicit `null`, like a cleared lease.
+    // `null` goes back to the default; it reaches clients as an explicit `null`.
     const template =
       input.branchNameTemplate === null
         ? null

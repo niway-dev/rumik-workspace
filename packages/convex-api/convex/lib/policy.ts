@@ -1,4 +1,4 @@
-import { parseScopeKey, ScopeKeyError, type ParsedScope } from "@rumik/domain/scope";
+import { parseScopeKey, ScopeKeyError, type Actor, type ParsedScope } from "@rumik/domain/scope";
 import type { WithoutSystemFields } from "convex/server";
 import type { Rules } from "convex-helpers/server/rowLevelSecurity";
 import type { DataModel, Doc, TableNames } from "../_generated/dataModel";
@@ -89,6 +89,30 @@ function allow(condition: boolean, message: string): true {
   return true;
 }
 
+const isAgentActor = (a: Access, actor: Actor | undefined): boolean =>
+  actor !== undefined &&
+  a.actor.kind === "agent" &&
+  actor.kind === "agent" &&
+  actor.id === a.actor.id;
+
+/** An agent reads its own rows, and the delegator's others only with `personalScope`; an unstamped row is no agent's. */
+function agentMayRead(a: Access, row: { createdBy?: Actor }): boolean {
+  if (row.createdBy === undefined) return false;
+  return isAgentActor(a, row.createdBy) || a.agentKey?.personalScope === true;
+}
+
+/** `scoped` write rule for a member; an agent also needs to be the row's creator (`reason: "agent"`). */
+function allowDraftWrite(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string; createdBy?: Actor },
+): true {
+  if (!canWrite(a, row.scopeKey)) throw appError("FORBIDDEN", "No write access to this scope");
+  if (a.actor.kind === "agent" && !isAgentActor(a, row.createdBy)) {
+    throw appError("FORBIDDEN", "An agent writes only the drafts it created", { reason: "agent" });
+  }
+  return true;
+}
+
 export const policy: Policy = {
   workspaces: {
     mode: "rule",
@@ -118,7 +142,9 @@ export const policy: Policy = {
     // The own-row clause lets a member leave a team; it cannot see which fields change.
     modify: (a, row) =>
       allow(
-        a.isAdmin || a.leadTeamIds.has(row.teamId) || row.memberId === a.member.id,
+        a.isAdmin ||
+          a.leadTeamIds.has(row.teamId) ||
+          (a.actor.kind === "member" && row.memberId === a.member.id),
         "Team lead role required",
       ),
   },
@@ -143,21 +169,78 @@ export const policy: Policy = {
       allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
   },
   issues: { mode: "scoped" },
-  changesets: { mode: "scoped" },
-  changesetOps: { mode: "scoped" },
+  // Read like the issue. An agent with the `lease` scope writes it through the model functions that
+  // check the token; a team member writes in the team's scope; an admin who is not in the team can
+  // still force release (a member actor only: an agent is never an admin).
+  issueLeases: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) =>
+      allow(
+        canWrite(a, row.scopeKey) || (a.actor.kind === "member" && a.isAdmin),
+        "No write access to this scope",
+      ),
+    modify: (a, row) =>
+      allow(
+        canWrite(a, row.scopeKey) || (a.actor.kind === "member" && a.isAdmin),
+        "No write access to this scope",
+      ),
+  },
+  // Read and written by the delegating member only (the row's scope is their `user:` scope).
+  agents: {
+    mode: "rule",
+    read: (a, row) => a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+        "Only the delegating member can write an agent",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && a.member.id === row.delegatingMemberId,
+        "Only the delegating member can write an agent",
+      ),
+  },
+  // A member behaves as in `scoped` mode. An agent shares the delegator's `user:` scope but touches
+  // only the rows it created; `personalScope` adds reads of the delegator's others, never writes.
+  changesets: {
+    mode: "rule",
+    read: (a, row) =>
+      canRead(a, row.scopeKey) && (a.actor.kind !== "agent" || agentMayRead(a, row)),
+    insert: (a, row) => allowDraftWrite(a, row),
+    modify: (a, row) => allowDraftWrite(a, row),
+  },
+  // `createdBy` is copied from the changeset; a row without it (older than layer 8a) is no agent's.
+  changesetOps: {
+    mode: "rule",
+    read: (a, row) =>
+      canRead(a, row.scopeKey) && (a.actor.kind !== "agent" || agentMayRead(a, row)),
+    insert: (a, row) => allowDraftWrite(a, row),
+    modify: (a, row) => allowDraftWrite(a, row),
+  },
   bodies: { mode: "child", rootTable: "issues" },
   comments: { mode: "child", rootTable: "issues" },
   externalIdentities: {
     mode: "rule",
     read: () => true,
-    insert: (a, row) => allow(row.memberId === a.member.id, "Not your external identity"),
-    modify: (a, row) => allow(row.memberId === a.member.id, "Not your external identity"),
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && row.memberId === a.member.id,
+        "Not your external identity",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && row.memberId === a.member.id,
+        "Not your external identity",
+      ),
   },
   issueCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },
   teamJoinRequests: { mode: "serverOnly" },
   invitations: { mode: "serverOnly" },
   operations: { mode: "serverOnly" },
+  agentKeys: { mode: "serverOnly" },
+  rateLimits: { mode: "serverOnly" },
 };
 
 type ChildRow = { workspaceId: string; rootKind: "issue"; rootId: string };

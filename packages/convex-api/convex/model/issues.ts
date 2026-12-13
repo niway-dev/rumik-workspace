@@ -19,34 +19,24 @@ import { validateDate, validateDateOrder } from "./validation";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
 type Issue = Doc<"issues">;
-export type OperationMeta = { operationId: string; source: OperationSource; actor: Actor };
+export type OperationMeta = {
+  operationId: string;
+  source: OperationSource;
+  actor: Actor;
+  /** An agent call: the delegating member. */
+  onBehalfOf?: Actor;
+};
 
 const MAX_TITLE = 500;
 const MAX_LABELS = 25;
 const MAX_SORT_KEY = 64;
 const ACTIVITY_LIMIT = 200;
 
-export type IssueView = Omit<Issue, "_id" | "_creationTime" | "lease"> & {
-  key: string;
-  lease?: { agentId: string; expiresAt: number; runUrl?: string };
-};
+export type IssueView = Omit<Issue, "_id" | "_creationTime"> & { key: string };
 
-/** The row's logical fields plus `key`; never `_id` nor `lease.tokenHash`. `rev` and `archivedAt` are row fields. */
+/** The row's logical fields plus `key`; never `_id`. `rev` and `archivedAt` are row fields. */
 export function toIssueView(row: Issue, prefix: string): IssueView {
-  const { lease, ...rest } = stripSystem(row);
-  return {
-    ...rest,
-    key: formatIssueKey(prefix, row.number),
-    ...(lease === undefined
-      ? {}
-      : {
-          lease: {
-            agentId: lease.agentId,
-            expiresAt: lease.expiresAt,
-            ...(lease.runUrl === undefined ? {} : { runUrl: lease.runUrl }),
-          },
-        }),
-  };
+  return { ...stripSystem(row), key: formatIssueKey(prefix, row.number) };
 }
 
 export async function workspaceOf(ctx: ReadCtx, access: Access) {
@@ -332,6 +322,7 @@ export async function applyIssueCreate(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "create",
     scopeKey: scope,
     rootKind: "issue",
@@ -497,6 +488,7 @@ export async function applyIssueUpdate(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "update",
     scopeKey: issue.scopeKey as ScopeKey,
     rootKind: "issue",
@@ -526,6 +518,7 @@ export async function applyIssueArchive(
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
     kind: "archive",
     scopeKey: issue.scopeKey as ScopeKey,
     rootKind: "issue",
@@ -538,10 +531,20 @@ export async function applyIssueArchive(
   return { rev };
 }
 
-const appMeta = (access: Access, operationId: string): OperationMeta => ({
+/**
+ * The attribution of one operation of this call: the caller as `actor`, the delegator as
+ * `onBehalfOf` for an agent, and the request's source (`"app"` for a member, unless `fallbackSource`
+ * says where the work came from, e.g. the changeset a member publishes).
+ */
+export const operationMeta = (
+  access: Access,
+  operationId: string,
+  fallbackSource?: OperationSource,
+): OperationMeta => ({
   operationId,
-  source: "app",
+  source: access.source ?? fallbackSource ?? "app",
   actor: access.actor,
+  ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
 });
 
 export async function createIssue(
@@ -574,7 +577,7 @@ export async function createIssue(
     ctx,
     access,
     rest,
-    appMeta(access, operationId),
+    operationMeta(access, operationId),
   );
   return { issueId, number, key };
 }
@@ -595,7 +598,7 @@ export async function updateIssue(
   });
   if (replay !== null) return { rev: replay.rootRev ?? 0 };
   requireLogicalId(input.operationId, "operationId");
-  return await applyIssueUpdate(ctx, access, input, appMeta(access, input.operationId));
+  return await applyIssueUpdate(ctx, access, input, operationMeta(access, input.operationId));
 }
 
 export async function archiveIssue(
@@ -614,11 +617,11 @@ export async function archiveIssue(
   });
   if (replay !== null) return null;
   requireLogicalId(input.operationId, "operationId");
-  await applyIssueArchive(ctx, access, input, appMeta(access, input.operationId));
+  await applyIssueArchive(ctx, access, input, operationMeta(access, input.operationId));
   return null;
 }
 
-async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
+export async function requireReadableTeam(ctx: ReadCtx, access: Access, teamId: string) {
   const team = await loadTeam(ctx, access, teamId);
   if (!canRead(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No read access to this team");

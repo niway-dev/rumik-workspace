@@ -3,6 +3,27 @@ import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 
+/**
+ * Governance (who has access, roles, rules, identity) is a member's act: an agent acts for its
+ * delegator but never changes them. The first statement of every governance operation, before it
+ * loads any row, so a refused agent learns nothing about which ids exist.
+ */
+export function requireMemberActor(access: Access): void {
+  if (access.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+}
+
+/**
+ * An agent route needs one of the key's scopes (`read`, `drafts:write`, `publish`, `lease`). A
+ * member `Access` has no key and is refused too: these routes are the agents' only.
+ */
+export function requireKeyScope(access: Access, scope: string): void {
+  if (access.agentKey === undefined || !access.agentKey.scopes.includes(scope)) {
+    throw appError("FORBIDDEN", "This key lacks the required scope", { reason: "scope" });
+  }
+}
+
 /** Owner or admin. */
 export function requireAdmin(access: Access): void {
   if (!access.isAdmin) throw appError("FORBIDDEN", "Admin role required");

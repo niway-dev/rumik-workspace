@@ -23,8 +23,18 @@ function addTable() {
   ENTITY_TABLES[ADDED_KIND] = ADDED_TABLE;
 }
 
+/** A build whose synced set is still the legacy one: the tables added since are taken out. */
+const SINCE_LEGACY = Object.entries(ENTITY_TABLES).filter(
+  ([, table]) => !LEGACY_SYNCED_TABLES.includes(table),
+);
+
+function legacySet() {
+  for (const [kind] of SINCE_LEGACY) delete ENTITY_TABLES[kind];
+}
+
 afterEach(() => {
   delete ENTITY_TABLES[ADDED_KIND];
+  for (const [kind, table] of SINCE_LEGACY) ENTITY_TABLES[kind] = table;
 });
 
 function serve(transport: FakeTransport, scopes: string[]) {
@@ -51,6 +61,7 @@ describe("sync schema upgrade guard", () => {
   });
 
   it("does not bootstrap a legacy scope (cursor, no record) when the set did not grow", async () => {
+    legacySet();
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 5 });
     serve(transport, ["ws"]);
@@ -246,6 +257,7 @@ describe("sync schema upgrade guard", () => {
   });
 
   it("repairs a record that is not a list of table names", async () => {
+    legacySet();
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 5 });
     await store.applyBatch({

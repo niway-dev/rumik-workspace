@@ -1,0 +1,179 @@
+import type { FunctionReference, HttpRouter } from "convex/server";
+import { internal } from "../_generated/api";
+import { httpAction } from "../_generated/server";
+import { appError } from "./errors";
+import { requireKeyScope } from "../model/access";
+import type { Access } from "./guard";
+import {
+  errorResponse,
+  okResponse,
+  parseAgentRequest,
+  rateLimitedResponse,
+} from "./agentTransport";
+
+export type AgentRouteScope = "any" | "read" | "drafts:write" | "publish" | "lease";
+
+type QueryRef = FunctionReference<"query", "internal">;
+type MutationRef = FunctionReference<"mutation", "internal">;
+
+export type AgentRouteDef = {
+  /** `<noun>.<verb>`: the path is `/agent/v1/<name>`. */
+  name: string;
+  /** The key scope the route needs (`any`: every valid key). The single source of that fact. */
+  scope: AgentRouteScope;
+  /** `<module>:<export>` of the internal handler, the form the AC7 test compares. */
+  handlerName: string;
+  /** The `model/*` functions the handler calls, as keys of `FUNCTION_CLASSES`; none may be governance. */
+  models: readonly string[];
+} & ({ kind: "read"; handler: QueryRef } | { kind: "write"; handler: MutationRef });
+
+/**
+ * Every `/agent/v1/*` route. `agentRoute` registers each one, `requireRouteScope` reads the scope
+ * from here, and `tests/agentRoutes.test.ts` checks the table against `http.getRoutes()`, the
+ * function classes and the internal functions stamped `__rumikGuard: "agent"`. The explicit type
+ * breaks a cycle: this module is part of the generated `api` type that `internal` comes from.
+ */
+export const AGENT_ROUTES: readonly AgentRouteDef[] = [
+  {
+    name: "agent.whoami",
+    kind: "read",
+    scope: "any",
+    handler: internal.agentApi.whoami,
+    handlerName: "agentApi:whoami",
+    models: [],
+  },
+  {
+    name: "issues.list",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesList,
+    handlerName: "agentApi:issuesList",
+    models: ["model/access:requireKeyScope", "model/agentIssues:listTeamIssuesPage"],
+  },
+  {
+    name: "issues.get",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesGet,
+    handlerName: "agentApi:issuesGet",
+    models: ["model/access:requireKeyScope", "model/agentIssues:getIssueForAgent"],
+  },
+  {
+    name: "issues.start",
+    kind: "write",
+    scope: "lease",
+    handler: internal.agentApi.issuesStart,
+    handlerName: "agentApi:issuesStart",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:startIssue",
+    ],
+  },
+  {
+    name: "issues.create",
+    kind: "write",
+    scope: "drafts:write",
+    handler: internal.agentApi.issuesCreate,
+    handlerName: "agentApi:issuesCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:createIssueForAgent",
+    ],
+  },
+  {
+    name: "drafts.create",
+    kind: "write",
+    scope: "drafts:write",
+    handler: internal.agentApi.draftsCreate,
+    handlerName: "agentApi:draftsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:appendAgentDraftOp",
+    ],
+  },
+  {
+    name: "drafts.publish",
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.draftsPublish,
+    handlerName: "agentApi:draftsPublish",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:publishAgentDraft",
+    ],
+  },
+  {
+    name: "leases.renew",
+    kind: "write",
+    scope: "lease",
+    handler: internal.agentApi.leasesRenew,
+    handlerName: "agentApi:leasesRenew",
+    models: [
+      "model/access:requireKeyScope",
+      "model/issues:getIssueByKey",
+      "model/shared:requireLogicalId",
+      "model/leases:renewLease",
+    ],
+  },
+  {
+    name: "leases.release",
+    kind: "write",
+    scope: "lease",
+    handler: internal.agentApi.leasesRelease,
+    handlerName: "agentApi:leasesRelease",
+    models: [
+      "model/access:requireKeyScope",
+      "model/issues:getIssueByKey",
+      "model/shared:requireLogicalId",
+      "model/leases:releaseAgentLease",
+    ],
+  },
+];
+
+/**
+ * The first statement of a route handler: the table's scope for `name`, checked on the key. An
+ * unknown name is `INTERNAL`; `tests/agentRoutes.test.ts` runs every route's scope check.
+ */
+export function requireRouteScope(access: Access, name: string): void {
+  const def = AGENT_ROUTES.find((route) => route.name === name);
+  if (def === undefined) throw appError("INTERNAL", `Unknown agent route ${name}`);
+  if (def.scope !== "any") requireKeyScope(access, def.scope);
+}
+
+/**
+ * Registers `POST /agent/v1/<name>`. The action authorizes nothing and never touches the platform
+ * auth context: it checks the request's shape, hashes the key, debits a write (its own mutation, so
+ * the debit commits even when the write fails) and calls the internal handler with the hash.
+ */
+export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
+  http.route({
+    path: `/agent/v1/${def.name}`,
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+      const parsed = await parseAgentRequest(request);
+      if (!parsed.ok) return parsed.response;
+      const { keyHash, source, body } = parsed;
+      const args = { ...body, keyHash, source };
+      try {
+        if (def.kind === "write") {
+          const debit = await ctx.runMutation(internal.agentAuth.debitWrite, { keyHash });
+          if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs);
+          return okResponse(await ctx.runMutation(def.handler, args));
+        }
+        const data = await ctx.runQuery(def.handler, args);
+        try {
+          await ctx.runMutation(internal.agentAuth.touchKey, { keyHash });
+        } catch {
+          // `lastUsedAt` is bookkeeping: a failed touch must not fail a read that succeeded.
+        }
+        return okResponse(data);
+      } catch (error) {
+        return errorResponse(error);
+      }
+    }),
+  });
+}

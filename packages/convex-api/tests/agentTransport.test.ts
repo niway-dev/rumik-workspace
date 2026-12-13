@@ -1,0 +1,258 @@
+import { describe, expect, it } from "vitest";
+import { ConvexError } from "convex/values";
+import { appError, ERROR_CODES, type ErrorCode } from "../convex/lib/errors";
+import {
+  errorResponse,
+  okResponse,
+  parseAgentRequest,
+  rateLimitedResponse,
+  statusForCode,
+} from "../convex/lib/agentTransport";
+import { hashToken, newAgentKey } from "../convex/lib/tokens";
+
+const URL_ROUTE = "https://x.convex.site/agent/v1/agent.whoami";
+
+function request(
+  init: { headers?: Record<string, string>; body?: BodyInit | null; url?: string } = {},
+): Request {
+  const key = newAgentKey();
+  return new Request(init.url ?? URL_ROUTE, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, ...init.headers },
+    ...(init.body === undefined ? {} : { body: init.body }),
+  });
+}
+
+async function refusal(req: Request) {
+  const result = await parseAgentRequest(req);
+  if (result.ok) throw new Error("expected a refusal");
+  return { response: result.response, body: await result.response.json() };
+}
+
+describe("parseAgentRequest refusals", () => {
+  it("refuses a request with an Origin header with 403", async () => {
+    const { response, body } = await refusal(request({ headers: { origin: "https://evil.io" } }));
+    expect(response.status).toBe(403);
+    expect(body.error.code).toBe("FORBIDDEN");
+  });
+
+  it("refuses an rmk_ key in the path or the query with 400", async () => {
+    const key = newAgentKey();
+    for (const url of [`${URL_ROUTE}?key=${key}`, `https://x.convex.site/agent/v1/${key}`]) {
+      const { response, body } = await refusal(request({ url }));
+      expect(response.status).toBe(400);
+      expect(body.error.code).toBe("VALIDATION");
+      expect(JSON.stringify(body)).not.toContain(key);
+    }
+  });
+
+  it("refuses a missing Authorization header with 401 and WWW-Authenticate", async () => {
+    const req = new Request(URL_ROUTE, { method: "POST" });
+    const { response, body } = await refusal(req);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe("Bearer");
+    expect(body.error.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses another scheme and a malformed token with 401", async () => {
+    const key = newAgentKey();
+    const cases = [
+      `Basic ${key}`,
+      key,
+      "Bearer",
+      "Bearer rmk_short",
+      `Bearer ${key}x`,
+      `Bearer ${key.replace("rmk_", "abc_")}`,
+      "Bearer not.a.jwt",
+    ];
+    for (const value of cases) {
+      const { response } = await refusal(request({ headers: { authorization: value } }));
+      expect(response.status, value).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe("Bearer");
+    }
+  });
+
+  it("accepts a lowercase scheme", async () => {
+    const key = newAgentKey();
+    const result = await parseAgentRequest(
+      request({ headers: { authorization: `bearer ${key}` } }),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.keyHash).toBe(await hashToken(key));
+  });
+
+  it("refuses a body over 64 KiB with 413, by content-length and by real size", async () => {
+    const big = JSON.stringify({ pad: "x".repeat(65 * 1024) });
+    const byLength = await refusal(
+      request({ body: big, headers: { "content-length": String(big.length) } }),
+    );
+    expect(byLength.response.status).toBe(413);
+    // A lying content-length does not help: the bytes read are counted too.
+    const lying = await refusal(request({ body: big, headers: { "content-length": "10" } }));
+    expect(lying.response.status).toBe(413);
+  });
+
+  it("counts bytes, not characters", async () => {
+    const body = JSON.stringify({ pad: "é".repeat(40 * 1024) });
+    expect(body.length).toBeLessThan(64 * 1024);
+    const { response } = await refusal(request({ body }));
+    expect(response.status).toBe(413);
+  });
+
+  it("refuses a body that is not a JSON object with 400 VALIDATION", async () => {
+    for (const body of ["{nope", "[1]", "null", "7", '"text"']) {
+      const { response, body: json } = await refusal(request({ body }));
+      expect(response.status, body).toBe(400);
+      expect(json.error.code).toBe("VALIDATION");
+    }
+  });
+
+  it("refuses the reserved names", async () => {
+    for (const name of ["keyHash", "source", "leaseTokenHash"]) {
+      const { response, body } = await refusal(request({ body: JSON.stringify({ [name]: "x" }) }));
+      expect(response.status, name).toBe(400);
+      expect(body.error.code).toBe("VALIDATION");
+    }
+  });
+
+  it("refuses an unknown Rumik-Client", async () => {
+    const { response } = await refusal(request({ headers: { "rumik-client": "browser" } }));
+    expect(response.status).toBe(400);
+  });
+
+  it("does not echo the key in any refusal body", async () => {
+    const key = newAgentKey();
+    const { body } = await refusal(
+      request({ headers: { authorization: `Basic ${key}` }, body: "{}" }),
+    );
+    expect(JSON.stringify(body)).not.toContain(key);
+  });
+});
+
+describe("parseAgentRequest success", () => {
+  it("hashes the key and reads an empty body as {}", async () => {
+    const key = newAgentKey();
+    const result = await parseAgentRequest(
+      request({ headers: { authorization: `Bearer ${key}` } }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      keyHash: await hashToken(key),
+      source: "cli",
+      body: {},
+    });
+  });
+
+  it("takes the source from Rumik-Client", async () => {
+    const result = await parseAgentRequest(request({ headers: { "rumik-client": "mcp" } }));
+    expect(result.ok && result.source).toBe("mcp");
+  });
+
+  it("replaces leaseToken by its hash and never returns the raw token", async () => {
+    const token = "t".repeat(43);
+    const result = await parseAgentRequest(
+      request({ body: JSON.stringify({ key: "RMK-1", leaseToken: token }) }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.body).toEqual({ key: "RMK-1", leaseTokenHash: await hashToken(token) });
+    expect(JSON.stringify(result)).not.toContain(token);
+  });
+
+  it("refuses a short or non-string leaseToken", async () => {
+    for (const leaseToken of ["short", 7, null]) {
+      const { response, body } = await refusal(request({ body: JSON.stringify({ leaseToken }) }));
+      expect(response.status).toBe(400);
+      expect(body.error.code).toBe("VALIDATION");
+    }
+  });
+});
+
+describe("statusForCode and errorResponse", () => {
+  const expected: Record<ErrorCode, number> = {
+    UNAUTHENTICATED: 401,
+    MEMBER_REVOKED: 403,
+    FORBIDDEN: 403,
+    ACCESS_LOST: 403,
+    NOT_FOUND: 404,
+    VALIDATION: 400,
+    CONFLICT: 409,
+    LAST_OWNER: 409,
+    ALREADY_MEMBER: 409,
+    INTERNAL: 500,
+  };
+
+  it("maps every error code", () => {
+    for (const code of ERROR_CODES) expect(statusForCode(code), code).toBe(expected[code]);
+  });
+
+  it("maps an AppError with its extra fields", async () => {
+    const response = errorResponse(
+      appError("CONFLICT", "taken", { reason: "leased", field: "key", opSeq: 4, secret: "no" }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "CONFLICT",
+        message: "taken",
+        data: { reason: "leased", field: "key", opSeq: 4 },
+      },
+    });
+  });
+
+  it("adds WWW-Authenticate to a 401 only", () => {
+    expect(errorResponse(appError("UNAUTHENTICATED", "no")).headers.get("www-authenticate")).toBe(
+      "Bearer",
+    );
+    expect(errorResponse(appError("FORBIDDEN", "no")).headers.get("www-authenticate")).toBeNull();
+  });
+
+  it("omits data when there is no extra field", async () => {
+    const body = await errorResponse(appError("NOT_FOUND", "gone")).json();
+    expect(body).toEqual({ error: { code: "NOT_FOUND", message: "gone" } });
+  });
+
+  it("maps a Convex argument validation failure to 400", async () => {
+    const response = errorResponse(
+      new Error("[Request ID: 1] Server Error\nArgumentValidationError: Object is missing key 'x'"),
+    );
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.error.code).toBe("VALIDATION");
+    expect(JSON.stringify(body)).not.toContain("missing key");
+  });
+
+  it("hides every other error behind a fixed 500", async () => {
+    for (const error of [
+      new Error("db password is hunter2"),
+      "boom",
+      new ConvexError("not an app error"),
+      appError("INTERNAL", "broken invariant at table x"),
+    ]) {
+      const response = errorResponse(error);
+      expect(response.status).toBe(500);
+      const body = await response.json();
+      expect(body).toEqual({ error: { code: "INTERNAL", message: "Something went wrong." } });
+    }
+  });
+
+  it("builds the 429 with a Retry-After of at least one second", async () => {
+    const response = rateLimitedResponse(1500);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect((await response.json()).error.code).toBe("RATE_LIMITED");
+    expect(rateLimitedResponse(0).headers.get("retry-after")).toBe("1");
+  });
+
+  it("builds a 200 data envelope, never cached and with no CORS headers", async () => {
+    const responses = [okResponse({ a: 1 }), errorResponse(new Error("x")), rateLimitedResponse(1)];
+    expect(await responses[0]!.json()).toEqual({ data: { a: 1 } });
+    for (const response of responses) {
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect([...response.headers.keys()].filter((h) => h.startsWith("access-control-"))).toEqual(
+        [],
+      );
+    }
+  });
+});

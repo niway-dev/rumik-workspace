@@ -3,6 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWriteLabel } from "../lib/policy";
+import { requireMemberActor } from "./access";
 import { loadTeam } from "./teams";
 import { validateColor, validateName } from "./validation";
 import {
@@ -52,6 +53,7 @@ export async function createLabel(
   access: Access,
   input: { operationId: string; scopeKey: string; name: string; color: string },
 ): Promise<{ labelId: string }> {
+  requireMemberActor(access);
   const scope = parseContentScope(input.scopeKey);
   if (scope.kind === "team") await loadTeam(ctx, access, scope.teamId);
   if (!canWriteLabel(access, input.scopeKey)) {
@@ -104,6 +106,7 @@ export async function updateLabel(
   access: Access,
   input: { operationId: string; labelId: string; name?: string; color?: string },
 ): Promise<null> {
+  requireMemberActor(access);
   const label = await loadLabel(ctx, access, input.labelId);
   if (!canWriteLabel(access, label.scopeKey)) {
     throw appError("FORBIDDEN", "No permission to write this label");
