@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { renderReplicaV1Module } from "../generate-replica-sql";
+import {
+  REPLICA_VERSIONS,
+  renderReplicaModule,
+  renderReplicaV1Module,
+} from "../generate-replica-sql";
 import { REPLICA_V1_SQL } from "../replica-v1.generated";
+import { REPLICA_V2_SQL } from "../replica-v2.generated";
 
 const sqlPath = new URL("../replica-v1.sql", import.meta.url);
 const generatedPath = new URL("../replica-v1.generated.ts", import.meta.url);
@@ -27,5 +32,28 @@ describe("replica-v1.sql", () => {
     ]) {
       expect(REPLICA_V1_SQL).toMatch(new RegExp(`CREATE (VIRTUAL )?TABLE ${name}\\b`));
     }
+  });
+});
+
+describe("replica-v2.sql", () => {
+  it("is what the generated module exports, so desktop and web run the same DDL", () => {
+    const sql = readFileSync(new URL("../replica-v2.sql", import.meta.url), "utf8");
+    expect(REPLICA_V2_SQL).toBe(sql);
+    expect(readFileSync(new URL("../replica-v2.generated.ts", import.meta.url), "utf8")).toBe(
+      renderReplicaModule(2, sql),
+    );
+  });
+
+  it("only appends: it creates the doc search tables and touches no v1 table", () => {
+    for (const name of ["doc_search", "doc_search_ids"]) {
+      expect(REPLICA_V2_SQL).toMatch(new RegExp(`CREATE (VIRTUAL )?TABLE ${name}\\b`));
+    }
+    expect(REPLICA_V2_SQL).not.toMatch(
+      /ALTER|DROP|DELETE|CREATE TABLE (rows|outbox|sync_cursors)\b/,
+    );
+  });
+
+  it("has a generated module for every step the generator knows", () => {
+    expect(REPLICA_VERSIONS).toEqual([1, 2]);
   });
 });

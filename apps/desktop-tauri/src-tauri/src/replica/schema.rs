@@ -7,12 +7,14 @@ use super::ReplicaError;
 /// steps; never edit a shipped one.
 ///
 /// Step 1 is `packages/domain/src/sync/replica-v1.sql`, shared with the web; its header says
-/// what the tables are. A step 2 added here must also reach the web store, which reads the
-/// same `user_version`.
+/// what the tables are; step 2 is `replica-v2.sql`. A step added here must also reach the web
+/// store, which reads the same `user_version`.
 pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     // 1 — the replica. One file shared with the web local store
     // (`@rumik/infra-sync/web-sqlite`), so the two can never drift.
     include_str!("../../../../../packages/domain/src/sync/replica-v1.sql"),
+    // 2 — the doc title index (`doc_search`, Layer 7.2), shared with the web the same way.
+    include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
 ];
 
 /// Refuses a file written by a newer build. It runs before any pragma changes the file

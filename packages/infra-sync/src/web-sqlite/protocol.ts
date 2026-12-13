@@ -25,6 +25,7 @@ export const RPC_METHODS = [
   "getRow",
   "listRows",
   "searchIssues",
+  "searchDocs",
   "enqueue",
   "listOutbox",
   "removeOutbox",

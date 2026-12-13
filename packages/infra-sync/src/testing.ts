@@ -17,6 +17,9 @@ const item = (operationId: string, scopeKey: string, createdAt = 1): OutboxItem 
 const issue = (id: string, title: string, extra: Record<string, unknown> = {}) =>
   row("issues", id, "team:A", { title, updatedAt: 10, ...extra });
 
+const doc = (id: string, title: string, extra: Record<string, unknown> = {}) =>
+  row("docs", id, "team:A", { title, updatedAt: 10, ...extra });
+
 /** The behavior every `ILocalStore` must have. The engine relies on each case. */
 export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
   describe("ILocalStore contract", () => {
@@ -314,6 +317,50 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         expect(found).toHaveLength(50);
         expect(found.slice(0, 3).map((r) => r.id)).toEqual(["c", "a", "b"]);
         expect(found[3]?.id).toBe("z00");
+      });
+    });
+
+    describe("searchDocs", () => {
+      it("matches word prefixes of doc titles and never returns issues", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [
+            doc("d1", "Café guide"),
+            doc("d2", "Release checklist"),
+            issue("i1", "Café issue"),
+          ],
+          deletes: [],
+        });
+        const ids = async (text: string) => (await store.searchDocs(text)).map((r) => r.id);
+        expect(await ids("cafe")).toEqual(["d1"]);
+        expect(await ids("rel chec")).toEqual(["d2"]);
+        expect(await ids("afe")).toEqual([]);
+        expect((await store.searchIssues("cafe")).map((r) => r.id)).toEqual(["i1"]);
+      });
+
+      it("excludes archived docs and follows renames and deletes", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [doc("d1", "Alpha"), doc("d2", "Alpha old", { archivedAt: 5 })],
+          deletes: [],
+        });
+        expect((await store.searchDocs("alpha")).map((r) => r.id)).toEqual(["d1"]);
+        await store.applyBatch({ upserts: [doc("d1", "Beta")], deletes: [] });
+        expect(await store.searchDocs("alpha")).toEqual([]);
+        expect((await store.searchDocs("beta")).map((r) => r.id)).toEqual(["d1"]);
+        await store.applyBatch({ upserts: [], deletes: [{ table: "docs", id: "d1" }] });
+        expect(await store.searchDocs("beta")).toEqual([]);
+      });
+
+      it("purgeScope drops the departed scope's hits and keeps the others", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [doc("d1", "Shared plan"), row("docs", "d2", "ws", { title: "Shared plan" })],
+          deletes: [],
+        });
+        expect((await store.searchDocs("shared")).map((r) => r.id).sort()).toEqual(["d1", "d2"]);
+        await store.purgeScope("team:A", 1);
+        expect((await store.searchDocs("shared")).map((r) => r.id)).toEqual(["d2"]);
       });
     });
 

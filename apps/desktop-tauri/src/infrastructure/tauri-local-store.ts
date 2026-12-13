@@ -73,6 +73,7 @@ export type ReplicaCommands = Pick<
   | "replicaGetRow"
   | "replicaListRows"
   | "replicaSearchIssues"
+  | "replicaSearchDocs"
   | "replicaEnqueue"
   | "replicaListOutbox"
   | "replicaRemoveOutbox"
@@ -237,6 +238,10 @@ export class TauriLocalStore implements ILocalStore {
 
   async searchIssues(text: string): Promise<LocalRow[]> {
     return (await this.native.replicaSearchIssues(this.key, text)).map(toRow);
+  }
+
+  async searchDocs(text: string): Promise<LocalRow[]> {
+    return (await this.native.replicaSearchDocs(this.key, text)).map(toRow);
   }
 
   async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {

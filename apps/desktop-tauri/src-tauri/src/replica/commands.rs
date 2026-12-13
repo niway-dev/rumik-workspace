@@ -159,6 +159,18 @@ pub async fn replica_search_issues(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn replica_search_docs(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    text: String,
+) -> CommandResult<Vec<LocalRowDto>> {
+    replicas
+        .with(&profile_key, |s| s.search_docs(&text))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn replica_enqueue(
     replicas: State<'_, Replicas>,
     profile_key: String,

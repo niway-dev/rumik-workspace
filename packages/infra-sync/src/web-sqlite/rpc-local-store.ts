@@ -43,6 +43,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   searchIssues(text: string): Promise<LocalRow[]> {
     return this.call("searchIssues", [text]);
   }
+  searchDocs(text: string): Promise<LocalRow[]> {
+    return this.call("searchDocs", [text]);
+  }
   enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
     return this.call("enqueue", optimistic === undefined ? [item] : [item, optimistic]);
   }

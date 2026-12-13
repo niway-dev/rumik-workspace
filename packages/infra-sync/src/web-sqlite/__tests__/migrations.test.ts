@@ -1,4 +1,4 @@
-import { REPLICA_V1_SQL } from "@rumik/domain/sync";
+import { REPLICA_V1_SQL, REPLICA_V2_SQL } from "@rumik/domain/sync";
 import { describe, expect, it } from "vitest";
 import { CorruptReplicaError, NewerSchemaError } from "../errors";
 import { REPLICA_MIGRATIONS } from "../migrations";
@@ -12,8 +12,26 @@ async function exportBytes(db: { pointer?: unknown }) {
 }
 
 describe("replica schema", () => {
-  it("runs the one shared v1 file and nothing else as step 1", () => {
-    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL]);
+  it("runs the shared v1 and v2 files, in that order, as steps 1 and 2", () => {
+    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL, REPLICA_V2_SQL]);
+  });
+
+  it("upgrades a v1 file in place: adds the doc search tables and keeps its rows", async () => {
+    const db = await openMemoryDb();
+    db.exec(REPLICA_V1_SQL);
+    db.exec("PRAGMA user_version = 1");
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('issues', 'i1', 'ws', 1, '{"id":"i1","title":"Kept"}')`,
+    );
+    const store = SqliteReplicaCore.open(db);
+    expect(store.pragmas().userVersion).toBe(2);
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
+    await store.applyBatch({
+      upserts: [{ table: "docs", id: "d1", scopeKey: "ws", rev: 1, data: { title: "New doc" } }],
+      deletes: [],
+    });
+    expect((await store.searchDocs("new")).map((row) => row.id)).toEqual(["d1"]);
+    store.close();
   });
 
   it("creates v1 on an empty file and sets user_version", async () => {
@@ -36,6 +54,8 @@ describe("replica schema", () => {
       "child_heads",
       "issue_search",
       "issue_search_ids",
+      "doc_search",
+      "doc_search_ids",
       "body_lru",
     ]) {
       expect(tables).toContain(name);
@@ -60,7 +80,7 @@ describe("replica schema", () => {
     const db = await openMemoryDb();
     SqliteReplicaCore.open(db);
     const second = SqliteReplicaCore.open(db);
-    expect(second.pragmas().userVersion).toBe(1);
+    expect(second.pragmas().userVersion).toBe(REPLICA_MIGRATIONS.length);
     second.close();
   });
 

@@ -124,6 +124,8 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
       }
       case "replica_search_issues":
         return (await store.searchIssues(args.text as string)).map(rowToDto);
+      case "replica_search_docs":
+        return (await store.searchDocs(args.text as string)).map(rowToDto);
       case "replica_enqueue": {
         const optimistic = args.optimistic as LocalRowDto | null;
         await store.enqueue(

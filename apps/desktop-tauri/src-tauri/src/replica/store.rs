@@ -209,6 +209,9 @@ impl ReplicaStore {
             "DELETE FROM issue_search_ids WHERE rowid IN
                (SELECT rowid FROM issue_search WHERE scope_key = ?1)",
             "DELETE FROM issue_search WHERE scope_key = ?1",
+            "DELETE FROM doc_search_ids WHERE rowid IN
+               (SELECT rowid FROM doc_search WHERE scope_key = ?1)",
+            "DELETE FROM doc_search WHERE scope_key = ?1",
             "DELETE FROM sync_cursors WHERE scope_key = ?1",
             "DELETE FROM pending_hydration WHERE scope_key = ?1",
             "DELETE FROM child_heads WHERE scope_key = ?1",
@@ -242,6 +245,15 @@ impl ReplicaStore {
     /// Issues whose title has every query word as a prefix of one of its words, not
     /// archived, newest first, at most 50. The body column never matches.
     pub fn search_issues(&self, text: &str) -> Result<Vec<LocalRowDto>> {
+        self.search_titles("issues", "issue_search", text)
+    }
+
+    /// The same query over `docs` and `doc_search`.
+    pub fn search_docs(&self, text: &str) -> Result<Vec<LocalRowDto>> {
+        self.search_titles("docs", "doc_search", text)
+    }
+
+    fn search_titles(&self, table: &str, search: &str, text: &str) -> Result<Vec<LocalRowDto>> {
         let words = fold_title(text);
         if words.is_empty() {
             return Ok(Vec::new());
@@ -251,15 +263,16 @@ impl ReplicaStore {
             .map(|word| format!("title:\"{}\"*", word.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let mut stmt = self.conn.prepare(
+        // `table` and `search` are the two literals above, never caller input.
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
-             WHERE r.tbl = 'issues'
-               AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?1)
+             WHERE r.tbl = '{table}'
+               AND r.id IN (SELECT id FROM {search} WHERE {search} MATCH ?1)
                AND json_extract(r.data, '$.archivedAt') IS NULL
              ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
                           THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
-                      r.id ASC LIMIT ?2",
-        )?;
+                      r.id ASC LIMIT ?2"
+        ))?;
         let rows = stmt.query_map(params![query, SEARCH_LIMIT], row_dto)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -438,6 +451,8 @@ impl ReplicaStore {
             "child_heads",
             "issue_search",
             "issue_search_ids",
+            "doc_search",
+            "doc_search_ids",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
@@ -486,6 +501,19 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
             };
             merge_search(tx, &row.id, &row.scope_key, true, Some(&words), None)?;
         }
+        "docs" => {
+            let title: Value = tx.query_row(
+                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
+                 FROM rows WHERE tbl = 'docs' AND id = ?1",
+                [&row.id],
+                |r| r.get(0),
+            )?;
+            let words = match title {
+                Value::Text(text) => fold_title(&text).join(" "),
+                _ => String::new(),
+            };
+            put_doc_search(tx, &row.id, &row.scope_key, &words)?;
+        }
         "bodies" => {
             // The one place Rust parses a synced row: the body's text feeds the index.
             let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
@@ -510,6 +538,9 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
         "issues" => {
             drop_search(tx, &key.id)?;
         }
+        "docs" => {
+            drop_doc_search(tx, &key.id)?;
+        }
         "bodies" => {
             // Only an existing search row is touched; one left with no title and no body
             // (a body that arrived before its issue) goes away.
@@ -523,6 +554,41 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
         }
         _ => {}
     }
+    Ok(())
+}
+
+/// A doc's search row is its folded title and its scope; the body column stays empty. Stored
+/// under the rowid `doc_search_ids` gives the doc, since FTS5 has no update in place.
+fn put_doc_search(tx: &Transaction<'_>, id: &str, scope_key: &str, title: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO doc_search_ids (id) VALUES (?1)",
+        [id],
+    )?;
+    let rowid: i64 = tx.query_row(
+        "SELECT rowid FROM doc_search_ids WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
+    tx.execute(
+        "INSERT INTO doc_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
+        params![rowid, id, scope_key, title],
+    )?;
+    Ok(())
+}
+
+fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    let rowid: Option<i64> = tx
+        .query_row(
+            "SELECT rowid FROM doc_search_ids WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(rowid) = rowid {
+        tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
+    }
+    tx.execute("DELETE FROM doc_search_ids WHERE id = ?1", [id])?;
     Ok(())
 }
 

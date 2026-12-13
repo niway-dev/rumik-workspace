@@ -68,6 +68,8 @@ export interface ILocalStore {
    * are excluded; `updatedAt` DESC then `id` ASC; at most 50.
    */
   searchIssues(text: string): Promise<LocalRow[]>;
+  /** The same contract over `docs` rows and `doc_search`. */
+  searchDocs(text: string): Promise<LocalRow[]>;
   /** Atomic: the outbox insert and the optimistic row upsert, both or neither. */
   enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void>;
   /** `createdAt` order. */

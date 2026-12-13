@@ -54,6 +54,11 @@ type OutboxRecord = {
 
 type RejectedRecord = OutboxRecord & { code: string; message: string; rejected_at: number };
 
+/** The FTS table that indexes the titles of a synced table that is searchable. */
+function searchTableOf(table: "issues" | "docs"): "issue_search" | "doc_search" {
+  return table === "issues" ? "issue_search" : "doc_search";
+}
+
 function requireInt(value: number, what: string): number {
   if (!Number.isInteger(value) || value < 0 || value > MAX_SAFE_INTEGER) {
     throw new Error(`${what} must be an integer of 0 or more`);
@@ -259,6 +264,9 @@ export class SqliteReplicaCore implements ILocalStore {
         `DELETE FROM issue_search_ids WHERE rowid IN
            (SELECT rowid FROM issue_search WHERE scope_key = ?)`,
         "DELETE FROM issue_search WHERE scope_key = ?",
+        `DELETE FROM doc_search_ids WHERE rowid IN
+           (SELECT rowid FROM doc_search WHERE scope_key = ?)`,
+        "DELETE FROM doc_search WHERE scope_key = ?",
         "DELETE FROM sync_cursors WHERE scope_key = ?",
         "DELETE FROM pending_hydration WHERE scope_key = ?",
         "DELETE FROM child_heads WHERE scope_key = ?",
@@ -319,6 +327,28 @@ export class SqliteReplicaCore implements ILocalStore {
         `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
          WHERE r.tbl = 'issues'
            AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?)
+           AND json_extract(r.data, '$.archivedAt') IS NULL
+         ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                       THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                  r.id ASC LIMIT ?`,
+        [query, SEARCH_LIMIT],
+      )
+      .map(toRow);
+  }
+
+  /**
+   * Docs whose title has every query word as a prefix of one of its words, not archived,
+   * newest first, at most 50. Same query shape as {@link searchIssues}, over `doc_search`.
+   */
+  async searchDocs(text: string): Promise<LocalRow[]> {
+    const words = titleWords(text);
+    if (words.length === 0) return [];
+    const query = words.map((word) => `title:"${word.replaceAll('"', '""')}"*`).join(" AND ");
+    return this.db
+      .all<RowRecord>(
+        `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
+         WHERE r.tbl = 'docs'
+           AND r.id IN (SELECT id FROM doc_search WHERE doc_search MATCH ?)
            AND json_extract(r.data, '$.archivedAt') IS NULL
          ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
                        THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
@@ -429,6 +459,8 @@ export class SqliteReplicaCore implements ILocalStore {
         "child_heads",
         "issue_search",
         "issue_search_ids",
+        "doc_search",
+        "doc_search_ids",
         "body_lru",
       ]) {
         this.db.exec(`DELETE FROM ${table}`);
@@ -514,9 +546,9 @@ export class SqliteReplicaCore implements ILocalStore {
          scope_key = excluded.scope_key, rev = excluded.rev, data = excluded.data`,
       [row.table, row.id, row.scopeKey, row.rev, JSON.stringify(row.data)],
     );
-    if (row.table === "issues") {
+    if (row.table === "issues" || row.table === "docs") {
       const title = typeof row.data.title === "string" ? titleWords(row.data.title).join(" ") : "";
-      this.putSearchRow(row.id, row.scopeKey, title);
+      this.putSearchRow(searchTableOf(row.table), row.id, row.scopeKey, title);
     } else if (row.table === "bodies") {
       this.db.run(
         `INSERT OR REPLACE INTO body_lru (id, scope_key, last_accessed_at, byte_size)
@@ -529,13 +561,13 @@ export class SqliteReplicaCore implements ILocalStore {
 
   private deleteRow(table: string, id: string): void {
     this.db.run("DELETE FROM rows WHERE tbl = ? AND id = ?", [table, id]);
-    if (table === "issues") {
-      const ids = this.db.one<{ rowid: number }>(
-        "SELECT rowid FROM issue_search_ids WHERE id = ?",
-        [id],
-      );
-      if (ids !== undefined) this.db.run("DELETE FROM issue_search WHERE rowid = ?", [ids.rowid]);
-      this.db.run("DELETE FROM issue_search_ids WHERE id = ?", [id]);
+    if (table === "issues" || table === "docs") {
+      const search = searchTableOf(table);
+      const ids = this.db.one<{ rowid: number }>(`SELECT rowid FROM ${search}_ids WHERE id = ?`, [
+        id,
+      ]);
+      if (ids !== undefined) this.db.run(`DELETE FROM ${search} WHERE rowid = ?`, [ids.rowid]);
+      this.db.run(`DELETE FROM ${search}_ids WHERE id = ?`, [id]);
     } else if (table === "bodies") {
       this.db.run("DELETE FROM body_lru WHERE id = ?", [id]);
     }
@@ -545,15 +577,20 @@ export class SqliteReplicaCore implements ILocalStore {
    * FTS5 has no update in place: the old search row goes by rowid and the new one is stored under
    * the same rowid. `body` stays empty on the web (only titles are searched, as on the desktop).
    */
-  private putSearchRow(id: string, scopeKey: string, title: string): void {
-    this.db.run("INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?)", [id]);
-    const ids = this.db.one<{ rowid: number }>("SELECT rowid FROM issue_search_ids WHERE id = ?", [
+  private putSearchRow(
+    search: "issue_search" | "doc_search",
+    id: string,
+    scopeKey: string,
+    title: string,
+  ): void {
+    this.db.run(`INSERT OR IGNORE INTO ${search}_ids (id) VALUES (?)`, [id]);
+    const ids = this.db.one<{ rowid: number }>(`SELECT rowid FROM ${search}_ids WHERE id = ?`, [
       id,
     ]);
     if (ids === undefined) throw new Error(`No search row id for ${id}`);
-    this.db.run("DELETE FROM issue_search WHERE rowid = ?", [ids.rowid]);
+    this.db.run(`DELETE FROM ${search} WHERE rowid = ?`, [ids.rowid]);
     this.db.run(
-      "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?, ?, ?, ?, '')",
+      `INSERT INTO ${search} (rowid, id, scope_key, title, body) VALUES (?, ?, ?, ?, '')`,
       [ids.rowid, id, scopeKey, title],
     );
   }
