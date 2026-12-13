@@ -291,7 +291,7 @@ export const issuesUpdate = agentMutation({
     patch: v.optional(issuePatch),
     body: v.optional(v.object({ operationId: v.string(), baseRev: v.number(), content: v.any() })),
   },
-  handler: async (ctx, args): Promise<{ rev: number }> => {
+  handler: async (ctx, args): Promise<{ rev: number; bodyRev?: number }> => {
     requireRouteScope(ctx.access, "issues.update");
     requireLogicalId(args.operationId, "operationId");
     if (args.body !== undefined) requireLogicalId(args.body.operationId, "body.operationId");

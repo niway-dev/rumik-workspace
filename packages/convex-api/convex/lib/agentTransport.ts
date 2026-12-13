@@ -188,7 +188,7 @@ function isArgumentValidationFailure(error: unknown): boolean {
 }
 
 /**
- * An application error keeps its code, its message and `reason`, `field` and `opSeq`; a failed
+ * An application error keeps its code, its message and `reason`, `field`, `opSeq` and `currentRev`; a failed
  * argument validation is a generic 400; everything else is a 500 with a fixed message, never a
  * detail of what broke.
  */

@@ -8,7 +8,7 @@ import { getIssueByKey, updateIssue, type IssuePatch, type IssueView } from "./i
 import { listLabels } from "./labels";
 import { listProjects } from "./projects";
 import { listStatuses } from "./statuses";
-import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
 
 // The model functions behind the 8a.1b tracker routes: `comments.list`, `comments.create`,
 // `issues.update`, `statuses.list`, `labels.list` and `projects.list`. Each runs the function a
@@ -25,7 +25,7 @@ export async function requireTeamByKey(
     .query("teams")
     .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
     .first();
-  if (team === null || !canRead(access, scopeKey.team(team.id))) {
+  if (team === null || team.archivedAt !== undefined || !canRead(access, scopeKey.team(team.id))) {
     throw appError("NOT_FOUND", "Team not found");
   }
   return team;
@@ -108,6 +108,8 @@ export type AgentIssuePatch = Pick<
  * `issues.update`: the patch through `updateIssue`, then the description through `saveBody`, in the
  * caller's one mutation. A stale `baseRev` throws `CONFLICT` after the patch ran, which rolls back
  * the whole mutation: neither the fields nor the description change. A retry replays both writes.
+ * Returns the issue's `rev` and, when a description was sent, its new `bodyRev` (the next `baseRev`).
+ * A patch that changes nothing records no operation, so retrying it later is a fresh edit (as for a member).
  */
 export async function updateIssueForAgent(
   ctx: WriteCtx,
@@ -118,17 +120,20 @@ export async function updateIssueForAgent(
     patch?: AgentIssuePatch;
     body?: { operationId: string; baseRev: number; content: unknown };
   },
-): Promise<{ rev: number }> {
+): Promise<{ rev: number; bodyRev?: number }> {
   if (input.patch === undefined && input.body === undefined) {
     throw appError("VALIDATION", "Send a patch, a description, or both", { field: "patch" });
   }
-  if (input.body !== undefined && input.body.operationId === input.operationId) {
+  if (input.patch !== undefined && input.body?.operationId === input.operationId) {
     throw appError("VALIDATION", "body.operationId must differ from operationId", {
       field: "body",
     });
   }
   const issue = await writableIssue(ctx, access, input.key);
-  requireLogicalId(input.operationId, "operationId");
+  // A description is refused on an archived issue like a patch is (`applyIssueUpdate`); `saveBody` alone is not.
+  if (input.body !== undefined && issue.archivedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is archived");
+  }
 
   let rev = issue.rev;
   if (input.patch !== undefined) {
@@ -142,16 +147,17 @@ export async function updateIssueForAgent(
       patch: input.patch,
     }));
   }
+  let bodyRev: number | undefined;
   if (input.body !== undefined) {
-    await saveBody(ctx, access, {
+    ({ rev: bodyRev } = await saveBody(ctx, access, {
       operationId: input.body.operationId,
       rootKind: "issue",
       rootId: issue.id,
       baseRev: input.body.baseRev,
       content: input.body.content,
-    });
+    }));
   }
-  return { rev };
+  return { rev, ...(bodyRev === undefined ? {} : { bodyRev }) };
 }
 
 /** `statuses.list`: the statuses of the team behind `teamKey`. */

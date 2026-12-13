@@ -81,10 +81,10 @@ function validateText(text: string | undefined): string | null {
 }
 
 /** A title containing `text`, or the issue key equal to it (both case-insensitive). */
-function matchesText(row: Doc<"issues">, prefix: string, text: string): boolean {
+function matchesText(row: Doc<"issues">, prefixes: readonly string[], text: string): boolean {
   return (
     row.title.toLowerCase().includes(text) ||
-    formatIssueKey(prefix, row.number).toLowerCase() === text
+    prefixes.some((prefix) => formatIssueKey(prefix, row.number).toLowerCase() === text)
   );
 }
 
@@ -112,6 +112,8 @@ export async function listTeamIssuesPage(
   let after = input.cursor === undefined ? null : decodeCursor(input.cursor);
   const team = await requireTeamByKey(ctx, access, input.teamKey);
   const workspace = await workspaceOf(ctx, access);
+  // `issues.get` also resolves a key under a previous prefix, so the exact-key match does too.
+  const prefixes = [workspace.issuePrefix, ...workspace.previousPrefixes];
 
   let categoryOf: Map<string, StatusCategory> | null = null;
   if (input.statusCategory !== undefined) {
@@ -153,7 +155,7 @@ export async function listTeamIssuesPage(
       after = position;
       if (row.archivedAt !== undefined) continue;
       if (categoryOf !== null && categoryOf.get(row.statusId) !== input.statusCategory) continue;
-      if (text !== null && !matchesText(row, workspace.issuePrefix, text)) continue;
+      if (text !== null && !matchesText(row, prefixes, text)) continue;
       matches.push({ row, position });
       if (matches.length > limit) break;
     }

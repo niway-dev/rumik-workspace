@@ -592,6 +592,61 @@ describe("AC23: the description through issues.update", () => {
   });
 });
 
+describe("AC23: review follow-ups", () => {
+  it("returns the new bodyRev so the next edit knows its baseRev", async () => {
+    const x = await setup();
+    const issue = await x.createIssue(x.s.teamA, "Revs");
+    const first = await call(x.t, "issues.update", x.agent.key, {
+      key: issue.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseRev: 0, content: doc("one") },
+    });
+    expect(first.json.data).toMatchObject({ rev: 1, bodyRev: 1 });
+    const patchOnly = await call(x.t, "issues.update", x.agent.key, {
+      key: issue.key,
+      operationId: newLogicalId(),
+      patch: { priority: 1 },
+    });
+    expect(patchOnly.json.data).not.toHaveProperty("bodyRev");
+  });
+
+  it("refuses a description on an archived issue with 409, like a patch", async () => {
+    const x = await setup();
+    const issue = await x.createIssue(x.s.teamA, "Archived");
+    await x.olivia.mutation(api.issues.archiveIssue, {
+      ...x.w,
+      operationId: newLogicalId(),
+      issueId: issue.issueId,
+    });
+    const opsBefore = (await x.allOperations()).length;
+    const body = await call(x.t, "issues.update", x.agent.key, {
+      key: issue.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseRev: 0, content: doc("late") },
+    });
+    expect(body.status).toBe(409);
+    const patch = await call(x.t, "issues.update", x.agent.key, {
+      key: issue.key,
+      operationId: newLogicalId(),
+      patch: { title: "late" },
+    });
+    expect(patch.status).toBe(409);
+    expect((await x.allOperations()).length).toBe(opsBefore);
+  });
+
+  it("accepts one operationId on a description-only call", async () => {
+    const x = await setup();
+    const issue = await x.createIssue(x.s.teamA, "Same id");
+    const id = newLogicalId();
+    const { status } = await call(x.t, "issues.update", x.agent.key, {
+      key: issue.key,
+      operationId: id,
+      body: { operationId: id, baseRev: 0, content: doc("ok") },
+    });
+    expect(status).toBe(200);
+  });
+});
+
 describe("AC24: statuses.list, labels.list and projects.list", () => {
   it("returns the team's statuses, and the team's and ws rows of labels and projects", async () => {
     const x = await setup();
@@ -646,6 +701,21 @@ describe("AC24: statuses.list, labels.list and projects.list", () => {
       expect(unknown.status, `${route} unknown`).toBe(404);
       const ok = await call(x.t, route, narrow.key, { teamKey: "TMA" });
       expect(ok.status, `${route} inside`).toBe(200);
+    }
+  });
+
+  it("answers an archived team with 404, as agent.whoami hides it", async () => {
+    const x = await setup();
+    await x.t.run(async (ctx) => {
+      const team = await ctx.db
+        .query("teams")
+        .withIndex("by_ws_key", (q) => q.eq("workspaceId", x.s.workspaceId).eq("key", "TMB"))
+        .first();
+      await ctx.db.patch(team!._id, { archivedAt: Date.now() });
+    });
+    for (const route of ["statuses.list", "labels.list", "projects.list", "issues.list"]) {
+      const { status } = await call(x.t, route, x.agent.key, { teamKey: "TMB" });
+      expect(status, route).toBe(404);
     }
   });
 
@@ -726,6 +796,18 @@ describe("AC25: issues.list text filter", () => {
     });
     expect(next.json.data.issues).toHaveLength(1);
     expect(keysOf(next.json)).not.toEqual(keysOf(both.json));
+  });
+
+  it("matches a key under a previous workspace prefix, as issues.get resolves it", async () => {
+    const x = await setup();
+    const issue = await x.createIssue(x.s.teamA, "Renamed prefix");
+    await x.t.run(async (ctx) => {
+      const row = await ctx.db.query("workspaces").first();
+      await ctx.db.patch(row!._id, { previousPrefixes: ["OLD"] });
+    });
+    const old = `OLD-${issue.key.split("-")[1]}`;
+    const { json } = await call(x.t, "issues.list", x.agent.key, { teamKey: "TMA", text: old });
+    expect(keysOf(json)).toEqual([issue.key]);
   });
 
   it("refuses blank text and the not-yet-shipped filters argument with 400", async () => {
