@@ -74,6 +74,7 @@ Rotation:
 - **Never add `vars`, `[vars]` or `[env.*]` to `wrangler.jsonc`:** it drifts from the schema.
 - **Reading `ENV` early or reading an unknown key throws:** it is a proxy initialized from `__VARLOCK_ENV`.
 - **A new app with an env contract gets a tag in `APP_TAGS`:** `env:pull` refuses an app with a contract file and no tag.
+- **`packages/linear-importer` has its own `.env.schema` (`LINEAR_API_KEY`) and no `APP_TAGS` entry:** it is a personal developer tool, so `env:pull` skips it. The owner puts the key in the shell or in the package's git-ignored local dotenv file, from Infisical. See [linear-importer](linear-importer.md).
 - **A new Infisical folder is added to `FOLDERS`** in `scripts/infisical.ts`: a folder that is not listed is never read.
 
 ## Decisions

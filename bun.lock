@@ -219,6 +219,19 @@
         "vitest": "catalog:",
       },
     },
+    "packages/linear-importer": {
+      "name": "@rumik/linear-importer",
+      "version": "1.0.0",
+      "dependencies": {
+        "@rumik/markdown": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "varlock": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/markdown": {
       "name": "@rumik/markdown",
       "version": "1.0.0",
@@ -897,6 +910,8 @@
     "@rumik/i18n": ["@rumik/i18n@workspace:packages/i18n"],
 
     "@rumik/infra-sync": ["@rumik/infra-sync@workspace:packages/infra-sync"],
+
+    "@rumik/linear-importer": ["@rumik/linear-importer@workspace:packages/linear-importer"],
 
     "@rumik/markdown": ["@rumik/markdown@workspace:packages/markdown"],
 

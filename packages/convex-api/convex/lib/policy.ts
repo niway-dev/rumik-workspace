@@ -262,6 +262,7 @@ export const policy: Policy = {
   },
   issueCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },
+  linearImportMap: { mode: "serverOnly" },
   teamJoinRequests: { mode: "serverOnly" },
   invitations: { mode: "serverOnly" },
   operations: { mode: "serverOnly" },
