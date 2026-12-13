@@ -21,6 +21,7 @@
     "./repositories": "./src/repositories/index.ts",
     "./schemas": "./src/schemas/index.ts",
     "./scope": "./src/scope/index.ts",
+    "./sync": "./src/sync/index.ts",
     "./types": "./src/types/index.ts",
     "./package.json": "./package.json"
   },
@@ -31,6 +32,7 @@
       "./repositories": "./dist/repositories.mjs",
       "./schemas": "./dist/schemas.mjs",
       "./scope": "./dist/scope.mjs",
+      "./sync": "./dist/sync.mjs",
       "./types": "./dist/types.mjs",
       "./package.json": "./package.json"
     }
@@ -39,6 +41,7 @@
     "build": "tsdown",
     "dev:watch": "tsdown --watch",
     "clean": "rm -rf dist",
+    "sql:generate": "bun src/sync/generate-replica-sql.ts",
     "check-types": "tsc --noEmit",
     "lint": "oxlint src",
     "lint:fix": "oxlint --fix src",

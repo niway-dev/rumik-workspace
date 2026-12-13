@@ -17,4 +17,4 @@ export {
   SYNC_SCHEMA_TABLE,
   syncedTables,
 } from "./entity-tables";
-export { titleWords } from "./title-words";
+export { titleWords } from "@rumik/domain/sync";

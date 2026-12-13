@@ -12,6 +12,9 @@ export default defineConfig({
     // Scope primitives (logical ids, scope keys, actors, operation envelope),
     // consumed as `@rumik/domain/scope`.
     scope: "src/scope/index.ts",
+    // Sync primitives shared by every local store: `titleWords` and the replica v1 DDL,
+    // consumed as `@rumik/domain/sync`.
+    sync: "src/sync/index.ts",
   },
 
   exports: {

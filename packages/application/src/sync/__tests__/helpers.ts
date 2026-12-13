@@ -4,6 +4,7 @@ import {
   type BootstrapResult,
   type FeedOp,
   type FetchRootResult,
+  type ILocalStore,
   type ISyncTransport,
   type LocalRow,
   type SyncPullResult,
@@ -117,17 +118,17 @@ export class FakeTransport implements ISyncTransport {
   }
 }
 
-export function setup(now = 1000, options: { prefetchBodies?: boolean } = {}) {
-  const store = new MemoryLocalStore();
+export function setup(now = 1000, options: { prefetchBodies?: boolean; store?: ILocalStore } = {}) {
+  const { store = new MemoryLocalStore(), ...engineOptions } = options;
   const transport = new FakeTransport();
   const clock = { value: now };
-  const engine = createSyncEngine({ store, transport, now: () => clock.value, ...options });
+  const engine = createSyncEngine({ store, transport, now: () => clock.value, ...engineOptions });
   return { store, transport, engine, clock };
 }
 
 /** Stores an access state and a cursor per scope, as a finished bootstrap leaves them. */
 export async function warm(
-  store: MemoryLocalStore,
+  store: ILocalStore,
   accessVersion: number,
   scopes: Record<string, number>,
 ) {

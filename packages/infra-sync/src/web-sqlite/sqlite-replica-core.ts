@@ -1,0 +1,615 @@
+import {
+  ACCESS_LOST_MESSAGE,
+  type AccessState,
+  type ILocalStore,
+  type LocalBatch,
+  type LocalRow,
+  type OutboxItem,
+  type RejectedItem,
+} from "@rumik/domain/repositories";
+import { titleWords } from "@rumik/domain/sync";
+import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
+import { isSqliteFull, SqlDb, translateError, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
+
+const SEARCH_LIMIT = 50;
+const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
+
+/** Default cap on cached bodies: how many, and their JSON size together. */
+export const DEFAULT_MAX_BODIES = 100;
+export const DEFAULT_MAX_BODY_BYTES = 20 * 1024 * 1024;
+
+export type SqliteReplicaCoreOptions = {
+  /** Clock for `body_lru` timestamps. Default `Date.now`. */
+  now?: () => number;
+  /** Most cached bodies kept. Default {@link DEFAULT_MAX_BODIES}. */
+  maxBodies?: number;
+  /** Most JSON bytes of cached bodies kept. Default {@link DEFAULT_MAX_BODY_BYTES}. */
+  maxBodyBytes?: number;
+};
+
+/** What the durability pragmas read back as; Layer 1 measured these on OPFS. */
+export type ReplicaPragmas = {
+  journalMode: string;
+  synchronous: number;
+  autoVacuum: number;
+  userVersion: number;
+};
+
+type RowRecord = {
+  tbl: string;
+  id: string;
+  scope_key: string;
+  rev: number;
+  data: string;
+};
+
+type OutboxRecord = {
+  operation_id: string;
+  fn: string;
+  args: string;
+  scope_key: string;
+  created_at: number;
+  attempts: number;
+};
+
+type RejectedRecord = OutboxRecord & { code: string; message: string; rejected_at: number };
+
+function requireInt(value: number, what: string): number {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_SAFE_INTEGER) {
+    throw new Error(`${what} must be an integer of 0 or more`);
+  }
+  return value;
+}
+
+function toRow(record: RowRecord): LocalRow {
+  return {
+    table: record.tbl,
+    id: record.id,
+    scopeKey: record.scope_key,
+    rev: Number(record.rev),
+    data: JSON.parse(record.data) as Record<string, unknown>,
+  };
+}
+
+function toOutboxItem(record: OutboxRecord): OutboxItem {
+  return {
+    operationId: record.operation_id,
+    fn: record.fn,
+    args: JSON.parse(record.args) as Record<string, unknown>,
+    scopeKey: record.scope_key,
+    createdAt: Number(record.created_at),
+    attempts: Number(record.attempts),
+  };
+}
+
+const ROW_COLUMNS = "tbl, id, scope_key, rev, data";
+const OUTBOX_COLUMNS = "operation_id, fn, args, scope_key, created_at, attempts";
+
+/**
+ * The web's `ILocalStore` over an open SQLite database (`@sqlite.org/sqlite-wasm`: the OPFS pool
+ * in a worker, `:memory:` in a test). It runs the shared replica v1 DDL, so the desktop's
+ * `ReplicaStore` and this class keep one schema.
+ *
+ * Every method is one synchronous transaction behind a promise, so calls never interleave.
+ * Bodies are cached under a bounded LRU: see {@link SqliteReplicaCore.evictBodies}.
+ */
+export class SqliteReplicaCore implements ILocalStore {
+  private readonly now: () => number;
+  private readonly maxBodies: number;
+  private readonly maxBodyBytes: number;
+  /**
+   * Bodies read since the last write, by last-read time. `getRow` only fills this map: a write
+   * (or an emitted change) inside a read would make a hook that reads a body loop forever. The
+   * times reach `body_lru` inside the next write transaction.
+   */
+  private readonly touched = new Map<string, number>();
+
+  private constructor(
+    private readonly db: SqlDb,
+    options: SqliteReplicaCoreOptions,
+  ) {
+    this.now = options.now ?? Date.now;
+    this.maxBodies = options.maxBodies ?? DEFAULT_MAX_BODIES;
+    this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  }
+
+  /**
+   * Opens the store on `database`: refuses a newer file before touching anything, sets the
+   * durability pragmas, then migrates. A {@link NewerSchemaError} closes the database and leaves
+   * the file as it was; a file that is not a database throws {@link CorruptReplicaError}.
+   */
+  static open(
+    database: Oo1DatabaseLike,
+    options: SqliteReplicaCoreOptions = {},
+  ): SqliteReplicaCore {
+    const db = new SqlDb(database);
+    try {
+      refuseNewer(db);
+      // `auto_vacuum` only takes effect before the first table exists, so it comes first. Freed
+      // pages (dropped bodies) can then be given back with `incremental_vacuum` without a 2x copy.
+      db.exec("PRAGMA auto_vacuum = INCREMENTAL");
+      db.exec("PRAGMA journal_mode = TRUNCATE");
+      db.exec("PRAGMA synchronous = FULL");
+      migrate(db);
+      db.exec(BODY_LRU_SQL);
+    } catch (error) {
+      try {
+        db.close();
+      } catch {
+        // Closing a database that failed to open can fail too; the first error is the one to report.
+      }
+      throw translateError(error);
+    }
+    return new SqliteReplicaCore(db, options);
+  }
+
+  /** The durability pragmas as the database reports them. */
+  pragmas(): ReplicaPragmas {
+    return {
+      journalMode: String(
+        this.db.one<{ journal_mode: string }>("PRAGMA journal_mode")?.journal_mode,
+      ),
+      synchronous: Number(this.db.one<{ synchronous: number }>("PRAGMA synchronous")?.synchronous),
+      autoVacuum: Number(this.db.one<{ auto_vacuum: number }>("PRAGMA auto_vacuum")?.auto_vacuum),
+      userVersion: readUserVersion(this.db),
+    };
+  }
+
+  /** Closes the database. */
+  close(): void {
+    this.db.close();
+  }
+
+  async getAccessState(): Promise<AccessState | null> {
+    const record = this.db.one<{ access_version: number; scopes: string }>(
+      "SELECT access_version, scopes FROM access_state WHERE singleton = 1",
+    );
+    if (record === undefined) return null;
+    return {
+      accessVersion: Number(record.access_version),
+      scopes: JSON.parse(record.scopes) as string[],
+    };
+  }
+
+  async setAccessState(state: AccessState): Promise<void> {
+    const accessVersion = requireInt(state.accessVersion, "accessVersion");
+    this.db.run(
+      "INSERT OR REPLACE INTO access_state (singleton, access_version, scopes) VALUES (1, ?, ?)",
+      [accessVersion, JSON.stringify(state.scopes)],
+    );
+  }
+
+  async getCursors(): Promise<Record<string, number>> {
+    const cursors: Record<string, number> = {};
+    for (const record of this.db.all<{ scope_key: string; last_seq: number }>(
+      "SELECT scope_key, last_seq FROM sync_cursors ORDER BY scope_key",
+    )) {
+      cursors[record.scope_key] = Number(record.last_seq);
+    }
+    return cursors;
+  }
+
+  async applyBatch(batch: LocalBatch): Promise<void> {
+    // Validate everything first, so a bad batch never opens a transaction.
+    const cursor =
+      batch.cursor === undefined ? undefined : requireInt(batch.cursor.seq, "A cursor seq");
+    for (const row of batch.upserts) this.validateRow(row);
+    const heads = (batch.childHeads ?? []).map((head) => ({
+      head,
+      headRev: requireInt(head.headRev, "A child head"),
+    }));
+
+    this.writeWithBodyRelief(() => {
+      const protectedBodies = new Set<string>();
+      for (const row of batch.upserts) {
+        this.upsertRow(row);
+        if (row.table === "bodies") protectedBodies.add(row.id);
+      }
+      for (const { table, id } of batch.deletes) this.deleteRow(table, id);
+      if (batch.cursor !== undefined && cursor !== undefined) {
+        this.db.run(
+          `INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?, ?)
+           ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq`,
+          [batch.cursor.scopeKey, cursor],
+        );
+      }
+      for (const rootId of batch.childHeadDeletes ?? []) {
+        this.db.run("DELETE FROM child_heads WHERE root_id = ?", [rootId]);
+      }
+      for (const { head, headRev } of heads) {
+        this.db.run(
+          `INSERT INTO child_heads (root_id, child, head_rev, scope_key) VALUES (?, ?, ?, ?)
+           ON CONFLICT(root_id, child) DO UPDATE SET
+             head_rev = excluded.head_rev, scope_key = excluded.scope_key`,
+          [head.rootId, head.child, headRev, head.scopeKey],
+        );
+      }
+      for (const entry of batch.hydrate ?? []) {
+        this.db.run(
+          "INSERT OR REPLACE INTO pending_hydration (root_kind, root_id, scope_key) VALUES (?, ?, ?)",
+          [entry.rootKind, entry.rootId, entry.scopeKey],
+        );
+      }
+      for (const entry of batch.hydrated ?? []) {
+        this.db.run("DELETE FROM pending_hydration WHERE root_kind = ? AND root_id = ?", [
+          entry.rootKind,
+          entry.rootId,
+        ]);
+      }
+      if (protectedBodies.size > 0) this.evictBodies(protectedBodies);
+    });
+  }
+
+  async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
+    this.write(() => {
+      this.db.run(
+        `INSERT OR REPLACE INTO rejected_outbox
+           (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+         SELECT operation_id, fn, args, scope_key, created_at, attempts, 'ACCESS_LOST', ?, ?
+         FROM outbox WHERE scope_key = ? ORDER BY created_at, rowid`,
+        [ACCESS_LOST_MESSAGE, rejectedAt, scopeKey],
+      );
+      for (const sql of [
+        "DELETE FROM outbox WHERE scope_key = ?",
+        "DELETE FROM rows WHERE scope_key = ?",
+        `DELETE FROM issue_search_ids WHERE rowid IN
+           (SELECT rowid FROM issue_search WHERE scope_key = ?)`,
+        "DELETE FROM issue_search WHERE scope_key = ?",
+        "DELETE FROM sync_cursors WHERE scope_key = ?",
+        "DELETE FROM pending_hydration WHERE scope_key = ?",
+        "DELETE FROM child_heads WHERE scope_key = ?",
+        "DELETE FROM body_lru WHERE scope_key = ?",
+      ]) {
+        this.db.run(sql, [scopeKey]);
+      }
+    });
+  }
+
+  async getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {
+    const record = this.db.one<{ head_rev: number }>(
+      "SELECT head_rev FROM child_heads WHERE root_id = ? AND child = ?",
+      [rootId, child],
+    );
+    return record === undefined ? null : Number(record.head_rev);
+  }
+
+  /**
+   * A read. It never writes and never emits a change: a body hit only notes the time in memory
+   * (see `touched`), because a hook that reads a body would otherwise loop on its own write.
+   */
+  async getRow(table: string, id: string): Promise<LocalRow | null> {
+    const record = this.db.one<RowRecord>(
+      `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND id = ?`,
+      [table, id],
+    );
+    if (record === undefined) return null;
+    if (table === "bodies") this.touched.set(id, this.now());
+    return toRow(record);
+  }
+
+  async listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]> {
+    const scopeKey = filter?.scopeKey;
+    const records =
+      scopeKey === undefined
+        ? this.db.all<RowRecord>(`SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? ORDER BY rowid`, [
+            table,
+          ])
+        : this.db.all<RowRecord>(
+            `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND scope_key = ? ORDER BY rowid`,
+            [table, scopeKey],
+          );
+    return records.map(toRow);
+  }
+
+  /**
+   * Issues whose title has every query word as a prefix of one of its words, not archived,
+   * newest first, at most 50. The same `title:"word"*` FTS5 query as the desktop; the body
+   * column is never indexed on the web, so it never matches.
+   */
+  async searchIssues(text: string): Promise<LocalRow[]> {
+    const words = titleWords(text);
+    if (words.length === 0) return [];
+    const query = words.map((word) => `title:"${word.replaceAll('"', '""')}"*`).join(" AND ");
+    return this.db
+      .all<RowRecord>(
+        `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
+         WHERE r.tbl = 'issues'
+           AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?)
+           AND json_extract(r.data, '$.archivedAt') IS NULL
+         ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                       THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                  r.id ASC LIMIT ?`,
+        [query, SEARCH_LIMIT],
+      )
+      .map(toRow);
+  }
+
+  async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+    const createdAt = requireInt(item.createdAt, "createdAt");
+    const attempts = requireInt(item.attempts, "attempts");
+    if (optimistic !== undefined) this.validateRow(optimistic);
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [item.operationId, item.fn, JSON.stringify(item.args), item.scopeKey, createdAt, attempts],
+      );
+      if (optimistic !== undefined) {
+        this.upsertRow(optimistic);
+        if (optimistic.table === "bodies") this.evictBodies(new Set([optimistic.id]));
+      }
+    });
+  }
+
+  async listOutbox(): Promise<OutboxItem[]> {
+    return this.db
+      .all<OutboxRecord>(`SELECT ${OUTBOX_COLUMNS} FROM outbox ORDER BY created_at, rowid`)
+      .map(toOutboxItem);
+  }
+
+  async removeOutbox(operationId: string): Promise<void> {
+    this.db.run("DELETE FROM outbox WHERE operation_id = ?", [operationId]);
+  }
+
+  async bumpAttempts(operationId: string): Promise<number> {
+    const record = this.db.one<{ attempts: number }>(
+      "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ? RETURNING attempts",
+      [operationId],
+    );
+    if (record === undefined) throw new Error(`No outbox item ${operationId}`);
+    return Number(record.attempts);
+  }
+
+  async reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void> {
+    const createdAt = requireInt(item.createdAt, "createdAt");
+    const attempts = requireInt(item.attempts, "attempts");
+    this.write(() => {
+      this.db.run("DELETE FROM outbox WHERE operation_id = ?", [item.operationId]);
+      this.db.run(
+        `INSERT OR REPLACE INTO rejected_outbox
+           (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          item.operationId,
+          item.fn,
+          JSON.stringify(item.args),
+          item.scopeKey,
+          createdAt,
+          attempts,
+          code,
+          message,
+          rejectedAt,
+        ],
+      );
+    });
+  }
+
+  async listRejected(): Promise<RejectedItem[]> {
+    return this.db
+      .all<RejectedRecord>(
+        `SELECT ${OUTBOX_COLUMNS}, code, message, rejected_at FROM rejected_outbox ORDER BY rowid`,
+      )
+      .map((record) => ({
+        ...toOutboxItem(record),
+        code: record.code,
+        message: record.message,
+        rejectedAt: Number(record.rejected_at),
+      }));
+  }
+
+  async dismissRejected(operationId: string): Promise<void> {
+    this.db.run("DELETE FROM rejected_outbox WHERE operation_id = ?", [operationId]);
+  }
+
+  async listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {
+    return this.db
+      .all<{
+        root_kind: string;
+        root_id: string;
+      }>("SELECT root_kind, root_id FROM pending_hydration ORDER BY rowid")
+      .map((record) => ({ rootKind: record.root_kind, rootId: record.root_id }));
+  }
+
+  async clear(): Promise<void> {
+    this.write(() => {
+      for (const table of [
+        "rows",
+        "sync_cursors",
+        "access_state",
+        "outbox",
+        "rejected_outbox",
+        "pending_hydration",
+        "child_heads",
+        "issue_search",
+        "issue_search_ids",
+        "body_lru",
+      ]) {
+        this.db.exec(`DELETE FROM ${table}`);
+      }
+    });
+    this.touched.clear();
+  }
+
+  /**
+   * Writes the times of the bodies read since the last write, without emitting a change. The
+   * leader worker calls it when it is about to go idle or close; any write does the same on its
+   * own, so this is only for a session that read bodies and then wrote nothing.
+   */
+  async flushBodyAccess(): Promise<void> {
+    if (this.touched.size === 0) return;
+    this.write(() => undefined);
+  }
+
+  /**
+   * Drops every cached body and gives the freed pages back. The recovery for `SQLITE_FULL`:
+   * `child_heads` stay, so `openBody` fetches a dropped body again online and fails `OFFLINE`
+   * (never an empty editor) offline.
+   */
+  async dropCachedBodies(): Promise<void> {
+    this.dropBodies();
+  }
+
+  // --- internals -----------------------------------------------------------------------------
+
+  private validateRow(row: LocalRow): void {
+    if (!row.table || !row.id) throw new Error("A row needs a table and an id");
+    requireInt(row.rev, "rev");
+  }
+
+  /** One write transaction; the cached read times join it first. */
+  private write<T>(fn: () => T): T {
+    try {
+      const result = this.db.transaction(() => {
+        this.flushTouched();
+        return fn();
+      });
+      this.touched.clear();
+      return result;
+    } catch (error) {
+      throw translateError(error);
+    }
+  }
+
+  /**
+   * {@link write}, and on `SQLITE_FULL` once more after the cached bodies are dropped: they are
+   * the one thing the device can refetch, so they go before a write is lost.
+   */
+  private writeWithBodyRelief<T>(fn: () => T): T {
+    try {
+      return this.write(fn);
+    } catch (error) {
+      if (!isSqliteFull(error)) throw error;
+      this.dropBodies();
+      return this.write(fn);
+    }
+  }
+
+  private flushTouched(): void {
+    for (const [id, at] of this.touched) {
+      this.db.run(
+        "UPDATE body_lru SET last_accessed_at = ? WHERE id = ? AND last_accessed_at < ?",
+        [at, id, at],
+      );
+    }
+  }
+
+  private dropBodies(): void {
+    this.db.transaction(() => {
+      this.db.exec("DELETE FROM rows WHERE tbl = 'bodies'");
+      this.db.exec("DELETE FROM body_lru");
+    });
+    this.touched.clear();
+    // Gives the freed pages back to the file (`auto_vacuum = INCREMENTAL`). Not in a transaction.
+    this.db.exec("PRAGMA incremental_vacuum");
+  }
+
+  /** Writes one `rows` row and keeps the title index and `body_lru` in step. */
+  private upsertRow(row: LocalRow): void {
+    this.db.run(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(tbl, id) DO UPDATE SET
+         scope_key = excluded.scope_key, rev = excluded.rev, data = excluded.data`,
+      [row.table, row.id, row.scopeKey, row.rev, JSON.stringify(row.data)],
+    );
+    if (row.table === "issues") {
+      const title = typeof row.data.title === "string" ? titleWords(row.data.title).join(" ") : "";
+      this.putSearchRow(row.id, row.scopeKey, title);
+    } else if (row.table === "bodies") {
+      this.db.run(
+        `INSERT OR REPLACE INTO body_lru (id, scope_key, last_accessed_at, byte_size)
+         SELECT id, scope_key, ?, length(CAST(data AS BLOB)) FROM rows
+         WHERE tbl = 'bodies' AND id = ?`,
+        [this.now(), row.id],
+      );
+    }
+  }
+
+  private deleteRow(table: string, id: string): void {
+    this.db.run("DELETE FROM rows WHERE tbl = ? AND id = ?", [table, id]);
+    if (table === "issues") {
+      const ids = this.db.one<{ rowid: number }>(
+        "SELECT rowid FROM issue_search_ids WHERE id = ?",
+        [id],
+      );
+      if (ids !== undefined) this.db.run("DELETE FROM issue_search WHERE rowid = ?", [ids.rowid]);
+      this.db.run("DELETE FROM issue_search_ids WHERE id = ?", [id]);
+    } else if (table === "bodies") {
+      this.db.run("DELETE FROM body_lru WHERE id = ?", [id]);
+      this.touched.delete(id);
+    }
+  }
+
+  /**
+   * FTS5 has no update in place: the old search row goes by rowid and the new one is stored under
+   * the same rowid. `body` stays empty on the web (only titles are searched, as on the desktop).
+   */
+  private putSearchRow(id: string, scopeKey: string, title: string): void {
+    this.db.run("INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?)", [id]);
+    const ids = this.db.one<{ rowid: number }>("SELECT rowid FROM issue_search_ids WHERE id = ?", [
+      id,
+    ]);
+    if (ids === undefined) throw new Error(`No search row id for ${id}`);
+    this.db.run("DELETE FROM issue_search WHERE rowid = ?", [ids.rowid]);
+    this.db.run(
+      "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?, ?, ?, ?, '')",
+      [ids.rowid, id, scopeKey, title],
+    );
+  }
+
+  /**
+   * Keeps at most `maxBodies` cached bodies and `maxBodyBytes` of body JSON, oldest read first
+   * (`last_accessed_at`, then `id`). Bodies written in this batch go last: they leave only when
+   * the batch alone is over the cap. Eviction deletes the `rows` row and its `body_lru` row and
+   * never `child_heads` (see {@link dropCachedBodies}). Runs inside the write transaction.
+   */
+  private evictBodies(justWritten: ReadonlySet<string>): void {
+    this.repairBodyLru();
+    const totals = this.db.one<{ count: number; bytes: number }>(
+      "SELECT COUNT(*) AS count, COALESCE(SUM(byte_size), 0) AS bytes FROM body_lru",
+    );
+    let count = Number(totals?.count ?? 0);
+    let bytes = Number(totals?.bytes ?? 0);
+    if (count <= this.maxBodies && bytes <= this.maxBodyBytes) return;
+
+    const oldestFirst = this.db.all<{ id: string; byte_size: number }>(
+      "SELECT id, byte_size FROM body_lru ORDER BY last_accessed_at ASC, id ASC",
+    );
+    const order = [
+      ...oldestFirst.filter((entry) => !justWritten.has(entry.id)),
+      ...oldestFirst.filter((entry) => justWritten.has(entry.id)),
+    ];
+    for (const entry of order) {
+      if (count <= this.maxBodies && bytes <= this.maxBodyBytes) break;
+      this.db.run("DELETE FROM rows WHERE tbl = 'bodies' AND id = ?", [entry.id]);
+      this.db.run("DELETE FROM body_lru WHERE id = ?", [entry.id]);
+      this.touched.delete(entry.id);
+      count -= 1;
+      bytes -= Number(entry.byte_size);
+    }
+  }
+
+  /**
+   * `body_lru` mirrors the `bodies` rows. When the two disagree (a body row written outside this
+   * class, or an issue delete that left its body), the table is rebuilt from `rows` so a body can
+   * neither escape the cap nor count against it after it is gone.
+   */
+  private repairBodyLru(): void {
+    const counts = this.db.one<{ bodies: number; tracked: number }>(
+      `SELECT (SELECT COUNT(*) FROM rows WHERE tbl = 'bodies') AS bodies,
+              (SELECT COUNT(*) FROM body_lru) AS tracked`,
+    );
+    if (Number(counts?.bodies) === Number(counts?.tracked)) return;
+    this.db.exec("DELETE FROM body_lru WHERE id NOT IN (SELECT id FROM rows WHERE tbl = 'bodies')");
+    this.db.run(
+      `INSERT OR IGNORE INTO body_lru (id, scope_key, last_accessed_at, byte_size)
+       SELECT id, scope_key, ?, length(CAST(data AS BLOB)) FROM rows WHERE tbl = 'bodies'`,
+      [0],
+    );
+  }
+}
+
+/** The name the spec and the acceptance criteria use for {@link SqliteReplicaCore}. */
+export const WebSqliteLocalStore = SqliteReplicaCore;
+export type WebSqliteLocalStore = SqliteReplicaCore;
+
+export type { SqlValue };

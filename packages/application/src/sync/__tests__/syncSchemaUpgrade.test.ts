@@ -1,3 +1,6 @@
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ENTITY_TABLES,
@@ -5,12 +8,13 @@ import {
   SYNC_SCHEMA_TABLE,
   syncedTables,
 } from "../entity-tables";
+import type { ILocalStore } from "@rumik/domain/repositories";
 import {
   TransportError,
   emptyPull,
   localRow,
   op,
-  setup,
+  setup as baseSetup,
   warm,
   type FakeTransport,
 } from "./helpers";
@@ -45,12 +49,25 @@ function serve(transport: FakeTransport, scopes: string[]) {
 }
 
 /** The set a client recorded for a scope, as the store holds it. */
-async function recorded(store: ReturnType<typeof setup>["store"], scopeKey: string) {
+async function recorded(store: ReturnType<typeof baseSetup>["store"], scopeKey: string) {
   const row = await store.getRow(SYNC_SCHEMA_TABLE, scopeKey);
   return row === null ? null : row.data.tables;
 }
 
-describe("sync schema upgrade guard", () => {
+// The guard is a property of the engine over any `ILocalStore`: run it over the web's real SQLite
+// store too (`:memory:` on the real WASM build), so a build N -> N+1 backfill is proven on it.
+const sqlite3 = await sqlite3InitModule();
+const stores: [string, () => ILocalStore][] = [
+  ["MemoryLocalStore", () => new MemoryLocalStore()],
+  [
+    "SqliteReplicaCore on SQLite WASM",
+    () => SqliteReplicaCore.open(new sqlite3.oo1.DB(":memory:", "c")),
+  ],
+];
+
+describe.each(stores)("sync schema upgrade guard (%s)", (_name, makeStore) => {
+  const setup = () => baseSetup(1000, { store: makeStore() });
+
   it("records the synced table set of a scope when it is first bootstrapped", async () => {
     const { store, transport, engine } = setup();
     serve(transport, ["ws"]);
