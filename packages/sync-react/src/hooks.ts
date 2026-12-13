@@ -1,6 +1,6 @@
 import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import type { SyncStatus } from "@rumik/application/sync";
-import type { LocalRow, RejectedItem } from "@rumik/domain/repositories";
+import type { ILocalStore, LocalRow, RejectedItem } from "@rumik/domain/repositories";
 import { SyncContext, type SyncContextValue } from "./sync-context";
 import { readyKey, rejectedKey, rowKey, rowsKey, scopesKey, warmKey } from "./replica-reader";
 
@@ -35,6 +35,17 @@ function useReaderKey<T>(key: string, read: () => Promise<T>): T | undefined {
     () => reader.get(key) as T | undefined,
     () => undefined,
   );
+}
+
+/**
+ * One derived snapshot of the replica, kept under `key` and re-read after every engine event. It
+ * is replaced only when its JSON changed, so a screen that reads several tables re-renders once
+ * per real change. `read` must not depend on anything but the store: the first holder's closure
+ * serves every holder of the key. `undefined` until the first read.
+ */
+export function useReplicaSnapshot<T>(key: string, read: (store: ILocalStore) => Promise<T>) {
+  const { store } = useSyncEngine();
+  return useReaderKey(`snapshot|${key}`, () => read(store));
 }
 
 /**
