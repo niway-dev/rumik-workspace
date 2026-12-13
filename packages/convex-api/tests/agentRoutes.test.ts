@@ -206,6 +206,25 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
     operationId: newLogicalId(),
     leaseToken: "t".repeat(43),
   }),
+  "issues.create": () => ({
+    operationId: newLogicalId(),
+    issueId: newLogicalId(),
+    teamKey: "TMA",
+    title: "Sample",
+  }),
+  "drafts.create": () => ({
+    operationId: newLogicalId(),
+    changesetId: newLogicalId(),
+    op: {
+      opType: "update",
+      targetKind: "issue",
+      targetId: newLogicalId(),
+      targetScopeKey: `team:${newLogicalId()}`,
+      baseRev: 1,
+      patch: { title: "x" },
+    },
+  }),
+  "drafts.publish": () => ({ operationId: newLogicalId(), changesetId: newLogicalId() }),
   "leases.renew": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

@@ -5,9 +5,13 @@ import { appError } from "./lib/errors";
 import type { Access } from "./lib/guard";
 import { statusCategoryValidator } from "./lib/validators";
 import {
+  appendAgentDraftOp,
+  createIssueForAgent,
   getIssueForAgent,
   listTeamIssuesPage,
+  publishAgentDraft,
   startIssue,
+  type AgentCreateResult,
   type IssueForAgent,
   type IssuePage,
   type StartedIssue,
@@ -122,6 +126,67 @@ export const issuesStart = agentMutation({
     requireRouteScope(ctx.access, "issues.start");
     requireLogicalId(args.operationId, "operationId");
     return await startIssue(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+/** A live issue with the `publish` scope, else a draft in the delegator's `user:` scope. */
+export const issuesCreate = agentMutation({
+  args: {
+    operationId: v.string(),
+    issueId: v.string(),
+    teamKey: v.string(),
+    title: v.string(),
+    statusId: v.optional(v.string()),
+    priority: v.optional(v.number()),
+    labelIds: v.optional(v.array(v.string())),
+    assigneeMemberId: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    parentIssueId: v.optional(v.string()),
+    estimate: v.optional(v.number()),
+    startDate: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
+    sortKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<AgentCreateResult> => {
+    requireRouteScope(ctx.access, "issues.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await createIssueForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+// `opType`, `targetKind` stay plain strings so a bad value is the app's `VALIDATION`.
+const draftOp = v.object({
+  opType: v.string(),
+  targetKind: v.string(),
+  targetId: v.string(),
+  targetScopeKey: v.string(),
+  baseRev: v.optional(v.number()),
+  unknownBase: v.optional(v.boolean()),
+  patch: v.any(),
+});
+
+/** Appends one `create` or `update` op to an agent-made changeset, creating it on first use. */
+export const draftsCreate = agentMutation({
+  args: {
+    operationId: v.string(),
+    changesetId: v.string(),
+    name: v.optional(v.string()),
+    op: draftOp,
+  },
+  handler: async (ctx, args): Promise<{ changesetId: string; opCount: number }> => {
+    requireRouteScope(ctx.access, "drafts.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await appendAgentDraftOp(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+/** Publishes a changeset this agent created. */
+export const draftsPublish = agentMutation({
+  args: { operationId: v.string(), changesetId: v.string() },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "drafts.publish");
+    requireLogicalId(args.operationId, "operationId");
+    return await publishAgentDraft(ctx as WriteCtx, ctx.access, args);
   },
 });
 

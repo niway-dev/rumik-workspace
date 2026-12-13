@@ -371,7 +371,7 @@ export async function appendChangesetOp(
   await ctx.db.patch(changeset._id, { opCount, rev, updatedAt: now });
   await ctx.sys.appendOperation({
     operationId: input.operationId,
-    source: changeset.source,
+    source: access.source ?? changeset.source,
     kind: "update",
     scopeKey: changeset.scopeKey as `user:${string}`,
     rootKind: "changeset",
@@ -464,7 +464,7 @@ export async function discardChangeset(
   await ctx.db.patch(changeset._id, { status: "discarded", archivedAt: now, rev, updatedAt: now });
   await ctx.sys.appendOperation({
     operationId: input.operationId,
-    source: changeset.source,
+    source: access.source ?? changeset.source,
     kind: "archive",
     scopeKey: changeset.scopeKey as `user:${string}`,
     rootKind: "changeset",
@@ -595,7 +595,7 @@ export async function publishChangeset(
   await ctx.db.patch(changeset._id, { status: "published", publishedAt: now, rev, updatedAt: now });
   await ctx.sys.appendOperation({
     operationId: input.operationId,
-    source: changeset.source,
+    source: access.source ?? changeset.source,
     kind: "update",
     scopeKey: changeset.scopeKey as `user:${string}`,
     rootKind: "changeset",

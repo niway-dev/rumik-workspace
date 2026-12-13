@@ -71,6 +71,42 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     ],
   },
   {
+    name: "issues.create",
+    kind: "write",
+    scope: "drafts:write",
+    handler: internal.agentApi.issuesCreate,
+    handlerName: "agentApi:issuesCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:createIssueForAgent",
+    ],
+  },
+  {
+    name: "drafts.create",
+    kind: "write",
+    scope: "drafts:write",
+    handler: internal.agentApi.draftsCreate,
+    handlerName: "agentApi:draftsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:appendAgentDraftOp",
+    ],
+  },
+  {
+    name: "drafts.publish",
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.draftsPublish,
+    handlerName: "agentApi:draftsPublish",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentIssues:publishAgentDraft",
+    ],
+  },
+  {
     name: "leases.renew",
     kind: "write",
     scope: "lease",

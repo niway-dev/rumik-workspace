@@ -1,10 +1,14 @@
 import { formatBranchName, resolveAutoStartStatus } from "@rumik/domain/git";
+import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
+import { appendChangesetOp, createChangeset, publishChangeset } from "./changesets";
+import type { ChangesetOpInput } from "./changesets";
 import { getBody } from "./children";
 import {
   applyIssueUpdate,
+  createIssue,
   getIssueByKey,
   loadIssue,
   operationMeta,
@@ -16,7 +20,7 @@ import {
 } from "./issues";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadTeam } from "./teams";
-import type { ReadCtx, WriteCtx } from "./shared";
+import { requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
 // The reads behind `issues.list` and `issues.get`. They run for an agent through its guarded `ctx.db`
 // (an unreadable row is absent), and they are plain reads: nothing here is agent-only.
@@ -276,4 +280,167 @@ export async function startIssue(
     branchName: await branchNameFor(ctx, access, view, input.typeOverride),
     lease,
   };
+}
+
+const DEFAULT_DRAFT_NAME = "Agent draft";
+
+export type AgentIssueFields = {
+  statusId?: string;
+  priority?: number;
+  labelIds?: string[];
+  assigneeMemberId?: string;
+  projectId?: string;
+  parentIssueId?: string;
+  estimate?: number;
+  startDate?: string;
+  dueDate?: string;
+  sortKey?: string;
+};
+
+export type AgentCreateResult =
+  | { draft: false; issueId: string; number: number; key: string }
+  | { draft: true; changesetId: string };
+
+/**
+ * `issues.create`. A key with `publish` creates the live issue (a retry returns the first result).
+ * Any other key writes a changeset in the delegator's `user:` scope holding one `create` op, and a
+ * retry finds that changeset again through the op that carries the caller's `operationId`.
+ */
+export async function createIssueForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: AgentIssueFields & {
+    operationId: string;
+    issueId: string;
+    teamKey: string;
+    title: string;
+  },
+): Promise<AgentCreateResult> {
+  const { teamKey, operationId, issueId, title, ...fields } = input;
+  const team = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
+    .first();
+  if (team === null) throw appError("NOT_FOUND", "Team not found");
+
+  if (access.agentKey?.scopes.includes("publish") === true) {
+    const created = await createIssue(ctx, access, {
+      ...fields,
+      operationId,
+      issueId,
+      teamId: team.id,
+      title,
+    });
+    return { draft: false, ...created };
+  }
+
+  const earlier = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_operation_id", (q) => q.eq("operationId", operationId))
+    .first();
+  if (earlier !== null) {
+    const patch = earlier.patch as { targetId?: unknown; opType?: unknown };
+    if (
+      earlier.workspaceId === access.workspaceId &&
+      earlier.rootKind === "changeset" &&
+      earlier.entityKind === "changesetOp" &&
+      earlier.actor.id === access.actor.id &&
+      patch.opType === "create" &&
+      patch.targetId === issueId
+    ) {
+      return { draft: true, changesetId: earlier.rootId };
+    }
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+
+  requireLogicalId(operationId, "operationId");
+  const changesetId = newLogicalId();
+  await createChangeset(ctx, access, {
+    operationId: newLogicalId(),
+    changesetId,
+    name: DEFAULT_DRAFT_NAME,
+  });
+  await appendChangesetOp(ctx, access, {
+    operationId,
+    changesetId,
+    op: {
+      opType: "create",
+      targetKind: "issue",
+      targetId: issueId,
+      targetScopeKey: scopeKey.team(team.id),
+      patch: { ...fields, issueId, teamId: team.id, title },
+    },
+  });
+  return { draft: true, changesetId };
+}
+
+/**
+ * Whether `changesetId` exists and this agent created it, from the changeset's own `create`
+ * operation (`sys.db`, which sees every row) so a draft the agent cannot read (the delegator's, or
+ * another agent's) is told apart from one that does not exist. `false`: unknown id or another
+ * workspace's; a changeset created by someone else is `FORBIDDEN` (`agent`).
+ */
+async function requireOwnChangeset(
+  ctx: WriteCtx,
+  access: Access,
+  changesetId: string,
+): Promise<boolean> {
+  const ops = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("rootId", changesetId),
+    )
+    .collect();
+  const created = ops.find((op) => op.rootKind === "changeset" && op.kind === "create");
+  if (created === undefined) return false;
+  if (created.actor.kind !== "agent" || created.actor.id !== access.actor.id) {
+    throw appError("FORBIDDEN", "This agent did not create that changeset", { reason: "agent" });
+  }
+  return true;
+}
+
+/**
+ * `drafts.create`: appends `op` to the agent's changeset `changesetId`, creating the changeset
+ * (owned by the delegator, `createdBy` the agent) when it does not exist. Never touches a changeset
+ * this agent did not create. The op's own id is `operationId`, so a retry replays.
+ */
+export async function appendAgentDraftOp(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string; name?: string; op: ChangesetOpInput },
+): Promise<{ changesetId: string; opCount: number }> {
+  requireLogicalId(input.operationId, "operationId");
+  requireLogicalId(input.changesetId, "changesetId");
+  if (!(await requireOwnChangeset(ctx, access, input.changesetId))) {
+    await createChangeset(ctx, access, {
+      operationId: newLogicalId(),
+      changesetId: input.changesetId,
+      name: input.name ?? DEFAULT_DRAFT_NAME,
+    });
+  }
+  await appendChangesetOp(ctx, access, {
+    operationId: input.operationId,
+    changesetId: input.changesetId,
+    op: input.op,
+  });
+  const changeset = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
+    .first();
+  return { changesetId: input.changesetId, opCount: changeset?.opCount ?? 0 };
+}
+
+/**
+ * `drafts.publish`: publishes a changeset this agent created, through the same re-check a member's
+ * publish runs (`CONFLICT` `stale`, `ACCESS_LOST`). A retry with the same `operationId` replays.
+ */
+export async function publishAgentDraft(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; changesetId: string },
+) {
+  if (!(await requireOwnChangeset(ctx, access, input.changesetId))) {
+    throw appError("NOT_FOUND", "Changeset not found");
+  }
+  return await publishChangeset(ctx, access, input);
 }
