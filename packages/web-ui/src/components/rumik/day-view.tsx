@@ -83,10 +83,10 @@ const isPriority = (value: number): value is Priority =>
   Number.isInteger(value) && value >= 0 && value <= 4;
 
 /** Turns day groups of the sync layer into the rows `DayView` draws. */
-export function toDayViewGroups<T extends DayViewSource, G extends { id: string; items: T[] }>(
+export function toDayViewGroups<G extends { id: string; items: DayViewSource[] }>(
   groups: readonly G[],
   headingOf: (group: G) => string,
-  onOpen: (item: T) => void,
+  onOpen: (item: G["items"][number]) => void,
 ): DayViewGroup[] {
   return groups.map((group) => ({
     id: group.id,
