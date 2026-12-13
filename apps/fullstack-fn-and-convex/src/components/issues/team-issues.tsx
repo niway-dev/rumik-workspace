@@ -9,6 +9,7 @@ import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import {
   copyIssueBranch,
   isCopyBranchShortcut,
+  leasesByIssue,
   useAutoStartOnBranchCopy,
   useReplicaRows,
   useScopeReady,
@@ -16,6 +17,7 @@ import {
   useWarmScope,
 } from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import type { IssueLeaseView } from "@rumik/sync-react";
 import {
   Button,
   DraftBar,
@@ -56,7 +58,14 @@ export type Layout = "board" | "list";
 
 export type TeamIssuesProps = {
   workspaceId: string;
-  team: { teamId: string; name: string; key: string; defaultStatusId: string | null };
+  team: {
+    teamId: string;
+    name: string;
+    key: string;
+    defaultStatusId: string | null;
+    /** The caller's role in the team (`listTeams`); a lead may force-release a lease. */
+    myRole?: "lead" | "member" | null;
+  };
   /** `owner` or `admin`: may read a team they have not joined, through the live queries. */
   isAdmin: boolean;
   layout: Layout;
@@ -80,6 +89,10 @@ type TeamData = {
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
   peeked: IssueLike | null | undefined;
+  /** Live leases by issue id, from the replica's `issueLease` rows (empty on the live path). */
+  leases: Map<string, IssueLeaseView>;
+  /** The caller's member id; `""` until `getWorkspace` answers. */
+  memberId: string;
 };
 
 type Writes = {
@@ -155,6 +168,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const wsProjects = useReplicaRows("projects", { scopeKey: "ws" });
   const teamProjects = useReplicaRows("projects", { scopeKey: scope });
   const memberRows = useReplicaRows("members", { scopeKey: "ws" });
+  const leaseRows = useReplicaRows("issueLeases", { scopeKey: scope });
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
 
   const loading =
@@ -169,6 +183,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
       wsProjects,
       teamProjects,
       memberRows,
+      leaseRows,
     ].some((rows) => rows === undefined);
 
   const data = useMemo<TeamData>(() => {
@@ -200,6 +215,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
           ? workspace.data.branchNameTemplate
           : null,
       peeked: peek === undefined || loading ? undefined : byToken(peek),
+      leases: leasesByIssue(leaseRows, Date.now()),
+      memberId: me.data?.me.memberId ?? "",
     };
   }, [
     loading,
@@ -212,6 +229,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
     wsProjects,
     teamProjects,
     memberRows,
+    leaseRows,
+    me.data,
   ]);
 
   const statusesRef = useRef(data.statuses);
@@ -305,6 +324,9 @@ function LiveTeam(props: TeamIssuesProps) {
       ),
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
+      // The live path (an admin outside the team) reads no replica, so it shows no lease chip.
+      leases: new Map<string, IssueLeaseView>(),
+      memberId: workspaceInfo.data?.me.memberId ?? "",
     }),
     [
       statuses,
@@ -338,6 +360,7 @@ function isTyping(target: EventTarget | null): boolean {
 function TeamIssuesView({
   workspaceId,
   team,
+  isAdmin,
   layout,
   peek,
   onSearchChange,
@@ -388,6 +411,29 @@ function TeamIssuesView({
 
   const peekIssue = peek === undefined ? undefined : data.peeked;
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
+
+  // The chip hides itself at expiry; the Release action must not outlive it either.
+  const peekLease = peekIssue == null ? null : (data.leases.get(peekIssue.id) ?? null);
+  // The server decides (admin, the team's lead or the delegating member); this only hides a button
+  // that would be refused.
+  const canRelease =
+    peekLease !== null &&
+    peekLease.expiresAt > Date.now() &&
+    (isAdmin || team.myRole === "lead" || peekLease.onBehalfOfMemberId === data.memberId);
+  const releaseLeaseMutation = useMutation(api.issues.releaseLease);
+  const releaseLease = async () => {
+    if (peekIssue == null) return;
+    try {
+      await releaseLeaseMutation({
+        workspaceId,
+        issueId: peekIssue.id,
+        operationId: newLogicalId(),
+      });
+      toast.success("Lease released");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
 
   // The same `formatBranchName` as desktop, CLI and MCP. A draft issue has no key, so no branch yet.
   const copyBranch = async () => {
@@ -593,12 +639,14 @@ function TeamIssuesView({
           ) : layout === "list" ? (
             <IssueList
               columns={columns}
+              leases={data.leases}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
             />
           ) : (
             <Board
               columns={columns}
+              leases={data.leases}
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
               onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
@@ -615,6 +663,9 @@ function TeamIssuesView({
             draftMode={draftMode}
             readOnly={readOnly}
             warm={warm}
+            lease={peekLease}
+            canRelease={canRelease}
+            onRelease={releaseLease}
             statuses={data.statuses}
             labels={data.labels}
             members={data.members}

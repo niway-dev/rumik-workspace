@@ -1,8 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import type { IssueLeaseView } from "@rumik/sync-react";
 import { IssueRow, StatusGlyph } from "@rumik/web-ui";
 
 import { isSelected, openTokenOf, type BoardColumn } from "@/lib/issue-board";
+import { leaseChipOf } from "@/lib/replica-issues";
 
 const styles = stylex.create({
   list: {
@@ -36,12 +38,14 @@ const styles = stylex.create({
 
 type Props = {
   columns: BoardColumn[];
+  /** Live leases by issue id: a row shows the agent that holds its issue. */
+  leases: Map<string, IssueLeaseView>;
   selectedKey: string | undefined;
   onOpen(key: string): void;
 };
 
 /** The same columns as the board, grouped by status; a group with no rows is hidden. */
-export function IssueList({ columns, selectedKey, onOpen }: Props) {
+export function IssueList({ columns, leases, selectedKey, onOpen }: Props) {
   return (
     <div {...stylex.props(styles.list)}>
       {columns
@@ -77,6 +81,7 @@ export function IssueList({ columns, selectedKey, onOpen }: Props) {
                   edited={item.edited}
                   unsynced={item.unsynced}
                   selected={isSelected(item, selectedKey)}
+                  lease={leaseChipOf(leases.get(item.id))}
                   onOpen={() => {
                     const token = openTokenOf(item);
                     if (token !== null) onOpen(token);

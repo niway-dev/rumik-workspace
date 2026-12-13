@@ -10,9 +10,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  LeaseChip,
   PriorityIcon,
   StatusGlyph,
   priorityName,
+  type LeaseChipProps,
   type Priority,
 } from "@rumik/web-ui";
 import { DescriptionSection } from "./description-section";
@@ -87,6 +89,7 @@ export type IssuePatch = { statusId?: string; priority?: number };
 export function IssuePeek({
   workspaceId,
   item,
+  lease,
   statuses,
   onChange,
   onCopyBranch,
@@ -102,6 +105,8 @@ export function IssuePeek({
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
   item: ItemView;
+  /** An agent holds the issue: shown read-only, the desktop has no Release action. */
+  lease?: LeaseChipProps | null;
   statuses: StatusView[];
   onChange(patch: IssuePatch): void;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
@@ -255,6 +260,15 @@ export function IssuePeek({
               </DropdownMenuContent>
             </DropdownMenu>
           </dd>
+
+          {lease ? (
+            <>
+              <dt {...stylex.props(styles.label)}>Held by</dt>
+              <dd {...stylex.props(styles.value)}>
+                <LeaseChip {...lease} runUrlMode="text" expanded />
+              </dd>
+            </>
+          ) : null}
 
           <dt {...stylex.props(styles.label)}>Assignee</dt>
           <dd {...stylex.props(styles.value)}>

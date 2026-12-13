@@ -1,6 +1,12 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueKeyOf, type IssueLike, type LabelRow, type MemberRow } from "@rumik/sync-react";
-import type { Priority, StatusCategory } from "@rumik/web-ui";
+import {
+  issueKeyOf,
+  type IssueLeaseView,
+  type IssueLike,
+  type LabelRow,
+  type MemberRow,
+} from "@rumik/sync-react";
+import type { LeaseChipProps, Priority, StatusCategory } from "@rumik/web-ui";
 
 /** Pure joins from replica rows to what the issue screens draw. Nothing here reads a store. */
 
@@ -254,5 +260,19 @@ export function withDraftedPatch(
     assigneeMemberId,
     assigneeName:
       assigneeMemberId === null ? null : (ctx.membersById.get(assigneeMemberId) ?? "Former member"),
+  };
+}
+
+/**
+ * The lease chip's props for an issue held by an agent. The desktop never opens the run URL (the app
+ * has no opener) and has no Release action: the URL is copyable text, and a release is a web action.
+ */
+export function leaseChipOf(lease: IssueLeaseView | undefined): LeaseChipProps | null {
+  if (lease === undefined) return null;
+  return {
+    agentName: lease.agentName,
+    expiresAt: lease.expiresAt,
+    runUrl: lease.runUrl,
+    runUrlMode: "text",
   };
 }

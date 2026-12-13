@@ -9,6 +9,7 @@ import {
   copyIssueBranch,
   draftSummary,
   isCopyBranchShortcut,
+  leasesByIssue,
   mergeOps,
   publishFailureCopy,
   useAutoStartOnBranchCopy,
@@ -43,6 +44,7 @@ import {
   lookups,
   orderStatuses,
   toIssueLike,
+  leaseChipOf,
   toItemView,
   toLabelRows,
   toMemberRows,
@@ -215,6 +217,8 @@ export function TeamIssuesScreen({
   const statusRows = useReplicaRows("statuses");
   const teamIssues = useReplicaRows("issues", { scopeKey });
   const allIssues = useReplicaRows("issues");
+  // Every warm scope's lease rows: search results and the peek can show another team's issue.
+  const leaseRows = useReplicaRows("issueLeases");
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -293,6 +297,9 @@ export function TeamIssuesScreen({
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
+
+  // The chip ticks on its own, but the set of live leases is recomputed with the replica rows.
+  const leases = useMemo(() => leasesByIssue(leaseRows ?? [], Date.now()), [leaseRows]);
 
   // The peek can open a search result of another team, so it resolves against every issue.
   const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
@@ -542,6 +549,7 @@ export function TeamIssuesScreen({
   // Board and list clicks stay in the tab; a result of the search focuses the tab that shows the
   // issue; mod-click and middle click always open another tab.
   const itemProps = (item: CardItem, fromSearch = false) => ({
+    lease: leaseChipOf(leases.get(item.id)),
     issueKey: item.issueKey,
     title: item.title,
     statusCategory: item.statusCategory,
@@ -704,6 +712,7 @@ export function TeamIssuesScreen({
           key={peekItem.id}
           workspaceId={workspace?.id ?? null}
           item={peekItem}
+          lease={leaseChipOf(leases.get(peekItem.id))}
           statuses={peekStatuses}
           onChange={(patch) => void change(peekItem, patch)}
           onCopyBranch={() => void copyBranch()}

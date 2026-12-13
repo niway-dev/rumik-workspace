@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
+import { Bot, ChevronsUpDown, CircleDot, Home, ListTree, Lock, Plus, Settings } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   DropdownMenu,
@@ -65,7 +65,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const base = `/w/${slug}`;
   const link = (
     label: string,
-    to: "/w/$slug" | "/w/$slug/teams" | "/w/$slug/settings/members",
+    to: "/w/$slug" | "/w/$slug/teams" | "/w/$slug/settings/members" | "/w/$slug/settings/agents",
     icon: SidebarItemProps["icon"],
     path: string,
   ): SidebarItemProps => ({
@@ -133,19 +133,21 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     },
   ];
   if (draftItems.length > 0) sections.push({ label: "Private drafts", items: draftItems });
+  // Agents belong to the member, not the workspace: every member reaches Settings → Agents.
+  const workspaceItems: SidebarItemProps[] = [
+    link("Agents", "/w/$slug/settings/agents", <Bot size={14} />, `${base}/settings/agents`),
+  ];
   if (isAdmin) {
-    sections.push({
-      label: "Workspace",
-      items: [
-        link(
-          "Settings",
-          "/w/$slug/settings/members",
-          <Settings size={14} />,
-          `${base}/settings/members`,
-        ),
-      ],
-    });
+    workspaceItems.unshift(
+      link(
+        "Settings",
+        "/w/$slug/settings/members",
+        <Settings size={14} />,
+        `${base}/settings/members`,
+      ),
+    );
   }
+  sections.push({ label: "Workspace", items: workspaceItems });
 
   return (
     <RumikSidebar

@@ -36,6 +36,8 @@
     "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark",
+    "agentsLabel": "Agents and keys",
+    "agentsHint": "Create agents and mint their API keys on the web. Open this address in your browser; the desktop app only shows them.",
     "storageHint": "Saved locally — nothing leaves this device."
   },
   "tray": {
