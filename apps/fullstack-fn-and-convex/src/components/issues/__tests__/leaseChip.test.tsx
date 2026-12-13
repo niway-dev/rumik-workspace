@@ -5,8 +5,17 @@ import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_SCOPE, issueRow, renderInSync, row, seedWarmTeam, team } from "./replicaFixtures";
 
 const mutate = vi.fn(async () => ({ released: true }));
+// The signed-in member's id arrives through the workspace query; `undefined` is "still loading".
+let meMemberId: string | undefined;
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: undefined, error: null, isFetching: false }),
+  useQuery: (options: { queryKey: unknown[] }) => ({
+    data:
+      meMemberId !== undefined && options.queryKey[1] === "workspaces:getWorkspace"
+        ? { me: { memberId: meMemberId } }
+        : undefined,
+    error: null,
+    isFetching: false,
+  }),
 }));
 vi.mock("convex/react", () => ({ useMutation: () => mutate }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -50,7 +59,10 @@ async function seed(leases: ReturnType<typeof leaseRow>[]) {
   return store;
 }
 
-beforeEach(() => mutate.mockClear());
+beforeEach(() => {
+  mutate.mockClear();
+  meMemberId = undefined;
+});
 
 describe("the lease chip from the replica", () => {
   it.each(["board", "list"] as const)(
@@ -107,6 +119,21 @@ describe("the lease in the peek", () => {
   it("offers no Release to a plain member who is not the delegator", async () => {
     const store = await seed([leaseRow("i1", holder())]);
     renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
+    expect((await screen.findAllByText("Claude Code")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Release lease" })).not.toBeInTheDocument();
+  });
+
+  it("offers Release to the delegating member, and never while the member id is unknown", async () => {
+    meMemberId = "m-me";
+    const store = await seed([leaseRow("i1", holder({ onBehalfOfMemberId: "m-me" }))]);
+    const first = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
+    expect(await screen.findByRole("button", { name: "Release lease" })).toBeInTheDocument();
+    first.unmount();
+
+    // A row with no delegator and a member id that has not loaded are both "": they never match.
+    meMemberId = undefined;
+    const bare = await seed([leaseRow("i1", holder({ onBehalfOfMemberId: undefined }))]);
+    renderInSync(<TeamIssues {...props} peek="NIW-1" />, bare);
     expect((await screen.findAllByText("Claude Code")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Release lease" })).not.toBeInTheDocument();
   });

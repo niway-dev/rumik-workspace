@@ -10,7 +10,8 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
  * True when `value` is an absolute `https:` URL, or `http:` on `localhost` or `127.0.0.1`, of at
- * most 2048 characters. A run URL is written by an agent and shown to every team reader, so the
+ * most 2048 characters and with no credentials (`https://ci.example.com@evil.example/` reads as one
+ * host and opens another). A run URL is written by an agent and shown to every team reader, so the
  * web checks it again before it becomes a link: `javascript:`, `data:`, `file:` and `tauri:` never do.
  */
 export function isSafeRunUrl(value: string | undefined): value is string {
@@ -21,13 +22,14 @@ export function isSafeRunUrl(value: string | undefined): value is string {
   } catch {
     return false;
   }
+  if (url.username !== "" || url.password !== "") return false;
   return url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
 }
 
 /** "12m left", "<1m left", "1h 5m left"; `null` once the lease has ended. */
 export function formatLeaseTimeLeft(expiresAt: number, now: number): string | null {
   const ms = expiresAt - now;
-  if (ms <= 0) return null;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
   if (ms < 60_000) return "<1m left";
   const minutes = Math.ceil(ms / 60_000);
   if (minutes < 60) return `${minutes}m left`;
@@ -135,13 +137,13 @@ export function LeaseChip({
             run
           </a>
         ) : null}
-        {runUrl !== undefined && runUrlMode === "text" ? (
+        {safe !== undefined && runUrlMode === "text" ? (
           <button
             type="button"
-            title={runUrl}
+            title={safe}
             onClick={(event) => {
               stop(event);
-              void navigator.clipboard?.writeText(runUrl);
+              void navigator.clipboard?.writeText(safe);
             }}
             {...stylex.props(styles.copy)}
           >
@@ -149,9 +151,7 @@ export function LeaseChip({
           </button>
         ) : null}
       </Chip>
-      {expanded && runUrl !== undefined && (runUrlMode === "text" || safe !== undefined) ? (
-        <span {...stylex.props(styles.url)}>{runUrl}</span>
-      ) : null}
+      {expanded && safe !== undefined ? <span {...stylex.props(styles.url)}>{safe}</span> : null}
     </span>
   );
 }

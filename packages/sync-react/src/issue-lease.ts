@@ -30,7 +30,7 @@ export function leasesByIssue(
     if (archivedAt !== undefined || !isString(issueId)) continue;
     if (typeof holder !== "object" || holder === null) continue;
     const { agentName, expiresAt, runUrl, onBehalfOfMemberId } = holder as Record<string, unknown>;
-    if (!isString(agentName) || typeof expiresAt !== "number" || expiresAt <= now) continue;
+    if (!isString(agentName) || typeof expiresAt !== "number" || !(expiresAt > now)) continue;
     out.set(issueId, {
       agentName,
       expiresAt,

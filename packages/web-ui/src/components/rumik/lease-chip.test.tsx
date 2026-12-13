@@ -25,6 +25,8 @@ describe("isSafeRunUrl", () => {
     "not a url",
     "",
     `https://example.com/${"a".repeat(2048)}`,
+    "https://ci.example.com@evil.example/run",
+    "https://user:secret@ci.example.com/run",
   ])("refuses %s", (url) => expect(isSafeRunUrl(url)).toBe(false));
 
   it("refuses an absent URL", () => expect(isSafeRunUrl(undefined)).toBe(false));
@@ -74,6 +76,12 @@ describe("LeaseChip", () => {
       expect(screen.queryByText(runUrl)).not.toBeInTheDocument();
     },
   );
+
+  it("shows no copy button for an unsafe run URL on the desktop", () => {
+    render(<LeaseChip {...base} runUrl="javascript:alert(1)" runUrlMode="text" expanded />);
+    expect(screen.queryByRole("button", { name: "Copy run URL" })).not.toBeInTheDocument();
+    expect(screen.queryByText("javascript:alert(1)")).not.toBeInTheDocument();
+  });
 
   it("shows the desktop run URL as copyable text, never as a link", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

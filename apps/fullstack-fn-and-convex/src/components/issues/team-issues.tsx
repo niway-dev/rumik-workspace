@@ -419,7 +419,10 @@ function TeamIssuesView({
   const canRelease =
     peekLease !== null &&
     peekLease.expiresAt > Date.now() &&
-    (isAdmin || team.myRole === "lead" || peekLease.onBehalfOfMemberId === data.memberId);
+    (isAdmin ||
+      team.myRole === "lead" ||
+      // An empty id is "not loaded yet" or "no delegator on the row": it never matches.
+      (data.memberId !== "" && peekLease.onBehalfOfMemberId === data.memberId));
   const releaseLeaseMutation = useMutation(api.issues.releaseLease);
   const releaseLease = async () => {
     if (peekIssue == null) return;

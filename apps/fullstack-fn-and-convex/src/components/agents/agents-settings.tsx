@@ -69,7 +69,10 @@ export function AgentsSettings({ workspaceId }: { workspaceId: string }) {
     <AgentsView
       agents={agents.data as AgentView[]}
       teams={teams}
-      renderKeys={(agent) => <AgentKeys workspaceId={workspaceId} agent={agent} teams={teams} />}
+      // Key rows name every team, also one the member has left since minting.
+      renderKeys={(agent) => (
+        <AgentKeys workspaceId={workspaceId} agent={agent} teams={teamRows.data ?? []} />
+      )}
       onCreate={async (name) => {
         await attempt(() => create({ workspaceId, name }));
       }}

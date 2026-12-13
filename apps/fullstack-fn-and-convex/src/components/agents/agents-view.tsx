@@ -145,7 +145,11 @@ export function AgentsView({
         onSubmit={() => {
           const trimmed = name.trim();
           if (trimmed === "") return;
-          void onCreate(trimmed).then(() => setName(""));
+          // A failed create already toasted; keep the typed name for another try.
+          void onCreate(trimmed).then(
+            () => setName(""),
+            () => undefined,
+          );
         }}
       >
         <Field>
@@ -454,7 +458,10 @@ export function MintKeyDialog({ agent, teams, onMint, onClose }: MintDialogProps
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  void navigator.clipboard.writeText(minted.key).then(() => setCopied(true));
+                  void navigator.clipboard?.writeText(minted.key).then(
+                    () => setCopied(true),
+                    () => undefined,
+                  );
                 }}
               >
                 {copied ? "Copied" : "Copy"}
