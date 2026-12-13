@@ -16,6 +16,7 @@ import {
   op,
   setup as baseSetup,
   warm,
+  warmCurrent,
   type FakeTransport,
 } from "./helpers";
 
@@ -84,6 +85,28 @@ describe.each(stores)("sync schema upgrade guard (%s)", (_name, makeStore) => {
     serve(transport, ["ws"]);
     await engine.syncOnce();
     expect(transport.bootstraps).toEqual([]);
+    expect(await recorded(store, "ws")).toEqual(syncedTables());
+  });
+
+  it("does not bootstrap a scope that already records this build's whole set", async () => {
+    const { store, transport, engine } = setup();
+    await warmCurrent(store, 1, { ws: 5 });
+    serve(transport, ["ws"]);
+    await engine.syncOnce();
+    expect(transport.bootstraps).toEqual([]);
+    expect(await recorded(store, "ws")).toEqual(syncedTables());
+  });
+
+  it("backfills a legacy scope (cursor, no record) for the layer 5 tables", async () => {
+    // Layer 5 added `views` and `memberPrefs`; every pre-5 client held the legacy set.
+    expect(syncedTables()).toEqual(expect.arrayContaining(["views", "memberPrefs"]));
+    expect(LEGACY_SYNCED_TABLES).not.toContain("views");
+    expect(LEGACY_SYNCED_TABLES).not.toContain("memberPrefs");
+    const { store, transport, engine } = setup();
+    await warm(store, 1, { ws: 5 });
+    serve(transport, ["ws"]);
+    await engine.syncOnce();
+    expect(transport.bootstraps).toEqual([{ scopeKey: "ws" }]);
     expect(await recorded(store, "ws")).toEqual(syncedTables());
   });
 

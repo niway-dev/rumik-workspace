@@ -10,6 +10,7 @@ import {
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { createSyncEngine } from "../engine";
+import { SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 
 export { TransportError, MemoryLocalStore };
 
@@ -135,6 +136,32 @@ export async function warm(
   await store.setAccessState({ accessVersion, scopes: Object.keys(scopes) });
   for (const [scopeKey, seq] of Object.entries(scopes)) {
     await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey, seq } });
+  }
+}
+
+/**
+ * Like {@link warm}, and records that each scope holds this build's whole synced table set, as a
+ * finished snapshot of this build does: the upgrade guard then has nothing to backfill.
+ */
+export async function warmCurrent(
+  store: MemoryLocalStore,
+  accessVersion: number,
+  scopes: Record<string, number>,
+) {
+  await warm(store, accessVersion, scopes);
+  for (const scopeKey of Object.keys(scopes)) {
+    await store.applyBatch({
+      upserts: [
+        {
+          table: SYNC_SCHEMA_TABLE,
+          id: scopeKey,
+          scopeKey,
+          rev: 0,
+          data: { tables: syncedTables() },
+        },
+      ],
+      deletes: [],
+    });
   }
 }
 

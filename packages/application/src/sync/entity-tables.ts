@@ -16,6 +16,8 @@ export const ENTITY_TABLES: Record<string, string> = {
   changeset: "changesets",
   issueLease: "issueLeases",
   changesetOp: "changesetOps",
+  view: "views",
+  memberPrefs: "memberPrefs",
 };
 
 /**

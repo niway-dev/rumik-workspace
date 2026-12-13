@@ -51,6 +51,13 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "agents:listAgentKeys": "governance",
   "agents:revokeAgentKey": "governance",
   "issues:releaseLease": "governance",
+  // Saved views and preferences are a member's own settings (never an agent's); every write is
+  // member-only like governance, and the read of a team's views is `content`.
+  "views:createView": "governance",
+  "views:updateView": "governance",
+  "views:archiveView": "governance",
+  "views:moveView": "governance",
+  "memberPrefs:updateMemberPrefs": "governance",
 
   // ---- Public functions: content. Plain reads and writes of the work itself (issues, projects,
   // bodies, comments, changesets) and of the data an agent needs to read it (sync, workspace and
@@ -59,6 +66,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "teams:listTeams": "content",
   "statuses:listStatuses": "content",
   "labels:listLabels": "content",
+  "views:listTeamViews": "content",
   "projects:listProjects": "content",
   "projects:createProject": "content",
   "projects:updateProject": "content",
@@ -95,6 +103,11 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agents:listAgentKeys": "governance",
   "model/agents:revokeAgentKey": "governance",
   "model/leases:releaseLease": "governance",
+  "model/views:createView": "governance",
+  "model/views:updateView": "governance",
+  "model/views:archiveView": "governance",
+  "model/views:moveView": "governance",
+  "model/memberPrefs:updateMemberPrefs": "governance",
   "model/members:listMembers": "governance",
   "model/members:updateMemberRole": "governance",
   "model/members:suspendMember": "governance",
@@ -133,6 +146,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/teams:listTeams": "content",
   "model/statuses:listStatuses": "content",
   "model/labels:listLabels": "content",
+  "model/views:listTeamViews": "content",
   "model/projects:listProjects": "content",
   "model/projects:createProject": "content",
   "model/projects:updateProject": "content",

@@ -13,6 +13,8 @@ export const ROOT_KINDS = {
   issue: { table: "issues" },
   changeset: { table: "changesets" }, // changesetOps ride as entityKind "changesetOp"
   issueLease: { table: "issueLeases" }, // sibling of its issue, in the issue's team scope
+  view: { table: "views" }, // `user:` scope (private) or `team:` scope (shared with the team)
+  memberPrefs: { table: "memberPrefs" }, // one row per member, `user:` scope, id = member id
   // invitations and teamJoinRequests are serverOnly: never synced, so no root kind. `agents` keep
   // their `user:` scope key but are not synced yet (layer 8a), so they are no root kind either.
 } as const satisfies Record<string, { table: TableNames }>;
@@ -22,8 +24,8 @@ export type RootKind = keyof typeof ROOT_KINDS;
 /** The tables `bootstrapScope` reads for each scope kind, in page order. */
 export const BOOTSTRAP_TABLES = {
   ws: ["workspaces", "members", "teams", "externalIdentities", "labels", "projects"],
-  team: ["teamMembers", "statuses", "labels", "projects", "issues", "issueLeases"],
-  user: ["changesets", "changesetOps"],
+  team: ["teamMembers", "statuses", "labels", "projects", "issues", "issueLeases", "views"],
+  user: ["changesets", "changesetOps", "views", "memberPrefs"],
 } as const satisfies Record<string, readonly TableNames[]>;
 
 export function isRootKind(value: string): value is RootKind {

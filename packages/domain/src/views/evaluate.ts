@@ -41,7 +41,7 @@ function categoryOf(ctx: EvalContext, statusId: string): StatusCategory | undefi
   if (source instanceof Map) return source.get(statusId);
   const record = source as Readonly<Record<string, StatusCategory>>;
   // Own keys only: a status id such as "constructor" must not resolve through the prototype.
-  return Object.hasOwn(record, statusId) ? record[statusId] : undefined;
+  return Object.prototype.hasOwnProperty.call(record, statusId) ? record[statusId] : undefined;
 }
 
 function hasActiveLease(issue: EvalIssue, ctx: EvalContext): boolean {

@@ -255,6 +255,42 @@ export default defineSchema({
     .index("by_changeset_seq", ["changesetId", "seq"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  /**
+   * A saved view of issues: private (`user:<memberId>` scope) or shared with a team (`team:<id>`
+   * scope, with `teamId`). `filters` and `display` are the closed schemas of `@rumik/domain/views`,
+   * validated by the writers; a row from a newer build may hold filters this build cannot read.
+   */
+  views: defineTable({
+    ...rootFields,
+    teamId: v.optional(v.string()),
+    name: v.string(),
+    filters: v.any(),
+    display: v.any(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  /**
+   * One row per member in their own `user:<memberId>` scope; its `id` is the member id, and the
+   * server upserts it by (`workspaceId`, `memberId`) so two devices cannot create two rows.
+   */
+  memberPrefs: defineTable({
+    ...rootFields,
+    memberId: v.string(),
+    autoStartOnBranchCopy: v.optional(v.boolean()),
+    /** An IANA zone name. */
+    timezone: v.optional(v.string()),
+    /** 1 Monday to 7 Sunday. */
+    weekStartsOn: v.optional(v.number()),
+    /** Ordered view refs, at most 50 (`@rumik/domain/views`). */
+    pins: v.array(v.any()),
+    /** Team id to view ref. */
+    defaultViewsByTeam: v.record(v.string(), v.any()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_member", ["workspaceId", "memberId"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
   // Children of an issue root: no `scopeKey` of their own, they inherit the root's (policy `child`).
   bodies: defineTable({
     id: v.string(),
