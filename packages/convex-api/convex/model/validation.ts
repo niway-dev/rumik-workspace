@@ -31,6 +31,17 @@ export function validateUppercaseKey(value: string, field: string): string {
   return value;
 }
 
+/** `DOC-N` keys belong to the docs bank, so no issue prefix may be `DOC`. */
+export const RESERVED_ISSUE_PREFIXES: readonly string[] = ["DOC"];
+
+export function validateIssuePrefix(value: string, field: string): string {
+  const prefix = validateUppercaseKey(value, field);
+  if (RESERVED_ISSUE_PREFIXES.includes(prefix)) {
+    throw appError("VALIDATION", `${field} "${prefix}" is reserved for documents`, { field });
+  }
+  return prefix;
+}
+
 /** An unknown IANA zone makes `Intl.DateTimeFormat` throw a `RangeError`. */
 export function validateTimezone(value: string): string {
   try {

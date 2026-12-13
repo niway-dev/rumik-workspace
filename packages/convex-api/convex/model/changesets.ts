@@ -14,6 +14,7 @@ import {
   type IssueCreateInput,
   type IssuePatch,
 } from "./issues";
+import { MAX_BODY_BYTES } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 
@@ -95,6 +96,7 @@ const CREATE_FIELDS: Record<string, FieldSpec> = {
   startDate: { type: "string", nullable: false },
   dueDate: { type: "string", nullable: false },
   sortKey: { type: "string", nullable: false },
+  specDocId: { type: "string", nullable: false },
 };
 const CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
   issueId: { type: "string", nullable: false },
@@ -109,7 +111,35 @@ const UPDATE_FIELDS: Record<string, FieldSpec> = {
   estimate: { type: "number", nullable: true },
   startDate: { type: "string", nullable: true },
   dueDate: { type: "string", nullable: true },
+  specDocId: { type: "string", nullable: true },
 };
+
+// A doc op's `contentJson` is the whole ProseMirror document as JSON text (never a nested object:
+// Convex nests at most 16 levels), at most `MAX_BODY_BYTES`. Publishing doc ops is layer 7.5.
+const DOC_CREATE_FIELDS: Record<string, FieldSpec> = {
+  title: { type: "string", nullable: false },
+  folderId: { type: "string", nullable: false },
+  icon: { type: "string", nullable: false },
+  tags: { type: "strings", nullable: false },
+  status: { type: "string", nullable: false },
+  contentJson: { type: "string", nullable: false },
+};
+const DOC_CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
+  docId: { type: "string", nullable: false },
+  ...DOC_CREATE_FIELDS,
+};
+const DOC_UPDATE_FIELDS: Record<string, FieldSpec> = {
+  ...DOC_CREATE_FIELDS,
+  folderId: { type: "string", nullable: true },
+  icon: { type: "string", nullable: true },
+};
+
+function checkDocContent(patch: Record<string, unknown>): void {
+  const json = patch.contentJson;
+  if (typeof json === "string" && new TextEncoder().encode(json).length > MAX_BODY_BYTES) {
+    throw appError("VALIDATION", "patch.contentJson is larger than 512 KB", { field: "patch" });
+  }
+}
 
 function fieldMatches(value: unknown, spec: FieldSpec): boolean {
   if (value === null) return spec.nullable;
@@ -134,7 +164,7 @@ function checkFields(patch: Record<string, unknown>, fields: Record<string, Fiel
 /** The op's shape and its own rules (no reads); returns the row fields. */
 function checkOpShape(op: ChangesetOpInput): Pick<
   ChangesetOp,
-  "opType" | "targetId" | "targetScopeKey" | "patch"
+  "opType" | "targetKind" | "targetId" | "targetScopeKey" | "patch"
 > & {
   baseRev?: number;
   unknownBase?: true;
@@ -142,9 +172,10 @@ function checkOpShape(op: ChangesetOpInput): Pick<
   if (!(OP_TYPES as readonly string[]).includes(op.opType)) {
     throw appError("VALIDATION", "opType must be create, update or archive", { field: "opType" });
   }
-  if (op.targetKind !== "issue") {
-    throw appError("VALIDATION", 'targetKind must be "issue"', { field: "targetKind" });
+  if (op.targetKind !== "issue" && op.targetKind !== "doc") {
+    throw appError("VALIDATION", 'targetKind must be "issue" or "doc"', { field: "targetKind" });
   }
+  const targetKind = op.targetKind;
   if (!isLogicalId(op.targetId)) {
     throw appError("VALIDATION", "targetId must be a UUIDv7", { field: "targetId" });
   }
@@ -176,7 +207,29 @@ function checkOpShape(op: ChangesetOpInput): Pick<
   const patch = op.patch;
   if (!isPlainObject(patch))
     throw appError("VALIDATION", "patch must be an object", { field: "patch" });
-  if (opType === "create") {
+  if (targetKind === "doc") {
+    if (opType === "create") {
+      for (const key of ["docId", "title"]) {
+        if (typeof patch[key] !== "string") {
+          throw appError("VALIDATION", `A create patch needs ${key}`, { field: "patch" });
+        }
+      }
+      checkFields(patch, DOC_CREATE_PATCH_FIELDS);
+      if (patch.docId !== op.targetId) {
+        throw appError("VALIDATION", "patch.docId must equal targetId", { field: "patch" });
+      }
+    } else if (opType === "update") {
+      if (Object.keys(patch).length === 0) {
+        throw appError("VALIDATION", "An update patch must change at least one field", {
+          field: "patch",
+        });
+      }
+      checkFields(patch, DOC_UPDATE_FIELDS);
+    } else if (Object.keys(patch).length !== 0) {
+      throw appError("VALIDATION", "An archive patch must be empty", { field: "patch" });
+    }
+    checkDocContent(patch);
+  } else if (opType === "create") {
     for (const key of ["issueId", "teamId", "title"]) {
       if (typeof patch[key] !== "string") {
         throw appError("VALIDATION", `A create patch needs ${key}`, { field: "patch" });
@@ -206,6 +259,7 @@ function checkOpShape(op: ChangesetOpInput): Pick<
   }
   return {
     opType,
+    targetKind,
     targetId: op.targetId,
     targetScopeKey: op.targetScopeKey,
     patch,
@@ -214,19 +268,39 @@ function checkOpShape(op: ChangesetOpInput): Pick<
   };
 }
 
-/** The target scope must be a team scope the caller writes; a missing team is `NOT_FOUND`. */
-async function requireWritableTarget(ctx: ReadCtx, access: Access, targetScopeKey: string) {
+/**
+ * An issue op's target scope must be a team scope the caller writes; a doc op's may also be `ws`.
+ * A missing team is `NOT_FOUND`.
+ */
+async function requireWritableTarget(
+  ctx: ReadCtx,
+  access: Access,
+  targetScopeKey: string,
+  targetKind: string,
+) {
   let teamId: string | null = null;
+  let isWorkspace = false;
   try {
     const parsed = parseScopeKey(targetScopeKey);
     if (parsed.kind === "team") teamId = parsed.teamId;
+    isWorkspace = parsed.kind === "ws";
   } catch {
     teamId = null;
   }
+  if (isWorkspace && targetKind === "doc") {
+    if (!canWrite(access, targetScopeKey)) {
+      throw appError("FORBIDDEN", "No write access to the workspace");
+    }
+    return;
+  }
   if (teamId === null) {
-    throw appError("VALIDATION", "targetScopeKey must be a team scope", {
-      field: "targetScopeKey",
-    });
+    throw appError(
+      "VALIDATION",
+      targetKind === "doc"
+        ? "targetScopeKey must be the workspace or a team scope"
+        : "targetScopeKey must be a team scope",
+      { field: "targetScopeKey" },
+    );
   }
   const team = await loadTeam(ctx, access, teamId);
   if (!canWrite(access, scopeKey.team(team.id))) {
@@ -307,7 +381,7 @@ export async function appendChangesetOp(
   input: { operationId: string; changesetId: string; op: ChangesetOpInput },
 ): Promise<{ seq: number }> {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
-  await requireWritableTarget(ctx, access, input.op.targetScopeKey);
+  await requireWritableTarget(ctx, access, input.op.targetScopeKey, input.op.targetKind);
   const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
     kind: "update",
     entityKind: "changesetOp",
@@ -327,7 +401,7 @@ export async function appendChangesetOp(
   ) {
     throw appError(
       "VALIDATION",
-      "An update or archive and a create of one issue cannot share a changeset",
+      "An update or archive and a create of one target cannot share a changeset",
       {
         field: "targetId",
       },
@@ -360,7 +434,6 @@ export async function appendChangesetOp(
     scopeKey: changeset.scopeKey,
     changesetId: changeset.id,
     seq,
-    targetKind: "issue" as const,
     createdAt: now,
     createdBy: changeset.createdBy,
     ...fields,
@@ -579,6 +652,14 @@ export async function publishChangeset(
   }
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
+  // A doc op is stored and shown, but publishing one needs the doc merge of layer 7.5.
+  if (ops.some((op) => op.targetKind === "doc")) {
+    throw appError(
+      "VALIDATION",
+      "Publishing a changeset with document operations is not available yet (layer 7.5)",
+      { field: "op" },
+    );
+  }
 
   // Any throw below rolls the whole mutation back, so nothing is published.
   const startRevs = new Map<string, number>();

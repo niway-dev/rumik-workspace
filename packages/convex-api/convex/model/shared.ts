@@ -17,6 +17,10 @@ export type WriteCtx = {
     db: GenericDatabaseWriter<DataModel>;
     appendOperation: (op: AppendOperationInput) => Promise<{ seq: number }>;
     allocateIssueNumber: () => Promise<number>;
+    allocateDocNumber: () => Promise<number>;
+    canWriteDoc: (docId: string) => Promise<boolean>;
+    teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
+    clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
   };
 };

@@ -12,6 +12,7 @@ import {
   validateName,
   validateSlug,
   validateTimezone,
+  validateIssuePrefix,
   validateUppercaseKey,
 } from "./validation";
 
@@ -37,7 +38,7 @@ export async function createWorkspace(
 ): Promise<{ workspaceId: string; slug: string }> {
   const name = validateName(input.name, "name");
   const slug = validateSlug(input.slug);
-  const issuePrefix = validateUppercaseKey(input.issuePrefix, "issuePrefix");
+  const issuePrefix = validateIssuePrefix(input.issuePrefix, "issuePrefix");
   const timezone = validateTimezone(input.timezone);
   const displayName = validateName(input.displayName, "displayName");
   const teamName = validateName(input.firstTeam.name, "firstTeam.name");

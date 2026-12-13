@@ -935,8 +935,10 @@ describe("toRules", () => {
         query: () => ({ withIndex: () => ({ first: async () => root }) }),
       }) as unknown as DatabaseReader;
     const childRules = (root: unknown) =>
-      toRules({ bodies: { mode: "child", rootTable: "issues" } } as unknown as Policy, dbWith(root))
-        .bodies as unknown as (typeof rules)[string];
+      toRules(
+        { bodies: { mode: "child", rootTables: ["issues"] } } as unknown as Policy,
+        dbWith(root),
+      ).bodies as unknown as (typeof rules)[string];
     const child = (workspaceId = WORKSPACE_ID) => ({
       workspaceId,
       rootKind: "issue",
@@ -1055,11 +1057,15 @@ describe("wrappers at runtime", () => {
       argKeys: ["note"],
       dbHasInsert: true,
       sysKeys: [
+        "allocateDocNumber",
         "allocateIssueNumber",
         "appendOperation",
         "bumpAccessVersion",
+        "canWriteDoc",
+        "clearUnreadableSpecDocLinks",
         "db",
         "revokeAgentKeysOfMember",
+        "teamCanReadDoc",
       ],
       teamCount: 1,
     });

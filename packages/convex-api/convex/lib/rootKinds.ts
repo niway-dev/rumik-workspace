@@ -15,6 +15,9 @@ export const ROOT_KINDS = {
   issueLease: { table: "issueLeases" }, // sibling of its issue, in the issue's team scope
   view: { table: "views" }, // `user:` scope (private) or `team:` scope (shared with the team)
   memberPrefs: { table: "memberPrefs" }, // one row per member, `user:` scope, id = member id
+  docFolder: { table: "docFolders" }, // `ws`, `team:` or `user:` scope
+  doc: { table: "docs" }, // a leaf of a folder; its body is a `bodies` child (`rootKind: "doc"`)
+  docGrant: { table: "docGrants" }, // scope `team:<grantee>`: the shell a granted doc paints; online-only body
   // invitations and teamJoinRequests are serverOnly: never synced, so no root kind. `agents` keep
   // their `user:` scope key but are not synced yet (layer 8a), so they are no root kind either.
 } as const satisfies Record<string, { table: TableNames }>;
@@ -23,9 +26,29 @@ export type RootKind = keyof typeof ROOT_KINDS;
 
 /** The tables `bootstrapScope` reads for each scope kind, in page order. */
 export const BOOTSTRAP_TABLES = {
-  ws: ["workspaces", "members", "teams", "externalIdentities", "labels", "projects"],
-  team: ["teamMembers", "statuses", "labels", "projects", "issues", "issueLeases", "views"],
-  user: ["changesets", "changesetOps", "views", "memberPrefs"],
+  ws: [
+    "workspaces",
+    "members",
+    "teams",
+    "externalIdentities",
+    "labels",
+    "projects",
+    "docFolders",
+    "docs",
+  ],
+  team: [
+    "teamMembers",
+    "statuses",
+    "labels",
+    "projects",
+    "issues",
+    "issueLeases",
+    "views",
+    "docFolders",
+    "docs",
+    "docGrants",
+  ],
+  user: ["changesets", "changesetOps", "views", "memberPrefs", "docFolders", "docs"],
 } as const satisfies Record<string, readonly TableNames[]>;
 
 export function isRootKind(value: string): value is RootKind {
@@ -38,7 +61,7 @@ const ISSUE_LEASE_SERVER_FIELDS = ["tokenHash", "expireJobId"] as const;
 /**
  * The logical fields of a row (or of a partial patch) as a client may see them: no `_id` or
  * `_creationTime`; for `members` also no `email` and no `userId` (member privacy holds on the feed,
- * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`.
+ * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`; for `docs` no `otSession.materializeJobId`.
  * `externalIdentities` stay whole. Used for bootstrap rows, `fetchRoot`, the `enter` operation of a
  * scope move and, as a last defense, for every operation patch the feed serves.
  */
@@ -50,6 +73,10 @@ export function toLogicalRow(table: string, row: Record<string, unknown>) {
   }
   if (table === "issueLeases") {
     for (const field of ISSUE_LEASE_SERVER_FIELDS) delete out[field];
+  }
+  if (table === "docs" && typeof out.otSession === "object" && out.otSession !== null) {
+    const { materializeJobId: _job, ...otSession } = out.otSession as Record<string, unknown>;
+    out.otSession = otSession;
   }
   return out;
 }

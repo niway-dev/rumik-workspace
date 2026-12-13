@@ -32,6 +32,7 @@ export type MoveSummary = {
   project?: { dropped: Named };
   sprint?: { dropped: { id: string } };
   assignee?: { dropped: Named };
+  specDoc?: { dropped: { id: string } };
   lease?: { expired: true };
 };
 
@@ -74,7 +75,8 @@ async function assigneeKeepsAccess(
  * refuses the move (`leased`); the issue's lease row is archived in the old scope with it (a lease
  * row never changes scope), and `lease.expired` records a holder that had run out. `sortKey`
  * is fresh at the end of the destination, since fractional keys of two teams could collide.
- * `specDocId` is cleared from layer 7a, when the field exists.
+ * `specDocId` is cleared when the destination team cannot read the doc (not `ws`, not its own
+ * scope, no active grant to it).
  */
 export async function applyIssueMove(
   ctx: WriteCtx,
@@ -224,6 +226,15 @@ export async function applyIssueMove(
   if (issue.sprintId !== undefined) {
     clear("sprintId");
     summary.sprint = { dropped: { id: issue.sprintId } };
+  }
+
+  // Spec doc: kept only when every member of the destination team can read it.
+  if (
+    issue.specDocId !== undefined &&
+    !(await ctx.sys.teamCanReadDoc(issue.specDocId, toTeam.id))
+  ) {
+    clear("specDocId");
+    summary.specDoc = { dropped: { id: issue.specDocId } };
   }
 
   // Lease: an unexpired holder refused the move above; an expired one is cleared with it, and the

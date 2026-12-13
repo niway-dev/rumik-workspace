@@ -23,6 +23,7 @@ export const createIssue = guardedMutation({
     startDate: v.optional(v.string()),
     dueDate: v.optional(v.string()),
     sortKey: v.optional(v.string()),
+    specDocId: v.optional(v.string()),
   },
   handler: (ctx, args) => model.createIssue(ctx, ctx.access, args),
 });
@@ -43,6 +44,7 @@ export const updateIssue = guardedMutation({
       startDate: nullableString,
       dueDate: nullableString,
       sortKey: v.optional(v.string()),
+      specDocId: nullableString,
     }),
   },
   handler: (ctx, args) => model.updateIssue(ctx, ctx.access, args),

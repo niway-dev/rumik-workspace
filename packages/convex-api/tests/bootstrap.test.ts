@@ -126,12 +126,12 @@ describe("bootstrapScope", () => {
     await bad(bootstrap(alice, `team:${s.teamB}`, { tableIndex: 99, cursor: null }), "ACCESS_LOST");
 
     // A warm scope with a bad tableIndex or cursor is VALIDATION.
-    for (const tableIndex of [-1, 7, 9, 1.5, Number.NaN]) {
+    for (const tableIndex of [-1, 10, 11, 1.5, Number.NaN]) {
       await bad(bootstrap(alice, `team:${s.teamA}`, { tableIndex, cursor: null }), "VALIDATION");
     }
-    await bad(bootstrap(alice, "ws", { tableIndex: 6, cursor: null }), "VALIDATION");
+    await bad(bootstrap(alice, "ws", { tableIndex: 8, cursor: null }), "VALIDATION");
     await bad(
-      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 4, cursor: null }),
+      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 6, cursor: null }),
       "VALIDATION",
     );
     await bad(bootstrap(alice, "ws", { tableIndex: 1, cursor: "not-a-cursor" }), "VALIDATION");
@@ -222,7 +222,7 @@ describe("fetchRoot", () => {
     const inA = await issue(olivia, s.teamA, { title: "A" });
 
     // An unknown kind is VALIDATION; an unknown id and an unreadable row are both `gone`.
-    await expect(fetchRoot(alice, "doc", inA)).rejects.toMatchObject(code("VALIDATION"));
+    await expect(fetchRoot(alice, "docs", inA)).rejects.toMatchObject(code("VALIDATION"));
     await expect(fetchRoot(alice, "invitation", inA)).rejects.toMatchObject(code("VALIDATION"));
     await expect(fetchRoot(alice, "toString", inA)).rejects.toMatchObject(code("VALIDATION"));
     expect(await fetchRoot(alice, "issue", newLogicalId())).toEqual({ kind: "gone" });
@@ -260,11 +260,11 @@ describe("fetchRoot", () => {
   it("bootstrapScope does not end until the last table is done", async () => {
     const { t, s, as, bootstrap } = await feedSetup();
     const alice = as(s.alice);
-    // 450 workspace projects: `projects` is the last table of `ws`, so `next` must stay set
-    // after its first and second pages, then turn null on the third.
+    // 450 workspace docs: `docs` is the last table of `ws`, so `next` must stay set after its first
+    // and second pages, then turn null on the third.
     await t.run(async (ctx) => {
       for (let i = 0; i < 450; i++) {
-        await ctx.db.insert("projects", {
+        await ctx.db.insert("docs", {
           id: newLogicalId(),
           workspaceId: s.workspaceId,
           scopeKey: "ws",
@@ -272,12 +272,17 @@ describe("fetchRoot", () => {
           createdAt: 1,
           updatedAt: 1,
           createdBy: SYSTEM,
-          name: `project ${i}`,
-          state: "planned",
+          number: i + 1,
+          title: `doc ${i}`,
+          slug: `doc-${i}`,
+          status: "draft",
+          ownerMemberId: s.alice.memberId,
+          tags: [],
+          otEpoch: 0,
         });
       }
     });
-    const projectsIndex = 5;
+    const projectsIndex = 7;
     let page: { tableIndex: number; cursor: string | null } = {
       tableIndex: projectsIndex,
       cursor: null,

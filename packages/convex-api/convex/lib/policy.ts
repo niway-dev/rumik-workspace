@@ -1,11 +1,11 @@
 import { parseScopeKey, ScopeKeyError, type Actor, type ParsedScope } from "@rumik/domain/scope";
 import type { WithoutSystemFields } from "convex/server";
+import { ConvexError } from "convex/values";
 import type { Rules } from "convex-helpers/server/rowLevelSecurity";
 import type { DataModel, Doc, TableNames } from "../_generated/dataModel";
 import type { DatabaseReader } from "../_generated/server";
 import { appError } from "./errors";
 import type { Access } from "./guard";
-import { ROOT_KINDS } from "./rootKinds";
 
 export function canRead(a: Access, scopeKey: string): boolean {
   return a.readableScopes.has(scopeKey);
@@ -75,9 +75,17 @@ export type TablePolicy<T extends TableNames = TableNames> =
       insert(a: Access, row: WithoutSystemFields<Doc<T>>): true;
       modify(a: Access, row: Doc<T>): true;
     }
-  // A child row has no scope of its own: it reads and writes with its root issue (`rootKind`,
-  // `rootId`), looked up through the raw db. `rootTable` mirrors `rootKind: "issue"`.
-  | { mode: "child"; rootTable: "issues" }
+  // Like `rule`, for a table whose rules read other rows (a `docs` row is readable through a
+  // `docGrants` row). `rawDb` is the call's unwrapped `ctx.db`.
+  | {
+      mode: "asyncRule";
+      read(a: Access, row: Doc<T>, rawDb: DatabaseReader): Promise<boolean>;
+      insert(a: Access, row: WithoutSystemFields<Doc<T>>, rawDb: DatabaseReader): Promise<true>;
+      modify(a: Access, row: Doc<T>, rawDb: DatabaseReader): Promise<true>;
+    }
+  // A child row has no scope of its own: it reads and writes with its root (`rootKind`, `rootId`),
+  // looked up through the raw db. `rootTables` lists the root tables a row of this table may name.
+  | { mode: "child"; rootTables: readonly ("issues" | "docs")[] }
   // No rule through `ctx.db`; reachable through `ctx.sys.db` only.
   | { mode: "serverOnly" };
 
@@ -122,6 +130,119 @@ function allowMemberWrite(a: Access, scope: string): true {
   }
   if (!canWrite(a, scope)) throw appError("FORBIDDEN", "No write access to this scope");
   return true;
+}
+
+/**
+ * Does the caller hold `requiredRole` on a doc? The fast path is the doc's own scope (zero reads).
+ * Only a `team:` doc can be reached another way: through an active `docGrants` row for one of the
+ * caller's teams (`a.teamIds` already holds an agent key's intersection).
+ */
+export async function hasDocGrant(
+  rawDb: DatabaseReader,
+  a: Access,
+  doc: { id: string; workspaceId: string; scopeKey: string },
+  requiredRole: "view" | "edit",
+): Promise<boolean> {
+  if (requiredRole === "view" ? canRead(a, doc.scopeKey) : canWrite(a, doc.scopeKey)) return true;
+  if (!doc.scopeKey.startsWith("team:")) return false;
+  for (const teamId of a.teamIds) {
+    const grant = await rawDb
+      .query("docGrants")
+      .withIndex("by_ws_doc_grantee", (q) =>
+        q.eq("workspaceId", doc.workspaceId).eq("docId", doc.id).eq("granteeTeamId", teamId),
+      )
+      .first();
+    if (
+      grant !== null &&
+      grant.archivedAt === undefined &&
+      (requiredRole === "view" || grant.role === "edit")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Can every member of `teamId` read this doc? `ws`, the team's own scope, or an active grant to the
+ * team; a `user:` doc and an archived doc, never. This is the rule for `issues.specDocId`.
+ */
+export async function teamCanReadDoc(
+  rawDb: DatabaseReader,
+  doc: { id: string; workspaceId: string; scopeKey: string; archivedAt?: number },
+  teamId: string,
+): Promise<boolean> {
+  if (doc.archivedAt !== undefined) return false;
+  if (doc.scopeKey === "ws" || doc.scopeKey === `team:${teamId}`) return true;
+  if (!doc.scopeKey.startsWith("team:")) return false;
+  const grant = await rawDb
+    .query("docGrants")
+    .withIndex("by_ws_doc_grantee", (q) =>
+      q.eq("workspaceId", doc.workspaceId).eq("docId", doc.id).eq("granteeTeamId", teamId),
+    )
+    .first();
+  return grant !== null && grant.archivedAt === undefined;
+}
+
+type DocAccessRow = { id: string; workspaceId: string; scopeKey: string; createdBy?: Actor };
+
+/** A `user:` doc reads like a changeset; a `ws:` or `team:` doc also through a grant. */
+async function docReadable(rawDb: DatabaseReader, a: Access, row: DocAccessRow): Promise<boolean> {
+  if (isUserScope(row.scopeKey)) {
+    return canRead(a, row.scopeKey) && (a.actor.kind !== "agent" || agentMayRead(a, row));
+  }
+  return await hasDocGrant(rawDb, a, row, "view");
+}
+
+/** The scope's own write rule for a doc (a grant is not included). */
+function docScopeWritable(a: Access, row: DocAccessRow): true {
+  if (isUserScope(row.scopeKey)) return allowDraftWrite(a, row);
+  const ok =
+    a.actor.kind === "member"
+      ? canWrite(a, row.scopeKey)
+      : row.scopeKey !== "ws" && canWrite(a, row.scopeKey);
+  return allow(ok, "No write access to this scope");
+}
+
+/** Whether the caller may change a doc's body or comments: the scope's rule, or an `edit` grant. */
+async function docWritable(rawDb: DatabaseReader, a: Access, row: DocAccessRow): Promise<true> {
+  requireSameWorkspace(a, row);
+  try {
+    return docScopeWritable(a, row);
+  } catch (error) {
+    if (
+      row.scopeKey.startsWith("team:") &&
+      !isUserScope(row.scopeKey) &&
+      (await hasDocGrant(rawDb, a, row, "edit"))
+    ) {
+      return true;
+    }
+    throw error;
+  }
+}
+
+/** Whether the caller may change a doc's body or comments, as a boolean for the model's own checks. */
+export async function canWriteDoc(
+  rawDb: DatabaseReader,
+  a: Access,
+  row: DocAccessRow,
+): Promise<boolean> {
+  try {
+    await docWritable(rawDb, a, row);
+    return true;
+  } catch (error) {
+    if (error instanceof ConvexError) return false;
+    throw error;
+  }
+}
+
+/** Folders: `ws` is the admin's, a team's folder any member of the team's, a `user:` folder its owner's. */
+function docFolderWritable(a: Access, row: DocAccessRow): true {
+  if (isUserScope(row.scopeKey)) return allowDraftWrite(a, row);
+  if (row.scopeKey === "ws") {
+    return allow(a.actor.kind === "member" && a.isAdmin, "Admin role required");
+  }
+  return allow(canWrite(a, row.scopeKey), "No write access to this scope");
 }
 
 export const policy: Policy = {
@@ -244,8 +365,42 @@ export const policy: Policy = {
     insert: (a, row) => allowMemberWrite(a, row.scopeKey),
     modify: (a, row) => allowMemberWrite(a, row.scopeKey),
   },
-  bodies: { mode: "child", rootTable: "issues" },
-  comments: { mode: "child", rootTable: "issues" },
+  bodies: { mode: "child", rootTables: ["issues", "docs"] },
+  comments: { mode: "child", rootTables: ["issues", "docs"] },
+  // Folders never read through a grant: only the doc's own shell does.
+  docFolders: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) => docFolderWritable(a, row),
+    modify: (a, row) => docFolderWritable(a, row),
+  },
+  // The model-level field guard (`model/docs.ts`) keeps an `edit` grantee to body and comments.
+  docs: {
+    mode: "asyncRule",
+    read: (a, row, rawDb) => docReadable(rawDb, a, row),
+    insert: async (a, row) => docScopeWritable(a, row),
+    modify: (a, row, rawDb) => docWritable(rawDb, a, row),
+  },
+  // The shell a grantee team syncs: readable by the grantee's team and by the source scope, until
+  // revoked. Only a member of the source scope writes it; an agent never grants or revokes.
+  docGrants: {
+    mode: "rule",
+    read: (a, row) =>
+      (canRead(a, row.scopeKey) || canRead(a, row.sourceScopeKey)) && row.archivedAt === undefined,
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && canWrite(a, row.sourceScopeKey),
+        "No write access to the source scope",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && canWrite(a, row.sourceScopeKey),
+        "No write access to the source scope",
+      ),
+  },
+  docRevisions: { mode: "child", rootTables: ["docs"] },
+  docRevisionBodies: { mode: "child", rootTables: ["docs"] },
+  docLinks: { mode: "child", rootTables: ["docs"] },
   externalIdentities: {
     mode: "rule",
     read: () => true,
@@ -261,6 +416,7 @@ export const policy: Policy = {
       ),
   },
   issueCounters: { mode: "serverOnly" },
+  docCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },
   linearImportMap: { mode: "serverOnly" },
   teamJoinRequests: { mode: "serverOnly" },
@@ -271,41 +427,70 @@ export const policy: Policy = {
   docOtSpike: { mode: "serverOnly" },
 };
 
-type ChildRow = { workspaceId: string; rootKind: "issue"; rootId: string };
+type ChildRow = { workspaceId: string; rootKind: "issue" | "doc"; rootId: string };
 
-/** The root issue of a child row, through the raw db (the wrapped one would hide an unreadable root). */
+/** The root of a child row, through the raw db (the wrapped one would hide an unreadable root). */
 async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
-  const table = ROOT_KINDS[row.rootKind].table;
+  if (row.rootKind === "doc") {
+    return await rawDb
+      .query("docs")
+      .withIndex("by_logical_id", (q) => q.eq("id", row.rootId))
+      .first();
+  }
   return await rawDb
-    .query(table)
+    .query("issues")
     .withIndex("by_logical_id", (q) => q.eq("id", row.rootId))
     .first();
 }
 
-/** `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (the `child` mode reads roots through it). */
+/** `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (`child` and `asyncRule` read through it). */
 export function toRules(p: Policy, rawDb: DatabaseReader): Rules<Access, DataModel> {
   const rules: Record<string, object> = {};
   for (const [table, entry] of Object.entries(p) as [string, TablePolicy<never>][]) {
     if (entry.mode === "serverOnly") continue; // no entry: defaultPolicy "deny" applies
     if (entry.mode === "child") {
+      const allowed = entry.rootTables;
+      const rootTable = (row: ChildRow) => (row.rootKind === "doc" ? "docs" : "issues");
       // A denial throws FORBIDDEN (convex-helpers would throw a bare Error on `false`); a missing
       // root denies. The read rule hides the row instead.
       const writable = async (a: Access, row: ChildRow): Promise<true> => {
         requireSameWorkspace(a, row);
         const root = await loadChildRoot(rawDb, row);
-        if (root === null || root.workspaceId !== a.workspaceId) {
+        if (
+          !allowed.includes(rootTable(row)) ||
+          root === null ||
+          root.workspaceId !== a.workspaceId
+        ) {
           throw appError("FORBIDDEN", "The root of this row is not available");
         }
+        if (row.rootKind === "doc") return await docWritable(rawDb, a, root as Doc<"docs">);
         return await requireWrite(a, root);
       };
       rules[table] = {
         read: async (a: Access, row: ChildRow) => {
-          if (row.workspaceId !== a.workspaceId) return false;
+          if (row.workspaceId !== a.workspaceId || !allowed.includes(rootTable(row))) return false;
           const root = await loadChildRoot(rawDb, row);
-          return root !== null && root.workspaceId === a.workspaceId && canRead(a, root.scopeKey);
+          if (root === null || root.workspaceId !== a.workspaceId) return false;
+          if (row.rootKind === "doc") return await docReadable(rawDb, a, root as Doc<"docs">);
+          return canRead(a, root.scopeKey);
         },
         insert: writable,
         modify: writable,
+      };
+      continue;
+    }
+    if (entry.mode === "asyncRule") {
+      rules[table] = {
+        read: async (a: Access, row: AnyRow) =>
+          row.workspaceId === a.workspaceId && (await entry.read(a, row as never, rawDb)),
+        insert: async (a: Access, row: AnyRow) => {
+          requireSameWorkspace(a, row);
+          return await entry.insert(a, row as never, rawDb);
+        },
+        modify: async (a: Access, row: AnyRow) => {
+          requireSameWorkspace(a, row);
+          return await entry.modify(a, row as never, rawDb);
+        },
       };
       continue;
     }
