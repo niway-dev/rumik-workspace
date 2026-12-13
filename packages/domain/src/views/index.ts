@@ -6,3 +6,4 @@ export * from "./evaluate";
 export * from "./refs";
 export * from "./presets";
 export * from "./day-groups";
+export * from "./view-display";
