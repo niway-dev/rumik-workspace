@@ -21,7 +21,6 @@ type Props = { workspaceId: string; docId: string };
 type Session = { otEpoch: number; baseBodyRev: number };
 type Counters = { submit: number; getSteps: number; snapshot: number; heartbeat: number };
 
-const CLIENT_ID_KEY = "docs-ot-spike-session";
 const HEARTBEAT_MS = 30_000;
 // 60 WPM is 5 characters per word, one word per second.
 const TYPIST_CHARS_PER_SECOND = 5;
@@ -50,8 +49,12 @@ export default function DocsOtSpike({ workspaceId, docId }: Props) {
     void (async () => {
       try {
         const existing = await convex.query(api.docsOtSpike.getSpikeDoc, { workspaceId, docId });
-        if (existing === null)
-          await convex.mutation(api.docsOtSpike.seedSpikeDoc, { workspaceId, docId });
+        if (existing === null) {
+          // Tabs opened together race to seed; the loser's "Already seeded" is fine, it enters next.
+          await convex
+            .mutation(api.docsOtSpike.seedSpikeDoc, { workspaceId, docId })
+            .catch(() => undefined);
+        }
         const entered = await convex.mutation(api.docsOtSpike.enterOt, { workspaceId, docId });
         const loaded = await convex.query(api.docsCollab.getSnapshot, {
           workspaceId,
@@ -154,6 +157,7 @@ function Editor(props: EditorProps) {
       immediatelyRender: false,
       content: snapshot.content as never,
       onUpdate: () => controllerRef.current?.localChange(),
+      onBlur: () => void controllerRef.current?.flushNow(),
     },
     [snapshot.version],
   );
@@ -181,8 +185,8 @@ function Editor(props: EditorProps) {
   // Presence: a 30 s heartbeat and an explicit leave on unmount. No `sendBeacon`: a closed tab is
   // dropped by the component's own timeout.
   useEffect(() => {
-    const sessionId = sessionStorage.getItem(CLIENT_ID_KEY) ?? crypto.randomUUID();
-    sessionStorage.setItem(CLIENT_ID_KEY, sessionId);
+    // The component requires a unique session id per room and user: one per mount.
+    const sessionId = crypto.randomUUID();
     let sessionToken: string | undefined;
     const beat = () => {
       bump("heartbeat");

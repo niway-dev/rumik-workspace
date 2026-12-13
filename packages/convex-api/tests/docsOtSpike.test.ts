@@ -10,7 +10,8 @@ import { identityFor, newTest, seedWorkspace } from "./helpers";
 
 // Layer 7.0 spike, server half: the five guarded component wrappers, the presence wrappers, the
 // solo -> OT handover, scheduled materialization, and the three-way `transform`, all inside
-// convex-test's edge-runtime (a V8 isolate with no DOM), which is where Convex runs the code.
+// convex-test's edge-runtime (a V8-based environment with no DOM). It is a close stand-in for
+// Convex's isolate, not the isolate: a real `convex dev` push is the final check.
 
 const doc = (...paragraphs: string[]) => ({
   type: "doc",
@@ -231,7 +232,7 @@ describe("solo -> OT handover", () => {
     expect(JSON.parse(after!.contentJson)).toEqual(doc("one", "crash"));
   });
 
-  it("reports needs-rebase to a stale writer and applies ten concurrent writers in some order", async () => {
+  it("reports needs-rebase to a stale writer and answers ten writers at one version with one synced and nine needs-rebase", async () => {
     const { t, w, olivia } = await setup();
     await olivia.mutation(api.docsOtSpike.seedSpikeDoc, {
       ...w,

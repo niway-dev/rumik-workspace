@@ -47,6 +47,7 @@ export type OtSyncOptions = {
 };
 
 const MAX_STEPS_PER_SUBMIT = 1_000;
+const RETRY_MS = 1_000;
 
 export type OtSyncController = {
   /** Call after every local transaction that changed the document. */
@@ -104,6 +105,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
     stats.getStepsCalls += 1;
     lastPullAt = Date.now();
     const fetched = await transport.getSteps(version);
+    if (disposed) return;
     // The local version may have advanced during the await: apply only what is new.
     const skip = getVersion(host.getState()) - version;
     if (skip >= 0 && skip < fetched.steps.length) {
@@ -137,6 +139,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       } finally {
         submitTarget = 0;
       }
+      if (disposed) return;
       // A concurrent pull may already have applied part of this answer: apply only what is new.
       const skip = Math.max(0, getVersion(host.getState()) - sendable.version);
       if (result.status === "synced") {
@@ -147,6 +150,8 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
           );
         }
         serverVersion = Math.max(serverVersion, getVersion(host.getState()));
+        // Steps past the per-call cap are still unsent and nothing else would wake the batcher.
+        if (sendable.steps.length > steps.length) batcher.notify();
         break;
       }
       if (skip < result.steps.length) {
@@ -156,15 +161,34 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
     if (sendableSteps(host.getState()) === null) scheduleSnapshot();
   };
 
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const batcher: StepBatcher = createStepBatcher({
     quietMs: batch.quietMs,
     maxWaitMs: batch.maxWaitMs,
-    flush: sync,
+    flush: async () => {
+      try {
+        await sync();
+      } catch (error) {
+        // The unsent steps stay in the collab state; without this nothing would send them until the
+        // next keystroke. One retry per second, never a tight loop.
+        if (!disposed && retryTimer === undefined) {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            batcher.notify();
+          }, RETRY_MS);
+        }
+        throw error;
+      }
+    },
     onError: options.onError,
   });
 
   return {
-    localChange: () => batcher.notify(),
+    localChange() {
+      // A transaction that applied other editors' steps has nothing to send; the editor's update
+      // event fires for it too, and syncing then would make every reader submit a snapshot.
+      if (sendableSteps(host.getState()) !== null) batcher.notify();
+    },
     remoteVersion(version) {
       if (version === null || version <= serverVersion || version <= submitTarget) return;
       serverVersion = version;
@@ -173,11 +197,20 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       const pull = () => {
         pullTimer = undefined;
         pulling ??= catchUp()
-          .catch(options.onError)
-          .finally(() => {
+          .then(
+            () => true,
+            (error: unknown) => {
+              options.onError?.(error);
+              return false;
+            },
+          )
+          .then((ok) => {
             pulling = undefined;
             // A bump that arrived while this read was in flight asked for steps it did not fetch.
-            if (!disposed && serverVersion > getVersion(host.getState())) schedulePull();
+            // After a failed read, wait before asking again.
+            if (disposed || serverVersion <= getVersion(host.getState())) return;
+            if (ok) schedulePull();
+            else pullTimer ??= setTimeout(pull, RETRY_MS);
           });
       };
       const schedulePull = () => {
@@ -193,6 +226,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       batcher.cancel();
       if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
       if (pullTimer !== undefined) clearTimeout(pullTimer);
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
     },
     stats,
   };

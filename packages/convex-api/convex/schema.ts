@@ -351,7 +351,7 @@ export default defineSchema({
     rev: v.number(),
     /** Component version `contentJson` was materialized from (0 = never). */
     materializedVersion: v.number(),
-    /** Bumped on each solo -> OT handover; the component key is `${workspaceId}:${docKey}:${otEpoch}`. */
+    /** Bumped on each solo -> OT handover; the component key is `${docKey}:${otEpoch}`, with `docKey` = `${workspaceId}:${docId}`. */
     otEpoch: v.number(),
     otSession: v.optional(
       v.object({
