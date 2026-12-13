@@ -60,9 +60,22 @@ export type {
   NewIssueDialogProps,
   NewIssueLabel,
   NewIssueMember,
+  NewIssueProject,
   NewIssueStatus,
   NewIssueValues,
 } from "./components/rumik/new-issue-dialog";
+export { CommentsView } from "./components/rumik/comments-view";
+export type {
+  CommentsViewLabels,
+  CommentsViewProps,
+  CommentViewItem,
+} from "./components/rumik/comments-view";
+export { IssueActionsMenu } from "./components/rumik/issue-actions-menu";
+export type {
+  IssueActionsMenuLabels,
+  IssueActionsMenuProps,
+  IssueMoveTarget,
+} from "./components/rumik/issue-actions-menu";
 export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
 export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
 export { SyncFooter, footerStateOf, formatLastSynced } from "./components/rumik/sync-footer";

@@ -55,7 +55,43 @@
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
     "unsavedDescription": "Tu descripción sin guardar",
-    "close": "Cerrar panel"
+    "close": "Cerrar panel",
+    "title": "Título",
+    "assignee": "Responsable",
+    "assigneeValue": "Responsable: {name}",
+    "unassigned": "Sin asignar",
+    "labels": "Etiquetas",
+    "noLabels": "Ninguna",
+    "editLabels": "Editar etiquetas",
+    "editLabelsButton": "Editar",
+    "project": "Proyecto",
+    "projectValue": "Proyecto: {name}",
+    "noProject": "Sin proyecto",
+    "actions": {
+      "menu": "Acciones de la incidencia",
+      "archive": "Archivar incidencia",
+      "moveTo": "Mover a {name} ({key})",
+      "noTeams": "No hay otro equipo al que mover",
+      "draftMode": "Archivar y mover son cambios en vivo. Desactiva primero el modo borrador.",
+      "unsynced": "Esta incidencia aún se está sincronizando.",
+      "noWorkspace": "El espacio de trabajo no está disponible ahora.",
+      "offline": "Estás sin conexión. Archivar y mover necesitan conexión."
+    }
+  },
+  "comments": {
+    "title": "Comentarios",
+    "placeholder": "Añade un comentario",
+    "hint": "Ctrl/⌘ + Intro para enviar",
+    "send": "Comentar",
+    "deleted": "Este comentario fue eliminado.",
+    "edited": "editado",
+    "justNow": "justo ahora",
+    "formerMember": "Antiguo miembro",
+    "agent": "Agente",
+    "integration": "GitHub",
+    "system": "Sistema",
+    "offline": "Estás sin conexión. Los comentarios necesitan conexión.",
+    "noWorkspace": "El espacio de trabajo no está disponible ahora. Los comentarios son de solo lectura hasta que vuelva."
   },
   "tabs": {
     "back": "Atrás en esta pestaña",

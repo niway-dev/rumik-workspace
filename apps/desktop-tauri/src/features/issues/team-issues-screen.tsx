@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -39,6 +40,7 @@ import {
   ViewSwitcher,
   type NewIssueValues,
 } from "@rumik/web-ui";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
@@ -55,6 +57,7 @@ import {
   toLabelRows,
   toMemberRows,
   toStatusView,
+  warmTeamsOf,
   withDraftedPatch,
   type ItemView,
 } from "./replica-view";
@@ -221,6 +224,7 @@ export function TeamIssuesScreen({
   } = draftState;
   const scopeKey = `team:${teamId}`;
   const { engine, store } = useSyncEngine();
+  const client = useConvexClient();
   const warm = useWarmScope(scopeKey);
   const ready = useScopeReady(scopeKey);
   const scopes = useReplicaScopes();
@@ -236,6 +240,8 @@ export function TeamIssuesScreen({
 
   const [text, setText] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
+  // A failed edit, archive or move belongs to the issue it happened on, not to the next peek.
+  useEffect(() => setWriteError(null), [peekId]);
   // The unsaved description of the last peek that unmounted, keyed by issue. It is shown (read-only)
   // only when the peeked issue then disappeared; a normal close changes `peekId` and ignores it.
   const [leftDraft, setLeftDraft] = useState<{ id: string; text: string } | null>(null);
@@ -277,8 +283,9 @@ export function TeamIssuesScreen({
         statuses: statusRows ?? [],
         labels: labels ?? [],
         members: members ?? [],
+        projects: projectRows ?? [],
       }),
-    [statusRows, labels, members],
+    [statusRows, labels, members, projectRows],
   );
   const teamStatuses = useMemo(
     () =>
@@ -387,6 +394,34 @@ export function TeamIssuesScreen({
     [statusRows, peekRow],
   );
 
+  // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
+  const peekScopeKey = peekRow?.scopeKey ?? null;
+  const peekMembers = useMemo(
+    () =>
+      toMemberRows(members ?? [])
+        .filter((member) => member.status === "active")
+        .map(({ memberId, displayName }) => ({ memberId, displayName })),
+    [members],
+  );
+  const peekLabels = useMemo(
+    () =>
+      (labels ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === peekScopeKey))
+        .map((row) => ({
+          id: row.id,
+          name: String(row.data.name ?? row.id),
+          color: String(row.data.color ?? ""),
+        })),
+    [labels, peekScopeKey],
+  );
+  const peekProjects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === peekScopeKey))
+        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    [projectRows, peekScopeKey],
+  );
+
   const write = async (item: ItemView, patch: IssuePatch) => {
     // Without the workspace row there is no workspace id to send: the server would reject it.
     if (workspace === null) return;
@@ -411,12 +446,15 @@ export function TeamIssuesScreen({
       optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
     });
   };
-  const change = async (item: ItemView, patch: IssuePatch) => {
+  /** `false` when the change could not be saved: the peek puts a typed title back then. */
+  const change = async (item: ItemView, patch: IssuePatch): Promise<boolean> => {
     setWriteError(null);
     try {
       await write(item, patch);
+      return true;
     } catch (error) {
       setWriteError(error instanceof DraftEditError ? error.message : "Could not save the change.");
+      return false;
     }
   };
 
@@ -466,6 +504,54 @@ export function TeamIssuesScreen({
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
 
+  // Archive goes through the outbox like any write; its optimistic `archivedAt` drops the row
+  // from the live board. Move is a live mutation (the server re-checks both teams). Either one
+  // closes the peek once it succeeds; a failed move leaves it open with the error.
+  const moveTargets = useMemo(
+    () =>
+      warmTeamsOf(teams, scopes?.warm)
+        .filter((row) => row.id !== peekItem?.teamId)
+        .map((row) => ({
+          id: row.id,
+          name: String(row.data.name ?? row.id),
+          key: String(row.data.key ?? ""),
+        })),
+    [teams, scopes, peekItem?.teamId],
+  );
+  const archivePeeked = async () => {
+    if (peekItem === null || workspace === null) return;
+    setWriteError(null);
+    try {
+      const existing = await store.getRow("issues", peekItem.id);
+      if (existing === null) throw new Error("This issue is not on this device.");
+      const now = Date.now();
+      await engine.write({
+        fn: "issues:archiveIssue",
+        args: { workspaceId: workspace.id, issueId: peekItem.id },
+        scopeKey: existing.scopeKey,
+        optimistic: buildUpdateIssueRow(existing, { archivedAt: now }, now),
+      });
+      onPeekChange(null);
+    } catch (error) {
+      setWriteError(errorMessage(error));
+    }
+  };
+  const movePeeked = async (toTeamId: string) => {
+    if (peekItem === null || workspace === null) return;
+    setWriteError(null);
+    try {
+      await client.mutation(api.issues.moveIssue, {
+        workspaceId: workspace.id,
+        operationId: newLogicalId(),
+        issueId: peekItem.id,
+        toTeamId,
+      });
+      onPeekChange(null);
+    } catch (error) {
+      setWriteError(errorMessage(error));
+    }
+  };
+
   const team = teamRow;
   const teamName = typeof team?.data.name === "string" ? team.data.name : "Team";
 
@@ -489,6 +575,13 @@ export function TeamIssuesScreen({
         .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
         .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
     [labels, scopeKey],
+  );
+  const dialogProjects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    [projectRows, scopeKey],
   );
   const dialogMembers = useMemo(
     () =>
@@ -521,6 +614,7 @@ export function TeamIssuesScreen({
             ...(values.assigneeMemberId === null
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
+            ...(values.projectId === null ? {} : { projectId: values.projectId }),
           },
         });
       } catch (error) {
@@ -541,6 +635,7 @@ export function TeamIssuesScreen({
       priority: values.priority,
       labelIds: values.labelIds,
       ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
+      ...(values.projectId === null ? {} : { projectId: values.projectId }),
     };
     const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
     try {
@@ -781,6 +876,7 @@ export function TeamIssuesScreen({
         initialStatusId={initialStatusId}
         labels={dialogLabels}
         members={dialogMembers}
+        projects={dialogProjects}
         error={newIssue.error}
         newId={newLogicalId}
         onSubmit={submitNewIssue}
@@ -795,8 +891,14 @@ export function TeamIssuesScreen({
           item={peekItem}
           lease={leaseChipOf(leases.get(peekItem.id))}
           statuses={peekStatuses}
-          onChange={(patch) => void change(peekItem, patch)}
+          members={peekMembers}
+          labels={peekLabels}
+          projects={peekProjects}
+          onChange={(patch) => change(peekItem, patch)}
           onCopyBranch={() => void copyBranch()}
+          moveTargets={moveTargets}
+          onArchive={() => void archivePeeked()}
+          onMove={(toTeamId) => void movePeeked(toTeamId)}
           autoStart={autoStart}
           onAutoStartChange={setAutoStart}
           notice={notice}

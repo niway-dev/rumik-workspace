@@ -26,6 +26,7 @@ const screenProps = {
   layout: "board" as const,
   peek: undefined,
   onSearchChange: () => {},
+  onOpenIssue: () => {},
   onLeave: () => {},
 };
 

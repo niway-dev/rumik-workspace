@@ -46,7 +46,7 @@ describe("Today and This week on the desktop", () => {
     await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
 
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    expect(within(peek).getByText("Fix login redirect")).toBeInTheDocument();
+    expect(within(peek).getByDisplayValue("Fix login redirect")).toBeInTheDocument();
   });
 
   it("says it is syncing, never an empty list, until the user scope has a cursor (AC16)", async () => {

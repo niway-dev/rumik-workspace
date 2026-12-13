@@ -98,7 +98,7 @@ describe("new issue (desktop)", () => {
 
     await user.click(card);
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    expect(within(peek).getByText("Written on a plane")).toBeInTheDocument();
+    expect(within(peek).getByRole("textbox", { name: "Title" })).toHaveValue("Written on a plane");
 
     // The server's row (rev 1, numbered) replaces the optimistic one under the same id.
     const { issueId } = writes(engine)[0]!.args as { issueId: string };

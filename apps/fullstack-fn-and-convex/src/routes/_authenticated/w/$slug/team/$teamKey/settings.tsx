@@ -19,6 +19,9 @@ import {
   Row,
   Section,
 } from "@/components/page";
+import { LabelsSection } from "@/components/team-settings/labels-section";
+import { ProjectsSection } from "@/components/team-settings/projects-section";
+import { StatusesSection } from "@/components/team-settings/statuses-section";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorMessage } from "@/lib/convex-errors";
 
@@ -67,6 +70,7 @@ function TeamLoader(props: {
       team={team}
       canManage={canManage}
       canRead={props.isAdmin || team.isMember}
+      isMember={team.isMember}
     />
   );
 }
@@ -77,9 +81,17 @@ type TeamSettingsProps = {
   team: { teamId: string; name: string; key: string };
   canManage: boolean;
   canRead: boolean;
+  isMember: boolean;
 };
 
-function TeamSettings({ slug, workspaceId, team, canManage, canRead }: TeamSettingsProps) {
+function TeamSettings({
+  slug,
+  workspaceId,
+  team,
+  canManage,
+  canRead,
+  isMember,
+}: TeamSettingsProps) {
   const { teamId } = team;
   const members = useQuery(
     convexQuery(api.teams.listTeamMembers, canRead ? { workspaceId, teamId } : "skip"),
@@ -242,6 +254,26 @@ function TeamSettings({ slug, workspaceId, team, canManage, canRead }: TeamSetti
             </FormRow>
           </Section>
         ) : null}
+
+        <StatusesSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
+        <LabelsSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
+        <ProjectsSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          // Team projects need team membership: an admin outside the team reads them only.
+          canManage={canManage && isMember}
+          canRead={canRead}
+        />
       </PageBody>
     </>
   );

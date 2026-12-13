@@ -167,9 +167,11 @@ describe("private drafts on the desktop: reading the replica", () => {
     const row = screen.getByRole("button", { name: "Plan the migration" }).closest("div")!;
     await user.click(row);
     // The peek of the live issue stays open.
-    expect(screen.getByRole("complementary", { name: "Issue peek" })).toHaveTextContent(
-      "Fix login redirect",
-    );
+    expect(
+      within(screen.getByRole("complementary", { name: "Issue peek" })).getByRole("textbox", {
+        name: "Title",
+      }),
+    ).toHaveValue("Fix login redirect");
   });
 
   it("ignores a changeset that is not open", async () => {

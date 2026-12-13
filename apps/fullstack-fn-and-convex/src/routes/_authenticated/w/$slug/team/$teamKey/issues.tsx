@@ -62,6 +62,13 @@ function TeamLoader(props: {
       onSearchChange={(next) =>
         void navigate({ search: (prev) => ({ ...prev, ...next }), replace: true })
       }
+      onOpenIssue={(otherTeamKey, token) =>
+        void navigate({
+          to: "/w/$slug/team/$teamKey/issues",
+          params: { slug, teamKey: otherTeamKey },
+          search: (prev) => ({ layout: prev.layout, peek: token }),
+        })
+      }
       onLeave={() => void navigate({ to: "/w/$slug", params: { slug } })}
     />
   );

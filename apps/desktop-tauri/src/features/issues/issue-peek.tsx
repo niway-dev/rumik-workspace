@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { COPY_BRANCH_SHORTCUT_LABEL } from "@rumik/sync-react";
+import { useState } from "react";
+import { useTranslations } from "@rumik/i18n";
+import { COPY_BRANCH_SHORTCUT_LABEL, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Avatar,
@@ -10,6 +12,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueActionsMenu,
   IssueDateFields,
   LeaseChip,
   PriorityIcon,
@@ -18,6 +21,7 @@ import {
   type LeaseChipProps,
   type Priority,
 } from "@rumik/web-ui";
+import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
 import type { ItemView, StatusView } from "./replica-view";
 
@@ -48,7 +52,20 @@ const styles = stylex.create({
   },
   key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
-  title: { fontSize: "18px", fontWeight: 500, margin: 0, overflowWrap: "anywhere" },
+  titleInput: {
+    backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
+    borderColor: { ":focus": v5.line2, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "18px",
+    fontWeight: 500,
+    padding: "4px 6px",
+    width: "100%",
+  },
   props: { display: "grid", gap: "8px 12px", gridTemplateColumns: "84px 1fr", margin: 0 },
   label: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "12.5px", margin: 0 },
   value: {
@@ -82,23 +99,40 @@ const styles = stylex.create({
 const PRIORITIES: Priority[] = [0, 1, 2, 3, 4];
 
 export type IssuePatch = {
+  title?: string;
   statusId?: string;
   priority?: number;
+  assigneeMemberId?: string | null;
+  labelIds?: string[];
+  projectId?: string | null;
   startDate?: string | null;
   dueDate?: string | null;
 };
 
+export type PeekMember = { memberId: string; displayName: string };
+export type PeekLabel = { id: string; name: string; color: string };
+export type PeekProject = { id: string; name: string };
+/** A team the issue can move to: a warm team other than its own. */
+export type PeekMoveTarget = { id: string; name: string; key: string };
+
 /**
- * The right-hand peek of one issue. Status and priority change through `onChange` (the screen
- * writes them through the engine); the description is its own editor, saved live (not an outbox item).
+ * The right-hand peek of one issue. The title, status, priority, assignee, labels and project
+ * change through `onChange` (the screen writes them through the engine); the description is its
+ * own editor, saved live (not an outbox item).
  */
 export function IssuePeek({
   workspaceId,
   item,
   lease,
   statuses,
+  members,
+  labels,
+  projects,
   onChange,
   onCopyBranch,
+  moveTargets,
+  onArchive,
+  onMove,
   autoStart,
   onAutoStartChange,
   notice,
@@ -114,9 +148,21 @@ export function IssuePeek({
   /** An agent holds the issue: shown read-only, the desktop has no Release action. */
   lease?: LeaseChipProps | null;
   statuses: StatusView[];
-  onChange(patch: IssuePatch): void;
+  /** The active members an issue can be assigned to. */
+  members: PeekMember[];
+  /** The live labels of the workspace and of the issue's team. */
+  labels: PeekLabel[];
+  /** The live projects of the workspace and of the issue's team. */
+  projects: PeekProject[];
+  /** Resolves `false` when the change could not be saved (the screen shows the error). */
+  onChange(patch: IssuePatch): void | Promise<boolean>;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
   onCopyBranch(): void;
+  /** The warm teams other than the issue's own. */
+  moveTargets: PeekMoveTarget[];
+  /** Archive and move are live changes: the screen runs them and closes the peek on success. */
+  onArchive(): void;
+  onMove(teamId: string): void;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
@@ -132,6 +178,37 @@ export function IssuePeek({
   /** Draft mode is on: a status or priority change goes to the private draft. */
   draftMode: boolean;
 }) {
+  const t = useTranslations("issuePeek");
+  const online = useSyncStatus().state !== "offline";
+  // Archive and move cannot be drafted, and move is never queued: say why the menu is off.
+  const actionsReason = draftMode
+    ? t("actions.draftMode")
+    : item.unsynced
+      ? t("actions.unsynced")
+      : workspaceId === null
+        ? t("actions.noWorkspace")
+        : !online
+          ? t("actions.offline")
+          : null;
+  const [title, setTitle] = useState(item.title);
+  const [syncedTitle, setSyncedTitle] = useState(item.title);
+  if (syncedTitle !== item.title) {
+    // The live or drafted title changed under us (another device, a publish): follow it.
+    setSyncedTitle(item.title);
+    setTitle(item.title);
+  }
+  const commitTitle = () => {
+    const next = title.trim();
+    if (next === "" || next === item.title) {
+      setTitle(item.title);
+      return;
+    }
+    void Promise.resolve(onChange({ title: next })).then((saved) => {
+      if (saved === false) setTitle(item.title);
+    });
+  };
+  const assigneeName = item.assigneeName ?? t("unassigned");
+  const projectName = item.projectName ?? t("noProject");
   return (
     <aside
       aria-label="Issue peek"
@@ -172,6 +249,19 @@ export function IssuePeek({
               <path d="M3.5 4.5v5M10.5 6.5c0 2.5-7 1-7 3" />
             </svg>
           </Button>
+          <IssueActionsMenu
+            moveTargets={moveTargets}
+            onArchive={onArchive}
+            onMove={onMove}
+            disabled={actionsReason !== null}
+            disabledReason={actionsReason}
+            labels={{
+              menu: t("actions.menu"),
+              archive: t("actions.archive"),
+              moveTo: (name, key) => t("actions.moveTo", { name, key }),
+              noTeams: t("actions.noTeams"),
+            }}
+          />
           <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
             <svg
               width="14"
@@ -189,7 +279,23 @@ export function IssuePeek({
         </span>
       </div>
       <div {...stylex.props(styles.body)}>
-        <h2 {...stylex.props(styles.title)}>{item.title}</h2>
+        <input
+          aria-label={t("title")}
+          value={title}
+          maxLength={500}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.currentTarget.blur();
+            } else if (event.key === "Escape" && title !== item.title) {
+              // The first Esc cancels the edit; a second one (nothing left to cancel) closes the peek.
+              event.stopPropagation();
+              setTitle(item.title);
+            }
+          }}
+          {...stylex.props(styles.titleInput)}
+        />
         {edited ? <DraftBadge kind="edited" /> : null}
         {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
         {error === null ? null : (
@@ -276,10 +382,42 @@ export function IssuePeek({
             </>
           ) : null}
 
-          <dt {...stylex.props(styles.label)}>Assignee</dt>
+          <dt {...stylex.props(styles.label)}>{t("assignee")}</dt>
           <dd {...stylex.props(styles.value)}>
-            <Avatar name={item.assigneeName} />
-            {item.assigneeName ?? "Unassigned"}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("assigneeValue", { name: assigneeName })}
+                  />
+                }
+              >
+                <Avatar name={item.assigneeName} />
+                {assigneeName}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  onClick={() =>
+                    item.assigneeMemberId !== null && void onChange({ assigneeMemberId: null })
+                  }
+                >
+                  {t("unassigned")}
+                </DropdownMenuItem>
+                {members.map((member) => (
+                  <DropdownMenuItem
+                    key={member.memberId}
+                    onClick={() =>
+                      member.memberId !== item.assigneeMemberId &&
+                      void onChange({ assigneeMemberId: member.memberId })
+                    }
+                  >
+                    {member.displayName}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </dd>
 
           <dt {...stylex.props(styles.label)}>Dates</dt>
@@ -291,10 +429,10 @@ export function IssuePeek({
             />
           </dd>
 
-          <dt {...stylex.props(styles.label)}>Labels</dt>
+          <dt {...stylex.props(styles.label)}>{t("labels")}</dt>
           <dd {...stylex.props(styles.value)}>
             {item.labels.length === 0 ? (
-              <span {...stylex.props(styles.muted)}>None</span>
+              <span {...stylex.props(styles.muted)}>{t("noLabels")}</span>
             ) : (
               item.labels.map((label, index) => (
                 <Chip key={`${label.name}-${index}`} dotColor={label.color}>
@@ -302,6 +440,67 @@ export function IssuePeek({
                 </Chip>
               ))
             )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="sm" aria-label={t("editLabels")} />}
+              >
+                {t("editLabelsButton")}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {labels.map((label) => {
+                  const on = item.labelIds.includes(label.id);
+                  return (
+                    <DropdownMenuItem
+                      key={label.id}
+                      onClick={() =>
+                        void onChange({
+                          labelIds: on
+                            ? item.labelIds.filter((id) => id !== label.id)
+                            : [...item.labelIds, label.id],
+                        })
+                      }
+                    >
+                      {on ? "✓ " : ""}
+                      {label.name}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </dd>
+
+          <dt {...stylex.props(styles.label)}>{t("project")}</dt>
+          <dd {...stylex.props(styles.value)}>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("projectValue", { name: projectName })}
+                  />
+                }
+              >
+                {projectName}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  onClick={() => item.projectId !== null && void onChange({ projectId: null })}
+                >
+                  {t("noProject")}
+                </DropdownMenuItem>
+                {projects.map((project) => (
+                  <DropdownMenuItem
+                    key={project.id}
+                    onClick={() =>
+                      project.id !== item.projectId && void onChange({ projectId: project.id })
+                    }
+                  >
+                    {project.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </dd>
         </dl>
 
@@ -312,12 +511,15 @@ export function IssuePeek({
             <p {...stylex.props(styles.muted)}>No description yet.</p>
           </>
         ) : (
-          <DescriptionSection
-            key={item.id}
-            workspaceId={workspaceId}
-            issueId={item.id}
-            onLeave={onDescriptionLeave}
-          />
+          <>
+            <DescriptionSection
+              key={item.id}
+              workspaceId={workspaceId}
+              issueId={item.id}
+              onLeave={onDescriptionLeave}
+            />
+            <CommentsSection workspaceId={workspaceId} issueId={item.id} members={members} />
+          </>
         )}
       </div>
     </aside>

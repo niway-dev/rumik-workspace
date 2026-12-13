@@ -20,6 +20,7 @@ const screenProps = {
   layout: "list" as const,
   peek: undefined,
   onSearchChange: () => {},
+  onOpenIssue: () => {},
   onLeave: () => {},
 };
 

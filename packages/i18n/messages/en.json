@@ -55,7 +55,43 @@
   "issuePeek": {
     "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",
     "unsavedDescription": "Your unsaved description",
-    "close": "Close peek"
+    "close": "Close peek",
+    "title": "Title",
+    "assignee": "Assignee",
+    "assigneeValue": "Assignee: {name}",
+    "unassigned": "Unassigned",
+    "labels": "Labels",
+    "noLabels": "None",
+    "editLabels": "Edit labels",
+    "editLabelsButton": "Edit",
+    "project": "Project",
+    "projectValue": "Project: {name}",
+    "noProject": "No project",
+    "actions": {
+      "menu": "Issue actions",
+      "archive": "Archive issue",
+      "moveTo": "Move to {name} ({key})",
+      "noTeams": "No other team to move to",
+      "draftMode": "Archive and move are live changes. Turn Draft mode off first.",
+      "unsynced": "This issue is still syncing.",
+      "noWorkspace": "The workspace is not available right now.",
+      "offline": "You're offline. Archive and move need a connection."
+    }
+  },
+  "comments": {
+    "title": "Comments",
+    "placeholder": "Add a comment",
+    "hint": "Ctrl/⌘ + Enter to send",
+    "send": "Comment",
+    "deleted": "This comment was deleted.",
+    "edited": "edited",
+    "justNow": "just now",
+    "formerMember": "Former member",
+    "agent": "Agent",
+    "integration": "GitHub",
+    "system": "System",
+    "offline": "You're offline. Comments need a connection.",
+    "noWorkspace": "The workspace is not available right now. Comments are read-only until it is back."
   },
   "tabs": {
     "back": "Back in this tab",

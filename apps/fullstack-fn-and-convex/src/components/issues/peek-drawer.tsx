@@ -15,11 +15,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueActionsMenu,
   IssueDateFields,
   LeaseChip,
   PriorityIcon,
   StatusGlyph,
   priorityName,
+  type IssueMoveTarget,
   type Priority,
 } from "@rumik/web-ui";
 
@@ -126,6 +128,7 @@ type Patch = {
   statusId?: string;
   priority?: number;
   assigneeMemberId?: string | null;
+  projectId?: string | null;
   labelIds?: string[];
   startDate?: string | null;
   dueDate?: string | null;
@@ -156,6 +159,12 @@ type Props = {
   onSave(issue: IssueLike, patch: Patch): Promise<void>;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
   onCopyBranch(): void;
+  /** The teams the issue can move to (never its own). */
+  moveTargets: IssueMoveTarget[];
+  onArchive(): void;
+  onMove(teamId: string): void;
+  /** Why Archive and Move are unavailable, or `null` when they are on. */
+  actionsDisabledReason: string | null;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
@@ -181,6 +190,15 @@ export function PeekDrawer(props: Props) {
           >
             <GitBranch size={16} aria-hidden />
           </Button>
+          {issue == null ? null : (
+            <IssueActionsMenu
+              moveTargets={props.moveTargets}
+              onArchive={props.onArchive}
+              onMove={props.onMove}
+              disabled={props.actionsDisabledReason !== null}
+              disabledReason={props.actionsDisabledReason}
+            />
+          )}
           <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
             <X size={16} aria-hidden />
           </Button>
@@ -259,7 +277,7 @@ function PeekBody({
         onChange={(event) => setTitle(event.target.value)}
         onBlur={commitTitle}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.currentTarget.blur();
           } else if (event.key === "Escape" && title !== view.title) {
             // First Esc cancels the edit; a second one (nothing left to cancel) closes the drawer.
@@ -424,7 +442,25 @@ function PeekBody({
         </dd>
 
         <dt {...stylex.props(styles.label)}>Project</dt>
-        <dd {...stylex.props(styles.value)}>{project?.name ?? "No project"}</dd>
+        <dd {...stylex.props(styles.value)}>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" aria-label="Project" disabled={readOnly} />}
+            >
+              {project?.name ?? "No project"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => save({ projectId: null })}>
+                No project
+              </DropdownMenuItem>
+              {projects.map((row) => (
+                <DropdownMenuItem key={row.id} onClick={() => save({ projectId: row.id })}>
+                  {row.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </dd>
 
         <dt {...stylex.props(styles.label)}>Dates</dt>
         <dd {...stylex.props(styles.value)}>
@@ -483,6 +519,7 @@ function describeChange(
         : `assignee to ${memberName(lookup.members, String(value))}`;
     }
     if (field === "priority") return `priority to ${priorityName(Number(value) as Priority)}`;
+    if (field === "projectId") return value === null ? "project to none" : "project";
     return field === "labelIds" ? "labels" : field;
   });
   return parts.length === 0 ? "changed the issue" : `changed ${parts.join(", ")}`;
