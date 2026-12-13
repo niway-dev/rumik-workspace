@@ -1,7 +1,11 @@
+import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { describe, expect, it } from "vitest";
 import type { SyncPullResult } from "@rumik/domain/repositories";
 import { ENTITY_TABLES, SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 import { emptyPull, localRow, op, setup, warm } from "./helpers";
+
+const sqlite3 = await sqlite3InitModule();
 
 // A view moves from the creator's `user:` scope to a team scope: `exit` in the first feed, `enter`
 // in the second. Same shape as the server's `views:moveView`.
@@ -116,5 +120,40 @@ describe("view rows in the feed", () => {
     const before = transport.bootstraps.length;
     await engine.syncOnce();
     expect(transport.bootstraps).toHaveLength(before);
+  });
+
+  it("backfills views and memberPrefs and moves a view through the SQLite WASM replica", async () => {
+    const store = SqliteReplicaCore.open(new sqlite3.oo1.DB(":memory:", "c"));
+    const { transport, engine } = setup(1000, { store });
+    await warm(store, 1, { ws: 5, "team:A": 8, "user:M": 4 });
+    transport.onPull = () => emptyPull(1, ["ws", "team:A", "user:M"]);
+    transport.onBootstrap = ({ scopeKey }) => ({
+      startSeq: 50,
+      rows:
+        scopeKey === "user:M"
+          ? [
+              { table: "views", row: { id: "v1", scopeKey, rev: 1, name: "Mine" } },
+              { table: "memberPrefs", row: { id: "M", scopeKey, rev: 1, pins: [] } },
+            ]
+          : [],
+      next: null,
+    });
+    await engine.syncOnce();
+    expect(await store.getRow("views", "v1")).toMatchObject({ scopeKey: "user:M", rev: 1 });
+    expect(await store.getRow("memberPrefs", "M")).toMatchObject({ scopeKey: "user:M", rev: 1 });
+
+    // Moving the view leaves one row in the new scope on SQLite.
+    transport.onPull = (): SyncPullResult => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        { scopeKey: "user:M", ops: [exitOp], hasMore: false },
+        { scopeKey: "team:A", ops: [enterOp], hasMore: false },
+      ],
+    });
+    await engine.syncOnce();
+    const rows = await store.listRows("views");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: "v1", scopeKey: "team:A", rev: 2 });
   });
 });

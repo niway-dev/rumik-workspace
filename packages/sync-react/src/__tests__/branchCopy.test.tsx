@@ -202,10 +202,19 @@ function prefsHarness(
   const store = new MemoryLocalStore();
   const writes: { fn: string; args: Record<string, unknown>; scopeKey: string }[] = [];
   const listeners = new Set<() => void>();
+  const tableListeners = new Set<(tables: readonly string[]) => void>();
+  const emitTables = (changed: readonly string[]) => {
+    tableListeners.forEach((listener) => listener(changed));
+    listeners.forEach((listener) => listener());
+  };
   const engine = {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    subscribeTables: (listener: (changed: readonly string[]) => void) => {
+      tableListeners.add(listener);
+      return () => tableListeners.delete(listener);
     },
     getStatus: () => ({
       state: "idle",
@@ -233,7 +242,7 @@ function prefsHarness(
         },
         input.optimistic,
       );
-      listeners.forEach((listener) => listener());
+      emitTables(input.optimistic ? ["$outbox", input.optimistic.table] : ["$outbox"]);
     },
     stop: () => {},
     idle: async () => {},
@@ -271,7 +280,7 @@ function prefsHarness(
       cursor: ready ? { scopeKey: "user:M", seq: 1 } : undefined,
     });
   };
-  return { store, writes, wrapper, seed };
+  return { store, writes, wrapper, seed, emitTables };
 }
 
 describe("useAutoStartOnBranchCopy", () => {
@@ -298,14 +307,31 @@ describe("useAutoStartOnBranchCopy", () => {
     expect(writes).toHaveLength(1);
   });
 
-  it("does not migrate while the scope has not yet taken this table's rows (an upgraded client)", async () => {
+  it("does not migrate while the scope has not yet taken this table's rows, then migrates as soon as syncSchema updates", async () => {
     localStorage.setItem(KEY, "false");
-    const { writes, wrapper, seed } = prefsHarness({ tables: ["issues"] });
+    const { store, writes, wrapper, seed, emitTables } = prefsHarness({ tables: ["issues"] });
     await seed();
     renderHook(() => useAutoStartOnBranchCopy(), { wrapper });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(writes).toHaveLength(0);
     expect(localStorage.getItem(KEY)).toBe("false");
+
+    // Backfill finishes with zero memberPrefs rows: only syncSchema changes on the SQLite store.
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "syncSchema",
+          id: "user:M",
+          scopeKey: "user:M",
+          rev: 0,
+          data: { tables: ["issues", "memberPrefs"] },
+        },
+      ],
+      deletes: [],
+    });
+    act(() => emitTables(["syncSchema"]));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.args).toMatchObject({ autoStartOnBranchCopy: false, ifUnset: true });
   });
 
   it("a plain change does not send ifUnset", async () => {

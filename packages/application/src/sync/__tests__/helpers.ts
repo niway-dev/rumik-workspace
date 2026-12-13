@@ -144,7 +144,7 @@ export async function warm(
  * finished snapshot of this build does: the upgrade guard then has nothing to backfill.
  */
 export async function warmCurrent(
-  store: MemoryLocalStore,
+  store: ILocalStore,
   accessVersion: number,
   scopes: Record<string, number>,
 ) {

@@ -1,7 +1,11 @@
+import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { describe, expect, it } from "vitest";
 import { createSyncEngine } from "../engine";
 import { SYNC_META_TABLE, ENTITY_TABLES } from "../entity-tables";
 import { FakeTransport, MemoryLocalStore, emptyPull, setup, warmCurrent } from "./helpers";
+
+const sqlite3 = await sqlite3InitModule();
 
 // Layer 5a.1 (spec §6): the last successful sync time survives a restart, so the UI can say
 // "synced 3 min ago" before the first round of a new session ends.
@@ -79,6 +83,27 @@ describe("lastSyncedAt is persisted", () => {
       deletes: [],
     });
     await store.purgeScope("ws", 10);
+    expect(await store.getRow(SYNC_META_TABLE, "lastSyncedAt")).toBeNull();
+  });
+
+  it("persists and reloads lastSyncedAt through the SQLite WASM replica", async () => {
+    const store = SqliteReplicaCore.open(new sqlite3.oo1.DB(":memory:", "c"));
+    const first = setup(100, { store });
+    await warmCurrent(store, 1, { ws: 1 });
+    first.transport.onPull = () => emptyPull(1, ["ws"]);
+    first.clock.value = 8888;
+    await first.engine.syncOnce();
+
+    // A new engine over the same SQLite database opens offline and restores the stored time.
+    const offline = new FakeTransport();
+    offline.online = false;
+    const reopened = createSyncEngine({ store, transport: offline, now: () => 9999 });
+    await reopened.load();
+    expect(reopened.getStatus().lastSyncedAt).toBe(8888);
+    await reopened.syncOnce();
+    expect(reopened.getStatus()).toMatchObject({ state: "offline", lastSyncedAt: 8888 });
+
+    await store.purgeScope("ws", 10_000);
     expect(await store.getRow(SYNC_META_TABLE, "lastSyncedAt")).toBeNull();
   });
 });

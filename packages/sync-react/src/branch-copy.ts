@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { newLogicalId } from "@rumik/domain/scope";
 import { SYNC_SCHEMA_TABLE } from "@rumik/application/sync";
-import { useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
+import { useReplicaRow, useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
 import { formatBranchName, resolveAutoStartStatus, type AutoStartStatus } from "@rumik/domain/git";
 
 /** What the "Copy branch name" action is bound to, shown in its tooltip. */
@@ -99,6 +99,11 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
     "memberPrefs",
     userScope === null ? undefined : { scopeKey: userScope },
   );
+  const schemaRow = useReplicaRow(SYNC_SCHEMA_TABLE, userScope ?? "");
+  const holdsTable =
+    userScope !== null &&
+    Array.isArray(schemaRow?.data.tables) &&
+    schemaRow.data.tables.includes("memberPrefs");
   const prefs = userScope === null ? undefined : prefsRows?.find((row) => row.id === memberId);
   const workspaceId = useReplicaRows("workspaces")?.[0]?.id ?? null;
   const legacy = useSyncExternalStore(subscribeLegacy, readLegacy, () => null);
@@ -155,6 +160,7 @@ export function useAutoStartOnBranchCopy(): [boolean, (value: boolean) => void] 
     userScope,
     memberId,
     workspaceId,
+    holdsTable,
     prefsRows === undefined,
     synced,
     prefs?.rev,
