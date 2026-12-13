@@ -1,0 +1,614 @@
+import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
+import type { ILocalStore, LocalRow, OutboxItem, RejectedItem } from "@rumik/domain/repositories";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import {
+  HEARTBEAT_MS,
+  LEGACY_SIGN_OUT_CHANNEL,
+  LeaderChangedError,
+  LeaderEndpoint,
+  RemoteSqliteLocalStore,
+  ReplicaRetiredError,
+  RpcLocalStore,
+  WorkerClosedError,
+  WorkerSqliteLocalStore,
+  authChannelNameOf,
+  dispatchStoreCall,
+  enqueueOnce,
+  lockNameOf,
+  poolDirectoryOf,
+  profileKeysOf,
+  rpcChannelNameOf,
+  type BroadcastChannelLike,
+  type ChannelFactory,
+  type ProfileKeys,
+  type ReplicaProfile,
+  type RpcMethod,
+  type WorkerEvent,
+  type WorkerPortLike,
+  type WorkerRequest,
+} from "@rumik/infra-sync/web-sqlite";
+import { isProfileRetired, isSignOutOf, type MarkerStorageLike } from "./web-sqlite-sign-out";
+
+/**
+ * - `candidate`: no leader heard yet; calls wait on the RPC channel.
+ * - `follower`: another tab leads; calls go to it over RPC.
+ * - `loading`: this tab holds the lock and its worker is loading the WASM.
+ * - `leader`: this tab owns the OPFS replica and runs the engine.
+ * - `degraded`: no usable replica (private mode, newer schema, dead or foreign leader): an online
+ *   `MemoryLocalStore` with a running engine; a queued lock request may still promote the tab.
+ * - `suspended`: the page was hidden for good (`pagehide`); `pageshow` re-enters the election.
+ * - `retired`: the member signed out. Nothing is read or written any more.
+ */
+export type CoordinatorRole =
+  | "candidate"
+  | "follower"
+  | "loading"
+  | "leader"
+  | "degraded"
+  | "suspended"
+  | "retired";
+
+export type LockRequester = {
+  request<T>(
+    name: string,
+    options: { ifAvailable?: boolean; signal?: AbortSignal },
+    callback: (lock: object | null) => Promise<T> | T,
+  ): Promise<T>;
+};
+
+export type PageEventsLike = {
+  addEventListener(type: "pagehide" | "pageshow", listener: (event: unknown) => void): void;
+  removeEventListener(type: "pagehide" | "pageshow", listener: (event: unknown) => void): void;
+};
+
+export type WebSqliteCoordinatorOptions = {
+  profile: ReplicaProfile;
+  /** Spawns a Dedicated Worker running `sqlite.worker.ts`. */
+  createWorker: () => WorkerPortLike;
+  createChannel?: ChannelFactory;
+  /** `localStorage`; it holds the `retired` marker. */
+  storage?: MarkerStorageLike | null;
+  /** `window`; `pagehide` ends the tab's part, `pageshow` with `persisted` re-enters the election. */
+  pageEvents?: PageEventsLike | null;
+  tabId?: string;
+  heartbeatMs?: number;
+  /** Called with the reason when this tab falls back to memory. */
+  onDegraded?: (reason: DegradeReason, error?: unknown) => void;
+  /** How long `close()` waits for the worker to close its database. Default 2 s. */
+  closeTimeoutMs?: number;
+};
+
+export type DegradeReason = "open-failed" | "leader-lost" | "protocol-mismatch" | "worker-error";
+
+/** The retired replica: every call fails, nothing is read or written. */
+class RetiredStore extends RpcLocalStore {
+  protected call<T>(): Promise<T> {
+    return Promise.reject(new ReplicaRetiredError());
+  }
+  clear(): Promise<void> {
+    return Promise.reject(new ReplicaRetiredError());
+  }
+}
+
+/** The fallback store; it remembers each queued write's optimistic row for a later migration. */
+class FallbackStore extends MemoryLocalStore {
+  readonly optimistic = new Map<string, LocalRow>();
+
+  override async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+    await super.enqueue(item, optimistic);
+    if (optimistic !== undefined) this.optimistic.set(item.operationId, optimistic);
+  }
+}
+
+const isReplayable = (error: unknown): boolean =>
+  error instanceof LeaderChangedError || error instanceof WorkerClosedError;
+
+/**
+ * The store a tab's engine and readers use. It forwards to whichever store the tab has right now
+ * (RPC to the leader, the worker, memory) and waits while there is none. A call that fails because
+ * the leader or the worker went away is replayed on the next store with the same arguments, so the
+ * same `operationId`; an `enqueue` the new store already holds counts as done.
+ */
+class SwitchableStore extends RpcLocalStore {
+  private backend: ILocalStore | null = null;
+  private waiters: (() => void)[] = [];
+
+  set(next: ILocalStore | null): void {
+    this.backend = next;
+    if (next === null) return;
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  get current(): ILocalStore | null {
+    return this.backend;
+  }
+
+  private async next(after: ILocalStore | null): Promise<ILocalStore> {
+    while (this.backend === null || this.backend === after) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    return this.backend;
+  }
+
+  protected async call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
+    let replay = false;
+    let failed: ILocalStore | null = null;
+    for (;;) {
+      const backend = await this.next(failed);
+      try {
+        if (replay && method === "enqueue") {
+          await enqueueOnce(backend, args[0] as OutboxItem, args[1] as LocalRow | undefined);
+          return undefined as T;
+        }
+        return (await dispatchStoreCall(backend, method, args)) as T;
+      } catch (error) {
+        if (!isReplayable(error)) throw error;
+        replay = true;
+        failed = backend;
+      }
+    }
+  }
+
+  clear(): Promise<void> {
+    return Promise.reject(
+      new Error("clear() is not available here; sign-out wipes the OPFS folders"),
+    );
+  }
+}
+
+/**
+ * Decides, per tab, who owns the OPFS replica of one member in one workspace (spec section 4).
+ *
+ * Every tab spawns a worker that queues for `rumik-sqlite:<profileKey>`. The tab whose worker is
+ * granted the lock is the leader: it opens OPFS, runs `engine.start()` and answers the other
+ * tabs' RPC. The others are followers: their engine is never started, and their store is an RPC
+ * client of the leader. Use `coordinator.store` to build the engine, then `attachEngine` and hand
+ * the returned engine to the UI.
+ */
+export class WebSqliteCoordinator {
+  readonly store: ILocalStore;
+  private readonly switcher = new SwitchableStore();
+  private readonly roleListeners = new Set<() => void>();
+  private readonly changeListeners = new Set<(tables: string[]) => void>();
+  private readonly engineListeners = new Set<() => void>();
+  private readonly authChannels: BroadcastChannelLike[] = [];
+  private readonly tabId: string;
+  private readonly createChannel: ChannelFactory;
+  private readonly storage: MarkerStorageLike | null;
+  private readonly heartbeatMs: number;
+  private currentRole: CoordinatorRole = "candidate";
+  private worker: WorkerPortLike | null = null;
+  private workerStore: WorkerSqliteLocalStore | null = null;
+  private remote: RemoteSqliteLocalStore | null = null;
+  private endpoint: LeaderEndpoint | null = null;
+  private fallback: FallbackStore | null = null;
+  private engine: SyncEngine | null = null;
+  private engineWanted = false;
+  private engineRunning = false;
+  private unsubscribeEngine: (() => void) | null = null;
+  private remoteStatus: SyncStatus | null = null;
+  private lastBroadcastStatus = "";
+  private generation = 0;
+  private closing: (() => void) | null = null;
+  private engineBeforeSuspend = false;
+  private readonly onPageHide = () => this.suspend();
+  private readonly onPageShow = (event: unknown) => {
+    if ((event as { persisted?: boolean }).persisted === true) this.resume();
+  };
+
+  private constructor(
+    private readonly options: WebSqliteCoordinatorOptions,
+    private readonly keys: ProfileKeys,
+  ) {
+    this.store = this.switcher;
+    this.tabId = options.tabId ?? crypto.randomUUID();
+    this.createChannel =
+      options.createChannel ??
+      ((name) => new BroadcastChannel(name) as unknown as BroadcastChannelLike);
+    this.storage = options.storage ?? null;
+    this.heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
+  }
+
+  /**
+   * Starts the election for `profile`. Rejects with {@link ReplicaRetiredError} when this member
+   * signed out of this browser and nothing has lifted the marker.
+   */
+  static async open(options: WebSqliteCoordinatorOptions): Promise<WebSqliteCoordinator> {
+    const keys = await profileKeysOf(options.profile);
+    if (isProfileRetired(options.storage ?? null, keys.userHash)) throw new ReplicaRetiredError();
+    const coordinator = new WebSqliteCoordinator(options, keys);
+    coordinator.listenForSignOut();
+    options.pageEvents?.addEventListener("pagehide", coordinator.onPageHide);
+    options.pageEvents?.addEventListener("pageshow", coordinator.onPageShow);
+    coordinator.enterElection();
+    return coordinator;
+  }
+
+  get role(): CoordinatorRole {
+    return this.currentRole;
+  }
+
+  /** The coordinator's own tab id, used as `leaderId` while it leads. */
+  get id(): string {
+    return this.tabId;
+  }
+
+  subscribeRole(listener: () => void): () => void {
+    this.roleListeners.add(listener);
+    return () => this.roleListeners.delete(listener);
+  }
+
+  /** Tables that changed in the replica: the leader's own writes, a follower's, or the leader's. */
+  subscribeStoreChanged(listener: (tables: string[]) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  /**
+   * Wraps `engine` (built over `this.store`) for the UI. The leader and a degraded tab run it; a
+   * follower never calls `engine.start()`, mirrors the leader's status and leaves sync rounds to
+   * the leader. Its subscribers are also told about every `store-changed`, so a `ReplicaReader`
+   * re-reads in every tab.
+   */
+  attachEngine(engine: SyncEngine): SyncEngine {
+    this.engine = engine;
+    this.unsubscribeEngine?.();
+    this.unsubscribeEngine = engine.subscribe(() => {
+      this.broadcastStatus();
+      this.notifyEngineListeners();
+    });
+    const coordinated: SyncEngine = {
+      ...engine,
+      start: () => {
+        this.engineWanted = true;
+        this.applyEngine();
+      },
+      stop: () => {
+        this.engineWanted = false;
+        this.applyEngine();
+      },
+      syncOnce: () => {
+        if (this.runsEngine()) return engine.syncOnce();
+        this.remote?.nudgeSync();
+        return Promise.resolve();
+      },
+      write: async (input) => {
+        await engine.write(input);
+        this.remote?.nudgeSync();
+      },
+      getStatus: () =>
+        this.runsEngine() ? engine.getStatus() : (this.remoteStatus ?? engine.getStatus()),
+      subscribe: (listener) => {
+        this.engineListeners.add(listener);
+        return () => this.engineListeners.delete(listener);
+      },
+    };
+    return coordinated;
+  }
+
+  /** Persists the body read times the leader's worker keeps in memory. A no-op elsewhere. */
+  async flushBodyAccess(): Promise<void> {
+    await this.workerStore?.flushBodyAccess().catch(() => undefined);
+  }
+
+  /** Stops the engine, closes the database and lets go of the lock. */
+  async close(): Promise<void> {
+    if (this.currentRole === "retired") return;
+    this.engineWanted = false;
+    this.applyEngine();
+    const worker = this.worker;
+    if (this.currentRole === "leader" && worker !== null) {
+      const closed = new Promise<void>((resolve) => {
+        this.closing = resolve;
+      });
+      worker.postMessage({ type: "close" } satisfies WorkerRequest);
+      const timeout = new Promise<void>((resolve) =>
+        setTimeout(resolve, this.options.closeTimeoutMs ?? 2000),
+      );
+      await Promise.race([closed, timeout]);
+    }
+    this.teardown(new LeaderChangedError());
+    this.options.pageEvents?.removeEventListener("pagehide", this.onPageHide);
+    this.options.pageEvents?.removeEventListener("pageshow", this.onPageShow);
+    this.closeAuthChannels();
+    this.switcher.set(new RetiredStore());
+    this.setRole("retired");
+  }
+
+  /** Another tab or this one signed the member out: stop everything and let go of the worker. */
+  async retire(): Promise<void> {
+    if (this.currentRole === "retired") return;
+    this.engineWanted = false;
+    this.applyEngine();
+    this.teardown(new ReplicaRetiredError());
+    this.options.pageEvents?.removeEventListener("pagehide", this.onPageHide);
+    this.options.pageEvents?.removeEventListener("pageshow", this.onPageShow);
+    this.closeAuthChannels();
+    this.fallback = null;
+    this.switcher.set(new RetiredStore());
+    this.setRole("retired");
+  }
+
+  // ---- election -------------------------------------------------------------------------------
+
+  private enterElection(): void {
+    const generation = ++this.generation;
+    const { userHash, wsHash, profileKey } = this.keys;
+    const channel = this.createChannel(rpcChannelNameOf(profileKey));
+    this.remote = new RemoteSqliteLocalStore({
+      channel,
+      tabId: this.tabId,
+      heartbeatMs: this.heartbeatMs,
+      onStoreChanged: (tables) => this.notifyStoreChanged(tables),
+      onRemoteStatus: (status) => {
+        this.remoteStatus = status as SyncStatus;
+        this.notifyEngineListeners();
+      },
+      onLeaderSeen: (_leaderId, ready) => {
+        if (this.currentRole === "candidate" && ready) this.setRole("follower");
+      },
+      onLeaderLost: () => {
+        if (generation === this.generation) this.degrade("leader-lost");
+      },
+      onProtocolMismatch: () => {
+        if (generation === this.generation) this.degrade("protocol-mismatch");
+      },
+    });
+    // A fallback store that survived a suspend keeps serving until the election decides.
+    this.switcher.set(this.fallback ?? this.remote);
+    this.setRole(this.fallback === null ? "candidate" : "degraded");
+
+    const worker = this.options.createWorker();
+    this.worker = worker;
+    worker.onmessage = (event) => {
+      if (generation === this.generation) this.onWorkerEvent(event.data as WorkerEvent);
+    };
+    worker.onerror = () => {
+      if (generation === this.generation) this.onWorkerCrashed();
+    };
+    worker.postMessage({
+      type: "start",
+      lockName: lockNameOf(userHash, wsHash),
+      poolDirectory: poolDirectoryOf(userHash, wsHash),
+    } satisfies WorkerRequest);
+  }
+
+  private onWorkerEvent(event: WorkerEvent): void {
+    if (this.workerStore?.handleEvent(event) === true) return;
+    switch (event.type) {
+      case "lock-acquired":
+        this.promote();
+        return;
+      case "ready":
+        void this.onReplicaOpen();
+        return;
+      case "failed":
+        this.onOpenFailed(event);
+        return;
+      case "closed":
+        this.closing?.();
+        this.closing = null;
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** The worker holds the lock: this tab leads from now on, once the replica is open. */
+  private promote(): void {
+    const worker = this.worker;
+    if (worker === null || this.currentRole === "retired" || this.currentRole === "suspended")
+      return;
+    // The marker is checked on every promotion path: a sign-out that raced this grant wins.
+    if (isProfileRetired(this.storage, this.keys.userHash)) {
+      void this.retire();
+      return;
+    }
+    if (this.remote !== null) {
+      this.remote.close(new LeaderChangedError());
+      this.remote = null;
+      // Calls wait until the replica is open; a degraded tab keeps serving from memory instead.
+      if (this.switcher.current !== this.fallback) this.switcher.set(null);
+    }
+    const store = new WorkerSqliteLocalStore(worker, {
+      onChange: (tables) => this.onLocalChange(tables),
+    });
+    this.workerStore = store;
+    this.endpoint = new LeaderEndpoint({
+      channel: this.createChannel(rpcChannelNameOf(this.keys.profileKey)),
+      leaderId: this.tabId,
+      store,
+      heartbeatMs: this.heartbeatMs,
+      getStatus: () => this.engine?.getStatus(),
+      onFollowerWrite: () => void this.engine?.syncOnce(),
+    });
+    this.setRole("loading");
+  }
+
+  private async onReplicaOpen(): Promise<void> {
+    const store = this.workerStore;
+    const endpoint = this.endpoint;
+    if (store === null || endpoint === null) return;
+    const generation = this.generation;
+    if (this.fallback !== null) {
+      this.switcher.set(null);
+      try {
+        await migrateFallback(this.fallback, store);
+        this.fallback = null;
+      } catch (error) {
+        // The items stay queued in memory; the next promotion tries again.
+        console.warn("Queued changes could not move into the replica", error);
+        this.degrade("open-failed", error);
+        return;
+      }
+    }
+    if (generation !== this.generation || this.currentRole === "retired") return;
+    this.switcher.set(store);
+    endpoint.markReady();
+    this.setRole("leader");
+    this.applyEngine();
+    void this.engine?.syncOnce();
+  }
+
+  private onOpenFailed(event: Extract<WorkerEvent, { type: "failed" }>): void {
+    // The worker returned from its lock callback, so the lock is already free for another tab.
+    this.degrade("open-failed", event.error);
+  }
+
+  private onWorkerCrashed(): void {
+    if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    this.degrade("worker-error");
+  }
+
+  /**
+   * The replica cannot be used: keep working online on an in-memory store. After an open failure or
+   * a worker crash the tab lets go of the lock and does not queue for it again; after a lost
+   * leader or a protocol mismatch its lock request stays queued, and a later grant promotes it.
+   */
+  private degrade(reason: DegradeReason, error?: unknown): void {
+    if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    this.fallback ??= new FallbackStore();
+    this.remote?.close(new LeaderChangedError());
+    this.remote = null;
+    if (reason === "open-failed" || reason === "worker-error") {
+      this.generation += 1;
+      this.endpoint?.close();
+      this.endpoint = null;
+      this.workerStore?.fail(new WorkerClosedError());
+      this.workerStore = null;
+      this.worker?.terminate();
+      this.worker = null;
+    }
+    this.switcher.set(this.fallback);
+    this.setRole("degraded");
+    this.applyEngine();
+    this.options.onDegraded?.(reason, error);
+  }
+
+  // ---- engine, status and change notifications --------------------------------------------------
+
+  private runsEngine(): boolean {
+    return this.currentRole === "leader" || this.currentRole === "degraded";
+  }
+
+  private applyEngine(): void {
+    const engine = this.engine;
+    if (engine === null) return;
+    const shouldRun = this.engineWanted && this.runsEngine();
+    if (shouldRun && !this.engineRunning) {
+      this.engineRunning = true;
+      engine.start();
+    } else if (!shouldRun && this.engineRunning) {
+      this.engineRunning = false;
+      engine.stop();
+    }
+    this.notifyEngineListeners();
+  }
+
+  private broadcastStatus(): void {
+    if (this.endpoint === null || this.engine === null || this.currentRole !== "leader") return;
+    const status = this.engine.getStatus();
+    const serialized = JSON.stringify(status);
+    if (serialized === this.lastBroadcastStatus) return;
+    this.lastBroadcastStatus = serialized;
+    this.endpoint.broadcastStatus(status);
+  }
+
+  /** The leader's worker store changed: tell the followers and this tab's own readers. */
+  private onLocalChange(tables: string[]): void {
+    this.endpoint?.broadcastStoreChanged(tables);
+    this.notifyStoreChanged(tables);
+  }
+
+  private notifyStoreChanged(tables: string[]): void {
+    for (const listener of Array.from(this.changeListeners)) listener(tables);
+    this.notifyEngineListeners();
+  }
+
+  private notifyEngineListeners(): void {
+    for (const listener of Array.from(this.engineListeners)) listener();
+  }
+
+  private setRole(role: CoordinatorRole): void {
+    if (this.currentRole === role) return;
+    this.currentRole = role;
+    for (const listener of Array.from(this.roleListeners)) listener();
+  }
+
+  // ---- teardown, page lifecycle, sign-out -------------------------------------------------------
+
+  private teardown(error: Error): void {
+    this.releaseElection(error);
+    this.unsubscribeEngine?.();
+    this.unsubscribeEngine = null;
+  }
+
+  /** Drops the remote store, the endpoint and the worker; ignores what the old election still says. */
+  private releaseElection(error: Error): void {
+    this.generation += 1;
+    this.remote?.close(error);
+    this.remote = null;
+    this.endpoint?.close();
+    this.endpoint = null;
+    this.workerStore?.fail(error);
+    this.workerStore = null;
+    // Terminating a worker releases its lock (or drops its queued request) at once.
+    this.worker?.terminate();
+    this.worker = null;
+    this.closing?.();
+    this.closing = null;
+  }
+
+  /** `pagehide`: the leader terminates its worker synchronously; rollback and replay recover it. */
+  private suspend(): void {
+    if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    this.engineBeforeSuspend = this.engineWanted;
+    this.engineWanted = false;
+    this.applyEngine();
+    this.releaseElection(new WorkerClosedError());
+    this.switcher.set(null);
+    this.setRole("suspended");
+  }
+
+  /** `pageshow` after the back/forward cache: the tab joins the election again. */
+  private resume(): void {
+    if (this.currentRole !== "suspended") return;
+    this.engineWanted = this.engineBeforeSuspend;
+    this.enterElection();
+  }
+
+  private listenForSignOut(): void {
+    const names = [authChannelNameOf(this.keys.userHash), LEGACY_SIGN_OUT_CHANNEL];
+    for (const name of names) {
+      const channel = this.createChannel(name);
+      channel.onmessage = (event) => {
+        if (isSignOutOf(event.data, this.options.profile, this.tabId)) void this.retire();
+      };
+      this.authChannels.push(channel);
+    }
+  }
+
+  private closeAuthChannels(): void {
+    for (const channel of this.authChannels) channel.close();
+    this.authChannels.length = 0;
+  }
+}
+
+/**
+ * Moves what a degraded tab queued in memory into the replica it was just granted: the outbox,
+ * each item's optimistic row and the rejected list. Items the replica already holds are skipped.
+ */
+async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<void> {
+  for (const item of await from.listOutbox()) {
+    await enqueueOnce(to, item, from.optimistic.get(item.operationId));
+  }
+  const queued = new Set((await to.listRejected()).map((rejected) => rejected.operationId));
+  for (const rejected of await from.listRejected()) {
+    if (queued.has(rejected.operationId)) continue;
+    const { code, message, rejectedAt, ...item } = rejected as RejectedItem;
+    await enqueueOnce(to, item, from.optimistic.get(item.operationId));
+    await to.reject(item, code, message, rejectedAt);
+  }
+}

@@ -18,11 +18,36 @@ const { stylexOptions } = require("./stylex.options.cjs") as {
  * `sqlite3.wasm` as plain assets into BOTH environment outputs, even when the SSR build never
  * imports the worker (a dead `import.meta.env.SSR` branch does not stop it, and neither does
  * `rollupOptions.external`). In `dist/server` they are dead weight that the Worker upload may count
- * against its size limit. The plugin drops only the assets named after the spike worker or sqlite3
- * (never other server assets such as Cloudflare's compiled WASM), then fails the build if a server
+ * against its size limit. The plugin drops only the assets named after a SQLite worker or sqlite3,
+ * and the WASM glue found by its text (never other server assets such as Cloudflare's compiled
+ * WASM), then fails the build if a server
  * chunk still refers to one of them by import or by a referenced file.
  */
-const SQLITE_WORKER_ASSET = /(?:^|\/)(?:spike[.-]|sqlite3)[^/]*\.(?:js|mjs|wasm)$/;
+const SQLITE_WORKER_ASSET =
+  /(?:^|\/)(?:spike[.-]|sqlite3|sqlite[.-]worker|open-opfs-replica)[^/]*\.(?:js|mjs|wasm)$/;
+
+/**
+ * The WASM glue that `import("@sqlite.org/sqlite-wasm")` bundles in the worker is named after the
+ * package entry (`index-<hash>.js`), so its file name says nothing. Its text does.
+ */
+const SQLITE_GLUE_MARKER = /installOpfsSAHPoolVfs|sqlite3__wasm_|sqlite3_wasm_/;
+
+function isSqliteWorkerAsset(
+  fileName: string,
+  output: { type: string; source?: unknown },
+): boolean {
+  if (output.type !== "asset") return false;
+  if (SQLITE_WORKER_ASSET.test(fileName)) return true;
+  if (!/\.m?js$/.test(fileName)) return false;
+  const { source } = output;
+  const text =
+    typeof source === "string"
+      ? source
+      : source instanceof Uint8Array
+        ? new TextDecoder().decode(source)
+        : "";
+  return SQLITE_GLUE_MARKER.test(text);
+}
 
 function sqliteWorkerOutOfServerBundle(): Plugin {
   return {
@@ -32,7 +57,7 @@ function sqliteWorkerOutOfServerBundle(): Plugin {
     generateBundle(_options, bundle) {
       const deleted = new Set<string>();
       for (const [fileName, output] of Object.entries(bundle)) {
-        if (output.type === "asset" && SQLITE_WORKER_ASSET.test(fileName)) {
+        if (isSqliteWorkerAsset(fileName, output)) {
           deleted.add(fileName);
           delete bundle[fileName];
         }

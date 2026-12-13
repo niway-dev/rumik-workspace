@@ -1,0 +1,183 @@
+// @vitest-environment node
+import {
+  LEGACY_SIGN_OUT_CHANNEL,
+  OPFS_REPLICAS_ROOT,
+  ReplicaRetiredError,
+  authChannelNameOf,
+  lockNameOf,
+  userHashOf,
+} from "@rumik/infra-sync/web-sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearRetiredMarker,
+  isProfileRetired,
+  isSignOutOf,
+  wipeReplicasOnSignOut,
+  type OpfsDirectoryLike,
+} from "../web-sqlite-sign-out";
+import { PROFILE, World, settle, warmSqlite } from "./webSqliteWorld";
+
+class FakeDirectory implements OpfsDirectoryLike {
+  readonly children = new Map<string, FakeDirectory>();
+  removed: string[] = [];
+  async getDirectoryHandle(name: string): Promise<OpfsDirectoryLike> {
+    const child = this.children.get(name);
+    if (child === undefined) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+    return child;
+  }
+  async removeEntry(name: string): Promise<void> {
+    if (!this.children.delete(name)) {
+      throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+    }
+    this.removed.push(name);
+  }
+  async *keys(): AsyncIterable<string> {
+    for (const name of Array.from(this.children.keys())) yield name;
+  }
+  folder(name: string): FakeDirectory {
+    const child = this.children.get(name) ?? new FakeDirectory();
+    this.children.set(name, child);
+    return child;
+  }
+}
+
+const OTHER = { ...PROFILE, userId: "user-2" };
+
+describe("lock-guarded sign-out wipe (AC11)", () => {
+  let world: World;
+  let root: FakeDirectory;
+  let userA: string;
+  let userB: string;
+  let wsFolders: string[];
+
+  beforeEach(async () => {
+    await warmSqlite();
+    vi.useFakeTimers();
+    world = new World();
+    root = new FakeDirectory();
+    userA = await userHashOf(PROFILE.deploymentUrl, PROFILE.userId);
+    userB = await userHashOf(OTHER.deploymentUrl, OTHER.userId);
+    wsFolders = ["ws-one", "ws-two"];
+    for (const ws of wsFolders) root.folder(OPFS_REPLICAS_ROOT).folder(userA).folder(ws);
+    root.folder(OPFS_REPLICAS_ROOT).folder(userB).folder("ws-one");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const wipe = (tabId: string, extra: Partial<Parameters<typeof wipeReplicasOnSignOut>[0]> = {}) =>
+    wipeReplicasOnSignOut({
+      deploymentUrl: PROFILE.deploymentUrl,
+      userId: PROFILE.userId,
+      tabId,
+      locks: world.locks.forOwner(`${tabId}/main`),
+      createChannel: world.network.factoryFor(`${tabId}/main`),
+      storage: world.storage,
+      getOpfsRoot: async () => root,
+      ...extra,
+    });
+
+  async function run<T>(work: Promise<T>): Promise<T> {
+    let value: T | undefined;
+    let failure: unknown;
+    let done = false;
+    work.then(
+      (v) => ((value = v), (done = true)),
+      (e) => ((failure = e), (done = true)),
+    );
+    for (let i = 0; i < 400 && !done; i += 1) await vi.advanceTimersByTimeAsync(25);
+    if (!done) throw new Error("The wipe did not finish");
+    if (failure !== undefined) throw failure;
+    return value as T;
+  }
+
+  it("retires every tab of the member, wipes each folder under its lock, and spares other users", async () => {
+    const a = await world.tab("A");
+    const b = await world.tab("B");
+    const other = await world.tab("X", { profile: OTHER });
+    expect(a.coordinator.role).toBe("leader");
+    expect(other.coordinator.role).toBe("leader");
+    const legacyTab = world.network.factoryFor("legacy")(LEGACY_SIGN_OUT_CHANNEL);
+    const heardLegacy = vi.fn();
+    legacyTab.onmessage = (event) => heardLegacy(event.data);
+    const cleared = vi.fn(async () => {});
+
+    const result = await run(wipe("A", { coordinator: a.coordinator, clearLegacy: cleared }));
+    await settle();
+
+    expect(result.userHash).toBe(userA);
+    expect(result.wiped.slice().sort()).toEqual(wsFolders);
+    expect(result.failed).toEqual([]);
+    expect(a.coordinator.role).toBe("retired");
+    expect(b.coordinator.role).toBe("retired");
+    expect(a.transport.active + b.transport.active).toBe(0);
+    // Both channels carried the announcement, so tabs from before this deploy hear it too.
+    expect(world.network.sent(authChannelNameOf(userA), "sign-out")).toHaveLength(1);
+    expect(world.network.sent(LEGACY_SIGN_OUT_CHANNEL, "sign-out")).toHaveLength(1);
+    expect(heardLegacy).toHaveBeenCalledWith(
+      expect.objectContaining({ deploymentUrl: PROFILE.deploymentUrl, userId: PROFILE.userId }),
+    );
+    expect(cleared).toHaveBeenCalledTimes(1);
+    // Each workspace lock was taken by the wipe, after the workers let go.
+    for (const ws of wsFolders) {
+      expect(
+        world.locks.grants.filter((entry) => entry.name === lockNameOf(userA, ws)),
+      ).toHaveLength(1);
+    }
+    // The member's whole folder is gone, the other member's is intact and still led by its tab.
+    const replicas = root.folder(OPFS_REPLICAS_ROOT);
+    expect([...replicas.children.keys()]).toEqual([userB]);
+    expect([...replicas.folder(userB).children.keys()]).toEqual(["ws-one"]);
+    expect(other.coordinator.role).toBe("leader");
+    expect(world.storage.getItem(`rumik.sqlite.retired:${userB}`)).toBeNull();
+    expect(isProfileRetired(world.storage, userA)).toBe(true);
+  });
+
+  it("the marker keeps a new tab from opening the replica until the next sign-in lifts it", async () => {
+    await run(wipe("A"));
+    await expect(world.tab("N")).rejects.toBeInstanceOf(ReplicaRetiredError);
+    expect(world.opens).toBe(0);
+    clearRetiredMarker(world.storage, userA);
+    const fresh = await world.tab("N2");
+    expect(fresh.coordinator.role).toBe("leader");
+  });
+
+  it("a worker that never lets go leaves its folder, the marker and a failure to retry", async () => {
+    // A tab of an old build that never hears the broadcast keeps one workspace lock.
+    const stuckName = lockNameOf(userA, "ws-two");
+    void world.locks.forOwner("stuck").request(stuckName, {}, () => new Promise<never>(() => {}));
+    await settle();
+
+    const result = await run(wipe("A", { lockTimeoutMs: 500 }));
+
+    expect(result.wiped).toEqual(["ws-one"]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.wsHash).toBe("ws-two");
+    expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userA)).toBe(true);
+    expect(isProfileRetired(world.storage, userA)).toBe(true);
+    // The abandoned request does not stay queued behind the stuck holder.
+    expect(world.locks.queuedOwners(stuckName)).toEqual([]);
+  });
+
+  it("works without OPFS and without a coordinator: it still retires the member", async () => {
+    const result = await run(wipe("A", { getOpfsRoot: null }));
+    expect(result.wiped).toEqual([]);
+    expect(result.failed).toEqual([]);
+    expect(isProfileRetired(world.storage, userA)).toBe(true);
+    expect(root.folder(OPFS_REPLICAS_ROOT).children.has(userA)).toBe(true);
+  });
+
+  it("recognizes only another tab's sign-out of the same member", () => {
+    const message = {
+      type: "sign-out",
+      deploymentUrl: PROFILE.deploymentUrl,
+      userId: PROFILE.userId,
+      tabId: "A",
+    };
+    expect(isSignOutOf(message, PROFILE, "B")).toBe(true);
+    expect(isSignOutOf(message, PROFILE, "A")).toBe(false);
+    expect(isSignOutOf(message, OTHER, "B")).toBe(false);
+    expect(isSignOutOf(null, PROFILE, "B")).toBe(false);
+    expect(isSignOutOf("x", PROFILE, "B")).toBe(false);
+  });
+});

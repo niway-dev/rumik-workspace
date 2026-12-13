@@ -1,0 +1,119 @@
+// The Dedicated Worker's logic, kept apart from `sqlite.worker.ts` so a test can run it in-process
+// with a fake lock manager. It imports no WASM: `openReplica` is handed in and loads it lazily.
+import type { ILocalStore } from "@rumik/domain/repositories";
+import type { LockManagerLike } from "@rumik/infra-sync";
+import {
+  dispatchStoreCall,
+  isRpcMethod,
+  serializeError,
+  type WorkerEvent,
+  type WorkerRequest,
+} from "@rumik/infra-sync/web-sqlite";
+
+/** An open replica as the host drives it. */
+export type OpenedReplica = {
+  store: ILocalStore;
+  /** Persists the body read times kept in memory. */
+  flushBodyAccess(): Promise<void>;
+  /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
+  shutdown(): Promise<void>;
+};
+
+export type OpenReplica = (options: { poolDirectory: string }) => Promise<OpenedReplica>;
+
+/** The part of a `DedicatedWorkerGlobalScope` the host uses. */
+export type WorkerScope = {
+  postMessage(message: unknown): void;
+  onmessage: ((event: { data: unknown }) => void) | null;
+};
+
+/**
+ * Takes the Web Lock named by the `start` message and only then opens the replica, so the WASM is
+ * never loaded by a tab that is not the leader. The lock is held until a `close` request or until
+ * the tab terminates the worker; an open failure (a newer schema, no OPFS) reports `failed` and
+ * returns, which releases the lock at once so another tab can try.
+ */
+export function runSqliteWorker(
+  scope: WorkerScope,
+  deps: { locks: LockManagerLike; openReplica: OpenReplica },
+): void {
+  const post = (event: WorkerEvent) => scope.postMessage(event);
+  let started = false;
+  let replica: OpenedReplica | null = null;
+  let failure: Error | null = null;
+  let releaseLock: (() => void) | null = null;
+  let resolveOpen: (() => void) | null = null;
+  const opened = new Promise<void>((resolve) => {
+    resolveOpen = resolve;
+  });
+  // One call at a time: SQLite is synchronous underneath, and a write must see the one before it.
+  let chain: Promise<void> = Promise.resolve();
+
+  async function hold(request: Extract<WorkerRequest, { type: "start" }>): Promise<void> {
+    try {
+      await deps.locks.request(request.lockName, {}, async () => {
+        post({ type: "lock-acquired" });
+        try {
+          replica = await deps.openReplica({ poolDirectory: request.poolDirectory });
+        } catch (error) {
+          failure = error instanceof Error ? error : new Error(String(error));
+          post({ type: "failed", error: serializeError(error) });
+          resolveOpen?.();
+          return;
+        }
+        post({ type: "ready" });
+        resolveOpen?.();
+        await new Promise<void>((resolve) => {
+          releaseLock = resolve;
+        });
+        await replica.shutdown().catch(() => undefined);
+        post({ type: "closed" });
+      });
+    } catch (error) {
+      failure ??= error instanceof Error ? error : new Error(String(error));
+      post({ type: "failed", error: serializeError(error) });
+      resolveOpen?.();
+    }
+  }
+
+  function handleCall(request: Extract<WorkerRequest, { type: "call" }>): void {
+    chain = chain.then(async () => {
+      await opened;
+      try {
+        if (replica === null) throw failure ?? new Error("The replica is not open");
+        let value: unknown;
+        if (request.method === "flushBodyAccess") {
+          await replica.flushBodyAccess();
+        } else if (isRpcMethod(request.method)) {
+          value = await dispatchStoreCall(replica.store, request.method, request.args);
+        } else {
+          throw new Error(`Unknown store method: ${String(request.method)}`);
+        }
+        post({ type: "result", id: request.id, ok: true, value });
+      } catch (error) {
+        post({ type: "result", id: request.id, ok: false, error: serializeError(error) });
+      }
+    });
+  }
+
+  scope.onmessage = (event) => {
+    const request = event.data as WorkerRequest;
+    switch (request.type) {
+      case "start":
+        if (started) return;
+        started = true;
+        void hold(request);
+        return;
+      case "call":
+        handleCall(request);
+        return;
+      case "close":
+        // After the calls already queued: the database closes with nothing half done.
+        chain = chain.then(async () => {
+          await opened;
+          releaseLock?.();
+        });
+        return;
+    }
+  };
+}

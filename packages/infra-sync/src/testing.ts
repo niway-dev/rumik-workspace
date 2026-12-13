@@ -386,3 +386,4 @@ export class FakeLocks implements LockManagerLike {
     }
   }
 }
+export { FakeBroadcastNetwork, FakeLockManager } from "./web-sqlite/fakes";
