@@ -2,8 +2,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { createSyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { IndexedDbLocalStore } from "@rumik/infra-sync";
-import { FakeLocks } from "@rumik/infra-sync/testing";
+import { FakeLocks, countLegacyOutboxes, writeLegacyOutbox } from "@rumik/infra-sync/testing";
 import { retiredKeyOf, userHashOf } from "@rumik/infra-sync/web-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { liftRetiredMarker, openWebReplica, type WebReplica } from "../open-web-replica";
@@ -17,6 +16,24 @@ const issue = (id: string, rev = 1, title = `Issue ${id}`): LocalRow => ({
   rev,
   data: { id, scopeKey: "team:A", title, updatedAt: rev },
 });
+
+const TYPED_ITEM = {
+  operationId: "op-typed",
+  fn: "issues:updateIssue",
+  args: { operationId: "op-typed", title: "typed before the deploy" },
+  scopeKey: "team:A",
+  createdAt: 1,
+  attempts: 0,
+};
+
+/** What a pre-deploy tab leaves behind: one queued write and its optimistic row. */
+const strandLegacyWrite = (indexedDB: IDBFactory) =>
+  writeLegacyOutbox(indexedDB, {
+    profile: PROFILE,
+    tabId: "old-tab",
+    outbox: [TYPED_ITEM],
+    optimistic: [["op-typed", issue("i1", 2, "typed before the deploy")]],
+  });
 
 describe("openWebReplica", () => {
   let world: World;
@@ -173,32 +190,10 @@ describe("openWebReplica", () => {
   });
 
   describe("stranded legacy outbox records (AC13)", () => {
-    const strand = async (indexedDB: IDBFactory, locks: FakeLocks) => {
-      const tab = await IndexedDbLocalStore.open({
-        ...PROFILE,
-        indexedDB,
-        locks,
-        tabId: "old-tab",
-        adoptOnOpen: false,
-      });
-      await tab.enqueue(
-        {
-          operationId: "op-typed",
-          fn: "issues:updateIssue",
-          args: { operationId: "op-typed", title: "typed before the deploy" },
-          scopeKey: "team:A",
-          createdAt: 1,
-          attempts: 0,
-        },
-        issue("i1", 2, "typed before the deploy"),
-      );
-      await tab.close();
-    };
-
     it("moves them into SQLite when the tab leads, then tells the provider to push", async () => {
       const indexedDB = new IDBFactory();
       const locks = new FakeLocks();
-      await strand(indexedDB, locks);
+      await strandLegacyWrite(indexedDB);
       const onMigrated = vi.fn();
 
       const replica = await openReplica("A", { onMigrated }, { legacy: { indexedDB, locks } });
@@ -218,7 +213,7 @@ describe("openWebReplica", () => {
     it("a degraded tab leaves the records in IndexedDB until a leader can take them", async () => {
       const indexedDB = new IDBFactory();
       const locks = new FakeLocks();
-      await strand(indexedDB, locks);
+      await strandLegacyWrite(indexedDB);
       world.openError = new Error("no OPFS");
       const onMigrated = vi.fn();
 
@@ -235,32 +230,10 @@ describe("openWebReplica", () => {
   });
 
   describe("review fixes (Layer 4)", () => {
-    const strandOne = async (indexedDB: IDBFactory, locks: FakeLocks) => {
-      const tab = await IndexedDbLocalStore.open({
-        ...PROFILE,
-        indexedDB,
-        locks,
-        tabId: "old-tab",
-        adoptOnOpen: false,
-      });
-      await tab.enqueue(
-        {
-          operationId: "op-typed",
-          fn: "issues:updateIssue",
-          args: { operationId: "op-typed", title: "typed before the deploy" },
-          scopeKey: "team:A",
-          createdAt: 1,
-          attempts: 0,
-        },
-        issue("i1", 2, "typed before the deploy"),
-      );
-      await tab.close();
-    };
-
     it("a replica that fails mid-migration keeps the legacy record for the next leader", async () => {
       const indexedDB = new IDBFactory();
       const locks = new FakeLocks();
-      await strandOne(indexedDB, locks);
+      await strandLegacyWrite(indexedDB);
       let armed = true;
       world.hook("A", {
         before: async (method) => {
@@ -309,22 +282,7 @@ describe("openWebReplica", () => {
     it("retires the replica and clears the legacy outbox and the workspace hints", async () => {
       const indexedDB = new IDBFactory();
       const locks = new FakeLocks();
-      const tab = await IndexedDbLocalStore.open({
-        ...PROFILE,
-        indexedDB,
-        locks,
-        tabId: "old-tab",
-        adoptOnOpen: false,
-      });
-      await tab.enqueue({
-        operationId: "op-old",
-        fn: "issues:updateIssue",
-        args: { operationId: "op-old" },
-        scopeKey: "team:A",
-        createdAt: 1,
-        attempts: 0,
-      });
-      await tab.close();
+      await strandLegacyWrite(indexedDB);
       // The legacy database is the app-wide one: another member's key must survive.
       rememberWorkspaces(world.storage, PROFILE.deploymentUrl, PROFILE.userId, [
         { slug: "acme", workspaceId: PROFILE.workspaceId },
@@ -339,15 +297,7 @@ describe("openWebReplica", () => {
       expect(
         readWorkspaceHint(world.storage, PROFILE.deploymentUrl, PROFILE.userId, "acme"),
       ).toBeNull();
-      const legacy = await IndexedDbLocalStore.open({
-        ...PROFILE,
-        indexedDB,
-        locks,
-        tabId: "check",
-        adoptOnOpen: false,
-      });
-      expect(await legacy.listOutbox()).toEqual([]);
-      await legacy.close();
+      expect(await countLegacyOutboxes(indexedDB)).toBe(0);
     });
 
     it("a memory replica clears its own rows", async () => {

@@ -1,6 +1,6 @@
 // Test doubles for the Web Locks API and BroadcastChannel. Shipped through `@rumik/infra-sync/testing`
 // so the app's coordinator tests drive the same fakes as this package's.
-import type { LockManagerLike } from "../indexed-db-local-store";
+import type { LockManagerLike } from "../lock-manager";
 import type { BroadcastChannelLike, ChannelFactory } from "./ports";
 
 class FakeChannel implements BroadcastChannelLike {

@@ -2,8 +2,9 @@
 import type { ILocalStore, LocalRow, OutboxItem, RejectedItem } from "@rumik/domain/repositories";
 import { enqueueOnce } from "./protocol";
 
-// The format `IndexedDbLocalStore` wrote before the SQLite replica. It is frozen: this module
-// outlives that store, so it repeats the names instead of importing them.
+// The format the web's IndexedDB outbox (`IndexedDbLocalStore`, removed) wrote before the SQLite
+// replica. It is frozen: this module only reads and deletes it, and tests write it through
+// `legacy-outbox-fixture.ts`.
 const DATABASE_NAME = "rumik-web-outbox";
 const STORE_NAME = "outboxes";
 
