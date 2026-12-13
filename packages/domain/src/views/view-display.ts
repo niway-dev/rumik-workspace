@@ -170,8 +170,10 @@ const CATEGORY_ORDER: StatusCategory[] = [
 const PRIORITY_LABELS = ["No priority", "Urgent", "High", "Medium", "Low"];
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+// Two rows with no sort key (private draft creates) tie and keep the order they came in, which is
+// the order the member drafted them; their random ids must not reorder them.
 const bySortKey = (a: ViewGroupItem, b: ViewGroupItem) =>
-  compare(a.sortKey, b.sortKey) || compare(a.id, b.id);
+  compare(a.sortKey, b.sortKey) || (a.sortKey === "" ? 0 : compare(a.id, b.id));
 /** Urgent (1) to Low (4), then no priority (0). */
 const priorityRank = (priority: number) => (priority >= 1 && priority <= 4 ? priority : 5);
 

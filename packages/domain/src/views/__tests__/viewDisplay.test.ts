@@ -112,6 +112,15 @@ describe("groupViewItems", () => {
     expect(group?.items.map((row) => row.id)).toEqual(["c", "a", "b"]);
   });
 
+  it("keeps the given order for rows with no sort key (private draft creates)", () => {
+    const [group] = groupViewItems(
+      [item("zzz", { sortKey: "" }), item("aaa", { sortKey: "" }), item("live", { sortKey: "a0" })],
+      { groupBy: "none", orderBy: "manual" },
+      names,
+    );
+    expect(group?.items.map((row) => row.id)).toEqual(["zzz", "aaa", "live"]);
+  });
+
   it("orders by priority with no priority last", () => {
     const [group] = groupViewItems(
       [item("a", { priority: 0 }), item("b", { priority: 3 }), item("c", { priority: 1 })],
