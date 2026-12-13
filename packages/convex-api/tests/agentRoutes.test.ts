@@ -225,6 +225,16 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
     },
   }),
   "drafts.publish": () => ({ operationId: newLogicalId(), changesetId: newLogicalId() }),
+  "comments.list": () => ({ key: "RMK-1" }),
+  "comments.create": () => ({ key: "RMK-1", operationId: newLogicalId(), body: "Sample" }),
+  "issues.update": () => ({
+    key: "RMK-1",
+    operationId: newLogicalId(),
+    patch: { title: "Sample" },
+  }),
+  "statuses.list": () => ({ teamKey: "TMA" }),
+  "labels.list": () => ({ teamKey: "TMA" }),
+  "projects.list": () => ({ teamKey: "TMA" }),
   "leases.renew": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

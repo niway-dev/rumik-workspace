@@ -1,0 +1,191 @@
+import { scopeKey } from "@rumik/domain/scope";
+import type { Doc } from "../_generated/dataModel";
+import { appError } from "../lib/errors";
+import type { Access } from "../lib/guard";
+import { canRead, canWrite } from "../lib/policy";
+import { addComment, listComments, saveBody, type CommentView } from "./children";
+import { getIssueByKey, updateIssue, type IssuePatch, type IssueView } from "./issues";
+import { listLabels } from "./labels";
+import { listProjects } from "./projects";
+import { listStatuses } from "./statuses";
+import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
+
+// The model functions behind the 8a.1b tracker routes: `comments.list`, `comments.create`,
+// `issues.update`, `statuses.list`, `labels.list` and `projects.list`. Each runs the function a
+// member's public function runs; what it adds is the lookup by issue or team key, the 404 for
+// anything outside the key's cut, and the actor check on a replay.
+
+/** The team behind `teamKey`; unknown, or outside the key's cut, is `NOT_FOUND` (the same answer). */
+export async function requireTeamByKey(
+  ctx: ReadCtx,
+  access: Access,
+  teamKey: string,
+): Promise<Doc<"teams">> {
+  const team = await ctx.db
+    .query("teams")
+    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
+    .first();
+  if (team === null || team.archivedAt !== undefined || !canRead(access, scopeKey.team(team.id))) {
+    throw appError("NOT_FOUND", "Team not found");
+  }
+  return team;
+}
+
+/** The issue behind `key` the caller can read, else `NOT_FOUND`. */
+async function readableIssue(ctx: ReadCtx, access: Access, key: string): Promise<IssueView> {
+  const issue = await getIssueByKey(ctx, access, { key });
+  if (issue === null) throw appError("NOT_FOUND", "Issue not found");
+  return issue;
+}
+
+/**
+ * The issue behind `key`, once the caller may write it. It runs before any replay lookup, so a
+ * retry of a write the delegator can no longer make is refused instead of returning the first result.
+ */
+async function writableIssue(ctx: ReadCtx, access: Access, key: string): Promise<IssueView> {
+  const issue = await readableIssue(ctx, access, key);
+  if (!canWrite(access, issue.scopeKey)) {
+    throw appError("FORBIDDEN", "No write access to this team");
+  }
+  return issue;
+}
+
+/** `CONFLICT` when `operationId` already belongs to another actor's `kind` operation on `rootId`. */
+async function requireOwnOperation(
+  ctx: ReadCtx,
+  access: Access,
+  operationId: string,
+  expected: { kind: string; rootId: string },
+): Promise<void> {
+  const earlier = await findReplay(ctx, access, operationId, { ...expected, rootKind: "issue" });
+  if (
+    earlier !== null &&
+    (earlier.actor.kind !== access.actor.kind || earlier.actor.id !== access.actor.id)
+  ) {
+    throw appError("CONFLICT", "operationId was used by another operation", { operationId });
+  }
+}
+
+/** `comments.list`: the comments of the issue behind `key`, oldest first. */
+export async function listCommentsForAgent(
+  ctx: ReadCtx,
+  access: Access,
+  input: { key: string },
+): Promise<{ comments: CommentView[] }> {
+  const issue = await readableIssue(ctx, access, input.key);
+  return { comments: await listComments(ctx, access, { rootKind: "issue", rootId: issue.id }) };
+}
+
+/** `comments.create`: appends a plain-text comment authored by the agent. A retry returns the first one. */
+export async function createCommentForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: { key: string; operationId: string; body: string; parentCommentId?: string },
+): Promise<{ commentId: string }> {
+  const issue = await writableIssue(ctx, access, input.key);
+  return await addComment(ctx, access, {
+    operationId: input.operationId,
+    rootKind: "issue",
+    rootId: issue.id,
+    body: input.body,
+    ...(input.parentCommentId === undefined ? {} : { parentCommentId: input.parentCommentId }),
+  });
+}
+
+export type AgentIssuePatch = Pick<
+  IssuePatch,
+  | "title"
+  | "statusId"
+  | "priority"
+  | "labelIds"
+  | "projectId"
+  | "assigneeMemberId"
+  | "startDate"
+  | "dueDate"
+>;
+
+/**
+ * `issues.update`: the patch through `updateIssue`, then the description through `saveBody`, in the
+ * caller's one mutation. A stale `baseRev` throws `CONFLICT` after the patch ran, which rolls back
+ * the whole mutation: neither the fields nor the description change. A retry replays both writes.
+ * Returns the issue's `rev` and, when a description was sent, its new `bodyRev` (the next `baseRev`).
+ * A patch that changes nothing records no operation, so retrying it later is a fresh edit (as for a member).
+ */
+export async function updateIssueForAgent(
+  ctx: WriteCtx,
+  access: Access,
+  input: {
+    key: string;
+    operationId: string;
+    patch?: AgentIssuePatch;
+    body?: { operationId: string; baseRev: number; content: unknown };
+  },
+): Promise<{ rev: number; bodyRev?: number }> {
+  if (input.patch === undefined && input.body === undefined) {
+    throw appError("VALIDATION", "Send a patch, a description, or both", { field: "patch" });
+  }
+  if (input.patch !== undefined && input.body?.operationId === input.operationId) {
+    throw appError("VALIDATION", "body.operationId must differ from operationId", {
+      field: "body",
+    });
+  }
+  const issue = await writableIssue(ctx, access, input.key);
+  // A description is refused on an archived issue like a patch is (`applyIssueUpdate`); `saveBody` alone is not.
+  if (input.body !== undefined && issue.archivedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is archived");
+  }
+
+  let rev = issue.rev;
+  if (input.patch !== undefined) {
+    await requireOwnOperation(ctx, access, input.operationId, {
+      kind: "update",
+      rootId: issue.id,
+    });
+    ({ rev } = await updateIssue(ctx, access, {
+      operationId: input.operationId,
+      issueId: issue.id,
+      patch: input.patch,
+    }));
+  }
+  let bodyRev: number | undefined;
+  if (input.body !== undefined) {
+    ({ rev: bodyRev } = await saveBody(ctx, access, {
+      operationId: input.body.operationId,
+      rootKind: "issue",
+      rootId: issue.id,
+      baseRev: input.body.baseRev,
+      content: input.body.content,
+    }));
+  }
+  return { rev, ...(bodyRev === undefined ? {} : { bodyRev }) };
+}
+
+/** `statuses.list`: the statuses of the team behind `teamKey`. */
+export async function listStatusesForAgent(
+  ctx: ReadCtx,
+  access: Access,
+  input: { teamKey: string },
+) {
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
+  return { statuses: await listStatuses(ctx, access, { teamId: team.id }) };
+}
+
+/** `labels.list`: the team's labels and the workspace's, never another team's. */
+export async function listLabelsForAgent(ctx: ReadCtx, access: Access, input: { teamKey: string }) {
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
+  const keep = new Set<string>([scopeKey.ws(), scopeKey.team(team.id)]);
+  const labels = (await listLabels(ctx, access)).filter((row) => keep.has(row.scopeKey));
+  return { labels };
+}
+
+/** `projects.list`: the team's projects and the workspace's, never another team's. */
+export async function listProjectsForAgent(
+  ctx: ReadCtx,
+  access: Access,
+  input: { teamKey: string },
+) {
+  const team = await requireTeamByKey(ctx, access, input.teamKey);
+  const keep = new Set<string>([scopeKey.ws(), scopeKey.team(team.id)]);
+  const projects = (await listProjects(ctx, access)).filter((row) => keep.has(row.scopeKey));
+  return { projects };
+}

@@ -16,6 +16,14 @@ import {
   type IssuePage,
   type StartedIssue,
 } from "./model/agentIssues";
+import {
+  createCommentForAgent,
+  listCommentsForAgent,
+  listLabelsForAgent,
+  listProjectsForAgent,
+  listStatusesForAgent,
+  updateIssueForAgent,
+} from "./model/agentTracker";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
 import { requireLogicalId, type WriteCtx } from "./model/shared";
@@ -83,12 +91,21 @@ export const issuesList = agentQuery({
   args: {
     teamKey: v.string(),
     statusCategory: v.optional(statusCategoryValidator),
+    text: v.optional(v.string()),
+    // Layer 5's v1 filter schema lands with 5a.1; until then the argument is refused by name.
+    filters: v.optional(v.any()),
     cursor: v.optional(v.string()),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<IssuePage> => {
     requireRouteScope(ctx.access, "issues.list");
-    return await listTeamIssuesPage(ctx, ctx.access, args);
+    const { filters, ...rest } = args;
+    if (filters !== undefined) {
+      throw appError("VALIDATION", "filters are not available yet; use text and statusCategory", {
+        field: "filters",
+      });
+    }
+    return await listTeamIssuesPage(ctx, ctx.access, rest);
   },
 });
 
@@ -225,5 +242,85 @@ export const leasesRelease = agentMutation({
       tokenHash: args.leaseTokenHash,
     });
     return { lease };
+  },
+});
+
+/** The comments of an issue the key can read, oldest first. */
+export const commentsList = agentQuery({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "comments.list");
+    return await listCommentsForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** A plain-text comment authored by the agent on behalf of its delegator. */
+export const commentsCreate = agentMutation({
+  args: {
+    key: v.string(),
+    operationId: v.string(),
+    body: v.string(),
+    parentCommentId: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ commentId: string }> => {
+    requireRouteScope(ctx.access, "comments.create");
+    requireLogicalId(args.operationId, "operationId");
+    return await createCommentForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+const nullableString = v.union(v.string(), v.null());
+
+/** The fields `issues.update` may change; `null` clears an optional one. Anything else is refused. */
+const issuePatch = v.object({
+  title: v.optional(v.string()),
+  statusId: v.optional(v.string()),
+  priority: v.optional(v.number()),
+  labelIds: v.optional(v.array(v.string())),
+  projectId: v.optional(nullableString),
+  assigneeMemberId: v.optional(nullableString),
+  startDate: v.optional(nullableString),
+  dueDate: v.optional(nullableString),
+});
+
+/** Fields and/or the description (ProseMirror JSON with the `baseRev` it was read at), atomically. */
+export const issuesUpdate = agentMutation({
+  args: {
+    key: v.string(),
+    operationId: v.string(),
+    patch: v.optional(issuePatch),
+    body: v.optional(v.object({ operationId: v.string(), baseRev: v.number(), content: v.any() })),
+  },
+  handler: async (ctx, args): Promise<{ rev: number; bodyRev?: number }> => {
+    requireRouteScope(ctx.access, "issues.update");
+    requireLogicalId(args.operationId, "operationId");
+    if (args.body !== undefined) requireLogicalId(args.body.operationId, "body.operationId");
+    return await updateIssueForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+const teamArgs = { teamKey: v.string() };
+
+export const statusesList = agentQuery({
+  args: teamArgs,
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "statuses.list");
+    return await listStatusesForAgent(ctx, ctx.access, args);
+  },
+});
+
+export const labelsList = agentQuery({
+  args: teamArgs,
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "labels.list");
+    return await listLabelsForAgent(ctx, ctx.access, args);
+  },
+});
+
+export const projectsList = agentQuery({
+  args: teamArgs,
+  handler: async (ctx, args) => {
+    requireRouteScope(ctx.access, "projects.list");
+    return await listProjectsForAgent(ctx, ctx.access, args);
   },
 });

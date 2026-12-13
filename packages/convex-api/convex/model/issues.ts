@@ -715,6 +715,16 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
       rev: op.rootRev ?? 0,
       kind: moved ? "move" : op.kind,
       actor: { kind: op.actor.kind, id: op.actor.id, name: await nameOf(op.actor) },
+      // An agent's operation: the delegating member, so the feed reads "agent, on behalf of Bob".
+      ...(op.onBehalfOf === undefined
+        ? {}
+        : {
+            onBehalfOf: {
+              kind: op.onBehalfOf.kind,
+              id: op.onBehalfOf.id,
+              name: await nameOf(op.onBehalfOf),
+            },
+          }),
       patch: moved ? ((op.patch as { move?: unknown }).move ?? {}) : op.patch,
       createdAt: op.createdAt,
     });
