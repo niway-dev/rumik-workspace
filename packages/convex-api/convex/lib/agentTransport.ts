@@ -201,13 +201,18 @@ export function errorResponse(error: unknown): Response {
       const value = raw[name];
       if (typeof value === "string" || typeof value === "number") data[name] = value;
     }
-    return json(statusForCode(app.code), {
-      error: {
-        code: app.code,
-        message: app.message,
-        ...(Object.keys(data).length === 0 ? {} : { data }),
+    const status = statusForCode(app.code);
+    return json(
+      status,
+      {
+        error: {
+          code: app.code,
+          message: app.message,
+          ...(Object.keys(data).length === 0 ? {} : { data }),
+        },
       },
-    });
+      status === 401 ? { "www-authenticate": "Bearer" } : undefined,
+    );
   }
   if (app === null && isArgumentValidationFailure(error)) {
     return invalid("The request arguments are invalid.");

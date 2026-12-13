@@ -14,6 +14,16 @@ export function requireMemberActor(access: Access): void {
   }
 }
 
+/**
+ * An agent route needs one of the key's scopes (`read`, `drafts:write`, `publish`, `lease`). A
+ * member `Access` has no key and is refused too: these routes are the agents' only.
+ */
+export function requireKeyScope(access: Access, scope: string): void {
+  if (access.agentKey === undefined || !access.agentKey.scopes.includes(scope)) {
+    throw appError("FORBIDDEN", "This key lacks the required scope", { reason: "scope" });
+  }
+}
+
 /** Owner or admin. */
 export function requireAdmin(access: Access): void {
   if (!access.isAdmin) throw appError("FORBIDDEN", "Admin role required");

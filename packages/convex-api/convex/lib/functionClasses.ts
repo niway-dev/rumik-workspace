@@ -165,6 +165,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   // (`createTeamRows`, `writeTeamMember`, `bumpMember`, `insertDefaultStatuses`): their callers
   // are the governance operations or the identity-only `createWorkspace`.
   "model/access:requireMemberActor": "content",
+  "model/access:requireKeyScope": "content",
   "model/access:requireAdmin": "content",
   "model/access:requireOwner": "content",
   "model/access:requireTeamManager": "content",

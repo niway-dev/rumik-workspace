@@ -1,4 +1,5 @@
 import { httpRouter } from "convex/server";
+import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
 import { authComponent, createAuth } from "./auth";
 
 const http = httpRouter();
@@ -6,5 +7,9 @@ const http = httpRouter();
 // `cors: true` allows the auth config's `trustedOrigins` (the web app and the desktop origins) and
 // the `Better-Auth-Cookie` header the desktop's cross-domain client sends.
 authComponent.registerRoutes(http, createAuth, { cors: true });
+
+// The agent API: `POST /agent/v1/<name>`, one entry per route in `AGENT_ROUTES`. No CORS, and no
+// platform auth: the bearer is an `rmk_` key, resolved by the internal handler.
+for (const route of AGENT_ROUTES) agentRoute(http, route);
 
 export default http;

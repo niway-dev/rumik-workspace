@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as agentApi from "../agentApi.js";
+import type * as agentAuth from "../agentAuth.js";
 import type * as agents from "../agents.js";
 import type * as auth from "../auth.js";
 import type * as bodies from "../bodies.js";
@@ -20,6 +22,8 @@ import type * as joinRequests from "../joinRequests.js";
 import type * as labels from "../labels.js";
 import type * as leases from "../leases.js";
 import type * as lib_agentGuard from "../lib/agentGuard.js";
+import type * as lib_agentRoutes from "../lib/agentRoutes.js";
+import type * as lib_agentTransport from "../lib/agentTransport.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_desktopOrigins from "../lib/desktopOrigins.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -65,6 +69,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agentApi: typeof agentApi;
+  agentAuth: typeof agentAuth;
   agents: typeof agents;
   auth: typeof auth;
   bodies: typeof bodies;
@@ -77,6 +83,8 @@ declare const fullApi: ApiFromModules<{
   labels: typeof labels;
   leases: typeof leases;
   "lib/agentGuard": typeof lib_agentGuard;
+  "lib/agentRoutes": typeof lib_agentRoutes;
+  "lib/agentTransport": typeof lib_agentTransport;
   "lib/authEnv": typeof lib_authEnv;
   "lib/desktopOrigins": typeof lib_desktopOrigins;
   "lib/errors": typeof lib_errors;

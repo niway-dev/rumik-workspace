@@ -200,6 +200,13 @@ describe("statusForCode and errorResponse", () => {
     });
   });
 
+  it("adds WWW-Authenticate to a 401 only", () => {
+    expect(errorResponse(appError("UNAUTHENTICATED", "no")).headers.get("www-authenticate")).toBe(
+      "Bearer",
+    );
+    expect(errorResponse(appError("FORBIDDEN", "no")).headers.get("www-authenticate")).toBeNull();
+  });
+
   it("omits data when there is no extra field", async () => {
     const body = await errorResponse(appError("NOT_FOUND", "gone")).json();
     expect(body).toEqual({ error: { code: "NOT_FOUND", message: "gone" } });
