@@ -76,7 +76,7 @@ export type DayViewSource = {
   statusName: string;
   statusCategory: StatusCategory | null;
   priority: number;
-  lease: LeaseChipProps | null;
+  lease: Omit<LeaseChipProps, "runUrlMode"> | null;
 };
 
 const isPriority = (value: number): value is Priority =>
@@ -87,6 +87,8 @@ export function toDayViewGroups<G extends { id: string; items: DayViewSource[] }
   groups: readonly G[],
   headingOf: (group: G) => string,
   onOpen: (item: G["items"][number]) => void,
+  /** `link` on the web; `text` where the app cannot open a browser (the desktop). */
+  runUrlMode: LeaseChipProps["runUrlMode"],
 ): DayViewGroup[] {
   return groups.map((group) => ({
     id: group.id,
@@ -102,7 +104,7 @@ export function toDayViewGroups<G extends { id: string; items: DayViewSource[] }
       // Every row is the viewer's own, so the avatar would repeat on each line.
       assigneeName: null,
       unsynced: item.unsynced,
-      lease: item.lease,
+      lease: item.lease === null ? null : { ...item.lease, runUrlMode },
       onOpen: () => onOpen(item),
     })),
   }));

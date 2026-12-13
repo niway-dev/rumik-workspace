@@ -29,6 +29,7 @@ export function MyDayScreen({ slug, view }: { slug: string; view: MyDayView }) {
                 // A create the server has not numbered opens by its id, like the board does.
                 search: { layout: "board", peek: item.key ?? item.id },
               }),
+            "link",
           )}
           emptyMessage={EMPTY[view]}
           notice={day.zoneNotice}

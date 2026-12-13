@@ -73,3 +73,10 @@ describe("tabTitle", () => {
     expect(tabTitle(team(null), bare)).toBe("Unavailable");
   });
 });
+
+describe("my-day tab titles", () => {
+  it("names the view", () => {
+    expect(tabTitle({ kind: "my-day", view: "today" }, rows)).toBe("Today");
+    expect(tabTitle({ kind: "my-day", view: "this-week" }, rows)).toBe("This week");
+  });
+});

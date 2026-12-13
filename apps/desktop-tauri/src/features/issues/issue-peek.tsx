@@ -10,6 +10,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  IssueDateFields,
   LeaseChip,
   PriorityIcon,
   StatusGlyph,
@@ -80,7 +81,12 @@ const styles = stylex.create({
 
 const PRIORITIES: Priority[] = [0, 1, 2, 3, 4];
 
-export type IssuePatch = { statusId?: string; priority?: number };
+export type IssuePatch = {
+  statusId?: string;
+  priority?: number;
+  startDate?: string | null;
+  dueDate?: string | null;
+};
 
 /**
  * The right-hand peek of one issue. Status and priority change through `onChange` (the screen
@@ -274,6 +280,15 @@ export function IssuePeek({
           <dd {...stylex.props(styles.value)}>
             <Avatar name={item.assigneeName} />
             {item.assigneeName ?? "Unassigned"}
+          </dd>
+
+          <dt {...stylex.props(styles.label)}>Dates</dt>
+          <dd {...stylex.props(styles.value)}>
+            <IssueDateFields
+              startDate={item.startDate}
+              dueDate={item.dueDate}
+              onChange={onChange}
+            />
           </dd>
 
           <dt {...stylex.props(styles.label)}>Labels</dt>

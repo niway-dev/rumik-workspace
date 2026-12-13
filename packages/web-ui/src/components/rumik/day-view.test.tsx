@@ -217,7 +217,12 @@ describe("toDayViewGroups", () => {
   it("maps rows, falls back on an unknown status or priority, and opens the source", () => {
     const open = vi.fn();
     const one = source();
-    const [group] = toDayViewGroups([{ id: "today", items: [one] }], (g) => `H-${g.id}`, open);
+    const [group] = toDayViewGroups(
+      [{ id: "today", items: [one] }],
+      (g) => `H-${g.id}`,
+      open,
+      "link",
+    );
     expect(group).toMatchObject({ id: "today", heading: "H-today" });
     expect(group!.items[0]).toMatchObject({
       issueKey: "RUM-1",
@@ -227,5 +232,16 @@ describe("toDayViewGroups", () => {
     });
     group!.items[0]!.onOpen();
     expect(open).toHaveBeenCalledWith(one);
+  });
+
+  it("gives the lease chip the run URL mode of the host", () => {
+    const lease = { agentName: "Builder", expiresAt: 1, runUrl: "https://ci.example.com/1" };
+    const [group] = toDayViewGroups(
+      [{ id: "today", items: [source({ lease })] }],
+      () => "H",
+      vi.fn(),
+      "text",
+    );
+    expect(group!.items[0]!.lease).toEqual({ ...lease, runUrlMode: "text" });
   });
 });

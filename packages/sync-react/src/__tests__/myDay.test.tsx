@@ -399,17 +399,23 @@ describe("leases (AC22, AC23)", () => {
   const leaseOf = (state: ReturnType<typeof useMyDay>) =>
     state.state === "ready" ? state.groups.flatMap((g) => g.items)[0]?.lease : undefined;
 
-  it("shows the minutes left and hides the lease within 60 seconds of expiresAt", async () => {
+  it("keeps the lease until expiresAt and hides it once it ends", async () => {
     const h = withLease(NOW + 14 * 60_000);
     await h.seedStore();
     const { result } = renderHook(() => useMyDay("today"), { wrapper: h.wrapper });
     await until(() =>
-      expect(leaseOf(result.current)).toEqual({ agentName: "builder", minutesLeft: 14 }),
+      expect(leaseOf(result.current)).toEqual({
+        agentName: "builder",
+        expiresAt: NOW + 14 * 60_000,
+      }),
     );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(leaseOf(result.current)).toEqual({ agentName: "builder", minutesLeft: 13 });
+    expect(leaseOf(result.current)).toEqual({
+      agentName: "builder",
+      expiresAt: NOW + 14 * 60_000,
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(13 * 60_000);
     });

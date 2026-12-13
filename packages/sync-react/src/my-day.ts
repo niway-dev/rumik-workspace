@@ -148,8 +148,8 @@ export type MyDayItem = EvalIssue & {
   teamName: string;
   statusName: string;
   statusCategory: StatusCategory | null;
-  /** The agent holding the issue and the whole minutes left on its lease; `null` when none. */
-  lease: { agentName: string; minutesLeft: number } | null;
+  /** The agent holding the issue, with the lease's end; `null` when none or once it ends. */
+  lease: { agentName: string; expiresAt: number; runUrl?: string } | null;
 };
 
 export type MyDay =
@@ -212,7 +212,11 @@ export function useMyDay(view: MyDayView): MyDay {
         lease:
           lease === undefined || minutesLeft === null
             ? null
-            : { agentName: lease.agentName, minutesLeft },
+            : {
+                agentName: lease.agentName,
+                expiresAt: lease.expiresAt,
+                ...(lease.runUrl === undefined ? {} : { runUrl: lease.runUrl }),
+              },
       };
     });
     const groups = view === "today" ? groupToday(items, ctx) : groupThisWeek(items, ctx);

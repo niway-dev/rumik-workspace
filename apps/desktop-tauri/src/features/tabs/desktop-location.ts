@@ -2,7 +2,7 @@
  * Where a desktop tab is. Pure data: the tab reducer, the persisted state and (from Layer 2) the
  * tab's screen all read it, so it never holds a React or Tauri value.
  *
- * Only the two kinds the desktop can render exist. A later kind (a saved view, a doc) extends this
+ * Only the kinds the desktop can render exist. A later kind (a saved view, a doc) extends this
  * union when it ships; the persisted envelope's `v` is what migrates older state.
  */
 export type DesktopLocation =
@@ -12,7 +12,9 @@ export type DesktopLocation =
       layout: "list" | "board";
       peekIssueId: string | null;
     }
-  | { kind: "settings" };
+  | { kind: "settings" }
+  /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
+  | { kind: "my-day"; view: "today" | "this-week" };
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
@@ -20,6 +22,7 @@ export type DesktopLocation =
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "my-day") return `my-day:${location.view}`;
   return location.peekIssueId === null
     ? `team:${location.teamId}`
     : `issue:${location.peekIssueId}`;
@@ -30,11 +33,15 @@ export function dedupKey(location: DesktopLocation): string {
  * inside its root; any other place opens a different tab.
  */
 export function rootKey(location: DesktopLocation): string {
-  return location.kind === "settings" ? "settings" : `team:${location.teamId}`;
+  if (location.kind === "settings") return "settings";
+  if (location.kind === "my-day") return `my-day:${location.view}`;
+  return `team:${location.teamId}`;
 }
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
+  if (a.kind === "my-day") return b.kind === "my-day" && a.view === b.view;
+  if (b.kind === "my-day") return false;
   return a.teamId === b.teamId && a.layout === b.layout && a.peekIssueId === b.peekIssueId;
 }
 
@@ -43,6 +50,11 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
+  if (record.kind === "my-day") {
+    return record.view === "today" || record.view === "this-week"
+      ? { kind: "my-day", view: record.view }
+      : null;
+  }
   if (record.kind !== "team-issues") return null;
   const { teamId, layout, peekIssueId } = record;
   if (typeof teamId !== "string" || teamId === "") return null;
