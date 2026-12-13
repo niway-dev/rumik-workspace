@@ -19,6 +19,9 @@ import {
   Row,
   Section,
 } from "@/components/page";
+import { LabelsSection } from "@/components/team-settings/labels-section";
+import { ProjectsSection } from "@/components/team-settings/projects-section";
+import { StatusesSection } from "@/components/team-settings/statuses-section";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorMessage } from "@/lib/convex-errors";
 
@@ -242,6 +245,25 @@ function TeamSettings({ slug, workspaceId, team, canManage, canRead }: TeamSetti
             </FormRow>
           </Section>
         ) : null}
+
+        <StatusesSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
+        <LabelsSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
+        <ProjectsSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
       </PageBody>
     </>
   );
