@@ -25,6 +25,8 @@ export * from "./components/ui/tooltip";
 export * from "./components/markdown-content";
 
 // Rumik v5 components. The shadcn `Sidebar` is already exported above, so ours is aliased.
+export { RumikMark } from "./components/rumik/rumik-mark";
+export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { AppShell } from "./components/rumik/app-shell";
 export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
 export type { SidebarSection } from "./components/rumik/sidebar";
@@ -37,8 +39,6 @@ export { StatusGlyph } from "./components/rumik/status-glyph";
 export type { StatusCategory } from "./components/rumik/status-glyph";
 export { PriorityIcon, priorityName } from "./components/rumik/priority-icon";
 export type { Priority } from "./components/rumik/priority-icon";
-export { RumikMark } from "./components/rumik/rumik-mark";
-export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";

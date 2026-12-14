@@ -1,12 +1,12 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import * as stylex from "@stylexjs/stylex";
-
-import { AuthShell, authLinkStyles } from "@/components/auth-shell";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { AuthShell } from "@/components/auth/auth-shell";
+import SignUpForm from "@/components/sign-up-form";
 import { safeRedirect } from "@/lib/redirect";
 
-import SignUpForm from "@/components/sign-up-form";
-
 export const Route = createFileRoute("/auth/signup")({
+  head: () => ({
+    meta: [{ title: "Create Account — Rumik" }],
+  }),
   component: SignUpPage,
   // An optional key: links to these pages need no `search` when there is nothing to carry.
   validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
@@ -25,20 +25,13 @@ function SignUpPage() {
 
   return (
     <AuthShell
+      eyebrow="Get started"
       title="Create your account"
-      description="Start a workspace or join one you were invited to."
-      footer={
-        <>
-          Already have an account?{" "}
-          <Link
-            to="/auth/login"
-            search={{ redirect: redirectTo }}
-            {...stylex.props(authLinkStyles.link)}
-          >
-            Sign in
-          </Link>
-        </>
-      }
+      subtitle="Start a new workspace or accept a team invitation."
+      footerPrompt="Already have an account?"
+      footerLinkLabel="Sign In"
+      footerTo="/auth/login"
+      redirect={redirectTo}
     >
       <SignUpForm redirect={redirectTo} />
     </AuthShell>
