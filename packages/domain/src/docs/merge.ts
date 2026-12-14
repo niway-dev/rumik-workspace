@@ -102,7 +102,7 @@ function align(
 
   // A pair (i, j) is on an optimal alignment when matching it still reaches the optimum.
   const candidates: number[][] = Array.from({ length: n }, () => []);
-  const sideTouched = new Array<boolean>(m).fill(false);
+  const sideTouched = Array.from({ length: m }, () => false);
   for (let i = 0; i < n; i += 1) {
     for (let j = 0; j < m; j += 1) {
       if (
@@ -122,8 +122,8 @@ function align(
     return false;
   };
   // Stable: matched to the same block in every optimal alignment. Those are the anchors.
-  const stableSide = new Array<number>(n).fill(-1);
-  const ambiguousBase = new Array<boolean>(n).fill(false);
+  const stableSide = Array.from({ length: n }, () => -1);
+  const ambiguousBase = Array.from({ length: n }, () => false);
   const ambiguousSide = sideTouched.slice();
   for (let i = 0; i < n; i += 1) {
     const found = candidates[i] as number[];
