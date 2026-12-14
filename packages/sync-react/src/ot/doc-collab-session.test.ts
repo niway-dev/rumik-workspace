@@ -1,8 +1,8 @@
 import { editorSchema } from "@rumik/markdown/schema";
 import { EditorState, type Plugin, type Transaction } from "@tiptap/pm/state";
 import { Node } from "@tiptap/pm/model";
-import { Step } from "@tiptap/pm/transform";
-import { sendableSteps } from "prosemirror-collab";
+import { Step, Transform } from "@tiptap/pm/transform";
+import { getVersion, sendableSteps } from "prosemirror-collab";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocCollabApi } from "./doc-collab-api";
 import { attachDocCollab, type CollabEditorPort } from "./doc-collab-session";
@@ -13,15 +13,17 @@ const doc = (...paragraphs: string[]) => ({
 });
 
 /** A component server with Convex's semantics: a stale `submitSteps` answers `needs-rebase`. */
-function fakeServer(initial: unknown) {
+function fakeServer(initial: unknown, options: { staleSnapshot?: boolean } = {}) {
   let current = Node.fromJSON(editorSchema, initial);
+  const seedJson = JSON.stringify(initial);
   const log: { step: string; clientId: string | number }[] = [];
   const api: DocCollabApi = {
     enterOt: async () => ({ otEpoch: 1, baseBodyRev: 1 }),
-    getSnapshot: async () => ({
-      content: JSON.stringify(current.toJSON()),
-      version: log.length + 1,
-    }),
+    // A stale snapshot is the normal case between two compactions: version 1 plus a log.
+    getSnapshot: async () =>
+      options.staleSnapshot === true
+        ? { content: seedJson, version: 1 }
+        : { content: JSON.stringify(current.toJSON()), version: log.length + 1 },
     getSteps: async (_epoch, version) => {
       const slice = log.slice(version - 1);
       return {
@@ -173,5 +175,32 @@ describe("attachDocCollab", () => {
     session.detach();
     expect(editor.port.getState().plugins.length).toBe(before - 1);
     expect(await session.flush()).toBe("blocked");
+  });
+
+  it("reads the log past a stale snapshot before merging, so a same-block edit is a divergence", async () => {
+    const server = fakeServer(doc("one"), { staleSnapshot: true });
+    // Another editor already typed " theirs" after "one"; no snapshot has been taken since.
+    const base = Node.fromJSON(editorSchema, doc("one"));
+    const theirs = new Transform(base).insert(4, editorSchema.text(" theirs"));
+    await server.api.submitSteps(1, {
+      version: 1,
+      clientId: "other",
+      steps: theirs.steps.map((step) => JSON.stringify(step.toJSON())),
+    });
+    const editor = fakePort(doc("one mine"), { rev: 1, content: doc("one") });
+    const diverged: unknown[] = [];
+    const session = await attachDocCollab({
+      api: server.api,
+      port: editor.port,
+      onDiverged: (edit) => diverged.push(edit),
+      onFailure: (error) => {
+        throw error as Error;
+      },
+    });
+    expect(diverged).toHaveLength(1);
+    // The editor holds the session's document, at the version that includes the other's step.
+    expect(editor.doc()).toEqual(doc("one theirs"));
+    expect(getVersion(editor.port.getState())).toBe(2);
+    session.detach();
   });
 });

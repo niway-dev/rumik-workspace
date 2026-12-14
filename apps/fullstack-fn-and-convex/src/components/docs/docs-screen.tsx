@@ -36,6 +36,7 @@ import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   createConvexDocCollabApi,
   issueKeyOf,
+  isOtActive,
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
@@ -139,7 +140,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
 
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
-  const editorKey = doc ? `${doc.id}|${doc.scopeKey}|${doc.otEpoch}` : null;
+  const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
   const isOnline = useOnline();
   // The editor writes its typed text into the draft before the reconnect merge starts.
   const editorHandle = useRef<DescriptionEditorHandle>(null);
@@ -191,7 +192,11 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
               merge,
             ),
         }),
-      isConflict: (error) => errorData(error)?.code === "CONFLICT",
+      // A lost race is retried; an overlap or a missing base is not (retrying cannot change it).
+      isConflict: (error) =>
+        errorData(error)?.code === "CONFLICT" &&
+        errorData(error)?.reason !== "MERGE_CONFLICT" &&
+        errorData(error)?.reason !== "BASE_UNAVAILABLE",
     },
   });
   const showConflicts = conflictsOpen && merge.conflictCount > 0 && search.tab === "editor";
@@ -776,6 +781,7 @@ function DocEditor({
                 loadedBodies.remember(result.rev, content);
                 return { status: "saved", rev: result.rev };
               } catch (error) {
+                if (isOtActive(error)) return { status: "failed" };
                 if (errorData(error)?.code === "CONFLICT") return { status: "conflict" };
                 toast.error(errorMessage(error));
                 return { status: "failed" };

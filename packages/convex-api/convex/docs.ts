@@ -59,9 +59,11 @@ export const publishDoc = guardedMutation({
     folderId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // A live OT session is flushed into the body first: publishing starts a new `otEpoch`.
-    await flushOtSession(ctx, args.docId);
-    return await model.publishDoc(ctx, ctx.access, args);
+    // A live OT session is flushed into the body first (publishing starts a new `otEpoch`), but only
+    // once the publish is certain: a replay of an earlier publish must not touch a newer session.
+    return await model.publishDoc(ctx, ctx.access, args, {
+      beforeWrite: () => flushOtSession(ctx, args.docId),
+    });
   },
 });
 

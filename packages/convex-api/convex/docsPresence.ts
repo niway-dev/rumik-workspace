@@ -30,12 +30,14 @@ export const heartbeat = guardedMutation({
     }
     // An open tab with a live session keeps it open: an idle editor never sees `OT_INACTIVE`.
     if (doc.otSession !== undefined)
-      await extendOtSession(ctx, { ...doc, otSession: doc.otSession });
+      await extendOtSession(ctx, { ...doc, otSession: doc.otSession }, { writer: false });
+    // The component indexes sessions by `sessionId` across every room, so the id it sees is scoped
+    // by the verified member and doc: a client-chosen id can never collide with another room's.
     return await presence.heartbeat(
       ctx,
       presenceRoomId(ctx.access.workspaceId, doc.id),
       presenceUserId(ctx.access.member.id, sessionId),
-      sessionId,
+      `${ctx.access.member.id}:${doc.id}:${sessionId}`,
       HEARTBEAT_INTERVAL_MS,
     );
   },

@@ -3,6 +3,7 @@ import { mergeDocuments } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { docDiffTransform, editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
+import { Step, Transform } from "@tiptap/pm/transform";
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -12,6 +13,8 @@ import {
   extendedSession,
   MATERIALIZE_INTERVAL_MS,
   MAX_BODY_BYTES_OT,
+  MAX_CLIENT_ID_LENGTH,
+  OT_COMPACT_EVERY_STEPS,
   OT_REVISION_EVERY_MS,
   requireMember,
   requireOtSession,
@@ -28,7 +31,7 @@ import {
   type Access,
 } from "./lib/guard";
 import { commitBody } from "./model/children";
-import { rebuildDocLinks } from "./model/docBodies";
+import { rebuildDocLinks, recordDocRevision } from "./model/docBodies";
 import { loadDoc } from "./model/docs";
 import type { ReadCtx, WriteCtx } from "./model/shared";
 
@@ -70,10 +73,59 @@ async function bodyOf(
     .first();
 }
 
-/** Pushes `activeUntil` out (at most every 30 s); the one write of a session's steady state. */
-async function extendSession(ctx: MutationCtxLike, doc: Doc<"docs"> & { otSession: object }) {
+type OtState = { doc: Node; version: number; snapshotVersion: number };
+
+/**
+ * The authoritative OT document: the latest snapshot plus every step after it. The component
+ * returns at most 100 delta rows per `getSteps` call, so this reads until a call comes back empty
+ * (`sync.getDoc` stops after one call and would silently drop the rest).
+ */
+async function readOtState(
+  ctx: Pick<MutationCtx, "runQuery">,
+  docId: string,
+  otEpoch: number,
+): Promise<OtState> {
+  const id = componentDocId(docId, otEpoch);
+  const snapshot = await ctx.runQuery(components.prosemirrorSync.lib.getSnapshot, { id });
+  if (snapshot.content === null) throw new Error("The OT document has no snapshot");
+  const transform = new Transform(editorSchema.nodeFromJSON(JSON.parse(snapshot.content)));
+  let version = snapshot.version;
+  for (;;) {
+    const page = await ctx.runQuery(components.prosemirrorSync.lib.getSteps, { id, version });
+    if (page.steps.length === 0) break;
+    for (const step of page.steps) transform.step(Step.fromJSON(editorSchema, JSON.parse(step)));
+    version = page.version;
+  }
+  return { doc: transform.doc, version, snapshotVersion: snapshot.version };
+}
+
+async function requireStepVersion(
+  ctx: Pick<MutationCtx, "runQuery">,
+  docId: string,
+  otEpoch: number,
+  version: number,
+  minimum: number,
+): Promise<void> {
+  const latest = await ctx.runQuery(components.prosemirrorSync.lib.latestVersion, {
+    id: componentDocId(docId, otEpoch),
+  });
+  if (!Number.isInteger(version) || version < minimum || latest === null || version > latest) {
+    throw appError("VALIDATION", "The version is not one of this session", { field: "version" });
+  }
+}
+
+/** Pushes `activeUntil` out (at most every 20 s); the one write of a session's steady state. */
+async function extendSession(
+  ctx: MutationCtxLike,
+  doc: Doc<"docs"> & { otSession: object },
+  options: { writer: boolean } = { writer: true },
+) {
   const session = doc.otSession as NonNullable<Doc<"docs">["otSession"]>;
-  const next = extendedSession(session, Date.now(), ctx.access.member.id);
+  const next = extendedSession(
+    session,
+    Date.now(),
+    options.writer ? ctx.access.member.id : undefined,
+  );
   if (next !== null) await ctx.sys.patchDocOt(doc.id, { otSession: next });
 }
 
@@ -176,6 +228,8 @@ export const submitSnapshot = guardedMutation({
     const doc = await requireEditableDoc(ctx, docId);
     requireOtSession(doc, otEpoch);
     validateSnapshot(content);
+    // A snapshot is a compaction of the log: at a version the log has reached, never ahead of it.
+    await requireStepVersion(ctx, doc.id, otEpoch, version, 2);
     return await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
       id: componentDocId(doc.id, otEpoch),
       version,
@@ -196,6 +250,11 @@ export const submitSteps = guardedMutation({
     const doc = await requireEditableDoc(ctx, docId);
     const live = requireOtSession(doc, otEpoch);
     validateSteps(steps);
+    if (typeof clientId === "string" && clientId.length > MAX_CLIENT_ID_LENGTH) {
+      throw appError("VALIDATION", "The client id is too long", { field: "clientId" });
+    }
+    // A version past the log's end would leave a gap that no reader could replay.
+    await requireStepVersion(ctx, doc.id, otEpoch, version, 1);
     const result = await ctx.runMutation(components.prosemirrorSync.lib.submitSteps, {
       id: componentDocId(doc.id, otEpoch),
       version,
@@ -216,8 +275,17 @@ export const submitSteps = guardedMutation({
  * `docRevisions` row.
  */
 export const mergeIncoming = guardedMutation({
-  args: { docId: v.string(), baseBodyRev: v.number(), content: v.any() },
-  handler: async (ctx, { docId, baseBodyRev, content }) => {
+  args: {
+    docId: v.string(),
+    baseBodyRev: v.number(),
+    content: v.any(),
+    /** The text the caller merged against, used only when `baseBodyRev` is no longer kept. */
+    baseContent: v.optional(v.any()),
+  },
+  handler: async (ctx, { docId, baseBodyRev, content, baseContent: suppliedBase }) => {
+    if (!Number.isInteger(baseBodyRev) || baseBodyRev < 0) {
+      throw appError("VALIDATION", "Invalid base revision", { field: "baseBodyRev" });
+    }
     const doc = await requireEditableDoc(ctx, docId);
     if (doc.otSession === undefined) {
       throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
@@ -238,16 +306,30 @@ export const mergeIncoming = guardedMutation({
               .query("docRevisionBodies")
               .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
               .first();
-      if (payload === null) {
+      if (payload !== null) baseContent = JSON.parse(payload.contentJson);
+      else if (suppliedBase !== undefined) {
+        // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
+        // caller's own copy of the base is as good (the caller may write anything it can edit).
+        baseContent = suppliedBase;
+      } else {
         throw appError("CONFLICT", "The base revision is no longer kept", {
           reason: "BASE_UNAVAILABLE",
           currentRev: body?.rev ?? 0,
         });
       }
-      baseContent = JSON.parse(payload.contentJson);
     }
-    const incoming = Node.fromJSON(editorSchema, content);
-    incoming.check();
+    let incoming: Node;
+    try {
+      incoming = Node.fromJSON(editorSchema, content);
+      incoming.check();
+    } catch {
+      throw appError("VALIDATION", "The content is not a valid document", { field: "content" });
+    }
+    if (
+      new TextEncoder().encode(JSON.stringify(incoming.toJSON())).byteLength > MAX_BODY_BYTES_OT
+    ) {
+      throw appError("VALIDATION", "The document is too large", { field: "content" });
+    }
     let conflicts = 0;
     const merged = await sync.transform(
       ctx,
@@ -265,8 +347,13 @@ export const mergeIncoming = guardedMutation({
     if (conflicts > 0) {
       throw appError("CONFLICT", "The changes overlap", { reason: "MERGE_CONFLICT", conflicts });
     }
+    const mergedJson = merged.toJSON() as unknown;
+    // Throwing rolls the whole mutation back, so an oversized merge is never written.
+    if (new TextEncoder().encode(JSON.stringify(mergedJson)).byteLength > MAX_BODY_BYTES_OT) {
+      throw appError("VALIDATION", "The merged document is too large", { field: "content" });
+    }
     await extendSession(ctx, { ...doc, otSession: doc.otSession });
-    return { content: merged.toJSON() as unknown };
+    return { content: mergedJson };
   },
 });
 
@@ -288,40 +375,49 @@ export const materializeOt = internalMutation({
     const session = doc?.otSession;
     if (doc === null || session === undefined || session.epoch !== otEpoch) return null;
     const now = Date.now();
-    const closing = now >= session.activeUntil;
-    const close = async (extra?: Partial<NonNullable<Doc<"docs">["otSession"]>>) => {
-      void extra;
+    // An archived doc takes no more live edits: this run is its last.
+    const closing = now >= session.activeUntil || doc.archivedAt !== undefined;
+    /** `keepState` leaves the OT state in the component, so edits that could not be written survive. */
+    const close = async (keepState = false) => {
       await ctx.db.patch(doc._id, { otSession: undefined });
-      await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, { docId, otEpoch });
+      if (!keepState) {
+        await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, { docId, otEpoch });
+      }
     };
 
-    let version: number;
-    let json: unknown;
+    let state: OtState;
     try {
-      const state = await sync.getDoc(ctx, componentDocId(docId, otEpoch), editorSchema);
-      version = state.version;
-      json = state.doc.toJSON();
+      state = await readOtState(ctx, docId, otEpoch);
     } catch (error) {
       console.error("materializeOt: the OT state cannot be read, closing the session", {
         docId,
         otEpoch,
         error: String(error),
       });
-      await close();
+      await close(true);
       return null;
     }
+    const { version } = state;
+    const json = state.doc.toJSON() as unknown;
 
     let materializedVersion = session.materializedVersion;
     const contentJson = JSON.stringify(json);
     const tooLarge = new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT;
+    if (tooLarge) {
+      console.error("materializeOt: the document is over the body size cap, not written", {
+        docId,
+        otEpoch,
+        bytes: contentJson.length,
+      });
+    }
+    const existing = await bodyOf(ctx, docId);
+    const actor = { kind: "member", id: session.lastEditorId } as const;
+    const latest = await ctx.db
+      .query("docRevisions")
+      .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
+      .order("desc")
+      .first();
     if (version > materializedVersion && !tooLarge) {
-      const existing = await bodyOf(ctx, docId);
-      const actor = { kind: "member", id: session.lastEditorId } as const;
-      const latest = await ctx.db
-        .query("docRevisions")
-        .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
-        .order("desc")
-        .first();
       const recordRevision =
         closing || latest === null || now - latest.createdAt >= OT_REVISION_EVERY_MS;
       await commitBody(
@@ -347,10 +443,31 @@ export const materializeOt = internalMutation({
       );
       materializedVersion = version;
       await refreshLinks(ctx, doc, session.lastEditorId, json);
+    } else if (
+      closing &&
+      existing !== null &&
+      (latest === null || latest.bodyRev !== existing.rev)
+    ) {
+      // Everything was materialized on earlier runs without a revision: the session's end keeps one.
+      await recordDocRevision(ctx, { workspaceId: doc.workspaceId, actor }, doc, {
+        rev: existing.rev,
+        contentJson: existing.contentJson,
+        source: "ot_snapshot",
+      });
+    }
+    // Bound the replay cost of the next read: the log past the latest snapshot stays short.
+    if (!closing && version - state.snapshotVersion >= OT_COMPACT_EVERY_STEPS) {
+      await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
+        id: componentDocId(docId, otEpoch),
+        version,
+        content: contentJson,
+        pruneSnapshots: true,
+      });
     }
 
     if (closing) {
-      await close();
+      // Edits the body cannot hold are not deleted with the session: the state stays for recovery.
+      await close(tooLarge && version > materializedVersion);
       return null;
     }
     const jobId = await ctx.scheduler.runAfter(
@@ -358,9 +475,12 @@ export const materializeOt = internalMutation({
       internal.docsCollab.materializeOt,
       { docId, otEpoch },
     );
-    await ctx.db.patch(doc._id, {
-      otSession: { ...session, materializedVersion, materializeJobId: jobId },
-    });
+    // The row is patched only when something changed: every patch wakes every open `getDoc`.
+    if (materializedVersion !== session.materializedVersion) {
+      await ctx.db.patch(doc._id, {
+        otSession: { ...session, materializedVersion, materializeJobId: jobId },
+      });
+    }
     return null;
   },
 });
@@ -375,9 +495,9 @@ export async function flushOtSession(ctx: MutationCtxLike, docId: string): Promi
   const doc = await loadDoc(ctx, ctx.access, docId);
   const session = doc.otSession;
   if (session === undefined) return;
-  const state = await sync.getDoc(ctx, componentDocId(doc.id, session.epoch), editorSchema);
+  const state = await readOtState(ctx, doc.id, session.epoch);
   if (state.version > session.materializedVersion) {
-    const json = state.doc.toJSON();
+    const json = state.doc.toJSON() as unknown;
     await commitBody(
       ctx,
       { workspaceId: ctx.access.workspaceId, actor: ctx.access.actor },
@@ -392,7 +512,6 @@ export async function flushOtSession(ctx: MutationCtxLike, docId: string): Promi
       },
     );
   }
-  if (session.materializeJobId !== undefined) await ctx.scheduler.cancel(session.materializeJobId);
   await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, {
     docId: doc.id,
     otEpoch: session.epoch,

@@ -531,6 +531,10 @@ export async function publishDoc(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; docId: string; toScopeKey: string; folderId?: string },
+  hooks: {
+    /** Runs once the publish is certain (not a replay, every check passed), before it writes. */
+    beforeWrite?: () => Promise<void>;
+  } = {},
 ): Promise<{ rev: number; otEpoch: number }> {
   requireMemberActor(access);
   const doc = await loadDoc(ctx, access, input.docId);
@@ -569,6 +573,8 @@ export async function publishDoc(
       });
     }
   }
+
+  await hooks.beforeWrite?.();
 
   // 1. The draft era goes: revisions and their payloads, comments (and so their pointers' targets).
   for (const row of await ctx.db

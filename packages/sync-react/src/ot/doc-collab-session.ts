@@ -1,6 +1,7 @@
 import { mergeDocuments } from "@rumik/domain/docs";
 import { docDiffTransform } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
+import { Step, Transform } from "@tiptap/pm/transform";
 import type { EditorState, Plugin, PluginKey, Transaction } from "@tiptap/pm/state";
 import { collab, sendableSteps } from "prosemirror-collab";
 import type { DocCollabApi } from "./doc-collab-api";
@@ -86,38 +87,60 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     port.dispatch(tr);
   };
 
-  const start = async (): Promise<void> => {
-    const { otEpoch } = await api.enterOt();
+  /** The last document the server is known to hold: the base of a re-entry's three-way merge. */
+  let confirmed: { content: unknown; rev: number } | null = null;
+  let failed = false;
+
+  /** The snapshot plus every step after it: a snapshot is a compaction, the log may be ahead. */
+  const readHead = async (otEpoch: number, schema: EditorState["schema"]) => {
     const snapshot = await api.getSnapshot(otEpoch);
-    if (disposed) return;
     if (snapshot.content === null || snapshot.version === undefined) {
       throw new Error("The collaboration session has no document yet.");
     }
-    const state = port.getState();
-    const schema = state.schema;
-    const snapshotJson: unknown = JSON.parse(snapshot.content);
-    const snapshotDoc = Node.fromJSON(schema, snapshotJson);
+    let version = snapshot.version;
+    const transform = new Transform(Node.fromJSON(schema, JSON.parse(snapshot.content)));
+    for (;;) {
+      const page = await api.getSteps(otEpoch, version);
+      if (page.steps.length === 0) break;
+      for (const raw of page.steps) transform.step(Step.fromJSON(schema, JSON.parse(raw)));
+      version = page.version;
+    }
+    return { doc: transform.doc, version };
+  };
 
-    // What to leave in the editor on top of the snapshot.
-    let final: Node = snapshotDoc;
-    if (port.isDirty()) {
-      const loaded = port.getLoaded();
+  const start = async (): Promise<void> => {
+    const { otEpoch } = await api.enterOt();
+    const schema = port.getState().schema;
+    const head = await readHead(otEpoch, schema);
+    if (disposed) return;
+    const state = port.getState();
+    const headJson: unknown = head.doc.toJSON();
+
+    // What to leave in the editor on top of the session's document. The base of the merge is the
+    // body the editor loaded; on a re-entry it is what the dead epoch last confirmed, because the
+    // loaded body is from before the editors started.
+    let final: Node = head.doc;
+    const base = confirmed ?? port.getLoaded();
+    const dirty =
+      confirmed === null ? port.isDirty() : !state.doc.eq(Node.fromJSON(schema, confirmed.content));
+    if (dirty) {
       const mine: unknown = state.doc.toJSON();
-      const merged = loaded === null ? null : mergeDocuments(loaded.content, mine, snapshotJson);
-      if (loaded !== null && merged !== null && merged.status === "clean") {
+      const merged = base === null ? null : mergeDocuments(base.content, mine, headJson);
+      if (base !== null && merged !== null && merged.status === "clean") {
         final = Node.fromJSON(schema, merged.content);
       } else {
         options.onDiverged({
-          baseRev: loaded?.rev ?? 0,
-          baseContent: loaded?.content ?? null,
+          baseRev: base?.rev ?? 0,
+          baseContent: base?.content ?? null,
           content: mine,
         });
       }
     }
+    confirmed = { content: headJson, rev: base?.rev ?? 0 };
 
-    // 1) Adopt the snapshot before the collab plugin exists: it is the shared starting point.
-    dispatchTransform(snapshotDoc, false);
-    plugin = collab({ version: snapshot.version });
+    // 1) Adopt the session's document before the collab plugin exists: it is the shared start.
+    dispatchTransform(head.doc, false);
+    plugin = collab({ version: head.version });
     port.registerPlugin(plugin);
     const host = {
       getState: () => port.getState(),
@@ -142,6 +165,10 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     const active = controller;
     cleanups.push(
       port.onUpdate(() => {
+        // Nothing unsent means the editor equals the server's document: remember it.
+        if (sendableSteps(port.getState()) === null) {
+          confirmed = { content: port.getState().doc.toJSON(), rev: confirmed?.rev ?? 0 };
+        }
         active.localChange();
         options.onChange?.();
       }),
@@ -171,6 +198,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       teardown();
       await start();
     } catch (error) {
+      // Without a controller nothing sends the typed text: the session reports unsynced work.
+      failed = true;
       options.onFailure(error);
     } finally {
       reentering = false;
@@ -191,7 +220,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       }
       return sendableSteps(port.getState()) === null ? "saved" : "blocked";
     },
-    hasUnsynced: () => controller !== undefined && sendableSteps(port.getState()) !== null,
+    hasUnsynced: () =>
+      failed || (controller !== undefined && sendableSteps(port.getState()) !== null),
     detach() {
       disposed = true;
       teardown();

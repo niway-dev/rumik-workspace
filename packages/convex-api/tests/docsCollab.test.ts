@@ -531,3 +531,227 @@ describe("presence (AC13)", () => {
     expect((await x.alice.query(api.docsPresence.list, { ...x.w, docId })).sessions).toBe(0);
   });
 });
+
+describe("review hardening of layer 7.4", () => {
+  it("reads a log of more than 100 delta rows in full and compacts it with a snapshot", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    let version = 1;
+    let json: unknown = doc("one");
+    const lines: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      const steps = appendParagraph(json, `line ${i}`);
+      const result = await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps,
+      });
+      expect(result.status).toBe("synced");
+      version += steps.length;
+      lines.push(`line ${i}`);
+      json = doc("one", ...lines);
+    }
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    // The 105th delta is past the component's 100-row page: it must still reach `bodies`.
+    expect(JSON.stringify((await x.body(x.alice, docId))?.content)).toContain("line 104");
+    const snapshot = await x.alice.query(api.docsCollab.getSnapshot, { ...x.w, docId, otEpoch });
+    expect(snapshot.version).toBeGreaterThan(1);
+  });
+
+  it("refuses a step or snapshot version that is not one of the session's", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const args = { ...x.w, docId, otEpoch };
+    const steps = appendParagraph(doc("one"), "x");
+    for (const version of [999, 0, 1.5, -1]) {
+      expect(
+        await errorOf(() =>
+          x.alice.mutation(api.docsCollab.submitSteps, { ...args, version, clientId: "a", steps }),
+        ),
+      ).toMatchObject({ code: "VALIDATION", field: "version" });
+    }
+    expect(
+      await errorOf(() =>
+        x.alice.mutation(api.docsCollab.submitSteps, {
+          ...args,
+          version: 1,
+          clientId: "c".repeat(200),
+          steps,
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION", field: "clientId" });
+    for (const version of [1, 5, 999]) {
+      expect(
+        await errorOf(() =>
+          x.alice.mutation(api.docsCollab.submitSnapshot, {
+            ...args,
+            version,
+            content: JSON.stringify(doc("forged")),
+          }),
+        ),
+      ).toMatchObject({ code: "VALIDATION", field: "version" });
+    }
+  });
+
+  it("does not touch a newer session when a publish is replayed", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: `user:${x.s.alice.memberId}`,
+      title: "Draft",
+    });
+    const operationId = newLogicalId();
+    const publish = () =>
+      x.alice.mutation(api.docs.publishDoc, { ...x.w, operationId, docId, toScopeKey: x.scopeA });
+    await publish();
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await publish();
+    const view = await x.alice.query(api.docs.getDoc, { ...x.w, docId });
+    expect(view?.otSession?.epoch).toBe(otEpoch);
+    // The session's OT state is still there.
+    expect(await x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch })).toBe(1);
+  });
+
+  it("keeps a closing revision of what earlier runs already wrote, and does not bump the row while idle", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("one"), "typed"),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const before = await x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", docId))
+        .first(),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const idle = await x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", docId))
+        .first(),
+    );
+    // An idle tick schedules the next run but leaves the doc row alone.
+    expect(idle?._creationTime).toBe(before?._creationTime);
+    expect(idle?.otSession?.materializedVersion).toBe(before?.otSession?.materializedVersion);
+
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const current = await x.body(x.alice, docId);
+    const revisions = await x.t.run((ctx) =>
+      ctx.db
+        .query("docRevisions")
+        .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
+        .collect(),
+    );
+    expect(revisions.some((revision) => revision.bodyRev === current?.rev)).toBe(true);
+  });
+
+  it("merges over a base the caller supplies when the body revision is no longer kept", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("one"), "typed"),
+    });
+    const merged = await x.bob.mutation(api.docsCollab.mergeIncoming, {
+      ...x.w,
+      docId,
+      baseBodyRev: 99,
+      baseContent: doc("one"),
+      content: doc("one offline"),
+    });
+    expect(JSON.stringify(merged.content)).toContain("typed");
+    expect(JSON.stringify(merged.content)).toContain("one offline");
+    expect(
+      await errorOf(() =>
+        x.bob.mutation(api.docsCollab.mergeIncoming, {
+          ...x.w,
+          docId,
+          baseBodyRev: -1,
+          content: doc("x"),
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION" });
+    expect(
+      await errorOf(() =>
+        x.bob.mutation(api.docsCollab.mergeIncoming, {
+          ...x.w,
+          docId,
+          baseBodyRev: 1,
+          content: { type: "nope" },
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION", field: "content" });
+  });
+
+  it("closes the session of an archived doc on the next run", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("one"), "last words"),
+    });
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.w, operationId: newLogicalId(), docId });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const row = await x.alice.query(api.docs.getDoc, { ...x.w, docId });
+    expect(row?.otSession).toBeUndefined();
+    expect(JSON.stringify((await x.body(x.alice, docId))?.content)).toContain("last words");
+  });
+
+  it("does not make an idle tab the author, and scopes the presence session id", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const other = await x.create(x.bob, x.scopeA, "two");
+    await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await vi.advanceTimersByTimeAsync(25_000);
+    await x.bob.mutation(api.docsPresence.heartbeat, { ...x.w, docId, sessionId: "session-same1" });
+    // The same client-chosen id in another doc and by another member must not collide.
+    await x.alice.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId: other,
+      sessionId: "session-same1",
+    });
+    const row = await x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", docId))
+        .first(),
+    );
+    expect(row?.otSession?.lastEditorId).toBe(x.s.alice.memberId);
+    expect(row?.otSession?.activeUntil).toBeGreaterThan(Date.now() + 50_000);
+  });
+});

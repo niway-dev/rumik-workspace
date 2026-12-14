@@ -24,8 +24,8 @@ function setup(transport: OtTransport) {
     batch: { quietMs: 400, maxWaitMs: 1_000 },
     onError: (error) => errors.push(error),
   });
-  const type = () => {
-    state = state.apply(state.tr.insertText("x", 6));
+  const type = (text = "x") => {
+    state = state.apply(state.tr.insertText(text, 6));
     controller.localChange();
   };
   return { controller, errors, type, version: () => getVersion(state) };
@@ -77,5 +77,55 @@ describe("createOtSyncController", () => {
     controller.dispose();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a refusal that sending again cannot change", async () => {
+    const submit = vi
+      .fn<OtTransport["submitSteps"]>()
+      .mockRejectedValue({ data: { code: "VALIDATION", message: "too large" } });
+    const { controller, errors, type } = setup({
+      submitSteps: submit,
+      getSteps: async (v) => ({ steps: [], clientIds: [], version: v }),
+    });
+    type();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveLength(1);
+    controller.dispose();
+  });
+
+  it("splits a backlog by bytes so no submit passes the server's cap", async () => {
+    const sizes: number[] = [];
+    const submit = vi.fn<OtTransport["submitSteps"]>(async ({ steps }) => {
+      sizes.push(steps.reduce((total, step) => total + step.length, 0));
+      return { status: "synced" };
+    });
+    const { controller, type, version } = setup({
+      submitSteps: submit,
+      getSteps: async (v) => ({ steps: [], clientIds: [], version: v }),
+    });
+    // Three typed chunks of about 120 KB each: together over the 262,144 byte server cap.
+    for (let i = 0; i < 3; i += 1) {
+      type("y".repeat(120_000));
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(version()).toBe(3);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(262_144);
+    expect(submit.mock.calls.length).toBeGreaterThan(1);
+    controller.dispose();
+  });
+
+  it("treats a failed snapshot as non-fatal", async () => {
+    const submitSnapshot = vi.fn().mockRejectedValue(new Error("race"));
+    const { controller, errors, type } = setup({
+      submitSteps: async () => ({ status: "synced" }),
+      getSteps: async (v) => ({ steps: [], clientIds: [], version: v }),
+      submitSnapshot,
+    });
+    type();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(submitSnapshot).toHaveBeenCalled();
+    expect(errors).toHaveLength(0);
+    controller.dispose();
   });
 });

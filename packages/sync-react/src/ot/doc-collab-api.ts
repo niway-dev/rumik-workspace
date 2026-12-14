@@ -23,7 +23,11 @@ export type DocCollabApi = {
   ): Promise<SubmitResult>;
   submitSnapshot(otEpoch: number, args: { version: number; content: string }): Promise<unknown>;
   /** A whole-body write over a live session: three-way merged on the server (7.3 reconnect, publish). */
-  mergeIncoming(args: { baseBodyRev: number; content: unknown }): Promise<{ content: unknown }>;
+  mergeIncoming(args: {
+    baseBodyRev: number;
+    content: unknown;
+    baseContent?: unknown;
+  }): Promise<{ content: unknown }>;
   heartbeat(sessionId: string): Promise<{ sessionToken: string }>;
   leave(sessionToken: string): Promise<unknown>;
   /** The `latestVersion` subscription of one OT epoch; `null` until the first answer. */
@@ -62,7 +66,7 @@ const ref = {
   >("docsCollab:submitSnapshot"),
   mergeIncoming: makeFunctionReference<
     "mutation",
-    Base & { baseBodyRev: number; content: unknown },
+    Base & { baseBodyRev: number; content: unknown; baseContent?: unknown },
     { content: unknown }
   >("docsCollab:mergeIncoming"),
   heartbeat: makeFunctionReference<

@@ -181,6 +181,12 @@ export function DescriptionEditorView({
 
   const collabRef = useRef(collab);
   collabRef.current = collab;
+  const collabActive = collab?.active === true;
+  // Live editing carries the body: a "someone changed this doc" warning from a solo save that lost
+  // the handover race is moot, and its Reload would overwrite the live text with a stale body.
+  useEffect(() => {
+    if (collabActive) setConflict(false);
+  }, [collabActive]);
   const isDirty = (): boolean => {
     // Under OT the text is on the server's path: only unsent steps count as unsaved.
     if (collabRef.current?.active) return collabRef.current.hasUnsynced();

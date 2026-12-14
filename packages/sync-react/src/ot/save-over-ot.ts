@@ -12,7 +12,11 @@ export function isOtActive(error: unknown): boolean {
 
 export type SaveOverOtDeps = {
   save(input: { docId: string; baseRev: number; content: unknown }): Promise<{ rev: number }>;
-  mergeIncoming(input: { baseBodyRev: number; content: unknown }): Promise<unknown>;
+  mergeIncoming(input: {
+    baseBodyRev: number;
+    content: unknown;
+    baseContent?: unknown;
+  }): Promise<unknown>;
 };
 
 /**
@@ -20,14 +24,18 @@ export type SaveOverOtDeps = {
  * reaches `bodies` when the session materializes, so the new revision is not known yet.
  */
 export async function saveBodyOverOt(
-  input: { docId: string; baseRev: number; content: unknown },
+  input: { docId: string; baseRev: number; content: unknown; baseContent?: unknown },
   deps: SaveOverOtDeps,
 ): Promise<{ rev: number }> {
   try {
     return await deps.save(input);
   } catch (error) {
     if (!isOtActive(error)) throw error;
-    await deps.mergeIncoming({ baseBodyRev: input.baseRev, content: input.content });
+    await deps.mergeIncoming({
+      baseBodyRev: input.baseRev,
+      content: input.content,
+      ...(input.baseContent === undefined ? {} : { baseContent: input.baseContent }),
+    });
     return { rev: input.baseRev };
   }
 }

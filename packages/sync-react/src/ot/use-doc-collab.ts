@@ -9,6 +9,8 @@ import {
 
 /** One heartbeat per 30 s keeps a presence session and, on the server, a live OT session open. */
 export const DOCS_HEARTBEAT_MS = 30_000;
+/** How long leaving an editor waits for its unsent steps before the session is detached anyway. */
+export const DOCS_LEAVE_FLUSH_MS = 3_000;
 
 export type UseDocCollabOptions = {
   /** `null` until the doc's calls exist (no doc open). */
@@ -33,6 +35,21 @@ export type DocCollab = {
   hasUnsynced(): boolean;
 };
 
+/** Flushes (bounded: an offline tab would wait forever) and then detaches; never rejects. */
+function leave(session: DocCollabSession): Promise<void> {
+  const bounded = Promise.race([
+    session.flush().catch(() => "blocked" as const),
+    new Promise<void>((resolve) => setTimeout(resolve, DOCS_LEAVE_FLUSH_MS)),
+  ]);
+  return bounded.then(() => {
+    try {
+      session.detach();
+    } catch {
+      // The editor may be gone already (the view unmounted): nothing left to unregister from.
+    }
+  });
+}
+
 const newSessionId = (): string => {
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
@@ -54,6 +71,8 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   const [presence, setPresence] = useState<DocPresence | undefined>(undefined);
   const [active, setActive] = useState(false);
   const session = useRef<DocCollabSession | null>(null);
+  /** The previous editor's leave: a new attach waits for it, so two collab plugins never overlap. */
+  const leaving = useRef<Promise<void>>(Promise.resolve());
   const sessionId = useMemo(newSessionId, []);
   const running = enabled && api !== null && port !== null;
 
@@ -89,34 +108,42 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
     if (!wantsOt || api === null || port === null) return;
     let cancelled = false;
     let attached: DocCollabSession | null = null;
-    attachDocCollab({
-      api,
-      port,
-      onDiverged: (edit) => callbacks.current.onDiverged(edit),
-      onFailure: (error) => callbacks.current.onFailure(error),
-      onChange: () => port.notifyChanged(),
-    }).then(
-      (result) => {
-        if (cancelled) {
-          void result.flush().finally(() => result.detach());
-          return;
-        }
-        attached = result;
-        session.current = result;
-        setActive(true);
-      },
-      (error: unknown) => {
-        if (!cancelled) callbacks.current.onFailure(error);
-      },
-    );
+    void leaving.current
+      .then(() =>
+        cancelled
+          ? null
+          : attachDocCollab({
+              api,
+              port,
+              onDiverged: (edit) => callbacks.current.onDiverged(edit),
+              onFailure: (error) => callbacks.current.onFailure(error),
+              onChange: () => port.notifyChanged(),
+            }),
+      )
+      .then(
+        (result) => {
+          if (result === null) return;
+          if (cancelled) {
+            leaving.current = leave(result);
+            return;
+          }
+          attached = result;
+          session.current = result;
+          setActive(true);
+        },
+        (error: unknown) => {
+          if (!cancelled) callbacks.current.onFailure(error);
+        },
+      );
     return () => {
       cancelled = true;
-      const leaving = attached;
+      const current = attached;
       attached = null;
       session.current = null;
       setActive(false);
-      // Best effort: what was typed reaches the server before the plugin goes.
-      if (leaving !== null) void leaving.flush().finally(() => leaving.detach());
+      // What was typed gets a short window to reach the server; the plugin goes after it, and the
+      // next attach waits for that.
+      if (current !== null) leaving.current = leave(current);
     };
   }, [wantsOt, api, port]);
 

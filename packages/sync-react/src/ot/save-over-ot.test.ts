@@ -21,6 +21,20 @@ describe("saveBodyOverOt", () => {
     expect(mergeIncoming).toHaveBeenCalledWith({ baseBodyRev: 3, content: input.content });
   });
 
+  it("hands the base text it merged against to mergeIncoming", async () => {
+    const save = vi.fn(async () => {
+      throw otActive;
+    });
+    const mergeIncoming = vi.fn(async () => ({ content: input.content }));
+    const baseContent = { type: "doc", content: [] };
+    await saveBodyOverOt({ ...input, baseContent }, { save, mergeIncoming });
+    expect(mergeIncoming).toHaveBeenCalledWith({
+      baseBodyRev: 3,
+      content: input.content,
+      baseContent,
+    });
+  });
+
   it("lets other conflicts and a merge conflict through to the caller", async () => {
     const stale = { data: { code: "CONFLICT" } };
     const save = vi.fn(async () => {

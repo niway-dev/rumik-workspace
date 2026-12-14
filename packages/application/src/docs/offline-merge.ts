@@ -29,9 +29,21 @@ export type OfflineMergeDeps = {
   store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft">;
   /** The server's current body. Rejects when offline. */
   loadBody(docId: string): Promise<RemoteBody>;
-  /** Saves `content` over revision `baseRev`; rejects with a conflict when the body moved. */
-  saveBody(input: { docId: string; baseRev: number; content: unknown }): Promise<{ rev: number }>;
-  /** True for the rejection `saveBody` raises when `baseRev` is no longer the current one. */
+  /**
+   * Saves `content` over revision `baseRev`; rejects with a conflict when the body moved.
+   * `baseContent` is the text `content` was merged against (the body at `baseRev`), for a server
+   * that merges instead of saving and no longer keeps that revision.
+   */
+  saveBody(input: {
+    docId: string;
+    baseRev: number;
+    content: unknown;
+    baseContent?: unknown;
+  }): Promise<{ rev: number }>;
+  /**
+   * True for the rejection `saveBody` raises when `baseRev` is no longer the current one: a lost
+   * race, worth another attempt. An overlap with live editors is not one, and must return false.
+   */
   isConflict(error: unknown): boolean;
 };
 
@@ -87,7 +99,7 @@ export async function reconcileOfflineDraft(
     const theirs = remote?.content ?? EMPTY_DOC;
 
     if (theirsRev === draft.baseBodyRev) {
-      const saved = await saveOrLose(deps, docId, theirsRev, draft.draftContent);
+      const saved = await saveOrLose(deps, docId, theirsRev, draft.draftContent, theirs);
       if (saved === "lost") continue;
       await deps.store.deleteOfflineDraft(docId);
       return { status: "published", mode: "fast-forward", rev: saved.rev };
@@ -95,7 +107,7 @@ export async function reconcileOfflineDraft(
 
     const merge = mergeDocuments(draft.baseContent, draft.draftContent, theirs);
     if (merge.status === "clean") {
-      const saved = await saveOrLose(deps, docId, theirsRev, merge.content);
+      const saved = await saveOrLose(deps, docId, theirsRev, merge.content, theirs);
       if (saved === "lost") continue;
       await deps.store.deleteOfflineDraft(docId);
       return { status: "published", mode: "merged", rev: saved.rev };
@@ -128,9 +140,10 @@ async function saveOrLose(
   docId: string,
   baseRev: number,
   content: unknown,
+  baseContent: unknown,
 ): Promise<{ rev: number } | "lost"> {
   try {
-    return await deps.saveBody({ docId, baseRev, content });
+    return await deps.saveBody({ docId, baseRev, content, baseContent });
   } catch (error) {
     if (deps.isConflict(error)) return "lost";
     throw error;
@@ -161,6 +174,7 @@ export async function publishResolvedMerge(
     conflict.docId,
     conflict.theirsRev,
     docOfBlocks(outcome.blocks),
+    conflict.theirs,
   );
   if (saved === "lost") return { status: "stale" };
   await deps.store.deleteOfflineDraft(conflict.docId);

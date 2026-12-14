@@ -14,7 +14,11 @@ export const MATERIALIZE_INTERVAL_MS = 5_000;
 /** A session stays open this long after its last sign of life (a step or a presence heartbeat). */
 export const SESSION_GRACE_MS = 60_000;
 /** `activeUntil` is pushed forward at most this often, so the `docs` row is not an OCC hotspot. */
-export const SESSION_EXTEND_EVERY_MS = 30_000;
+export const SESSION_EXTEND_EVERY_MS = 20_000;
+/** The server snapshots the log once it is this many steps past the latest snapshot. */
+export const OT_COMPACT_EVERY_STEPS = 100;
+/** `clientId` of the collab plugin is a random number; a string one is bounded. */
+export const MAX_CLIENT_ID_LENGTH = 128;
 /** A revision of an ongoing OT session is kept at most this often; the session's end always keeps one. */
 export const OT_REVISION_EVERY_MS = 300_000;
 
@@ -71,14 +75,23 @@ export function requireOtSession(doc: Doc<"docs">, otEpoch: number): SessionDoc 
   return { ...doc, otSession: doc.otSession };
 }
 
-/** The session with `activeUntil` pushed out, or `null` when it was extended recently enough. */
+/**
+ * The session with `activeUntil` pushed out, or `null` when it was extended recently enough.
+ * `memberId` is the member who wrote (it becomes `lastEditorId`); a heartbeat passes `undefined`,
+ * because an open tab is not an author. 20 s against a 30 s heartbeat leaves an idle tab at least
+ * 10 s of margin before the 60 s grace ends.
+ */
 export function extendedSession(
   session: NonNullable<Doc<"docs">["otSession"]>,
   now: number,
-  memberId: string,
+  memberId: string | undefined,
 ): NonNullable<Doc<"docs">["otSession"]> | null {
   if (session.activeUntil - now > SESSION_GRACE_MS - SESSION_EXTEND_EVERY_MS) return null;
-  return { ...session, activeUntil: now + SESSION_GRACE_MS, lastEditorId: memberId };
+  return {
+    ...session,
+    activeUntil: now + SESSION_GRACE_MS,
+    ...(memberId === undefined ? {} : { lastEditorId: memberId }),
+  };
 }
 
 function byteLength(text: string): number {

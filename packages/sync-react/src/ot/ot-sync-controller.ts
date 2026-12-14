@@ -47,7 +47,28 @@ export type OtSyncOptions = {
 };
 
 const MAX_STEPS_PER_SUBMIT = 1_000;
+/** Under the server's 262,144 byte cap per submit, which would refuse the batch for ever. */
+const MAX_SUBMIT_BYTES = 200_000;
 const RETRY_MS = 1_000;
+
+/** A refusal that sending the same steps again cannot change. */
+function isTerminal(error: unknown): boolean {
+  const code = (error as { data?: { code?: string } } | null)?.data?.code;
+  return code === "VALIDATION" || code === "FORBIDDEN" || code === "NOT_FOUND";
+}
+
+/** The steps of one submit: at most the count and the byte caps, and at least one. */
+function takeSteps(all: readonly { toJSON(): unknown }[]): string[] {
+  const steps: string[] = [];
+  let bytes = 0;
+  for (const step of all.slice(0, MAX_STEPS_PER_SUBMIT)) {
+    const text = JSON.stringify(step.toJSON());
+    if (steps.length > 0 && bytes + text.length > MAX_SUBMIT_BYTES) break;
+    steps.push(text);
+    bytes += text.length;
+  }
+  return steps;
+}
 
 export type OtSyncController = {
   /** Call after every local transaction that changed the document. */
@@ -94,7 +115,8 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
           version: getVersion(state),
           content: JSON.stringify(state.doc.toJSON()),
         })
-        .catch(options.onError);
+        // A snapshot is a compaction: a failed one costs nothing, the next sync tries again.
+        .catch(() => {});
     }, options.snapshotDebounceMs ?? 1_000);
   };
 
@@ -124,9 +146,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       if (disposed) return;
       const sendable = sendableSteps(host.getState());
       if (sendable === null) break;
-      const steps = sendable.steps
-        .slice(0, MAX_STEPS_PER_SUBMIT)
-        .map((s) => JSON.stringify(s.toJSON()));
+      const steps = takeSteps(sendable.steps);
       stats.submitCalls += 1;
       submitTarget = sendable.version + steps.length;
       let result: SubmitResult;
@@ -170,8 +190,8 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
         await sync();
       } catch (error) {
         // The unsent steps stay in the collab state; without this nothing would send them until the
-        // next keystroke. One retry per second, never a tight loop.
-        if (!disposed && retryTimer === undefined) {
+        // next keystroke. One retry per second, never a tight loop, and none for a refusal.
+        if (!disposed && retryTimer === undefined && !isTerminal(error)) {
           retryTimer = setTimeout(() => {
             retryTimer = undefined;
             batcher.notify();
