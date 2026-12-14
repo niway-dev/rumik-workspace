@@ -1,7 +1,7 @@
 ---
 title: Issues
 description: Statuses, labels, projects and issues with workspace-wide keys, in a team's scope
-lastVerified: 2026-12-13
+lastVerified: 2026-12-14
 paths:
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/issues.tsx
   - apps/fullstack-fn-and-convex/src/components/issues
@@ -90,6 +90,7 @@ A member prepares several issue changes in a **changeset** and publishes them al
 
 ## Decisions
 
+- **A spec doc outlives its issue, and `specDocId` is cleared only where the team can no longer read it:** closing, cancelling or archiving an issue never touches its doc, so engineering memory survives the ticket; writing `specDocId` needs team-wide readability, and a move, a grant revoke or a doc archive or move clear the links that became unreadable, so a ticket never reveals a doc its team cannot read. _Rejected:_ ticket-as-doc (the doc would die with the ticket) and clearing `specDocId` on every move (it drops a link the destination team can still read). _Reopen when:_ teams require coupled issue and doc archival.
 - **One counter row serializes issue numbers**: every `createIssue` writes the workspace's counter row, so Convex's serializable mutations hand out distinct numbers with no extra locking. _Rejected:_ per-team counters (keys would repeat across teams). _Reopen when:_ per-team keys are wanted or contention on the counter is measured.
 - **Seven default statuses, new issues start in Backlog**: matches the v5 board columns without a template system. Spec Review sits in the `unstarted` category. _Rejected:_ no defaults (every team would have to build its own board). _Reopen when:_ teams need status templates.
 - **A status is renamed and moved, never deleted**: deleting needs a replacement status and a rule for issues that point at it. _Rejected:_ `deleteStatus` now. _Reopen when:_ a screen offers it.

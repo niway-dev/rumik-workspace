@@ -9,6 +9,9 @@ paths:
   - apps/desktop-tauri/src-tauri/tauri.conf.json
   - apps/desktop-tauri/src-tauri/capabilities/default.json
   - apps/desktop-tauri/src-tauri/src/replica
+  - apps/desktop-tauri/src-tauri/src/mirror.rs
+  - apps/desktop-tauri/src-tauri/src/mirror
+  - apps/desktop-tauri/src/features/mirror
   - apps/desktop-tauri/src/infrastructure/tauri-local-store.ts
 ---
 
@@ -64,6 +67,14 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 ## Sandboxed ADE (Layer 7.3)
 
 `src-tauri/src/ade.rs` runs the member's AI CLI to propose a merge for an offline doc conflict (`ade_get_config`, `ade_set_config`, `ade_run`; the feature is in [docs-bank](docs-bank.md)). The preset is `claude` only. The config (`preset`, `binaryPath`) is stored in `ade.json` beside the settings, not in `AppSettings`. `ade_run` spawns the binary with a fixed argv, no shell, the prompt on stdin, in an empty temp directory, in its own process group; it kills the group at 30 s or at 128 KiB of stdout and answers with the text or a short error. Settings has the card to set it (`AdeSettingsCard`).
+
+## Desktop `.md` mirror (Layer 7.6)
+
+`src-tauri/src/mirror.rs` is the only code that touches the mirror folder (the behavior, layout and decisions are in [docs-bank](docs-bank.md)). `MirrorStore` keeps the chosen root per profile in `mirror.json` beside the settings (not in `AppSettings`, like `ade.json`). Ten commands: `mirror_get_config`, `mirror_set_config`, `mirror_scan`, `mirror_write`, `mirror_remove`, `mirror_quarantine`, `mirror_write_team_hint`, `mirror_list_entries`, `mirror_put_entry` and `mirror_delete_entry` (the last three read and write `mirror_manifest`, replica step 4). Changing or clearing the root deletes the manifest rows and leaves the files.
+
+- **The jail.** A path from the webview is relative, NFC, at most 32 components, with no `..`, control character, `:`, trailing dot or space; the core canonicalizes the root and the target's parent, refuses a symlink and any path outside the root, then acts. `mirror_scan` reads only the `.md` files under `workspace/`, `teams/` and `drafts/` (so `conflicts/` is never scanned), skips a symlink or a file over 1 MiB with a reason, refuses a folder with more than 20,000 files, and returns each file's raw hash (`fileHash`) and the hash of its normalized content (`contentHash`), so the webview needs no crypto. `mirror_write` and `mirror_remove` take the hash the caller last saw and fail with "The file changed since it was last mirrored" when the file differs; a write is a temporary file renamed over the target.
+- **The folder is typed, not picked.** There is no dialog plugin, so Settings takes an absolute path (as for the ADE binary); the folder must already exist, so the core refuses a relative path, a file, the filesystem root and a folder that overlaps another profile's root.
+- **Purge.** `replica_purge_scope` also removes the scope's mirrored files (clean ones only; an edited one is moved to `conflicts/`), in the same call that moves its outbox to `rejected_outbox`.
 
 ## Contracts
 
