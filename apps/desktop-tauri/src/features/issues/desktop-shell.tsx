@@ -6,6 +6,8 @@ import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } fro
 import { AccountMenu } from "@/features/account/account-menu";
 import { agentsUrlOf } from "@/features/settings/agents-url";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
+import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
+import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
 import { MemberPreferencesCard } from "@/features/settings/member-preferences-card";
 import { SettingsPage } from "@/features/settings/settings-page";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
@@ -183,7 +185,7 @@ export function DesktopShell() {
   ];
 
   return (
-    <>
+    <MirrorSyncProvider>
       <ChromeTabBarSlot present={tabsState !== null}>
         <DesktopTabBar />
       </ChromeTabBarSlot>
@@ -230,6 +232,7 @@ export function DesktopShell() {
               />
               <MemberPreferencesCard />
               <AdeSettingsCard />
+              <MirrorSettingsCard />
             </div>
           ) : location?.kind === "docs" ? (
             workspace === null ? (
@@ -324,6 +327,6 @@ export function DesktopShell() {
           ) : null}
         </div>
       </AppShell>
-    </>
+    </MirrorSyncProvider>
   );
 }

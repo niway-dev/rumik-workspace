@@ -61,6 +61,27 @@ export const commands = {
 	scopeKey: string | null,
 } | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
 	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
+	mirrorGetConfig: (profile: MirrorProfileDto) => __TAURI_INVOKE<MirrorConfigDto>("mirror_get_config", { profile }),
+	/**
+	 *  Sets or clears the folder. A changed folder starts the manifest over (the files of the old
+	 *  one stay where they are), so the new folder is filled from the server instead of being read
+	 *  as a folder full of deleted files.
+	 */
+	mirrorSetConfig: (profile: MirrorProfileDto, root: string | null) => __TAURI_INVOKE<MirrorConfigDto>("mirror_set_config", { profile, root }),
+	mirrorScan: (profile: MirrorProfileDto) => __TAURI_INVOKE<Scan>("mirror_scan", { profile }),
+	/**
+	 *  Writes one file. `expected_file_hash` is the raw hash the file must have now; `null` means it
+	 *  must not exist. A different file is refused, never replaced.
+	 */
+	mirrorWrite: (profile: MirrorProfileDto, relPath: string, content: string, expectedFileHash: string | null) => __TAURI_INVOKE<WriteResult>("mirror_write", { profile, relPath, content, expectedFileHash }),
+	/**  Deletes one file whose raw hash is `expected_file_hash`; a file already gone is fine. */
+	mirrorRemove: (profile: MirrorProfileDto, relPath: string, expectedFileHash: string) => __TAURI_INVOKE<null>("mirror_remove", { profile, relPath, expectedFileHash }),
+	/**  Moves one file under `conflicts/` and returns where it went (`null` when it did not exist). */
+	mirrorQuarantine: (profile: MirrorProfileDto, relPath: string) => __TAURI_INVOKE<string | null>("mirror_quarantine", { profile, relPath }),
+	mirrorWriteTeamHint: (profile: MirrorProfileDto, relPath: string, name: string) => __TAURI_INVOKE<null>("mirror_write_team_hint", { profile, relPath, name }),
+	mirrorListEntries: (profile: MirrorProfileDto) => __TAURI_INVOKE<MirrorEntryDto[]>("mirror_list_entries", { profile }),
+	mirrorPutEntry: (profile: MirrorProfileDto, entry: MirrorEntryDto) => __TAURI_INVOKE<null>("mirror_put_entry", { profile, entry }),
+	mirrorDeleteEntry: (profile: MirrorProfileDto, docId: string) => __TAURI_INVOKE<null>("mirror_delete_entry", { profile, docId }),
 	adeGetConfig: () => __TAURI_INVOKE<AdeConfig>("ade_get_config"),
 	adeSetConfig: (preset: "claude" | null, binaryPath: string | null) => __TAURI_INVOKE<AdeConfig>("ade_set_config", { preset, binaryPath }),
 	/**
@@ -152,6 +173,32 @@ export type LocalRowDto = {
  */
 export type Locale = "en" | "es";
 
+export type MirrorConfigDto = {
+	/**  The canonical mirror folder, or `null` when the mirror is off. */
+	root: string | null,
+};
+
+/**  One mirrored doc. The hashes are SHA-256 hex. */
+export type MirrorEntryDto = {
+	docId: string,
+	scopeKey: string,
+	/**  `/`-separated, relative to the mirror root. */
+	relPath: string,
+	/**  The `bodies.rev` the file was exported from: the base of any edit made to it. */
+	syncedBodyRev: number | null,
+	/**  Hash of the exported content (LF, no BOM). A file that still hashes to it has no edit. */
+	syncedContentHash: string,
+	/**  Hash of the raw bytes last written or last imported as an edit. */
+	lastFileHash: string,
+	lastSyncedAt: number | null,
+};
+
+export type MirrorProfileDto = {
+	deploymentUrl: string,
+	userId: string,
+	workspaceId: string,
+};
+
 /**
  *  A doc edited offline: the body it started from and the one the user is writing. The
  *  two bodies travel as JSON text, like a synced row.
@@ -219,11 +266,38 @@ export type RowKeyDto = {
 	id: string,
 };
 
+export type Scan = {
+	files: ScannedFile[],
+	skipped: SkippedFile[],
+};
+
+export type ScannedFile = {
+	path: string,
+	content: string,
+	/**  SHA-256 of the raw bytes. */
+	fileHash: string,
+	/**  SHA-256 of the normalized content: what `classifyMirrorScan` compares to the manifest. */
+	contentHash: string,
+};
+
 /**  Emitted to every window whenever settings change, wherever the change came from. */
 export type SettingsChanged = AppSettings;
 
+export type SkippedFile = {
+	path: string,
+	reason: string,
+};
+
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
 export type ThemePreference = "system" | "light" | "dark";
+
+/**  The hashes of a file just written. */
+export type WriteResult = {
+	/**  SHA-256 of the raw bytes on disk. */
+	fileHash: string,
+	/**  SHA-256 of the normalized content. */
+	contentHash: string,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

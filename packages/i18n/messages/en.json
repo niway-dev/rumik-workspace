@@ -59,6 +59,39 @@
     "clear": "Turn off",
     "saveFailed": "Could not save the AI CLI settings."
   },
+  "mirror": {
+    "title": "Markdown mirror",
+    "description": "Keeps a folder of .md files in step with your docs, for editing in any editor. A file you edit is never written over: it becomes an edit in your private draft, and you publish it from there.",
+    "folderLabel": "Mirror folder",
+    "folderHint": "Absolute path of an existing folder. Docs appear under workspace/, teams/ and drafts/.",
+    "save": "Save",
+    "turnOff": "Turn off",
+    "syncNow": "Sync now",
+    "saveFailed": "Could not save the mirror folder.",
+    "status": {
+      "loading": "Loading…",
+      "off": "The mirror is off.",
+      "idle": "The mirror is on.",
+      "syncing": "Syncing…",
+      "offline": "You are offline. The mirror syncs when you reconnect.",
+      "waiting": "Waiting for your workspace to finish syncing."
+    },
+    "error": "The last sync failed: {message}",
+    "summary": "Last sync: {exported} added, {updated} updated, {imported} edits sent to your draft, {restored} restored, {retired} removed.",
+    "attentionTitle": "Needs your attention",
+    "reason": {
+      "conflict": "Edited from an older version than the server's. It is in your draft; review it before publishing.",
+      "draftReadOnly": "A private draft cannot be edited from a file yet. The file was left as it is.",
+      "newDocument": "This file has no doc. Creating a doc from a file is not available yet.",
+      "unknownBase": "This file belongs to a doc that is not in your mirror.",
+      "importError": "This file uses Markdown that cannot be imported ({detail}).",
+      "restored": "You deleted this file; it was written back. Docs are never deleted from a file.",
+      "quarantined": "This doc left the mirror while the file had edits. It was moved to {detail}.",
+      "pathTaken": "Another file is at this path, so the doc was not written.",
+      "skipped": "This file was not read ({detail}).",
+      "error": "Something went wrong: {detail}"
+    }
+  },
   "tray": {
     "show": "Show window",
     "quit": "Quit"

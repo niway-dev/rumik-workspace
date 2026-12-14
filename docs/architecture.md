@@ -1,10 +1,11 @@
 # Architecture invariants: Rumik (`rumik-workspace`)
 
-> Last verified: 2026-12-12. Repo-wide rules that span 3 or more features. Edited in place; Git holds
+> Last verified: 2026-12-14. Repo-wide rules that span 3 or more features. Edited in place; Git holds
 > the history. Layers 0 to 3b of the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md)
 > (with the desktop SQLite replica), Layer 8a (the agents server, see
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
-> Layers 4 to 7b, 8b and 9b remain planned.
+> Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
+> shipped too; Layers 5 and 6, 8b and 9b remain planned.
 
 ## Invariants
 
@@ -38,6 +39,17 @@ Rules that hold on this branch today.
   `packages/convex-api/convex/lib/guard.ts`, `lib/policy.ts` and `tests/guardCoverage.test.ts`,
   which fails on a public function that is neither guarded nor allowlisted. _Rejected:_ trusting
   client writes or client clocks. _Reopen when:_ never.
+- **A cross-team doc grant is a row, and the grantee reads the doc online only:** `docGrants` (a
+  `team:` doc, at most 20 per doc, one row per doc and grantee) syncs only a minimal shell to the
+  grantee's team scope; the doc and its body are read through guarded live queries, never projected
+  into the grantee's replica or mirrored to a file. A revoke keeps the row (a re-grant revives it),
+  scrubs the shell with an `archive` event and clears every `issues.specDocId` that can no longer
+  read the doc. This avoids breaking the warm-scope and `headRev` rules of the feed, and leaks no
+  source folder or revoked title. _Enforced by:_ `convex/model/docGrants.ts`, `convex/lib/policy.ts`
+  (`hasDocGrant`), `convex/model/sync.ts` and the grant tests; the desktop mirror skips grants by
+  construction (`mirrorScopeDir`). _Rejected:_ a grantee replica projection. _Reopen when:_ teams
+  need offline editing or full-text search over shared docs. Features: [docs-bank](features/docs-bank.md),
+  [scoped-sync](features/scoped-sync.md), [issues](features/issues.md), [agents](features/agents.md).
 - **Scoped, tiered subscriptions:** every root row has one `scopeKey` (`ws`, `team:<id>` or
   `user:<memberId>`). A client follows a feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`)
   with exit and enter events, and document bodies and comments never ride it: they load on open.
@@ -66,20 +78,21 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round
-  trip and file-edit classifier (layer 1). _Not built yet:_ layer 7b (the file mirror) and layer 8b
-  (CLI and MCP). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
+  trip and file-edit classifier (layer 1) and the desktop file mirror (layer 7.6, `syncMirror`).
+  _Not built yet:_ layer 8b (CLI and MCP, and `rumik docs checkout`). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
   _Built:_ `@rumik/domain/scope`, `rootFields` in `convex/lib/validators.ts`, and layers 2–3b
   (workspaces, members, teams, projects, issues, private drafts, scoped feed) and 8a (agents, keys,
-  issue leases). _Not built yet:_ layers 5 to 7b (views, sprints, docs). _Rejected:_ exposing Convex `_id` as a foreign
+  issue leases) and docs (layer 7, with the desktop `.md` mirror). _Not built yet:_ layers 5 and 6 (views, sprints). _Rejected:_ exposing Convex `_id` as a foreign
   key. _Reopen when:_ never.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
   passes server revalidation. _Enforced by:_ `convex/lib/policy.ts` (user scope) and
-  `convex/model/changesets.ts` (publish re-check) for issue changesets. _Not built yet:_ layer 7a
-  (publishing documents). _Rejected:_ device-local drafts, and auto-publishing agent changes.
+  `convex/model/changesets.ts` (publish re-check) for issue changesets, and `publishDoc` for a doc
+  draft (it deletes the draft-era revisions and comments). _Not built yet:_ publishing a changeset
+  that holds a doc operation. _Rejected:_ device-local drafts, and auto-publishing agent changes.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log
   Streams plus a compact correlation tag, reconciled against the provider invoice, never from a

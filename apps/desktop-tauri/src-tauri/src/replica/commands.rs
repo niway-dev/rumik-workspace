@@ -8,6 +8,9 @@
 
 use tauri::{AppHandle, Manager, State};
 
+use crate::mirror::commands::retire_files;
+use crate::mirror::MirrorStore;
+
 use super::dto::*;
 use super::store::to_int;
 use super::{profile_file_name, ReplicaError, Replicas};
@@ -107,15 +110,24 @@ pub async fn replica_apply_batch(
 #[specta::specta]
 pub async fn replica_purge_scope(
     replicas: State<'_, Replicas>,
+    mirror: State<'_, MirrorStore>,
     profile_key: String,
     scope_key: String,
     rejected_at: f64,
 ) -> CommandResult<()> {
-    replicas
+    // The files are retired after the rows are gone, from the entries read before: a clean file
+    // is deleted, one with an edit moves to `conflicts/` (best effort, the purge never waits on it).
+    // One lock for both steps: an entry written between the read and the purge could not be
+    // retired otherwise.
+    let entries = replicas
         .with(&profile_key, |s| {
-            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)
+            let entries = s.list_mirror_entries(Some(&scope_key))?;
+            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
+            Ok(entries)
         })
-        .map_err(message)
+        .map_err(message)?;
+    retire_files(&mirror, &profile_key, &entries);
+    Ok(())
 }
 
 #[tauri::command]

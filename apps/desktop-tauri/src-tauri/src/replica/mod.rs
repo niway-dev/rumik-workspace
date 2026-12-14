@@ -7,6 +7,7 @@
 
 pub mod commands;
 pub mod dto;
+pub mod manifest;
 mod schema;
 pub mod store;
 

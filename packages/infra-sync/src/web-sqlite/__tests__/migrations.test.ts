@@ -1,4 +1,4 @@
-import { REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL } from "@rumik/domain/sync";
+import { REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL, REPLICA_V4_SQL } from "@rumik/domain/sync";
 import { describe, expect, it } from "vitest";
 import { CorruptReplicaError, NewerSchemaError } from "../errors";
 import { REPLICA_MIGRATIONS } from "../migrations";
@@ -12,8 +12,13 @@ async function exportBytes(db: { pointer?: unknown }) {
 }
 
 describe("replica schema", () => {
-  it("runs the shared v1, v2 and v3 files, in that order, as steps 1 to 3", () => {
-    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL]);
+  it("runs the shared v1 to v4 files, in that order, as steps 1 to 4", () => {
+    expect(REPLICA_MIGRATIONS).toEqual([
+      REPLICA_V1_SQL,
+      REPLICA_V2_SQL,
+      REPLICA_V3_SQL,
+      REPLICA_V4_SQL,
+    ]);
   });
 
   it("upgrades a v2 file in place: adds offline_doc_drafts and keeps rows and drafts-free state", async () => {
@@ -25,7 +30,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(3);
+    expect(store.pragmas().userVersion).toBe(4);
     expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
     expect(await store.listOfflineDrafts()).toEqual([]);
     await store.putOfflineDraft({
@@ -37,6 +42,26 @@ describe("replica schema", () => {
       updatedAt: 5,
     });
     expect((await store.listOfflineDrafts()).map((d) => d.docId)).toEqual(["d1"]);
+    store.close();
+  });
+
+  it("upgrades a v3 file in place: adds mirror_manifest, keeps its rows and drafts", async () => {
+    const db = await openMemoryDb();
+    for (const sql of [REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL]) db.exec(sql);
+    db.exec("PRAGMA user_version = 3");
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
+    );
+    const store = SqliteReplicaCore.open(db);
+    expect(store.pragmas().userVersion).toBe(4);
+    expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
+    db.exec(
+      `INSERT INTO mirror_manifest VALUES ('d1', 'ws', 'workspace/DOC-1-a.md', 1, 'h', 'f', 1)`,
+    );
+    await store.purgeScope("ws", 5);
+    expect(
+      db.exec({ sql: "SELECT count(*) FROM mirror_manifest", returnValue: "resultRows" }).flat(),
+    ).toEqual([0]);
     store.close();
   });
 
@@ -60,7 +85,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{"id":"d0","title":"Café Handbook"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(3);
+    expect(store.pragmas().userVersion).toBe(4);
     expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
     expect((await store.searchDocs("cafe hand")).map((row) => row.id)).toEqual(["d0"]);
     await store.applyBatch({
@@ -93,6 +118,8 @@ describe("replica schema", () => {
       "issue_search_ids",
       "doc_search",
       "doc_search_ids",
+      "offline_doc_drafts",
+      "mirror_manifest",
       "body_lru",
     ]) {
       expect(tables).toContain(name);

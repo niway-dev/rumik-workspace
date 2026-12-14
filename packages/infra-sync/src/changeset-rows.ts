@@ -15,6 +15,8 @@ export type CreateChangesetInput = {
   /** The caller's member id: the id of its `user:<memberId>` scope. */
   ownerMemberId: string;
   now: number;
+  /** Where the draft came from: `app` (the default) or `file` (an edit read from the desktop mirror). */
+  source?: "app" | "file";
 };
 
 /** The optimistic `changesets` row of a `createChangeset`: open, empty, `rev` 0 (the server's `rev` 1 replaces it). */
@@ -34,7 +36,7 @@ export function buildChangesetRow(input: CreateChangesetInput): LocalRow {
       ownerMemberId: input.ownerMemberId,
       name: input.name,
       status: "open",
-      source: "app",
+      source: input.source ?? "app",
       opCount: 0,
       pendingOperationId: input.operationId,
     },
@@ -44,7 +46,7 @@ export function buildChangesetRow(input: CreateChangesetInput): LocalRow {
 /** One op as `appendChangesetOp` takes it (`args.op`). */
 export type ChangesetOpInput = {
   opType: "create" | "update" | "archive";
-  targetKind: "issue";
+  targetKind: "issue" | "doc";
   targetId: string;
   targetScopeKey: string;
   baseRev?: number;

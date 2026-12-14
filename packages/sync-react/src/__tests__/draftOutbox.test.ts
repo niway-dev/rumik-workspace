@@ -3,6 +3,7 @@ import { createSyncEngine } from "@rumik/application/sync";
 import { TransportError, type ISyncTransport } from "@rumik/domain/repositories";
 import { MemoryLocalStore, buildChangesetOpRow, buildChangesetRow } from "@rumik/infra-sync";
 import { openChangesetOf } from "../draft-overlay";
+import { appendToOpenChangeset } from "../replica-draft";
 
 /** A transport whose mutations the test scripts; pulls and bootstraps answer "nothing new". */
 function transport(onCall: (fn: string, args: Record<string, unknown>) => void): ISyncTransport {
@@ -128,5 +129,52 @@ describe("private draft writes through the outbox", () => {
     expect(rejected[1]!.args).toMatchObject({ op: { patch: { title: "Offline idea" } } });
     // And the draft is gone: no phantom changeset, no phantom create.
     expect(await draftOf(store)).toBeNull();
+  });
+});
+
+describe("appendToOpenChangeset (the desktop mirror's way in)", () => {
+  const DOC_OP = {
+    opType: "update" as const,
+    targetKind: "doc" as const,
+    targetId: "d1",
+    targetScopeKey: "team:t1",
+    baseRev: 4,
+    patch: { contentJson: "{}" },
+  };
+
+  async function setup() {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    const store = new MemoryLocalStore();
+    const engine = createSyncEngine({
+      store,
+      transport: transport((fn, args) => void calls.push({ fn, args })),
+      now: () => 10,
+    });
+    await store.setAccessState({ accessVersion: 1, scopes: [SCOPE] });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: SCOPE, seq: 0 } });
+    return { calls, store, engine, target: { engine, store, workspaceId: "w1", userScope: SCOPE } };
+  }
+
+  it("opens a `file` changeset when the member has none, and queues the doc op after it", async () => {
+    const { calls, store, engine, target } = await setup();
+    await appendToOpenChangeset(target, "op-1", DOC_OP, { source: "file", name: "File edits" });
+    const changesets = await store.listRows("changesets", { scopeKey: SCOPE });
+    expect(changesets[0]!.data).toMatchObject({ source: "file", name: "File edits" });
+    await engine.syncOnce();
+    expect(calls.map((call) => call.fn)).toEqual([
+      "changesets:createChangeset",
+      "changesets:appendChangesetOp",
+    ]);
+    expect(calls[0]!.args).toMatchObject({ source: "file", name: "File edits" });
+    expect(calls[1]!.args).toMatchObject({ op: { targetKind: "doc", baseRev: 4 } });
+  });
+
+  it("appends to the open changeset instead of opening a second one", async () => {
+    const { store, target } = await setup();
+    await appendToOpenChangeset(target, "op-1", DOC_OP, { source: "file" });
+    await appendToOpenChangeset(target, "op-2", { ...DOC_OP, targetId: "d2" }, { source: "file" });
+    expect(await store.listRows("changesets", { scopeKey: SCOPE })).toHaveLength(1);
+    const ops = await store.listRows("changesetOps", { scopeKey: SCOPE });
+    expect(ops.map((row) => row.data.seq).sort()).toEqual([1, 2]);
   });
 });

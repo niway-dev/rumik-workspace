@@ -3,6 +3,7 @@ mod bindings;
 mod error;
 #[cfg(target_os = "macos")]
 mod menu;
+mod mirror;
 mod replica;
 mod settings;
 mod tray;
@@ -29,6 +30,7 @@ pub fn run() {
 
             app.manage(replica::Replicas::default());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
+            app.manage(mirror::MirrorStore::load(config_dir.join("mirror.json")));
 
             let store = settings::SettingsStore::load(config_dir.join("settings.json"));
             let initial = store.get();

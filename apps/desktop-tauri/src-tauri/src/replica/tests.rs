@@ -1088,7 +1088,7 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
     store
@@ -1200,10 +1200,107 @@ fn a_v2_file_upgrades_to_v3_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     store
         .put_offline_draft(&draft("d1", "ws", 1.0, 5.0))
         .unwrap();
     assert!(store.get_offline_draft("d1").unwrap().is_some());
+}
+
+fn entry(doc_id: &str, scope: &str, rel_path: &str) -> super::manifest::MirrorEntryDto {
+    super::manifest::MirrorEntryDto {
+        doc_id: doc_id.into(),
+        scope_key: scope.into(),
+        rel_path: rel_path.into(),
+        synced_body_rev: 3.0,
+        synced_content_hash: "c".repeat(64),
+        last_file_hash: "f".repeat(64),
+        last_synced_at: 10.0,
+    }
+}
+
+#[test]
+fn a_fresh_file_has_the_mirror_manifest_at_version_4() {
+    let store = open();
+    let version: i64 = store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 4);
+    assert!(store.list_mirror_entries(None).unwrap().is_empty());
+}
+
+#[test]
+fn the_manifest_keeps_one_entry_per_doc_and_replaces_it_on_a_second_put() {
+    let mut store = open();
+    store
+        .put_mirror_entry(&entry("d1", "ws:w", "workspace/DOC-1-a.md"))
+        .unwrap();
+    let mut moved = entry("d1", "ws:w", "workspace/Guides/DOC-1-a.md");
+    moved.synced_body_rev = 5.0;
+    store.put_mirror_entry(&moved).unwrap();
+    let all = store.list_mirror_entries(None).unwrap();
+    assert_eq!(all, vec![moved]);
+}
+
+#[test]
+fn two_docs_cannot_share_one_file() {
+    let mut store = open();
+    store
+        .put_mirror_entry(&entry("d1", "ws:w", "workspace/DOC-1-a.md"))
+        .unwrap();
+    assert!(store
+        .put_mirror_entry(&entry("d2", "ws:w", "workspace/DOC-1-a.md"))
+        .is_err());
+}
+
+#[test]
+fn the_manifest_lists_by_scope_and_a_purge_removes_only_that_scope() {
+    let mut store = open();
+    store
+        .put_mirror_entry(&entry("d1", "team:t1", "teams/t1/DOC-1-a.md"))
+        .unwrap();
+    store
+        .put_mirror_entry(&entry("d2", "team:t2", "teams/t2/DOC-2-b.md"))
+        .unwrap();
+    assert_eq!(store.list_mirror_entries(Some("team:t1")).unwrap().len(), 1);
+    store.purge_scope("team:t1", 1).unwrap();
+    let left = store.list_mirror_entries(None).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].doc_id, "d2");
+}
+
+#[test]
+fn clear_empties_the_manifest_and_a_bad_number_is_refused() {
+    let mut store = open();
+    store
+        .put_mirror_entry(&entry("d1", "ws:w", "workspace/DOC-1-a.md"))
+        .unwrap();
+    store.clear().unwrap();
+    assert!(store.list_mirror_entries(None).unwrap().is_empty());
+    let mut bad = entry("d1", "ws:w", "workspace/DOC-1-a.md");
+    bad.synced_body_rev = -1.0;
+    assert!(store.put_mirror_entry(&bad).is_err());
+}
+
+#[test]
+fn a_v3_file_upgrades_to_v4_in_place() {
+    let path = temp_dir().join("v3.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../../../../../packages/domain/src/sync/replica-v1.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v3.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+    }
+    let mut store = ReplicaStore::open(&path).unwrap();
+    store
+        .put_mirror_entry(&entry("d1", "ws:w", "workspace/DOC-1-a.md"))
+        .unwrap();
+    assert_eq!(store.list_mirror_entries(None).unwrap().len(), 1);
 }

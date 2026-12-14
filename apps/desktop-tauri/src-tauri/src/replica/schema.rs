@@ -7,7 +7,7 @@ use super::ReplicaError;
 /// steps; never edit a shipped one.
 ///
 /// Step 1 is `packages/domain/src/sync/replica-v1.sql`, shared with the web; its header says
-/// what the tables are; steps 2 and 3 are `replica-v2.sql` and `replica-v3.sql`. A step added here must also reach the web
+/// what the tables are; steps 2, 3 and 4 are `replica-v2.sql`, `replica-v3.sql` and `replica-v4.sql`. A step added here must also reach the web
 /// store, which reads the same `user_version`.
 pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     // 1 — the replica. One file shared with the web local store
@@ -17,6 +17,9 @@ pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
     // 3 — offline doc drafts (`offline_doc_drafts`, Layer 7.3), shared with the web the same way.
     include_str!("../../../../../packages/domain/src/sync/replica-v3.sql"),
+    // 4 — the `.md` mirror manifest (`mirror_manifest`, Layer 7.6). The web runs it too, so both
+    // keep one `user_version`; only the desktop writes rows.
+    include_str!("../../../../../packages/domain/src/sync/replica-v4.sql"),
 ];
 
 /// Refuses a file written by a newer build. It runs before any pragma changes the file
