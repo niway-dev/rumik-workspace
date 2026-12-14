@@ -34,6 +34,10 @@ export const RPC_METHODS = [
   "listRejected",
   "dismissRejected",
   "listPendingHydration",
+  "putOfflineDraft",
+  "getOfflineDraft",
+  "listOfflineDrafts",
+  "deleteOfflineDraft",
 ] as const satisfies readonly (keyof ILocalStore)[];
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -58,6 +62,7 @@ export const META_TABLES = {
   cursors: "$cursors",
   hydration: "$hydration",
   childHeads: "$childHeads",
+  offlineDrafts: "$offlineDrafts",
   all: "*",
 } as const;
 
@@ -96,6 +101,9 @@ export function tablesChangedBy(method: string, args: readonly unknown[]): strin
       return [META_TABLES.outbox, META_TABLES.rejected];
     case "dismissRejected":
       return [META_TABLES.rejected];
+    case "putOfflineDraft":
+    case "deleteOfflineDraft":
+      return [META_TABLES.offlineDrafts];
     default:
       return [];
   }

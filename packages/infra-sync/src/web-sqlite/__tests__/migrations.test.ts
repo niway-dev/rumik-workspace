@@ -1,4 +1,4 @@
-import { REPLICA_V1_SQL, REPLICA_V2_SQL } from "@rumik/domain/sync";
+import { REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL } from "@rumik/domain/sync";
 import { describe, expect, it } from "vitest";
 import { CorruptReplicaError, NewerSchemaError } from "../errors";
 import { REPLICA_MIGRATIONS } from "../migrations";
@@ -12,8 +12,40 @@ async function exportBytes(db: { pointer?: unknown }) {
 }
 
 describe("replica schema", () => {
-  it("runs the shared v1 and v2 files, in that order, as steps 1 and 2", () => {
-    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL, REPLICA_V2_SQL]);
+  it("runs the shared v1, v2 and v3 files, in that order, as steps 1 to 3", () => {
+    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL]);
+  });
+
+  it("upgrades a v2 file in place: adds offline_doc_drafts and keeps rows and drafts-free state", async () => {
+    const db = await openMemoryDb();
+    db.exec(REPLICA_V1_SQL);
+    db.exec(REPLICA_V2_SQL);
+    db.exec("PRAGMA user_version = 2");
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
+    );
+    const store = SqliteReplicaCore.open(db);
+    expect(store.pragmas().userVersion).toBe(3);
+    expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
+    expect(await store.listOfflineDrafts()).toEqual([]);
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: { type: "doc" },
+      draftContent: { type: "doc" },
+      updatedAt: 5,
+    });
+    expect((await store.listOfflineDrafts()).map((d) => d.docId)).toEqual(["d1"]);
+    store.close();
+  });
+
+  it("rejects a draft that is not valid JSON at the table, not only in the store", async () => {
+    const db = await openMemoryDb();
+    SqliteReplicaCore.open(db);
+    expect(() =>
+      db.exec(`INSERT INTO offline_doc_drafts VALUES ('d', 'ws', 1, '{', '{}', 1)`),
+    ).toThrow();
   });
 
   it("upgrades a v1 file in place: adds the doc search tables and keeps its rows", async () => {
@@ -28,7 +60,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{"id":"d0","title":"Café Handbook"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(2);
+    expect(store.pragmas().userVersion).toBe(3);
     expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
     expect((await store.searchDocs("cafe hand")).map((row) => row.id)).toEqual(["d0"]);
     await store.applyBatch({

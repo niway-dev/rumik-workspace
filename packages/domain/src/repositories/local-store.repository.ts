@@ -38,6 +38,21 @@ export type LocalBatch = {
   childHeadDeletes?: string[];
 };
 
+/**
+ * An offline edit of a doc body (Layer 7.3). `baseBodyRev` and `baseContent` are the body the edit
+ * started from and never change after the first put; `draftContent` is the latest text.
+ * `baseBodyRev` is `bodies.rev`, never a scope sequence. Nothing purges a draft but the member
+ * (after a reconnect merge, or an export).
+ */
+export type OfflineDocDraft = {
+  docId: string;
+  scopeKey: string;
+  baseBodyRev: number;
+  baseContent: unknown;
+  draftContent: unknown;
+  updatedAt: number;
+};
+
 /** Message stored on an outbox item that a purge moved to the rejected list. */
 export const ACCESS_LOST_MESSAGE = "You lost access to this scope.";
 
@@ -82,6 +97,17 @@ export interface ILocalStore {
   listRejected(): Promise<RejectedItem[]>;
   dismissRejected(operationId: string): Promise<void>;
   listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]>;
+  /**
+   * Saves the member's offline edit of a doc body. The first put of a doc fixes its base; a later
+   * put replaces only the draft and `updatedAt`.
+   */
+  putOfflineDraft(draft: OfflineDocDraft): Promise<void>;
+  /** `null` when the doc has no draft. */
+  getOfflineDraft(docId: string): Promise<OfflineDocDraft | null>;
+  /** Every draft, or the ones of one scope; oldest first. */
+  listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]>;
+  /** Removes the draft of a doc; a missing one is not an error. */
+  deleteOfflineDraft(docId: string): Promise<void>;
   /** Sign-out: empties everything, outbox and rejected included. */
   clear(): Promise<void>;
 }

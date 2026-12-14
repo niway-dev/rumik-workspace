@@ -4,6 +4,7 @@ import {
   type ILocalStore,
   type LocalBatch,
   type LocalRow,
+  type OfflineDocDraft,
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
@@ -32,6 +33,7 @@ export class MemoryLocalStore implements ILocalStore {
   protected rejected: RejectedItem[] = [];
   private pending = new Map<string, { rootKind: string; rootId: string; scopeKey: string }>();
   private childHeads = new Map<string, { headRev: number; scopeKey: string }>();
+  private offlineDrafts = new Map<string, OfflineDocDraft>();
 
   async getAccessState(): Promise<AccessState | null> {
     return this.access === null ? null : copy(this.access);
@@ -187,6 +189,33 @@ export class MemoryLocalStore implements ILocalStore {
     return [...this.pending.values()].map(({ rootKind, rootId }) => ({ rootKind, rootId }));
   }
 
+  async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    const existing = this.offlineDrafts.get(draft.docId);
+    const next = copy(draft);
+    if (existing !== undefined) {
+      next.scopeKey = existing.scopeKey;
+      next.baseBodyRev = existing.baseBodyRev;
+      next.baseContent = copy(existing.baseContent);
+    }
+    this.offlineDrafts.set(draft.docId, next);
+  }
+
+  async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
+    const draft = this.offlineDrafts.get(docId);
+    return draft === undefined ? null : copy(draft);
+  }
+
+  async listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]> {
+    return [...this.offlineDrafts.values()]
+      .filter((draft) => filter?.scopeKey === undefined || draft.scopeKey === filter.scopeKey)
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .map(copy);
+  }
+
+  async deleteOfflineDraft(docId: string): Promise<void> {
+    this.offlineDrafts.delete(docId);
+  }
+
   async clear(): Promise<void> {
     this.access = null;
     this.cursors.clear();
@@ -195,6 +224,7 @@ export class MemoryLocalStore implements ILocalStore {
     this.rejected = [];
     this.pending.clear();
     this.childHeads.clear();
+    this.offlineDrafts.clear();
   }
 
   protected putRow(row: LocalRow): void {
