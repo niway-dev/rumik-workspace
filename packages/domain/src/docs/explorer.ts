@@ -1,0 +1,308 @@
+import { titleWords } from "../sync/title-words";
+
+/** A `docFolders` row as the replica holds it (only what the tree needs). */
+export type DocFolderRow = {
+  id: string;
+  scopeKey: string;
+  parentFolderId?: string;
+  name: string;
+  sortKey: string;
+  archivedAt?: number;
+};
+
+export type DocStatus = "draft" | "in_review" | "published" | "deprecated";
+
+/** A `docs` row as the replica holds it (only what the tree and the table need). */
+export type DocRow = {
+  id: string;
+  number: number;
+  scopeKey: string;
+  folderId?: string;
+  title: string;
+  slug?: string;
+  icon?: string;
+  status: DocStatus | string;
+  ownerMemberId: string;
+  tags: string[];
+  updatedAt?: number;
+  publishedAt?: number;
+  archivedAt?: number;
+};
+
+/** A `docGrants` row: the minimal shell that rides the grantee team's feed. */
+export type DocGrantRow = {
+  id: string;
+  docId: string;
+  scopeKey: string;
+  sourceTeamId: string;
+  granteeTeamId: string;
+  role: "view" | "edit";
+  docNumber: number;
+  docTitle: string;
+  docStatus: string;
+  docIcon?: string;
+  archivedAt?: number;
+};
+
+export type TreeNode =
+  | { kind: "folder"; id: string; label: string; children: TreeNode[] }
+  | { kind: "doc"; id: string; label: string; key: string; status: string; icon?: string }
+  | {
+      kind: "shared";
+      id: string;
+      label: string;
+      key: string;
+      status: string;
+      number: number;
+      role: "view" | "edit";
+      sourceLabel: string;
+      icon?: string;
+    };
+
+export type ExplorerSectionKind = "workspace" | "team" | "shared" | "drafts";
+
+export type ExplorerSection = {
+  kind: ExplorerSectionKind;
+  /** The uppercase section label: `WORKSPACE`, the team key, `SHARED WITH <KEY>`, `MY DRAFTS`. */
+  title: string;
+  /** The scope the section lists (`ws`, `team:<id>`, `user:<id>`); a shared section has the grantee team's. */
+  scopeKey: string;
+  nodes: TreeNode[];
+};
+
+/** `DOC-<number>`: the immutable workspace-wide key of a doc. */
+export function docKey(number: number): string {
+  return `DOC-${number}`;
+}
+
+const byLabel = (a: { label: string }, b: { label: string }) =>
+  a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+
+/** The folder tree of one scope: folders first (by sort key, then name), then docs (by title). */
+function buildScopeTree(folders: DocFolderRow[], docs: DocRow[]): TreeNode[] {
+  const liveFolders = folders.filter((folder) => folder.archivedAt === undefined);
+  const known = new Set(liveFolders.map((folder) => folder.id));
+  const childrenOf = (parent: string | undefined): TreeNode[] => {
+    const subfolders = liveFolders
+      .filter((folder) =>
+        parent === undefined
+          ? folder.parentFolderId === undefined || !known.has(folder.parentFolderId)
+          : folder.parentFolderId === parent,
+      )
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.name.localeCompare(b.name))
+      .map(
+        (folder): TreeNode => ({
+          kind: "folder",
+          id: folder.id,
+          label: folder.name,
+          children: childrenOf(folder.id),
+        }),
+      );
+    const leaves = docs
+      .filter((entry) =>
+        parent === undefined
+          ? entry.folderId === undefined || !known.has(entry.folderId)
+          : entry.folderId === parent,
+      )
+      .map(
+        (entry): TreeNode => ({
+          kind: "doc",
+          id: entry.id,
+          label: entry.title,
+          key: docKey(entry.number),
+          status: entry.status,
+          ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+        }),
+      )
+      .sort(byLabel);
+    return [...subfolders, ...leaves];
+  };
+  return childrenOf(undefined);
+}
+
+export type ExplorerInput = {
+  folders: DocFolderRow[];
+  docs: DocRow[];
+  grants: DocGrantRow[];
+  /** The teams the explorer is about: the one team in a team's Docs, every joined team in Workspace Docs. */
+  teams: { id: string; name: string; key: string }[];
+  memberId: string;
+  /** Names of teams that are not in `teams` (the source side of a grant). */
+  teamNames?: Record<string, string>;
+};
+
+/**
+ * The four explorer trees: `WORKSPACE` (`ws`), one `<TEAM>` per team, `SHARED WITH <TEAM>`
+ * (active grants, minimal shell only) and `MY DRAFTS` (`user:<member>`). Archived rows are hidden;
+ * a draft of another member never appears.
+ */
+export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
+  const { folders, docs, grants, teams, memberId } = input;
+  const live = docs.filter((entry) => entry.archivedAt === undefined);
+  const scoped = (scopeKey: string): TreeNode[] =>
+    buildScopeTree(
+      folders.filter((folder) => folder.scopeKey === scopeKey),
+      live.filter((entry) => entry.scopeKey === scopeKey),
+    );
+  const sections: ExplorerSection[] = [
+    { kind: "workspace", title: "WORKSPACE", scopeKey: "ws", nodes: scoped("ws") },
+  ];
+  for (const team of teams) {
+    sections.push({
+      kind: "team",
+      title: team.key.toUpperCase(),
+      scopeKey: `team:${team.id}`,
+      nodes: scoped(`team:${team.id}`),
+    });
+  }
+  for (const team of teams) {
+    const nodes = grants
+      .filter((grant) => grant.granteeTeamId === team.id && grant.archivedAt === undefined)
+      .map((grant): TreeNode => {
+        const sourceName =
+          input.teamNames?.[grant.sourceTeamId] ??
+          teams.find((entry) => entry.id === grant.sourceTeamId)?.name ??
+          "Team";
+        return {
+          kind: "shared",
+          id: grant.docId,
+          label: grant.docTitle,
+          key: docKey(grant.docNumber),
+          status: grant.docStatus,
+          number: grant.docNumber,
+          role: grant.role,
+          sourceLabel: `${sourceName} (shared)`,
+          ...(grant.docIcon === undefined ? {} : { icon: grant.docIcon }),
+        };
+      })
+      .sort(byLabel);
+    sections.push({
+      kind: "shared",
+      title: `SHARED WITH ${team.key.toUpperCase()}`,
+      scopeKey: `team:${team.id}`,
+      nodes,
+    });
+  }
+  sections.push({
+    kind: "drafts",
+    title: "MY DRAFTS",
+    scopeKey: `user:${memberId}`,
+    nodes: scoped(`user:${memberId}`),
+  });
+  return sections;
+}
+
+/**
+ * `a/b`: a folder whose only child is one folder is shown as one row named `a/b` that acts as the
+ * inner folder (so `+ Doc` on it creates a doc in `b`). A folder with a doc, or with two children,
+ * stays as it is.
+ */
+export function compactTree(nodes: TreeNode[]): TreeNode[] {
+  return nodes.map((node) => {
+    if (node.kind !== "folder") return node;
+    let current = node;
+    let label = node.label;
+    while (current.children.length === 1 && current.children[0]?.kind === "folder") {
+      const only: TreeNode = current.children[0];
+      if (only.kind !== "folder") break;
+      label = `${label}/${only.label}`;
+      current = only;
+    }
+    return { ...current, label, children: compactTree(current.children) };
+  });
+}
+
+const fold = (text: string) => titleWords(text).join(" ");
+
+/**
+ * Keeps the docs whose title or key contains the filter (case and diacritics folded) and the
+ * folders on the way to them. The same array comes back for an empty filter.
+ */
+export function filterTree(nodes: TreeNode[], filter: string): TreeNode[] {
+  const needle = fold(filter);
+  if (needle === "") return nodes;
+  const walk = (list: TreeNode[]): TreeNode[] =>
+    list.flatMap((node): TreeNode[] => {
+      if (node.kind === "folder") {
+        const children = walk(node.children);
+        return children.length === 0 ? [] : [{ ...node, children }];
+      }
+      return fold(node.label).includes(needle) || fold(node.key).includes(needle) ? [node] : [];
+    });
+  return walk(nodes);
+}
+
+export type OutlineItem = { level: number; text: string };
+
+function textOf(node: unknown): string {
+  if (typeof node !== "object" || node === null) return "";
+  const record = node as { text?: unknown; content?: unknown };
+  if (typeof record.text === "string") return record.text;
+  return Array.isArray(record.content) ? record.content.map(textOf).join("") : "";
+}
+
+/** The headings of a ProseMirror document, in order. A malformed body gives an empty outline. */
+export function extractOutline(content: unknown): OutlineItem[] {
+  if (typeof content !== "object" || content === null) return [];
+  const blocks = (content as { content?: unknown }).content;
+  if (!Array.isArray(blocks)) return [];
+  const out: OutlineItem[] = [];
+  const visit = (node: unknown) => {
+    if (typeof node !== "object" || node === null) return;
+    const record = node as { type?: unknown; attrs?: { level?: unknown }; content?: unknown };
+    if (record.type === "heading") {
+      const text = textOf(record).trim();
+      const level = typeof record.attrs?.level === "number" ? record.attrs.level : 1;
+      if (text !== "") out.push({ level, text });
+      return;
+    }
+    if (Array.isArray(record.content)) record.content.forEach(visit);
+  };
+  blocks.forEach(visit);
+  return out;
+}
+
+export type SpecDocCandidate = {
+  id: string;
+  key: string;
+  title: string;
+  source: "workspace" | "team" | "shared";
+};
+
+/**
+ * The docs an issue of `teamId` may use as its spec: what the whole team can read, as the server
+ * enforces it (`ws`, the team's own scope, an active grant to the team). A draft or an archived
+ * doc is never offered.
+ */
+export function specDocCandidates(input: {
+  docs: DocRow[];
+  grants: DocGrantRow[];
+  teamId: string;
+}): SpecDocCandidate[] {
+  const { docs, grants, teamId } = input;
+  const own: SpecDocCandidate[] = [];
+  for (const entry of docs) {
+    if (entry.archivedAt !== undefined) continue;
+    if (entry.scopeKey === "ws") {
+      own.push({
+        id: entry.id,
+        key: docKey(entry.number),
+        title: entry.title,
+        source: "workspace",
+      });
+    } else if (entry.scopeKey === `team:${teamId}`) {
+      own.push({ id: entry.id, key: docKey(entry.number), title: entry.title, source: "team" });
+    }
+  }
+  const shared = grants
+    .filter((grant) => grant.granteeTeamId === teamId && grant.archivedAt === undefined)
+    .map(
+      (grant): SpecDocCandidate => ({
+        id: grant.docId,
+        key: docKey(grant.docNumber),
+        title: grant.docTitle,
+        source: "shared",
+      }),
+    );
+  return [...own, ...shared];
+}

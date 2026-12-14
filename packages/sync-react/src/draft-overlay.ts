@@ -28,6 +28,8 @@ export type IssueLike = {
   labelIds: string[];
   assigneeMemberId?: string;
   projectId?: string;
+  /** The doc that specifies the issue (`docs` row id), if any. */
+  specDocId?: string;
   estimate?: number;
   startDate?: string;
   dueDate?: string;

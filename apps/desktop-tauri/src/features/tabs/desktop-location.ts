@@ -19,7 +19,12 @@ export type DesktopLocation =
     }
   | { kind: "settings" }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
-  | { kind: "my-day"; view: "today" | "this-week" };
+  | { kind: "my-day"; view: "today" | "this-week" }
+  /**
+   * Docs: the Docs Explorer beside one doc's editor or the Knowledge bank table. `teamId` scopes
+   * the explorer to one team (a team's Docs); without it this is Workspace Docs.
+   */
+  | { kind: "docs"; docId: string | null; tab: "editor" | "table"; teamId?: string };
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
@@ -29,6 +34,13 @@ export type DesktopLocation =
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
   if (location.kind === "my-day") return `my-day:${location.view}`;
+  if (location.kind === "docs") {
+    return location.tab === "table" || location.docId === null
+      ? location.teamId === undefined
+        ? `docs:${location.tab}`
+        : `docs:${location.teamId}:${location.tab}`
+      : `doc:${location.docId}`;
+  }
   if (location.peekIssueId !== null) return `issue:${location.peekIssueId}`;
   return location.view === undefined
     ? `team:${location.teamId}`
@@ -42,6 +54,7 @@ export function dedupKey(location: DesktopLocation): string {
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
   if (location.kind === "my-day") return `my-day:${location.view}`;
+  if (location.kind === "docs") return "docs";
   return `team:${location.teamId}`;
 }
 
@@ -49,6 +62,15 @@ export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
   if (a.kind === "my-day") return b.kind === "my-day" && a.view === b.view;
   if (b.kind === "my-day") return false;
+  if (a.kind === "docs" || b.kind === "docs") {
+    return (
+      a.kind === "docs" &&
+      b.kind === "docs" &&
+      a.docId === b.docId &&
+      a.tab === b.tab &&
+      a.teamId === b.teamId
+    );
+  }
   return (
     a.teamId === b.teamId &&
     a.layout === b.layout &&
@@ -66,6 +88,18 @@ export function parseLocation(value: unknown): DesktopLocation | null {
     return record.view === "today" || record.view === "this-week"
       ? { kind: "my-day", view: record.view }
       : null;
+  }
+  if (record.kind === "docs") {
+    const { docId, tab, teamId } = record;
+    if (tab !== "editor" && tab !== "table") return null;
+    if (docId !== null && (typeof docId !== "string" || docId === "")) return null;
+    // A teamId that is not a non-empty string is dropped, not the tab: it opens Workspace Docs.
+    return {
+      kind: "docs",
+      docId,
+      tab,
+      ...(typeof teamId === "string" && teamId !== "" ? { teamId } : {}),
+    };
   }
   if (record.kind !== "team-issues") return null;
   const { teamId, layout, peekIssueId, view } = record;

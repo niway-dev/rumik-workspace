@@ -114,3 +114,19 @@ describe("my-day tab titles", () => {
     expect(tabTitle({ kind: "my-day", view: "this-week" }, rows)).toBe("This week");
   });
 });
+
+describe("docs tab titles", () => {
+  const withDocs: TitleRows = {
+    ...rows,
+    docs: [row("docs", "d1", "ws", { title: "Handbook" }), row("docs", "d2", "ws", { title: "" })],
+  };
+  it("titles a doc tab with the doc, and the table with its name", () => {
+    expect(tabTitle({ kind: "docs", docId: "d1", tab: "editor" }, withDocs)).toBe("Handbook");
+    expect(tabTitle({ kind: "docs", docId: null, tab: "table" }, withDocs)).toBe("Knowledge bank");
+  });
+  it("falls back to Docs for no doc, an untitled doc or a doc that is not on this device", () => {
+    expect(tabTitle({ kind: "docs", docId: null, tab: "editor" }, withDocs)).toBe("Docs");
+    expect(tabTitle({ kind: "docs", docId: "d2", tab: "editor" }, withDocs)).toBe("Docs");
+    expect(tabTitle({ kind: "docs", docId: "gone", tab: "editor" }, rows)).toBe("Docs");
+  });
+});

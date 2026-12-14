@@ -1,0 +1,372 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { DocInspectorDrawer } from "./doc-inspector-drawer";
+import { DocPropertiesStrip } from "./doc-properties-strip";
+import { DocSharePopover } from "./doc-share-popover";
+import { DocsExplorerSidebar, type DocsExplorerSectionView } from "./docs-explorer-sidebar";
+import { DocsHeaderBar } from "./docs-header-bar";
+import { IssueSpecDocPicker } from "./issue-spec-doc-picker";
+import { KnowledgeBankTable } from "./knowledge-bank-table";
+
+const sections: DocsExplorerSectionView[] = [
+  {
+    kind: "workspace",
+    title: "WORKSPACE",
+    scopeKey: "ws",
+    nodes: [
+      {
+        kind: "folder",
+        id: "f1",
+        label: "Handbook",
+        children: [
+          { kind: "doc", id: "d1", label: "Onboarding", key: "DOC-1", status: "published" },
+        ],
+      },
+    ],
+  },
+  {
+    kind: "shared",
+    title: "SHARED WITH WEB",
+    scopeKey: "team:T",
+    nodes: [
+      {
+        kind: "shared",
+        id: "d9",
+        label: "Ops policy",
+        key: "DOC-9",
+        status: "published",
+        role: "view",
+        sourceLabel: "Ops (shared)",
+      },
+    ],
+  },
+  { kind: "drafts", title: "MY DRAFTS", scopeKey: "user:M", nodes: [] },
+];
+
+function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> = {}) {
+  const props = {
+    sections,
+    filter: "",
+    onFilterChange: vi.fn(),
+    compact: false,
+    onCompactChange: vi.fn(),
+    backHref: "/w/acme",
+    onSelectDoc: vi.fn(),
+    onNewDoc: vi.fn(),
+    onNewFolder: vi.fn(),
+    ...overrides,
+  };
+  render(<DocsExplorerSidebar {...props} />);
+  return props;
+}
+
+describe("DocsExplorerSidebar", () => {
+  it("shows the four sections, ← Workspace, ⌘K and the a/b toggle", () => {
+    const props = sidebar();
+    expect(screen.getByRole("link", { name: "← Workspace" })).toHaveAttribute("href", "/w/acme");
+    expect(screen.getByRole("button", { name: "Search docs" })).toHaveTextContent("⌘K");
+    expect(screen.getByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Compact single-child folders" }));
+    expect(props.onCompactChange).toHaveBeenCalledWith(true);
+  });
+
+  it("opens a doc, collapses a folder and creates in a section", () => {
+    const props = sidebar();
+    fireEvent.click(screen.getByRole("button", { name: /Onboarding/ }));
+    expect(props.onSelectDoc).toHaveBeenCalledWith("d1");
+    fireEvent.click(screen.getByRole("button", { name: /Handbook/, expanded: true }));
+    expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New doc in MY DRAFTS" }));
+    expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
+    fireEvent.click(screen.getByRole("button", { name: "New folder in WORKSPACE" }));
+    expect(props.onNewFolder).toHaveBeenCalledWith({ scopeKey: "ws" });
+  });
+
+  it("creates from the top buttons in a team, else in the drafts, never first in WORKSPACE", () => {
+    const withoutTeam = sidebar();
+    fireEvent.click(screen.getByRole("button", { name: "+ Doc" }));
+    expect(withoutTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
+    fireEvent.click(screen.getByRole("button", { name: "+ Folder" }));
+    expect(withoutTeam.onNewFolder).toHaveBeenCalledWith({ scopeKey: "user:M" });
+    cleanup();
+
+    const withTeam = sidebar({
+      sections: [
+        ...sections.slice(0, 1),
+        { kind: "team", title: "WEB", scopeKey: "team:T", nodes: [] },
+        ...sections.slice(1),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "+ Doc" }));
+    expect(withTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
+  });
+
+  it("creates nothing in a shared section and marks the selected doc", () => {
+    sidebar({ selectedDocId: "d1" });
+    const shared = screen.getByRole("region", { name: "SHARED WITH WEB" });
+    expect(within(shared).queryByRole("button", { name: /New doc/ })).not.toBeInTheDocument();
+    expect(within(shared).getByText("Ops (shared) · view")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Onboarding/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("hides zero badges and reports the non-zero ones", () => {
+    const onOpenInbox = vi.fn();
+    sidebar({ inboxCount: 3, agentsCount: 0, onOpenInbox });
+    expect(screen.queryByRole("button", { name: /Agents/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Inbox, 3 unread" }));
+    expect(onOpenInbox).toHaveBeenCalled();
+  });
+});
+
+describe("DocsHeaderBar", () => {
+  it("shows the Offline Conflict tab only with conflicts and the mode pill", () => {
+    const base = {
+      breadcrumb: ["Workspace", "Handbook", "Onboarding"],
+      tab: "editor" as const,
+      onTabChange: vi.fn(),
+      inspectorOpen: false,
+      onToggleInspector: vi.fn(),
+      modePill: "Confluence · rev 4",
+    };
+    const view = render(<DocsHeaderBar {...base} />);
+    expect(screen.queryByRole("tab", { name: /Offline Conflict/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Confluence · rev 4")).toBeInTheDocument();
+    view.rerender(<DocsHeaderBar {...base} conflictCount={2} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Offline Conflict (2)" }));
+    expect(base.onTabChange).toHaveBeenCalledWith("conflicts");
+    expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("wires Share, Publish and the Inspector toggle", () => {
+    const onShare = vi.fn();
+    const onPublish = vi.fn();
+    const onToggleInspector = vi.fn();
+    render(
+      <DocsHeaderBar
+        breadcrumb={["Workspace", "Doc"]}
+        tab="table"
+        onTabChange={vi.fn()}
+        inspectorOpen
+        onToggleInspector={onToggleInspector}
+        onShare={onShare}
+        onPublish={onPublish}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspector" }));
+    expect(onShare).toHaveBeenCalled();
+    expect(onPublish).toHaveBeenCalled();
+    expect(onToggleInspector).toHaveBeenCalled();
+  });
+});
+
+describe("DocPropertiesStrip", () => {
+  const strip = (overrides: Partial<Parameters<typeof DocPropertiesStrip>[0]> = {}) => {
+    const props = {
+      status: "draft",
+      onStatusChange: vi.fn(),
+      ownerName: "Ana",
+      linkedTicket: null,
+      scopeLabel: "Workspace",
+      tags: ["hr"],
+      onTagsChange: vi.fn(),
+      ...overrides,
+    };
+    render(<DocPropertiesStrip {...props} />);
+    return props;
+  };
+
+  it("edits status and normalizes tags on blur", () => {
+    const props = strip();
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "in_review" } });
+    expect(props.onStatusChange).toHaveBeenCalledWith("in_review");
+    const tags = screen.getByLabelText("Tags");
+    fireEvent.change(tags, { target: { value: "hr, onboarding, hr, " } });
+    fireEvent.blur(tags);
+    expect(props.onTagsChange).toHaveBeenCalledWith(["hr", "onboarding"]);
+  });
+
+  it("does not save unchanged tags and shows the linked ticket", () => {
+    const props = strip({ linkedTicket: { key: "RMK-7", title: "Spec me" } });
+    fireEvent.blur(screen.getByLabelText("Tags"));
+    expect(props.onTagsChange).not.toHaveBeenCalled();
+    expect(screen.getByText("RMK-7")).toBeInTheDocument();
+  });
+
+  it("is read-only for a viewer", () => {
+    strip({ readOnly: true });
+    expect(screen.getByLabelText("Status")).toBeDisabled();
+    expect(screen.getByLabelText("Tags")).toHaveAttribute("readonly");
+  });
+});
+
+describe("DocInspectorDrawer", () => {
+  it("lists the outline, the technical metadata and the linked issues only", () => {
+    const onOpenIssue = vi.fn();
+    render(
+      <DocInspectorDrawer
+        outline={[
+          { level: 1, text: "Intro" },
+          { level: 2, text: "Goals" },
+        ]}
+        revision={4}
+        syncLabel="Synced"
+        linkedIssues={[{ id: "i1", key: "RMK-7", title: "Spec me" }]}
+        onOpenIssue={onOpenIssue}
+      />,
+    );
+    expect(screen.getByText("Intro")).toBeInTheDocument();
+    expect(screen.getByText("Goals")).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getByText("Synced")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "RMK-7 · Spec me" }));
+    expect(onOpenIssue).toHaveBeenCalledWith("i1");
+  });
+
+  it("says so when there is no outline and no linked issue", () => {
+    render(<DocInspectorDrawer outline={[]} revision={0} syncLabel="Offline" linkedIssues={[]} />);
+    expect(screen.getByText("No headings yet.")).toBeInTheDocument();
+    expect(screen.getByText("No issue uses this doc as its spec.")).toBeInTheDocument();
+  });
+});
+
+describe("DocSharePopover", () => {
+  const popover = (overrides: Partial<Parameters<typeof DocSharePopover>[0]> = {}) => {
+    const props = {
+      open: true,
+      onClose: vi.fn(),
+      grants: [{ id: "g1", teamId: "U", teamName: "Api", role: "view" as const }],
+      candidates: [{ id: "X", name: "Ops" }],
+      onGrant: vi.fn(),
+      onRevoke: vi.fn(),
+      ...overrides,
+    };
+    render(<DocSharePopover {...props} />);
+    return props;
+  };
+
+  it("lists grants, grants a role and revokes", () => {
+    const props = popover();
+    expect(screen.getByText("Api · view")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Access"), { target: { value: "edit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Grant" }));
+    expect(props.onGrant).toHaveBeenCalledWith({ teamId: "X", role: "edit" });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Api" }));
+    expect(props.onRevoke).toHaveBeenCalledWith("g1");
+  });
+
+  it("renders nothing closed, and only the reason when sharing is unavailable", () => {
+    const view = render(
+      <DocSharePopover
+        open={false}
+        onClose={vi.fn()}
+        grants={[]}
+        candidates={[]}
+        onGrant={vi.fn()}
+        onRevoke={vi.fn()}
+      />,
+    );
+    expect(view.container).toBeEmptyDOMElement();
+    view.unmount();
+    popover({ unavailableReason: "Sharing needs a connection." });
+    expect(screen.getByText("Sharing needs a connection.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Grant" })).not.toBeInTheDocument();
+  });
+
+  it("closes on Escape and shows a failure", () => {
+    const props = popover({ error: "Could not share." });
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not share.");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(props.onClose).toHaveBeenCalled();
+  });
+});
+
+describe("KnowledgeBankTable", () => {
+  it("lists rows, opens one and reports the filters", () => {
+    const onOpen = vi.fn();
+    const onQueryChange = vi.fn();
+    const onStatusFilterChange = vi.fn();
+    render(
+      <KnowledgeBankTable
+        rows={[
+          {
+            id: "d1",
+            key: "DOC-1",
+            title: "Onboarding",
+            status: "in_review",
+            scopeLabel: "Workspace",
+            ownerName: "Ana",
+            tags: ["hr"],
+            updatedAt: Date.UTC(2026, 11, 9),
+          },
+          {
+            id: "d9",
+            key: "DOC-9",
+            title: "Ops policy",
+            status: "published",
+            scopeLabel: "WEB",
+            ownerName: "Bo",
+            tags: [],
+            sharedFrom: "Ops",
+          },
+        ]}
+        query=""
+        onQueryChange={onQueryChange}
+        statusFilter=""
+        onStatusFilterChange={onStatusFilterChange}
+        onOpen={onOpen}
+      />,
+    );
+    expect(screen.getByText("2026-12-09")).toBeInTheDocument();
+    expect(screen.getByText("Ops (shared)")).toBeInTheDocument();
+    expect(screen.getByText("in review")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Onboarding" }));
+    expect(onOpen).toHaveBeenCalledWith("d1");
+    fireEvent.change(screen.getByLabelText("Search the knowledge bank"), {
+      target: { value: "ops" },
+    });
+    expect(onQueryChange).toHaveBeenCalledWith("ops");
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "draft" } });
+    expect(onStatusFilterChange).toHaveBeenCalledWith("draft");
+  });
+
+  it("says when nothing matches", () => {
+    render(
+      <KnowledgeBankTable
+        rows={[]}
+        query="zzz"
+        onQueryChange={vi.fn()}
+        statusFilter=""
+        onStatusFilterChange={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("No docs match.")).toBeInTheDocument();
+  });
+});
+
+describe("IssueSpecDocPicker", () => {
+  const candidates = [{ id: "d1", key: "DOC-1", title: "Onboarding" }];
+
+  it("picks and clears the spec doc", () => {
+    const onChange = vi.fn();
+    render(<IssueSpecDocPicker value={null} candidates={candidates} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Spec doc"), { target: { value: "d1" } });
+    expect(onChange).toHaveBeenCalledWith("d1");
+    fireEvent.change(screen.getByLabelText("Spec doc"), { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps a spec doc the member cannot read from here visible", () => {
+    render(<IssueSpecDocPicker value="d-hidden" candidates={candidates} onChange={vi.fn()} />);
+    expect(screen.getByRole("option", { name: "A doc you cannot read here" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Spec doc")).toHaveValue("d-hidden");
+  });
+});

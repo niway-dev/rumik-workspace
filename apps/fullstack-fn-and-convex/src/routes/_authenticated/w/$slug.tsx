@@ -1,13 +1,15 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { AppShell } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import Loader from "@/components/loader";
 import { Notice } from "@/components/page";
+import { DocsSidebar } from "@/components/docs/docs-sidebar";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
+import { docsLocationOf } from "@/lib/docs/docs-nav";
 import { env } from "@/env/client";
 import { wipeRevokedWorkspace } from "@/lib/sync/open-web-replica";
 import { SyncProvider } from "@/lib/sync/sync-provider";
@@ -87,6 +89,9 @@ function ReadyLayout({
   userId: string | null;
 }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Inside Docs the workspace sidebar gives way to the single Docs Explorer.
+  const docsLocation = docsLocationOf(pathname, slug);
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const revoked =
@@ -118,12 +123,20 @@ function ReadyLayout({
     >
       <AppShell
         sidebar={
-          <WorkspaceSidebar
-            slug={slug}
-            workspaceId={workspaceId}
-            workspaceName={details.data?.name ?? slug}
-            isAdmin={role === "owner" || role === "admin"}
-          />
+          docsLocation === null ? (
+            <WorkspaceSidebar
+              slug={slug}
+              workspaceId={workspaceId}
+              workspaceName={details.data?.name ?? slug}
+              isAdmin={role === "owner" || role === "admin"}
+            />
+          ) : (
+            <DocsSidebar
+              slug={slug}
+              workspaceId={workspaceId}
+              {...(docsLocation.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
+            />
+          )
         }
       >
         <Outlet />

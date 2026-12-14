@@ -14,6 +14,7 @@ import { LeaveBar } from "@/features/tabs/leave-bar";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
+import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { MyDayScreen } from "./my-day-screen";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
@@ -104,6 +105,16 @@ export function DesktopShell() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
+  const docsPlace = (teamId?: string): DesktopLocation => ({
+    kind: "docs",
+    docId: null,
+    tab: "editor",
+    ...(teamId === undefined ? {} : { teamId }),
+  });
+  const docsTeamKey =
+    location?.kind === "docs" && location.teamId !== undefined
+      ? String(warmTeams.find((team) => team.id === location.teamId)?.data.key ?? "")
+      : undefined;
   const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
   const sections: SidebarSection[] = [
     {
@@ -142,6 +153,25 @@ export function DesktopShell() {
     {
       items: [
         {
+          label: "Workspace Docs",
+          selected: location?.kind === "docs" && location.teamId === undefined,
+          onClick: (event) => openPlace(docsPlace(), event),
+          onAuxClick: (event) => openInNewTab(docsPlace(), event),
+        },
+        // A team's Docs is one flat entry per team, as on the web: the explorer shows that team.
+        ...warmTeams.map((team): SidebarSection["items"][number] => ({
+          label: `${String(team.data.key ?? team.id)} Docs`,
+          selected: location?.kind === "docs" && location.teamId === team.id,
+          onClick: (event) => openPlace(docsPlace(team.id), event),
+          onAuxClick: (event) => openInNewTab(docsPlace(team.id), event),
+        })),
+      ],
+    },
+    {
+      // Its own section: the team entries above arrive after the first render, and an item's key
+      // includes its position, so Settings after them would be remounted under a click.
+      items: [
+        {
           label: t("settings.title"),
           selected: location?.kind === "settings",
           onClick: (event) => openPlace({ kind: "settings" }, event),
@@ -158,19 +188,22 @@ export function DesktopShell() {
       </ChromeTabBarSlot>
       <AppShell
         fill
+        // Docs swaps the global sidebar for its own Docs Explorer, which the screen renders.
         sidebar={
-          <RumikSidebar
-            workspaceName={
-              typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-            }
-            sections={sections}
-            footer={
-              <>
-                <DesktopSyncFooter />
-                <AccountMenu />
-              </>
-            }
-          />
+          location?.kind === "docs" ? null : (
+            <RumikSidebar
+              workspaceName={
+                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+              }
+              sections={sections}
+              footer={
+                <>
+                  <DesktopSyncFooter />
+                  <AccountMenu />
+                </>
+              }
+            />
+          )
         }
       >
         <LeaveBar />
@@ -196,6 +229,40 @@ export function DesktopShell() {
               />
               <MemberPreferencesCard />
             </div>
+          ) : location?.kind === "docs" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>
+                The workspace is not available right now. Docs need it.
+              </p>
+            ) : (
+              <DesktopDocsScreen
+                key={active?.tab.id}
+                workspaceId={workspace.id}
+                {...(location.teamId === undefined ? {} : { teamId: location.teamId })}
+                {...(docsTeamKey === undefined ? {} : { teamKey: docsTeamKey })}
+                location={location}
+                onNavigate={(next) =>
+                  dispatch({
+                    type: "go",
+                    location: {
+                      kind: "docs",
+                      ...(location.teamId === undefined ? {} : { teamId: location.teamId }),
+                      ...next,
+                    },
+                    id: createTabId(),
+                  })
+                }
+                onOpenAgents={() => openPlace({ kind: "settings" })}
+                onOpenIssue={(teamId, issueId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "team-issues", teamId, layout: "list", peekIssueId: issueId },
+                    id: createTabId(),
+                  })
+                }
+                onBack={() => openPlace(myDay("today"))}
+              />
+            )
           ) : location?.kind === "my-day" ? (
             <MyDayScreen
               key={location.view}

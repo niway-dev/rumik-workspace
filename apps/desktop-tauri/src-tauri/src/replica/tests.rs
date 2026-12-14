@@ -38,6 +38,15 @@ fn issue(id: &str, scope: &str, title: &str, updated_at: f64) -> LocalRowDto {
     )
 }
 
+fn doc_row(id: &str, scope: &str, title: &str, updated_at: f64) -> LocalRowDto {
+    row(
+        "docs",
+        id,
+        scope,
+        json!({ "id": id, "scopeKey": scope, "title": title, "updatedAt": updated_at }),
+    )
+}
+
 fn body(id: &str, scope: &str, content: serde_json::Value) -> LocalRowDto {
     row(
         "bodies",
@@ -769,6 +778,8 @@ fn clear_empties_every_table_and_keeps_the_store_usable() {
         "child_heads",
         "issue_search",
         "issue_search_ids",
+        "doc_search",
+        "doc_search_ids",
     ] {
         assert_eq!(count(&store, table), 0, "{table} must be empty");
     }
@@ -971,4 +982,113 @@ fn a_typed_error_carries_its_message() {
             message: "rev too big".into()
         }
     );
+}
+
+// ---- doc_search (Layer 7.2, migration step 2) ----------------------------------------------
+
+fn doc_ids(store: &ReplicaStore, text: &str) -> Vec<String> {
+    ids(store.search_docs(text).unwrap())
+}
+
+#[test]
+fn doc_search_matches_title_prefixes_and_never_returns_issues() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            doc_row("d1", "team:A", "Café guide", 5.0),
+            doc_row("d2", "team:A", "Release checklist", 6.0),
+            issue("i1", "team:A", "Café issue", 7.0),
+        ]))
+        .unwrap();
+    assert_eq!(doc_ids(&store, "cafe"), ["d1"]);
+    assert_eq!(doc_ids(&store, "rel chec"), ["d2"]);
+    assert!(doc_ids(&store, "afe").is_empty());
+    assert!(doc_ids(&store, "   ").is_empty());
+    assert_eq!(search_ids(&store, "cafe"), ["i1"]);
+}
+
+#[test]
+fn doc_search_skips_archived_docs_and_follows_rename_and_delete() {
+    let mut store = open();
+    let archived = row(
+        "docs",
+        "d2",
+        "team:A",
+        json!({ "id": "d2", "title": "Alpha old", "archivedAt": 3 }),
+    );
+    store
+        .apply_batch(&upserts(vec![
+            doc_row("d1", "team:A", "Alpha", 1.0),
+            archived,
+        ]))
+        .unwrap();
+    assert_eq!(doc_ids(&store, "alpha"), ["d1"]);
+    store
+        .apply_batch(&upserts(vec![doc_row("d1", "team:A", "Beta", 2.0)]))
+        .unwrap();
+    assert!(doc_ids(&store, "alpha").is_empty());
+    assert_eq!(doc_ids(&store, "beta"), ["d1"]);
+    assert_eq!(count(&store, "doc_search_ids"), 2);
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "docs".into(),
+                id: "d1".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(doc_ids(&store, "beta").is_empty());
+    assert_eq!(count(&store, "doc_search_ids"), 1);
+}
+
+#[test]
+fn purge_scope_drops_the_doc_search_rows_of_the_scope_only() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            doc_row("d1", "team:A", "Shared plan", 1.0),
+            doc_row("d2", "ws", "Shared plan", 1.0),
+        ]))
+        .unwrap();
+    store.purge_scope("team:A", 1).unwrap();
+    assert_eq!(doc_ids(&store, "shared"), ["d2"]);
+    assert_eq!(count(&store, "doc_search"), 1);
+    assert_eq!(count(&store, "doc_search_ids"), 1);
+}
+
+#[test]
+fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
+    let path = temp_dir().join("v1.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!(
+            "../../../../../packages/domain/src/sync/replica-v1.sql"
+        ))
+        .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('issues', 'i1', 'ws', 1, '{\"id\":\"i1\",\"title\":\"Kept\"}')",
+            [],
+        )
+        .unwrap();
+        // A doc Layer 7.1 already synced: the v2 step must index it.
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{\"id\":\"d0\",\"title\":\"Café Handbook\"}')",
+            [],
+        )
+        .unwrap();
+    }
+    let mut store = ReplicaStore::open(&path).unwrap();
+    let version: i64 = store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+    assert!(store.get_row("issues", "i1").unwrap().is_some());
+    assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
+    store
+        .apply_batch(&upserts(vec![doc_row("d1", "ws", "After upgrade", 1.0)]))
+        .unwrap();
+    assert_eq!(doc_ids(&store, "after"), ["d1"]);
 }

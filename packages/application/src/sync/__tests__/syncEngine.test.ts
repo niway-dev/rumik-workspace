@@ -1698,6 +1698,29 @@ describe("syncEngine moved issue drops its local body", () => {
     expect(batch.childHeadDeletes).toEqual(["i1"]);
   });
 
+  it("syncEngine moved doc: an enter and an exit drop the local body and heads like an issue", () => {
+    const docEnter = {
+      ...enterOp,
+      rootKind: "doc",
+      entityKind: "doc",
+      rootId: "d1",
+      entityId: "d1",
+    };
+    const entered = applyOp(docEnter, null);
+    expect(entered.batch.upserts).toHaveLength(1);
+    expect(entered.batch.upserts[0]?.table).toBe("docs");
+    expect(entered.batch.deletes).toEqual([{ table: "bodies", id: "d1" }]);
+    expect(entered.batch.childHeadDeletes).toEqual(["d1"]);
+
+    const docExit = { ...exitOp, rootKind: "doc", entityKind: "doc", rootId: "d1", entityId: "d1" };
+    const exited = applyOp(docExit, localRow("docs", "d1", "team:A", 3));
+    expect(exited.batch.deletes).toEqual([
+      { table: "docs", id: "d1" },
+      { table: "bodies", id: "d1" },
+    ]);
+    expect(exited.batch.childHeadDeletes).toEqual(["d1"]);
+  });
+
   it("syncEngine moved issue: an exit that keeps the row still drops the stale body", () => {
     const existing = localRow("issues", "i1", "team:C", 3);
     const { batch } = applyOp(exitOp, existing);

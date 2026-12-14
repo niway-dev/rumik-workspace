@@ -62,9 +62,10 @@ export function applyOp(op: FeedOp, existing: LocalRow | null): ApplyResult {
 
   const root = isRootEntity(op);
 
-  // A moved issue drops its local body and child heads: they carry the old scope, and would
+  // A moved issue or doc drops its local body and child heads: they carry the old scope, and would
   // survive the purge of the new one. The next open fetches the body again.
-  const dropsBody = (op.kind === "exit" || op.kind === "enter") && table === "issues" && root;
+  const dropsBody =
+    (op.kind === "exit" || op.kind === "enter") && (table === "issues" || table === "docs") && root;
   const withBodyDrop = (batch: LocalBatch): ApplyResult => ({
     batch: dropsBody
       ? {

@@ -1,4 +1,4 @@
-import { REPLICA_V1_SQL } from "@rumik/domain/sync";
+import { REPLICA_V1_SQL, REPLICA_V2_SQL } from "@rumik/domain/sync";
 import { NewerSchemaError } from "./errors";
 import type { SqlDb } from "./sql-db";
 
@@ -8,7 +8,7 @@ import type { SqlDb } from "./sql-db";
  * `n + 1`, and the pragma is bumped in the same transaction. Append new steps; never edit a
  * shipped one. A step added here must reach the desktop too: both read the same version.
  */
-export const REPLICA_MIGRATIONS: readonly string[] = [REPLICA_V1_SQL];
+export const REPLICA_MIGRATIONS: readonly string[] = [REPLICA_V1_SQL, REPLICA_V2_SQL];
 
 /**
  * The web's cache bookkeeping for opened bodies. It sits OUTSIDE the numbered migrations, so the

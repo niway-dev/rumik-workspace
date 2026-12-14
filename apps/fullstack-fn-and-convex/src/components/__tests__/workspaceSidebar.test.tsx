@@ -104,3 +104,13 @@ describe("workspace sidebar private drafts (AC16)", () => {
     expect(screen.queryByText("Private drafts")).not.toBeInTheDocument();
   });
 });
+
+describe("workspace sidebar docs entries (AC9)", () => {
+  it("adds Workspace Docs once and a flat Docs row under each team", async () => {
+    renderInSync(<WorkspaceSidebar {...props} />, await seed([]));
+
+    expect(await screen.findByText("Workspace Docs")).toBeInTheDocument();
+    expect(screen.getAllByText("Docs")).toHaveLength(1);
+    expect(screen.getAllByText("Workspace Docs")).toHaveLength(1);
+  });
+});

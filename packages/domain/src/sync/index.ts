@@ -1,2 +1,3 @@
 export { REPLICA_V1_SQL } from "./replica-v1.generated";
+export { REPLICA_V2_SQL } from "./replica-v2.generated";
 export { titleWords } from "./title-words";

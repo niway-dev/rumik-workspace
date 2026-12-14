@@ -109,7 +109,11 @@ export function useTabsDirty(): boolean {
 
 /** The editor is the active tab's, so it unmounts when the active tab, team or peeked issue changes. */
 const editorKey = (location: DesktopLocation) =>
-  location.kind === "team-issues" ? `${location.teamId}|${location.peekIssueId}` : location.kind;
+  location.kind === "team-issues"
+    ? `${location.teamId}|${location.peekIssueId}`
+    : location.kind === "docs"
+      ? `docs|${location.docId}|${location.tab}`
+      : location.kind;
 
 /** The `view` field of a location, or nothing: a tab on All issues carries no key at all. */
 const viewOf = (view: string | undefined) => (view === undefined ? {} : { view });
@@ -166,6 +170,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const views = useReplicaRows("views");
+  const docs = useReplicaRows("docs");
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
   const firstWarmTeam = warmTeams[0]?.id ?? null;
@@ -331,6 +336,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       teams: teams ?? [],
       issues: issues ?? [],
       views: views ?? [],
+      docs: docs ?? [],
       warm,
     };
     const states = (state?.tabs ?? []).map(
@@ -340,7 +346,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, views, warm]);
+  }, [state, workspaces, teams, issues, views, docs, warm]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

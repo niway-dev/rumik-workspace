@@ -25,6 +25,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_get_row,
             replica::replica_list_rows,
             replica::replica_search_issues,
+            replica::replica_search_docs,
             replica::replica_enqueue,
             replica::replica_list_outbox,
             replica::replica_remove_outbox,

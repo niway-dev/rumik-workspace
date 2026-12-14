@@ -32,6 +32,7 @@ export const commands = {
 	scopeKey: string | null,
 } | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
 	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
+	replicaSearchDocs: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_docs", { profileKey, text }),
 	replicaEnqueue: (profileKey: string, item: OutboxItemDto, optimistic: {
 	table: string,
 	id: string,

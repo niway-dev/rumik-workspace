@@ -8,6 +8,11 @@ pre-commit:
   jobs:
     - name: format
       glob: "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,json,jsonc,css,md,mdx}"
+      # Generated files are in .oxfmtrc.json's ignorePatterns, but oxfmt formats a path it is
+      # given by name, so the hook must not pass them: a drift test compares them byte for byte.
+      exclude:
+        - "packages/domain/src/sync/replica-v*.generated.ts"
+        - "apps/desktop-tauri/src/bindings.ts"
       run: bunx oxfmt --write {staged_files}
       stage_fixed: true
     - name: lint

@@ -108,3 +108,32 @@ import "./styles.css";
 import "./stylex.css";
 
 // import "./components/markdown-content.css";
+export { DocsExplorerSidebar } from "./components/rumik/docs/docs-explorer-sidebar";
+export type {
+  DocTreeNodeView,
+  DocsExplorerSectionView,
+  DocsExplorerSidebarProps,
+} from "./components/rumik/docs/docs-explorer-sidebar";
+export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
+export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
+export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-properties-strip";
+export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
+export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
+export type { DocInspectorDrawerProps } from "./components/rumik/docs/doc-inspector-drawer";
+export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
+export type {
+  KnowledgeBankRow,
+  KnowledgeBankTableProps,
+} from "./components/rumik/docs/knowledge-bank-table";
+export { DocSharePopover } from "./components/rumik/docs/doc-share-popover";
+export type {
+  DocSharePopoverProps,
+  ShareGrantView,
+} from "./components/rumik/docs/doc-share-popover";
+export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
+export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
+export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";
+export type {
+  IssueSpecDocPickerProps,
+  SpecDocOption,
+} from "./components/rumik/docs/issue-spec-doc-picker";

@@ -120,9 +120,17 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async searchIssues(text: string): Promise<LocalRow[]> {
+    return this.searchTitles("issues", text);
+  }
+
+  async searchDocs(text: string): Promise<LocalRow[]> {
+    return this.searchTitles("docs", text);
+  }
+
+  private searchTitles(table: string, text: string): LocalRow[] {
     const query = titleWords(text);
     if (query.length === 0) return [];
-    const matches = [...(this.tables.get("issues")?.values() ?? [])].filter((row) => {
+    const matches = [...(this.tables.get(table)?.values() ?? [])].filter((row) => {
       const { title, archivedAt } = row.data;
       if (typeof title !== "string") return false;
       if (archivedAt !== undefined && archivedAt !== null) return false;

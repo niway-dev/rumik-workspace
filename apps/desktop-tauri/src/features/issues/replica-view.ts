@@ -38,6 +38,8 @@ export type ItemView = {
   /** Civil dates `YYYY-MM-DD`, or `null` when unset. */
   startDate: string | null;
   dueDate: string | null;
+  /** The doc that specifies this issue, or `null`. */
+  specDocId: string | null;
   sortKey: string;
 };
 
@@ -153,6 +155,7 @@ export function toItemView(
     ...(typeof data.updatedAt === "number" ? { updatedAt: data.updatedAt } : {}),
     startDate: typeof data.startDate === "string" ? data.startDate : null,
     dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
+    specDocId: typeof data.specDocId === "string" ? data.specDocId : null,
     sortKey: str(data.sortKey),
   };
 }
@@ -228,6 +231,7 @@ export function toIssueLike(item: ItemView, rev: number): IssueLike {
     ...(item.projectId === null ? {} : { projectId: item.projectId }),
     ...(item.startDate === null ? {} : { startDate: item.startDate }),
     ...(item.dueDate === null ? {} : { dueDate: item.dueDate }),
+    ...(item.specDocId === null ? {} : { specDocId: item.specDocId }),
     ...(item.createdAt === undefined ? {} : { createdAt: item.createdAt }),
     ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
     rev,
@@ -296,6 +300,12 @@ export function withDraftedPatch(
     projectName: projectId === null ? null : (ctx.projectsById.get(projectId) ?? null),
     startDate: "startDate" in patch ? dateOf(patch.startDate) : item.startDate,
     dueDate: "dueDate" in patch ? dateOf(patch.dueDate) : item.dueDate,
+    specDocId:
+      "specDocId" in patch
+        ? typeof patch.specDocId === "string"
+          ? patch.specDocId
+          : null
+        : item.specDocId,
   };
 }
 
