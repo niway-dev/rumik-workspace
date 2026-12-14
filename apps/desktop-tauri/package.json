@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
-    "dev:renderer": "vite",
+    "dev:renderer": "bun ../../scripts/require-env.ts .env && vite",
     "build": "tsc --noEmit && vite build",
     "bundle": "tauri build",
     "check-types": "tsc --noEmit",
