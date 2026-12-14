@@ -401,6 +401,39 @@ describe("syncMirror: review regressions", () => {
     expect(report.attention).toEqual([expect.objectContaining({ reason: "conflict", docId: ID1 })]);
   });
 
+  it("flags a moved and edited file as a conflict when the server restored an older revision", async () => {
+    const t = setup([d1], { [ID1]: { rev: 5, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    const text = t.disk.get(PATH1)!;
+    t.disk.delete(PATH1);
+    t.disk.set("workspace/elsewhere.md", text.replace("one", "one, moved and edited"));
+    t.server.set(ID1, { rev: 3, content: body("restored") });
+    const report = await syncMirror(t.deps, t.input);
+    expect(t.edits[0]).toMatchObject({ docId: ID1, baseRev: 5 });
+    expect(report.attention).toEqual([
+      expect.objectContaining({
+        reason: "conflict",
+        docId: ID1,
+        detail: expect.stringContaining("3"),
+      }),
+    ]);
+  });
+
+  it("writes nothing for a scope that was purged while the pass ran", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    const asked: string[] = [];
+    t.deps.isScopeActive = async (scopeKey) => {
+      asked.push(scopeKey);
+      return false;
+    };
+    const report = await syncMirror(t.deps, t.input);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(report.exported).toBe(0);
+    expect([...t.disk.keys()]).toEqual([]);
+    expect(t.manifest.size).toBe(0);
+    expect(t.hints.size).toBe(0);
+  });
+
   it("does not import the edit of an archived doc, only moves the file aside", async () => {
     const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
     await syncMirror(t.deps, t.input);

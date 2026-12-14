@@ -44,12 +44,19 @@ describe("mirrorSegment", () => {
     expect(mirrorSegment('a:b*c?"d<e>f|g', "x")).toBe("a-b-c-d-e-f-g");
     expect(mirrorSegment("..", "x")).toBe("x");
     // A Windows device name, with or without an extension, is not a usable folder name there.
-    expect(mirrorSegment("CON:", "x")).toBe("CON_");
-    expect(mirrorSegment("nul.txt", "x")).toBe("nul.txt_");
-    expect(mirrorSegment("COM1", "x")).toBe("COM1_");
+    expect(mirrorSegment("CON:", "x")).toBe("_CON");
+    expect(mirrorSegment("nul.txt", "x")).toBe("_nul.txt");
+    expect(mirrorSegment("nul .txt", "x")).toBe("_nul .txt");
+    expect(mirrorSegment("COM1", "x")).toBe("_COM1");
     expect(mirrorSegment("Console", "x")).toBe("Console");
     expect(mirrorSegment("COM0", "x")).toBe("COM0");
     expect(mirrorSegment("   ", "x")).toBe("x");
+  });
+
+  it("stays within 80 bytes when it has to prefix a device name", () => {
+    const out = mirrorSegment(`nul.${"é".repeat(60)}`, "x");
+    expect(out.startsWith("_nul.")).toBe(true);
+    expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(80);
   });
 
   it("normalizes to NFC and trims trailing dots and spaces", () => {

@@ -396,11 +396,15 @@ fn a_windows_reserved_or_forbidden_name_is_refused() {
     ] {
         assert!(jail.resolve(bad).is_err(), "{bad:?} must be refused");
     }
-    // Close to a device name, but not one.
+    // Close to a device name, but not one; and what `mirrorSegment` makes of a device name.
     for ok in [
         "workspace/COM0.md",
         "workspace/CONSOLE.md",
         "workspace/COM10.md",
+        "workspace/_CON",
+        "workspace/_nul.txt",
+        "workspace/_nul .txt",
+        "workspace/_COM1",
     ] {
         assert!(jail.resolve(ok).is_ok(), "{ok:?} must be allowed");
     }
@@ -452,4 +456,40 @@ fn a_new_file_is_never_written_over_one_that_appeared_in_between() {
     // No temporary file is left behind.
     let leftovers = fs::read_dir(root.join("workspace")).unwrap().count();
     assert_eq!(leftovers, 1);
+}
+
+#[test]
+fn a_file_at_the_deepest_path_is_quarantined_not_lost() {
+    let (jail, root) = jail();
+    // `workspace` + 30 folders + the file = 32 components, the most the jail accepts.
+    let rel = format!("workspace/{}/a.md", vec!["d"; MAX_DEPTH - 2].join("/"));
+    assert_eq!(rel.split('/').count(), MAX_DEPTH);
+    jail.write(&rel, "edit one", None).unwrap();
+    let moved = jail.quarantine(&rel).unwrap().unwrap();
+    assert_eq!(moved, "conflicts/deep/a.md");
+    assert!(!root.join(&rel).exists());
+    assert_eq!(
+        fs::read_to_string(root.join("conflicts/deep/a.md")).unwrap(),
+        "edit one"
+    );
+    // A second one with the same name gets a numeric suffix, never overwrites.
+    jail.write(&rel, "edit two", None).unwrap();
+    assert_eq!(
+        jail.quarantine(&rel).unwrap().as_deref(),
+        Some("conflicts/deep/a-2.md")
+    );
+}
+
+#[test]
+fn a_file_with_a_250_byte_name_is_written_without_a_name_too_long_temp_file() {
+    let (jail, root) = jail();
+    let name = format!("{}.md", "a".repeat(247));
+    assert_eq!(name.len(), 250);
+    let rel = format!("workspace/{name}");
+    // A new file (the hard-link path) and then a replace (the rename path).
+    jail.write(&rel, "one\n", None).unwrap();
+    let hash = hash_hex(b"one\n");
+    jail.write(&rel, "two\n", Some(&hash)).unwrap();
+    assert_eq!(fs::read_to_string(root.join(&rel)).unwrap(), "two\n");
+    assert_eq!(fs::read_dir(root.join("workspace")).unwrap().count(), 1);
 }

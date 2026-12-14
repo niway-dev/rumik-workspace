@@ -83,6 +83,7 @@ function Probe() {
     <div>
       <span data-testid="status">{mirror.status}</span>
       <span data-testid="exported">{mirror.report?.exported ?? "none"}</span>
+      <span data-testid="error">{mirror.error ?? "none"}</span>
       <button onClick={() => void mirror.syncNow()}>sync</button>
       <button onClick={() => void mirror.setRoot(null)}>off</button>
     </div>
@@ -154,6 +155,7 @@ describe("MirrorSyncProvider", () => {
     mount();
     await waitFor(() => expect(h.syncMirror).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("idle"));
+    expect(screen.getByTestId("error")).toHaveTextContent("The mirror folder does not exist.");
   });
 
   it("syncs on demand, and clears the report when the folder is turned off", async () => {
@@ -220,5 +222,25 @@ describe("MirrorSyncProvider", () => {
       await changed;
     });
     await waitFor(() => expect(h.setConfig).toHaveBeenCalledWith(expect.anything(), null));
+  });
+
+  it("starts no pass on the old folder while the core is switching folders", async () => {
+    mount();
+    await waitFor(() => expect(h.syncMirror).toHaveBeenCalledTimes(1));
+    let switched: () => void = () => {};
+    h.setConfig.mockImplementationOnce(
+      (_profile: unknown, root: string | null) =>
+        new Promise((resolve) => {
+          switched = () => resolve({ root });
+        }),
+    );
+    await act(async () => screen.getByText("off").click());
+    await waitFor(() => expect(h.setConfig).toHaveBeenCalledTimes(1));
+    // A timer or a focus would call the same `run`.
+    await act(async () => screen.getByText("sync").click());
+    expect(h.syncMirror).toHaveBeenCalledTimes(1);
+    await act(async () => switched());
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("off"));
+    expect(h.syncMirror).toHaveBeenCalledTimes(1);
   });
 });

@@ -1272,6 +1272,34 @@ fn the_manifest_lists_by_scope_and_a_purge_removes_only_that_scope() {
 }
 
 #[test]
+fn a_purged_scope_cannot_get_its_manifest_row_back_from_a_pass_that_was_running() {
+    let mut store = open();
+    store
+        .set_access_state(&super::dto::AccessStateDto {
+            access_version: 1.0,
+            scopes: vec!["team:t1".into(), "team:t2".into()],
+        })
+        .unwrap();
+    store
+        .put_mirror_entry(&entry("d1", "team:t1", "teams/t1/DOC-1-a.md"))
+        .unwrap();
+    store.purge_scope("team:t1", 1).unwrap();
+    let err = store
+        .put_mirror_entry(&entry("d1", "team:t1", "teams/t1/DOC-1-a.md"))
+        .unwrap_err();
+    assert!(err.to_string().contains("no longer warm"));
+    assert!(store.list_mirror_entries(None).unwrap().is_empty());
+    // A scope the member still holds is untouched.
+    store
+        .put_mirror_entry(&entry("d2", "team:t2", "teams/t2/DOC-2-b.md"))
+        .unwrap();
+    assert_eq!(
+        store.get_access_state().unwrap().unwrap().scopes,
+        vec!["team:t2".to_string()]
+    );
+}
+
+#[test]
 fn clear_empties_the_manifest_and_a_bad_number_is_refused() {
     let mut store = open();
     store

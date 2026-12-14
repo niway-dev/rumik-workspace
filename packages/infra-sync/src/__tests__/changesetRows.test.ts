@@ -56,6 +56,26 @@ describe("a file-sourced draft with a doc op (the desktop mirror)", () => {
     });
     expect(op.data).toMatchObject({ targetKind: "doc", baseRev: 4, patch: { contentJson: "{}" } });
   });
+
+  it("carries `unknownBase` on an op whose base revision is gone", () => {
+    const op = buildChangesetOpRow({
+      operationId: "op-3",
+      changesetId: "c2",
+      scopeKey: "user:m1",
+      seq: 1,
+      op: {
+        opType: "update",
+        targetKind: "doc",
+        targetId: "d1",
+        targetScopeKey: "team:t1",
+        unknownBase: true,
+        patch: { contentJson: "{}" },
+      },
+      now: 2,
+    });
+    expect(op.data).toMatchObject({ unknownBase: true });
+    expect(op.data).not.toHaveProperty("baseRev");
+  });
 });
 
 describe("buildChangesetOpRow and nextOpSeq", () => {

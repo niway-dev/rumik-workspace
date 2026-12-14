@@ -177,4 +177,39 @@ describe("appendToOpenChangeset (the desktop mirror's way in)", () => {
     const ops = await store.listRows("changesetOps", { scopeKey: SCOPE });
     expect(ops.map((row) => row.data.seq).sort()).toEqual([1, 2]);
   });
+
+  it("keeps a file edit out of the member's open issue draft", async () => {
+    const { store, target } = await setup();
+    await appendToOpenChangeset(target, "op-issue", OP);
+    await appendToOpenChangeset(target, "op-doc", DOC_OP, { source: "file" });
+    const rows = await store.listRows("changesets", { scopeKey: SCOPE });
+    expect(rows.map((row) => row.data.source).sort()).toEqual(["app", "file"]);
+    const ops = await store.listRows("changesetOps", { scopeKey: SCOPE });
+    const draft = openChangesetOf(rows, ops, new Set(), "app")!;
+    expect(draft.ops.map((op) => op.targetKind)).toEqual(["issue"]);
+    const file = openChangesetOf(rows, ops, new Set(), "file")!;
+    expect(file.ops.map((op) => op.targetKind)).toEqual(["doc"]);
+    expect(file.changesetId).not.toBe(draft.changesetId);
+  });
+
+  it("starts its own issue draft when only a file changeset is open", async () => {
+    const { store, target } = await setup();
+    await appendToOpenChangeset(target, "op-doc", DOC_OP, { source: "file" });
+    expect(
+      openChangesetOf(
+        await store.listRows("changesets", { scopeKey: SCOPE }),
+        await store.listRows("changesetOps", { scopeKey: SCOPE }),
+        new Set(),
+        "app",
+      ),
+    ).toBeNull();
+    await appendToOpenChangeset(target, "op-issue", OP);
+    const rows = await store.listRows("changesets", { scopeKey: SCOPE });
+    expect(rows).toHaveLength(2);
+    const issueOps = (await store.listRows("changesetOps", { scopeKey: SCOPE })).filter(
+      (row) => row.data.targetKind === "issue",
+    );
+    const fileChangeset = rows.find((row) => row.data.source === "file")!;
+    expect(issueOps[0]!.data.changesetId).not.toBe(fileChangeset.id);
+  });
 });

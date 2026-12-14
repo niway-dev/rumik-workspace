@@ -56,8 +56,18 @@ impl ReplicaStore {
     }
 
     /// Inserts or replaces the doc's entry. The path is unique: a doc moving onto a path another
-    /// doc holds is refused, so two docs can never share a file.
+    /// doc holds is refused, so two docs can never share a file. An entry for a scope the replica
+    /// no longer holds is refused too: a pass that was running when `purge_scope` removed the
+    /// scope would otherwise put its manifest row (and file) back.
     pub fn put_mirror_entry(&mut self, entry: &MirrorEntryDto) -> Result<()> {
+        if let Some(state) = self.get_access_state()? {
+            if !state.scopes.iter().any(|scope| scope == &entry.scope_key) {
+                return Err(ReplicaError::Invalid(format!(
+                    "Scope is no longer warm: {}",
+                    entry.scope_key
+                )));
+            }
+        }
         let rev = to_int(entry.synced_body_rev, "syncedBodyRev")?;
         let at = to_int(entry.last_synced_at, "lastSyncedAt")?;
         self.conn.execute(

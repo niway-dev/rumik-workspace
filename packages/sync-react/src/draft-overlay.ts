@@ -332,16 +332,26 @@ const pendingOperationOf = (row: LocalRow): string | null =>
   typeof row.data.pendingOperationId === "string" ? row.data.pendingOperationId : null;
 
 /**
+ * Which open changesets a reader considers. `app` is the issue draft: a changeset whose source is
+ * not `file` and that holds no doc op (`publishChangeset` refuses a doc op, so a draft that holds
+ * one could never be published). `file` is the desktop mirror's own changeset. Left out, every
+ * open changeset counts.
+ */
+export type OpenChangesetKind = "app" | "file";
+
+/**
  * The member's open changeset with the greatest `updatedAt`, and its ops in `seq` order, from the
  * replica's `changesets` and `changesetOps` rows (the member's `user:` scope). A row whose queued
  * write was rejected (`rejected` holds the operation ids of the rejected list) is not part of the
  * draft: a draft whose `createChangeset` was rejected is gone, and a rejected op never shows as an
- * edit. `null` when the member has no open changeset.
+ * edit. `kind` keeps the issue draft and the mirror's file edits apart (`OpenChangesetKind`).
+ * `null` when the member has no matching open changeset.
  */
 export function openChangesetOf(
   changesets: readonly LocalRow[],
   ops: readonly LocalRow[],
   rejected: ReadonlySet<string> = new Set(),
+  kind?: OpenChangesetKind,
 ): OpenChangeset | null {
   const alive = (row: LocalRow) => {
     const waiting = pendingOperationOf(row);
@@ -349,9 +359,18 @@ export function openChangesetOf(
   };
   const updatedAt = (row: LocalRow) =>
     typeof row.data.updatedAt === "number" ? row.data.updatedAt : 0;
+  const matches = (row: LocalRow): boolean => {
+    if (kind === undefined) return true;
+    const isFile = row.data.source === "file";
+    if (kind === "file") return isFile;
+    return (
+      !isFile && !ops.some((op) => op.data.changesetId === row.id && op.data.targetKind === "doc")
+    );
+  };
   let newest: LocalRow | null = null;
   for (const row of changesets) {
     if (row.data.status !== "open" || row.data.archivedAt !== undefined || !alive(row)) continue;
+    if (!matches(row)) continue;
     if (newest === null || updatedAt(row) > updatedAt(newest)) newest = row;
   }
   if (newest === null) return null;
