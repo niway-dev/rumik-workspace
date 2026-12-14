@@ -33,4 +33,30 @@ describe("requireAuthEnv", () => {
       /^(?!.*topsecret)/s,
     );
   });
+
+  it("includes google oauth credentials when both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set", () => {
+    expect(
+      requireAuthEnv({
+        ...set,
+        GOOGLE_CLIENT_ID: " 123.apps.googleusercontent.com ",
+        GOOGLE_CLIENT_SECRET: " gsecret ",
+      }),
+    ).toEqual({
+      secret: "s3cret",
+      siteUrl: "http://localhost:3004",
+      google: {
+        clientId: "123.apps.googleusercontent.com",
+        clientSecret: "gsecret",
+      },
+    });
+  });
+
+  it("throws naming the missing Google OAuth variable when only one is set, without leaking values", () => {
+    expect(() =>
+      requireAuthEnv({ ...set, GOOGLE_CLIENT_ID: "cid-only", GOOGLE_CLIENT_SECRET: "   " }),
+    ).toThrow(/GOOGLE_CLIENT_SECRET/);
+    expect(() =>
+      requireAuthEnv({ ...set, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "top-google-secret" }),
+    ).toThrow(/^(?!.*top-google-secret).*GOOGLE_CLIENT_ID/s);
+  });
 });

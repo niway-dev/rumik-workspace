@@ -22,7 +22,11 @@ export const authComponent = createClient<DataModel>(components.betterAuth);
  */
 function authEnvFor(ctx: GenericCtx<DataModel>, optionsOnly: boolean) {
   if (optionsOnly || Object.keys(ctx).length === 0) {
-    return { secret: process.env.BETTER_AUTH_SECRET, siteUrl: process.env.SITE_URL };
+    return {
+      secret: process.env.BETTER_AUTH_SECRET,
+      siteUrl: process.env.SITE_URL,
+      google: undefined,
+    };
   }
   return requireAuthEnv(process.env);
 }
@@ -31,7 +35,7 @@ export const createAuth = (
   ctx: GenericCtx<DataModel>,
   { optionsOnly } = { optionsOnly: false },
 ) => {
-  const { secret, siteUrl } = authEnvFor(ctx, optionsOnly);
+  const { secret, siteUrl, google } = authEnvFor(ctx, optionsOnly);
   return betterAuth({
     logger: { disabled: optionsOnly },
     secret,
@@ -39,6 +43,16 @@ export const createAuth = (
     trustedOrigins: siteUrl ? [siteUrl, ...DESKTOP_ORIGINS] : [],
     database: authComponent.adapter(ctx),
     emailAndPassword: { enabled: true, requireEmailVerification: true },
+    ...(google
+      ? {
+          socialProviders: {
+            google: {
+              clientId: google.clientId,
+              clientSecret: google.clientSecret,
+            },
+          },
+        }
+      : {}),
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,

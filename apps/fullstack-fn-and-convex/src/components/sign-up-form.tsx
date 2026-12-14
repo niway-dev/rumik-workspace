@@ -7,6 +7,7 @@ import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { authClient } from "@/lib/auth/auth-client";
 import { controlStyles } from "@/components/auth-shell";
+import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
@@ -75,85 +76,88 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
   }
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        form.handleSubmit();
-      }}
-      {...stylex.props(controlStyles.form)}
-    >
-      <form.Field name="name">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-            <Input
-              id={field.name}
-              name={field.name}
-              autoComplete="name"
-              placeholder="Ada Lovelace"
-              style={controlStyles.input}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-            />
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
-      </form.Field>
+    <div {...stylex.props(controlStyles.form)}>
+      <GoogleAuthButton redirect={redirect} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          form.handleSubmit();
+        }}
+        {...stylex.props(controlStyles.form)}
+      >
+        <form.Field name="name">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+              <Input
+                id={field.name}
+                name={field.name}
+                autoComplete="name"
+                placeholder="Ada Lovelace"
+                style={controlStyles.input}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldError errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
 
-      <form.Field name="email">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={field.name}>Email</FieldLabel>
-            <Input
-              id={field.name}
-              name={field.name}
-              type="email"
-              autoComplete="email"
-              placeholder="you@company.com"
-              style={controlStyles.input}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-            />
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
-      </form.Field>
+        <form.Field name="email">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Email</FieldLabel>
+              <Input
+                id={field.name}
+                name={field.name}
+                type="email"
+                autoComplete="email"
+                placeholder="you@company.com"
+                style={controlStyles.input}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldError errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
 
-      <form.Field name="password">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-            <Input
-              id={field.name}
-              name={field.name}
-              type="password"
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              style={controlStyles.input}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-            />
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
-      </form.Field>
+        <form.Field name="password">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Password</FieldLabel>
+              <Input
+                id={field.name}
+                name={field.name}
+                type="password"
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                style={controlStyles.input}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldError errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
 
-      <form.Subscribe>
-        {(state) => (
-          <Button
-            type="submit"
-            size="lg"
-            style={controlStyles.submit}
-            disabled={!state.canSubmit || state.isSubmitting}
-          >
-            {state.isSubmitting ? "Submitting..." : "Create account"}
-          </Button>
-        )}
-      </form.Subscribe>
-    </form>
+        <form.Subscribe>
+          {(state) => (
+            <Button
+              type="submit"
+              size="lg"
+              style={controlStyles.submit}
+              disabled={!state.canSubmit || state.isSubmitting}
+            >
+              {state.isSubmitting ? "Submitting..." : "Create account"}
+            </Button>
+          )}
+        </form.Subscribe>
+      </form>
+    </div>
   );
 }
