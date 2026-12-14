@@ -59,6 +59,39 @@
     "clear": "Desactivar",
     "saveFailed": "No se pudo guardar la configuración de la CLI de IA."
   },
+  "mirror": {
+    "title": "Espejo Markdown",
+    "description": "Mantiene una carpeta de archivos .md al día con tus docs, para editarlos en cualquier editor. Un archivo que editas nunca se sobrescribe: se convierte en una edición de tu borrador privado y lo publicas desde ahí.",
+    "folderLabel": "Carpeta del espejo",
+    "folderHint": "Ruta absoluta de una carpeta existente. Los docs aparecen en workspace/, teams/ y drafts/.",
+    "save": "Guardar",
+    "turnOff": "Desactivar",
+    "syncNow": "Sincronizar ahora",
+    "saveFailed": "No se pudo guardar la carpeta del espejo.",
+    "status": {
+      "loading": "Cargando…",
+      "off": "El espejo está desactivado.",
+      "idle": "El espejo está activo.",
+      "syncing": "Sincronizando…",
+      "offline": "Sin conexión. El espejo se sincroniza al reconectar.",
+      "waiting": "Esperando a que tu workspace termine de sincronizar."
+    },
+    "error": "La última sincronización falló: {message}",
+    "summary": "Última sincronización: {exported} añadidos, {updated} actualizados, {imported} ediciones enviadas a tu borrador, {restored} restaurados, {retired} retirados.",
+    "attentionTitle": "Requiere tu atención",
+    "reason": {
+      "conflict": "Editado desde una versión anterior a la del servidor. Está en tu borrador; revísalo antes de publicar.",
+      "draftReadOnly": "Un borrador privado aún no se puede editar desde un archivo. El archivo se dejó como estaba.",
+      "newDocument": "Este archivo no tiene doc. Crear un doc desde un archivo aún no está disponible.",
+      "unknownBase": "Este archivo pertenece a un doc que no está en tu espejo.",
+      "importError": "Este archivo usa Markdown que no se puede importar ({detail}).",
+      "restored": "Borraste este archivo; se escribió de nuevo. Un doc nunca se borra desde un archivo.",
+      "quarantined": "Este doc salió del espejo mientras el archivo tenía ediciones. Se movió a {detail}.",
+      "pathTaken": "Hay otro archivo en esta ruta, así que el doc no se escribió.",
+      "skipped": "Este archivo no se leyó ({detail}).",
+      "error": "Algo salió mal: {detail}"
+    }
+  },
   "tray": {
     "show": "Mostrar ventana",
     "quit": "Salir"
