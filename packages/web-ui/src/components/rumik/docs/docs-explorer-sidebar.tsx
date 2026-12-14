@@ -303,7 +303,12 @@ export function DocsExplorerSidebar({
       return next;
     });
   const filtering = filter.trim() !== "";
-  const firstWritable = sections.find((section) => section.kind !== "shared");
+  // The top buttons create in a team (the open team's, on a team's Docs), else in the member's own
+  // drafts: only an admin may create in `WORKSPACE`, which has its own buttons.
+  const firstWritable =
+    sections.find((section) => section.kind === "team") ??
+    sections.find((section) => section.kind === "drafts") ??
+    sections.find((section) => section.kind === "workspace");
 
   return (
     <nav aria-label="Docs explorer" {...stylex.props(styles.nav)}>

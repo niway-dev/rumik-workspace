@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -11,6 +11,7 @@ import { docKey, extractOutline } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DescriptionEditorView,
+  type DescriptionEditorHandle,
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
@@ -96,7 +97,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   const goDocs = useDocsNavigate(slug, teamKey);
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [sharing, setSharing] = useState(false);
+  const [sharingFor, setSharingFor] = useState<string | null>(null);
   const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
 
   const docQuery = useQuery(
@@ -107,7 +108,22 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   );
   const doc = search.doc === undefined ? undefined : docQuery.data;
 
-  const [rev, setRev] = useState<number | null>(null);
+  // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
+  // scope and body revision), starts from a fresh revision and a closed Share panel.
+  const editorKey = doc ? `${doc.id}|${doc.scopeKey}|${doc.otEpoch}` : null;
+  const [revState, setRevState] = useState<{ key: string; rev: number } | null>(null);
+  const rev = editorKey !== null && revState?.key === editorKey ? revState.rev : null;
+  const onRev = useCallback(
+    (next: number) => setRevState({ key: editorKey ?? "", rev: next }),
+    [editorKey],
+  );
+  const canShare =
+    search.tab === "editor" &&
+    doc !== undefined &&
+    doc !== null &&
+    doc.scopeKey.startsWith("team:") &&
+    doc.access === "write";
+  const sharing = editorKey !== null && sharingFor === editorKey;
   const crumb = [
     rootLabel,
     ...(search.tab === "table" ? ["Knowledge bank"] : doc ? [doc.title || "Untitled"] : []),
@@ -122,21 +138,17 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           if (tab !== "conflicts") void goDocs({ doc: search.doc, tab });
         }}
         modePill={search.tab === "editor" && doc ? `Confluence · rev ${rev ?? 0}` : undefined}
-        onShare={
-          search.tab === "editor" && doc?.scopeKey.startsWith("team:") && doc.access === "write"
-            ? () => setSharing((open) => !open)
-            : undefined
-        }
+        onShare={canShare ? () => setSharingFor(sharing ? null : editorKey) : undefined}
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
         sharePanel={
-          doc && sharing ? (
+          doc && canShare && sharing ? (
             <ShareHost
               workspaceId={workspaceId}
               docId={doc.id}
               sourceScopeKey={doc.scopeKey}
               teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
-              onClose={() => setSharing(false)}
+              onClose={() => setSharingFor(null)}
             />
           ) : null
         }
@@ -160,14 +172,14 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         </p>
       ) : (
         <DocEditor
-          key={doc.id}
+          key={editorKey}
           slug={slug}
           workspaceId={workspaceId}
           doc={doc}
           explorer={explorer}
           inspectorOpen={inspectorOpen}
           rev={rev}
-          onRev={setRev}
+          onRev={onRev}
         />
       )}
     </div>
@@ -276,16 +288,21 @@ function TableHost({
         }),
       );
     const needle = query.trim().toLowerCase();
+    // The grants to the teams shown here, once per doc: a doc granted to two of the member's teams
+    // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
+    const seen = new Set(own.map((row) => row.id));
+    const shownTeams = new Set(explorer.teams.map((team) => team.id));
     const shared = explorer.grants
-      .filter((grant) => grant.archivedAt === undefined)
+      .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
       .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
           id: grant.docId,
           key: docKey(grant.docNumber),
           title: grant.docTitle,
           status: grant.docStatus,
-          scopeLabel: scopeLabel(grant.granteeTeamId),
+          scopeLabel: scopeLabel(`team:${grant.granteeTeamId}`),
           ownerName: "",
           tags: [],
           sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
@@ -351,7 +368,9 @@ function DocEditor({
     if (loadedRev !== undefined && rev === null) onRev(loadedRev);
   }, [loadedRev, rev, onRev]);
 
-  const canWrite = doc.access === "write";
+  // Title, properties and Publish are live mutations: offline they are read-only like the body.
+  const canWrite = doc.access === "write" && online;
+  const handle = useRef<DescriptionEditorHandle>(null);
   const readOnlyBody = doc.access === "view" || !online;
   const isDraft = doc.scopeKey.startsWith("user:");
   const ownerName =
@@ -362,7 +381,8 @@ function DocEditor({
       : isDraft
         ? "My draft"
         : ((explorer.state === "ready"
-            ? explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name
+            ? (explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name ??
+              explorer.teamNames[doc.scopeKey.slice("team:".length)])
             : undefined) ?? "Team");
 
   const linked = useMemo(
@@ -445,7 +465,15 @@ function DocEditor({
               </NativeSelect>
               <button
                 type="button"
-                onClick={() => void run(() => actions.publishDoc(doc.id, target), "Published")}
+                onClick={() =>
+                  void run(async () => {
+                    // Publish restarts the body at revision 1: typed text must be saved first.
+                    if ((await handle.current?.flush()) === "blocked") {
+                      throw new Error("Save or reload your edits before publishing.");
+                    }
+                    await actions.publishDoc(doc.id, target);
+                  }, "Published")
+                }
               >
                 Publish
               </button>
@@ -460,6 +488,7 @@ function DocEditor({
             noun="doc"
             body={bodyData}
             readOnly={readOnlyBody}
+            editorHandleRef={handle}
             readOnlyNotice={
               doc.access === "view" ? "You can read this doc, not edit it." : undefined
             }

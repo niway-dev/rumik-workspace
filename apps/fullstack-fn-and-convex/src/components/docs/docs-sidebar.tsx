@@ -33,7 +33,9 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
   const leases = useReplicaRows("issueLeases");
 
   const [filter, setFilter] = useState("");
-  const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) === "1");
+  const [compact, setCompact] = useState(
+    () => typeof localStorage !== "undefined" && localStorage.getItem(COMPACT_KEY) === "1",
+  );
   const [searching, setSearching] = useState(false);
   const [hidden, setHidden] = useState(false);
 

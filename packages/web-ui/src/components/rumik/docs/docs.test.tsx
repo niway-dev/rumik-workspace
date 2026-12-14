@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DocInspectorDrawer } from "./doc-inspector-drawer";
 import { DocPropertiesStrip } from "./doc-properties-strip";
@@ -82,6 +82,25 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
     fireEvent.click(screen.getByRole("button", { name: "New folder in WORKSPACE" }));
     expect(props.onNewFolder).toHaveBeenCalledWith({ scopeKey: "ws" });
+  });
+
+  it("creates from the top buttons in a team, else in the drafts, never first in WORKSPACE", () => {
+    const withoutTeam = sidebar();
+    fireEvent.click(screen.getByRole("button", { name: "+ Doc" }));
+    expect(withoutTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
+    fireEvent.click(screen.getByRole("button", { name: "+ Folder" }));
+    expect(withoutTeam.onNewFolder).toHaveBeenCalledWith({ scopeKey: "user:M" });
+    cleanup();
+
+    const withTeam = sidebar({
+      sections: [
+        ...sections.slice(0, 1),
+        { kind: "team", title: "WEB", scopeKey: "team:T", nodes: [] },
+        ...sections.slice(1),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "+ Doc" }));
+    expect(withTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
   });
 
   it("creates nothing in a shared section and marks the selected doc", () => {

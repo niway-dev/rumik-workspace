@@ -18,7 +18,7 @@ export function docsPath(slug: string, teamKey?: string): string {
 
 /** The docs page a pathname belongs to, or `null` when it is not a Docs page. */
 export function docsLocationOf(pathname: string, slug: string): { teamKey?: string } | null {
-  if (pathname === docsPath(slug)) return {};
+  if (pathname === docsPath(slug) || pathname === `${docsPath(slug)}/`) return {};
   const match = new RegExp(
     `^/w/${slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/team/([^/]+)/docs/?$`,
   ).exec(pathname);

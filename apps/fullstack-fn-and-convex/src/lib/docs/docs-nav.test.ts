@@ -12,6 +12,7 @@ describe("docs navigation", () => {
     expect(docsPath("acme")).toBe("/w/acme/docs");
     expect(docsPath("acme", "WEB")).toBe("/w/acme/team/WEB/docs");
     expect(docsLocationOf("/w/acme/docs", "acme")).toEqual({});
+    expect(docsLocationOf("/w/acme/docs/", "acme")).toEqual({});
     expect(docsLocationOf("/w/acme/team/WEB/docs", "acme")).toEqual({ teamKey: "WEB" });
     expect(docsLocationOf("/w/acme/team/WEB/issues", "acme")).toBeNull();
     expect(docsLocationOf("/w/acme/today", "acme")).toBeNull();
