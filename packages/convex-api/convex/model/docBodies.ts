@@ -2,8 +2,12 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { extractWikiLinks } from "@rumik/markdown/links";
 import type { Doc } from "../_generated/dataModel";
 import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
-import type { Access } from "../lib/guard";
 import type { WriteCtx } from "./shared";
+
+/** Who writes: the verified workspace and the actor stamped on the rows (a member, or the system). */
+export type BodyWriter = { workspaceId: string; actor: Doc<"docRevisions">["author"] };
+/** The raw db is all a revision or a link rebuild needs. */
+type DbCtx = Pick<WriteCtx, "db">;
 
 /** A doc keeps its latest 50 revisions (`docRevisions` metadata + `docRevisionBodies` payload). */
 export const MAX_DOC_REVISIONS = 50;
@@ -23,8 +27,8 @@ type RevisionSource = Doc<"docRevisions">["source"];
  * the epoch's first save; a publish restarts both at 1.
  */
 export async function recordDocRevision(
-  ctx: WriteCtx,
-  access: Access,
+  ctx: DbCtx,
+  access: BodyWriter,
   doc: Pick<Doc<"docs">, "id" | "otEpoch">,
   input: { rev: number; contentJson: string; source: RevisionSource; changesetId?: string },
 ): Promise<void> {
@@ -74,8 +78,8 @@ export async function recordDocRevision(
  * through the caller's `ctx.db`, so a link to a row the writer cannot read stays dangling.
  */
 export async function rebuildDocLinks(
-  ctx: WriteCtx,
-  access: Access,
+  ctx: DbCtx,
+  access: BodyWriter,
   doc: Pick<Doc<"docs">, "id">,
   content: unknown,
 ): Promise<void> {

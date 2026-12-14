@@ -260,6 +260,15 @@ export type Sys = {
   ): Promise<void>;
   /** May the caller change the doc's body and comments (its scope's write rule, or an `edit` grant)? Raw db. */
   canWriteDoc(docId: string): Promise<boolean>;
+  /**
+   * Sets the server-owned collaboration state of a doc (`otEpoch`, `otSession`; `otSession: undefined`
+   * clears it) through the raw db: an `edit` grantee may not patch `docs` rows, and the state is not a
+   * content change (no `rev`, no operation). The model has already checked `canWriteDoc`.
+   */
+  patchDocOt(
+    docId: string,
+    fields: { otEpoch?: number; otSession: Doc<"docs">["otSession"] },
+  ): Promise<void>;
   /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
   teamCanReadDoc(docId: string, teamId: string): Promise<boolean>;
   /**
@@ -402,6 +411,17 @@ function wrapCtx(
             .collect(),
         revokeDocGrants: (docId, granteeTeamId) =>
           revokeGrants(db, sysDb, access, docId, granteeTeamId),
+        patchDocOt: async (docId, fields) => {
+          const doc = await db
+            .query("docs")
+            .withIndex("by_logical_id", (q) => q.eq("id", docId))
+            .first();
+          if (doc === null || doc.workspaceId !== access.workspaceId) return;
+          await db.patch(doc._id, {
+            ...(fields.otEpoch === undefined ? {} : { otEpoch: fields.otEpoch }),
+            otSession: fields.otSession,
+          });
+        },
         canWriteDoc: async (docId) => {
           const doc = await db
             .query("docs")

@@ -1,29 +1,40 @@
 import { Presence } from "@convex-dev/presence";
 import { v } from "convex/values";
 import { components } from "./_generated/api";
-import { requireSpikeEnabled, spikeDocKey } from "./lib/docOtSpike";
+import { extendOtSession } from "./docsCollab";
+import { memberOfPresenceUser, presenceRoomId, presenceUserId, requireMember } from "./lib/docOt";
+import { appError } from "./lib/errors";
 import { guardedMutation, guardedQuery } from "./lib/guard";
+import { loadDoc } from "./model/docs";
 
-// Layer 7.0 spike of the Layer 7.4 presence surface. The stock `usePresence` hook is not usable:
-// it calls `api.presence.*` without `workspaceId`, takes the `userId` from the client, and sends an
+// Layer 7.4 presence of a doc. The stock `usePresence` hook is not usable: it calls
+// `api.presence.*` without `workspaceId`, takes the `userId` from the client, and sends an
 // unauthenticated `sendBeacon` disconnect. Here the room is `${workspaceId}:${docId}` built on the
-// server, the `userId` is the verified member id, and the only goodbye is the guarded `leave`
-// (a crashed tab is dropped by the component's heartbeat timeout, 2.5 x the interval).
+// server, the `userId` is `<verified member id>:<session id>` (so two tabs of one member are two
+// editors), and the only goodbye is the guarded `leave`; a crashed tab is dropped by the
+// component's heartbeat timeout (2.5 x the interval). Only members who can edit a doc appear: the
+// room answers "who is typing", which is what decides whether the doc enters OT.
 
 const presence = new Presence(components.presence);
 
-/** 30 s: the heartbeat interval the spec budgets, validated by the spike's call count. */
+/** 30 s: the heartbeat interval the spec budgets, so a live session also stays open without typing. */
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 
 export const heartbeat = guardedMutation({
   args: { docId: v.string(), sessionId: v.string() },
   handler: async (ctx, { docId, sessionId }) => {
-    requireSpikeEnabled(ctx.access);
-    const roomId = spikeDocKey(ctx.access, docId);
+    requireMember(ctx.access);
+    const doc = await loadDoc(ctx, ctx.access, docId);
+    if (!(await ctx.sys.canWriteDoc(doc.id)) || doc.archivedAt !== undefined) {
+      throw appError("FORBIDDEN", "No write access to this document");
+    }
+    // An open tab with a live session keeps it open: an idle editor never sees `OT_INACTIVE`.
+    if (doc.otSession !== undefined)
+      await extendOtSession(ctx, { ...doc, otSession: doc.otSession });
     return await presence.heartbeat(
       ctx,
-      roomId,
-      ctx.access.member.id,
+      presenceRoomId(ctx.access.workspaceId, doc.id),
+      presenceUserId(ctx.access.member.id, sessionId),
       sessionId,
       HEARTBEAT_INTERVAL_MS,
     );
@@ -33,16 +44,20 @@ export const heartbeat = guardedMutation({
 export const leave = guardedMutation({
   args: { sessionToken: v.string() },
   handler: async (ctx, { sessionToken }) => {
-    requireSpikeEnabled(ctx.access);
+    requireMember(ctx.access);
     return await presence.disconnect(ctx, sessionToken);
   },
 });
 
-/** Who is online in the document's room: the room id is derived here, never taken from the client. */
+/** Who is online in the doc's room, one entry per member (the tabs of one member are folded). */
 export const list = guardedQuery({
   args: { docId: v.string() },
   handler: async (ctx, { docId }) => {
-    requireSpikeEnabled(ctx.access);
-    return await presence.listRoom(ctx, spikeDocKey(ctx.access, docId), true);
+    requireMember(ctx.access);
+    const doc = await loadDoc(ctx, ctx.access, docId);
+    const rows = await presence.listRoom(ctx, presenceRoomId(ctx.access.workspaceId, doc.id), true);
+    const sessions = rows.length;
+    const members = [...new Set(rows.map((row) => memberOfPresenceUser(row.userId)))];
+    return { sessions, members };
   },
 });

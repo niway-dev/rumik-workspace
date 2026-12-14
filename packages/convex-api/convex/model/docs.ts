@@ -524,7 +524,8 @@ export async function moveDoc(
  * for a teammate: its revisions, revision bodies and comments are deleted, `otEpoch` goes up by one
  * (so the OT component key `${docId}:${otEpoch}` is new), the body restarts at `rev: 1`, and one
  * clean `publish` revision is written. The owner's changesets stay in the `user:` scope.
- * (Clearing the OT component state itself is layer 7.4's: no OT session exists before it.)
+ * A live OT session is flushed into the body before this runs (`docs:publishDoc`), and its component
+ * state is deleted by `docsCollab:pruneOtEpoch`.
  */
 export async function publishDoc(
   ctx: WriteCtx,

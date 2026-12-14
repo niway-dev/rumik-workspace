@@ -38,6 +38,9 @@ type RootRef = { rootKind: ChildRootKind; rootId: string };
 /** Both roots carry `id`, `workspaceId`, `scopeKey` and `rev`; a child needs nothing else. */
 type Root = Doc<"issues"> | Doc<"docs">;
 
+/** What writing a body needs: the raw db and the pointer append. A scheduled job builds it without a guard. */
+export type BodyWriteCtx = Pick<WriteCtx, "db"> & { sys: Pick<WriteCtx["sys"], "appendOperation"> };
+
 const NOT_FOUND_MESSAGE = { issue: "Issue not found", doc: "Document not found" } as const;
 
 /** The root the caller can read, or `null`: `ctx.db` hides an unreadable row (a grant counts for a doc). */
@@ -145,7 +148,7 @@ async function findChildReplay(
  * a literal because the `rootRev` static test reads it from the source.
  */
 async function appendPointer(
-  ctx: WriteCtx,
+  ctx: BodyWriteCtx,
   rootKind: ChildRootKind,
   root: Root,
   fields: {
@@ -259,14 +262,65 @@ export async function saveBody(
     throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
   }
 
+  if (input.rootKind === "doc") {
+    const session = (root as Doc<"docs">).otSession;
+    // An OT session owns the body: a stale solo client replays its unsaved text into it.
+    if (session !== undefined) {
+      throw appError("CONFLICT", "A live editing session owns this document", {
+        reason: "OT_ACTIVE",
+        otEpoch: session.epoch,
+        baseBodyRev: session.baseBodyRev,
+      });
+    }
+  }
   const existing = await bodyOf(ctx, root.id);
   const currentRev = existing?.rev ?? 0;
   if (input.baseRev !== currentRev) {
     throw appError("CONFLICT", "The description changed", { currentRev });
   }
 
-  const rev = currentRev + 1;
-  const { seq } = await appendPointer(ctx, input.rootKind, root, {
+  const { rev } = await commitBody(
+    ctx,
+    { workspaceId: access.workspaceId, actor: access.actor },
+    input.rootKind,
+    root,
+    {
+      operationId: input.operationId,
+      existing,
+      contentJson,
+      content: input.content,
+      source: access.actor.kind === "agent" ? "agent" : "save",
+    },
+  );
+  return { rev };
+}
+
+/**
+ * Writes one new revision of a body (`existing.rev + 1`): the `bodies` row, its pointer operation
+ * and, for a doc, a `docRevisions` row and the `docLinks` the body names. The caller has checked
+ * write access, the `baseRev` and, for a doc, that no OT session owns it. Shared by `saveBody` and
+ * the scheduled OT materialization (`docsCollab:materializeOt`).
+ */
+export async function commitBody(
+  ctx: BodyWriteCtx,
+  who: { workspaceId: string; actor: Actor },
+  rootKind: ChildRootKind,
+  root: Root,
+  input: {
+    operationId: string;
+    existing: Doc<"bodies"> | null;
+    contentJson: string;
+    content: unknown;
+    source: "save" | "agent" | "ot_snapshot";
+    /** Default true; the OT materialization skips a revision while people are still typing. */
+    recordRevision?: boolean;
+    /** Default true; skipped when the caller has no policy db to resolve link targets safely. */
+    rebuildLinks?: boolean;
+  },
+): Promise<{ rev: number }> {
+  const { existing, contentJson } = input;
+  const rev = (existing?.rev ?? 0) + 1;
+  const { seq } = await appendPointer(ctx, rootKind, root, {
     operationId: input.operationId,
     entityKind: "body",
     entityId: root.id,
@@ -276,15 +330,15 @@ export async function saveBody(
   if (existing === null) {
     await ctx.db.insert("bodies", {
       id: newLogicalId(),
-      workspaceId: access.workspaceId,
-      rootKind: input.rootKind,
+      workspaceId: who.workspaceId,
+      rootKind,
       rootId: root.id,
       rev,
       headRev: seq,
       schemaVersion: 1,
       contentJson,
       updatedAt: now,
-      updatedBy: access.actor,
+      updatedBy: who.actor,
     });
   } else {
     await ctx.db.patch(existing._id, {
@@ -292,17 +346,21 @@ export async function saveBody(
       headRev: seq,
       contentJson,
       updatedAt: now,
-      updatedBy: access.actor,
+      updatedBy: who.actor,
     });
   }
-  if (input.rootKind === "doc") {
+  if (rootKind === "doc") {
     // A doc's history and wiki links ride on the body it just saved (same mutation).
-    await recordDocRevision(ctx, access, root as Doc<"docs">, {
-      rev,
-      contentJson,
-      source: access.actor.kind === "agent" ? "agent" : "save",
-    });
-    await rebuildDocLinks(ctx, access, root as Doc<"docs">, input.content);
+    if (input.recordRevision !== false) {
+      await recordDocRevision(ctx, who, root as Doc<"docs">, {
+        rev,
+        contentJson,
+        source: input.source,
+      });
+    }
+    if (input.rebuildLinks !== false) {
+      await rebuildDocLinks(ctx, who, root as Doc<"docs">, input.content);
+    }
   }
   return { rev };
 }

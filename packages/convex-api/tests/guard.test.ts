@@ -1066,6 +1066,7 @@ describe("wrappers at runtime", () => {
         "db",
         "docGrantRows",
         "docIdUsed",
+        "patchDocOt",
         "refreshDocGrantSnapshots",
         "reviveDocGrant",
         "revokeAgentKeysOfMember",

@@ -39,3 +39,5 @@ export function markRank(name: string): number {
   const index = markNames.indexOf(name);
   return index === -1 ? Number.MAX_SAFE_INTEGER : index;
 }
+
+export { docDiffTransform } from "./doc-diff";

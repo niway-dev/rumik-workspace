@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Layer 7.0, check 1: the Convex entry points that use the shared editor schema bundle the way
+// Layer 7.0 check 1, kept by 7.4: the Convex entry points that use the shared editor schema bundle the way
 // `convex dev` bundles them (esbuild, browser platform, `convex` + `module` conditions) with no
 // remark/unified code and no DOM polyfill, and the result stays far under Convex's 8 MiB module limit.
 
@@ -35,7 +35,7 @@ async function bundle(entry: string) {
   };
 }
 
-describe.each(["docsCollab.ts", "docsOtSpike.ts"])("bundle of convex/%s", (entry) => {
+describe.each(["docsCollab.ts"])("bundle of convex/%s", (entry) => {
   it("pulls in the editor schema but no Markdown pipeline and no DOM polyfill", async () => {
     const { bytes, inputs, text } = await bundle(entry);
     expect(
@@ -48,11 +48,11 @@ describe.each(["docsCollab.ts", "docsOtSpike.ts"])("bundle of convex/%s", (entry
     expect(inputs.filter((file) => forbidden.test(file))).toEqual([]);
     expect(inputs.some((file) => /markdown\/src\/(from|to)-markdown/.test(file))).toBe(false);
     // Editor code does mention `window`/`document` (Tiptap's HTML helpers), but only inside functions
-    // the server never calls: `docsOtSpike.test.ts` runs the same modules in a DOM-less isolate.
+    // the server never calls: `docsCollab.test.ts` runs the same modules in a DOM-less isolate.
     expect(text).not.toMatch(/^(?:window|document|self)\.\w+\s*=/m);
     expect(bytes).toBeLessThan(CONVEX_MODULE_LIMIT_BYTES);
     console.info(
-      `[spike] ${entry}: ${(bytes / 1024).toFixed(0)} KiB bundled, ${inputs.length} inputs`,
+      `[bundle] ${entry}: ${(bytes / 1024).toFixed(0)} KiB bundled, ${inputs.length} inputs`,
     );
   });
 });
