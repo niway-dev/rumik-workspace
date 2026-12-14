@@ -8,6 +8,7 @@ import {
 } from "@rumik/infra-sync";
 import { openChangesetOf, type OpenChangeset } from "./draft-overlay";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
+import type { SyncContextValue } from "./sync-context";
 
 /** A refusal with its own reason, shown to the member as is (an app's `errorMessage` hides plain errors). */
 export class DraftActionError extends Error {}
@@ -73,6 +74,72 @@ export function useOpenChangeset(): OpenChangesetView {
   return { userScope, changeset };
 }
 
+/** What an append needs: the engine and store of the sync context, and the member's draft scope. */
+export type DraftTarget = {
+  engine: SyncContextValue["engine"];
+  store: SyncContextValue["store"];
+  workspaceId: string;
+  /** The `user:<memberId>` scope of the member. */
+  userScope: string;
+};
+
+/**
+ * Queues one op into the member's open changeset through the outbox, creating the changeset first
+ * (queued before the op, so the outbox pushes them in order) when the member has none. `source`
+ * names where a new changeset came from; an open one is reused whatever its source. The caller
+ * serializes its appends: two at once would both find no open changeset, or compute one `seq`.
+ */
+export async function appendToOpenChangeset(
+  target: DraftTarget,
+  operationId: string,
+  op: ChangesetOpInput,
+  options: { source?: "app" | "file"; name?: string } = {},
+): Promise<void> {
+  const { engine, store, workspaceId, userScope } = target;
+  // From the store, not the last render: the previous op of this queue is already in it.
+  const [changesetRows, opRows, rejectedItems] = await Promise.all([
+    store.listRows("changesets", { scopeKey: userScope }),
+    store.listRows("changesetOps", { scopeKey: userScope }),
+    store.listRejected(),
+  ]);
+  const dead = new Set(rejectedItems.map((item) => item.operationId));
+  let changesetId = openChangesetOf(changesetRows, opRows, dead)?.changesetId ?? null;
+  if (changesetId === null) {
+    const createOperationId = newLogicalId();
+    changesetId = newLogicalId();
+    const name = options.name ?? `Draft ${new Date().toLocaleDateString("en-CA")}`;
+    const source = options.source ?? "app";
+    await engine.write({
+      fn: "changesets:createChangeset",
+      args: { workspaceId, changesetId, name, ...(source === "app" ? {} : { source }) },
+      scopeKey: userScope,
+      operationId: createOperationId,
+      optimistic: buildChangesetRow({
+        changesetId,
+        operationId: createOperationId,
+        name,
+        ownerMemberId: userScope.slice("user:".length),
+        now: Date.now(),
+        source,
+      }),
+    });
+  }
+  await engine.write({
+    fn: "changesets:appendChangesetOp",
+    args: { workspaceId, changesetId, op },
+    scopeKey: userScope,
+    operationId,
+    optimistic: buildChangesetOpRow({
+      operationId,
+      changesetId,
+      scopeKey: userScope,
+      seq: nextOpSeq(opRows, changesetId),
+      op,
+      now: Date.now(),
+    }),
+  });
+}
+
 export type ReplicaDraft = OpenChangesetView & {
   /** Queues a `create` op (the new-issue dialog's "Save to private draft"). */
   appendCreate(input: {
@@ -122,46 +189,7 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
         if (workspaceId === null || userScope === null) {
           throw new Error("Private drafts need a synced workspace.");
         }
-        // From the store, not the last render: the previous op of this queue is already in it.
-        const [changesetRows, opRows, rejectedItems] = await Promise.all([
-          store.listRows("changesets", { scopeKey: userScope }),
-          store.listRows("changesetOps", { scopeKey: userScope }),
-          store.listRejected(),
-        ]);
-        const dead = new Set(rejectedItems.map((item) => item.operationId));
-        let target = openChangesetOf(changesetRows, opRows, dead)?.changesetId ?? null;
-        if (target === null) {
-          const createOperationId = newLogicalId();
-          target = newLogicalId();
-          const name = `Draft ${new Date().toLocaleDateString("en-CA")}`;
-          await engine.write({
-            fn: "changesets:createChangeset",
-            args: { workspaceId, changesetId: target, name },
-            scopeKey: userScope,
-            operationId: createOperationId,
-            optimistic: buildChangesetRow({
-              changesetId: target,
-              operationId: createOperationId,
-              name,
-              ownerMemberId: userScope.slice("user:".length),
-              now: Date.now(),
-            }),
-          });
-        }
-        await engine.write({
-          fn: "changesets:appendChangesetOp",
-          args: { workspaceId, changesetId: target, op },
-          scopeKey: userScope,
-          operationId,
-          optimistic: buildChangesetOpRow({
-            operationId,
-            changesetId: target,
-            scopeKey: userScope,
-            seq: nextOpSeq(opRows, target),
-            op,
-            now: Date.now(),
-          }),
-        });
+        await appendToOpenChangeset({ engine, store, workspaceId, userScope }, operationId, op);
       }),
     [engine, store, serial, userScope, workspaceId],
   );

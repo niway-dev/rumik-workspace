@@ -6,3 +6,5 @@ export * from "./explorer";
 export * from "./merge";
 // The open `ConflictResolver` hook and its prompt/validation helpers (Layer 7.3).
 export * from "./conflict-resolver";
+// The desktop `.md` mirror layout (Layer 7.6).
+export * from "./mirror-layout";

@@ -28,6 +28,36 @@ describe("buildChangesetRow", () => {
   });
 });
 
+describe("a file-sourced draft with a doc op (the desktop mirror)", () => {
+  it("marks the changeset `file` and carries a doc op as the server takes it", () => {
+    const row = buildChangesetRow({
+      changesetId: "c2",
+      operationId: "op-create",
+      name: "File edits",
+      ownerMemberId: "m1",
+      now: 1,
+      source: "file",
+    });
+    expect(row.data.source).toBe("file");
+    const op = buildChangesetOpRow({
+      operationId: "op-2",
+      changesetId: "c2",
+      scopeKey: "user:m1",
+      seq: 1,
+      op: {
+        opType: "update",
+        targetKind: "doc",
+        targetId: "d1",
+        targetScopeKey: "team:t1",
+        baseRev: 4,
+        patch: { contentJson: "{}" },
+      },
+      now: 2,
+    });
+    expect(op.data).toMatchObject({ targetKind: "doc", baseRev: 4, patch: { contentJson: "{}" } });
+  });
+});
+
 describe("buildChangesetOpRow and nextOpSeq", () => {
   const op = {
     opType: "update" as const,
