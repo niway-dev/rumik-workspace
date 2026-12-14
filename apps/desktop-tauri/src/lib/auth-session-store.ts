@@ -22,13 +22,28 @@ export interface SyncAuthStorage {
   setItem(key: string, value: string): Promise<void>;
 }
 
+export type AuthSessionHydrationState = "idle" | "ready" | "failed";
+
+export interface AuthSessionStoreSnapshot {
+  readonly hydrationState: AuthSessionHydrationState;
+  readonly hydrationError: string | null;
+  readonly persistenceError: string | null;
+  readonly sealed: boolean;
+}
+
 export interface AuthSessionStore {
   readonly profileId: string;
   readonly storagePrefix: string;
   readonly storage: SyncAuthStorage;
+  /** Current observable state (compatible with React's `useSyncExternalStore`). */
+  getSnapshot(): AuthSessionStoreSnapshot;
+  /** Subscribes to hydration, persistence error, and sealed-state changes. */
+  subscribe(listener: () => void): () => void;
   /** Hydrates the in-memory cache from Rust secure storage and runs one-time legacy migration. */
   hydrate(): Promise<void>;
-  /** Clears ONLY this profile's in-memory cache and its secure storage slot. */
+  /** Unseals the store so an explicit new sign-in can write cookies after `clear()`. */
+  allowWrites(): void;
+  /** Clears ONLY this profile's in-memory cache and its secure storage slot, sealing writes. */
   clear(): Promise<void>;
   /** Waits for every queued async persistence write for this profile to finish. */
   flush(): Promise<void>;
@@ -119,6 +134,12 @@ function safeRemoveLocalStorage(key: string): void {
   }
 }
 
+function formatErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string" && error.length > 0) return error;
+  return "Unknown secure storage error";
+}
+
 /**
  * Per-profile synchronous in-memory storage adapter for `crossDomainClient`.
  *
@@ -146,8 +167,36 @@ export function createAuthSessionStore(
   const sessionDataKey = `${storagePrefix}_session_data`;
 
   const cache = new Map<string, string>();
+  const listeners = new Set<() => void>();
+  let snapshot: AuthSessionStoreSnapshot = {
+    hydrationState: "idle",
+    hydrationError: null,
+    persistenceError: null,
+    sealed: false,
+  };
   let generation = 0;
   let writeQueue: Promise<void> = Promise.resolve();
+
+  const updateSnapshot = (patch: Partial<AuthSessionStoreSnapshot>): void => {
+    const next: AuthSessionStoreSnapshot = { ...snapshot, ...patch };
+    if (
+      next.hydrationState === snapshot.hydrationState &&
+      next.hydrationError === snapshot.hydrationError &&
+      next.persistenceError === snapshot.persistenceError &&
+      next.sealed === snapshot.sealed
+    ) {
+      return;
+    }
+    snapshot = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const reportPersistenceError = (error: unknown): void => {
+    updateSnapshot({ persistenceError: formatErrorMessage(error) });
+    onPersistenceError(error);
+  };
 
   const enqueue = (task: () => Promise<void>): Promise<void> => {
     const run = writeQueue.then(task, task);
@@ -155,38 +204,113 @@ export function createAuthSessionStore(
     return run;
   };
 
+  const getSnapshot = (): AuthSessionStoreSnapshot => snapshot;
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  const allowWrites = (): void => {
+    updateSnapshot({ sealed: false });
+  };
+
   const storage: SyncAuthStorage = {
     getItem(key: string): string | null {
       return cache.get(key) ?? null;
     },
     setItem(key: string, value: string): Promise<void> {
+      // Drop late in-flight writes after sign-out until an explicit new sign-in or hydrate.
+      if (snapshot.sealed) {
+        return Promise.resolve();
+      }
       cache.set(key, value);
       const targetGeneration = ++generation;
-      const snapshot = serializeCache(cache);
+      // If hydration failed (keychain locked/unavailable), keep in-session memory usable without
+      // overwriting the unreadable keychain slot until a retry hydrate() succeeds.
+      if (snapshot.hydrationState === "failed") {
+        return Promise.resolve();
+      }
+      const serialized = serializeCache(cache);
       // `crossDomainClient` calls `setItem` both awaited and fire-and-forget, so swallow
       // persistence errors after reporting them rather than triggering unhandled rejections.
       return enqueue(async () => {
-        if (generation !== targetGeneration) return;
-        await persistence.set(profileId, snapshot);
+        if (
+          generation !== targetGeneration ||
+          snapshot.sealed ||
+          snapshot.hydrationState === "failed"
+        ) {
+          return;
+        }
+        await persistence.set(profileId, serialized);
+        if (snapshot.persistenceError !== null) {
+          updateSnapshot({ persistenceError: null });
+        }
       }).catch((error: unknown) => {
-        onPersistenceError(error);
+        reportPersistenceError(error);
       });
     },
   };
 
   const hydrate = async (): Promise<void> => {
     const startGeneration = generation;
-    const raw = await persistence.get(profileId);
+    const wasFailed = snapshot.hydrationState === "failed";
+    let raw: string | null;
+    try {
+      raw = await persistence.get(profileId);
+    } catch (error: unknown) {
+      updateSnapshot({
+        hydrationState: "failed",
+        hydrationError: formatErrorMessage(error),
+      });
+      throw error;
+    }
 
     // If a write or clear landed while hydration was in flight, do not clobber the newer state.
     if (generation !== startGeneration) return;
 
-    cache.clear();
     if (raw !== null) {
+      cache.clear();
       const parsed = parseStoredPayload(raw);
       for (const [key, value] of Object.entries(parsed)) {
         cache.set(key, value);
       }
+      updateSnapshot({
+        hydrationState: "ready",
+        hydrationError: null,
+        persistenceError: null,
+        sealed: false,
+      });
+    } else if (wasFailed && cache.size > 0) {
+      // Retry succeeded and confirmed the keychain slot is empty: unseal/ready and persist the
+      // in-memory session accumulated while the keychain was unavailable.
+      updateSnapshot({
+        hydrationState: "ready",
+        hydrationError: null,
+        persistenceError: null,
+        sealed: false,
+      });
+      const targetGeneration = ++generation;
+      const serialized = serializeCache(cache);
+      try {
+        await enqueue(async () => {
+          if (generation !== targetGeneration || snapshot.sealed) return;
+          await persistence.set(profileId, serialized);
+        });
+      } catch (error: unknown) {
+        reportPersistenceError(error);
+        throw error;
+      }
+    } else {
+      cache.clear();
+      updateSnapshot({
+        hydrationState: "ready",
+        hydrationError: null,
+        persistenceError: null,
+        sealed: false,
+      });
     }
 
     if (!migrateLegacy) return;
@@ -196,7 +320,7 @@ export function createAuthSessionStore(
     if (legacyCookie === null && legacySessionData === null) return;
 
     // Only copy legacy values when this profile has no secure session yet; either way, delete
-    // the plaintext legacy keys from `localStorage` once the secure store holds the session.
+    // the plaintext legacy keys from `localStorage` only after secure persistence succeeds.
     if (raw === null && cache.size === 0) {
       if (legacyCookie !== null) {
         cache.set(cookieKey, legacyCookie);
@@ -205,11 +329,19 @@ export function createAuthSessionStore(
         cache.set(sessionDataKey, legacySessionData);
       }
       const targetGeneration = ++generation;
-      const snapshot = serializeCache(cache);
-      await enqueue(async () => {
-        if (generation !== targetGeneration) return;
-        await persistence.set(profileId, snapshot);
-      });
+      const serialized = serializeCache(cache);
+      let persisted = false;
+      try {
+        await enqueue(async () => {
+          if (generation !== targetGeneration || snapshot.sealed) return;
+          await persistence.set(profileId, serialized);
+          persisted = true;
+        });
+      } catch (error: unknown) {
+        reportPersistenceError(error);
+        throw error;
+      }
+      if (!persisted) return;
     }
 
     safeRemoveLocalStorage(LEGACY_BETTER_AUTH_COOKIE_KEY);
@@ -217,11 +349,15 @@ export function createAuthSessionStore(
   };
 
   const clear = async (): Promise<void> => {
+    updateSnapshot({ sealed: true });
     cache.clear();
     const targetGeneration = ++generation;
     await enqueue(async () => {
       if (generation !== targetGeneration) return;
       await persistence.clear(profileId);
+      if (snapshot.persistenceError !== null) {
+        updateSnapshot({ persistenceError: null });
+      }
     });
   };
 
@@ -233,7 +369,10 @@ export function createAuthSessionStore(
     profileId,
     storagePrefix,
     storage,
+    getSnapshot,
+    subscribe,
     hydrate,
+    allowWrites,
     clear,
     flush,
   };

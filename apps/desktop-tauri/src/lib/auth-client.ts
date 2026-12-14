@@ -60,6 +60,7 @@ export function createAuthClientForServer(
     sessionStore,
     authClient,
     hydrate: (): Promise<void> => sessionStore.hydrate(),
+    allowWrites: (): void => sessionStore.allowWrites(),
     clearSession: (): Promise<void> => sessionStore.clear(),
   };
 }

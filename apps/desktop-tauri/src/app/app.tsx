@@ -2,6 +2,7 @@ import {
   AccountGate,
   type GateAuthClient,
   type GateConvexClient,
+  type GateSessionStore,
 } from "@/features/account/account-gate";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
@@ -17,6 +18,7 @@ export interface AppProps {
   serverProfile?: ServerProfile;
   authClient?: GateAuthClient;
   convexClient?: GateConvexClient;
+  sessionStore?: GateSessionStore;
   onClearSession?: () => Promise<void>;
 }
 
@@ -30,6 +32,7 @@ export function App({
   serverProfile = defaultServerProfile,
   authClient = defaultServerAuth.authClient,
   convexClient = defaultConvexClient,
+  sessionStore = defaultServerAuth.sessionStore,
   onClearSession = defaultServerAuth.clearSession,
 }: AppProps = {}) {
   return (
@@ -40,6 +43,7 @@ export function App({
           serverProfile={serverProfile}
           authClient={authClient}
           convexClient={convexClient}
+          sessionStore={sessionStore}
           onClearSession={onClearSession}
         />
       </div>
@@ -47,7 +51,13 @@ export function App({
   );
 }
 
-function AppBody({ serverProfile, authClient, convexClient, onClearSession }: Required<AppProps>) {
+function AppBody({
+  serverProfile,
+  authClient,
+  convexClient,
+  sessionStore,
+  onClearSession,
+}: Required<AppProps>) {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
   useChromeShortcuts();
   return (
@@ -64,6 +74,7 @@ function AppBody({ serverProfile, authClient, convexClient, onClearSession }: Re
           deploymentUrl={serverProfile.convexUrl}
           authClient={authClient}
           convexClient={convexClient}
+          sessionStore={sessionStore}
           onClearSession={onClearSession}
         >
           <DesktopTabsProvider>

@@ -271,7 +271,7 @@ describe("desktop per-server auth session isolation", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it("keeps legacy localStorage intact if secure persistence fails during migration", async () => {
+  it("keeps legacy localStorage intact and reports persistence error if secure persistence fails during migration", async () => {
     const legacyCookie = JSON.stringify({
       "better-auth.session_token": { value: "tok-legacy", expires: null },
     });
@@ -284,13 +284,17 @@ describe("desktop per-server auth session isolation", () => {
       },
       clear: async () => {},
     };
+    const onPersistenceError = vi.fn();
 
     const store = createAuthSessionStore(DEFAULT_SERVER_PROFILE_ID, {
       persistence: failingPersistence,
+      onPersistenceError,
     });
 
     await expect(store.hydrate()).rejects.toThrow("keychain locked");
     expect(localStorage.getItem(LEGACY_BETTER_AUTH_COOKIE_KEY)).toBe(legacyCookie);
+    expect(onPersistenceError).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().persistenceError).toBe("keychain locked");
   });
 
   it("never migrates legacy localStorage into a non-default profile", async () => {
@@ -353,9 +357,163 @@ describe("desktop per-server auth session isolation", () => {
     expect(readLastWorkspace()).toBe("ws-default");
   });
 
-  it("rejects invalid server profile ids before touching persistence", () => {
-    for (const bad of ["", ".", "..", "a/b", "a b", "server:1", "x".repeat(129)]) {
+  it("rejects invalid and uppercase server profile ids before touching persistence", () => {
+    for (const bad of [
+      "",
+      ".",
+      "..",
+      "ProfileA",
+      "profileA",
+      "DEFAULT",
+      "Server-1",
+      "a/b",
+      "a b",
+      "server:1",
+      "x".repeat(129),
+    ]) {
       expect(() => assertValidServerProfileId(bad)).toThrow(/Invalid server profile id/);
     }
+  });
+
+  it("drops late storage.setItem writes after clear() until allowWrites() or hydrate() is called", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    const setSpy = vi.spyOn(persistence, "set");
+    const store = createAuthSessionStore("server-a", { persistence });
+    const cookieKey = `${store.storagePrefix}_cookie`;
+
+    await store.hydrate();
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "initial" }));
+    await store.flush();
+    expect(persistence.entries.has("server-a")).toBe(true);
+    setSpy.mockClear();
+
+    // Sign out seals the store and wipes cache + persistence.
+    await store.clear();
+    expect(store.getSnapshot().sealed).toBe(true);
+    expect(store.storage.getItem(cookieKey)).toBeNull();
+    expect(persistence.entries.has("server-a")).toBe(false);
+
+    // A late in-flight Better Auth response calls setItem after clear(): must be dropped!
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "stale-in-flight" }));
+    await store.flush();
+    expect(store.storage.getItem(cookieKey)).toBeNull();
+    expect(persistence.entries.has("server-a")).toBe(false);
+    expect(setSpy).not.toHaveBeenCalled();
+
+    // Unsealing for a new sign-in re-enables cache + keychain writes.
+    store.allowWrites();
+    expect(store.getSnapshot().sealed).toBe(false);
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "fresh-sign-in" }));
+    await store.flush();
+    expect(store.storage.getItem(cookieKey)).toBe(JSON.stringify({ tok: "fresh-sign-in" }));
+    expect(persistence.entries.has("server-a")).toBe(true);
+    expect(setSpy).toHaveBeenCalledTimes(1);
+
+    // clear() followed by hydrate() also unseals the store.
+    await store.clear();
+    expect(store.getSnapshot().sealed).toBe(true);
+    await store.hydrate();
+    expect(store.getSnapshot().sealed).toBe(false);
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "after-hydrate" }));
+    await store.flush();
+    expect(store.storage.getItem(cookieKey)).toBe(JSON.stringify({ tok: "after-hydrate" }));
+    expect(persistence.entries.has("server-a")).toBe(true);
+  });
+
+  it("records failed hydration, falls back to in-memory cache without overwriting keychain, and recovers on retry", async () => {
+    const cookieKey = "rumik-auth-server-a_cookie";
+    let locked = true;
+    const storedValue = JSON.stringify({ [cookieKey]: JSON.stringify({ tok: "saved-on-disk" }) });
+    const setSpy = vi.fn(async () => {});
+    const persistence: AuthSessionPersistence = {
+      get: async () => {
+        if (locked) throw new Error("Secret Service unavailable");
+        return storedValue;
+      },
+      set: setSpy,
+      clear: async () => {},
+    };
+
+    const store = createAuthSessionStore("server-a", { persistence });
+    expect(store.getSnapshot().hydrationState).toBe("idle");
+
+    // 1. Startup hydrate fails because keychain is locked/unavailable.
+    await expect(store.hydrate()).rejects.toThrow("Secret Service unavailable");
+    expect(store.getSnapshot()).toMatchObject({
+      hydrationState: "failed",
+      hydrationError: "Secret Service unavailable",
+    });
+
+    // 2. In-session writes stay usable in memory, but MUST NOT overwrite the unreadable keychain slot.
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "in-memory-only" }));
+    await store.flush();
+    expect(store.storage.getItem(cookieKey)).toBe(JSON.stringify({ tok: "in-memory-only" }));
+    expect(setSpy).not.toHaveBeenCalled();
+
+    // 3. Keychain unlocks and retry hydrate() succeeds, recovering the untouched keychain slot.
+    locked = false;
+    await store.hydrate();
+    expect(store.getSnapshot()).toMatchObject({
+      hydrationState: "ready",
+      hydrationError: null,
+      persistenceError: null,
+    });
+    expect(store.storage.getItem(cookieKey)).toBe(JSON.stringify({ tok: "saved-on-disk" }));
+
+    // 4. Subsequent writes now persist normally.
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "updated-after-retry" }));
+    await store.flush();
+    expect(setSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports persistence write failures through observable state and clears the error once a write succeeds", async () => {
+    let failWrites = true;
+    const persistence: AuthSessionPersistence = {
+      get: async () => null,
+      set: async () => {
+        if (failWrites) throw new Error("credential blob rejected");
+      },
+      clear: async () => {},
+    };
+    const onPersistenceError = vi.fn();
+    const store = createAuthSessionStore("server-a", { persistence, onPersistenceError });
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+
+    await store.hydrate();
+    await store.storage.setItem("rumik-auth-server-a_cookie", "{}");
+    await store.flush();
+
+    expect(onPersistenceError).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().persistenceError).toBe("credential blob rejected");
+    expect(listener).toHaveBeenCalled();
+
+    failWrites = false;
+    await store.storage.setItem("rumik-auth-server-a_cookie", '{"ok":true}');
+    await store.flush();
+    expect(store.getSnapshot().persistenceError).toBeNull();
+    unsubscribe();
+  });
+
+  it("logs and returns clearSession errors from signOutServerSession instead of swallowing them", async () => {
+    const error = new Error("keychain delete denied");
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onClearSessionError = vi.fn();
+
+    const result = await signOutServerSession({
+      signOut: async () => {},
+      clearSession: async () => {
+        throw error;
+      },
+      onClearSessionError,
+    });
+
+    expect(result).toEqual({ signOutFailed: false, clearSessionError: error });
+    expect(onClearSessionError).toHaveBeenCalledWith(error);
+    expect(consoleSpy).toHaveBeenCalledWith(
+      "[account-actions] failed to clear auth session from secure storage",
+      error,
+    );
+    consoleSpy.mockRestore();
   });
 });

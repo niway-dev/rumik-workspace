@@ -9,7 +9,7 @@
 
 export const DEFAULT_SERVER_PROFILE_ID = "default";
 
-const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+const PROFILE_ID_PATTERN = /^[a-z0-9._-]{1,128}$/;
 
 export interface ServerProfile {
   /** Stable identifier scoping auth sessions and local caches for one server/account slot. */
@@ -22,11 +22,12 @@ export interface ServerProfile {
 
 /**
  * Matches the Rust `auth_session::account_key` validation so invalid ids fail fast before IPC.
+ * Strictly lowercase ASCII prevents case-insensitive collisions on Windows Credential Manager.
  */
 export function assertValidServerProfileId(profileId: string): void {
   if (!PROFILE_ID_PATTERN.test(profileId) || profileId === "." || profileId === "..") {
     throw new Error(
-      `Invalid server profile id "${profileId}": expected 1..128 ASCII letters, digits, '.', '_' or '-'.`,
+      `Invalid server profile id "${profileId}": expected 1..128 lowercase ASCII letters, digits, '.', '_' or '-'.`,
     );
   }
 }

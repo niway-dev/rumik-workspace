@@ -36,6 +36,7 @@ async function bootstrap(): Promise<void> {
               serverProfile={defaultServerProfile}
               authClient={defaultServerAuth.authClient}
               convexClient={convexClient}
+              sessionStore={defaultServerAuth.sessionStore}
               onClearSession={defaultServerAuth.clearSession}
             />
           </ConvexBetterAuthProvider>
