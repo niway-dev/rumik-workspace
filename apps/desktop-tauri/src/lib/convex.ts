@@ -6,5 +6,13 @@ export function createConvexClientForServer(convexUrl: string): ConvexReactClien
   return new ConvexReactClient(convexUrl);
 }
 
-/** The default Convex client for the configured server profile. */
-export const convexClient = createConvexClientForServer(defaultServerProfile.convexUrl);
+let defaultClient: ConvexReactClient | undefined;
+
+/**
+ * The Convex client of the build's configured server, created on first use. Lazy so importing this
+ * module opens no connection: the running app builds its clients per server in the runtime manager.
+ */
+export function getDefaultConvexClient(): ConvexReactClient {
+  defaultClient ??= createConvexClientForServer(defaultServerProfile.convexUrl);
+  return defaultClient;
+}
