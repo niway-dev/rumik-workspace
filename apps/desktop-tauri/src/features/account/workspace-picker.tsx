@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
+import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { CopyLink } from "./copy-link";
-import { LAST_WORKSPACE_KEY } from "./account-storage";
+import { readLastWorkspace, writeLastWorkspace } from "./account-storage";
 import styles from "./account.module.css";
 
 export type WorkspaceOption = { workspaceId: string; name: string; slug: string; role: string };
@@ -10,14 +11,16 @@ export type WorkspaceOption = { workspaceId: string; name: string; slug: string;
 export function WorkspacePicker({
   workspaces,
   webUrl,
+  serverProfileId = DEFAULT_SERVER_PROFILE_ID,
   onSelect,
 }: {
   workspaces: WorkspaceOption[];
   webUrl: string;
+  serverProfileId?: string;
   onSelect: (workspaceId: string) => void;
 }) {
   const choose = (workspaceId: string) => {
-    localStorage.setItem(LAST_WORKSPACE_KEY, workspaceId);
+    writeLastWorkspace(workspaceId, serverProfileId);
     onSelect(workspaceId);
   };
 
@@ -26,7 +29,7 @@ export function WorkspacePicker({
   const chosen = useRef(false);
   useEffect(() => {
     if (chosen.current) return;
-    const remembered = localStorage.getItem(LAST_WORKSPACE_KEY);
+    const remembered = readLastWorkspace(serverProfileId);
     const pick =
       workspaces.length === 1
         ? workspaces[0]

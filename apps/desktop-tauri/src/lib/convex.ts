@@ -1,4 +1,10 @@
 import { ConvexReactClient } from "convex/react";
+import { defaultServerProfile } from "./auth-client";
 
-/** The one Convex client: the auth provider authenticates it and the sync transport reads through it. */
-export const convexClient = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
+/** Creates a Convex client bound to a specific server deployment URL. */
+export function createConvexClientForServer(convexUrl: string): ConvexReactClient {
+  return new ConvexReactClient(convexUrl);
+}
+
+/** The default Convex client for the configured server profile. */
+export const convexClient = createConvexClientForServer(defaultServerProfile.convexUrl);

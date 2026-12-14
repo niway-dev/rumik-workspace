@@ -6,7 +6,12 @@ import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { AccountMenu } from "../account-menu";
-import { AccountGate } from "../account-gate";
+import { AccountGate, type GateSessionStore } from "../account-gate";
+import {
+  createAuthSessionStore,
+  createMemoryAuthSessionPersistence,
+  type AuthSessionPersistence,
+} from "@/lib/auth-session-store";
 import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
 import {
@@ -43,6 +48,8 @@ function setup(options: {
   session?: Parameters<typeof createFakeAuth>[0];
   convex?: FakeConvex;
   openStore?: ReturnType<typeof fakeOpenStore>["openStore"];
+  sessionStore?: GateSessionStore;
+  onClearSession?: () => Promise<void>;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -55,6 +62,8 @@ function setup(options: {
       <AccountGate
         authClient={auth.client}
         convexClient={convex.client}
+        sessionStore={options.sessionStore}
+        onClearSession={options.onClearSession}
         openStore={openStore}
         webUrl="https://web.example"
       >
@@ -378,6 +387,159 @@ describe("account gate forgets the profile on sign-out", () => {
     await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
 
     expect(localStorage.getItem(tabsStorageKey(profile))).not.toBeNull();
+  });
+
+  it("clears the profile secure session on sign-out even when signOut rejects offline", async () => {
+    const user = userEvent.setup();
+    const onClearSession = vi.fn(async () => {});
+    const { auth } = setup({ onClearSession });
+    await screen.findByText("workspace area");
+    vi.mocked(auth.client.signOut).mockRejectedValueOnce(new Error("offline"));
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(auth.client.signOut).toHaveBeenCalledTimes(1);
+    expect(onClearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a visible warning on SignInScreen when clearing the OS keychain fails during sign-out", async () => {
+    const user = userEvent.setup();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onClearSession = vi.fn(async () => {
+      throw new Error("keychain locked");
+    });
+    setup({ onClearSession });
+    await screen.findByText("workspace area");
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/failed to clear your saved session from the OS keychain/i);
+    expect(alert).toHaveTextContent(/keychain locked/i);
+    expect(consoleSpy).toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
+
+  it("unseals the session store when submitting SignInScreen after sign-out", async () => {
+    const user = userEvent.setup();
+    const persistence = createMemoryAuthSessionPersistence();
+    const sessionStore = createAuthSessionStore("default", { persistence });
+    await sessionStore.hydrate();
+    await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"old"}');
+    await sessionStore.flush();
+
+    setup({ sessionStore });
+    await screen.findByText("workspace area");
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(sessionStore.getSnapshot().sealed).toBe(true);
+
+    // Late in-flight write while on SignInScreen is dropped.
+    await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"stale"}');
+    expect(sessionStore.storage.getItem("rumik-auth-default_cookie")).toBeNull();
+
+    // Submitting sign-in calls allowWrites() before signIn.email runs.
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await screen.findByText("workspace area");
+    expect(sessionStore.getSnapshot().sealed).toBe(false);
+  });
+
+  it("shows a keychain unavailable warning with a Retry keychain button when hydration failed and clears it once retry succeeds", async () => {
+    const user = userEvent.setup();
+    let locked = true;
+    const persistence: AuthSessionPersistence = {
+      get: async () => {
+        if (locked) throw new Error("Secret Service not running");
+        return null;
+      },
+      set: async () => {},
+      clear: async () => {},
+    };
+    const sessionStore = createAuthSessionStore("default", { persistence });
+    await expect(sessionStore.hydrate()).rejects.toThrow("Secret Service not running");
+
+    setup({ session: SIGNED_OUT, sessionStore });
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/OS keychain is unavailable or locked/i);
+    expect(alert).toHaveTextContent(/Secret Service not running/i);
+
+    const retryButton = screen.getByRole("button", { name: "Retry keychain" });
+    locked = false;
+    await user.click(retryButton);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(sessionStore.getSnapshot().hydrationState).toBe("ready");
+  });
+
+  it("surfaces a visible warning banner while signed in when session persistence fails", async () => {
+    const persistence: AuthSessionPersistence = {
+      get: async () => null,
+      set: async () => {
+        throw new Error("keychain write denied");
+      },
+      clear: async () => {},
+    };
+    const sessionStore = createAuthSessionStore("default", {
+      persistence,
+      onPersistenceError: () => {},
+    });
+    await sessionStore.hydrate();
+
+    setup({ sessionStore });
+    await screen.findByText("workspace area");
+
+    await act(async () => {
+      await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"fresh"}');
+      await sessionStore.flush();
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Could not save your session to the OS keychain/i);
+    expect(alert).toHaveTextContent(/keychain write denied/i);
+  });
+
+  it("keeps the workspace mounted while the keychain banner appears and disappears", async () => {
+    let failWrites = true;
+    const persistence: AuthSessionPersistence = {
+      get: async () => null,
+      set: async () => {
+        if (failWrites) throw new Error("keychain write denied");
+      },
+      clear: async () => {},
+    };
+    const sessionStore = createAuthSessionStore("default", {
+      persistence,
+      onPersistenceError: () => {},
+    });
+    await sessionStore.hydrate();
+
+    const { openStore } = setup({ sessionStore });
+    const marker = await screen.findByText("workspace area");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"one"}');
+      await sessionStore.flush();
+    });
+    await screen.findByRole("alert");
+    // The same DOM node and a single replica open: the banner did not remount the provider.
+    expect(screen.getByText("workspace area")).toBe(marker);
+
+    failWrites = false;
+    await act(async () => {
+      await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"two"}');
+      await sessionStore.flush();
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+
+    expect(screen.getByText("workspace area")).toBe(marker);
+    expect(openStore).toHaveBeenCalledTimes(1);
   });
 
   it("confirms before removing local data that has unsynced changes, then clears the store", async () => {

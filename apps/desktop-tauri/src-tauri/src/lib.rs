@@ -1,4 +1,5 @@
 mod ade;
+mod auth_session;
 mod bindings;
 mod error;
 #[cfg(target_os = "macos")]
@@ -29,6 +30,7 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
 
             app.manage(replica::Replicas::default());
+            app.manage(auth_session::AuthSessionStore::os_keyring());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
             app.manage(mirror::MirrorStore::load(config_dir.join("mirror.json")));
 

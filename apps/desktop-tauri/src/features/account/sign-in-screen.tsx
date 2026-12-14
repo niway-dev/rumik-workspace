@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { RumikMark } from "@rumik/web-ui";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -26,10 +26,14 @@ export function SignInScreen({
   authClient,
   webUrl,
   onSignedIn,
+  onBeforeSignIn,
+  notice,
 }: {
   authClient: SignInClient;
   webUrl: string;
   onSignedIn: () => void;
+  onBeforeSignIn?: () => void;
+  notice?: ReactNode;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,6 +45,7 @@ export function SignInScreen({
     setBusy(true);
     setError(null);
     try {
+      onBeforeSignIn?.();
       const result = await authClient.signIn.email({ email, password });
       if (result.error) setError(messageFor(result.error));
       else onSignedIn();
@@ -57,6 +62,7 @@ export function SignInScreen({
         <RumikMark size={22} />
       </span>
       <Card title="Sign in" description="Use the account you created on the web.">
+        {notice}
         <form className={styles.form} onSubmit={(event) => void submit(event)}>
           <label className={styles.field}>
             Email
