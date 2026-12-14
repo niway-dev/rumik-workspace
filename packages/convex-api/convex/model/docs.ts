@@ -7,9 +7,11 @@ import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadFolder, requireDocScope } from "./docFolders";
-import { recordDocRevision } from "./docBodies";
+import { rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+
+const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
 
 type DocRow = Doc<"docs">;
 export type DocStatus = DocRow["status"];
@@ -58,7 +60,7 @@ function scopeWritable(access: Access, doc: DocRow): boolean {
   }
 }
 
-async function toDocView(ctx: ReadCtx, access: Access, doc: DocRow): Promise<DocView> {
+export async function toDocView(ctx: ReadCtx, access: Access, doc: DocRow): Promise<DocView> {
   const level: DocAccessLevel = scopeWritable(access, doc)
     ? "write"
     : (await grantRoleOf(ctx, access, doc)) === "edit"
@@ -411,6 +413,14 @@ async function moveDocScope(
   return { rev };
 }
 
+type MoveHooks = {
+  /**
+   * Runs once a scope change is certain, before it writes: `docs:moveDoc` flushes and closes a live
+   * OT session here, so the session never outlives the scope its editors were checked against.
+   */
+  beforeScopeChange?: () => Promise<void>;
+};
+
 /**
  * Moves a doc to another folder, and (a member only) to another shared scope (`ws` or a team).
  * Leaving a team scope revokes the doc's grants and clears the `specDocId` links that can no
@@ -425,6 +435,7 @@ export async function moveDoc(
     folderId?: string | null;
     toScopeKey?: string;
   },
+  hooks: MoveHooks = {},
 ): Promise<{ rev: number }> {
   const doc = await loadDoc(ctx, access, input.docId);
   requireDocWrite(access, doc);
@@ -486,14 +497,23 @@ export async function moveDoc(
 
   const meta = operationMeta(access, input.operationId);
   if (scopeChanges) {
+    // A live session is flushed into the body and closed: its state is keyed by the old `otEpoch`
+    // and `materializeOt` would keep writing as the old scope's last editor.
+    if (doc.otSession !== undefined) await hooks.beforeScopeChange?.();
     const { rev } = await moveDocScope(
       ctx,
       access,
       doc,
       toScope,
       {
-        set: folderId === undefined ? {} : { folderId },
-        cleared: folderId === undefined ? ["folderId"] : [],
+        set: {
+          ...(folderId === undefined ? {} : { folderId }),
+          ...(doc.otSession === undefined ? {} : { otEpoch: doc.otEpoch + 1 }),
+        },
+        cleared: [
+          ...(folderId === undefined ? ["folderId"] : []),
+          ...(doc.otSession === undefined ? [] : ["otSession"]),
+        ],
       },
       meta,
     );
@@ -662,11 +682,19 @@ async function runPublish(
     meta,
   );
 
-  // 3. One clean revision of the body as it stands.
+  // 3. One clean revision of the body as it stands, and links rebuilt for its new readers: the
+  // draft era's `docLinks` may name the author's other private drafts.
   const body = await ctx.db
     .query("bodies")
     .withIndex("by_root", (q) => q.eq("rootId", doc.id))
     .first();
+  await rebuildDocLinks(
+    ctx,
+    access,
+    doc,
+    body === null ? EMPTY_CONTENT : (JSON.parse(body.contentJson) as unknown),
+    { hidePrivateTargets: true },
+  );
   if (body !== null) {
     await recordDocRevision(
       ctx,
@@ -740,6 +768,20 @@ export async function listBacklinks(
 ): Promise<
   PageResult<{ docId: string; docKey: string; title: string; targetKey: string; label?: string }>
 > {
+  // The target must be readable: a link row's `targetId` outlives the reader's right to see it.
+  const targetDoc = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.targetId))
+    .first();
+  const target =
+    targetDoc ??
+    (await ctx.db
+      .query("issues")
+      .withIndex("by_logical_id", (q) => q.eq("id", input.targetId))
+      .first());
+  if (target === null || target.workspaceId !== access.workspaceId) {
+    return { page: [], isDone: true, continueCursor: "" };
+  }
   const result = await ctx.db
     .query("docLinks")
     .withIndex("by_ws_target", (q) =>

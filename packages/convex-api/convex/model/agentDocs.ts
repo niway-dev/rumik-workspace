@@ -1,10 +1,11 @@
-import { scopeKey } from "@rumik/domain/scope";
+import { isScopeKey, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { parseIssueKey } from "../lib/issueKey";
+import { requireKeyScope } from "./access";
 import { getBody, saveBody } from "./children";
-import { createDoc, getDoc, updateDoc, type DocAccessLevel, type DocView } from "./docs";
+import { createDoc, getDoc, toDocView, updateDoc, type DocAccessLevel, type DocView } from "./docs";
 import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
 
 // The model functions behind the `/agent/v1/docs.*` routes (Layer 7.5, Decision 12): `docs.list`,
@@ -127,15 +128,18 @@ export async function listDocsForAgent(
 
   const byId = new Map<string, DocView>();
   for (const scope of scopes) {
-    const rows = await ctx.db
+    // The policy db already hides what the key cannot read, so a row converts directly. Archived
+    // rows are skipped before they count: a scope full of archived docs must not hide the live ones.
+    let live = 0;
+    for await (const row of ctx.db
       .query("docs")
       .withIndex("by_ws_scope", (q) =>
         q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
-      )
-      .take(MAX_DOCS_PER_SOURCE);
-    for (const row of rows) {
-      const view = await getDoc(ctx, access, { docId: row.id });
-      if (view !== null) byId.set(view.id, view);
+      )) {
+      if (row.archivedAt !== undefined) continue;
+      byId.set(row.id, await toDocView(ctx, access, row));
+      live += 1;
+      if (live >= MAX_DOCS_PER_SOURCE) break;
     }
   }
   for (const view of await grantedDocs(ctx, access)) {
@@ -260,6 +264,16 @@ export async function createDocForAgent(
   },
 ): Promise<AgentDocCreateResult> {
   const { scopeKey: target, body, ...fields } = input;
+  if (target !== undefined && !isScopeKey(target)) {
+    throw appError("VALIDATION", "scopeKey must be ws, team:<id> or user:<id>", {
+      field: "scopeKey",
+    });
+  }
+  if (body?.operationId === input.operationId) {
+    throw appError("VALIDATION", "body.operationId must differ from operationId", {
+      field: "body",
+    });
+  }
   const live = requirePublishKey(access) && target !== undefined && target.startsWith("team:");
   if (
     target !== undefined &&
@@ -354,6 +368,11 @@ export async function updateDocForAgent(
     );
   }
   if (view.access === "view") throw appError("FORBIDDEN", "No write access to this document");
+  // The route needs `drafts:write`: enough for the agent's own `user:` draft. A live `team:` doc or
+  // an `edit`-granted one changes what teammates see, so it also needs `publish`.
+  if (!(view.scopeKey.startsWith("user:") && view.access === "write")) {
+    requireKeyScope(access, "publish");
+  }
   if (input.patch !== undefined && view.access !== "write") {
     // A grant opens the body only (`model/docs.ts` field guard).
     throw appError("FORBIDDEN", "A shared document's properties are changed by its own team");

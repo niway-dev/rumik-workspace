@@ -6,7 +6,7 @@ export type DocStatus = (typeof DOC_STATUSES)[number];
 export const MAX_TAGS = 12;
 export const MAX_TAG_LENGTH = 32;
 export const MAX_TITLE_LENGTH = 200;
-export const MAX_ICON_LENGTH = 16;
+export const MAX_ICON_LENGTH = 32;
 
 /** The typed fields of a document's frontmatter; every one is optional. */
 export type DocFrontmatterFields = {
@@ -31,7 +31,7 @@ type TypedKey = (typeof TYPED_ORDER)[number];
 const TYPED = new Set<string>(TYPED_ORDER);
 
 const KEY_LINE = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*)|[ \t]*)$/;
-const DOC_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+const DOC_KEY = /^[A-Z][A-Z0-9]*-[1-9]\d*$/;
 const ICON_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
 // The same rule as the server's `validateDocIcon` (`@rumik/convex-api` `lib/docNames.ts`): keep both in step.
 const EMOJI_ICON =
@@ -132,10 +132,11 @@ function assign(
       fields.key = value;
       return;
     case "title":
-      if (value.trim() === "" || value.length > MAX_TITLE_LENGTH || /[\r\n]/.test(value)) {
+      // Trimmed first, like the server's `validateDocTitle`: the length rule is on what is stored.
+      if (value.trim() === "" || value.trim().length > MAX_TITLE_LENGTH || /[\r\n]/.test(value)) {
         fail(construct, line);
       }
-      fields.title = value;
+      fields.title = value.trim();
       return;
     case "icon":
       fields.icon = validateIcon(value, line);

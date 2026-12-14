@@ -801,3 +801,212 @@ describe("docs.publish (publish scope; team only, never ws)", () => {
     expect(body?.rev).toBe(1);
   });
 });
+
+describe("review hardening: body size, scopes, validation and long logs", () => {
+  const big = (n: number) => doc("x".repeat(n));
+
+  it("takes a document body over 64 KiB on docs.create and docs.update, but not on other routes", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "Large",
+      scopeKey: x.scopeA,
+      body: { operationId: newLogicalId(), content: big(100 * 1024) },
+    });
+    expect(created.status).toBe(200);
+    expect(created.json).toMatchObject({ docId, bodyRev: 1 });
+    const key = created.json.key as string;
+
+    const updated = await x.run("docs.update", {
+      key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: big(120 * 1024) },
+    });
+    expect(updated).toMatchObject({ status: 200, json: { bodyRev: 2 } });
+
+    // Every other route keeps the 64 KiB cap.
+    const issue = await x.run("issues.create", {
+      operationId: newLogicalId(),
+      teamKey: "TMA",
+      title: "x".repeat(70 * 1024),
+    });
+    expect(issue.status).toBe(413);
+    // And the document routes have a cap of their own: a megabyte of padding is still too much.
+    const huge = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Huge",
+      scopeKey: x.scopeA,
+      body: { operationId: newLogicalId(), content: big(1300 * 1024) },
+    });
+    expect(huge.status).toBe(413);
+  });
+
+  it("lets a drafts:write key update its own draft, but not a live team doc, an edit grant or ws", async () => {
+    const x = await setup({ scopes: ["read", "drafts:write"] });
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "Mine",
+      scopeKey: x.scopeA,
+      body: { operationId: newLogicalId(), content: doc("first") },
+    });
+    expect(created.json).toMatchObject({ draft: true });
+    const key = created.json.key as string;
+    const updated = await x.run("docs.update", {
+      key,
+      operationId: newLogicalId(),
+      patch: { title: "Renamed" },
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("second") },
+    });
+    expect(updated).toMatchObject({ status: 200, json: { bodyRev: 2 } });
+    expect((await x.body(x.alice, docId))?.content).toEqual(doc("second"));
+
+    const live = await x.create(x.alice, x.scopeA, "Live team doc", "live");
+    const onLive = await x.run("docs.update", {
+      key: live.key,
+      operationId: newLogicalId(),
+      patch: { title: "Hacked" },
+    });
+    expect(onLive.status).toBe(403);
+    expect(onLive.json.error.data).toMatchObject({ reason: "scope" });
+
+    const shared = await x.create(x.bob, x.scopeB, "Shared", "one");
+    await x.grant(x.bob, shared.docId, x.s.teamA, "edit");
+    const onGrant = await x.run("docs.update", {
+      key: shared.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("one", "two") },
+    });
+    expect(onGrant.status).toBe(403);
+    expect(onGrant.json.error.data).toMatchObject({ reason: "scope" });
+
+    const ws = await x.create(x.olivia, "ws", "Handbook", "ws body");
+    const onWs = await x.run("docs.update", {
+      key: ws.key,
+      operationId: newLogicalId(),
+      patch: { title: "Hacked" },
+    });
+    expect(onWs.status).toBe(403);
+    expect(onWs.json.error.data).toMatchObject({ reason: "agent" });
+    expect((await x.body(x.alice, live.docId))?.content).toEqual(doc("live"));
+  });
+
+  it("refuses a malformed scopeKey and a body.operationId equal to the operationId on docs.create", async () => {
+    const x = await setup();
+    for (const scopeKey of ["nonsense", "team:", "user:", "ws:extra", ""]) {
+      const result = await x.run("docs.create", {
+        operationId: newLogicalId(),
+        docId: newLogicalId(),
+        title: "Bad scope",
+        scopeKey,
+      });
+      expect(result.status, scopeKey).toBe(400);
+      expect(result.json.error).toMatchObject({ code: "VALIDATION", data: { field: "scopeKey" } });
+    }
+    const operationId = newLogicalId();
+    const same = await x.run("docs.create", {
+      operationId,
+      docId: newLogicalId(),
+      title: "Same ids",
+      scopeKey: x.scopeA,
+      body: { operationId, content: doc("x") },
+    });
+    expect(same.status).toBe(400);
+    expect(same.json.error).toMatchObject({ code: "VALIDATION", data: { field: "body" } });
+    const rows = await x.t.run((ctx) => ctx.db.query("docs").collect());
+    expect(rows).toHaveLength(0);
+  });
+
+  it("merges an agent edit over a live log of more than 100 delta rows, and sees a late conflicting edit", async () => {
+    const x = await setup();
+    const spec = await x.create(x.alice, x.scopeA, "Long log", "alpha");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, {
+      ...x.w,
+      docId: spec.docId,
+    });
+    let version = 1;
+    const lines: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      const steps = appendParagraph(doc("alpha", ...lines), `line ${i}`);
+      await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId: spec.docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps,
+      });
+      version += steps.length;
+      lines.push(`line ${i}`);
+    }
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA") },
+    });
+    // The agent rewrote the first paragraph and left the 105 appended lines alone.
+    expect(merged).toMatchObject({ status: 200, json: { merged: true } });
+    expect(
+      await x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId: spec.docId, otEpoch }),
+    ).toBeGreaterThan(version);
+
+    // An edit of the first block that lands after those rows still collides with the agent's.
+    const second = await x.create(x.alice, x.scopeA, "Late conflict", "alpha");
+    const entered = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId: second.docId });
+    let v = 1;
+    const seen: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      const steps = appendParagraph(doc("alpha", ...seen), `row ${i}`);
+      await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId: second.docId,
+        otEpoch: entered.otEpoch,
+        version: v,
+        clientId: "a",
+        steps,
+      });
+      v += steps.length;
+      seen.push(`row ${i}`);
+    }
+    const edit = new Transform(Node.fromJSON(editorSchema, doc("alpha", ...seen)));
+    edit.replaceWith(1, 6, editorSchema.text("HUMAN"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: second.docId,
+      otEpoch: entered.otEpoch,
+      version: v,
+      clientId: "a",
+      steps: stepsOf(edit),
+    });
+    const conflict = await x.run("docs.update", {
+      key: second.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("AGENT") },
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.json.error.data).toMatchObject({ reason: "MERGE_CONFLICT" });
+  });
+
+  it("does not let archived docs starve live ones in docs.list", async () => {
+    const x = await setup();
+    const archived: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const made = await x.create(x.alice, x.scopeA, `Gone ${i}`);
+      await x.alice.mutation(api.docs.archiveDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId: made.docId,
+      });
+      archived.push(made.key);
+    }
+    const live = await x.create(x.alice, x.scopeA, "Still here");
+    const list = await x.run("docs.list", { scopeKey: x.scopeA });
+    const keys = list.json.docs.map((row: Json) => row.key);
+    expect(keys).toEqual([live.key]);
+    for (const key of archived) expect(keys).not.toContain(key);
+  });
+});

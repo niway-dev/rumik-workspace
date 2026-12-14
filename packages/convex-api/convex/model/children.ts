@@ -93,6 +93,13 @@ async function requireRootWrite(
   }
 }
 
+/** An archived doc takes no more writes (`updateDoc`, `moveDoc`, the OT session and agents refuse it too). */
+function requireLiveRoot(kind: ChildRootKind, root: Root): void {
+  if (kind === "doc" && (root as Doc<"docs">).archivedAt !== undefined) {
+    throw appError("CONFLICT", "The document is archived");
+  }
+}
+
 /**
  * The pointer operation an earlier call with this `operationId` wrote, or `null`. It runs before
  * every other check, so a replay never fails on what the first call changed. Another caller's
@@ -256,6 +263,7 @@ export async function saveBody(
   }
   const root = await loadRoot(ctx, access, input);
   await requireRootWrite(ctx, access, input.rootKind, root);
+  requireLiveRoot(input.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
   const contentJson = serializeContent(input.content);
   if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
@@ -443,6 +451,7 @@ export async function addComment(
 
   const root = await loadRoot(ctx, access, input);
   await requireRootWrite(ctx, access, input.rootKind, root);
+  requireLiveRoot(input.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
   const body = validateCommentBody(input.body);
   if (input.parentCommentId !== undefined) {
@@ -487,6 +496,7 @@ export async function editComment(
   }
   const root = await loadRoot(ctx, access, { rootKind: comment.rootKind, rootId: comment.rootId });
   await requireRootWrite(ctx, access, comment.rootKind, root);
+  requireLiveRoot(comment.rootKind, root);
   if (comment.author.kind !== access.actor.kind || comment.author.id !== access.actor.id) {
     throw appError("FORBIDDEN", "Only the author can edit a comment");
   }
@@ -524,6 +534,7 @@ export async function deleteComment(
   if (!author || !(await canWriteRoot(ctx, access, comment.rootKind, root))) {
     throw appError("FORBIDDEN", "Only the author can delete a comment");
   }
+  requireLiveRoot(comment.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
 
   await appendCommentPointer(ctx, comment.rootKind, root, comment.id, input.operationId);

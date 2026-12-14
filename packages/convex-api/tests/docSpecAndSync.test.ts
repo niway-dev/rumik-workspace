@@ -244,7 +244,88 @@ describe("changeset doc operations (AC2)", () => {
         targetScopeKey: x.scopeA,
         patch: undefined,
       }),
-    ).rejects.toBeDefined();
+    ).rejects.toThrow(/Missing required field `patch`/);
+  });
+
+  it("refuses a contentJson that is not a JSON document, on create and update alike", async () => {
+    const x = await setup();
+    const id = await newChangeset(x);
+    const targetId = newLogicalId();
+    const garbage = ["not json", "{", "null", "[]", "42", '"doc"', "{}", '{"type":"paragraph"}'];
+    for (const contentJson of garbage) {
+      await expect(
+        append(x, id, {
+          opType: "create",
+          targetKind: "doc",
+          targetId,
+          targetScopeKey: x.scopeA,
+          patch: { docId: targetId, title: "Bad", contentJson },
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+      await expect(
+        append(x, id, {
+          opType: "update",
+          targetKind: "doc",
+          targetId,
+          targetScopeKey: x.scopeA,
+          baseRev: 1,
+          patch: { contentJson },
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
+    const view = await x.alice.query(api.changesets.getChangeset, { ...x.w, changesetId: id });
+    expect(view.ops).toHaveLength(0);
+  });
+
+  it("takes doc update and archive ops on a known base or an unknown one, never both or neither", async () => {
+    const x = await setup();
+    const id = await newChangeset(x);
+    const targetId = await x.doc(x.alice, x.scopeA);
+    const valid = JSON.stringify({ type: "doc", content: [{ type: "paragraph" }] });
+    const base = { targetKind: "doc", targetId, targetScopeKey: x.scopeA };
+    await append(x, id, { ...base, opType: "update", baseRev: 1, patch: { contentJson: valid } });
+    await append(x, id, {
+      ...base,
+      opType: "update",
+      unknownBase: true,
+      patch: { title: "Renamed", contentJson: valid },
+    });
+    await append(x, id, { ...base, opType: "archive", baseRev: 1, patch: {} });
+    await append(x, id, { ...base, opType: "archive", unknownBase: true, patch: {} });
+    const view = await x.alice.query(api.changesets.getChangeset, { ...x.w, changesetId: id });
+    expect(view.ops).toHaveLength(4);
+
+    const refused = [
+      { ...base, opType: "update", patch: { title: "x" } },
+      { ...base, opType: "update", baseRev: 1, unknownBase: true, patch: { title: "x" } },
+      { ...base, opType: "update", baseRev: 0, patch: { title: "x" } },
+      { ...base, opType: "archive", patch: {} },
+      { ...base, opType: "archive", baseRev: 1, patch: { title: "x" } },
+      { ...base, opType: "create", baseRev: 1, patch: { docId: targetId, title: "x" } },
+    ];
+    for (const op of refused) {
+      await expect(append(x, id, op)).rejects.toMatchObject(code("VALIDATION"));
+    }
+  });
+
+  it("takes a workspace-scope doc op from any member, and refuses it for an issue or a draft scope", async () => {
+    const x = await setup();
+    const targetId = newLogicalId();
+    const op = {
+      opType: "create",
+      targetKind: "doc",
+      targetId,
+      targetScopeKey: "ws",
+      patch: { docId: targetId, title: "Handbook" },
+    };
+    const mine = await newChangeset(x);
+    await append(x, mine, op);
+    await expect(
+      append(x, mine, { ...op, targetKind: "issue", patch: { title: "x" } }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    await expect(append(x, mine, { ...op, targetScopeKey: "not-a-scope" })).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
   });
 
   it("refuses a body larger than 512 KB and a doc op in a scope the caller does not write", async () => {

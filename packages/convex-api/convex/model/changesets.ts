@@ -136,8 +136,26 @@ const DOC_UPDATE_FIELDS: Record<string, FieldSpec> = {
 
 function checkDocContent(patch: Record<string, unknown>): void {
   const json = patch.contentJson;
-  if (typeof json === "string" && new TextEncoder().encode(json).length > MAX_BODY_BYTES) {
+  if (typeof json !== "string") return;
+  if (new TextEncoder().encode(json).length > MAX_BODY_BYTES) {
     throw appError("VALIDATION", "patch.contentJson is larger than 512 KB", { field: "patch" });
+  }
+  // The text becomes a doc body at publish: it must be a JSON object of `type: "doc"`, not garbage.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw appError("VALIDATION", "patch.contentJson must be JSON text", { field: "patch" });
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    (parsed as { type?: unknown }).type !== "doc"
+  ) {
+    throw appError("VALIDATION", 'patch.contentJson must be a document of type "doc"', {
+      field: "patch",
+    });
   }
 }
 

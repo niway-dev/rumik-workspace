@@ -40,6 +40,8 @@ describe("validateFolderName", () => {
     "CON",
     "con",
     "Nul.txt",
+    "nul .txt",
+    "aux  .md",
     "COM1",
     "lpt9",
     "x".repeat(81),
@@ -91,10 +93,10 @@ describe("validateDocTags", () => {
 });
 
 describe("validateDocIcon", () => {
-  it.each(["file-text", "📘"])("accepts %j", (icon) => {
+  it.each(["file-text", "📘", "x".repeat(32)])("accepts %j", (icon) => {
     expect(validateDocIcon(icon)).toBe(icon);
   });
-  it.each(["", "two words", "x".repeat(17), "📘📘", "Bad_Token"])("refuses %j", (icon) => {
+  it.each(["", "two words", "x".repeat(33), "📘📘", "Bad_Token"])("refuses %j", (icon) => {
     expect(code(() => validateDocIcon(icon))).toBe("VALIDATION");
   });
 });

@@ -33,6 +33,13 @@ describe("typed document frontmatter", () => {
     expect(parsed.fields.tags).toEqual(["one", "two"]);
   });
 
+  it("trims the title before the length check, like the server", () => {
+    const padded = ` ${"x".repeat(200)} `;
+    expect(parseDocFrontmatter(`title: "${padded}"`).fields.title).toBe("x".repeat(200));
+    expect(parseDocFrontmatter(`icon: ${"x".repeat(32)}`).fields.icon).toBe("x".repeat(32));
+    expect(parseDocFrontmatter("key: DOC-10").fields.key).toBe("DOC-10");
+  });
+
   it("treats null as an empty document", () => {
     expect(parseDocFrontmatter(null)).toEqual({ fields: {}, extra: [] });
   });
@@ -67,6 +74,10 @@ describe("typed document frontmatter", () => {
     ["tags: [Bad Tag!]", "frontmatter:tags"],
     ["title: ''", "frontmatter:title"],
     ["key: lower-1", "frontmatter:key"],
+    ["key: DOC-0", "frontmatter:key"],
+    ["key: DOC-007", "frontmatter:key"],
+    [`title: "${"x".repeat(201)}"`, "frontmatter:title"],
+    [`icon: ${"x".repeat(33)}`, "frontmatter:icon"],
     ["status: draft\nstatus: draft", "frontmatter:duplicate"],
     ["title: [unterminated", "frontmatter:title"],
     ["\ttabbed: 1", "frontmatter:syntax"],

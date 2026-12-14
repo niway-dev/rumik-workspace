@@ -7,6 +7,7 @@ import type { Access } from "./guard";
 import {
   errorResponse,
   okResponse,
+  MAX_AGENT_DOC_BODY_BYTES,
   parseAgentRequest,
   rateLimitedResponse,
 } from "./agentTransport";
@@ -21,6 +22,8 @@ export type AgentRouteDef = {
   name: string;
   /** The key scope the route needs (`any`: every valid key). The single source of that fact. */
   scope: AgentRouteScope;
+  /** The request body cap in bytes; 64 KiB when absent (the doc routes carry whole bodies). */
+  maxBodyBytes?: number;
   /** `<module>:<export>` of the internal handler, the form the AC7 test compares. */
   handlerName: string;
   /** The `model/*` functions the handler calls, as keys of `FUNCTION_CLASSES`; none may be governance. */
@@ -212,6 +215,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     name: "docs.create",
     kind: "write",
     scope: "drafts:write",
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.docsCreate,
     handlerName: "agentApi:docsCreate",
     models: [
@@ -223,7 +227,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "docs.update",
     kind: "write",
-    scope: "publish",
+    scope: "drafts:write",
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.docsUpdate,
     handlerName: "agentApi:docsUpdate",
     models: [
@@ -267,7 +272,10 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
     path: `/agent/v1/${def.name}`,
     method: "POST",
     handler: httpAction(async (ctx, request) => {
-      const parsed = await parseAgentRequest(request);
+      const parsed = await parseAgentRequest(
+        request,
+        def.maxBodyBytes === undefined ? {} : { maxBodyBytes: def.maxBodyBytes },
+      );
       if (!parsed.ok) return parsed.response;
       const { keyHash, source, body } = parsed;
       const args = { ...body, keyHash, source };

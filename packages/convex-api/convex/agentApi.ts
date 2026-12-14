@@ -437,7 +437,7 @@ export const docsPublish = agentMutation({
         toScopeKey: args.toScopeKey,
         ...(args.folderId === undefined ? {} : { folderId: args.folderId }),
       },
-      { beforeWrite: () => flushOtSession(ctx, doc.id) },
+      { beforeWrite: () => flushOtSession(ctx, doc.id, { forPublish: true }) },
     );
   },
 });
