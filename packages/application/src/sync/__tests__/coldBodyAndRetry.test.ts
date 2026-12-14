@@ -137,6 +137,22 @@ describe("openBodySession", () => {
     expect(online.events).toEqual([{ body: null, stale: false }]);
   });
 
+  it("reports a rejected replica read as a TransportError instead of dying silently", async () => {
+    const h = harness();
+    await seedBody(h, { headRev: 3, head: 3 });
+    vi.spyOn(h.store, "getRow").mockRejectedValue(new Error("disk is gone"));
+    const { events, errors, handlers } = listen();
+
+    h.engine.openBodySession("i1", handlers);
+    await h.settle();
+    await h.advance(1_000);
+
+    expect(events).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(TransportError);
+    expect(errors[0]).toMatchObject({ code: "INTERNAL", message: "disk is gone" });
+  });
+
   describe("the 150 ms freshness window", () => {
     it("delivers the stale body at 150 ms, then the fresh one when the fetch ends", async () => {
       const h = harness();
@@ -406,6 +422,56 @@ describe("openBodySession", () => {
       expect(again.events).toEqual([{ body: FRESH, stale: false }]);
     });
 
+    it("resumes a mounted subscriber when the engine starts again", async () => {
+      const h = harness();
+      await seedBody(h, { headRev: 3, head: 5 });
+      const reply = deferred<unknown>();
+      h.transport.onQuery = () => reply.promise;
+      const { events, errors, handlers } = listen();
+      const applyBatch = vi.spyOn(h.store, "applyBatch");
+
+      h.engine.openBodySession("i1", handlers);
+      await h.settle();
+      await h.advance(100);
+      h.engine.stop();
+      reply.resolve(SERVER_BODY);
+      await h.advance(60_000);
+      // The stopped session delivers and writes nothing, however late its request settles.
+      expect(events).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(applyBatch).not.toHaveBeenCalled();
+
+      h.engine.start();
+      await h.settle();
+      await h.advance(0);
+
+      expect(events).toEqual([{ body: FRESH, stale: false }]);
+      expect(errors).toEqual([]);
+      expect(h.transport.queries).toHaveLength(2);
+    });
+
+    it("does not resume a subscriber that closed while the engine was stopped", async () => {
+      const h = harness();
+      await seedBody(h, { headRev: 3, head: 5 });
+      h.transport.onQuery = () => SERVER_BODY;
+      const { events, errors, handlers } = listen();
+
+      const opened = h.engine.openBodySession("i1", handlers);
+      await h.settle();
+      await h.advance(0);
+      const delivered = events.length;
+      const queried = h.transport.queries.length;
+      h.engine.stop();
+      opened.close();
+      h.engine.start();
+      await h.settle();
+      await h.advance(60_000);
+
+      expect(events).toHaveLength(delivered);
+      expect(errors).toEqual([]);
+      expect(h.transport.queries).toHaveLength(queried);
+    });
+
     it("keeps openBody from writing the answer of a request that outlived it", async () => {
       const h = harness();
       await warmCurrent(h.store, 1, { "team:A": 1 });
@@ -553,17 +619,59 @@ describe("recoverable failures", () => {
     expect(h.transport.pulls).toHaveLength(4);
   });
 
-  it("retries at once for a retryAfterMs of 0", async () => {
+  it.each([0, 50])(
+    "never retries sooner than the backoff for a retryAfterMs of %i",
+    async (hint) => {
+      const h = await ready();
+      h.transport.onPull = () => {
+        throw new TransportError("MIGRATING", "moving", hint);
+      };
+      await h.engine.syncOnce();
+      expect(h.transport.pulls).toHaveLength(1);
+
+      // First retry: the 1 s base backoff, not the hint.
+      await h.advance(0);
+      await h.advance(999);
+      expect(h.transport.pulls).toHaveLength(1);
+      await h.advance(1);
+      await h.engine.idle();
+      expect(h.transport.pulls).toHaveLength(2);
+
+      // Second retry: 2 s.
+      await h.advance(1_999);
+      expect(h.transport.pulls).toHaveLength(2);
+      await h.advance(1);
+      await h.engine.idle();
+      expect(h.transport.pulls).toHaveLength(3);
+    },
+  );
+
+  it("starts the backoff over after an offline round", async () => {
     const h = await ready();
-    let failures = 1;
+    let failing = true;
     h.transport.onPull = () => {
-      if (failures-- > 0) throw new TransportError("MIGRATING", "moving", 0);
+      if (failing) throw new TransportError("SERVICE_UNAVAILABLE", "down");
       return emptyPull(1, ["team:A"]);
     };
     await h.engine.syncOnce();
-    await h.advance(0);
+    await h.advance(1_000);
     await h.engine.idle();
     expect(h.transport.pulls).toHaveLength(2);
+    // The next retry would wait 4 s (attempt 2).
+
+    h.transport.online = false;
+    await h.engine.syncOnce();
+    expect(h.engine.getStatus().state).toBe("offline");
+    h.transport.online = true;
+    await h.engine.syncOnce();
+    const before = h.transport.pulls.length;
+    expect(h.engine.getStatus().state).toBe("error");
+
+    await h.advance(999);
+    expect(h.transport.pulls).toHaveLength(before);
+    await h.advance(1);
+    await h.engine.idle();
+    expect(h.transport.pulls).toHaveLength(before + 1);
   });
 
   it("cancels the scheduled retry on stop()", async () => {

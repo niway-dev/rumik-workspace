@@ -101,6 +101,8 @@ describe("desktop sync provider", () => {
       expect(await screen.findByText(`replica failed: ${code}`)).toBeInTheDocument();
       expect(screen.getByText(guidance)).toBeInTheDocument();
       expect(screen.queryByText(/newer version of Rumik/)).toBeNull();
+      // Signing out ends the session; it does not delete the local file, so the card never says so.
+      expect(screen.queryByText(/sign out to remove/i)).toBeNull();
       view.unmount();
     }
   });
@@ -113,6 +115,7 @@ describe("desktop sync provider", () => {
     });
     expect(await screen.findByText("boom")).toBeInTheDocument();
     expect(screen.getByText(/Try again/)).toBeInTheDocument();
+    expect(screen.queryByText(/sign out to remove/i)).toBeNull();
     expect(screen.queryByText(/newer version of Rumik/)).toBeNull();
   });
 

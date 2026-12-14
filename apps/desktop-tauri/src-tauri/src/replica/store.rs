@@ -81,8 +81,9 @@ impl ReplicaStore {
     pub fn open(path: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
         // Another connection (a second window, a backup tool) may hold the write lock: wait for
-        // it up to this long instead of failing at once with SQLITE_BUSY. Set first, so the
-        // journal-mode switch below is covered too.
+        // it up to this long instead of failing with SQLITE_BUSY. This pins rusqlite's own 5 s
+        // default explicitly, so the wait does not depend on the crate's default. Set first, so
+        // the journal-mode switch below is covered too.
         conn.busy_timeout(BUSY_TIMEOUT)?;
         refuse_newer(&conn)?;
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.

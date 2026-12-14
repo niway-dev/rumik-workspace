@@ -53,9 +53,9 @@ function failureGuidance(failure: Error): string {
     case "FULL":
       return "The disk is full. Free some space, then try again.";
     case "CORRUPT":
-      return "The local data file is damaged. Sign out to remove it; your changes already synced are safe on the server.";
+      return "The local data file looks damaged and could not be opened. Changes already synced are safe on the server. Try again, or remove the local replica folder from the app data folder.";
     default:
-      return "Try again. If it keeps failing, sign out to remove the local data and sign in again.";
+      return "Try again. If it keeps failing, sign out to switch accounts, or remove the local replica folder from the app data folder.";
   }
 }
 

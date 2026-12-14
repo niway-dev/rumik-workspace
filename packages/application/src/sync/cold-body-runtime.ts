@@ -10,7 +10,9 @@
  *
  * One runtime owns one *session scope*. Every fiber it forks (a body fetch, a freshness race, a
  * grace timer, a retry timer) lives in that scope, so `reset()` (the engine's `stop()`) interrupts
- * all of them at once and opens a fresh scope for the next use. Time is Effect's `Clock`, so a
+ * all of them at once and opens a fresh scope for the next use. A subscriber still mounted at that
+ * moment is not dropped: it is kept paused (nothing is delivered to it) and `resume()` (the
+ * engine's `start()`) re-attaches it, so a view survives a stop/start of the engine. Time is Effect's `Clock`, so a
  * test that supplies `TestClock.layer()` moves every 150 ms, 15 s and backoff timer by hand.
  */
 import { Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from "effect";
@@ -74,8 +76,13 @@ export type ColdRuntime = {
     rootId: string,
     handlers: OpenBodySessionHandlers,
   ): { close(): void };
-  /** Interrupts every fiber, forgets every session and starts a fresh scope: the engine's `stop()`. */
+  /**
+   * Interrupts every fiber, forgets every session and starts a fresh scope: the engine's `stop()`.
+   * Subscribers that are still open are kept paused until `close()` or `resume()`.
+   */
   reset(): void;
+  /** Re-attaches the subscribers a `reset()` paused and still open: the engine's `start()`. */
+  resume(): void;
   /** Releases the runtime for good. */
   dispose(): Promise<void>;
 };
@@ -83,9 +90,13 @@ export type ColdRuntime = {
 type FetchOutcome = { ok: true; value: FetchedBody } | { ok: false; error: TransportError };
 
 type Subscriber = {
+  source: ColdBodySource;
+  rootId: string;
   handlers: OpenBodySessionHandlers;
   open: boolean;
   fiber: Fiber.Fiber<void> | null;
+  /** The session it is attached to; `null` while paused by a `reset()`. */
+  entry: Entry | null;
 };
 
 /** A body kept in memory for the grace window when the replica did not keep it (scope not held). */
@@ -111,6 +122,8 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
   let scope = Scope.makeUnsafe();
   let generation = 0;
   const entries = new Map<string, Entry>();
+  /** Open subscribers that a `reset()` interrupted: kept until they close or `resume()` runs. */
+  const paused = new Set<Subscriber>();
 
   /** Forks `effect` in the current session scope. */
   function fork<A>(effect: Effect.Effect<A>): Fiber.Fiber<A> {
@@ -142,6 +155,14 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
     const closing = scope;
     scope = Scope.makeUnsafe();
     generation += 1;
+    for (const entry of entries.values()) {
+      for (const subscriber of entry.subscribers) {
+        if (!subscriber.open) continue;
+        subscriber.fiber = null;
+        subscriber.entry = null;
+        paused.add(subscriber);
+      }
+    }
     entries.clear();
     // Closing the scope interrupts every fiber forked in it.
     void managed.runFork(Scope.close(closing, Exit.void));
@@ -150,6 +171,8 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
   // ---- body sessions ------------------------------------------------------------------------
 
   function release(entry: Entry): void {
+    // A reopen that raced the grace timer keeps the session.
+    if (entry.subscribers.size > 0) return;
     if (entries.get(entry.rootId) === entry) entries.delete(entry.rootId);
     interrupt(entry.fetch);
     interrupt(entry.grace);
@@ -222,8 +245,22 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
     };
 
     return Effect.gen(function* () {
-      const { cached, localHead, head } = yield* Effect.promise(() => load(source, entry));
+      // A replica read that rejects is a failure of this session, never a defect of its fiber.
+      const loaded = yield* Effect.tryPromise({
+        try: () => load(source, entry),
+        catch: toTransportError,
+      }).pipe(
+        Effect.match({
+          onFailure: (error) => ({ ok: false as const, error }),
+          onSuccess: (value) => ({ ok: true as const, value }),
+        }),
+      );
       if (!live()) return;
+      if (!loaded.ok) {
+        yield* fail(loaded.error);
+        return;
+      }
+      const { cached, localHead, head } = loaded.value;
 
       if (cached !== null && localHead >= head) {
         yield* emit({ body: cached, stale: false });
@@ -265,11 +302,9 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
     });
   }
 
-  function openBodySession(
-    source: ColdBodySource,
-    rootId: string,
-    handlers: OpenBodySessionHandlers,
-  ): { close(): void } {
+  /** Attaches an open subscriber to the session of its root (made when there is none) and runs it. */
+  function attach(subscriber: Subscriber): void {
+    const { rootId } = subscriber;
     let entry = entries.get(rootId);
     if (entry === undefined) {
       entry = {
@@ -282,21 +317,46 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
       };
       entries.set(rootId, entry);
     }
-    const session = entry;
     // A reopen inside the grace window keeps the session (and its fetch) instead of tearing it down.
-    interrupt(session.grace);
-    session.grace = null;
+    interrupt(entry.grace);
+    entry.grace = null;
+    entry.subscribers.add(subscriber);
+    subscriber.entry = entry;
+    subscriber.fiber = fork(subscriberEffect(subscriber.source, entry, subscriber));
+  }
 
-    const subscriber: Subscriber = { handlers, open: true, fiber: null };
-    session.subscribers.add(subscriber);
-    subscriber.fiber = fork(subscriberEffect(source, session, subscriber));
+  function resume(): void {
+    const waiting = [...paused];
+    paused.clear();
+    for (const subscriber of waiting) if (subscriber.open) attach(subscriber);
+  }
+
+  function openBodySession(
+    source: ColdBodySource,
+    rootId: string,
+    handlers: OpenBodySessionHandlers,
+  ): { close(): void } {
+    const subscriber: Subscriber = {
+      source,
+      rootId,
+      handlers,
+      open: true,
+      fiber: null,
+      entry: null,
+    };
+    attach(subscriber);
 
     return {
       close() {
         if (!subscriber.open) return;
         subscriber.open = false;
         interrupt(subscriber.fiber);
-        if (session.generation !== generation) return;
+        subscriber.fiber = null;
+        // Closed while paused: it is attached to no session, so there is nothing else to release.
+        if (paused.delete(subscriber)) return;
+        const session = subscriber.entry;
+        subscriber.entry = null;
+        if (session === null) return;
         session.subscribers.delete(subscriber);
         if (session.subscribers.size > 0 || session.grace !== null) return;
         const grace = fork(
@@ -312,8 +372,10 @@ export function createColdRuntime(options: ColdRuntimeOptions = {}): ColdRuntime
     schedule,
     openBodySession,
     reset,
+    resume,
     dispose: async () => {
       reset();
+      paused.clear();
       if (options.managed === undefined) await managed.dispose();
     },
   };

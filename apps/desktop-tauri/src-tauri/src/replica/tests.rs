@@ -942,6 +942,8 @@ fn replica_errors_map_to_typed_codes() {
     assert!(is(code(sqlite_failure(ffi::SQLITE_FULL)), "FULL"));
     assert!(is(code(sqlite_failure(ffi::SQLITE_CORRUPT)), "CORRUPT"));
     assert!(is(code(sqlite_failure(ffi::SQLITE_NOTADB)), "CORRUPT"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_IOERR)), "IO"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_CANTOPEN)), "IO"));
     assert!(is(code(sqlite_failure(ffi::SQLITE_CONSTRAINT)), "DB"));
     assert!(is(
         code(ReplicaError::Db(rusqlite::Error::QueryReturnedNoRows)),

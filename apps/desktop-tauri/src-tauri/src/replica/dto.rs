@@ -147,6 +147,7 @@ impl From<ReplicaError> for ReplicaErrorDto {
                 ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => Self::Busy { message },
                 ErrorCode::DiskFull => Self::Full { message },
                 ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => Self::Corrupt { message },
+                ErrorCode::SystemIoFailure | ErrorCode::CannotOpen => Self::Io { message },
                 _ => Self::Db { message },
             },
             ReplicaError::Db(_) => Self::Db { message },

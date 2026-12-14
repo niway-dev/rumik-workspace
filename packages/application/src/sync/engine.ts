@@ -65,10 +65,16 @@ const RECOVERABLE_CODES: ReadonlySet<string> = new Set([
   "SERVICE_UNAVAILABLE",
 ]);
 
-/** The wait before retry number `attempt` (0 is the first): the server's own, else exponential. */
+/**
+ * The wait before retry number `attempt` (0 is the first): exponential backoff, raised to the
+ * server's own `retryAfterMs` when that is longer, so a zero or tiny hint never spins a tight loop.
+ */
 function retryDelay(attempt: number, retryAfterMs: number | undefined): number {
-  if (retryAfterMs !== undefined) return Math.min(Math.max(0, retryAfterMs), RETRY_AFTER_CAP_MS);
-  return Math.min(RETRY_BASE_MS * RETRY_FACTOR ** attempt, RETRY_MAX_MS);
+  const backoff = Math.min(RETRY_BASE_MS * RETRY_FACTOR ** attempt, RETRY_MAX_MS);
+  if (retryAfterMs !== undefined) {
+    return Math.min(Math.max(backoff, retryAfterMs), RETRY_AFTER_CAP_MS);
+  }
+  return backoff;
 }
 
 type RoundEndReason =
@@ -574,6 +580,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     const { reason } = error;
     if (reason.kind === "offline") {
       setStatus({ state: "offline", errorCode: undefined });
+      // Coming back online after an offline stretch starts the backoff fresh.
+      retryAttempt = 0;
     } else if (reason.kind === "error") {
       setStatus({ state: "error", errorCode: reason.code });
       if (reason.stop) stop();
@@ -623,6 +631,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   function start(): void {
     if (started) return;
     started = true;
+    // Body subscribers still mounted when `stop()` ended their sessions pick up again.
+    cold.resume();
     setStatus({ skippedOps: 0 });
     void load();
     unwatch = transport.watchHeads(() => {
