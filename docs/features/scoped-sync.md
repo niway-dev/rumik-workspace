@@ -1,7 +1,7 @@
 ---
 title: Scoped sync
 description: The scoped feed - the server functions (heads, pull, bootstrap, fetchRoot, the issue move), the client sync engine that follows them, the web screens that read and write through it, and the bodies and comments that ride it as pointers
-lastVerified: 2026-12-13
+lastVerified: 2026-12-14
 paths:
   - packages/convex-api/convex/sync.ts
   - packages/convex-api/convex/model/sync.ts
@@ -99,6 +99,8 @@ An issue has one **body** (its description, a ProseMirror JSON snapshot) and any
 - **Web.** The issue peek mounts `DescriptionEditor` (the shared `DescriptionEditorView` of `@rumik/web-ui` over `useIssueBody`: `getBody` for a non-warm team, `engine.openBody` for a warm one, saved on blur with the loaded `rev`; a `CONFLICT` keeps the typed text and offers Reload) and `CommentList` (live mutations; the typed text stays in the box when the send fails; Ctrl/Cmd+Enter sends). Both are live Convex calls, not outbox items, and read only while the peek is open.
 
 Gotchas: `toRules(policy, rawDb)` now takes the raw database because the `child` rule looks the root up. A stored Convex document nests at most 16 levels (measured on a local deployment; arguments and return values have no such limit), so `bodies` keeps the document as JSON text in `contentJson` and `getBody` parses it.
+
+- **Offline doc drafts are replica metadata, not synced rows (Layer 7.3).** `$offlineDrafts` is a meta table of the reader (`META_TABLES.offlineDrafts`), so a draft write touches only readers of drafts. The engine never writes a draft; before it purges a scope it calls the optional `exportDraft` for each draft of that scope, deletes a draft only when the export succeeded, and `listOrphanedDrafts` lists the ones whose scope the member no longer holds (see [docs-bank](docs-bank.md)).
 
 ## Decisions
 
