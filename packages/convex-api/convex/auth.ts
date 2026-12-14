@@ -11,6 +11,7 @@ import { query } from "./_generated/server";
 import authConfig from "./auth.config";
 import { requireAuthEnv } from "./lib/authEnv";
 import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
+import { buildVerificationEmail, createEmailSender, readEmailConfig } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
@@ -57,7 +58,14 @@ export const createAuth = (
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
-        console.log(`[auth] verification link for ${user.email}: ${url}`);
+        // `none` (or unset) keeps the log line used before email existed; a real provider sends
+        // the message, and a misconfigured one throws naming the missing variable.
+        const config = readEmailConfig(process.env);
+        if (config.provider === "none") {
+          console.log(`[auth] verification link for ${user.email}: ${url}`);
+          return;
+        }
+        await createEmailSender(config).send(buildVerificationEmail({ email: user.email, url }));
       },
     },
     plugins: [

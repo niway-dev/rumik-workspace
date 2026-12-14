@@ -23,6 +23,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "invitations:createInvitation": "governance",
   "invitations:listInvitations": "governance",
   "invitations:revokeInvitation": "governance",
+  // Owner-only test email to the owner's own address; an agent is refused first.
+  "emailActions:sendTestEmail": "governance",
   "members:listMembers": "governance",
   "members:updateMemberRole": "governance",
   "members:suspendMember": "governance",
@@ -145,6 +147,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/invitations:createInvitation": "governance",
   "model/invitations:listInvitations": "governance",
   "model/invitations:revokeInvitation": "governance",
+  "model/emailTest:requireTestEmailRecipient": "governance",
   "model/teams:createTeam": "governance",
   "model/teams:updateTeam": "governance",
   "model/teams:listTeamMembers": "governance",

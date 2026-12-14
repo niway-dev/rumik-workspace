@@ -38,7 +38,8 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 
 - `convex.config.ts` installs the Better Auth component with `app.use(betterAuth)`. The component owns its tables, so none are added to `schema.ts`.
 - `auth.config.ts` trusts the component's JWTs through `getAuthConfigProvider()`, which makes a `customJwt` provider. Convex passes the token's claims through verbatim as the identity's fields, with no renaming. It reads only `CONVEX_SITE_URL`, which Convex sets on every deployment.
-- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, the verification mail that logs the link, and the `convex` plugin. The plugin's `definePayload` is `jwtPayloadFromUser` (in `lib/identity.ts`), which writes `email`, `emailVerified` and `name` into the JWT.
+- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, the verification mail (sent through the email adapter, or logged as before when `EMAIL_PROVIDER` is unset or `none`), and the `convex` plugin. The plugin's `definePayload` is `jwtPayloadFromUser` (in `lib/identity.ts`), which writes `email`, `emailVerified` and `name` into the JWT.
+- `lib/email.ts` is the outbound email adapter: `readEmailConfig(env)` validates `EMAIL_PROVIDER` (`none | cloudflare | resend`) and its variables, `createEmailSender(config, fetch)` sends through Cloudflare Email Service or Resend (or logs for `none`), and `buildVerificationEmail`, `buildInvitationEmail` and `buildInviteUrl` are the pure message builders. `emailActions.ts` has the internal `sendInvitationEmail` action that `createInvitation` schedules when a real provider is configured, and the owner-only `sendTestEmail` mutation, which schedules a message to the owner's own address.
 - `http.ts` serves the Better Auth routes with `authComponent.registerRoutes(http, createAuth)`; they live on the deployment's `.convex.site` host.
 - `lib/identity.ts` has `jwtPayloadFromUser`, a pure function from the Better Auth user to the JWT claims, and `verifiedIdentityFrom`, a pure function over a Convex `UserIdentity`, and `requireVerifiedIdentity(ctx)`, which feeds it `ctx.auth.getUserIdentity()`. `verifiedIdentityFrom` is the only code that reads `emailVerified`, and only the camel-case name. It throws `UNAUTHENTICATED` for no identity, for `emailVerified` not `true` and for no `email`, and returns the email lowercased with `name ?? null`.
 - `lib/errors.ts` has `appError(code, message)`, which returns a `ConvexError({ code, message })`. Only `UNAUTHENTICATED` is defined so far.
@@ -61,7 +62,16 @@ bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 # Optional — enables "Continue with Google" (stored in Infisical /auth with tag rumik-api):
 bunx convex env set GOOGLE_CLIENT_ID "<client-id>.apps.googleusercontent.com"
 bunx convex env set GOOGLE_CLIENT_SECRET "<client-secret>"
+# Optional — real outbound email (verification and invitations); unset or "none" logs instead.
+# Cloudflare Email Service (folder /auth, tag rumik-api):
+bunx convex env set EMAIL_PROVIDER cloudflare
+bunx convex env set MAIL_FROM "Rumik <no-reply@your-domain>"
+bunx convex env set CF_ACCOUNT_ID "<account-id>"
+bunx convex env set CF_EMAIL_API_TOKEN "<api-token>"
+# Or Resend: EMAIL_PROVIDER resend, MAIL_FROM, RESEND_API_KEY.
 ```
+
+After setting the provider, the workspace owner can call `emailActions:sendTestEmail` (with the workspace id) to send a test message to their own address.
 
 Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application client):
 
@@ -73,7 +83,9 @@ Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application clie
 ## Decisions
 
 - **Google OAuth is optional per deployment and runs inside Convex Better Auth:** setting both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (folder `/auth`, tag `rumik-api`) enables Google sign-in with verified emails and zero mail-provider dependency; setting neither keeps local/self-hosted deployments working; setting only one fails closed in `requireAuthEnv`. _Rejected:_ requiring Google credentials on every fresh dev deployment (blocks offline/self-hosted setup); running OAuth in the web Worker (splits sessions away from Convex). _Reopen when:_ a second OAuth provider or Passkeys/FIDO2 are added alongside Google.
-- **The verification link goes to the Convex logs:** no mail provider exists and the only users are the owner's team. _Rejected:_ a mail provider (cost and setup for no reader). _Reopen when:_ the first user outside the owner's team signs up.
+- **Outbound email is a pluggable adapter that defaults to the console:** `EMAIL_PROVIDER` selects `none` (unset behaves the same: the verification link is logged, as before), `cloudflare` (Cloudflare Email Service REST API) or `resend`. A selected provider with a missing variable, or an unknown provider, throws naming the variable or the supported values and never a secret, so a half-configured deployment fails closed instead of silently dropping mail. _Rejected:_ a single hard-wired provider (self-hosters and Cloudflare-only deployments differ); defaulting to a real provider (breaks offline and self-hosted setup). _Reopen when:_ a third provider is needed, or bounces and delivery receipts must be tracked.
+- **Invitation email is best effort and the copyable link stays the contract:** `createInvitation` schedules `emailActions:sendInvitationEmail` only when `EMAIL_PROVIDER` is `cloudflare` or `resend`, after the invitation row is written; a provider outage never fails or rolls back the invitation. The emailed link is `<SITE_URL>/invite/<token>` (the page that exists today); `buildInviteUrl` already produces the `/join?server=<convexSiteUrl>&token=<token>` form when given a `convexSiteUrl` that differs from the web origin, and the action passes none until the `/join` page ships. The single-use token travels in the scheduled function's arguments. _Rejected:_ failing invitation creation when email fails (the admin could not invite at all during an outage); emailing a `/join` link before that route exists. _Reopen when:_ the multi-server `/join` flow lands (start passing `CONVEX_SITE_URL`), or invitation tokens must not appear in scheduler arguments.
+- **The test email is a guarded mutation, owner only, to the owner's own address:** a public action cannot use the workspace guard, so `sendTestEmail` is a `guardedMutation` that checks the member actor and the owner role (`requireTestEmailRecipient`) and then schedules an internal action. It takes no recipient, so it cannot be used to send mail to arbitrary addresses. _Rejected:_ a public action with its own identity check (outside the guard coverage tests). _Reopen when:_ a non-owner role must test email.
 - **Auth lives inside Convex, not in the web Worker:** one deployment holds the data and the sessions, with no Postgres and no hand-made JWT. _Rejected:_ Postgres plus a custom JWT (two stores and a token handoff). _Reopen when:_ a second service needs sessions.
 - **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the claim in each function, or also accepting the snake-case `email_verified` (a second spelling would make a mistyped payload pass silently). _Reopen when:_ a second identity provider issues tokens without that claim.
 
