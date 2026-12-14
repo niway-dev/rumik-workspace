@@ -87,7 +87,7 @@ export function MirrorSettingsCard() {
           </Button>{" "}
           <Button
             variant="ghost"
-            disabled={mirror.root === null || mirror.status === "syncing"}
+            disabled={mirror.status !== "idle"}
             onClick={() => void mirror.syncNow()}
           >
             {t("mirror.syncNow")}

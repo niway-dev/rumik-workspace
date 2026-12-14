@@ -117,12 +117,13 @@ pub async fn replica_purge_scope(
 ) -> CommandResult<()> {
     // The files are retired after the rows are gone, from the entries read before: a clean file
     // is deleted, one with an edit moves to `conflicts/` (best effort, the purge never waits on it).
+    // One lock for both steps: an entry written between the read and the purge could not be
+    // retired otherwise.
     let entries = replicas
-        .with(&profile_key, |s| s.list_mirror_entries(Some(&scope_key)))
-        .map_err(message)?;
-    replicas
         .with(&profile_key, |s| {
-            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)
+            let entries = s.list_mirror_entries(Some(&scope_key))?;
+            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
+            Ok(entries)
         })
         .map_err(message)?;
     retire_files(&mirror, &profile_key, &entries);

@@ -67,6 +67,11 @@ describe("MirrorSettingsCard", () => {
     expect(value.setRoot).toHaveBeenCalledWith(null);
   });
 
+  it("offers Sync now only when a pass can run", () => {
+    renderCard(controller({ status: "waiting", root: "/r" }));
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+  });
+
   it("lists the files that need attention, each with its reason", () => {
     renderCard(
       controller({

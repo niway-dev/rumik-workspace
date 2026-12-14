@@ -85,7 +85,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
   _Built:_ `@rumik/domain/scope`, `rootFields` in `convex/lib/validators.ts`, and layers 2–3b
   (workspaces, members, teams, projects, issues, private drafts, scoped feed) and 8a (agents, keys,
-  issue leases). and docs (layer 7). _Not built yet:_ layers 5 and 6 (views, sprints). _Rejected:_ exposing Convex `_id` as a foreign
+  issue leases) and docs (layer 7, with the desktop `.md` mirror). _Not built yet:_ layers 5 and 6 (views, sprints). _Rejected:_ exposing Convex `_id` as a foreign
   key. _Reopen when:_ never.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish

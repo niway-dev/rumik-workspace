@@ -15,6 +15,7 @@ export {
 } from "./hooks";
 export {
   appendToOpenChangeset,
+  serializeOnStore,
   DraftActionError,
   useOpenChangeset,
   useReplicaDraft,

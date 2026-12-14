@@ -1,0 +1,16 @@
+import { describe, expect, it } from "vitest";
+import { fileEditOp } from "./mirror-ports";
+
+const input = { docId: "d1", scopeKey: "ws", contentJson: "{}", fileHash: "h" };
+
+describe("fileEditOp", () => {
+  it("is based on the revision the file was exported from", () => {
+    expect(fileEditOp({ ...input, baseRev: 3 })).toMatchObject({ baseRev: 3 });
+  });
+
+  it("uses an unknown base for a doc that had no body, never base revision 0", () => {
+    const op = fileEditOp({ ...input, baseRev: 0 });
+    expect(op).toMatchObject({ unknownBase: true });
+    expect(op).not.toHaveProperty("baseRev");
+  });
+});

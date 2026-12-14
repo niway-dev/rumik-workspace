@@ -28,14 +28,36 @@ const h = vi.hoisted(() => ({
   },
   online: { value: true },
   append: vi.fn(async () => {}),
+  store: {
+    access: { scopes: ["ws", "user:m1"] } as { scopes: string[] } | null,
+    cursors: { ws: 1, "user:m1": 1 } as Record<string, number>,
+    hydrating: [] as { rootKind: string; rootId: string }[],
+  },
+  snapshot: {
+    value: {
+      state: "ready",
+      docs: [],
+      folders: [],
+      teamNames: { t1: "Platform" },
+    } as unknown,
+  },
 }));
 
 vi.mock("@rumik/application/docs", () => ({ syncMirror: h.syncMirror }));
 vi.mock("@rumik/sync-react", () => ({
   appendToOpenChangeset: h.append,
+  readDocsSnapshot: async () => h.snapshot.value,
+  serializeOnStore: (_store: unknown, task: () => Promise<unknown>) => task(),
   useDocsExplorer: () => h.explorer.value,
   useReplicaScopes: () => h.scopes.value,
-  useSyncEngine: () => ({ engine: {}, store: {} }),
+  useSyncEngine: () => ({
+    engine: {},
+    store: {
+      getAccessState: async () => h.store.access,
+      getCursors: async () => h.store.cursors,
+      listPendingHydration: async () => h.store.hydrating,
+    },
+  }),
 }));
 vi.mock("@/bindings", () => ({
   commands: { mirrorGetConfig: h.getConfig, mirrorSetConfig: h.setConfig },
@@ -80,6 +102,10 @@ beforeEach(() => {
   h.scopes.value = { warm: ["ws", "user:m1"], ready: ["ws", "user:m1"] };
   h.explorer.value = { state: "ready", docs: [], folders: [], teamNames: { t1: "Platform" } };
   h.online.value = true;
+  h.store.access = { scopes: ["ws", "user:m1"] };
+  h.store.cursors = { ws: 1, "user:m1": 1 };
+  h.store.hydrating = [];
+  h.snapshot.value = { state: "ready", docs: [], folders: [], teamNames: { t1: "Platform" } };
 });
 
 describe("MirrorSyncProvider", () => {
@@ -139,5 +165,60 @@ describe("MirrorSyncProvider", () => {
     expect(h.setConfig).toHaveBeenCalledWith(expect.anything(), null);
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("off"));
     expect(screen.getByTestId("exported")).toHaveTextContent("none");
+  });
+
+  it("does not run when a scope of the access state has no cursor yet, even if a render says ready", async () => {
+    h.store.access = { scopes: ["ws", "user:m1", "team:t1"] };
+    mount();
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("idle"));
+    expect(h.syncMirror).not.toHaveBeenCalled();
+    await act(async () => screen.getByText("sync").click());
+    expect(h.syncMirror).not.toHaveBeenCalled();
+  });
+
+  it("does not run while a doc still has to hydrate", async () => {
+    h.store.hydrating = [{ rootKind: "doc", rootId: "d1" }];
+    mount();
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("idle"));
+    await act(async () => screen.getByText("sync").click());
+    expect(h.syncMirror).not.toHaveBeenCalled();
+  });
+
+  it("does not run on a snapshot that is not ready", async () => {
+    h.snapshot.value = { state: "syncing" };
+    mount();
+    await act(async () => screen.getByText("sync").click());
+    expect(h.syncMirror).not.toHaveBeenCalled();
+  });
+
+  it("waits for a pass in flight before it changes the folder", async () => {
+    let finish: () => void = () => {};
+    h.syncMirror.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              exported: 0,
+              updated: 0,
+              imported: 0,
+              restored: 0,
+              retired: 0,
+              attention: [],
+              at: 1,
+            });
+        }) as never,
+    );
+    mount();
+    await waitFor(() => expect(h.syncMirror).toHaveBeenCalledTimes(1));
+    let changed: Promise<void> | undefined;
+    await act(async () => {
+      changed = Promise.resolve(screen.getByText("off").click());
+    });
+    expect(h.setConfig).not.toHaveBeenCalled();
+    await act(async () => {
+      finish();
+      await changed;
+    });
+    await waitFor(() => expect(h.setConfig).toHaveBeenCalledWith(expect.anything(), null));
   });
 });

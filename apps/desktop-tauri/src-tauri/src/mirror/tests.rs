@@ -376,3 +376,80 @@ fn a_corrupt_config_file_reads_as_no_mirror() {
     fs::write(&path, "{ not json").unwrap();
     assert_eq!(MirrorStore::load(path).root_of("p"), None);
 }
+
+#[test]
+fn a_windows_reserved_or_forbidden_name_is_refused() {
+    let (jail, _root) = jail();
+    for bad in [
+        "workspace/CON.md",
+        "workspace/con",
+        "workspace/Nul.txt.md",
+        "workspace/COM1.md",
+        "workspace/lpt9.md",
+        "workspace/AUX /a.md",
+        "workspace/a*b.md",
+        "workspace/a?b.md",
+        "workspace/a\"b.md",
+        "workspace/a<b.md",
+        "workspace/a>b.md",
+        "workspace/a|b.md",
+    ] {
+        assert!(jail.resolve(bad).is_err(), "{bad:?} must be refused");
+    }
+    // Close to a device name, but not one.
+    for ok in [
+        "workspace/COM0.md",
+        "workspace/CONSOLE.md",
+        "workspace/COM10.md",
+    ] {
+        assert!(jail.resolve(ok).is_ok(), "{ok:?} must be allowed");
+    }
+}
+
+#[test]
+fn the_scan_skips_names_the_jail_would_refuse() {
+    let (jail, root) = jail();
+    fs::create_dir_all(root.join("workspace")).unwrap();
+    fs::write(root.join("workspace/DOC-1-ok.md"), "ok\n").unwrap();
+    fs::write(root.join("workspace/CON.md"), "x\n").unwrap();
+    fs::write(root.join("workspace/cafe\u{301}.md"), "x\n").unwrap();
+    let scan = jail.scan().unwrap();
+    let paths: Vec<_> = scan.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, vec!["workspace/DOC-1-ok.md"]);
+    assert_eq!(scan.skipped.len(), 2);
+}
+
+#[test]
+fn the_scan_stops_at_the_depth_limit() {
+    let (jail, root) = jail();
+    // `workspace` + 31 folders = 32 components: the deepest folder that may exist.
+    let deepest = format!("workspace/{}", vec!["d"; MAX_DEPTH - 1].join("/"));
+    fs::create_dir_all(root.join(&deepest)).unwrap();
+    fs::write(root.join(&deepest).join("a.md"), "x\n").unwrap();
+    let too_deep = root.join(&deepest).join("e");
+    fs::create_dir_all(&too_deep).unwrap();
+    fs::write(too_deep.join("b.md"), "x\n").unwrap();
+    let scan = jail.scan().unwrap();
+    // The 33rd component is refused, so `a.md` (33 components) is skipped too.
+    assert!(scan
+        .files
+        .iter()
+        .all(|f| f.path.split('/').count() <= MAX_DEPTH));
+    assert!(!scan.skipped.is_empty());
+}
+
+#[test]
+fn a_new_file_is_never_written_over_one_that_appeared_in_between() {
+    let (jail, root) = jail();
+    fs::create_dir_all(root.join("workspace")).unwrap();
+    jail.write("workspace/a.md", "first\n", None).unwrap();
+    // `expected: None` means "must not exist": the second write refuses and leaves the first.
+    assert!(jail.write("workspace/a.md", "second\n", None).is_err());
+    assert_eq!(
+        fs::read_to_string(root.join("workspace/a.md")).unwrap(),
+        "first\n"
+    );
+    // No temporary file is left behind.
+    let leftovers = fs::read_dir(root.join("workspace")).unwrap().count();
+    assert_eq!(leftovers, 1);
+}

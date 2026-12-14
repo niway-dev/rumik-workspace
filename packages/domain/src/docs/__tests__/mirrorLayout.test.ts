@@ -43,6 +43,12 @@ describe("mirrorSegment", () => {
     expect(mirrorSegment("../../etc/passwd", "x")).toBe("etc-passwd");
     expect(mirrorSegment('a:b*c?"d<e>f|g', "x")).toBe("a-b-c-d-e-f-g");
     expect(mirrorSegment("..", "x")).toBe("x");
+    // A Windows device name, with or without an extension, is not a usable folder name there.
+    expect(mirrorSegment("CON:", "x")).toBe("CON_");
+    expect(mirrorSegment("nul.txt", "x")).toBe("nul.txt_");
+    expect(mirrorSegment("COM1", "x")).toBe("COM1_");
+    expect(mirrorSegment("Console", "x")).toBe("Console");
+    expect(mirrorSegment("COM0", "x")).toBe("COM0");
     expect(mirrorSegment("   ", "x")).toBe("x");
   });
 

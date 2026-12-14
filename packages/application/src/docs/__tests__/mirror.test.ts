@@ -362,3 +362,112 @@ describe("syncMirror: deletes and retirement", () => {
     expect(t.manifest.get(ID3)?.scopeKey).toBe(`team:${TEAM}`);
   });
 });
+
+describe("syncMirror: review regressions", () => {
+  it("routes an edit of a doc with no body yet with base revision 0", async () => {
+    const t = setup([d1], {});
+    await syncMirror(t.deps, t.input);
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(0);
+    t.disk.set(PATH1, `${t.disk.get(PATH1)!}\nwritten offline\n`);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.imported).toBe(1);
+    expect(t.edits[0]).toMatchObject({ docId: ID1, baseRev: 0 });
+  });
+
+  it("refuses an edit whose body is over 512 KiB and says so", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    t.disk.set(PATH1, `${t.disk.get(PATH1)!}\n${"x".repeat(600 * 1024)}\n`);
+    const report = await syncMirror(t.deps, t.input);
+    expect(t.edits).toEqual([]);
+    expect(report.attention).toEqual([
+      expect.objectContaining({
+        reason: "error",
+        docId: ID1,
+        detail: expect.stringContaining("512"),
+      }),
+    ]);
+  });
+
+  it("flags a moved and edited file as a conflict when the server moved on", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    const text = t.disk.get(PATH1)!;
+    t.disk.delete(PATH1);
+    t.disk.set("workspace/elsewhere.md", text.replace("one", "one, moved and edited"));
+    t.server.set(ID1, { rev: 7, content: body("somebody else") });
+    const report = await syncMirror(t.deps, t.input);
+    expect(t.edits[0]).toMatchObject({ docId: ID1, baseRev: 1 });
+    expect(report.attention).toEqual([expect.objectContaining({ reason: "conflict", docId: ID1 })]);
+  });
+
+  it("does not import the edit of an archived doc, only moves the file aside", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    t.disk.set(PATH1, t.disk.get(PATH1)!.replace("one", "one, edited"));
+    const report = await syncMirror(t.deps, { ...t.input, docs: [{ ...d1, archivedAt: 5 }] });
+    expect(t.edits).toEqual([]);
+    expect(report.imported).toBe(0);
+    expect(t.quarantined).toEqual([PATH1]);
+  });
+
+  it("adopts a file that already holds the export when the manifest is empty", async () => {
+    const t = setup([d1], { [ID1]: { rev: 2, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    t.manifest.clear();
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention).toEqual([]);
+    expect(t.edits).toEqual([]);
+    expect(t.manifest.get(ID1)).toMatchObject({ relPath: PATH1, syncedBodyRev: 2 });
+  });
+
+  it("still reports a path taken by a different file when the manifest is empty", async () => {
+    const t = setup([d1], { [ID1]: { rev: 2, content: body("one") } });
+    t.disk.set(PATH1, "somebody else's notes\n");
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention).toContainEqual(expect.objectContaining({ reason: "pathTaken" }));
+    expect(t.disk.get(PATH1)).toBe("somebody else's notes\n");
+  });
+
+  it("keeps the file where it is when only the letter case of its path changed", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    const report = await syncMirror(t.deps, { ...t.input, docs: [{ ...d1, slug: "Alpha" }] });
+    expect(report.attention).toEqual([]);
+    expect([...t.disk.keys()]).toEqual([PATH1]);
+    expect(t.manifest.get(ID1)?.relPath).toBe(PATH1);
+  });
+
+  it("reads each body once per pass, even for an edited file", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    t.disk.set(PATH1, t.disk.get(PATH1)!.replace("one", "one, edited"));
+    let reads = 0;
+    const fetchBody = t.deps.server.fetchBody;
+    t.deps.server.fetchBody = async (docId) => {
+      reads += 1;
+      return fetchBody(docId);
+    };
+    await syncMirror(t.deps, t.input);
+    expect(reads).toBe(1);
+  });
+
+  it("reports an unknown id, a new file and a skipped file without touching them", async () => {
+    const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    t.disk.set(
+      "workspace/stranger.md",
+      `---\nid: 0192f3a4-0000-7000-8000-0000000000ff\n---\n\nx\n`,
+    );
+    t.disk.set("workspace/new.md", "# A new note\n");
+    const scan = t.deps.fs.scan;
+    t.deps.fs.scan = async () => {
+      const result = await scan();
+      return { ...result, skipped: [{ path: "workspace/CON.md", reason: "name is not allowed" }] };
+    };
+    const report = await syncMirror(t.deps, t.input);
+    const reasons = report.attention.map((item) => item.reason).sort();
+    expect(reasons).toEqual(["newDocument", "skipped", "unknownBase"]);
+    expect(t.edits).toEqual([]);
+  });
+});

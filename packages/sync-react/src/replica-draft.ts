@@ -83,11 +83,28 @@ export type DraftTarget = {
   userScope: string;
 };
 
+const queues = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * Runs `task` after every task already queued for the same store. The draft hook and the desktop
+ * mirror both append to the member's open changeset: one queue per store keeps them from both
+ * finding "no open changeset", or from computing the same `seq`.
+ */
+export function serializeOnStore<T>(store: object, task: () => Promise<T>): Promise<T> {
+  const next = (queues.get(store) ?? Promise.resolve()).then(task, task);
+  queues.set(
+    store,
+    next.catch(() => {}),
+  );
+  return next;
+}
+
 /**
  * Queues one op into the member's open changeset through the outbox, creating the changeset first
  * (queued before the op, so the outbox pushes them in order) when the member has none. `source`
  * names where a new changeset came from; an open one is reused whatever its source. The caller
- * serializes its appends: two at once would both find no open changeset, or compute one `seq`.
+ * runs it through `serializeOnStore`: two at once would both find no open changeset, or compute
+ * one `seq`.
  */
 export async function appendToOpenChangeset(
   target: DraftTarget,
@@ -174,14 +191,13 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
   const serverRef = useRef(server);
   serverRef.current = server;
 
-  // Appends run one at a time: two quick ops must not both find "no open changeset" and queue two
-  // `createChangeset`, nor compute the same `seq`.
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const serial = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
-    const next = chain.current.then(task, task);
-    chain.current = next.catch(() => {});
-    return next;
-  }, []);
+  // Appends run one at a time (and behind the mirror's, which share the store's queue): two quick
+  // ops must not both find "no open changeset" and queue two `createChangeset`, nor compute the
+  // same `seq`.
+  const serial = useCallback(
+    <T>(task: () => Promise<T>): Promise<T> => serializeOnStore(store, task),
+    [store],
+  );
 
   const append = useCallback(
     (operationId: string, op: ChangesetOpInput) =>

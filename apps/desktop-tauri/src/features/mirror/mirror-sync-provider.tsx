@@ -12,6 +12,8 @@ import { syncMirror, type MirrorReport } from "@rumik/application/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   appendToOpenChangeset,
+  readDocsSnapshot,
+  serializeOnStore,
   useDocsExplorer,
   useReplicaScopes,
   useSyncEngine,
@@ -95,9 +97,10 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
   }, [profileDto]);
 
   // Everything the pass needs, read at run time so a timer never holds a stale replica.
-  const latest = useRef({ explorer, scopes, online, root, client, engine, store });
-  latest.current = { explorer, scopes, online, root, client, engine, store };
+  const latest = useRef({ online, root, client, engine, store });
+  latest.current = { online, root, client, engine, store };
   const inFlight = useRef(false);
+  const pass = useRef<Promise<void>>(Promise.resolve());
   const lastRun = useRef(0);
 
   const ready =
@@ -106,22 +109,31 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
     scopes.warm.every((scope) => scopes.ready.includes(scope)) &&
     explorer.state === "ready";
 
-  const run = useCallback(async () => {
+  const runPass = useCallback(async () => {
     const now = latest.current;
-    if (
-      inFlight.current ||
-      typeof now.root !== "string" ||
-      now.scopes === undefined ||
-      now.explorer.state !== "ready"
-    ) {
-      return;
-    }
-    const userScope = now.scopes.ready.find((scope) => scope.startsWith("user:"));
-    if (!now.online || userScope === undefined) return;
+    if (inFlight.current || typeof now.root !== "string" || !now.online) return;
     inFlight.current = true;
     setRunning(true);
     try {
-      const { explorer: snapshot, client: live, engine: syncEngine, store: replica } = now;
+      const { client: live, engine: syncEngine, store: replica } = now;
+      // The replica is read again here, not taken from a render: a scope that finished
+      // bootstrapping a moment ago, or a doc still to hydrate, must not look like a doc that left.
+      const [access, cursors, hydrating] = await Promise.all([
+        replica.getAccessState(),
+        replica.getCursors(),
+        replica.listPendingHydration(),
+      ]);
+      const userScope = access?.scopes.find((scope) => scope.startsWith("user:"));
+      if (
+        access === null ||
+        userScope === undefined ||
+        !access.scopes.every((scope) => cursors[scope] !== undefined) ||
+        hydrating.some((root) => root.rootKind.startsWith("doc"))
+      ) {
+        return;
+      }
+      const snapshot = await readDocsSnapshot(replica);
+      if (snapshot.state !== "ready") return;
       const result = await syncMirror(
         {
           fs: mirrorFsOf(profileDto),
@@ -130,18 +142,25 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
           server: mirrorServerOf(live, profile.workspaceId),
           changeset: {
             appendFileEdit: (input) =>
-              appendToOpenChangeset(
-                { engine: syncEngine, store: replica, workspaceId: profile.workspaceId, userScope },
-                newLogicalId(),
-                fileEditOp(input),
-                { source: "file", name: `File edits ${new Date().toLocaleDateString("en-CA")}` },
+              serializeOnStore(replica, () =>
+                appendToOpenChangeset(
+                  {
+                    engine: syncEngine,
+                    store: replica,
+                    workspaceId: profile.workspaceId,
+                    userScope,
+                  },
+                  newLogicalId(),
+                  fileEditOp(input),
+                  { source: "file", name: `File edits ${new Date().toLocaleDateString("en-CA")}` },
+                ),
               ),
           },
           now: () => Date.now(),
         },
         {
           docs: snapshot.docs,
-          folders: snapshot.folders,
+          folders: snapshot.folders.filter((folder) => folder.archivedAt === undefined),
           teamNames: new Map(Object.entries(snapshot.teamNames)),
         },
       );
@@ -155,6 +174,13 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
       setRunning(false);
     }
   }, [profile.workspaceId, profileDto]);
+
+  const run = useCallback(async () => {
+    if (inFlight.current) return;
+    const done = runPass();
+    pass.current = done.catch(() => undefined);
+    await done;
+  }, [runPass]);
 
   // A pass when the mirror turns on and the replica is complete, then on a timer and on focus.
   useEffect(() => {
@@ -173,6 +199,8 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
 
   const setRoot = useCallback(
     async (next: string | null) => {
+      // A pass in flight works on the old folder: let it finish before the folder changes.
+      await pass.current;
       const config = await commands.mirrorSetConfig(profileDto, next);
       setRootState(config.root);
       setReport(null);

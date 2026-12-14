@@ -103,6 +103,31 @@ pub struct Jail {
     root: PathBuf,
 }
 
+/// Reads a file, refusing one that grew past the size cap since its metadata was checked.
+fn read_capped(path: &Path, rel: &str) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(MirrorError::io)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(MirrorError::io)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(MirrorError::TooLarge(rel.to_string()));
+    }
+    Ok(bytes)
+}
+
+/// A Windows device name: reserved with or without an extension, whatever the case.
+fn is_windows_reserved(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or("").trim_end();
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.len() == 4
+            && upper.as_bytes()[3].is_ascii_digit()
+            && upper.as_bytes()[3] != b'0')
+}
+
 /// The parts of a validated relative path.
 fn components(rel: &str) -> Result<Vec<&str>> {
     let bad = |why: &str| MirrorError::InvalidPath(format!("{why}: {rel:?}"));
@@ -126,8 +151,17 @@ fn components(rel: &str) -> Result<Vec<&str>> {
         if part.chars().any(|c| c.is_control() || c == ':') {
             return Err(bad("A path component holds a control character or `:`"));
         }
+        if part
+            .chars()
+            .any(|c| matches!(c, '*' | '?' | '"' | '<' | '>' | '|'))
+        {
+            return Err(bad("A path component holds a character Windows forbids"));
+        }
         if part.ends_with('.') || part.ends_with(' ') {
             return Err(bad("A path component ends with a dot or a space"));
+        }
+        if is_windows_reserved(part) {
+            return Err(bad("A path component is a reserved device name"));
         }
         if !is_nfc(part) {
             return Err(bad("A path component is not NFC-normalized"));
@@ -200,7 +234,7 @@ impl Jail {
                 if meta.len() > MAX_FILE_BYTES {
                     return Err(MirrorError::TooLarge(rel.to_string()));
                 }
-                Ok(Some(fs::read(&path).map_err(MirrorError::io)?))
+                Ok(Some(read_capped(&path, rel)?))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(MirrorError::io(e)),
@@ -241,10 +275,33 @@ impl Jail {
                 .map_err(MirrorError::io)?;
             file.sync_all().map_err(MirrorError::io)?;
         }
-        fs::rename(&tmp, &path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            MirrorError::io(e)
-        })?;
+        if expected.is_none() {
+            // A new file: `hard_link` fails when something appeared at the path since the check
+            // above, where `rename` would silently replace it. A file system without hard links
+            // falls back to the rename after the same check.
+            match fs::hard_link(&tmp, &path) {
+                Ok(()) => {
+                    let _ = fs::remove_file(&tmp);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(MirrorError::Changed(rel.to_string()));
+                }
+                Err(_) => {
+                    fs::rename(&tmp, &path).map_err(|e| {
+                        let _ = fs::remove_file(&tmp);
+                        MirrorError::io(e)
+                    })?;
+                }
+            }
+        } else {
+            // The window between the hash check and this rename is inherent to a conditional
+            // replace on a plain file system: an edit landing inside it is lost.
+            fs::rename(&tmp, &path).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                MirrorError::io(e)
+            })?;
+        }
         Ok(WriteResult {
             file_hash: hash_hex(content.as_bytes()),
             content_hash: content_hash(content),
@@ -328,7 +385,22 @@ impl Jail {
                 return Err(MirrorError::InvalidPath(format!("Not a file: {rel:?}")));
             }
         }
-        fs::write(&path, body).map_err(MirrorError::io)
+        // A temporary file and a rename: a symlink swapped in after the check above is replaced,
+        // never followed.
+        let tmp = path.with_file_name(format!(".{TEAM_NAME_HINT}{TMP_SUFFIX}"));
+        let _ = fs::remove_file(&tmp);
+        {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)
+                .map_err(MirrorError::io)?;
+            file.write_all(body.as_bytes()).map_err(MirrorError::io)?;
+        }
+        fs::rename(&tmp, &path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            MirrorError::io(e)
+        })
     }
 
     /// Every `.md` file under `workspace/`, `teams/` and `drafts/`, sorted by path.
@@ -378,6 +450,15 @@ impl Jail {
                 continue;
             }
             let child_rel = format!("{rel}/{name}");
+            // A name the jail would refuse (not NFC, a `:`, too deep) is never offered to the
+            // webview: it could not be written, removed or moved back.
+            if components(&child_rel).is_err() {
+                skipped.push(SkippedFile::new(
+                    &child_rel,
+                    "name is not allowed in the mirror",
+                ));
+                continue;
+            }
             let meta = fs::symlink_metadata(entry.path()).map_err(MirrorError::io)?;
             if meta.file_type().is_symlink() {
                 skipped.push(SkippedFile::new(&child_rel, "symlink"));
@@ -391,7 +472,10 @@ impl Jail {
                     skipped.push(SkippedFile::new(&child_rel, "too large"));
                     continue;
                 }
-                let bytes = fs::read(entry.path()).map_err(MirrorError::io)?;
+                let Ok(bytes) = read_capped(&entry.path(), &child_rel) else {
+                    skipped.push(SkippedFile::new(&child_rel, "too large"));
+                    continue;
+                };
                 match String::from_utf8(bytes) {
                     Ok(content) => files.push(ScannedFile {
                         file_hash: hash_hex(content.as_bytes()),

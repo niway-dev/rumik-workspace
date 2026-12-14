@@ -18,6 +18,7 @@ export const MIRROR_CONFLICTS_DIR = "conflicts";
 
 const MAX_SEGMENT_BYTES = 80;
 const MAX_FOLDER_DEPTH = 24;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|\s|$)/i;
 const TEAM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type MirrorScopeKind = "workspace" | "team" | "drafts";
@@ -64,7 +65,9 @@ export function mirrorSegment(name: string, fallback: string): string {
     .replace(/^[.\s-]+/, "")
     .replace(/[.\s-]+$/, "");
   const cut = truncateBytes(cleaned, MAX_SEGMENT_BYTES).replace(/[.\s-]+$/, "");
-  return cut === "" ? fallback : cut;
+  if (cut === "") return fallback;
+  // A Windows device name (`CON`, `nul.txt`, `COM1`) cannot be a file or folder there.
+  return WINDOWS_RESERVED.test(cut) ? `${cut}_` : cut;
 }
 
 /** `DOC-<n>-<slug>.md`; the number alone keeps two docs titled alike apart. */

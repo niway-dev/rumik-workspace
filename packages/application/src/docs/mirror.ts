@@ -248,15 +248,19 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
   }
 
   // 1. The files a person edited: classify them against the manifest.
+  // The head of each doc that may be edited: its file differs, or it is gone from its place (it
+  // may have been moved and edited). The bodies stay in `fetched`, so step 2 does not read them again.
   const heads = new Map<string, number>();
+  const fetched = new Map<string, { rev: number; content: unknown } | null>();
   await mapLimit(
     entries.filter((entry) => {
       const file = files.get(entry.relPath);
-      return file !== undefined && file.contentHash !== entry.syncedContentHash;
+      return file === undefined || file.contentHash !== entry.syncedContentHash;
     }),
     async (entry) => {
       try {
         const body = await server.fetchBody(entry.docId);
+        fetched.set(entry.docId, body);
         if (body !== null) heads.set(entry.docId, body.rev);
       } catch {
         // Offline: no head, so the edit is classified against its own base (never a false conflict).
@@ -292,6 +296,8 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
       attend({ reason: "draftReadOnly", path: file.path, docId: entry.docId });
       return;
     }
+    // A doc that left the mirror (archived): its edited file is moved aside below, not imported.
+    if (!desired.has(entry.docId)) return;
     // The same file was already routed: a pass is idempotent and never appends twice.
     if (file.fileHash === entry.lastFileHash) return;
     const contentJson = JSON.stringify(edit.doc.content);
@@ -318,8 +324,13 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     }
     const next = { ...entry, lastFileHash: file.fileHash };
     byDoc.set(entry.docId, next);
-    await manifest.put(next);
     report.imported += 1;
+    try {
+      await manifest.put(next);
+    } catch (error) {
+      // The edit is queued; without the hash the next pass queues it once more (at-least-once).
+      attend({ reason: "error", path: file.path, docId: entry.docId, detail: messageOf(error) });
+    }
     if (edit.headRev !== undefined) {
       attend({
         reason: "conflict",
@@ -354,13 +365,33 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
         // The person moved the file: follow it. Unedited, it is moved back to its place below.
         const moved = { ...entry, relPath: result.toPath };
         byDoc.set(entry.docId, moved);
-        await manifest.put(moved);
+        try {
+          await manifest.put(moved);
+        } catch (error) {
+          attend({
+            reason: "error",
+            path: result.toPath,
+            docId: entry.docId,
+            detail: messageOf(error),
+          });
+          break;
+        }
         if (result.changed) {
-          await importEdit(moved, file, { baseRev: result.baseRev, doc: result.doc });
+          const head = heads.get(entry.docId);
+          await importEdit(moved, file, {
+            baseRev: result.baseRev,
+            doc: result.doc,
+            ...(head !== undefined && head > result.baseRev ? { headRev: head } : {}),
+          });
         }
         break;
       }
       case "unknownBase":
+        // A file at the exact path of a doc the manifest does not know yet: step 2 adopts it when
+        // it holds the export, or reports the path as taken. One report, not two.
+        if (!byDoc.has(result.claimedId) && desired.get(result.claimedId)?.path === result.path) {
+          break;
+        }
         attend({ reason: "unknownBase", path: result.path, detail: result.claimedId });
         break;
       case "newDocument":
@@ -380,7 +411,8 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
   const exportOne = async ({ doc, path }: { doc: DocRow; path: string }) => {
     const entry = byDoc.get(doc.id);
     try {
-      const body = await server.fetchBody(doc.id);
+      const cached = fetched.get(doc.id);
+      const body = cached !== undefined ? cached : await server.fetchBody(doc.id);
       const rev = body?.rev ?? 0;
       const text = codec.exportMarkdown(doc, body?.content ?? EMPTY_BODY);
       const stamp = deps.now();
@@ -399,6 +431,13 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
         });
 
       if (entry === undefined) {
+        const existing = files.get(path);
+        if (existing !== undefined && normalize(existing.content) === normalize(text)) {
+          // Already on disk, identical (the mirror was turned off and on again, or the manifest was
+          // cleared): adopt the file instead of calling it a taken path.
+          await remember(path, existing);
+          return;
+        }
         await remember(path, await fs.write(path, text, null));
         report.exported += 1;
         return;
@@ -418,17 +457,19 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
         }
         return;
       }
-      // Unedited: follow the server.
-      if (path !== entry.relPath) {
-        const written = await fs.write(path, text, null);
+      // Unedited: follow the server. A change of letter case alone stays where it is: on a
+      // case-insensitive disk the new spelling is the same file, and a conditional create fails.
+      const target = path.toLowerCase() === entry.relPath.toLowerCase() ? entry.relPath : path;
+      if (target !== entry.relPath) {
+        const written = await fs.write(target, text, null);
         await fs.remove(entry.relPath, file.fileHash);
-        await remember(path, written);
+        await remember(target, written);
         report.updated += 1;
       } else if (normalize(text) !== normalize(file.content)) {
-        await remember(path, await fs.write(path, text, file.fileHash));
+        await remember(target, await fs.write(target, text, file.fileHash));
         report.updated += 1;
       } else if (rev !== entry.syncedBodyRev) {
-        await remember(path, file);
+        await remember(target, file);
       }
     } catch (error) {
       const detail = messageOf(error);

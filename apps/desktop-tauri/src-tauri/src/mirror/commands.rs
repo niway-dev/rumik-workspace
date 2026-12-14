@@ -200,6 +200,14 @@ pub(crate) fn retire_files(
     };
     entries
         .iter()
-        .filter_map(|entry| jail.retire(entry).ok())
+        .filter_map(|entry| match jail.retire(entry) {
+            Ok(retired) => Some(retired),
+            Err(error) => {
+                // Best effort: the rows are already gone, so a file that cannot be retired stays
+                // on disk and the next scan reports it as a new document.
+                eprintln!("mirror: could not retire {}: {error}", entry.rel_path);
+                None
+            }
+        })
         .collect()
 }

@@ -295,6 +295,7 @@ export class SqliteReplicaCore implements ILocalStore {
         "DELETE FROM pending_hydration WHERE scope_key = ?",
         "DELETE FROM child_heads WHERE scope_key = ?",
         "DELETE FROM body_lru WHERE scope_key = ?",
+        "DELETE FROM mirror_manifest WHERE scope_key = ?",
       ]) {
         this.db.run(sql, [scopeKey]);
       }
@@ -535,6 +536,7 @@ export class SqliteReplicaCore implements ILocalStore {
         "doc_search",
         "doc_search_ids",
         "offline_doc_drafts",
+        "mirror_manifest",
         "body_lru",
       ]) {
         this.db.exec(`DELETE FROM ${table}`);
