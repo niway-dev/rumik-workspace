@@ -12,6 +12,7 @@ import {
   type OfflineConflictHunkView,
   type OfflineConflictViewProps,
 } from "./offline-conflict-view";
+import { OrphanedDraftsNotice } from "./orphaned-drafts-notice";
 
 const sections: DocsExplorerSectionView[] = [
   {
@@ -510,5 +511,31 @@ describe("OfflineConflictView", () => {
     expect(screen.getByText("The AI CLI took longer than 30 seconds.")).toBeTruthy();
     expect(screen.getByText("A teammate saved again.")).toBeTruthy();
     expect(screen.getByText("Unsupported Markdown construct")).toBeTruthy();
+  });
+});
+
+describe("OrphanedDraftsNotice", () => {
+  it("lists the drafts and offers export and discard per doc", () => {
+    const onExport = vi.fn();
+    const onDiscard = vi.fn();
+    render(
+      <OrphanedDraftsNotice
+        items={[{ docId: "d1", label: "Offline edits of doc d1" }]}
+        onExport={onExport}
+        onDiscard={onDiscard}
+      />,
+    );
+    expect(screen.getByText("Offline edits of doc d1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Export Markdown" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(onExport).toHaveBeenCalledWith("d1");
+    expect(onDiscard).toHaveBeenCalledWith("d1");
+  });
+
+  it("renders nothing without drafts", () => {
+    const { container } = render(
+      <OrphanedDraftsNotice items={[]} onExport={vi.fn()} onDiscard={vi.fn()} />,
+    );
+    expect(container.textContent).toBe("");
   });
 });
