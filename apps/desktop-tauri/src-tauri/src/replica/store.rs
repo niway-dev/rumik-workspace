@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -10,6 +11,8 @@ use super::ReplicaError;
 type Result<T> = std::result::Result<T, ReplicaError>;
 
 const SEARCH_LIMIT: i64 = 50;
+/// How long a statement waits for another connection's lock before it fails as busy.
+const BUSY_TIMEOUT: Duration = Duration::from_millis(5_000);
 const ACCESS_LOST_MESSAGE: &str = "You lost access to this scope.";
 /// The largest integer a TypeScript `number` holds exactly.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -77,6 +80,11 @@ impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        // Another connection (a second window, a backup tool) may hold the write lock: wait for
+        // it up to this long instead of failing with SQLITE_BUSY. This pins rusqlite's own 5 s
+        // default explicitly, so the wait does not depend on the crate's default. Set first, so
+        // the journal-mode switch below is covered too.
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         refuse_newer(&conn)?;
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.
         conn.pragma_update(None, "journal_mode", "WAL")?;

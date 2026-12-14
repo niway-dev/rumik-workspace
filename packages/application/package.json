@@ -37,7 +37,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rumik/domain": "workspace:*"
+    "@rumik/domain": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@rumik/infra-sync": "workspace:*",

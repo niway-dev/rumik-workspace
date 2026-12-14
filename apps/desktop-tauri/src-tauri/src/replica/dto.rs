@@ -2,8 +2,11 @@
 //! are `f64` (a plain `number` in TypeScript, exact up to 2^53) and JSON documents
 //! travel as text, so the Rust side never needs a schema for a synced row.
 
+use rusqlite::ErrorCode;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+use super::ReplicaError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -115,4 +118,42 @@ pub struct AccessStateDto {
 #[serde(rename_all = "camelCase")]
 pub struct RowFilterDto {
     pub scope_key: Option<String>,
+}
+
+/// What a failed replica command sends the webview: a stable `code` to branch on and a
+/// human `message`. SQLite failures the user can act on (a locked or full disk, a damaged
+/// file) get their own code; every other database failure is `DB`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "code", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReplicaErrorDto {
+    NotOpen { message: String },
+    NewerSchema { message: String },
+    Busy { message: String },
+    Full { message: String },
+    Corrupt { message: String },
+    Db { message: String },
+    Io { message: String },
+    Json { message: String },
+    Invalid { message: String },
+}
+
+impl From<ReplicaError> for ReplicaErrorDto {
+    fn from(error: ReplicaError) -> Self {
+        let message = error.to_string();
+        match error {
+            ReplicaError::NotOpen => Self::NotOpen { message },
+            ReplicaError::NewerSchema => Self::NewerSchema { message },
+            ReplicaError::Db(rusqlite::Error::SqliteFailure(failure, _)) => match failure.code {
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => Self::Busy { message },
+                ErrorCode::DiskFull => Self::Full { message },
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => Self::Corrupt { message },
+                ErrorCode::SystemIoFailure | ErrorCode::CannotOpen => Self::Io { message },
+                _ => Self::Db { message },
+            },
+            ReplicaError::Db(_) => Self::Db { message },
+            ReplicaError::Io(_) => Self::Io { message },
+            ReplicaError::Json(_) => Self::Json { message },
+            ReplicaError::Invalid(_) => Self::Invalid { message },
+        }
+    }
 }

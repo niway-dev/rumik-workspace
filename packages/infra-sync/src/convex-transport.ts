@@ -59,9 +59,17 @@ export function createConvexSyncTransport(
     if (isConvexError(error)) {
       const data: unknown = error.data;
       if (typeof data === "object" && data !== null) {
-        const { code, message } = data as { code?: unknown; message?: unknown };
+        const { code, message, retryAfterMs } = data as {
+          code?: unknown;
+          message?: unknown;
+          retryAfterMs?: unknown;
+        };
         if (typeof code === "string") {
-          return new TransportError(code, typeof message === "string" ? message : code);
+          const wait =
+            typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) && retryAfterMs >= 0
+              ? retryAfterMs
+              : undefined;
+          return new TransportError(code, typeof message === "string" ? message : code, wait);
         }
       }
       return new TransportError("INTERNAL", "The server rejected the request");

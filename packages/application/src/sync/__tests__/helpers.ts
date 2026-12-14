@@ -1,4 +1,6 @@
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { ManagedRuntime } from "effect";
+import { TestClock } from "effect/testing";
 import {
   TransportError,
   type BootstrapResult,
@@ -9,7 +11,8 @@ import {
   type LocalRow,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
-import { createSyncEngine } from "../engine";
+import { createColdRuntime } from "../cold-body-runtime";
+import { buildSyncEngine, createSyncEngine } from "../engine";
 import { SYNC_SCHEMA_TABLE, syncedTables } from "../entity-tables";
 
 export { TransportError, MemoryLocalStore };
@@ -178,3 +181,42 @@ export const pending = (
   createdAt,
   attempts: 0,
 });
+
+/**
+ * {@link setup} over a runtime whose clock is Effect's `TestClock`: every timer of the engine (the
+ * 150 ms freshness window, the 15 s session grace, the retry backoff) moves only when `advance` is
+ * called, so no test sleeps. `settle` lets promises that already resolved run their continuations.
+ */
+export function setupWithTestClock(now = 1000, options: { prefetchBodies?: boolean } = {}) {
+  const store = new MemoryLocalStore();
+  const transport = new FakeTransport();
+  const managed = ManagedRuntime.make(TestClock.layer());
+  const cold = createColdRuntime({ managed });
+  const engine = buildSyncEngine({ store, transport, now: () => now, ...options }, cold);
+  return {
+    store,
+    transport,
+    engine,
+    /** Moves the test clock forward, then lets what that woke run. */
+    async advance(ms: number) {
+      await managed.runPromise(TestClock.adjust(ms));
+      await settle();
+    },
+    settle,
+    dispose: () => managed.dispose(),
+  };
+}
+
+/** Lets resolved promises (and the fibers waiting on them) run; waits for no timer. */
+export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** A promise settled by hand, for a request the test answers when it chooses. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}

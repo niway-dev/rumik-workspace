@@ -111,6 +111,33 @@ export async function seedStore(
 }
 
 /**
+ * A body session over the fake's `openBody`: the tests keep scripting `openBody`, and the session
+ * delivers its answer as a fresh body or its rejection as an error, once, unless closed first.
+ */
+function sessionOverOpenBody(engine: { openBody: (id: string) => Promise<unknown> }) {
+  return vi.fn(
+    (
+      rootId: string,
+      handlers: {
+        onData(event: { body: unknown; stale: boolean }): void;
+        onError?(e: unknown): void;
+      },
+    ) => {
+      let open = true;
+      engine.openBody(rootId).then(
+        (body) => open && handlers.onData({ body, stale: false }),
+        (error: unknown) => open && handlers.onError?.(error),
+      );
+      return {
+        close: () => {
+          open = false;
+        },
+      };
+    },
+  );
+}
+
+/**
  * A fake engine over the store: `write` upserts the optimistic row, as the real engine's
  * `enqueue` does, and tells the readers. `status` is one stable object (React loops otherwise).
  */
@@ -138,17 +165,19 @@ export function fakeEngine(
       emit();
     }),
     openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
+    openBodySession: undefined as unknown,
     dismissRejected: vi.fn(async (operationId: string) => {
       await store.dismissRejected(operationId);
       emit();
     }),
-  } as unknown as SyncEngine;
+  };
+  engine.openBodySession = sessionOverOpenBody(engine);
   /** Replaces the status with a new stable object and tells the readers, as a real transition does. */
   const setStatus = (next: Partial<SyncStatus>) => {
     status = { ...status, ...next };
     emit();
   };
-  return { engine, emit, setStatus };
+  return { engine: engine as unknown as SyncEngine, emit, setStatus };
 }
 
 /** One comment as `comments:listComments` returns it. */

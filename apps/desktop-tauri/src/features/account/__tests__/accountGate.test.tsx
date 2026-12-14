@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
+import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { AccountMenu } from "../account-menu";
 import { AccountGate } from "../account-gate";
 import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
@@ -174,7 +175,7 @@ describe("account gate routes each state", () => {
 
   it("shows the open error, the update line and only Sign out when the replica cannot open", async () => {
     const failing = vi.fn(async () => {
-      throw new Error("NewerSchema: replica schema 9 is newer than 1");
+      throw new ReplicaIpcError("NEWER_SCHEMA", "NewerSchema: replica schema 9 is newer than 1");
     });
     const { auth } = setup({ openStore: failing });
 

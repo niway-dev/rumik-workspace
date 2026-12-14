@@ -1,6 +1,7 @@
 //! One typed command per `ILocalStore` method. Every command except `replica_open`
 //! takes the profile key first, and a key that is not the open one fails with
-//! "Replica is not open". Errors collapse to a message, like every other command.
+//! "Replica is not open". A failure is a typed `ReplicaErrorDto` (a `code` and a `message`), so the webview can
+//! tell a newer-schema file from a locked or full disk; other commands still throw a message.
 //!
 //! The commands are `async` so SQLite work runs on Tauri's async runtime instead of
 //! the main thread: a bootstrap batch holds thousands of rows.
@@ -11,10 +12,10 @@ use super::dto::*;
 use super::store::to_int;
 use super::{profile_file_name, ReplicaError, Replicas};
 
-type CommandResult<T> = std::result::Result<T, String>;
+type CommandResult<T> = std::result::Result<T, ReplicaErrorDto>;
 
-fn message(error: ReplicaError) -> String {
-    error.to_string()
+fn message(error: ReplicaError) -> ReplicaErrorDto {
+    error.into()
 }
 
 #[tauri::command]
@@ -30,7 +31,9 @@ pub async fn replica_open(
     let dir = app
         .path()
         .app_data_dir()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| ReplicaErrorDto::Io {
+            message: e.to_string(),
+        })?
         .join("replicas");
     replicas.open(&key, &dir.join(&key)).map_err(message)
 }

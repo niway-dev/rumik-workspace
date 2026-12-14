@@ -909,3 +909,66 @@ fn a_newer_schema_file_is_refused_before_any_pragma_changes_it() {
         "the refused file must keep its journal mode"
     );
 }
+
+// ---- typed errors and the busy timeout --------------------------------------------------------
+
+fn sqlite_failure(code: std::ffi::c_int) -> ReplicaError {
+    ReplicaError::Db(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(code),
+        None,
+    ))
+}
+
+#[test]
+fn open_sets_a_five_second_busy_timeout() {
+    let store = open();
+    let ms: i64 = store
+        .conn
+        .pragma_query_value(None, "busy_timeout", |r| r.get(0))
+        .unwrap();
+    assert_eq!(ms, 5_000);
+}
+
+#[test]
+fn replica_errors_map_to_typed_codes() {
+    use rusqlite::ffi;
+    let code = |e: ReplicaError| serde_json::to_value(ReplicaErrorDto::from(e)).unwrap();
+    let is = |value: serde_json::Value, expected: &str| value["code"] == expected;
+
+    assert!(is(code(ReplicaError::NotOpen), "NOT_OPEN"));
+    assert!(is(code(ReplicaError::NewerSchema), "NEWER_SCHEMA"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_BUSY)), "BUSY"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_LOCKED)), "BUSY"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_FULL)), "FULL"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_CORRUPT)), "CORRUPT"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_NOTADB)), "CORRUPT"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_IOERR)), "IO"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_CANTOPEN)), "IO"));
+    assert!(is(code(sqlite_failure(ffi::SQLITE_CONSTRAINT)), "DB"));
+    assert!(is(
+        code(ReplicaError::Db(rusqlite::Error::QueryReturnedNoRows)),
+        "DB"
+    ));
+    assert!(is(code(ReplicaError::Invalid("bad".into())), "INVALID"));
+    assert!(is(
+        code(ReplicaError::Io(std::io::Error::other("disk"))),
+        "IO"
+    ));
+    let json_error = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+    assert!(is(code(ReplicaError::Json(json_error)), "JSON"));
+}
+
+#[test]
+fn a_typed_error_carries_its_message() {
+    let dto = ReplicaErrorDto::from(ReplicaError::NewerSchema);
+    assert_eq!(
+        serde_json::to_value(&dto).unwrap(),
+        json!({ "code": "NEWER_SCHEMA", "message": "Replica was written by a newer version" })
+    );
+    assert_eq!(
+        ReplicaErrorDto::from(ReplicaError::Invalid("rev too big".into())),
+        ReplicaErrorDto::Invalid {
+            message: "rev too big".into()
+        }
+    );
+}

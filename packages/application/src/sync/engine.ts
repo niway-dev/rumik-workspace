@@ -9,6 +9,14 @@ import {
 } from "@rumik/domain/repositories";
 import { applyOp } from "./apply";
 import {
+  createColdRuntime,
+  type BodyValue,
+  type ColdBodySource,
+  type ColdRuntime,
+  type FetchedBody,
+  type OpenBodySessionHandlers,
+} from "./cold-body-runtime";
+import {
   CHILD_TABLES,
   ENTITY_TABLES,
   LAST_SYNCED_ID,
@@ -40,9 +48,38 @@ const MAX_INTERNAL_ATTEMPTS = 3;
 /** Immediate retries after `ACCESS_LOST` in one drain; past it the engine reports the error. */
 const MAX_ACCESS_RETRIES = 2;
 
+/** First wait before retrying a recoverable failure; it doubles on each consecutive failure. */
+const RETRY_BASE_MS = 1_000;
+const RETRY_FACTOR = 2;
+const RETRY_MAX_MS = 30_000;
+/** The longest wait a server's own `retryAfterMs` may ask for. */
+const RETRY_AFTER_CAP_MS = 60_000;
+
+/**
+ * Codes that say the request was fine and the server cannot take it right now. The work stays
+ * (the outbox is never rejected for them, and no attempt is counted) and a round retries by itself.
+ */
+const RECOVERABLE_CODES: ReadonlySet<string> = new Set([
+  "RATE_LIMITED",
+  "MIGRATING",
+  "SERVICE_UNAVAILABLE",
+]);
+
+/**
+ * The wait before retry number `attempt` (0 is the first): exponential backoff, raised to the
+ * server's own `retryAfterMs` when that is longer, so a zero or tiny hint never spins a tight loop.
+ */
+function retryDelay(attempt: number, retryAfterMs: number | undefined): number {
+  const backoff = Math.min(RETRY_BASE_MS * RETRY_FACTOR ** attempt, RETRY_MAX_MS);
+  if (retryAfterMs !== undefined) {
+    return Math.min(Math.max(backoff, retryAfterMs), RETRY_AFTER_CAP_MS);
+  }
+  return backoff;
+}
+
 type RoundEndReason =
   | { kind: "offline" }
-  | { kind: "error"; code: string; stop?: boolean }
+  | { kind: "error"; code: string; stop?: boolean; retry?: { retryAfterMs: number | undefined } }
   | { kind: "accessLost" };
 
 /** Thrown inside a round to end it; `syncOnce` turns it into the final status. */
@@ -59,7 +96,9 @@ function toTransportError(error: unknown): TransportError {
 
 /** How a failed pull, bootstrap, fetchRoot or push call ends the round. */
 function endFor(error: unknown, during: "read" | "push"): RoundEnd {
-  const { code } = toTransportError(error);
+  const { code, retryAfterMs } = toTransportError(error);
+  if (RECOVERABLE_CODES.has(code))
+    return new RoundEnd({ kind: "error", code, retry: { retryAfterMs } });
   switch (code) {
     case "OFFLINE":
       return new RoundEnd({ kind: "offline" });
@@ -74,13 +113,23 @@ function endFor(error: unknown, during: "read" | "push"): RoundEnd {
   }
 }
 
-export function createSyncEngine(deps: {
+export type SyncEngineDeps = {
   store: ILocalStore;
   transport: ISyncTransport;
   now: () => number;
   /** Desktop only: after each pull, fetch the bodies of issues that have one and are not stored. */
   prefetchBodies?: boolean;
-}) {
+};
+
+export function createSyncEngine(deps: SyncEngineDeps) {
+  return buildSyncEngine(deps, createColdRuntime());
+}
+
+/**
+ * The engine over a given runtime for its timed work. `createSyncEngine` is the public way in; this
+ * one is internal (not exported from `index.ts`) so tests can drive the timers with a test clock.
+ */
+export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   const { store, transport, now, prefetchBodies = false } = deps;
 
   let status: SyncStatus = {
@@ -96,6 +145,26 @@ export function createSyncEngine(deps: {
   let current: Promise<void> | null = null;
   let dirty = false;
   let accessRetries = 0;
+  /** Consecutive rounds that ended in a recoverable failure; sets how long the next retry waits. */
+  let retryAttempt = 0;
+  let cancelRetry: (() => void) | null = null;
+
+  function clearRetryTimer(): void {
+    cancelRetry?.();
+    cancelRetry = null;
+  }
+
+  /** Retries after a recoverable failure, with a bounded exponential backoff. Only while started. */
+  function scheduleRetry(retryAfterMs: number | undefined): void {
+    clearRetryTimer();
+    if (!started) return;
+    const delay = retryDelay(retryAttempt, retryAfterMs);
+    retryAttempt += 1;
+    cancelRetry = cold.schedule(delay, () => {
+      cancelRetry = null;
+      if (started) void syncOnce();
+    });
+  }
 
   function setStatus(patch: Partial<SyncStatus>): void {
     const next: SyncStatus = { ...status, ...patch };
@@ -263,7 +332,11 @@ export function createSyncEngine(deps: {
           await refreshCounts();
           throw endFor(err, "push");
         }
-        if (["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED"].includes(err.code)) {
+        // A recoverable failure is the server's, not the item's: keep it queued, count no attempt.
+        if (
+          ["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED"].includes(err.code) ||
+          RECOVERABLE_CODES.has(err.code)
+        ) {
           await refreshCounts();
           throw endFor(err, "push");
         }
@@ -334,10 +407,17 @@ export function createSyncEngine(deps: {
     }
   }
 
-  /** Fetches one body and keeps it when its scope is held; `null` when the server has none. */
-  async function fetchBody(rootId: string): Promise<{ rev: number; content: unknown } | null> {
+  /**
+   * Fetches one body and keeps it when its scope is held. `isCurrent` is asked right before the
+   * write: a request cannot be cancelled, so one that answers after `stop()` must not write.
+   */
+  async function fetchBody(
+    rootId: string,
+    isCurrent: () => boolean = () => true,
+  ): Promise<FetchedBody> {
     const value = await transport.query("bodies:getBody", { rootKind: "issue", rootId });
-    if (value === null || typeof value !== "object") return null;
+    if (value === null || typeof value !== "object")
+      return { body: null, headRev: 0, stored: false };
     const body = value as {
       rev: number;
       headRev: number;
@@ -347,7 +427,8 @@ export function createSyncEngine(deps: {
     };
     const warm = (await store.getAccessState())?.scopes ?? [];
     // A scope the client does not hold would never be purged: answer, but do not keep it.
-    if (warm.includes(body.scopeKey)) {
+    const keep = warm.includes(body.scopeKey) && isCurrent();
+    if (keep) {
       await store.applyBatch({
         upserts: [
           {
@@ -367,7 +448,7 @@ export function createSyncEngine(deps: {
         deletes: [],
       });
     }
-    return { rev: body.rev, content: body.content };
+    return { body: { rev: body.rev, content: body.content }, headRev: body.headRev, stored: keep };
   }
 
   /** At most `PREFETCH_BODIES_PER_PASS` bodies of issues that have one and are not stored, newest first. */
@@ -460,6 +541,8 @@ export function createSyncEngine(deps: {
   }
 
   async function runRound(): Promise<void> {
+    // A round starting now (a retry, a head change, a manual sync) replaces any scheduled retry.
+    clearRetryTimer();
     setStatus({ state: "syncing" });
     try {
       await load();
@@ -474,10 +557,12 @@ export function createSyncEngine(deps: {
       if (last.hasMore) {
         // The next trigger continues from the stored cursors. The status may not change, but the
         // rows applied by these passes did: readers re-read on every event.
+        retryAttempt = 0;
         setStatus({ errorCode: undefined });
         notify();
         return;
       }
+      retryAttempt = 0;
       const at = now();
       setStatus({ state: "idle", lastSyncedAt: at, errorCode: undefined });
       await saveLastSynced(at);
@@ -495,9 +580,12 @@ export function createSyncEngine(deps: {
     const { reason } = error;
     if (reason.kind === "offline") {
       setStatus({ state: "offline", errorCode: undefined });
+      // Coming back online after an offline stretch starts the backoff fresh.
+      retryAttempt = 0;
     } else if (reason.kind === "error") {
       setStatus({ state: "error", errorCode: reason.code });
       if (reason.stop) stop();
+      else if (reason.retry !== undefined) scheduleRetry(reason.retry.retryAfterMs);
     } else {
       // Forget the access version so the next pull reconciles, and run that pull now.
       const access = await store.getAccessState();
@@ -543,6 +631,8 @@ export function createSyncEngine(deps: {
   function start(): void {
     if (started) return;
     started = true;
+    // Body subscribers still mounted when `stop()` ended their sessions pick up again.
+    cold.resume();
     setStatus({ skippedOps: 0 });
     void load();
     unwatch = transport.watchHeads(() => {
@@ -555,6 +645,11 @@ export function createSyncEngine(deps: {
     dirty = false;
     unwatch?.();
     unwatch = null;
+    retryAttempt = 0;
+    // Interrupts every body fetch, freshness race, grace timer and retry timer at once; a request
+    // that answers later is dropped before it writes or calls back.
+    cancelRetry = null;
+    cold.reset();
   }
 
   async function write(input: {
@@ -582,23 +677,34 @@ export function createSyncEngine(deps: {
     if (started) void syncOnce();
   }
 
+  /** The stored body of an issue and the server's head for it, from the replica alone. */
+  async function readBody(rootId: string) {
+    const local = await store.getRow("bodies", rootId);
+    const head = (await store.getChildHead(rootId, "body")) ?? 0;
+    const headRev = typeof local?.data.headRev === "number" ? local.data.headRev : 0;
+    const stored =
+      local === null ? null : { body: { rev: local.rev, content: local.data.content }, headRev };
+    return { stored, head };
+  }
+
   /**
    * The body of an issue: the stored one while its head has not moved, else a fetch. Offline it
-   * answers from the stored row, stale or not, or `null` when there is none.
+   * answers from the stored row, stale or not, or `null` when there is none. A `stop()` while the
+   * request is out keeps its answer from being written to the replica.
    */
   async function openBody(
     rootId: string,
     options: { force?: boolean } = {},
-  ): Promise<{ rev: number; content: unknown } | null> {
-    const local = await store.getRow("bodies", rootId);
-    const head = (await store.getChildHead(rootId, "body")) ?? 0;
-    const localHead = typeof local?.data.headRev === "number" ? local.data.headRev : 0;
-    const cached = local === null ? null : { rev: local.rev, content: local.data.content };
+  ): Promise<BodyValue | null> {
+    const { stored, head } = await readBody(rootId);
+    const cached = stored?.body ?? null;
+    const localHead = stored?.headRev ?? 0;
     // `force` asks the server whatever the stored head says, and never answers from the cache: a
     // caller that must not see a stale body (a conflict reload) gets an error instead.
     if (options.force !== true && cached !== null && localHead >= head) return cached;
+    const generation = cold.generation();
     try {
-      return await fetchBody(rootId);
+      return (await fetchBody(rootId, () => cold.generation() === generation)).body;
     } catch (error) {
       const err = toTransportError(error);
       if (err.code === "OFFLINE" && options.force !== true) {
@@ -609,6 +715,37 @@ export function createSyncEngine(deps: {
       }
       throw err;
     }
+  }
+
+  const bodySource: ColdBodySource = {
+    read: readBody,
+    fetch(rootId, signal) {
+      const generation = cold.generation();
+      return fetchBody(rootId, () => !signal.aborted && cold.generation() === generation);
+    },
+    isOnline: () => transport.isOnline(),
+  };
+
+  /**
+   * The body of an issue as a session, for a screen that paints from the stored copy and swaps in
+   * the server's:
+   *
+   * - fresh stored body (its head has not moved): delivered at once, no request;
+   * - stale stored body, offline: delivered at once, marked `stale`;
+   * - stale stored body, online: the fetch gets 150 ms. If it answers in time the fresh body is
+   *   delivered alone (no flash of the old one); if not, the stale body is delivered first and the
+   *   fresh one follows when the fetch ends (the fetch is not cancelled by the wait);
+   * - no stored body: fetched; offline with a known body (`head > 0`) it is an `OFFLINE` error,
+   *   never an empty body.
+   *
+   * Subscribers of one issue share one session and one request; a close followed by a reopen within
+   * 15 s reuses it. `stop()` ends every session: nothing is delivered or written after it.
+   */
+  function openBodySession(
+    rootId: string,
+    handlers: OpenBodySessionHandlers,
+  ): { close: () => void } {
+    return cold.openBodySession(bodySource, rootId, handlers);
   }
 
   async function dismissRejected(operationId: string): Promise<void> {
@@ -625,6 +762,7 @@ export function createSyncEngine(deps: {
     stop,
     write,
     openBody,
+    openBodySession,
     dismissRejected,
     getStatus: (): SyncStatus => status,
     subscribe(listener: () => void): () => void {
