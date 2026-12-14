@@ -157,3 +157,16 @@ impl From<ReplicaError> for ReplicaErrorDto {
         }
     }
 }
+
+/// A doc edited offline: the body it started from and the one the user is writing. The
+/// two bodies travel as JSON text, like a synced row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineDraftDto {
+    pub doc_id: String,
+    pub scope_key: String,
+    pub base_body_rev: f64,
+    pub base_content_json: String,
+    pub draft_content_json: String,
+    pub updated_at: f64,
+}

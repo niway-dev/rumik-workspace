@@ -48,6 +48,19 @@ export const commands = {
 	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
 	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
 	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
+	replicaPutOfflineDraft: (profileKey: string, draft: OfflineDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_draft", { profileKey, draft }),
+	replicaGetOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<{
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+} | null>("replica_get_offline_draft", { profileKey, docId }),
+	replicaListOfflineDrafts: (profileKey: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
+	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -115,6 +128,19 @@ export type LocalRowDto = {
  *  agree, so adding a locale there without adding it here fails `check-types`.
  */
 export type Locale = "en" | "es";
+
+/**
+ *  A doc edited offline: the body it started from and the one the user is writing. The
+ *  two bodies travel as JSON text, like a synced row.
+ */
+export type OfflineDraftDto = {
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+};
 
 export type OutboxItemDto = {
 	operationId: string,

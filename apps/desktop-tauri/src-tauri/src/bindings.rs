@@ -35,6 +35,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_dismiss_rejected,
             replica::replica_list_pending_hydration,
             replica::replica_get_child_head,
+            replica::replica_put_offline_draft,
+            replica::replica_get_offline_draft,
+            replica::replica_list_offline_drafts,
+            replica::replica_delete_offline_draft,
             window::hide_main_window,
         ])
         .events(collect_events![
