@@ -75,3 +75,4 @@ A member creates an agent (a coding agent that works for them) in Settings, mint
 
 - **The web's admin read-only live path has no lease chip:** an admin viewing a team they are not in reads live queries, not the replica, so `issueLease` rows are absent there.
 - **A lease row is archived, never moved, when its issue moves teams:** a later claim inserts a fresh row (see [issues](issues.md)).
+- **`ctx.sys.db` is not a raw db, and the policy db reads before it filters:** in a guarded function `ctx.sys.db` applies the server-only rules, so a query on `docs` through it returned no rows (a list built on it came back empty while `docs.get` worked). The policy `ctx.db` applies the row rules after reading, so `take(n)` over a workspace-wide index reads every raw row until it has `n` readable ones; a list for a key that reads little of a large workspace must read per readable scope (`by_ws_scope`) instead. Both cost a review round in Layer 7.5.
