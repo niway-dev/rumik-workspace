@@ -75,11 +75,19 @@ Rules that hold on this branch today.
 Partially built or not built yet. Each names the layer of the design that completes it, and that
 layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
 
-- **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
-  mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
-  and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round
-  trip and file-edit classifier (layer 1) and the desktop file mirror (layer 7.6, `syncMirror`).
-  _Not built yet:_ layer 8b (CLI and MCP, and `rumik docs checkout`). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
+- **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Workspaces
+  standardize on five canonical open formats — **`.md`** (documents with YAML frontmatter),
+  **`.json`** (changesets, playbooks, schemas), **`.sql`** (local SQLite), **`.csv`** (flat
+  tables), and **`.xlsx`** (versioned workbooks with formulas, never lossily round-tripped through
+  CSV) — and the CLI and MCP expose the same contract, so any AI or script works. Tabular files
+  are treated as untrusted data (no `.xlsm`/macros, bounded ZIP/XML inspection on client and
+  server, zero-network formula sandbox). _Built:_ `@rumik/markdown` round trip and file-edit
+  classifier (layer 1) and the desktop file mirror (layer 7.6, `syncMirror`). _Not built yet:_
+  layer 8b (CLI and MCP, and `rumik docs checkout`) and the tabular artifacts stack
+  ([design](specs/2026-12-12-tabular-artifacts-design.md),
+  [execution plan](specs/2026-12-12-tabular-artifacts-execution-plan.md)). _Rejected:_ a
+  cloud-only context silo, building a custom Excel clone, or lossy `.xlsx ↔ .csv` storage
+  round-trips. _Reopen when:_ never.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.

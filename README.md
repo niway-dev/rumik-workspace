@@ -18,6 +18,9 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
   and what is planned.
 - [Scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md): the approved
   design (scopes, teams, sync, documents, agents, GitHub) and the layers that build it.
+- [Tabular & spreadsheet artifacts (`.csv`/`.xlsx`)](docs/specs/2026-12-12-tabular-artifacts-design.md):
+  approved direction for the 5-format open workspace (`.md`, `.json`, `.sql`, `.csv`, `.xlsx`) and
+  its [Sonnet-ready execution plan](docs/specs/2026-12-12-tabular-artifacts-execution-plan.md).
 - [Design v5](docs/design/v5/README.md): the approved interface design. The earlier
   [design brief](docs/design/rumik-design-system-and-dashboard-prompt.md) is kept for context.
 - [Feature docs](docs/features/): how each part works today, with its decisions:
