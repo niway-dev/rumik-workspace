@@ -25,6 +25,8 @@ export * from "./components/ui/tooltip";
 export * from "./components/markdown-content";
 
 // Rumik v5 components. The shadcn `Sidebar` is already exported above, so ours is aliased.
+export { RumikMark } from "./components/rumik/rumik-mark";
+export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { AppShell } from "./components/rumik/app-shell";
 export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
 export type { SidebarSection } from "./components/rumik/sidebar";

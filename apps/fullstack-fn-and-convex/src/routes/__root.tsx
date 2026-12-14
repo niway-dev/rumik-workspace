@@ -32,10 +32,15 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         content: "width=device-width, initial-scale=1",
       },
       {
-        title: "Fullstack FN + Convex",
+        title: "Rumik",
       },
     ],
     links: [
+      {
+        rel: "icon",
+        type: "image/svg+xml",
+        href: "/favicon.svg",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -72,8 +77,8 @@ const styles = stylex.create({
 // Critical inline styles to prevent flash of unstyled content
 const criticalStyles = `
   html, body {
-    background-color: oklch(14.5% 0 0);
-    color: oklch(98.5% 0 0);
+    background-color: #0A0A09;
+    color: #E6E6E3;
     margin: 0;
     padding: 0;
   }
