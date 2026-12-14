@@ -37,6 +37,8 @@ export { StatusGlyph } from "./components/rumik/status-glyph";
 export type { StatusCategory } from "./components/rumik/status-glyph";
 export { PriorityIcon, priorityName } from "./components/rumik/priority-icon";
 export type { Priority } from "./components/rumik/priority-icon";
+export { RumikMark } from "./components/rumik/rumik-mark";
+export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";

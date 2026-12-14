@@ -3,34 +3,47 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.875rem;
+  min-height: 32px;
+  padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: 8px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: default;
+  outline: none;
   transition:
     background-color 120ms ease,
-    border-color 120ms ease;
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.button:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--ring);
 }
 
 .button:disabled {
   opacity: 0.5;
 }
 
+/* The main action is ink on canvas, never the accent. */
 .primary {
   background: var(--primary);
   color: var(--primary-foreground);
+  font-weight: 600;
 }
 
 .primary:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--primary) 88%, var(--background));
+  background: color-mix(in oklab, var(--primary) 85%, var(--background));
 }
 
 .secondary {
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-  border-color: var(--border);
+  background: transparent;
+  color: var(--foreground);
+  border-color: var(--input);
 }
 
 .secondary:hover:not(:disabled) {
@@ -58,5 +71,6 @@
 }
 
 .icon {
-  padding: 0.375rem;
+  padding: 0;
+  min-width: 32px;
 }

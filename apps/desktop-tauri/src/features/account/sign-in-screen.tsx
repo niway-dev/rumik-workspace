@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { RumikMark } from "@rumik/web-ui";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";
@@ -51,7 +52,10 @@ export function SignInScreen({
   };
 
   return (
-    <div className={styles.center}>
+    <div className={`${styles.center} ${styles.screen}`}>
+      <span className={styles.brand}>
+        <RumikMark size={22} />
+      </span>
       <Card title="Sign in" description="Use the account you created on the web.">
         <form className={styles.form} onSubmit={(event) => void submit(event)}>
           <label className={styles.field}>
@@ -59,6 +63,7 @@ export function SignInScreen({
             <TextField
               type="email"
               autoComplete="email"
+              placeholder="you@company.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               required
@@ -69,6 +74,7 @@ export function SignInScreen({
             <TextField
               type="password"
               autoComplete="current-password"
+              placeholder="Your password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required

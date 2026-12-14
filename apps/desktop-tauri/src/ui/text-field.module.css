@@ -1,11 +1,26 @@
 .input {
   width: 100%;
-  padding: 0.5rem 0.75rem;
+  height: 34px;
+  padding: 0 12px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--background);
+  border-radius: 8px;
+  background: transparent;
   color: var(--foreground);
   font: inherit;
+  font-size: 13px;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.input:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--input) 70%, var(--foreground));
+}
+
+.input:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 30%, transparent);
 }
 
 .input::placeholder {

@@ -1,8 +1,27 @@
 .select {
-  padding: 0.4rem 0.6rem;
+  height: 30px;
+  padding: 0 28px 0 10px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--background);
+  border-radius: 8px;
+  background-color: var(--card);
   color: var(--foreground);
   font: inherit;
+  font-size: 13px;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.select:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--input) 70%, var(--foreground));
+}
+
+.select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 30%, transparent);
+}
+
+.select:disabled {
+  opacity: 0.5;
 }
