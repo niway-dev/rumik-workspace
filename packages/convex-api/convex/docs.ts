@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { docStatusValidator } from "./lib/validators";
 import { guardedMutation, guardedQuery } from "./lib/guard";
+import { flushOtSession } from "./docsCollab";
 import * as model from "./model/docs";
 
 const nullableString = v.optional(v.union(v.string(), v.null()));
@@ -57,7 +58,13 @@ export const publishDoc = guardedMutation({
     toScopeKey: v.string(),
     folderId: v.optional(v.string()),
   },
-  handler: (ctx, args) => model.publishDoc(ctx, ctx.access, args),
+  handler: async (ctx, args) => {
+    // A live OT session is flushed into the body first (publishing starts a new `otEpoch`), but only
+    // once the publish is certain: a replay of an earlier publish must not touch a newer session.
+    return await model.publishDoc(ctx, ctx.access, args, {
+      beforeWrite: () => flushOtSession(ctx, args.docId),
+    });
+  },
 });
 
 export const getDoc = guardedQuery({

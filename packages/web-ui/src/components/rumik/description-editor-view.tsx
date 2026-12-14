@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { editorExtensions } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -65,6 +65,32 @@ export type DescriptionEditorHandle = {
   flush(): Promise<DescriptionFlushResult>;
 };
 
+/**
+ * What a collaboration layer needs of the editor (Layer 7.4): the Tiptap state and dispatch, the
+ * plugin registry (the OT `collab` plugin attaches and detaches at runtime), and the loaded body
+ * the typed text is compared with. `@rumik/sync-react` declares the same shape as `CollabEditorPort`.
+ */
+export type DescriptionEditorPort = {
+  getState(): Editor["state"];
+  dispatch(tr: Parameters<Editor["view"]["dispatch"]>[0]): void;
+  registerPlugin(plugin: Parameters<Editor["registerPlugin"]>[0]): void;
+  unregisterPlugin(key: Parameters<Editor["unregisterPlugin"]>[0]): void;
+  onUpdate(listener: () => void): () => void;
+  getLoaded(): { rev: number; content: unknown } | null;
+  isDirty(): boolean;
+  notifyChanged(): void;
+};
+
+/**
+ * A live collaboration over the body. While `active`, the body is carried by the OT session: a
+ * blur never saves, "dirty" means steps wait to be sent, and `flush()` sends them.
+ */
+export type DescriptionCollab = {
+  active: boolean;
+  flush(): Promise<DescriptionFlushResult>;
+  hasUnsynced(): boolean;
+};
+
 export type DescriptionEditorViewProps = {
   /**
    * The stored body: `undefined` while it is being read (the editor stays read-only), `null` when
@@ -94,6 +120,10 @@ export type DescriptionEditorViewProps = {
   ariaLabel?: string;
   /** What the body is called in the member's messages (`description`, `doc`). Default `description`. */
   noun?: string;
+  /** Optional. Hands the host the editor's port once the body is loaded (`null` on unmount). */
+  onCollabPort?: (port: DescriptionEditorPort | null) => void;
+  /** Optional. The live collaboration state; see {@link DescriptionCollab}. */
+  collab?: DescriptionCollab;
 };
 
 /**
@@ -113,6 +143,8 @@ export function DescriptionEditorView({
   heading = "Description",
   ariaLabel = "Description",
   noun = "description",
+  onCollabPort,
+  collab,
 }: DescriptionEditorViewProps) {
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
@@ -147,10 +179,23 @@ export function DescriptionEditorView({
     onUpdate: () => updated.current(),
   });
 
-  const isDirty = (): boolean =>
-    editor !== null &&
-    loaded.current !== null &&
-    JSON.stringify(editor.getJSON()) !== loaded.current.json;
+  const collabRef = useRef(collab);
+  collabRef.current = collab;
+  const collabActive = collab?.active === true;
+  // Live editing carries the body: a "someone changed this doc" warning from a solo save that lost
+  // the handover race is moot, and its Reload would overwrite the live text with a stale body.
+  useEffect(() => {
+    if (collabActive) setConflict(false);
+  }, [collabActive]);
+  const isDirty = (): boolean => {
+    // Under OT the text is on the server's path: only unsent steps count as unsaved.
+    if (collabRef.current?.active) return collabRef.current.hasUnsynced();
+    return (
+      editor !== null &&
+      loaded.current !== null &&
+      JSON.stringify(editor.getJSON()) !== loaded.current.json
+    );
+  };
   const reportDirty = () => {
     const dirty = isDirty();
     if (dirty === reportedDirty.current) return;
@@ -207,6 +252,8 @@ export function DescriptionEditorView({
     if (readOnlyRef.current || editor === null || loaded.current === null || blocked.current) {
       return;
     }
+    // OT carries the body: there is no revision to save over.
+    if (collabRef.current?.active) return;
     const content = editor.getJSON();
     const json = JSON.stringify(content);
     if (json === loaded.current.json) return;
@@ -238,6 +285,7 @@ export function DescriptionEditorView({
   };
 
   const flush = async (): Promise<DescriptionFlushResult> => {
+    if (collabRef.current?.active) return await collabRef.current.flush();
     if (!isDirty() && !inFlight.current) return "clean";
     // A conflict or an offline editor cannot save: the text stays only in the editor.
     if (blocked.current || (readOnlyRef.current && isDirty())) return "blocked";
@@ -266,6 +314,36 @@ export function DescriptionEditorView({
     }),
     [],
   );
+
+  const onCollabPortRef = useRef(onCollabPort);
+  onCollabPortRef.current = onCollabPort;
+  // The port of the editor for a collaboration layer, offered once the body is loaded.
+  useEffect(() => {
+    if (editor === null || !ready) return;
+    const port: DescriptionEditorPort = {
+      getState: () => editor.state,
+      dispatch: (tr) => editor.view.dispatch(tr),
+      registerPlugin: (plugin) => editor.registerPlugin(plugin),
+      unregisterPlugin: (key) => editor.unregisterPlugin(key),
+      onUpdate: (listener) => {
+        editor.on("update", listener);
+        return () => {
+          editor.off("update", listener);
+        };
+      },
+      getLoaded: () =>
+        loaded.current === null
+          ? null
+          : { rev: loaded.current.rev, content: JSON.parse(loaded.current.json) as unknown },
+      isDirty: () =>
+        loaded.current !== null && JSON.stringify(editor.getJSON()) !== loaded.current.json,
+      notifyChanged: () => reportDirty(),
+    };
+    onCollabPortRef.current?.(port);
+    return () => onCollabPortRef.current?.(null);
+    // `reportDirty` reads refs and the stable `editor`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, ready]);
 
   const reload = async () => {
     if (inFlight.current) return;

@@ -54,6 +54,26 @@ function setup(initial: RemoteBody, draft?: Partial<OfflineDocDraft>) {
 }
 
 describe("reconcileOfflineDraft", () => {
+  it("hands the server the text it merged against, and does not retry an overlap", async () => {
+    const t = setup({ rev: 2, content: doc("a", "b", "c edited by a teammate") });
+    await t.ready;
+    const inputs: unknown[] = [];
+    const overlap = Object.assign(new Error("overlap"), { overlap: true });
+    t.deps.saveBody = async (input) => {
+      inputs.push(input);
+      throw overlap;
+    };
+    t.deps.isConflict = (error) => error instanceof Error && !("overlap" in error);
+    await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toBe(overlap);
+    // One attempt: an overlap with live editors is not a lost race.
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatchObject({
+      baseRev: 2,
+      baseContent: doc("a", "b", "c edited by a teammate"),
+    });
+    expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
+  });
+
   it("returns none when the doc has no draft", async () => {
     const { deps } = setup({ rev: 1, content: doc("a") });
     expect(await reconcileOfflineDraft(deps, "other")).toEqual({ status: "none" });

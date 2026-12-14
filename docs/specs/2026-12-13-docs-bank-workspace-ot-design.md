@@ -461,6 +461,8 @@ Dev-only route `/dev/docs-ot-spike` (excluded from production builds) measured v
 
 **Go vs. Plan B is not decided yet.** Four checks passed in tests, one gate fails on the model, and two gates cannot be measured without a live deployment. A modelled failure does not trigger Plan B by itself: the model counts client calls only, and the gate does not say whether a reactive rerun is a call. Layer 7.4 does not start until the live run below fills the open rows.
 
+**Layer 7.4 outcome: Go with the wrappers (Plan B not built).** The live gates (auth-check I/O, 10-writer OCC) still could not be run from the build environment, so the decision is made on the model and recorded as a blocker on the PR and the tracker issue. Plan B does not change the dominant cost (client submit and read calls), and the production code keeps the component's tested OT. It is reopened by the signal in the feature doc's decision "Wrappers over the prosemirror-sync component". Layer 7.4 reads other editors' steps at most every 2 s (the model gives 362 calls a minute at 3 editors, over the 220 gate, so that gate stays failed on the model and open live) and counts only client-initiated calls toward the 220 a minute gate (subscription reruns are server-side and reported separately); the production merge is `docDiffTransform` (a minimal block replacement), not the spike's whole-document replace.
+
 | Gate (§8 step 5)                           | Result                                                                 | How it was measured                                                                                                                                                                                                                                                                |
 | ------------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@rumik/markdown/schema` runs in Convex V8 | Pass in the test environment; a real `convex dev` push is not verified | `docsOtSpike.test.ts` runs the schema, `transform` and `materializeOt` in the `edge-runtime` environment (no DOM). `docsOtSpikeBundle.test.ts` bundles `docsCollab.ts` and `docsOtSpike.ts` with esbuild: about 1.4 MiB, 150 inputs, no remark, unified, mdast, micromark or jsdom |
@@ -503,7 +505,9 @@ What the numbers say:
 
 **Live run (open, needs a dev deployment and a Log Streams sink):**
 
-1. Set `DOCS_OT_SPIKE=1` on a dev deployment and open `/dev/docs-ot-spike?workspaceId=<id>&docId=<id>` in 1, 3 and 10 tabs; tick "Virtual typist" and, in a second run, untick "Batch steps".
+_Layer 7.4 removed the spike route and its `DOCS_OT_SPIKE` functions (they stay in the Layer 7.0 PR history); the live run below now uses two editors on the production Docs screen and the same Log Streams queries._
+
+1. On a dev deployment, open the same doc in 1, 3 and 10 tabs (members with write access) and type in each for 5 minutes per configuration.
 2. For 5 minutes per configuration, read from the Log Streams sink: function calls per minute by name, and `database_io_read_bytes` of `docsCollab:getSteps`, `latestVersion` and `submitSteps`. Isolate the auth-check I/O by comparing with the reads of the component call alone (the guard's own reads are the rest).
 3. For the OCC rate, count `submitSteps` retries (`OptimisticConcurrencyControl` entries) over total calls in the 10-tab run.
 4. Fill the three open rows above, then record Go or Plan B here.

@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DescriptionEditorView,
   type DescriptionEditorHandle,
+  type DescriptionEditorPort,
   type DescriptionEditorViewProps,
 } from "./description-editor-view";
 
@@ -379,5 +380,40 @@ describe("DescriptionEditorView handle", () => {
     release({ status: "conflict" });
     await expect(flushing).resolves.toBe("blocked");
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DescriptionEditorView collaboration", () => {
+  it("offers its port once the body is loaded and takes it back on unmount", async () => {
+    const onCollabPort = vi.fn();
+    const { unmount } = setup({ onCollabPort });
+    await editable();
+    await waitFor(() => expect(onCollabPort).toHaveBeenCalledTimes(1));
+    const port = onCollabPort.mock.calls[0]?.[0] as DescriptionEditorPort;
+    expect(port.getLoaded()).toEqual({ rev: 7, content: doc("Loaded") });
+    expect(port.isDirty()).toBe(false);
+    expect(port.getState().doc.textContent).toBe("Loaded");
+    unmount();
+    expect(onCollabPort).toHaveBeenLastCalledWith(null);
+  });
+
+  it("does not save on blur while OT carries the body, and flushes through the collaboration", async () => {
+    const flush = vi.fn(async () => "saved" as const);
+    const hasUnsynced = vi.fn(() => true);
+    const handle = createRef<DescriptionEditorHandle>();
+    const { onSave } = setup({
+      collab: { active: true, flush, hasUnsynced },
+      editorHandleRef: handle,
+    });
+    const editor = await editable();
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.keyboard(" more");
+    await act(async () => editor.blur());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(handle.current?.isDirty()).toBe(true);
+    expect(await handle.current?.flush()).toBe("saved");
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

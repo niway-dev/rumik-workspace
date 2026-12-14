@@ -79,6 +79,7 @@ describe("useOfflineDocMerge", () => {
       docId: "d1",
       baseRev: 1,
       content: doc("A", "B edited"),
+      baseContent: expect.anything(),
     });
     expect(await store.getOfflineDraft("d1")).toBeNull();
   });
@@ -136,6 +137,7 @@ describe("useOfflineDocMerge", () => {
       docId: "d1",
       baseRev: 2,
       content: doc("A", "B theirs"),
+      baseContent: expect.anything(),
     });
     await waitFor(() => expect(result.current.conflictCount).toBe(0));
     expect(await store.getOfflineDraft("d1")).toBeNull();
@@ -233,7 +235,12 @@ describe("useOfflineDocMerge", () => {
     expect(result.current.hunks.find((h) => h.kind === "conflict")).toMatchObject({ mine: "" });
     act(() => result.current.resolve(0, { source: "mine", text: "" }));
     await act(() => result.current.publish());
-    expect(saveBody).toHaveBeenCalledWith({ docId: "d1", baseRev: 2, content: doc("A") });
+    expect(saveBody).toHaveBeenCalledWith({
+      docId: "d1",
+      baseRev: 2,
+      content: doc("A"),
+      baseContent: expect.anything(),
+    });
   });
 
   it("an edited resolution that is blank deletes the block too", async () => {
@@ -257,7 +264,12 @@ describe("useOfflineDocMerge", () => {
     await waitFor(() => expect(result.current.conflictCount).toBe(1));
     act(() => result.current.resolve(0, { source: "edited", text: "  \n" }));
     await act(() => result.current.publish());
-    expect(saveBody).toHaveBeenCalledWith({ docId: "d1", baseRev: 2, content: doc("A") });
+    expect(saveBody).toHaveBeenCalledWith({
+      docId: "d1",
+      baseRev: 2,
+      content: doc("A"),
+      baseContent: expect.anything(),
+    });
   });
 
   it("drops the conflict of the previous doc when another doc opens", async () => {

@@ -19,6 +19,10 @@ export type WriteCtx = {
     allocateIssueNumber: () => Promise<number>;
     allocateDocNumber: () => Promise<number>;
     canWriteDoc: (docId: string) => Promise<boolean>;
+    patchDocOt: (
+      docId: string,
+      fields: { otEpoch?: number; otSession: Doc<"docs">["otSession"] },
+    ) => Promise<void>;
     refreshDocGrantSnapshots: (docId: string) => Promise<number>;
     revokeDocGrants: (docId: string, granteeTeamId?: string) => Promise<number>;
     docIdUsed: (rootKind: "doc" | "docFolder" | "docGrant", id: string) => Promise<boolean>;

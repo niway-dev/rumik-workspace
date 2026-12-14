@@ -8,7 +8,11 @@ import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
+  createConvexDocCollabApi,
   issueKeyOf,
+  isOtActive,
+  saveBodyOverOt,
+  useDocCollab,
   useDocSearch,
   useDocsExplorer,
   useLoadedBodies,
@@ -34,6 +38,7 @@ import {
   OfflineConflictView,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
+  type DescriptionEditorPort,
   type KnowledgeBankRow,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -179,7 +184,7 @@ export function DesktopDocsScreen({
   const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
-  const editorKey = doc ? `${doc.id}|${doc.scopeKey}|${doc.otEpoch}` : null;
+  const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
   const client = useConvexClient();
   const isOnline = useSyncStatus().state !== "offline";
   // The editor writes its typed text into the draft before the reconnect merge starts.
@@ -215,16 +220,28 @@ export function DesktopDocsScreen({
           rootKind: "doc",
           rootId: id,
         })) as { rev: number; content: unknown } | null,
-      saveBody: ({ docId: id, baseRev, content }) =>
-        client.mutation(api.bodies.saveBody, {
-          workspaceId,
-          operationId: newLogicalId(),
-          rootKind: "doc",
-          rootId: id,
-          baseRev,
-          content: content as never,
+      saveBody: (input) =>
+        saveBodyOverOt(input, {
+          save: ({ docId: id, baseRev, content }) =>
+            client.mutation(api.bodies.saveBody, {
+              workspaceId,
+              operationId: newLogicalId(),
+              rootKind: "doc",
+              rootId: id,
+              baseRev,
+              content: content as never,
+            }),
+          // A live editing session owns the body: merge into it instead of saving over a revision.
+          mergeIncoming: (merge) =>
+            createConvexDocCollabApi(client, { workspaceId, docId: input.docId }).mergeIncoming(
+              merge,
+            ),
         }),
-      isConflict: (error) => errorData(error)?.code === "CONFLICT",
+      // A lost race is retried; an overlap or a missing base is not (retrying cannot change it).
+      isConflict: (error) =>
+        errorData(error)?.code === "CONFLICT" &&
+        errorData(error)?.reason !== "MERGE_CONFLICT" &&
+        errorData(error)?.reason !== "BASE_UNAVAILABLE",
     },
   });
   const showConflicts = conflictsOpen && merge.conflictCount > 0 && location.tab === "editor";
@@ -698,7 +715,48 @@ function DocEditor({
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
+  // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
+  // this member can edit, while online and with no offline draft waiting for its merge.
+  const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const collabApi = useMemo(
+    () => createConvexDocCollabApi(client, { workspaceId, docId: doc.id }),
+    [client, workspaceId, doc.id],
+  );
+  const collab = useDocCollab({
+    api: collabApi,
+    port,
+    enabled:
+      doc.access !== "view" &&
+      doc.archivedAt === undefined &&
+      online &&
+      !mergePending &&
+      (draft === null || draft === undefined),
+    otSessionEpoch: doc.otSession?.epoch,
+    onDiverged: (edit) => {
+      // The text typed alone could not be merged into what the others wrote: keep it as an offline
+      // draft, which the reconnect merge turns into a conflict to review.
+      void draftActions
+        .save({
+          docId: doc.id,
+          scopeKey: doc.scopeKey,
+          baseBodyRev: edit.baseRev,
+          baseContent: edit.baseContent,
+          draftContent: edit.content,
+        })
+        .then(
+          () =>
+            setMessage(
+              "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
+            ),
+          (error: unknown) => setMessage(errorMessage(error)),
+        );
+    },
+    onFailure: (error) => setMessage(`Live collaboration stopped: ${errorMessage(error)}`),
+  });
   const isDraft = doc.scopeKey.startsWith("user:");
+  const peers = (collab.presence?.members ?? []).map(
+    (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
+  );
   const ownerName =
     (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
   const scopeLabel =
@@ -840,11 +898,23 @@ function DocEditor({
               {message}
             </p>
           )}
+          {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (
+            <p {...stylex.props(styles.note)} aria-live="polite">
+              Editing now: {peers.join(", ")}
+              {collab.active ? " · live" : ""}
+            </p>
+          ) : null}
           {bodyData === undefined ? (
             <p {...stylex.props(styles.note)}>Loading…</p>
           ) : (
             <DescriptionEditorView
               editorHandleRef={handle}
+              onCollabPort={setPort}
+              collab={{
+                active: collab.active,
+                flush: collab.flush,
+                hasUnsynced: collab.hasUnsynced,
+              }}
               onDirtyChange={() => registry?.notify()}
               heading={null}
               ariaLabel="Doc body"
@@ -896,6 +966,7 @@ function DocEditor({
                   loadedBodies.remember(result.rev, content);
                   return { status: "saved", rev: result.rev };
                 } catch (error) {
+                  if (isOtActive(error)) return { status: "failed" };
                   if (errorData(error)?.code === "CONFLICT") return { status: "conflict" };
                   setMessage(errorMessage(error));
                   return { status: "failed" };
