@@ -9,3 +9,14 @@
 CREATE VIRTUAL TABLE doc_search USING fts5(id UNINDEXED, scope_key UNINDEXED, title, body,
     tokenize = 'unicode61 remove_diacritics 2');
 CREATE TABLE doc_search_ids (id TEXT PRIMARY KEY);
+
+-- Backfill: a v1 file already holds the docs Layer 7.1 synced, and no write will index them. The
+-- title is stored raw: the `unicode61` tokenizer lowercases and strips diacritics the way the
+-- stores' `titleWords` fold does for a query. A title that is not text indexes as empty.
+INSERT INTO doc_search_ids (id) SELECT id FROM rows WHERE tbl = 'docs';
+INSERT INTO doc_search (rowid, id, scope_key, title, body)
+    SELECT i.rowid, r.id, r.scope_key,
+           CASE WHEN json_type(r.data, '$.title') = 'text' THEN json_extract(r.data, '$.title') ELSE '' END,
+           ''
+    FROM rows r JOIN doc_search_ids i ON i.id = r.id
+    WHERE r.tbl = 'docs';

@@ -23,9 +23,14 @@ describe("replica schema", () => {
     db.exec(
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('issues', 'i1', 'ws', 1, '{"id":"i1","title":"Kept"}')`,
     );
+    // A doc Layer 7.1 already synced: the v2 step must index it.
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{"id":"d0","title":"Café Handbook"}')`,
+    );
     const store = SqliteReplicaCore.open(db);
     expect(store.pragmas().userVersion).toBe(2);
     expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
+    expect((await store.searchDocs("cafe hand")).map((row) => row.id)).toEqual(["d0"]);
     await store.applyBatch({
       upserts: [{ table: "docs", id: "d1", scopeKey: "ws", rev: 1, data: { title: "New doc" } }],
       deletes: [],

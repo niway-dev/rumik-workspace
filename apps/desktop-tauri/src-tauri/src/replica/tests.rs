@@ -1072,6 +1072,12 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
             [],
         )
         .unwrap();
+        // A doc Layer 7.1 already synced: the v2 step must index it.
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{\"id\":\"d0\",\"title\":\"Café Handbook\"}')",
+            [],
+        )
+        .unwrap();
     }
     let mut store = ReplicaStore::open(&path).unwrap();
     let version: i64 = store
@@ -1080,6 +1086,7 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
         .unwrap();
     assert_eq!(version, 2);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
+    assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
     store
         .apply_batch(&upserts(vec![doc_row("d1", "ws", "After upgrade", 1.0)]))
         .unwrap();

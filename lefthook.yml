@@ -12,6 +12,7 @@ pre-commit:
       # given by name, so the hook must not pass them: a drift test compares them byte for byte.
       exclude:
         - "packages/domain/src/sync/replica-v*.generated.ts"
+        - "apps/desktop-tauri/src/bindings.ts"
       run: bunx oxfmt --write {staged_files}
       stage_fixed: true
     - name: lint
