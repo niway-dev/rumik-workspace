@@ -5,22 +5,11 @@ import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
-import { tokens } from "@rumik/tokens/tokens.stylex";
 import { sessionKeys } from "@/hooks/use-session";
 import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
 import { liftRetiredMarker } from "@/lib/sync/open-web-replica";
-
-const styles = stylex.create({
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.space4,
-  },
-  submit: {
-    width: "100%",
-  },
-});
+import { controlStyles } from "@/components/auth-shell";
 
 export default function SignInForm() {
   const router = useRouter();
@@ -71,7 +60,7 @@ export default function SignInForm() {
         e.stopPropagation();
         form.handleSubmit();
       }}
-      {...stylex.props(styles.form)}
+      {...stylex.props(controlStyles.form)}
     >
       <form.Field name="email">
         {(field) => (
@@ -81,6 +70,9 @@ export default function SignInForm() {
               id={field.name}
               name={field.name}
               type="email"
+              autoComplete="email"
+              placeholder="you@company.com"
+              style={controlStyles.input}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -98,6 +90,9 @@ export default function SignInForm() {
               id={field.name}
               name={field.name}
               type="password"
+              autoComplete="current-password"
+              placeholder="Your password"
+              style={controlStyles.input}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -111,7 +106,8 @@ export default function SignInForm() {
         {(state) => (
           <Button
             type="submit"
-            {...stylex.props(styles.submit)}
+            size="lg"
+            style={controlStyles.submit}
             disabled={!state.canSubmit || state.isSubmitting}
           >
             {state.isSubmitting ? "Submitting..." : "Sign In"}

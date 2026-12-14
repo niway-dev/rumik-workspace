@@ -15,7 +15,7 @@
       "dependsOn": ["transit"]
     },
     "check-types": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["^build", "transit"]
     },
     "test": {
       "dependsOn": ["transit"]

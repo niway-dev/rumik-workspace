@@ -36,11 +36,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
     ],
     links: [
-      {
-        rel: "icon",
-        type: "image/svg+xml",
-        href: "/favicon.svg",
-      },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "shortcut icon", href: "/favicon.svg", type: "image/svg+xml" },
       {
         rel: "stylesheet",
         href: appCss,
@@ -77,8 +74,9 @@ const styles = stylex.create({
 // Critical inline styles to prevent flash of unstyled content
 const criticalStyles = `
   html, body {
-    background-color: #0A0A09;
-    color: #E6E6E3;
+    background-color: #0a0a09;
+    color: #e6e6e3;
+    color-scheme: dark;
     margin: 0;
     padding: 0;
   }

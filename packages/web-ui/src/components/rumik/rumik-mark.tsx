@@ -1,11 +1,4 @@
-import * as stylex from "@stylexjs/stylex";
-
-const styles = stylex.create({
-  svg: {
-    display: "block",
-    flexShrink: 0,
-  },
-});
+import type { SVGProps } from "react";
 
 /** Official Rumik Cusco display paths (`> 32px`), 256×256 stone coordinate space. */
 const FULL_PATHS: ReadonlyArray<{ id: string; d: string }> = [
@@ -87,10 +80,12 @@ const MICRO_PATHS: ReadonlyArray<{ id: string; d: string }> = [
   },
 ];
 
-export type RumikMarkProps = {
+export type RumikMarkProps = Omit<SVGProps<SVGSVGElement>, "width" | "height"> & {
+  /** Edge length in px. */
   size?: number;
   /** `"auto"` uses optically tuned micro paths at `size <= 32` and full display paths above. */
   variant?: "auto" | "micro" | "full";
+  /** Accessible name alias for `aria-label`. Decorative when omitted. */
   label?: string;
 };
 
@@ -99,19 +94,29 @@ export type RumikMarkProps = {
  * dark carved basalt stones (`#141413`) with crisp light stone-joint seams (`#E6E6E3`),
  * immediately recognizable across dark, colored, and light surfaces.
  */
-export function RumikMark({ size = 24, variant = "auto", label }: RumikMarkProps) {
+export function RumikMark({
+  size = 24,
+  variant = "auto",
+  label,
+  "aria-label": ariaLabel,
+  style,
+  ...props
+}: RumikMarkProps) {
   const useMicro = variant === "micro" || (variant === "auto" && size <= 32);
   const paths = useMicro ? MICRO_PATHS : FULL_PATHS;
+  const accessibleLabel = ariaLabel ?? label;
 
   return (
     <svg
+      xmlns="http://www.w3.org/2000/svg"
       width={size}
       height={size}
       viewBox="-8 -8 272 272"
-      aria-hidden={label ? undefined : "true"}
-      aria-label={label}
-      role={label ? "img" : undefined}
-      {...stylex.props(styles.svg)}
+      role={accessibleLabel === undefined ? undefined : "img"}
+      aria-hidden={accessibleLabel === undefined ? true : undefined}
+      aria-label={accessibleLabel}
+      style={{ display: "block", flexShrink: 0, ...style }}
+      {...props}
     >
       <rect x="-4" y="-4" width="264" height="264" rx="22" fill="#E6E6E3" />
       <g fill="#141413">
