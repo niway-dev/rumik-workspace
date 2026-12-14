@@ -1,4 +1,4 @@
-import { REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL } from "@rumik/domain/sync";
+import { REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL, REPLICA_V4_SQL } from "@rumik/domain/sync";
 import { describe, expect, it } from "vitest";
 import { CorruptReplicaError, NewerSchemaError } from "../errors";
 import { REPLICA_MIGRATIONS } from "../migrations";
@@ -13,7 +13,12 @@ async function exportBytes(db: { pointer?: unknown }) {
 
 describe("replica schema", () => {
   it("runs the shared v1, v2 and v3 files, in that order, as steps 1 to 3", () => {
-    expect(REPLICA_MIGRATIONS).toEqual([REPLICA_V1_SQL, REPLICA_V2_SQL, REPLICA_V3_SQL]);
+    expect(REPLICA_MIGRATIONS).toEqual([
+      REPLICA_V1_SQL,
+      REPLICA_V2_SQL,
+      REPLICA_V3_SQL,
+      REPLICA_V4_SQL,
+    ]);
   });
 
   it("upgrades a v2 file in place: adds offline_doc_drafts and keeps rows and drafts-free state", async () => {
@@ -25,7 +30,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(3);
+    expect(store.pragmas().userVersion).toBe(4);
     expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
     expect(await store.listOfflineDrafts()).toEqual([]);
     await store.putOfflineDraft({
@@ -60,7 +65,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{"id":"d0","title":"Café Handbook"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(3);
+    expect(store.pragmas().userVersion).toBe(4);
     expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
     expect((await store.searchDocs("cafe hand")).map((row) => row.id)).toEqual(["d0"]);
     await store.applyBatch({

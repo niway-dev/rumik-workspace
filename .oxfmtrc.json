@@ -9,6 +9,7 @@
     "packages/domain/src/sync/replica-v1.generated.ts",
     "packages/domain/src/sync/replica-v2.generated.ts",
     "packages/domain/src/sync/replica-v3.generated.ts",
+    "packages/domain/src/sync/replica-v4.generated.ts",
     "**/.next/**",
     "**/.astro/**",
     "**/out/**",

@@ -195,6 +195,8 @@ impl ReplicaStore {
     /// One transaction: the scope's rows, search rows, cursor, pending hydration and child
     /// heads go, and its outbox items move to the rejected list as `ACCESS_LOST`. Offline doc
     /// drafts stay: the engine exports them before the purge, and the user may still need them.
+    /// The scope's `mirror_manifest` rows go too; the files they name are retired by the caller
+    /// (`crate::mirror`), which reads the rows first.
     pub fn purge_scope(&mut self, scope_key: &str, rejected_at: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -216,6 +218,7 @@ impl ReplicaStore {
             "DELETE FROM sync_cursors WHERE scope_key = ?1",
             "DELETE FROM pending_hydration WHERE scope_key = ?1",
             "DELETE FROM child_heads WHERE scope_key = ?1",
+            "DELETE FROM mirror_manifest WHERE scope_key = ?1",
         ] {
             tx.execute(sql, [scope_key])?;
         }
@@ -505,6 +508,7 @@ impl ReplicaStore {
             "doc_search",
             "doc_search_ids",
             "offline_doc_drafts",
+            "mirror_manifest",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }

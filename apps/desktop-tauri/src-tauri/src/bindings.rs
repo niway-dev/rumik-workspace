@@ -5,6 +5,7 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::ade;
+use crate::mirror::commands as mirror;
 use crate::replica::commands as replica;
 use crate::settings;
 use crate::window;
@@ -40,6 +41,16 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_get_offline_draft,
             replica::replica_list_offline_drafts,
             replica::replica_delete_offline_draft,
+            mirror::mirror_get_config,
+            mirror::mirror_set_config,
+            mirror::mirror_scan,
+            mirror::mirror_write,
+            mirror::mirror_remove,
+            mirror::mirror_quarantine,
+            mirror::mirror_write_team_hint,
+            mirror::mirror_list_entries,
+            mirror::mirror_put_entry,
+            mirror::mirror_delete_entry,
             ade::ade_get_config,
             ade::ade_set_config,
             ade::ade_run,

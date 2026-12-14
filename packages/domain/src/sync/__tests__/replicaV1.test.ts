@@ -8,6 +8,7 @@ import {
 import { REPLICA_V1_SQL } from "../replica-v1.generated";
 import { REPLICA_V2_SQL } from "../replica-v2.generated";
 import { REPLICA_V3_SQL } from "../replica-v3.generated";
+import { REPLICA_V4_SQL } from "../replica-v4.generated";
 
 const sqlPath = new URL("../replica-v1.sql", import.meta.url);
 const generatedPath = new URL("../replica-v1.generated.ts", import.meta.url);
@@ -55,7 +56,7 @@ describe("replica-v2.sql", () => {
   });
 
   it("has a generated module for every step the generator knows", () => {
-    expect(REPLICA_VERSIONS).toEqual([1, 2, 3]);
+    expect(REPLICA_VERSIONS).toEqual([1, 2, 3, 4]);
   });
 });
 
@@ -78,5 +79,28 @@ describe("replica-v3.sql", () => {
   it("keeps the base and the draft as valid JSON", () => {
     expect(REPLICA_V3_SQL).toMatch(/CHECK \(json_valid\(base_content_json\)\)/);
     expect(REPLICA_V3_SQL).toMatch(/CHECK \(json_valid\(draft_content_json\)\)/);
+  });
+});
+
+describe("replica-v4.sql", () => {
+  it("is what the generated module exports, so desktop and web run the same DDL", () => {
+    const sql = readFileSync(new URL("../replica-v4.sql", import.meta.url), "utf8");
+    expect(REPLICA_V4_SQL).toBe(sql);
+    expect(readFileSync(new URL("../replica-v4.generated.ts", import.meta.url), "utf8")).toBe(
+      renderReplicaModule(4, sql),
+    );
+  });
+
+  it("only appends: it creates mirror_manifest and its index and touches no earlier table", () => {
+    expect(REPLICA_V4_SQL).toMatch(/CREATE TABLE mirror_manifest\b/);
+    expect(REPLICA_V4_SQL).not.toMatch(/ALTER|DROP|DELETE|INSERT|VIRTUAL/);
+    expect(REPLICA_V4_SQL.match(/CREATE TABLE/g)).toHaveLength(1);
+  });
+
+  it("keeps one file per doc and one doc per path, with the two hashes the mirror needs", () => {
+    expect(REPLICA_V4_SQL).toMatch(/doc_id TEXT PRIMARY KEY/);
+    expect(REPLICA_V4_SQL).toMatch(/rel_path TEXT NOT NULL UNIQUE/);
+    expect(REPLICA_V4_SQL).toMatch(/synced_content_hash TEXT NOT NULL/);
+    expect(REPLICA_V4_SQL).toMatch(/last_file_hash TEXT NOT NULL/);
   });
 });
