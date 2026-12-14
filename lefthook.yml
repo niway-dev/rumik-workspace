@@ -13,7 +13,7 @@ pre-commit:
       exclude:
         - "packages/domain/src/sync/replica-v*.generated.ts"
         - "apps/desktop-tauri/src/bindings.ts"
-      run: bunx oxfmt --write {staged_files}
+      run: ./node_modules/.bin/oxfmt --write --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
     - name: lint
       glob: "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}"
