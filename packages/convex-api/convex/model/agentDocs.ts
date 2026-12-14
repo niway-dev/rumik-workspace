@@ -18,9 +18,8 @@ import { findReplay, type ReadCtx, type WriteCtx } from "./shared";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-/** Rows of the `docs` index read per batch, and in all, before a page is returned short. */
-const BATCH = 100;
-const SCAN_CAP = 500;
+/** Docs read per scope (and granted docs per team) for one page: the same bound as `listDocs`. */
+const MAX_DOCS_PER_SOURCE = 1000;
 
 /** What an agent sees of a doc: the member view without the OT session's internals. */
 export type AgentDocView = Omit<DocView, "otSession" | "access"> & {
@@ -85,11 +84,32 @@ function validateLimit(limit: number | undefined): number {
   return limit;
 }
 
+/** The docs an active grant opens to one of the key's teams (read through the policy db). */
+async function grantedDocs(ctx: ReadCtx, access: Access): Promise<DocView[]> {
+  const views: DocView[] = [];
+  for (const teamId of access.teamIds) {
+    const grants = await ctx.db
+      .query("docGrants")
+      .withIndex("by_ws_scope", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("scopeKey", scopeKey.team(teamId)),
+      )
+      .take(MAX_DOCS_PER_SOURCE);
+    for (const grant of grants) {
+      if (grant.archivedAt !== undefined) continue;
+      const view = await getDoc(ctx, access, { docId: grant.docId });
+      if (view !== null) views.push(view);
+    }
+  }
+  return views;
+}
+
 /**
- * `docs.list`: the live docs the key can read, in `DOC-<number>` order. The scan runs through the
- * policy db, whose `docs` rule already applies the key's scopes, the active `docGrants` and
- * `agentMayRead` for a `user:` draft, so a row the key cannot read never appears. A page can be
- * short when `SCAN_CAP` rows were examined, and then still carries a cursor.
+ * `docs.list`: the live docs the key can read, in `DOC-<number>` order. The sources are the key's
+ * readable scopes (`ws`, its teams, and the delegator's drafts) read by the `by_ws_scope` index, and
+ * the docs an active grant opens to one of its teams; so the read cost follows what the key can see,
+ * never the size of the workspace. Every row still goes through the policy db (`agentMayRead` for a
+ * `user:` draft, the grant rule), so the list cannot disagree with `docs.get`. Each source is read to
+ * `MAX_DOCS_PER_SOURCE` docs, the same bound as `listDocs`.
  */
 export async function listDocsForAgent(
   ctx: ReadCtx,
@@ -97,46 +117,39 @@ export async function listDocsForAgent(
   input: { cursor?: string; limit?: number; scopeKey?: string },
 ): Promise<AgentDocPage> {
   const limit = validateLimit(input.limit);
-  let after = input.cursor === undefined ? 0 : decodeCursor(input.cursor);
-  const cache = new Map<string, string | null>();
+  const after = input.cursor === undefined ? 0 : decodeCursor(input.cursor);
+  const scopes =
+    input.scopeKey === undefined
+      ? [...access.readableScopes]
+      : access.readableScopes.has(input.scopeKey)
+        ? [input.scopeKey]
+        : [];
 
-  const page: AgentDocView[] = [];
-  let scanned = 0;
-  let exhausted = false;
-  let lastScanned = after;
-  let hasMore = false;
-  scan: while (scanned < SCAN_CAP && !exhausted) {
+  const byId = new Map<string, DocView>();
+  for (const scope of scopes) {
     const rows = await ctx.db
       .query("docs")
-      .withIndex("by_ws_number", (q) => q.eq("workspaceId", access.workspaceId).gt("number", after))
-      .take(BATCH);
+      .withIndex("by_ws_scope", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
+      )
+      .take(MAX_DOCS_PER_SOURCE);
     for (const row of rows) {
-      scanned++;
-      after = row.number;
-      if (row.archivedAt !== undefined) {
-        lastScanned = row.number;
-        continue;
-      }
-      if (input.scopeKey !== undefined && row.scopeKey !== input.scopeKey) {
-        lastScanned = row.number;
-        continue;
-      }
       const view = await getDoc(ctx, access, { docId: row.id });
-      if (view === null) {
-        lastScanned = row.number;
-        continue;
-      }
-      if (page.length === limit) {
-        hasMore = true;
-        break scan;
-      }
-      page.push(await toAgentView(ctx, access, view, cache));
-      lastScanned = row.number;
+      if (view !== null) byId.set(view.id, view);
     }
-    if (rows.length < BATCH) exhausted = true;
   }
-  const nextCursor = hasMore || !exhausted ? encodeCursor(lastScanned) : null;
-  return { docs: page, nextCursor };
+  for (const view of await grantedDocs(ctx, access)) {
+    if (input.scopeKey === undefined || view.scopeKey === input.scopeKey) byId.set(view.id, view);
+  }
+
+  const rows = [...byId.values()]
+    .filter((view) => view.archivedAt === undefined && view.number > after)
+    .sort((a, b) => a.number - b.number);
+  const cache = new Map<string, string | null>();
+  const docs: AgentDocView[] = [];
+  for (const view of rows.slice(0, limit)) docs.push(await toAgentView(ctx, access, view, cache));
+  const nextCursor = rows.length > limit ? encodeCursor(rows[limit - 1]!.number) : null;
+  return { docs, nextCursor };
 }
 
 export type AgentDocLink = {
@@ -183,16 +196,32 @@ export async function getDocForAgent(
     .query("docLinks")
     .withIndex("by_root", (q) => q.eq("rootId", view.id))
     .collect();
-  return {
-    doc: await toAgentView(ctx, access, view, new Map()),
-    bodyRev: body?.rev ?? 0,
-    content: body?.content ?? null,
-    links: links.map((row) => ({
+  // A link resolves with the last writer's access, so a target this key cannot read is dropped (it
+  // would disclose that the doc or issue exists and its id). A ghost has no target to read.
+  const readable: AgentDocLink[] = [];
+  for (const row of links) {
+    if (row.targetKind === "doc" && row.targetId !== undefined) {
+      if ((await getDoc(ctx, access, { docId: row.targetId })) === null) continue;
+    } else if (row.targetKind === "issue" && row.targetId !== undefined) {
+      const issueId = row.targetId;
+      const issue = await ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", issueId))
+        .first();
+      if (issue === null) continue;
+    }
+    readable.push({
       targetKind: row.targetKind,
       targetKey: row.targetKey,
       ...(row.targetId === undefined ? {} : { targetId: row.targetId }),
       ...(row.label === undefined ? {} : { label: row.label }),
-    })),
+    });
+  }
+  return {
+    doc: await toAgentView(ctx, access, view, new Map()),
+    bodyRev: body?.rev ?? 0,
+    content: body?.content ?? null,
+    links: readable,
   };
 }
 
@@ -372,8 +401,11 @@ export async function updateDocForAgent(
     });
     return { ...result, bodyRev: saved.rev };
   }
-  // A retry of a merge that went through is a no-op: both sides then made the same change, which
-  // the three-way merge accepts without a conflict.
+  // `body.operationId` is not recorded on this path: the merge writes steps into the editors' log
+  // and the body is written later by materialization. A retry of a merge that went through is a
+  // no-op while nobody has edited the same block since (both sides then made the same change);
+  // after a later edit of that block it answers `MERGE_CONFLICT` although the first call landed, so
+  // the caller re-reads with `docs.get` before it retries.
   await hooks.merge(row, {
     baseBodyRev: body.baseBodyRev,
     content: body.content,

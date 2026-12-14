@@ -572,7 +572,14 @@ async function runPublish(
 ): Promise<{ rev: number; otEpoch: number }> {
   const doc = await loadDoc(ctx, access, input.docId);
   // An agent publishes only a draft it created (a member's own draft passes: `allowDraftWrite`).
-  if (access.actor.kind === "agent") docScopeWritable(access, doc);
+  if (access.actor.kind === "agent") {
+    if (doc.scopeKey === "ws") {
+      throw appError("FORBIDDEN", "An agent never writes the workspace scope directly", {
+        reason: "agent",
+      });
+    }
+    docScopeWritable(access, doc);
+  }
   const toScope = await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
   if (toScope.startsWith("user:")) {
     throw appError("VALIDATION", "toScopeKey must be the workspace or a team scope", {
