@@ -7,6 +7,11 @@ import { DocsExplorerSidebar, type DocsExplorerSectionView } from "./docs-explor
 import { DocsHeaderBar } from "./docs-header-bar";
 import { IssueSpecDocPicker } from "./issue-spec-doc-picker";
 import { KnowledgeBankTable } from "./knowledge-bank-table";
+import {
+  OfflineConflictView,
+  type OfflineConflictHunkView,
+  type OfflineConflictViewProps,
+} from "./offline-conflict-view";
 
 const sections: DocsExplorerSectionView[] = [
   {
@@ -368,5 +373,142 @@ describe("IssueSpecDocPicker", () => {
     render(<IssueSpecDocPicker value="d-hidden" candidates={candidates} onChange={vi.fn()} />);
     expect(screen.getByRole("option", { name: "A doc you cannot read here" })).toBeInTheDocument();
     expect(screen.getByLabelText("Spec doc")).toHaveValue("d-hidden");
+  });
+});
+
+describe("OfflineConflictView", () => {
+  const hunks: OfflineConflictHunkView[] = [
+    { kind: "stable", key: "s0", blockCount: 2 },
+    {
+      kind: "conflict",
+      id: 0,
+      reason: "modify-modify",
+      base: "Ship in May.",
+      mine: "Ship in June.",
+      theirs: "Ship in April.",
+    },
+    {
+      kind: "conflict",
+      id: 1,
+      reason: "delete-modify",
+      base: "Budget: 10",
+      mine: "",
+      theirs: "Budget: 12",
+    },
+  ];
+
+  function renderView(overrides: Partial<OfflineConflictViewProps> = {}) {
+    const onResolve = vi.fn();
+    const onPublish = vi.fn();
+    const props: OfflineConflictViewProps = {
+      hunks,
+      resolutions: {},
+      onResolve,
+      onClearResolution: vi.fn(),
+      onPublish,
+      ...overrides,
+    };
+    render(<OfflineConflictView {...props} />);
+    return { onResolve, onPublish };
+  }
+
+  it("shows the three versions of every conflict and the merged context", () => {
+    renderView();
+    const first = screen.getByRole("region", { name: "Conflict 1" });
+    expect(within(first).getByText("Base")).toBeTruthy();
+    expect(within(first).getByText("Your offline draft")).toBeTruthy();
+    expect(within(first).getByText("Team head")).toBeTruthy();
+    expect(within(first).getByText("Ship in June.")).toBeTruthy();
+    expect(within(first).getByText("Ship in April.")).toBeTruthy();
+    expect(screen.getByText(/2 blocks merged without a conflict/)).toBeTruthy();
+    // A side that deleted the block is shown as deleted, not as an empty box.
+    expect(
+      within(screen.getByRole("region", { name: "Conflict 2" })).getByText("(deleted)"),
+    ).toBeTruthy();
+  });
+
+  it("resolves with Keep Mine, Keep Theirs and an inline edit", () => {
+    const { onResolve } = renderView();
+    const first = screen.getByRole("region", { name: "Conflict 1" });
+    fireEvent.click(within(first).getByRole("button", { name: "Keep Mine" }));
+    expect(onResolve).toHaveBeenLastCalledWith(0, { source: "mine", text: "Ship in June." });
+    fireEvent.click(within(first).getByRole("button", { name: "Keep Theirs" }));
+    expect(onResolve).toHaveBeenLastCalledWith(0, { source: "theirs", text: "Ship in April." });
+    fireEvent.click(within(first).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(first).getByRole("textbox", { name: "Edit conflict 1" }), {
+      target: { value: "Ship in May or June." },
+    });
+    fireEvent.click(within(first).getByRole("button", { name: "Use this text" }));
+    expect(onResolve).toHaveBeenLastCalledWith(0, {
+      source: "edited",
+      text: "Ship in May or June.",
+    });
+  });
+
+  it("enables Accept Merge & Publish only when every conflict is resolved", () => {
+    const { onPublish } = renderView({
+      resolutions: { 0: { source: "mine", text: "Ship in June." } },
+    });
+    const accept = screen.getByRole("button", { name: "Accept Merge & Publish" });
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("1 of 2 conflicts resolved")).toBeTruthy();
+    fireEvent.click(accept);
+    expect(onPublish).not.toHaveBeenCalled();
+    cleanup();
+
+    const resolved = renderView({
+      resolutions: {
+        0: { source: "mine", text: "Ship in June." },
+        1: { source: "theirs", text: "Budget: 12" },
+      },
+    });
+    const enabled = screen.getByRole("button", { name: "Accept Merge & Publish" });
+    expect((enabled as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(enabled);
+    expect(resolved.onPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no resolver on the web, and stages a proposal without publishing it", () => {
+    renderView();
+    expect(screen.queryByRole("button", { name: /Resolve with/ })).toBeNull();
+    cleanup();
+
+    const onRun = vi.fn();
+    const { onResolve, onPublish } = renderView({
+      resolver: {
+        label: "Resolve with Claude",
+        onRun,
+        proposals: {
+          0: {
+            status: "ready",
+            summary: ["Mine moved the date to June.", "Theirs moved it to April."],
+            text: "Ship in May or June.",
+          },
+        },
+      },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Resolve with Claude" })[0]!);
+    expect(onRun).toHaveBeenCalledWith(0);
+    expect(screen.getByText("Mine moved the date to June.")).toBeTruthy();
+    expect(screen.getByText("Theirs moved it to April.")).toBeTruthy();
+    expect(screen.getByText(/not applied yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use this proposal" }));
+    expect(onResolve).toHaveBeenCalledWith(0, { source: "ade", text: "Ship in May or June." });
+    expect(onPublish).not.toHaveBeenCalled();
+  });
+
+  it("shows a resolver failure and a publish failure", () => {
+    renderView({
+      resolver: {
+        label: "Resolve with Claude",
+        onRun: vi.fn(),
+        proposals: { 1: { status: "error", message: "The AI CLI took longer than 30 seconds." } },
+      },
+      publishError: "A teammate saved again.",
+      errors: { 0: "Unsupported Markdown construct" },
+    });
+    expect(screen.getByText("The AI CLI took longer than 30 seconds.")).toBeTruthy();
+    expect(screen.getByText("A teammate saved again.")).toBeTruthy();
+    expect(screen.getByText("Unsupported Markdown construct")).toBeTruthy();
   });
 });

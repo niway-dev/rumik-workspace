@@ -120,6 +120,14 @@ export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-pr
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
 export type { DocInspectorDrawerProps } from "./components/rumik/docs/doc-inspector-drawer";
+export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
+export type {
+  ConflictReasonKind,
+  OfflineConflictHunkView,
+  OfflineConflictProposal,
+  OfflineConflictResolution,
+  OfflineConflictViewProps,
+} from "./components/rumik/docs/offline-conflict-view";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,
