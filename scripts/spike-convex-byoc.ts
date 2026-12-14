@@ -87,9 +87,12 @@ export async function dryRun(io: Pick<SpikeIo, "log">): Promise<number> {
     email: { provider: "none" },
   });
 
-  let seen: { url: string; body: unknown } | undefined;
+  let seen = { url: "(no request)", changes: 0 };
   const recorder: FetchPort = async (url, init) => {
-    seen = { url, body: JSON.parse(init.body ?? "null") };
+    seen = {
+      url,
+      changes: (JSON.parse(init.body ?? "{}") as { changes?: unknown[] }).changes?.length ?? 0,
+    };
     return { ok: true, status: 200, text: async () => "" };
   };
   const client = new ConvexManagementClient({ fetch: recorder, accessToken: "dry-run-token" });
@@ -104,8 +107,8 @@ export async function dryRun(io: Pick<SpikeIo, "log">): Promise<number> {
   io.log(`  origin      ${server.origin} (host ${server.host})`);
   io.log(`  join link   round trip OK (${parsed.scheme})`);
   io.log(`  env vars    ${JSON.stringify(redactEnvVars(envVars))}`);
-  io.log(`  request     POST ${seen?.url}`);
-  io.log(`              ${(seen?.body as { changes: unknown[] }).changes.length} changes`);
+  io.log(`  request     POST ${seen.url}`);
+  io.log(`              ${seen.changes} changes`);
   return 0;
 }
 
