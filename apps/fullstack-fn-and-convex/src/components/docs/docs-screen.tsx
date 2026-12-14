@@ -20,6 +20,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import {
   DescriptionEditorView,
   type DescriptionEditorHandle,
+  type DescriptionEditorPort,
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
@@ -33,7 +34,10 @@ import {
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
+  createConvexDocCollabApi,
   issueKeyOf,
+  saveBodyOverOt,
+  useDocCollab,
   useDocSearch,
   useDocsExplorer,
   useLoadedBodies,
@@ -170,14 +174,22 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           rootKind: "doc",
           rootId: docId,
         })) as { rev: number; content: unknown } | null,
-      saveBody: ({ docId, baseRev, content }) =>
-        saveBodyMutation({
-          workspaceId,
-          operationId: newLogicalId(),
-          rootKind: "doc",
-          rootId: docId,
-          baseRev,
-          content: content as never,
+      saveBody: (input) =>
+        saveBodyOverOt(input, {
+          save: ({ docId, baseRev, content }) =>
+            saveBodyMutation({
+              workspaceId,
+              operationId: newLogicalId(),
+              rootKind: "doc",
+              rootId: docId,
+              baseRev,
+              content: content as never,
+            }),
+          // A live editing session owns the body: merge into it instead of saving over a revision.
+          mergeIncoming: (merge) =>
+            createConvexDocCollabApi(convex, { workspaceId, docId: input.docId }).mergeIncoming(
+              merge,
+            ),
         }),
       isConflict: (error) => errorData(error)?.code === "CONFLICT",
     },
@@ -486,6 +498,7 @@ function DocEditor({
   const navigate = useNavigate();
   const actions = useDocsActions(workspaceId);
   const saveBody = useMutation(api.bodies.saveBody);
+  const convexClient = useConvex();
   const online = useOnline();
   const body = useQuery(
     convexQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id }),
@@ -523,7 +536,46 @@ function DocEditor({
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
+  // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
+  // this member can edit, while online and with no offline draft waiting for its merge.
+  const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const collabApi = useMemo(
+    () => createConvexDocCollabApi(convexClient, { workspaceId, docId: doc.id }),
+    [convexClient, workspaceId, doc.id],
+  );
+  const collab = useDocCollab({
+    api: collabApi,
+    port,
+    enabled:
+      doc.access !== "view" &&
+      doc.archivedAt === undefined &&
+      online &&
+      !mergePending &&
+      (draft === null || draft === undefined),
+    otSessionEpoch: doc.otSession?.epoch,
+    onDiverged: (edit) => {
+      // The text typed alone could not be merged into what the others wrote: keep it as an offline
+      // draft, which the reconnect merge turns into a conflict to review.
+      void draftActions
+        .save({
+          docId: doc.id,
+          scopeKey: doc.scopeKey,
+          baseBodyRev: edit.baseRev,
+          baseContent: edit.baseContent,
+          draftContent: edit.content,
+        })
+        .then(
+          () =>
+            toast("Your unsaved text conflicts with a collaborator's edit: review the conflict."),
+          (error: unknown) => toast.error(errorMessage(error)),
+        );
+    },
+    onFailure: (error) => toast.error(`Live collaboration stopped: ${errorMessage(error)}`),
+  });
   const isDraft = doc.scopeKey.startsWith("user:");
+  const peers = (collab.presence?.members ?? []).map(
+    (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
+  );
   const ownerName =
     (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
   const scopeLabel =
@@ -660,6 +712,12 @@ function DocEditor({
               )}
             </p>
           ) : null}
+          {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (
+            <p {...stylex.props(styles.note)} aria-live="polite">
+              Editing now: {peers.join(", ")}
+              {collab.active ? " · live" : ""}
+            </p>
+          ) : null}
           <DescriptionEditorView
             heading={null}
             ariaLabel="Doc body"
@@ -667,6 +725,12 @@ function DocEditor({
             body={bodyData}
             readOnly={readOnlyBody}
             editorHandleRef={handle}
+            onCollabPort={setPort}
+            collab={{
+              active: collab.active,
+              flush: collab.flush,
+              hasUnsynced: collab.hasUnsynced,
+            }}
             readOnlyNotice={
               doc.access === "view" ? "You can read this doc, not edit it." : undefined
             }

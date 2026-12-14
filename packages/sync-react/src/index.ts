@@ -95,3 +95,16 @@ export type {
   OfflineDocMerge,
   OfflineDocMergeOptions,
 } from "./offline-doc-merge";
+export { createConvexDocCollabApi } from "./ot/doc-collab-api";
+export type { DocCollabApi, DocCollabClient, DocPresence } from "./ot/doc-collab-api";
+export { attachDocCollab, DOCS_OT_REMOTE_PULL_MS } from "./ot/doc-collab-session";
+export type {
+  CollabEditorPort,
+  DivergedLocalEdit,
+  DocCollabSession,
+  DocCollabSessionOptions,
+} from "./ot/doc-collab-session";
+export { DOCS_HEARTBEAT_MS, useDocCollab } from "./ot/use-doc-collab";
+export type { DocCollab, UseDocCollabOptions } from "./ot/use-doc-collab";
+export { isOtActive, saveBodyOverOt } from "./ot/save-over-ot";
+export type { SaveOverOtDeps } from "./ot/save-over-ot";

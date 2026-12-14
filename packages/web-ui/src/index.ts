@@ -49,6 +49,8 @@ export { IssueRow } from "./components/rumik/issue-row";
 export { DescriptionEditorView } from "./components/rumik/description-editor-view";
 export type {
   DescriptionBody,
+  DescriptionCollab,
+  DescriptionEditorPort,
   DescriptionEditorHandle,
   DescriptionEditorViewProps,
   DescriptionFlushResult,
