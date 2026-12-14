@@ -86,3 +86,11 @@ export {
   useOrphanedDrafts,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
+export { useOfflineDocMerge } from "./offline-doc-merge";
+export type {
+  ConflictHunkView,
+  ConflictProposalView,
+  ConflictResolutionView,
+  OfflineDocMerge,
+  OfflineDocMergeOptions,
+} from "./offline-doc-merge";
