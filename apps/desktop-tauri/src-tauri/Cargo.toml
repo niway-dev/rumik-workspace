@@ -32,6 +32,10 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "=0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 
+# The ADE kills the whole process group of a CLI that outlives its timeout.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Size guidance: https://v2.tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

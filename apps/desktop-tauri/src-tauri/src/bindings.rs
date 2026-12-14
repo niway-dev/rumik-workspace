@@ -4,6 +4,7 @@
 
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
+use crate::ade;
 use crate::replica::commands as replica;
 use crate::settings;
 use crate::window;
@@ -39,6 +40,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             replica::replica_get_offline_draft,
             replica::replica_list_offline_drafts,
             replica::replica_delete_offline_draft,
+            ade::ade_get_config,
+            ade::ade_set_config,
+            ade::ade_run,
             window::hide_main_window,
         ])
         .events(collect_events![
