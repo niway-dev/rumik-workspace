@@ -199,7 +199,14 @@ const Sun = () => (
   </Icon>
 );
 
-/** The mark of a tab: the team's mark, a gear for Settings, or a sun for Today and This week. */
+const Book = () => (
+  <Icon>
+    <path d="M3 2.5h6.5a1.5 1.5 0 0 1 1.5 1.5v8H4.5A1.5 1.5 0 0 1 3 10.5v-8Z" />
+    <path d="M3 10.5A1.5 1.5 0 0 1 4.5 9H11" />
+  </Icon>
+);
+
+/** The mark of a tab: the team's mark, a gear for Settings, a sun for Today and This week, or a book for Docs. */
 function TabMark({
   location,
   teamKeys,
@@ -209,6 +216,7 @@ function TabMark({
 }) {
   if (location.kind === "settings") return <Gear />;
   if (location.kind === "my-day") return <Sun />;
+  if (location.kind === "docs") return <Book />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
 

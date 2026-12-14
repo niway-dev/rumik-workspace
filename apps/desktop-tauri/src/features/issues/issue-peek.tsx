@@ -1,7 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { specDocCandidates } from "@rumik/domain/docs";
 import { useTranslations } from "@rumik/i18n";
-import { COPY_BRANCH_SHORTCUT_LABEL, useSyncStatus } from "@rumik/sync-react";
+import { COPY_BRANCH_SHORTCUT_LABEL, useDocsExplorer, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Avatar,
@@ -14,6 +15,7 @@ import {
   DropdownMenuTrigger,
   IssueActionsMenu,
   IssueDateFields,
+  IssueSpecDocPicker,
   LeaseChip,
   PriorityIcon,
   StatusGlyph,
@@ -107,6 +109,7 @@ export type IssuePatch = {
   projectId?: string | null;
   startDate?: string | null;
   dueDate?: string | null;
+  specDocId?: string | null;
 };
 
 export type PeekMember = { memberId: string; displayName: string };
@@ -209,6 +212,12 @@ export function IssuePeek({
   };
   const assigneeName = item.assigneeName ?? t("unassigned");
   const projectName = item.projectName ?? t("noProject");
+  // The docs the issue's whole team can read: the server refuses any other `specDocId`.
+  const docs = useDocsExplorer();
+  const specCandidates =
+    docs.state === "ready"
+      ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: item.teamId })
+      : [];
   return (
     <aside
       aria-label="Issue peek"
@@ -426,6 +435,16 @@ export function IssuePeek({
               startDate={item.startDate}
               dueDate={item.dueDate}
               onChange={onChange}
+            />
+          </dd>
+
+          <dt {...stylex.props(styles.label)}>Spec</dt>
+          <dd {...stylex.props(styles.value)}>
+            <IssueSpecDocPicker
+              value={item.specDocId}
+              candidates={specCandidates}
+              disabled={docs.state !== "ready"}
+              onChange={(docId) => onChange({ specDocId: docId })}
             />
           </dd>
 

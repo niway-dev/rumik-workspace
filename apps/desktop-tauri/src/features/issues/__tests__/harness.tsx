@@ -192,24 +192,28 @@ export type FakeComment = {
 
 /**
  * The Convex client the shell runs against: the real `useQuery` reads `watchQuery`, whose result
- * for a function name comes from `results` (a missing name stays loading, as a pending query does).
+ * for a function name comes from `results` or `live` (a missing name stays loading, as a pending query does).
  */
 function clientWith(
   mutation: (...args: unknown[]) => Promise<unknown>,
   connected: boolean,
   results: Map<string, unknown>,
   listeners: Set<() => void>,
+  live?: (ref: unknown, args: unknown) => unknown,
 ) {
   return {
     connectionState: () => ({ isWebSocketConnected: connected }),
-    query: async () => ({}),
+    query: async (ref: unknown, args: unknown) => (live === undefined ? {} : live(ref, args)),
     mutation,
-    watchQuery: (ref: never) => ({
+    watchQuery: (ref: never, args?: unknown) => ({
       onUpdate: (callback: () => void) => {
         listeners.add(callback);
         return () => listeners.delete(callback);
       },
-      localQueryResult: () => results.get(getFunctionName(ref)),
+      localQueryResult: () => {
+        const fromMap = results.get(getFunctionName(ref));
+        return fromMap !== undefined ? fromMap : live === undefined ? undefined : live(ref, args);
+      },
       localQueryLogs: () => undefined,
       journal: () => undefined,
     }),
@@ -233,6 +237,8 @@ export async function renderShell(
     chrome?: boolean;
     /** With `chrome`, also mount the strip's own shortcuts, as `AppBody` does in the app. */
     chromeShortcuts?: boolean;
+    /** What the Convex client's live queries and `query` return, by function reference. */
+    live?: (ref: unknown, args: unknown) => unknown;
     /** The Convex client's socket state; the engine's own status is `status`. Default connected. */
     connected?: boolean;
     /** The UI language of the plain (non-chrome) render. Default `en`. */
@@ -253,6 +259,7 @@ export async function renderShell(
     options.connected ?? true,
     results,
     listeners,
+    options.live,
   );
   const setComments = (comments: FakeComment[]) =>
     act(async () => {

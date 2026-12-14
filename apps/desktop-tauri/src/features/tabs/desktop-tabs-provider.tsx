@@ -166,6 +166,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const teams = useReplicaRows("teams");
   const issues = useReplicaRows("issues");
   const views = useReplicaRows("views");
+  const docs = useReplicaRows("docs");
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
   const firstWarmTeam = warmTeams[0]?.id ?? null;
@@ -331,6 +332,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       teams: teams ?? [],
       issues: issues ?? [],
       views: views ?? [],
+      docs: docs ?? [],
       warm,
     };
     const states = (state?.tabs ?? []).map(
@@ -340,7 +342,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, views, warm]);
+  }, [state, workspaces, teams, issues, views, docs, warm]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

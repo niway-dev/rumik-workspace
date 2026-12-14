@@ -130,6 +130,8 @@ export type {
   DocSharePopoverProps,
   ShareGrantView,
 } from "./components/rumik/docs/doc-share-popover";
+export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
+export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";
 export type {
   IssueSpecDocPickerProps,

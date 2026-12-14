@@ -14,6 +14,7 @@ import { LeaveBar } from "@/features/tabs/leave-bar";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
+import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { MyDayScreen } from "./my-day-screen";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
@@ -104,6 +105,8 @@ export function DesktopShell() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
+  const docsPlace = (): DesktopLocation =>
+    location?.kind === "docs" ? location : { kind: "docs", docId: null, tab: "editor" };
   const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
   const sections: SidebarSection[] = [
     {
@@ -141,6 +144,12 @@ export function DesktopShell() {
     },
     {
       items: [
+        {
+          label: "Docs",
+          selected: location?.kind === "docs",
+          onClick: (event) => openPlace(docsPlace(), event),
+          onAuxClick: (event) => openInNewTab({ kind: "docs", docId: null, tab: "editor" }, event),
+        },
         {
           label: t("settings.title"),
           selected: location?.kind === "settings",
@@ -196,6 +205,33 @@ export function DesktopShell() {
               />
               <MemberPreferencesCard />
             </div>
+          ) : location?.kind === "docs" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>
+                The workspace is not available right now. Docs need it.
+              </p>
+            ) : (
+              <DesktopDocsScreen
+                key={active?.tab.id}
+                workspaceId={workspace.id}
+                location={location}
+                onNavigate={(next) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "docs", ...next },
+                    id: createTabId(),
+                  })
+                }
+                onOpenIssue={(teamId, issueId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "team-issues", teamId, layout: "list", peekIssueId: issueId },
+                    id: createTabId(),
+                  })
+                }
+                onBack={() => openPlace(myDay("today"))}
+              />
+            )
           ) : location?.kind === "my-day" ? (
             <MyDayScreen
               key={location.view}

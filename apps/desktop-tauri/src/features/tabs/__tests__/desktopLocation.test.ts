@@ -147,3 +147,38 @@ describe("parseLocation", () => {
     expect(parseLocation(value)).toBeNull();
   });
 });
+
+describe("docs locations", () => {
+  const editor = (docId: string | null): DesktopLocation => ({
+    kind: "docs",
+    docId,
+    tab: "editor",
+  });
+  const table: DesktopLocation = { kind: "docs", docId: null, tab: "table" };
+
+  it("identifies an open doc by the doc, and the other docs places by their tab", () => {
+    expect(dedupKey(editor("d1"))).toBe("doc:d1");
+    expect(dedupKey(editor(null))).toBe("docs:editor");
+    expect(dedupKey(table)).toBe("docs:table");
+    expect(rootKey(editor("d1"))).toBe("docs");
+    expect(rootKey(table)).toBe("docs");
+  });
+
+  it("compares by doc and tab, and never equals another kind", () => {
+    expect(sameLocation(editor("d1"), editor("d1"))).toBe(true);
+    expect(sameLocation(editor("d1"), editor("d2"))).toBe(false);
+    expect(sameLocation(editor("d1"), table)).toBe(false);
+    expect(sameLocation(editor("d1"), { kind: "settings" })).toBe(false);
+    expect(sameLocation({ kind: "my-day", view: "today" }, editor(null))).toBe(false);
+  });
+
+  it("rebuilds a docs location from untrusted JSON and rejects a bad one", () => {
+    expect(parseLocation({ kind: "docs", docId: "d1", tab: "editor", extra: 1 })).toEqual(
+      editor("d1"),
+    );
+    expect(parseLocation({ kind: "docs", docId: null, tab: "table" })).toEqual(table);
+    expect(parseLocation({ kind: "docs", docId: "d1", tab: "conflicts" })).toBeNull();
+    expect(parseLocation({ kind: "docs", docId: "", tab: "editor" })).toBeNull();
+    expect(parseLocation({ kind: "docs", docId: 3, tab: "editor" })).toBeNull();
+  });
+});
