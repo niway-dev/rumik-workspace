@@ -11,6 +11,7 @@ export const ERROR_CODES = [
   "VALIDATION",
   "LAST_OWNER",
   "ALREADY_MEMBER",
+  "TRIAL_LIMIT_REACHED",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -29,6 +30,8 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   VALIDATION: "Check the form and try again.",
   LAST_OWNER: "A workspace needs at least one active owner.",
   ALREADY_MEMBER: "Already a member.",
+  TRIAL_LIMIT_REACHED:
+    "This trial sandbox reached its limit. Set up your own Rumik server to keep going.",
 };
 
 /**

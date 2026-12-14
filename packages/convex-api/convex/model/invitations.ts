@@ -5,6 +5,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
+import { requireTrialMemberQuota } from "../lib/trialQuotas";
 import { hashToken, newInviteToken } from "../lib/tokens";
 import { requireAdmin, requireMemberActor, requireOwner } from "./access";
 
@@ -78,6 +79,10 @@ export async function createInvitation(
   for (const row of earlier) {
     if (pending(row)) await ctx.sys.db.patch(row._id, { revokedAt: now });
   }
+
+  // After the re-invite revoke above (a thrown error rolls the transaction back), so replacing
+  // a pending invitation for the same email never counts that email twice.
+  await requireTrialMemberQuota(ctx.db, access.workspaceId, { invitationsDb: ctx.sys.db });
 
   const token = newInviteToken();
   const id = newLogicalId();
@@ -245,6 +250,8 @@ export async function acceptInvitation(
     throw appError("ALREADY_MEMBER", "You are already a member of this workspace");
   }
   if (existing.length > 0) throw appError("MEMBER_REVOKED", "Membership is suspended");
+
+  await requireTrialMemberQuota(ctx.db, invitation.workspaceId);
 
   const memberId = newLogicalId();
   const actor: Actor = { kind: "member", id: memberId };

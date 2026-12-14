@@ -165,6 +165,7 @@ export function statusForCode(code: ErrorCode): number {
     case "MEMBER_REVOKED":
     case "FORBIDDEN":
     case "ACCESS_LOST":
+    case "TRIAL_LIMIT_REACHED":
       return 403;
     case "NOT_FOUND":
       return 404;

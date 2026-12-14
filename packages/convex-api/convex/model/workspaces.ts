@@ -5,6 +5,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
+import { requireTrialWorkspaceQuota } from "../lib/trialQuotas";
 import { requireAdmin, requireMemberActor } from "./access";
 import { createTeamRows } from "./teams";
 import {
@@ -49,6 +50,8 @@ export async function createWorkspace(
     .withIndex("by_slug", (q) => q.eq("slug", slug))
     .first();
   if (taken !== null) throw appError("CONFLICT", "Slug is already taken", { field: "slug" });
+
+  await requireTrialWorkspaceQuota(ctx.db, identity.tokenIdentifier);
 
   const now = Date.now();
   const workspaceId = newLogicalId();

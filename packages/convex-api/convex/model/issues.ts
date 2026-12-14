@@ -16,6 +16,7 @@ import { loadProject } from "./projects";
 import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
+import { requireTrialIssueQuota } from "../lib/trialQuotas";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
 type Issue = Doc<"issues">;
@@ -263,6 +264,7 @@ export async function applyIssueCreate(
     throw appError("FORBIDDEN", "No write access to this team");
   }
   requireIssueId(input.issueId);
+  await requireTrialIssueQuota(ctx.sys.db, access.workspaceId);
 
   const title = validateTitle(input.title);
   const priority = validatePriority(input.priority ?? 0);
