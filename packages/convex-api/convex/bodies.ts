@@ -1,8 +1,9 @@
 import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
+import { rootKindValidator } from "./lib/validators";
 import * as model from "./model/children";
 
-const rootKind = v.literal("issue");
+const rootKind = rootKindValidator;
 
 export const getBody = guardedQuery({
   args: { rootKind, rootId: v.string() },

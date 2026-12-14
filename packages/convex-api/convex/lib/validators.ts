@@ -58,6 +58,15 @@ export const changesetOpTypeValidator = v.union(
   v.literal("update"),
   v.literal("archive"),
 );
+export const docStatusValidator = v.union(
+  v.literal("draft"),
+  v.literal("in_review"),
+  v.literal("published"),
+  v.literal("deprecated"),
+);
+export const docGrantRoleValidator = v.union(v.literal("view"), v.literal("edit"));
+/** The roots a body, a comment or a changeset op can hang off. */
+export const rootKindValidator = v.union(v.literal("issue"), v.literal("doc"));
 export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));
 /** What an agent key may do; a call needs the scope of the route it hits. */
 export const agentKeyScopeValidator = v.union(

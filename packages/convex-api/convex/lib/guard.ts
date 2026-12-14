@@ -6,17 +6,19 @@ import {
   type Actor,
   type OperationEnvelope,
   type OperationSource,
+  type ScopeKey,
 } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import { customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import { wrapDatabaseReader, wrapDatabaseWriter } from "convex-helpers/server/rowLevelSecurity";
 import { v } from "convex/values";
-import type { DataModel, Doc } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
-import { policy, serverOnlyRules, toRules } from "./policy";
+import { refreshGrantSnapshots, revokeGrants } from "./docGrants";
+import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 
 /** `ctx.access` in a guarded function (`ctx.auth` stays Convex's own). */
@@ -231,6 +233,42 @@ export type Sys = {
   appendOperation(op: AppendOperationInput): Promise<{ seq: number }>;
   /** Returns the workspace's next issue number and advances the counter; no counter row is `INTERNAL`. */
   allocateIssueNumber(): Promise<number>;
+  /** Returns the workspace's next `DOC-N` number and advances the counter; the counter row is created on first use. */
+  allocateDocNumber(): Promise<number>;
+  /** Copies the doc's title, slug, icon and status into its active grants (raw db); returns how many changed. */
+  refreshDocGrantSnapshots(docId: string): Promise<number>;
+  /**
+   * Revokes the doc's active grants, or only the one for `granteeTeamId`: archived and scrubbed, with
+   * an `archive` operation on the grantee's scope. Raw db, no role check: the model decides who may.
+   */
+  revokeDocGrants(docId: string, granteeTeamId?: string): Promise<number>;
+  /** Every `docGrants` row of the doc, archived ones included (raw db: the policy hides revoked rows). */
+  docGrantRows(docId: string): Promise<Doc<"docGrants">[]>;
+  /**
+   * Is the logical id already taken by a doc, folder or grant row, or by an operation of that root
+   * kind? Raw db: the policy db hides rows the caller cannot read, so an id of another scope would
+   * look free. Any workspace counts (`by_logical_id` is global).
+   */
+  docIdUsed(rootKind: "doc" | "docFolder" | "docGrant", id: string): Promise<boolean>;
+  /**
+   * Revives a revoked `docGrants` row (raw db: the policy hides revoked rows) with `fields` and no
+   * `archivedAt`. The model has already checked the caller may grant; it appends the `update` operation.
+   */
+  reviveDocGrant(
+    rowId: Id<"docGrants">,
+    fields: Partial<Omit<Doc<"docGrants">, "_id" | "_creationTime">>,
+  ): Promise<void>;
+  /** May the caller change the doc's body and comments (its scope's write rule, or an `edit` grant)? Raw db. */
+  canWriteDoc(docId: string): Promise<boolean>;
+  /** Can every member of `teamId` read the doc (`ws`, its own scope or an active grant)? Raw db. */
+  teamCanReadDoc(docId: string, teamId: string): Promise<boolean>;
+  /**
+   * Clears `issues.specDocId` on every issue whose team can no longer read the doc (it was
+   * archived, moved or a grant was revoked), through the raw db: the caller may not read those
+   * issues. Each cleared issue gets `rev + 1` and an `update` operation in its own team scope.
+   * Returns how many it cleared.
+   */
+  clearUnreadableSpecDocLinks(docId: string): Promise<number>;
   /**
    * Patches `accessVersion + 1`, `rev + 1` and `updatedAt` on a member through the raw db and
    * returns the new `accessVersion`. It writes no operation: the caller appends the `member update`.
@@ -317,6 +355,73 @@ function wrapCtx(
             ...op,
           }),
         allocateIssueNumber: () => allocateIssueNumber(sysDb, access.workspaceId),
+        allocateDocNumber: () => allocateDocNumber(sysDb, access.workspaceId),
+        refreshDocGrantSnapshots: async (docId) => {
+          const doc = await db
+            .query("docs")
+            .withIndex("by_logical_id", (q) => q.eq("id", docId))
+            .first();
+          return doc !== null && doc.workspaceId === access.workspaceId
+            ? await refreshGrantSnapshots(db, sysDb, access, doc)
+            : 0;
+        },
+        docIdUsed: async (rootKind, id) => {
+          const row =
+            rootKind === "doc"
+              ? await db
+                  .query("docs")
+                  .withIndex("by_logical_id", (q) => q.eq("id", id))
+                  .first()
+              : rootKind === "docFolder"
+                ? await db
+                    .query("docFolders")
+                    .withIndex("by_logical_id", (q) => q.eq("id", id))
+                    .first()
+                : await db
+                    .query("docGrants")
+                    .withIndex("by_logical_id", (q) => q.eq("id", id))
+                    .first();
+          if (row !== null) return true;
+          const ops = await db
+            .query("operations")
+            .withIndex("by_ws_root", (q) =>
+              q.eq("workspaceId", access.workspaceId).eq("rootId", id),
+            )
+            .collect();
+          return ops.some((op) => op.rootKind === rootKind);
+        },
+        reviveDocGrant: async (rowId, fields) => {
+          await db.patch(rowId, { ...fields, archivedAt: undefined });
+        },
+        docGrantRows: (docId) =>
+          db
+            .query("docGrants")
+            .withIndex("by_ws_doc", (q) =>
+              q.eq("workspaceId", access.workspaceId).eq("docId", docId),
+            )
+            .collect(),
+        revokeDocGrants: (docId, granteeTeamId) =>
+          revokeGrants(db, sysDb, access, docId, granteeTeamId),
+        canWriteDoc: async (docId) => {
+          const doc = await db
+            .query("docs")
+            .withIndex("by_logical_id", (q) => q.eq("id", docId))
+            .first();
+          return doc !== null && doc.workspaceId === access.workspaceId
+            ? await canWriteDoc(db, access, doc)
+            : false;
+        },
+        teamCanReadDoc: async (docId, teamId) => {
+          const doc = await db
+            .query("docs")
+            .withIndex("by_logical_id", (q) => q.eq("id", docId))
+            .first();
+          return doc !== null && doc.workspaceId === access.workspaceId
+            ? await teamCanReadDoc(db, doc, teamId)
+            : false;
+        },
+        clearUnreadableSpecDocLinks: (docId) =>
+          clearUnreadableSpecDocLinks(db, sysDb, access, docId),
         bumpAccessVersion: (memberId) => {
           requireMemberSys(access);
           return bumpAccessVersion(db, access.workspaceId, memberId);
@@ -426,6 +531,61 @@ async function allocateIssueNumber(
   if (counter === null) throw appError("INTERNAL", "Issue counter missing");
   await sysDb.patch(counter._id, { next: counter.next + 1 });
   return counter.next;
+}
+
+async function allocateDocNumber(
+  sysDb: GenericDatabaseWriter<DataModel>,
+  workspaceId: string,
+): Promise<number> {
+  const counter = await sysDb
+    .query("docCounters")
+    .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+    .first();
+  if (counter === null) {
+    await sysDb.insert("docCounters", { workspaceId, next: 2 });
+    return 1;
+  }
+  await sysDb.patch(counter._id, { next: counter.next + 1 });
+  return counter.next;
+}
+
+async function clearUnreadableSpecDocLinks(
+  db: GenericDatabaseWriter<DataModel>,
+  sysDb: GenericDatabaseWriter<DataModel>,
+  access: Access,
+  docId: string,
+): Promise<number> {
+  const doc = await db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", docId))
+    .first();
+  if (doc !== null && doc.workspaceId !== access.workspaceId) return 0;
+  const linked = await db
+    .query("issues")
+    .withIndex("by_ws_spec_doc", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("specDocId", docId),
+    )
+    .collect();
+  let cleared = 0;
+  for (const issue of linked) {
+    if (doc !== null && (await teamCanReadDoc(db, doc, issue.teamId))) continue;
+    const rev = issue.rev + 1;
+    await db.patch(issue._id, { specDocId: undefined, rev, updatedAt: Date.now() });
+    await appendOperationWith(sysDb, access.workspaceId, access.actor, {
+      ...(access.onBehalfOf === undefined ? {} : { onBehalfOf: access.onBehalfOf }),
+      ...(access.source === undefined ? {} : { source: access.source }),
+      kind: "update",
+      scopeKey: issue.scopeKey as ScopeKey,
+      rootKind: "issue",
+      rootId: issue.id,
+      rootRev: rev,
+      entityKind: "issue",
+      entityId: issue.id,
+      patch: { specDocId: null },
+    });
+    cleared += 1;
+  }
+  return cleared;
 }
 
 /** The identity helpers on `ctx.sys` change who may read what: an agent never calls them. */

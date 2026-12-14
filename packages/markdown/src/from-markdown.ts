@@ -126,7 +126,19 @@ function phrasingNode(node: PhrasingContent, marks: readonly Mark[]): JSONConten
         ),
       ];
     case "wikiLink":
-      return [inlineNode({ type: "wikiLink", attrs: { key: node.key, label: node.label } }, marks)];
+      return [
+        inlineNode(
+          {
+            type: "wikiLink",
+            attrs: {
+              key: node.key,
+              label: node.label,
+              ...(node.kind === "ghost" ? { kind: "ghost" } : {}),
+            },
+          },
+          marks,
+        ),
+      ];
     default:
       // html, footnoteReference, linkReference, imageReference and anything else.
       return fail(node.type, node);

@@ -18,6 +18,9 @@ export const ENTITY_TABLES: Record<string, string> = {
   changesetOp: "changesetOps",
   view: "views",
   memberPrefs: "memberPrefs",
+  docFolder: "docFolders",
+  doc: "docs",
+  docGrant: "docGrants",
 };
 
 /**

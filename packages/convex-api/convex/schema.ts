@@ -6,6 +6,9 @@ import {
   agentKeyScopeValidator,
   agentStatusValidator,
   changesetOpTypeValidator,
+  docGrantRoleValidator,
+  docStatusValidator,
+  rootKindValidator,
   changesetSourceValidator,
   changesetStatusValidator,
   joinStatusValidator,
@@ -37,6 +40,12 @@ export default defineSchema({
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   issueCounters: defineTable({
+    workspaceId: v.string(),
+    next: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
+  // Allocates the immutable workspace-wide `DOC-N` numbers; serverOnly, created on first use.
+  docCounters: defineTable({
     workspaceId: v.string(),
     next: v.number(),
   }).index("by_ws", ["workspaceId"]),
@@ -177,11 +186,133 @@ export default defineSchema({
     sortKey: v.string(),
     completedAt: v.optional(v.number()),
     canceledAt: v.optional(v.number()),
+    /** The document that specifies this issue; the doc outlives the issue (`docs/features/docs-bank.md`). */
+    specDocId: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_spec_doc", ["workspaceId", "specDocId"]),
+
+  // A folder of the docs bank, in a `ws`, `team:` or `user:` scope. Docs are always leaves of a
+  // folder (or of the scope root), never the other way round.
+  docFolders: defineTable({
+    ...rootFields,
+    /** Same workspace and scope as this folder; absent for a folder at the scope root. */
+    parentFolderId: v.optional(v.string()),
+    /** 1 to 80 characters, NFC; see `lib/docNames.ts`. */
+    name: v.string(),
+    nameLower: v.string(),
+    sortKey: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_scope_parent_name", ["workspaceId", "scopeKey", "parentFolderId", "nameLower"]),
+
+  // A document: a leaf of a folder. Its body is a `bodies` row (`rootKind: "doc"`).
+  docs: defineTable({
+    ...rootFields,
+    /** The immutable workspace-wide `DOC-N` number (`docCounters`). */
+    number: v.number(),
+    folderId: v.optional(v.string()),
+    title: v.string(),
+    slug: v.string(),
+    icon: v.optional(v.string()),
+    status: docStatusValidator,
+    ownerMemberId: v.string(),
+    tags: v.array(v.string()),
+    publishedAt: v.optional(v.number()),
+    /** Bumped on `Publish` or an OT reset; the OT component key is `${id}:${otEpoch}`. */
+    otEpoch: v.number(),
+    /** Server-owned handover state (layer 7.4); `materializeJobId` never leaves the server. */
+    otSession: v.optional(
+      v.object({
+        epoch: v.number(),
+        baseBodyRev: v.number(),
+        activeUntil: v.number(),
+        materializeJobId: v.optional(v.id("_scheduled_functions")),
+      }),
+    ),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_number", ["workspaceId", "number"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"]),
+
+  // Children of a doc (policy `child`): revision metadata and payload are split so a history list
+  // reads metadata only.
+  docRevisions: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("doc"),
+    rootId: v.string(),
+    epoch: v.number(),
+    rev: v.number(),
+    bodyRev: v.number(),
+    contentHash: v.string(),
+    author: actorValidator,
+    changesetId: v.optional(v.string()),
+    source: v.union(
+      v.literal("save"),
+      v.literal("publish"),
+      v.literal("ot_snapshot"),
+      v.literal("agent"),
+      v.literal("mirror"),
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_root_epoch_rev", ["rootId", "epoch", "rev"])
+    .index("by_root_body_rev", ["rootId", "bodyRev"]),
+
+  docRevisionBodies: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("doc"),
+    rootId: v.string(),
+    revisionId: v.string(),
+    /** ProseMirror JSON text, at most `MAX_BODY_BYTES`. */
+    contentJson: v.string(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_revision", ["revisionId"])
+    .index("by_root", ["rootId"]),
+
+  // The wiki links of a doc's body, rebuilt on every body save. A ghost has no `targetId`.
+  docLinks: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("doc"),
+    rootId: v.string(),
+    targetKind: v.union(v.literal("issue"), v.literal("doc"), v.literal("ghost")),
+    targetId: v.optional(v.string()),
+    targetKey: v.string(),
+    label: v.optional(v.string()),
+  })
+    .index("by_root", ["rootId"])
+    .index("by_ws_target", ["workspaceId", "targetId"]),
+
+  // One row per (workspace, doc, grantee team). `scopeKey` is `team:<granteeTeamId>`, so the shell
+  // rides the grantee's warm feed; the doc and its body are read online only.
+  docGrants: defineTable({
+    ...rootFields,
+    docId: v.string(),
+    sourceTeamId: v.string(),
+    sourceScopeKey: v.string(),
+    granteeTeamId: v.string(),
+    role: docGrantRoleValidator,
+    grantedByMemberId: v.string(),
+    docNumber: v.number(),
+    docTitle: v.string(),
+    docSlug: v.string(),
+    docStatus: v.string(),
+    docIcon: v.optional(v.string()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_doc_grantee", ["workspaceId", "docId", "granteeTeamId"])
+    .index("by_ws_doc", ["workspaceId", "docId"]),
 
   // Scope `user:<delegatingMemberId>`; not synced in layer 8a (no root kind), so the feed never
   // carries it. Only the delegator reads it (`rule` in `lib/policy.ts`).
@@ -253,7 +384,7 @@ export default defineSchema({
     changesetId: v.string(),
     seq: v.number(),
     opType: changesetOpTypeValidator,
-    targetKind: v.literal("issue"),
+    targetKind: rootKindValidator,
     targetId: v.string(),
     targetScopeKey: v.string(),
     baseRev: v.optional(v.number()),
@@ -307,7 +438,7 @@ export default defineSchema({
   bodies: defineTable({
     id: v.string(),
     workspaceId: v.string(),
-    rootKind: v.literal("issue"),
+    rootKind: rootKindValidator,
     rootId: v.string(),
     /** The `baseRev` counter: 1 after the first save, +1 per save. */
     rev: v.number(),
@@ -326,7 +457,7 @@ export default defineSchema({
   comments: defineTable({
     id: v.string(),
     workspaceId: v.string(),
-    rootKind: v.literal("issue"),
+    rootKind: rootKindValidator,
     rootId: v.string(),
     parentCommentId: v.optional(v.string()),
     /** Markdown; `""` once deleted. */

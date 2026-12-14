@@ -81,11 +81,11 @@ describe("markdown round trip", () => {
     expect(doc.frontmatter).toBe("title: A document\nid: doc-1");
   });
 
-  it("keeps escaped brackets and lowercase keys as plain text", () => {
+  it("keeps double brackets that are neither a key nor a ghost title as plain text", () => {
     const doc = markdownToProsemirror(readFileSync(join(fixturesDir, "escaping.md"), "utf8"));
     expect(typesIn(doc.content).has("wikiLink")).toBe(false);
     expect(textIn(doc.content)).toContain("*not bold*");
-    expect(textIn(doc.content)).toContain("[[rmk-1]]");
+    expect(textIn(doc.content)).toContain("[[a/b]]");
   });
 
   it("editor direction round-trips arbitrary documents", () => {
@@ -99,7 +99,8 @@ describe("markdown round trip", () => {
       }),
       { numRuns: Number(process.env.MARKDOWN_PROPERTY_RUNS ?? 500) },
     );
-  });
+    // 500 runs of the whole converter take seconds, and `verify` runs every package's tests at once.
+  }, 60_000);
 
   // Round-trip failures the property found in the converters, kept as small cases. Each names the
   // node or mark that must survive, so a case cannot pass by turning into plain paragraphs.

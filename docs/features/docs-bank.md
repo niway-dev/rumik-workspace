@@ -1,9 +1,15 @@
 ---
 title: Docs bank
-description: The Markdown dialect and the Markdown to editor round trip that the documents design rests on; today a spike package and a dev screen
-lastVerified: 2026-12-09
+description: The Markdown dialect and round trip, and the Convex data model for documents (folders, docs, revisions, links, cross-team grants); no document UI yet
+lastVerified: 2026-12-13
 paths:
   - packages/markdown
+  - packages/convex-api/convex/model/docs.ts
+  - packages/convex-api/convex/model/docFolders.ts
+  - packages/convex-api/convex/model/docGrants.ts
+  - packages/convex-api/convex/model/docBodies.ts
+  - packages/convex-api/convex/lib/docGrants.ts
+  - packages/convex-api/convex/lib/docNames.ts
   - apps/fullstack-fn-and-convex/src/routes/dev/markdown.tsx
   - apps/fullstack-fn-and-convex/src/components/markdown-round-trip.tsx
 ---
@@ -111,6 +117,27 @@ The typed import error has its own tests, `unsupported constructs raise a typed 
 | Untracked file that parses, whose frontmatter id equals the `documentId` of a tracked path that is present (not missing)                                       | `unknownBase` with `claimedId` (a copy of a live document is not a rename)                                                                                                                                                                                                                             |
 | Manifest with a duplicate `path` or a duplicate `documentId`                                                                                                   | Throws `new Error("Invalid manifest: duplicate <path\|documentId> <value>")` before any classification (the one case where the classifier throws: the input is corrupt, not a file)                                                                                                                    |
 
+## Document data model (Layer 7.1)
+
+Documents live in Convex next to issues and use the same machinery: scoped rows, the operations feed, `bodies` and `comments` as children of a root. The UI, the offline merge, live editing and the `.md` mirror are later layers; this layer is the server model and its tests.
+
+- **Tables.** `docFolders` (a tree per scope), `docs` (a leaf per document), `docRevisions` + `docRevisionBodies` (history, metadata split from payload), `docLinks` (the wiki links of a body), `docGrants` (cross-team sharing) and `docCounters` (the `DOC-N` number). `issues.specDocId` points an issue at its spec.
+- **Scopes.** A doc's `scopeKey` is `ws`, `team:<id>` or `user:<memberId>` (a private draft). `ws` docs read across active members and any member writes them; a team's docs belong to its members (an admin outside the team reads, never writes); a draft is its owner's. Folders are the `ws` admins', the team's members', or the draft owner's.
+- **Folders.** Names are NFC-normalized, 1 to 80 characters, never `.`/`..`, a path separator or a control character; at most 8 levels deep; unique among siblings by lower-cased name (a second concurrent insert loses to Convex OCC). A folder with a live subfolder or doc cannot be archived (`CONFLICT`, `reason: "notEmpty"`).
+- **Docs.** `createDoc` allocates `number` (key `DOC-<number>`, shared across scopes of the workspace), derives `slug` from the title, and makes the creator the `ownerMemberId`. A title edit re-derives the slug. `moveDoc` changes the folder, or (members only) moves between `ws` and a team through `exit`/`enter` operations; the body's head pointer is rewritten into the new scope. `archiveDoc` archives and revokes the doc's grants.
+- **Body, revisions, links.** A doc's body is a `bodies` row (ProseMirror JSON as text, at most 512 KiB, saved with `baseRev`). Every `saveBody` on a doc also writes a `docRevisions` + `docRevisionBodies` pair (the latest 50 are kept) and rebuilds the doc's `docLinks` from the body's wiki links (at most 500). `listDocRevisions`, `getDocRevision` and `listBacklinks` page 50 at a time. None of these tables is synced.
+- **Publishing a draft.** `publishDoc` (a member's act, `governance`) moves a `user:` draft to `ws` or a team they write. It hard-deletes the draft's `docRevisions`, `docRevisionBodies` and `comments`, bumps `otEpoch` (the OT key will be `${docId}:${otEpoch}`), restarts the body at `rev: 1` and writes one `publish` revision, so a teammate sees only that one. Clearing the OT component state itself is layer 7.4 (no OT session exists before it).
+- **Cross-team grants.** `grantToTeam` shares one `team:` doc with another team as `view` or `edit` (at most 20 active per doc, one row per doc and grantee; a revoked row is revived on a re-grant). Only a minimal shell (number, title, slug, icon, status) syncs on `team:<grantee>`; the doc and its body are read online through the guarded queries. An `edit` grantee may change the body and comment; any change to `scopeKey`, `folderId`, `archivedAt`, the title, the status or the grants is `FORBIDDEN`. `revokeDocGrant` archives the row and scrubs its snapshot fields (`docTitle`/`docSlug` empty, icon cleared, `docStatus: "revoked"`), so a grantee's replica keeps nothing, and the doc stops reading at once.
+- **Ids and folders.** `docId`, `folderId` and `grantId` collisions are checked through the raw db (`ctx.sys.docIdUsed`), because the policy db hides rows of scopes the caller cannot read. A `user:` folder reads like a draft: an agent sees only its own, or all with `personalScope`, and writes only what it created.
+- **Policy.** The `docs` table uses `asyncRule` (a rule that needs a database read, here for grants); `docRevisions`, `docRevisionBodies` and `docLinks` are `child` tables of the `docs` root. Public functions are classified in `FUNCTION_CLASSES` (`publishDoc`, `grantToTeam` and `revokeDocGrant` are governance).
+- **Changesets.** A changeset op may target a doc (`targetKind: "doc"`; body as JSON text). It is stored and listed, but `publishChangeset` refuses a changeset with a doc op until layer 7.5.
+- **`DOC` is not an issue prefix.** `validateIssuePrefix` rejects `DOC` (and the other reserved words) when a workspace is created, so `[[DOC-5]]` always means the doc.
+
+## Wiki links, ghosts and frontmatter (`@rumik/markdown`, Layer 7.1)
+
+- `[[DOC-5]]`, `[[RMK-12]]` resolve to a doc or an issue by number; `[[Some Title]]` is a ghost link that keeps its title (the writer converts it when the doc exists). `./links` is a dependency-free export (`extractWikiLinks`, key parsing) so Convex can read links without loading the editor.
+- Frontmatter is typed: `icon`, `status`, `owner`, `tags`; an unknown key or a wrong type is rejected, never dropped.
+
 ## Decisions
 
 - **A tracked file whose base revision is ahead of the server is a `conflict`:** when the manifest's `exportedRev` is greater than the server head (for example after a server restore), the file was edited from a revision the server no longer has. Publishing it as an `edit` would claim that base. The scoped-data-model spec's section 6 does not cover this case; this is the reading of it that the classifier follows. _Rejected:_ publishing it as an `edit` with `baseRev = exportedRev`, which claims a revision the server lacks. _Reopen when:_ the spec defines this case, or the server keeps every exported revision across a restore, so the case cannot occur.
@@ -121,6 +148,13 @@ The typed import error has its own tests, `unsupported constructs raise a typed 
 - **Wiki links are `[[KEY]]` or `[[KEY|label]]`:** a key like `RMK-12` is short, readable in the file and typable in any editor, and one pattern (`[A-Z][A-Z0-9]*-\d+`) finds them. A lowercase or malformed key stays plain text instead of becoming a dead link. _Rejected:_ a Markdown link to an internal id URL (unreadable in the file, easy to break when copied). _Reopen when:_ links must point at something that has no key.
 - **Documents are stored as a ProseMirror JSON snapshot plus an integer revision, not a Yjs document:** one writer at a time needs no merge algebra, and the JSON is what this package converts. _Rejected:_ Yjs (a second document format, and a binary state that cannot be read or diffed as text). _Reopen when:_ concurrent editing of one document body is needed. This decision records the design; nothing stores documents yet.
 - **Import fails loudly instead of dropping content:** a file with a construct outside the dialect raises a typed error with its line, so the mirror can refuse the file rather than corrupt the document. _Rejected:_ keeping unknown constructs as raw text or HTML nodes (the editor could not show them, and a later edit could lose them). _Reopen when:_ a construct that people write often needs to be supported.
+- **Revisions are metadata plus a separate payload row:** 50 inline 512 KiB bodies would exceed one read's limit, and a history list needs only the metadata. `listDocRevisions` never reads a payload. _Rejected:_ the body inline on the revision. _Reopen when:_ revisions are paged by byte size or kept per day.
+- **A doc's body is JSON text, not a nested object:** Convex limits nesting to 16 levels and a ProseMirror tree goes deeper; `contentJson` is a string everywhere (bodies, revisions, changeset ops). _Rejected:_ nested JSON. _Reopen when:_ Convex lifts the limit.
+- **Grants are rows, not a replica projection:** the grantee's replica holds only the minimal shell and reads the doc online, so a revoked title never lingers and no source folder leaks. _Rejected:_ projecting the doc into the grantee's scope (breaks the warm-scope and `headRev` rules of the feed). _Reopen when:_ teams need offline editing or full-text search over shared docs.
+- **A revoked grant is scrubbed, hidden from reads and revived through the raw db:** the row is kept so a re-grant revives it (one row per doc and grantee, via `ctx.sys.reviveDocGrant`), the grantee's feed receives the scrub as an `archive`, and the policy hides it at once, so a late joiner's bootstrap never serves it and a stale `sourceScopeKey` cannot block a writer of the doc's new scope. _Rejected:_ deleting the row (the grantee's replica would keep the old title). _Reopen when:_ a grant needs an audit trail.
+- **Publishing deletes the draft era instead of hiding it:** child rows inherit their root's scope, so a draft's revisions and comments would become team-readable the moment `scopeKey` changes. _Rejected:_ keeping them with a flag. _Reopen when:_ teams opt in to keeping draft history.
+- **`DOC` is reserved by a dedicated validator:** `validateIssuePrefix` rejects `DOC` for new workspaces. Existing workspaces that already use `DOC` are not migrated; their `DOC-N` keys stay ambiguous until the owner renames the prefix. _Rejected:_ a silent rename. _Reopen when:_ a workspace with prefix `DOC` is found in production.
+- **Doc-link targets resolve through the writer's own reads:** a link to a doc or issue the writer cannot read stays dangling (ghost-like), so a backlink never reveals an unreadable row. _Rejected:_ resolving through the raw database. _Reopen when:_ links must resolve across teams a writer does not belong to.
 - **Output is canonical, not a copy of the input:** the serializer fixes the markers and spacing, so two writes of the same document are identical, and fixtures are written in that form. A hand-written file may change in whitespace and markers after its first save. _Rejected:_ preserving the original text byte for byte (needs a source map beside the JSON). _Reopen when:_ file diffs from the mirror turn out too noisy for the people who edit files.
 
 ## Gotchas
@@ -138,4 +172,8 @@ The typed import error has its own tests, `unsupported constructs raise a typed 
 - **`hardBreak` survives in a level 1 or 2 heading but not in a heading from level 3 to 6 or in a table cell:** the first two are written as a setext heading (`a\` then `b` then `=`), which keeps the break; in the others it is written as a space. Writing `<br>` would be a change to the dialect.
 - **Adjacent blocks of one kind are not generated by the property test:** two bullet lists, two ordered lists, two quotes or two callouts in a row are kept out of the generated documents. A direct check on this branch showed the serializer keeps each pair apart (it alternates the list marker, and a blank line separates quotes), but no test covers it, so treat it as unverified. A leading rule followed by another rule is not a pair of blocks that fails here: it is the frontmatter case above.
 - **`/dev/docs-ot-spike` is the Layer 7.0 spike screen, dev-only like `/dev/markdown`:** it needs a Convex session (`isAuthenticated`), a deployment with `DOCS_OT_SPIKE=1`, and `?workspaceId=<id>&docId=<id>`. Its results and the open Go/Plan-B rows live in the design spec, section 8.1; nothing here is production collaboration yet.
+- **Doc ops in a changeset are stored, not publishable (until layer 7.5):** `publishChangeset` answers `VALIDATION` for a changeset that holds one.
+- **The OT state purge on publish is a no-op until layer 7.4:** only `otEpoch` is bumped; no session or step state exists yet.
+- **`docCounters` is created lazily:** the first `createDoc` of a workspace inserts its counter row, so a workspace that never made a doc has none.
+- **A `DOC`-prefixed workspace created before this layer keeps its prefix:** the issue keys and the doc keys then collide in `[[DOC-N]]` links; nothing migrates them.
 - **`/dev/markdown` is a 404 in a production build, on purpose:** run it with `bun run dev`. The screen is not in the production bundle (see The dev screen), so nothing there needs to be removed before a deploy.

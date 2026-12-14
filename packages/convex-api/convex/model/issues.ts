@@ -235,7 +235,22 @@ export type IssueCreateInput = {
   startDate?: string;
   dueDate?: string;
   sortKey?: string;
+  /** The document that specifies this issue; every member of the issue's team must be able to read it. */
+  specDocId?: string;
 };
+
+/**
+ * `specDocId` must name a doc every member of the issue's team can read (`ws`, the team's own scope
+ * or an active grant to the team). A missing, archived or unreadable doc is the same `VALIDATION`,
+ * so the field does not tell a caller which docs exist.
+ */
+async function validateSpecDocId(ctx: WriteCtx, docId: string, teamId: string): Promise<void> {
+  if (!(await ctx.sys.teamCanReadDoc(docId, teamId))) {
+    throw appError("VALIDATION", "specDocId must be a document the whole team can read", {
+      field: "specDocId",
+    });
+  }
+}
 
 export async function applyIssueCreate(
   ctx: WriteCtx,
@@ -266,6 +281,7 @@ export async function applyIssueCreate(
   if (input.parentIssueId !== undefined) {
     await validateParent(ctx, access, input.parentIssueId, input.issueId);
   }
+  if (input.specDocId !== undefined) await validateSpecDocId(ctx, input.specDocId, team.id);
   const sortKey =
     input.sortKey === undefined
       ? await nextSortKey(ctx, access, team.id)
@@ -304,6 +320,7 @@ export async function applyIssueCreate(
     ...(input.estimate === undefined ? {} : { estimate: input.estimate }),
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
     ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
+    ...(input.specDocId === undefined ? {} : { specDocId: input.specDocId }),
     ...(completion.completedAt === undefined ? {} : { completedAt: completion.completedAt }),
     ...(completion.canceledAt === undefined ? {} : { canceledAt: completion.canceledAt }),
   };
@@ -374,6 +391,7 @@ export type IssuePatch = {
   startDate?: string | null;
   dueDate?: string | null;
   sortKey?: string;
+  specDocId?: string | null;
 };
 
 export async function applyIssueUpdate(
@@ -449,6 +467,10 @@ export async function applyIssueUpdate(
   if (patch.estimate !== undefined) {
     if (patch.estimate !== null) validateEstimate(patch.estimate);
     changed("estimate", patch.estimate ?? undefined, issue.estimate, patch.estimate);
+  }
+  if (patch.specDocId !== undefined) {
+    if (patch.specDocId !== null) await validateSpecDocId(ctx, patch.specDocId, issue.teamId);
+    changed("specDocId", patch.specDocId ?? undefined, issue.specDocId, patch.specDocId);
   }
   if (patch.startDate !== undefined && patch.startDate !== null) {
     validateDate(patch.startDate, "startDate");

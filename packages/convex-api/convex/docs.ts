@@ -1,0 +1,90 @@
+import { v } from "convex/values";
+import { docStatusValidator } from "./lib/validators";
+import { guardedMutation, guardedQuery } from "./lib/guard";
+import * as model from "./model/docs";
+
+const nullableString = v.optional(v.union(v.string(), v.null()));
+
+export const createDoc = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    scopeKey: v.string(),
+    folderId: v.optional(v.string()),
+    title: v.string(),
+    icon: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    status: v.optional(docStatusValidator),
+  },
+  handler: (ctx, args) => model.createDoc(ctx, ctx.access, args),
+});
+
+export const updateDoc = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    patch: v.object({
+      title: v.optional(v.string()),
+      icon: nullableString,
+      status: v.optional(docStatusValidator),
+      tags: v.optional(v.array(v.string())),
+      ownerMemberId: v.optional(v.string()),
+    }),
+  },
+  handler: (ctx, args) => model.updateDoc(ctx, ctx.access, args),
+});
+
+export const moveDoc = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    folderId: nullableString,
+    toScopeKey: v.optional(v.string()),
+  },
+  handler: (ctx, args) => model.moveDoc(ctx, ctx.access, args),
+});
+
+export const archiveDoc = guardedMutation({
+  args: { operationId: v.string(), docId: v.string() },
+  handler: (ctx, args) => model.archiveDoc(ctx, ctx.access, args),
+});
+
+/** A member publishes their `user:` draft to the workspace or a team: governance. */
+export const publishDoc = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    toScopeKey: v.string(),
+    folderId: v.optional(v.string()),
+  },
+  handler: (ctx, args) => model.publishDoc(ctx, ctx.access, args),
+});
+
+export const getDoc = guardedQuery({
+  args: { docId: v.string() },
+  handler: (ctx, args) => model.getDoc(ctx, ctx.access, args),
+});
+
+export const listDocs = guardedQuery({
+  args: {
+    scopeKey: v.string(),
+    folderId: nullableString,
+    includeArchived: v.optional(v.boolean()),
+  },
+  handler: (ctx, args) => model.listDocs(ctx, ctx.access, args),
+});
+
+export const listBacklinks = guardedQuery({
+  args: { targetId: v.string(), cursor: nullableString },
+  handler: (ctx, args) => model.listBacklinks(ctx, ctx.access, args),
+});
+
+export const listDocRevisions = guardedQuery({
+  args: { docId: v.string(), cursor: nullableString },
+  handler: (ctx, args) => model.listDocRevisions(ctx, ctx.access, args),
+});
+
+export const getDocRevision = guardedQuery({
+  args: { docId: v.string(), revisionId: v.string() },
+  handler: (ctx, args) => model.getDocRevision(ctx, ctx.access, args),
+});
