@@ -48,6 +48,17 @@
     "title": "Tus preferencias",
     "description": "Se guardan en tu cuenta, así que la web y el escritorio usan la misma zona horaria y el mismo inicio de semana."
   },
+  "ade": {
+    "title": "CLI de IA para fusiones sin conexión",
+    "description": "Cuando tu edición sin conexión choca con la de tu equipo, puedes pedir a una CLI de IA local que proponga una fusión. Se ejecuta sin herramientas en una carpeta vacía y no se guarda nada hasta que lo aceptes.",
+    "binaryLabel": "Binario de Claude",
+    "binaryHint": "Ruta absoluta del ejecutable claude en este equipo.",
+    "enabled": "Resolver con Claude está activado.",
+    "disabled": "Resolver con Claude está desactivado.",
+    "save": "Guardar",
+    "clear": "Desactivar",
+    "saveFailed": "No se pudo guardar la configuración de la CLI de IA."
+  },
   "tray": {
     "show": "Mostrar ventana",
     "quit": "Salir"

@@ -5,6 +5,7 @@ import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@r
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
 import { agentsUrlOf } from "@/features/settings/agents-url";
+import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
 import { MemberPreferencesCard } from "@/features/settings/member-preferences-card";
 import { SettingsPage } from "@/features/settings/settings-page";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
@@ -228,6 +229,7 @@ export function DesktopShell() {
                 )}
               />
               <MemberPreferencesCard />
+              <AdeSettingsCard />
             </div>
           ) : location?.kind === "docs" ? (
             workspace === null ? (
