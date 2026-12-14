@@ -368,9 +368,12 @@ export async function updateDocForAgent(
     );
   }
   if (view.access === "view") throw appError("FORBIDDEN", "No write access to this document");
-  // The route needs `drafts:write`: enough for the agent's own `user:` draft. A live `team:` doc or
-  // an `edit`-granted one changes what teammates see, so it also needs `publish`.
-  if (!(view.scopeKey.startsWith("user:") && view.access === "write")) {
+  // The route admits `drafts:write` or `publish`. Updating the agent's own `user:` draft needs
+  // `drafts:write`; updating a live `team:` doc or an `edit`-granted doc changes what teammates
+  // see, so it needs `publish` (a `publish`-only key still works on live docs).
+  if (view.scopeKey.startsWith("user:") && view.access === "write") {
+    requireKeyScope(access, "drafts:write");
+  } else {
     requireKeyScope(access, "publish");
   }
   if (input.patch !== undefined && view.access !== "write") {

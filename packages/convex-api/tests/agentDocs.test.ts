@@ -895,6 +895,19 @@ describe("review hardening: body size, scopes, validation and long logs", () => 
     expect((await x.body(x.alice, live.docId))?.content).toEqual(doc("live"));
   });
 
+  it("lets a publish-only key update a live team doc without holding drafts:write", async () => {
+    const x = await setup({ scopes: ["read", "publish"] });
+    const live = await x.create(x.alice, x.scopeA, "Live spec", "v1");
+    const updated = await x.run("docs.update", {
+      key: live.key,
+      operationId: newLogicalId(),
+      patch: { title: "Live spec v2" },
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("v2") },
+    });
+    expect(updated).toMatchObject({ status: 200, json: { bodyRev: 2 } });
+    expect((await x.body(x.alice, live.docId))?.content).toEqual(doc("v2"));
+  });
+
   it("refuses a malformed scopeKey and a body.operationId equal to the operationId on docs.create", async () => {
     const x = await setup();
     for (const scopeKey of ["nonsense", "team:", "user:", "ws:extra", ""]) {
