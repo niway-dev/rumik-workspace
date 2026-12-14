@@ -8,3 +8,30 @@ import { createContext, useContext } from "react";
 export const AccountActionsContext = createContext<(() => Promise<void>) | null>(null);
 
 export const useCloseProfile = () => useContext(AccountActionsContext);
+
+/**
+ * Signs out one server profile and clears ONLY that profile's in-memory session cache and secure
+ * storage slot. Runs `clearSession` in `finally` so an offline sign-out still removes the local
+ * session for that profile while leaving every other server profile untouched.
+ */
+export async function signOutServerSession({
+  signOut,
+  clearSession,
+}: {
+  signOut: () => Promise<unknown>;
+  clearSession?: () => Promise<void>;
+}): Promise<void> {
+  try {
+    await signOut();
+  } catch {
+    // Offline, the server cannot end the session. Local profile state is still cleared below.
+  } finally {
+    if (clearSession) {
+      try {
+        await clearSession();
+      } catch {
+        // In-memory cache was cleared synchronously; a secure-storage error must not block sign-out.
+      }
+    }
+  }
+}

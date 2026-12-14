@@ -5,6 +5,7 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::ade;
+use crate::auth_session;
 use crate::mirror::commands as mirror;
 use crate::replica::commands as replica;
 use crate::settings;
@@ -16,6 +17,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::settings_get,
             settings::settings_set_locale,
             settings::settings_set_theme,
+            auth_session::auth_session_get,
+            auth_session::auth_session_set,
+            auth_session::auth_session_clear,
             replica::replica_open,
             replica::replica_close,
             replica::replica_clear,

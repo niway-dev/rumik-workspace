@@ -1,12 +1,24 @@
-import { AccountGate } from "@/features/account/account-gate";
+import {
+  AccountGate,
+  type GateAuthClient,
+  type GateConvexClient,
+} from "@/features/account/account-gate";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
 import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider, useWindowChrome } from "@/features/tabs/window-chrome";
-import { authClient } from "@/lib/auth-client";
-import { convexClient } from "@/lib/convex";
+import { defaultServerAuth, defaultServerProfile } from "@/lib/auth-client";
+import { convexClient as defaultConvexClient } from "@/lib/convex";
+import type { ServerProfile } from "@/lib/server-profile";
 import { SettingsPage } from "@/features/settings/settings-page";
 import styles from "./app.module.css";
+
+export interface AppProps {
+  serverProfile?: ServerProfile;
+  authClient?: GateAuthClient;
+  convexClient?: GateConvexClient;
+  onClearSession?: () => Promise<void>;
+}
 
 /**
  * The window: an always-on chrome strip over the account gate. Signed in, the gate shows the
@@ -14,18 +26,28 @@ import styles from "./app.module.css";
  * on the splash, the picker or a failure card) the strip carries a Settings button instead, so
  * Settings stays reachable without an account.
  */
-export function App() {
+export function App({
+  serverProfile = defaultServerProfile,
+  authClient = defaultServerAuth.authClient,
+  convexClient = defaultConvexClient,
+  onClearSession = defaultServerAuth.clearSession,
+}: AppProps = {}) {
   return (
     <WindowChromeProvider>
       <div className={styles.shell}>
         <WindowChrome />
-        <AppBody />
+        <AppBody
+          serverProfile={serverProfile}
+          authClient={authClient}
+          convexClient={convexClient}
+          onClearSession={onClearSession}
+        />
       </div>
     </WindowChromeProvider>
   );
 }
 
-function AppBody() {
+function AppBody({ serverProfile, authClient, convexClient, onClearSession }: Required<AppProps>) {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
   useChromeShortcuts();
   return (
@@ -37,7 +59,13 @@ function AppBody() {
         mounts a screen.
       */}
       <div hidden={settingsOpen} className={styles.issues}>
-        <AccountGate authClient={authClient} convexClient={convexClient}>
+        <AccountGate
+          serverProfileId={serverProfile.id}
+          deploymentUrl={serverProfile.convexUrl}
+          authClient={authClient}
+          convexClient={convexClient}
+          onClearSession={onClearSession}
+        >
           <DesktopTabsProvider>
             <DesktopShell />
           </DesktopTabsProvider>

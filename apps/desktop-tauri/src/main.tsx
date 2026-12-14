@@ -9,25 +9,35 @@ import { App } from "./app/app";
 import { I18nRoot } from "./app/i18n-root";
 import { SettingsProvider } from "./app/settings-context";
 import { ThemeEffect } from "./app/theme";
-import { authClient } from "./lib/auth-client";
+import { defaultServerAuth, defaultServerProfile } from "./lib/auth-client";
 import { convexClient } from "./lib/convex";
 
 /**
- * Settings are read before the first paint: the persisted locale and theme decide
- * what the very first render looks like, so fetching them afterwards would show a
- * flash of the wrong language and palette.
+ * Settings and the active server profile's secure auth session are loaded before the first paint:
+ * locale and theme decide what the first render looks like, and `crossDomainClient` reads its
+ * cookie synchronously as soon as `ConvexBetterAuthProvider` mounts.
  */
 async function bootstrap(): Promise<void> {
   window.api = createTauriDesktopApi();
-  const settings = await window.api.settings.get();
+  const [settings] = await Promise.all([
+    window.api.settings.get(),
+    defaultServerAuth.hydrate().catch((error: unknown) => {
+      console.error("[bootstrap] failed to hydrate auth session from secure storage", error);
+    }),
+  ]);
 
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <SettingsProvider initialSettings={settings}>
         <ThemeEffect />
         <I18nRoot>
-          <ConvexBetterAuthProvider client={convexClient} authClient={authClient}>
-            <App />
+          <ConvexBetterAuthProvider client={convexClient} authClient={defaultServerAuth.authClient}>
+            <App
+              serverProfile={defaultServerProfile}
+              authClient={defaultServerAuth.authClient}
+              convexClient={convexClient}
+              onClearSession={defaultServerAuth.clearSession}
+            />
           </ConvexBetterAuthProvider>
         </I18nRoot>
       </SettingsProvider>

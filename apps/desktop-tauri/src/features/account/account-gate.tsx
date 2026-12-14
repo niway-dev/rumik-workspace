@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
+import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
 import {
   clearLastProfile,
@@ -11,7 +12,7 @@ import {
   writeLastProfile,
   type CachedProfile,
 } from "./account-storage";
-import { AccountActionsContext } from "./account-actions";
+import { AccountActionsContext, signOutServerSession } from "./account-actions";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
 import styles from "./account.module.css";
@@ -36,12 +37,18 @@ export type GateConvexClient = ConvexSyncClient;
 export function AccountGate({
   authClient,
   convexClient,
+  serverProfileId = DEFAULT_SERVER_PROFILE_ID,
+  deploymentUrl = import.meta.env.VITE_CONVEX_URL,
+  onClearSession,
   openStore,
   webUrl = import.meta.env.VITE_WEB_URL,
   children,
 }: {
   authClient: GateAuthClient;
   convexClient: GateConvexClient;
+  serverProfileId?: string;
+  deploymentUrl?: string;
+  onClearSession?: () => Promise<void>;
   openStore?: OpenStore;
   webUrl?: string;
   children: ReactNode;
@@ -68,7 +75,7 @@ export function AccountGate({
     return () => clearTimeout(id);
   }, []);
 
-  const cached = readLastProfile();
+  const cached = readLastProfile(serverProfileId);
   const launchedOffline = useRef(false);
   useEffect(() => {
     if (!offlineLaunch || launchedOffline.current || profile !== null || cached === null) return;
@@ -85,17 +92,16 @@ export function AccountGate({
   const endSession = useCallback(async (): Promise<void> => {
     setExpired(true);
     setProfile(null);
-    try {
-      await authClient.signOut();
-    } catch {
-      // Offline, the server cannot end the session. The cached profile is already gone.
-    }
-  }, [authClient]);
+    await signOutServerSession({
+      signOut: () => authClient.signOut(),
+      clearSession: onClearSession,
+    });
+  }, [authClient, onClearSession]);
   const closeProfile = useCallback(async (): Promise<void> => {
-    clearLastProfile();
-    clearLastWorkspace();
+    clearLastProfile(serverProfileId);
+    clearLastWorkspace(serverProfileId);
     await endSession();
-  }, [endSession]);
+  }, [endSession, serverProfileId]);
   // The server refused the token: drop the stale client session too, or a new sign-in would find
   // the old one still "signed in" and query with it. The replica and its outbox stay.
   const onSessionExpired = useCallback(() => void endSession(), [endSession]);
@@ -103,8 +109,8 @@ export function AccountGate({
   if (profile !== null) {
     return (
       <DesktopSyncProvider
-        key={`${profile.userId}|${profile.workspaceId}`}
-        profile={{ deploymentUrl: import.meta.env.VITE_CONVEX_URL, ...profile }}
+        key={`${serverProfileId}|${profile.userId}|${profile.workspaceId}`}
+        profile={{ deploymentUrl, ...profile }}
         convexClient={convexClient}
         openStore={openStore}
         authenticated={isAuthenticated}
@@ -140,9 +146,10 @@ export function AccountGate({
     <WorkspacePicker
       workspaces={workspaces}
       webUrl={web}
+      serverProfileId={serverProfileId}
       onSelect={(workspaceId) => {
         const next = { userId: currentUser._id, workspaceId };
-        writeLastProfile(next);
+        writeLastProfile(next, serverProfileId);
         setProfile(next);
       }}
     />

@@ -43,6 +43,7 @@ function setup(options: {
   session?: Parameters<typeof createFakeAuth>[0];
   convex?: FakeConvex;
   openStore?: ReturnType<typeof fakeOpenStore>["openStore"];
+  onClearSession?: () => Promise<void>;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -55,6 +56,7 @@ function setup(options: {
       <AccountGate
         authClient={auth.client}
         convexClient={convex.client}
+        onClearSession={options.onClearSession}
         openStore={openStore}
         webUrl="https://web.example"
       >
@@ -378,6 +380,20 @@ describe("account gate forgets the profile on sign-out", () => {
     await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
 
     expect(localStorage.getItem(tabsStorageKey(profile))).not.toBeNull();
+  });
+
+  it("clears the profile secure session on sign-out even when signOut rejects offline", async () => {
+    const user = userEvent.setup();
+    const onClearSession = vi.fn(async () => {});
+    const { auth } = setup({ onClearSession });
+    await screen.findByText("workspace area");
+    vi.mocked(auth.client.signOut).mockRejectedValueOnce(new Error("offline"));
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(auth.client.signOut).toHaveBeenCalledTimes(1);
+    expect(onClearSession).toHaveBeenCalledTimes(1);
   });
 
   it("confirms before removing local data that has unsynced changes, then clears the store", async () => {

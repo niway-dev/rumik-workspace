@@ -1,11 +1,79 @@
 import { convexClient, crossDomainClient } from "@convex-dev/better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+import {
+  createAuthSessionStore,
+  type AuthSessionPersistence,
+  type AuthSessionStore,
+} from "./auth-session-store";
+import {
+  createDefaultServerProfile,
+  serverProfileStoragePrefix,
+  type ServerProfile,
+} from "./server-profile";
+
+export interface CreateAuthClientForServerOptions {
+  persistence?: AuthSessionPersistence;
+  migrateLegacyLocalStorage?: boolean;
+  onPersistenceError?: (error: unknown) => void;
+  /** Optional custom fetch implementation (used by tests to avoid real network calls). */
+  customFetchImpl?: typeof fetch;
+}
 
 /**
- * The webview is a different origin from the Convex site, so the session lives in `localStorage`
- * (`crossDomainClient`'s default storage) and travels in the `Better-Auth-Cookie` header.
+ * Creates a Better Auth client isolated to one server profile.
+ *
+ * The webview is a different origin from the Convex site, so `crossDomainClient` sends the stored
+ * cookie in the `Better-Auth-Cookie` header. Rather than sharing global `localStorage`, each
+ * profile gets its own in-memory storage adapter backed by the Rust OS keychain slot
+ * `rumik.auth.<profileId>`.
  */
-export const authClient = createAuthClient({
-  baseURL: import.meta.env.VITE_CONVEX_SITE_URL,
-  plugins: [convexClient(), crossDomainClient()],
-});
+export function createAuthClientForServer(
+  profileId: string,
+  convexSiteUrl: string,
+  options: CreateAuthClientForServerOptions = {},
+) {
+  const storagePrefix = serverProfileStoragePrefix(profileId);
+  const sessionStore: AuthSessionStore = createAuthSessionStore(profileId, {
+    persistence: options.persistence,
+    migrateLegacyLocalStorage: options.migrateLegacyLocalStorage,
+    onPersistenceError: options.onPersistenceError,
+  });
+
+  const authClient = createAuthClient({
+    baseURL: convexSiteUrl,
+    ...(options.customFetchImpl
+      ? { fetchOptions: { customFetchImpl: options.customFetchImpl } }
+      : {}),
+    plugins: [
+      convexClient(),
+      crossDomainClient({
+        storage: sessionStore.storage,
+        storagePrefix,
+      }),
+    ],
+  });
+
+  return {
+    profileId,
+    convexSiteUrl,
+    storagePrefix,
+    sessionStore,
+    authClient,
+    hydrate: (): Promise<void> => sessionStore.hydrate(),
+    clearSession: (): Promise<void> => sessionStore.clear(),
+  };
+}
+
+export type ServerAuthClient = ReturnType<typeof createAuthClientForServer>;
+export type DesktopAuthClient = ServerAuthClient["authClient"];
+
+/** Default single-server profile built from the Vite environment (`VITE_CONVEX_*`). */
+export const defaultServerProfile: ServerProfile = createDefaultServerProfile();
+
+/** Default server auth session handle; hydrated in `main.tsx` before mounting the auth provider. */
+export const defaultServerAuth: ServerAuthClient = createAuthClientForServer(
+  defaultServerProfile.id,
+  defaultServerProfile.convexSiteUrl,
+);
+
+export const authClient: DesktopAuthClient = defaultServerAuth.authClient;
