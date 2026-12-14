@@ -264,7 +264,8 @@ describe("AC7: each scoped route refuses a key that lacks only its scope", () =>
   const ALL = ["read", "drafts:write", "publish", "lease"] as const;
 
   for (const route of AGENT_ROUTES.filter((entry) => entry.scope !== "any")) {
-    it(`${route.name} needs ${route.scope}`, async () => {
+    const required = Array.isArray(route.scope) ? route.scope : [route.scope];
+    it(`${route.name} needs ${required.join(" or ")}`, async () => {
       const sample = SAMPLE_BODIES[route.name];
       expect(sample, `add a sample body for ${route.name}`).toBeDefined();
       const t = newTest();
@@ -272,7 +273,7 @@ describe("AC7: each scoped route refuses a key that lacks only its scope", () =>
       const lacking = await seedAgent(t, {
         workspaceId: s.workspaceId,
         memberId: s.alice.memberId,
-        scopes: ALL.filter((scope) => scope !== route.scope),
+        scopes: ALL.filter((scope) => !required.includes(scope)),
       });
       const response = await t.fetch(`/agent/v1/${route.name}`, {
         method: "POST",

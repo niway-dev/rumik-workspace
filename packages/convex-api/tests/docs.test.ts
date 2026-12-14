@@ -109,7 +109,7 @@ describe("docs: scopes and reads (AC3)", () => {
     expect(await x.get(x.alice, docB)).toBeNull();
     await expect(
       x.alice.mutation(api.docs.updateDoc, { ...x.op(), docId: docB, patch: { title: "x" } }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
   it("a user: draft is read by its owner only", async () => {
@@ -414,7 +414,7 @@ describe("docGrants (AC4)", () => {
     await expect(
       danCaller.mutation(api.docs.updateDoc, { ...x.op(), docId: id, patch: { title: "x" } }),
     ).rejects.toMatchObject(code("FORBIDDEN"));
-    await expect(x.grant(danCaller, id, x.s.teamB)).rejects.toBeDefined();
+    await expect(x.grant(danCaller, id, x.s.teamB)).rejects.toMatchObject(code("FORBIDDEN"));
 
     // A comment: edit grantees comment, view grantees do not.
     await expect(
@@ -433,7 +433,7 @@ describe("docGrants (AC4)", () => {
       granteeTeamId: x.s.teamB,
     });
     expect(await x.get(danCaller, id)).toBeNull();
-    await expect(x.save(danCaller, id, 2, "gone")).rejects.toBeDefined();
+    await expect(x.save(danCaller, id, 2, "gone")).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
   it("view grantees cannot comment", async () => {
@@ -541,7 +541,7 @@ describe("publish (AC5)", () => {
     ).rejects.toMatchObject(code("FORBIDDEN"));
     await expect(
       x.bob.mutation(api.docs.publishDoc, { ...x.op(), docId: id, toScopeKey: x.scopeA }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject(code("NOT_FOUND"));
     const teamDoc = await x.doc(x.alice, x.scopeA);
     await expect(
       x.alice.mutation(api.docs.publishDoc, { ...x.op(), docId: teamDoc, toScopeKey: x.scopeA }),
@@ -603,5 +603,122 @@ describe("doc revisions and links (AC2)", () => {
     });
     const backlinks = await x.alice.query(api.docs.listBacklinks, { ...x.w, targetId: target });
     expect(backlinks.page.map((b) => b.docId)).toEqual([source]);
+  });
+});
+
+describe("review hardening: backlinks, publish links and archived docs", () => {
+  const link = (key: string) => ({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "see " },
+          { type: "wikiLink", attrs: { key } },
+        ],
+      },
+    ],
+  });
+
+  it("answers an empty backlinks page for a target the caller cannot read, or that does not exist", async () => {
+    const x = await setup();
+    const draft = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Private");
+    const key = (await x.get(x.alice, draft))!.key;
+    // A team doc of Alice's links to her own draft: she can read it, so the link resolves.
+    const source = await x.doc(x.alice, x.scopeA, "Source");
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.op(),
+      rootKind: "doc",
+      rootId: source,
+      baseRev: 0,
+      content: link(key),
+    });
+    expect(
+      (await x.alice.query(api.docs.listBacklinks, { ...x.w, targetId: draft })).page,
+    ).toHaveLength(1);
+    // Bob reads the source but not the draft: he learns nothing about what points at it.
+    const hidden = await x.bob.query(api.docs.listBacklinks, { ...x.w, targetId: draft });
+    expect(hidden).toEqual({ page: [], isDone: true, continueCursor: "" });
+    const missing = await x.bob.query(api.docs.listBacklinks, {
+      ...x.w,
+      targetId: newLogicalId(),
+    });
+    expect(missing).toEqual({ page: [], isDone: true, continueCursor: "" });
+  });
+
+  it("publishing a draft leaves no link that points at another private draft", async () => {
+    const x = await setup();
+    const aliceScope = `user:${x.s.alice.memberId}`;
+    const other = await x.doc(x.alice, aliceScope, "Other draft");
+    const otherKey = (await x.get(x.alice, other))!.key;
+    const draft = await x.doc(x.alice, aliceScope, "Draft");
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.op(),
+      rootKind: "doc",
+      rootId: draft,
+      baseRev: 0,
+      content: link(otherKey),
+    });
+    const draftLinks = () =>
+      x.t.run((ctx) =>
+        ctx.db
+          .query("docLinks")
+          .withIndex("by_root", (q) => q.eq("rootId", draft))
+          .collect(),
+      );
+    // While it is a draft the author's own link resolves.
+    expect((await draftLinks()).map((row) => row.targetId)).toEqual([other]);
+
+    await x.alice.mutation(api.docs.publishDoc, { ...x.op(), docId: draft, toScopeKey: x.scopeA });
+    const after = await draftLinks();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ targetKey: otherKey });
+    expect(after[0]?.targetId).toBeUndefined();
+    // The private draft's backlinks stay hidden from everyone but its author, and empty for them.
+    expect(
+      (await x.bob.query(api.docs.listBacklinks, { ...x.w, targetId: other })).page,
+    ).toHaveLength(0);
+    expect(
+      (await x.alice.query(api.docs.listBacklinks, { ...x.w, targetId: other })).page,
+    ).toHaveLength(0);
+  });
+
+  it("an archived doc takes no body save and no comment add, edit or delete", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, x.scopeA, "Soon archived");
+    await x.save(x.alice, id, 0, "v1");
+    await x.alice.mutation(api.comments.addComment, {
+      ...x.op(),
+      rootKind: "doc",
+      rootId: id,
+      body: "before the archive",
+    });
+    const comments = await x.alice.query(api.comments.listComments, {
+      ...x.w,
+      rootKind: "doc",
+      rootId: id,
+    });
+    const commentId = comments[0]!.id;
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.op(), docId: id });
+
+    await expect(x.save(x.alice, id, 1, "v2")).rejects.toMatchObject(code("CONFLICT"));
+    await expect(
+      x.alice.mutation(api.comments.addComment, {
+        ...x.op(),
+        rootKind: "doc",
+        rootId: id,
+        body: "after the archive",
+      }),
+    ).rejects.toMatchObject(code("CONFLICT"));
+    await expect(
+      x.alice.mutation(api.comments.editComment, { ...x.op(), commentId, body: "edited" }),
+    ).rejects.toMatchObject(code("CONFLICT"));
+    await expect(
+      x.alice.mutation(api.comments.deleteComment, { ...x.op(), commentId }),
+    ).rejects.toMatchObject(code("CONFLICT"));
+    // Nothing changed.
+    expect(
+      await x.alice.query(api.comments.listComments, { ...x.w, rootKind: "doc", rootId: id }),
+    ).toHaveLength(1);
   });
 });

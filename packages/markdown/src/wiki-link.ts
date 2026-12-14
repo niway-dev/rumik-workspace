@@ -29,7 +29,12 @@ export const WikiLink = Node.create({
       kind: {
         default: null,
         parseHTML: (element) => (element.getAttribute("data-kind") === "ghost" ? "ghost" : null),
-        renderHTML: (attributes) => (attributes.kind === "ghost" ? { "data-kind": "ghost" } : {}),
+        renderHTML: (attributes) =>
+          // A ghost reads as muted text: a title no doc has yet. Plain attributes only, so this
+          // file stays free of the DOM (Convex bundles it); a writer's click is the editor view's.
+          attributes.kind === "ghost"
+            ? { "data-kind": "ghost", style: "opacity: 0.6; text-decoration: underline dotted" }
+            : {},
       },
       label: {
         default: null,

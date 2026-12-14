@@ -78,23 +78,32 @@ type OtState = { doc: Node; version: number; snapshotVersion: number };
 /**
  * The authoritative OT document: the latest snapshot plus every step after it. The component
  * returns at most 100 delta rows per `getSteps` call, so this reads until a call comes back empty
- * (`sync.getDoc` stops after one call and would silently drop the rest).
+ * (`sync.getDoc` and `sync.transform` stop after one call and would silently drop the rest).
+ * `upTo` replays only to that version (the snapshot at or before it, then the steps up to it): what
+ * `submitSnapshot` verifies a client's snapshot against.
  */
 async function readOtState(
   ctx: Pick<MutationCtx, "runQuery">,
   docId: string,
   otEpoch: number,
+  upTo?: number,
 ): Promise<OtState> {
   const id = componentDocId(docId, otEpoch);
-  const snapshot = await ctx.runQuery(components.prosemirrorSync.lib.getSnapshot, { id });
+  const snapshot = await ctx.runQuery(components.prosemirrorSync.lib.getSnapshot, {
+    id,
+    ...(upTo === undefined ? {} : { version: upTo }),
+  });
   if (snapshot.content === null) throw new Error("The OT document has no snapshot");
   const transform = new Transform(editorSchema.nodeFromJSON(JSON.parse(snapshot.content)));
   let version = snapshot.version;
-  for (;;) {
+  while (upTo === undefined || version < upTo) {
     const page = await ctx.runQuery(components.prosemirrorSync.lib.getSteps, { id, version });
     if (page.steps.length === 0) break;
-    for (const step of page.steps) transform.step(Step.fromJSON(editorSchema, JSON.parse(step)));
-    version = page.version;
+    for (const step of page.steps) {
+      if (upTo !== undefined && version >= upTo) break;
+      transform.step(Step.fromJSON(editorSchema, JSON.parse(step)));
+      version += 1;
+    }
   }
   return { doc: transform.doc, version, snapshotVersion: snapshot.version };
 }
@@ -222,6 +231,14 @@ export const getSteps = guardedQuery({
   },
 });
 
+/**
+ * A client's compaction of the log. The server never trusts the text: it replays the log to
+ * `version` and stores its own canonical JSON of that document, refusing a snapshot whose content
+ * differs (`VALIDATION`). Without it any `edit` grantee could forge the base every later reader
+ * (and `materializeOt`) starts from. The component hides where one submitted batch of steps
+ * ends, so a version inside a batch cannot be told apart by its position; its content is checked
+ * the same way, so only a replayed-equal document is ever stored.
+ */
 export const submitSnapshot = guardedMutation({
   args: { ...epochArgs, version: v.number(), content: v.string() },
   handler: async (ctx, { docId, otEpoch, version, content }) => {
@@ -230,10 +247,26 @@ export const submitSnapshot = guardedMutation({
     validateSnapshot(content);
     // A snapshot is a compaction of the log: at a version the log has reached, never ahead of it.
     await requireStepVersion(ctx, doc.id, otEpoch, version, 2);
+    let replayed: OtState;
+    try {
+      replayed = await readOtState(ctx, doc.id, otEpoch, version);
+    } catch {
+      throw appError("VALIDATION", "The log cannot be replayed to this version", {
+        field: "version",
+      });
+    }
+    if (replayed.version !== version) {
+      throw appError("VALIDATION", "The version is not one of this session", { field: "version" });
+    }
+    if (!Node.fromJSON(editorSchema, JSON.parse(content)).eq(replayed.doc)) {
+      throw appError("VALIDATION", "The snapshot does not match the log at this version", {
+        field: "content",
+      });
+    }
     return await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
       id: componentDocId(doc.id, otEpoch),
       version,
-      content,
+      content: JSON.stringify(replayed.doc.toJSON()),
       pruneSnapshots: true,
     });
   },
@@ -269,7 +302,7 @@ export const submitSteps = guardedMutation({
 /**
  * An incoming whole-body write (a resolved offline merge, a draft `Publish`, an agent's `docs.update`) against
  * an OT session: three-way merge `(base, incoming, current OT doc)`, then `current -> merged`
- * applied through `prosemirrorSync.transform` in this one mutation, as the smallest block
+ * applied as steps in this one mutation, as the smallest block
  * replacement so editors' unconfirmed steps rebase over it. A conflict writes nothing.
  * `baseBodyRev` is the body revision the incoming content started from: the current body or a kept
  * `docRevisions` row.
@@ -292,10 +325,28 @@ export const mergeIncoming = guardedMutation({
   },
 });
 
+/** A base the caller supplies: a valid document within the body cap, like any content it writes. */
+function validatedBase(supplied: unknown): unknown {
+  let node: Node;
+  try {
+    node = Node.fromJSON(editorSchema, supplied);
+    node.check();
+  } catch {
+    throw appError("VALIDATION", "The base content is not a valid document", {
+      field: "baseContent",
+    });
+  }
+  const json = node.toJSON() as unknown;
+  if (new TextEncoder().encode(JSON.stringify(json)).byteLength > MAX_BODY_BYTES_OT) {
+    throw appError("VALIDATION", "The base content is too large", { field: "baseContent" });
+  }
+  return json;
+}
+
 /**
  * The body of `mergeIncoming`, for a caller that has already proved write access to `doc`: a member
  * (`mergeIncoming`) or an agent (`agentDocs.updateDocForAgent`, Decision 12). Three-way merges
- * `(base, incoming, current OT doc)` and applies `current -> merged` through `sync.transform` in
+ * `(base, incoming, current OT doc)` and applies `current -> merged` as steps (the log read to its end) in
  * the caller's mutation; a conflict throws `CONFLICT` (`MERGE_CONFLICT`) and writes nothing. Only a
  * member becomes the session's `lastEditorId`: an agent is not a human editor.
  */
@@ -331,7 +382,7 @@ export async function mergeIntoOtSession(
     else if (suppliedBase !== undefined) {
       // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
       // caller's own copy of the base is as good (the caller may write anything it can edit).
-      baseContent = suppliedBase;
+      baseContent = validatedBase(suppliedBase);
     } else {
       throw appError("CONFLICT", "The base revision is no longer kept", {
         reason: "BASE_UNAVAILABLE",
@@ -349,27 +400,49 @@ export async function mergeIntoOtSession(
   if (new TextEncoder().encode(JSON.stringify(incoming.toJSON())).byteLength > MAX_BODY_BYTES_OT) {
     throw appError("VALIDATION", "The document is too large", { field: "content" });
   }
-  let conflicts = 0;
-  const merged = await sync.transform(
-    ctx,
-    componentDocId(doc.id, doc.otSession.epoch),
-    editorSchema,
-    (current) => {
-      const result = mergeDocuments(baseContent, incoming.toJSON(), current.toJSON());
-      if (result.status === "conflict") {
-        conflicts = result.result.conflictCount;
-        return null;
-      }
-      return docDiffTransform(current, Node.fromJSON(editorSchema, result.content));
-    },
-  );
-  if (conflicts > 0) {
-    throw appError("CONFLICT", "The changes overlap", { reason: "MERGE_CONFLICT", conflicts });
+  // `sync.transform` reads one page of 100 delta rows: past that it would merge against a
+  // truncated document. `readOtState` reads the log to its end.
+  const epoch = doc.otSession.epoch;
+  let state: OtState;
+  try {
+    state = await readOtState(ctx, doc.id, epoch);
+  } catch {
+    throw appError("CONFLICT", "The live editing session cannot be read", {
+      reason: "OT_UNREADABLE",
+    });
   }
-  const mergedJson = merged.toJSON() as unknown;
+  const result = mergeDocuments(baseContent, incoming.toJSON(), state.doc.toJSON());
+  if (result.status === "conflict") {
+    throw appError("CONFLICT", "The changes overlap", {
+      reason: "MERGE_CONFLICT",
+      conflicts: result.result.conflictCount,
+    });
+  }
+  const tr = docDiffTransform(state.doc, Node.fromJSON(editorSchema, result.content));
+  const mergedDoc = tr === null ? state.doc : tr.doc;
+  const mergedJson = mergedDoc.toJSON() as unknown;
+  const mergedText = JSON.stringify(mergedJson);
   // Throwing rolls the whole mutation back, so an oversized merge is never written.
-  if (new TextEncoder().encode(JSON.stringify(mergedJson)).byteLength > MAX_BODY_BYTES_OT) {
+  if (new TextEncoder().encode(mergedText).byteLength > MAX_BODY_BYTES_OT) {
     throw appError("VALIDATION", "The merged document is too large", { field: "content" });
+  }
+  if (tr !== null) {
+    const id = componentDocId(doc.id, epoch);
+    const submitted = await ctx.runMutation(components.prosemirrorSync.lib.submitSteps, {
+      id,
+      version: state.version,
+      clientId: "transform",
+      steps: tr.steps.map((step) => JSON.stringify(step.toJSON())),
+    });
+    if (submitted.status !== "synced") {
+      throw appError("CONFLICT", "The session moved while merging", { reason: "OT_MOVED" });
+    }
+    await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
+      id,
+      version: state.version + tr.steps.length,
+      content: mergedText,
+      pruneSnapshots: true,
+    });
   }
   await extendSession(
     ctx,
@@ -429,7 +502,7 @@ export const materializeOt = internalMutation({
       console.error("materializeOt: the document is over the body size cap, not written", {
         docId,
         otEpoch,
-        bytes: contentJson.length,
+        bytes: new TextEncoder().encode(contentJson).byteLength,
       });
     }
     const existing = await bodyOf(ctx, docId);
@@ -454,7 +527,7 @@ export const materializeOt = internalMutation({
         "doc",
         doc,
         {
-          operationId: crypto.randomUUID(),
+          operationId: newLogicalId(),
           existing,
           contentJson,
           content: json,
@@ -509,17 +582,39 @@ export const materializeOt = internalMutation({
 
 /**
  * Writes the OT state of a doc into `bodies` now, as the calling member, and ends the session's
- * scheduled work. For a writer that is about to replace the doc's history (a draft `Publish`): the
- * OT component state is keyed by the old `otEpoch`, so anything not materialized would be lost.
- * Does nothing when no session is live.
+ * scheduled work. For a writer that is about to replace the doc's history (a draft `Publish`) or
+ * move it to another scope: the OT component state is keyed by the old `otEpoch`, so anything not
+ * materialized would be lost. Does nothing when no session is live.
+ *
+ * Fails cleanly, writing and pruning nothing, when the state cannot be read (`CONFLICT`
+ * `OT_UNREADABLE`; `materializeOt` closes such a session on its next run, so a retry works) or is
+ * over the body cap (`VALIDATION`), so a rejected flush never costs anyone's edits. `forPublish`
+ * skips the revision and the links: the publish deletes the draft's revisions and rebuilds the links.
  */
-export async function flushOtSession(ctx: MutationCtxLike, docId: string): Promise<void> {
+export async function flushOtSession(
+  ctx: MutationCtxLike,
+  docId: string,
+  options: { forPublish?: boolean } = {},
+): Promise<void> {
   const doc = await loadDoc(ctx, ctx.access, docId);
   const session = doc.otSession;
   if (session === undefined) return;
-  const state = await readOtState(ctx, doc.id, session.epoch);
+  let state: OtState;
+  try {
+    state = await readOtState(ctx, doc.id, session.epoch);
+  } catch {
+    throw appError("CONFLICT", "The live editing session cannot be read; try again shortly", {
+      reason: "OT_UNREADABLE",
+    });
+  }
   if (state.version > session.materializedVersion) {
     const json = state.doc.toJSON() as unknown;
+    const contentJson = JSON.stringify(json);
+    if (new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT) {
+      throw appError("VALIDATION", "The live document is over the size limit", {
+        field: "content",
+      });
+    }
     await commitBody(
       ctx,
       { workspaceId: ctx.access.workspaceId, actor: ctx.access.actor },
@@ -528,9 +623,10 @@ export async function flushOtSession(ctx: MutationCtxLike, docId: string): Promi
       {
         operationId: newLogicalId(),
         existing: await bodyOf(ctx, doc.id),
-        contentJson: JSON.stringify(json),
+        contentJson,
         content: json,
         source: "ot_snapshot",
+        ...(options.forPublish === true ? { recordRevision: false, rebuildLinks: false } : {}),
       },
     );
   }

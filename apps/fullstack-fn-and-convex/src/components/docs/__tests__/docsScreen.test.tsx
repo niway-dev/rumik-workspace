@@ -1,0 +1,340 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  renderInSync,
+  row,
+  seedWarmTeam,
+  team,
+} from "../../issues/__tests__/replicaFixtures";
+
+type Answers = Record<string, unknown>;
+
+// What the tests steer: the online flag, what each query answers and what each mutation does.
+const h = vi.hoisted(() => ({
+  online: true,
+  queries: {} as Record<string, unknown>,
+  convexQueries: {} as Record<string, (args: unknown) => unknown>,
+  mutations: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  collab: {
+    active: false,
+    presence: undefined as { members: string[]; sessions: number } | undefined,
+  },
+}));
+
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@/lib/docs/use-docs-navigate", () => ({ useDocsNavigate: () => vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[] }) => {
+    const data = h.queries[getFunctionName(options.queryKey[1] as never)];
+    return { data, isError: false, refetch: async () => ({ data, isError: false }) };
+  },
+}));
+vi.mock("convex/react", () => ({
+  useConvex: () => ({
+    query: async (ref: never, args: unknown) => h.convexQueries[getFunctionName(ref)]?.(args),
+  }),
+  useMutation: (ref: never) => {
+    const name = getFunctionName(ref);
+    return async (args: Record<string, unknown>) => {
+      const handler = h.mutations[name];
+      if (handler === undefined) throw new Error(`unexpected mutation ${name}`);
+      return handler(args);
+    };
+  },
+}));
+// The live-editing transport is covered by the sync-react suite: here its state is steered.
+vi.mock("@rumik/sync-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rumik/sync-react")>()),
+  useDocCollab: () => ({
+    active: h.collab.active,
+    presence: h.collab.presence,
+    flush: async () => "clean" as const,
+    hasUnsynced: () => false,
+  }),
+}));
+
+import { DocsScreen } from "../docs-screen";
+import { toast } from "sonner";
+
+beforeAll(() => {
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Object.defineProperty(navigator, "onLine", { configurable: true, get: () => h.online });
+});
+
+const paragraph = (text: string) => ({
+  type: "paragraph",
+  content: [{ type: "text", text }],
+});
+const doc = (...texts: string[]) => ({ type: "doc", content: texts.map(paragraph) });
+const ghostDoc = {
+  type: "doc",
+  content: [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "See " },
+        { type: "wikiLink", attrs: { key: "Ghost Title", kind: "ghost", label: null } },
+      ],
+    },
+  ],
+};
+
+const docView = (access: "write" | "view") => ({
+  id: "d1",
+  scopeKey: TEAM_SCOPE,
+  number: 1,
+  key: "DOC-1",
+  title: "Runbook",
+  status: "draft",
+  tags: [] as string[],
+  ownerMemberId: "m1",
+  access,
+});
+
+async function seeded() {
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, [], "user:m1");
+  await store.applyBatch({
+    upserts: [
+      row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+      row("docs", "d1", TEAM_SCOPE, {
+        number: 1,
+        title: "Runbook",
+        status: "draft",
+        ownerMemberId: "m1",
+        tags: [],
+      }),
+    ],
+    deletes: [],
+  });
+  return store;
+}
+
+const renderScreen = (store: MemoryLocalStore) =>
+  renderInSync(
+    <DocsScreen
+      slug="acme"
+      workspaceId="w1"
+      teamKey="CORE"
+      teamId={TEAM_ID}
+      search={{ doc: "d1", tab: "editor" }}
+    />,
+    store,
+  );
+
+const setOnline = (online: boolean) =>
+  act(() => {
+    h.online = online;
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+  });
+
+const body = () => screen.findByRole("textbox", { name: "Doc body" });
+const editableBody = async () => {
+  const editor = await body();
+  await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+  return editor;
+};
+
+const saveBody = vi.fn();
+const createDoc = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.online = true;
+  h.collab.active = false;
+  h.collab.presence = undefined;
+  saveBody.mockImplementation(async () => ({ rev: 5 }));
+  createDoc.mockImplementation(async () => ({ docId: "d9", number: 9, key: "DOC-9", rev: 1 }));
+  const answers: Answers = {
+    "docs:getDoc": docView("write"),
+    "bodies:getBody": { rev: 3, content: doc("Loaded") },
+    "docGrants:listDocGrants": [],
+    "teams:listTeams": [
+      { teamId: TEAM_ID, name: "Core" },
+      { teamId: "0190a000-0000-7000-8000-000000000002", name: "Ops" },
+    ],
+  };
+  h.queries = answers;
+  h.convexQueries = {
+    "bodies:getBody": () => ({ rev: 3, content: doc("Loaded") }),
+    "docs:getDoc": () => docView("write"),
+  };
+  h.mutations = {
+    "bodies:saveBody": (args) => saveBody(args),
+    "docs:createDoc": (args) => createDoc(args),
+    "docGrants:grantToTeam": () => ({}),
+  };
+});
+
+describe("DocsScreen: offline edits and reconnect", () => {
+  it("writes unblurred offline text into the draft on reconnect, then merges it three ways", async () => {
+    const store = await seeded();
+    // The server moved on while the member was offline: a second paragraph, rev 4.
+    h.convexQueries["bodies:getBody"] = () => ({ rev: 4, content: doc("Loaded", "Their line") });
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    await user.click(await editableBody());
+    await setOnline(false);
+    // Typed offline and never blurred: only the reconnect flush can keep it.
+    await user.keyboard("Offline ");
+    expect(await store.getOfflineDraft("d1")).toBeNull();
+    await setOnline(true);
+
+    // The flush wrote the text into the draft over the rev 3 it started from (raw `saveBody` would
+    // have been sent over rev 3 and lost "Their line"); the merge then published all three.
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    const saved = saveBody.mock.calls[0]![0] as { baseRev: number; content: unknown };
+    const text = JSON.stringify(saved.content);
+    expect(saved.baseRev).toBe(4);
+    expect(text).toContain("Offline");
+    expect(text).toContain("Loaded");
+    expect(text).toContain("Their line");
+    await waitFor(async () => expect(await store.getOfflineDraft("d1")).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith("Your offline edits were merged and published");
+  });
+
+  it("keeps an offline draft that loads after the cached server body", async () => {
+    const store = await seeded();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Loaded"),
+      draftContent: doc("Offline text"),
+      updatedAt: 1,
+    });
+    h.online = false;
+    renderScreen(store);
+
+    // The server body is cached from the start; the draft arrives a tick later (an async read).
+    const editor = await body();
+    await waitFor(() => expect(editor).toHaveTextContent("Offline text"));
+    expect(editor).not.toHaveTextContent("Loaded");
+    expect(editor).toHaveAttribute("contenteditable", "true");
+  });
+
+  it("opens a doc offline from the replica when it has no live answer", async () => {
+    const store = await seeded();
+    h.online = false;
+    h.queries["docs:getDoc"] = undefined;
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Loaded"),
+      draftContent: doc("Saved offline"),
+      updatedAt: 1,
+    });
+    renderScreen(store);
+
+    expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Runbook");
+    expect(await body()).toHaveTextContent("Saved offline");
+  });
+});
+
+describe("DocsScreen: ghost links", () => {
+  beforeEach(() => {
+    h.queries["bodies:getBody"] = { rev: 3, content: ghostDoc };
+  });
+  const ghost = () => document.querySelector('[data-wiki-link="Ghost Title"]') as HTMLElement;
+
+  it("converts [[Ghost Title]] into the key of the doc made for it, for a writer", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await userEvent.setup().click(ghost());
+
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
+    expect(createDoc.mock.calls[0]![0]).toMatchObject({
+      scopeKey: TEAM_SCOPE,
+      title: "Ghost Title",
+    });
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    const text = JSON.stringify((saveBody.mock.calls[0]![0] as { content: unknown }).content);
+    expect(text).toContain("DOC-9");
+    expect(text).not.toContain("ghost");
+  });
+
+  it("leaves the ghost alone for a reader", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    renderScreen(await seeded());
+    await body();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await userEvent.setup().click(ghost());
+
+    expect(createDoc).not.toHaveBeenCalled();
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(ghost()).toHaveAttribute("data-kind", "ghost");
+  });
+});
+
+describe("DocsScreen: sharing and permissions", () => {
+  it("grants another team view or edit access from the Share panel", async () => {
+    const grant = vi.fn(async (_args: Record<string, unknown>) => ({}));
+    h.mutations["docGrants:grantToTeam"] = grant;
+    renderScreen(await seeded());
+    await editableBody();
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share doc" });
+    expect(dialog).toHaveTextContent("Not shared with any other team.");
+    // The source team is not a candidate; the other one is preselected.
+    expect(screen.getByRole("combobox", { name: "Team" })).toHaveDisplayValue("Ops");
+    fireEvent.change(screen.getByRole("combobox", { name: "Access" }), {
+      target: { value: "edit" },
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Grant" }));
+
+    await waitFor(() => expect(grant).toHaveBeenCalledTimes(1));
+    expect(grant.mock.calls[0]![0]).toMatchObject({
+      docId: "d1",
+      granteeTeamId: "0190a000-0000-7000-8000-000000000002",
+      role: "edit",
+    });
+  });
+
+  it("gives a view-only reader a read-only body, title and no Share button", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    renderScreen(await seeded());
+
+    const editor = await body();
+    await waitFor(() => expect(editor).toHaveTextContent("Loaded"));
+    expect(editor).toHaveAttribute("contenteditable", "false");
+    expect(screen.getByRole("textbox", { name: "Doc title" })).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    expect(screen.getByText("You can read this doc, not edit it.")).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: live editing labels", () => {
+  it("shows the Confluence revision and Solo while nobody else is editing", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(await screen.findByText("Confluence · rev 3")).toBeInTheDocument();
+    expect(screen.getByText("Solo")).toBeInTheDocument();
+  });
+
+  it("shows the live OT pill and how many are editing once the session is active", async () => {
+    h.collab.active = true;
+    h.collab.presence = { members: ["m1", "m2"], sessions: 2 };
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(await screen.findByText("HOT · Convex OT · 2 editing")).toBeInTheDocument();
+    expect(screen.getByText("2 editing · live")).toBeInTheDocument();
+    expect(screen.queryByText(/^Confluence/)).not.toBeInTheDocument();
+  });
+});

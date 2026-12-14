@@ -12,7 +12,8 @@ export const MAX_DOC_TITLE = 200;
 export const MAX_SLUG_LENGTH = 80;
 export const MAX_DOC_TAGS = 12;
 export const MAX_TAG_LENGTH = 32;
-export const MAX_ICON_LENGTH = 16;
+/** The longest icon token `ICON_TOKEN` allows (1 + 31); the Markdown package's `frontmatter.ts` keeps the same value. */
+export const MAX_ICON_LENGTH = 32;
 
 const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const FORBIDDEN_CHARS = /[/\\\p{Cc}]/u;
@@ -42,7 +43,7 @@ export function validateFolderName(value: string, field = "name"): string {
   if (name.startsWith(" ") || name.endsWith(" ")) {
     return invalid(field, `${field} must not start or end with a space`);
   }
-  if (WINDOWS_RESERVED.test(name.split(".")[0]!)) {
+  if (WINDOWS_RESERVED.test(name.split(".")[0]!.trimEnd())) {
     return invalid(field, `${field} is a reserved name`);
   }
   return name;
@@ -88,7 +89,7 @@ export function validateDocTags(values: readonly string[]): string[] {
   return tags;
 }
 
-/** A closed lucide-style token (`file-text`) or one emoji grapheme, at most 16 characters. */
+/** A closed lucide-style token (`file-text`) or one emoji grapheme, at most 32 characters. */
 export function validateDocIcon(value: string): string {
   if (value.length < 1 || value.length > MAX_ICON_LENGTH) {
     return invalid("icon", `icon must be 1 to ${MAX_ICON_LENGTH} characters`);

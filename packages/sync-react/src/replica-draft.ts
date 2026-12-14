@@ -68,6 +68,7 @@ export function useOpenChangeset(): OpenChangesetView {
             (changesets ?? []).filter((row) => row.scopeKey === userScope),
             (ops ?? []).filter((row) => row.scopeKey === userScope),
             rejectedIds,
+            "app",
           ),
     [userScope, changesets, ops, rejectedIds],
   );
@@ -102,7 +103,8 @@ export function serializeOnStore<T>(store: object, task: () => Promise<T>): Prom
 /**
  * Queues one op into the member's open changeset through the outbox, creating the changeset first
  * (queued before the op, so the outbox pushes them in order) when the member has none. `source`
- * names where a new changeset came from; an open one is reused whatever its source. The caller
+ * names where a new changeset came from, and an open one is reused only when it has the same
+ * source (`openChangesetOf`'s `kind`): file edits and issue drafts never share one. The caller
  * runs it through `serializeOnStore`: two at once would both find no open changeset, or compute
  * one `seq`.
  */
@@ -120,12 +122,15 @@ export async function appendToOpenChangeset(
     store.listRejected(),
   ]);
   const dead = new Set(rejectedItems.map((item) => item.operationId));
-  let changesetId = openChangesetOf(changesetRows, opRows, dead)?.changesetId ?? null;
+  const source = options.source ?? "app";
+  // Each source reuses only its own open changeset: a file edit never joins the issue draft (a doc
+  // op there would make `publishChangeset` refuse the whole draft), and an issue edit never joins
+  // the mirror's.
+  let changesetId = openChangesetOf(changesetRows, opRows, dead, source)?.changesetId ?? null;
   if (changesetId === null) {
     const createOperationId = newLogicalId();
     changesetId = newLogicalId();
     const name = options.name ?? `Draft ${new Date().toLocaleDateString("en-CA")}`;
-    const source = options.source ?? "app";
     await engine.write({
       fn: "changesets:createChangeset",
       args: { workspaceId, changesetId, name, ...(source === "app" ? {} : { source }) },
@@ -228,6 +233,7 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
         changesetRows,
         opRows,
         new Set(rejectedItems.map((item) => item.operationId)),
+        "app",
       );
       if (open === null) throw new DraftActionError("There is no open draft.");
       // A mutation sent while the socket is down is held by the client and fires on reconnect,

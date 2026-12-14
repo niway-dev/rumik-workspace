@@ -6,7 +6,13 @@ import { AGENT_KEY_PATTERN, AGENT_KEY_PREFIX, hashToken } from "./tokens";
 // the auth context of the platform: a bearer that is not a JWT makes it throw (docs/features/agents.md, Contracts), and the key
 // hash is the whole credential. `tests/agentRoutes.test.ts` scans this file for it.
 
-const MAX_BODY_BYTES = 64 * 1024;
+/** The default request body cap of a route. */
+export const MAX_AGENT_BODY_BYTES = 64 * 1024;
+/**
+ * The cap of the two doc routes that carry a whole body: a 512 KiB `content`, a 512 KiB
+ * `baseContent` and the JSON envelope around them (escaped quotes make JSON text longer).
+ */
+export const MAX_AGENT_DOC_BODY_BYTES = 1_200 * 1024;
 const MIN_LEASE_TOKEN_LENGTH = 32;
 const RESERVED_BODY_NAMES = ["keyHash", "source", "leaseTokenHash"] as const;
 const INTERNAL_MESSAGE = "Something went wrong.";
@@ -58,7 +64,7 @@ function bearerKey(header: string | null): string | null {
 }
 
 /** The body bytes, or `null` once they pass the limit (the stream is cancelled at that point). */
-async function readLimited(request: Request): Promise<Uint8Array | null> {
+async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
   if (request.body === null) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -67,7 +73,7 @@ async function readLimited(request: Request): Promise<Uint8Array | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > limit) {
       await reader.cancel();
       return null;
     }
@@ -93,7 +99,13 @@ const invalid = (message: string): Response => failure(400, "VALIDATION", messag
  * `Rumik-Client` header (400) and `leaseToken`. The body is never scanned for keys. The raw key and
  * the raw lease token never leave this function: only their SHA-256 does.
  */
-export async function parseAgentRequest(request: Request): Promise<ParsedAgentRequest> {
+export async function parseAgentRequest(
+  request: Request,
+  options: { maxBodyBytes?: number } = {},
+): Promise<ParsedAgentRequest> {
+  const limit = options.maxBodyBytes ?? MAX_AGENT_BODY_BYTES;
+  const tooLarge = () =>
+    refuse(failure(413, "VALIDATION", `The request body is larger than ${limit / 1024} KiB.`));
   if (request.headers.has("origin")) {
     return refuse(failure(403, "FORBIDDEN", "Agent routes cannot be called from a browser."));
   }
@@ -109,13 +121,9 @@ export async function parseAgentRequest(request: Request): Promise<ParsedAgentRe
     );
   }
   const declared = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-    return refuse(failure(413, "VALIDATION", "The request body is larger than 64 KiB."));
-  }
-  const bytes = await readLimited(request);
-  if (bytes === null) {
-    return refuse(failure(413, "VALIDATION", "The request body is larger than 64 KiB."));
-  }
+  if (Number.isFinite(declared) && declared > limit) return tooLarge();
+  const bytes = await readLimited(request, limit);
+  if (bytes === null) return tooLarge();
 
   let body: Record<string, unknown> = {};
   if (bytes.byteLength > 0) {

@@ -259,6 +259,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/docGrants:revokeDocGrant": "governance",
   "model/docGrants:listDocGrants": "content",
   "model/docs:docKey": "content",
+  "model/docs:toDocView": "content",
   "model/docs:loadDoc": "content",
   "model/docs:createDoc": "content",
   "model/docs:applyDocCreate": "content",

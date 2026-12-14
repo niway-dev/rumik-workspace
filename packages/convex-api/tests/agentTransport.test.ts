@@ -92,6 +92,27 @@ describe("parseAgentRequest refusals", () => {
     expect(lying.response.status).toBe(413);
   });
 
+  it("takes the byte limit of the route, and stays pure", async () => {
+    const body = JSON.stringify({ pad: "x".repeat(100 * 1024) });
+    const parsed = await parseAgentRequest(request({ body }), { maxBodyBytes: 1_200 * 1024 });
+    expect(parsed.ok).toBe(true);
+    const tooBig = JSON.stringify({ pad: "x".repeat(1_300 * 1024) });
+    const byLength = await parseAgentRequest(
+      request({ body: tooBig, headers: { "content-length": String(tooBig.length) } }),
+      { maxBodyBytes: 1_200 * 1024 },
+    );
+    expect(byLength.ok).toBe(false);
+    if (!byLength.ok) expect(byLength.response.status).toBe(413);
+    const lying = await parseAgentRequest(
+      request({ body: tooBig, headers: { "content-length": "10" } }),
+      { maxBodyBytes: 1_200 * 1024 },
+    );
+    expect(lying.ok).toBe(false);
+    // Without an option the default stays 64 KiB.
+    const { response } = await refusal(request({ body }));
+    expect(response.status).toBe(413);
+  });
+
   it("counts bytes, not characters", async () => {
     const body = JSON.stringify({ pad: "é".repeat(40 * 1024) });
     expect(body.length).toBeLessThan(64 * 1024);

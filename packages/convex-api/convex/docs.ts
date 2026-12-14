@@ -42,7 +42,11 @@ export const moveDoc = guardedMutation({
     folderId: nullableString,
     toScopeKey: v.optional(v.string()),
   },
-  handler: (ctx, args) => model.moveDoc(ctx, ctx.access, args),
+  handler: (ctx, args) =>
+    model.moveDoc(ctx, ctx.access, args, {
+      // A live OT session is flushed and closed before the doc changes scope.
+      beforeScopeChange: () => flushOtSession(ctx, args.docId),
+    }),
 });
 
 export const archiveDoc = guardedMutation({
@@ -62,7 +66,7 @@ export const publishDoc = guardedMutation({
     // A live OT session is flushed into the body first (publishing starts a new `otEpoch`), but only
     // once the publish is certain: a replay of an earlier publish must not touch a newer session.
     return await model.publishDoc(ctx, ctx.access, args, {
-      beforeWrite: () => flushOtSession(ctx, args.docId),
+      beforeWrite: () => flushOtSession(ctx, args.docId, { forPublish: true }),
     });
   },
 });

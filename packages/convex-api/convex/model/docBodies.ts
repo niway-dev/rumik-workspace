@@ -76,12 +76,15 @@ export async function recordDocRevision(
  * doc (`DOC`) or the issue (the workspace's prefix) with that number; a key that matches no row
  * stays dangling (no `targetId`), and a `[[Ghost Title]]` is kept by its title. Targets resolve
  * through the caller's `ctx.db`, so a link to a row the writer cannot read stays dangling.
+ * `hidePrivateTargets` also leaves a link dangling when its target is a `user:` draft: a publish
+ * uses it, so the readers of the published doc never get the id of the author's private draft.
  */
 export async function rebuildDocLinks(
   ctx: DbCtx,
   access: BodyWriter,
   doc: Pick<Doc<"docs">, "id">,
   content: unknown,
+  options: { hidePrivateTargets?: boolean } = {},
 ): Promise<void> {
   const previous = await ctx.db
     .query("docLinks")
@@ -96,6 +99,10 @@ export async function rebuildDocLinks(
     .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
     .first();
   const issuePrefix = workspace?.issuePrefix;
+  const visible = <T extends { id: string; scopeKey: string }>(target: T | null): T | null =>
+    target !== null && options.hidePrivateTargets === true && target.scopeKey.startsWith("user:")
+      ? null
+      : target;
   const knownPrefixes = new Set([
     ...(issuePrefix === undefined ? [] : [issuePrefix]),
     ...(workspace?.previousPrefixes ?? []),
@@ -115,7 +122,8 @@ export async function rebuildDocLinks(
           .withIndex("by_ws_number", (q) =>
             q.eq("workspaceId", access.workspaceId).eq("number", parsed.number),
           )
-          .first();
+          .first()
+          .then(visible);
         row = {
           targetKind: "doc",
           targetKey: link.key,
@@ -127,7 +135,8 @@ export async function rebuildDocLinks(
           .withIndex("by_ws_number", (q) =>
             q.eq("workspaceId", access.workspaceId).eq("number", parsed.number),
           )
-          .first();
+          .first()
+          .then(visible);
         row = {
           targetKind: "issue",
           targetKey: formatIssueKey(parsed.prefix, parsed.number),

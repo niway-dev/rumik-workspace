@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,8 @@ pub const TOP_DIRS: [&str; 3] = ["workspace", "teams", "drafts"];
 pub const CONFLICTS_DIR: &str = "conflicts";
 /// The temporary file a write renames into place; a scan ignores it.
 const TMP_SUFFIX: &str = ".rumik-tmp";
+/// Folder inside `conflicts/` that holds a quarantined file whose own path is too deep to mirror.
+const DEEP_CONFLICTS_DIR: &str = "deep";
 /// A team folder's human-readable name hint, next to the id-keyed path.
 pub const TEAM_NAME_HINT: &str = ".team-name";
 
@@ -115,6 +118,16 @@ fn read_capped(path: &Path, rel: &str) -> Result<Vec<u8>> {
         return Err(MirrorError::TooLarge(rel.to_string()));
     }
     Ok(bytes)
+}
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A short, unique temporary name next to `path`: it never grows with the target's own name (a
+/// 250-byte name plus a prefix and suffix would pass the 255-byte limit), and two concurrent
+/// writes never share one.
+fn tmp_path(path: &Path) -> PathBuf {
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(".rumik-{}-{n}{TMP_SUFFIX}", std::process::id()))
 }
 
 /// A Windows device name: reserved with or without an extension, whatever the case.
@@ -259,12 +272,7 @@ impl Jail {
             // The folders were just created or checked: re-verify nothing became a symlink.
             self.resolve(rel)?;
         }
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| MirrorError::InvalidPath(format!("No file name: {rel:?}")))?;
-        let tmp = path.with_file_name(format!(".{name}{TMP_SUFFIX}"));
-        let _ = fs::remove_file(&tmp);
+        let tmp = tmp_path(&path);
         {
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -327,13 +335,21 @@ impl Jail {
         if self.read_bytes(rel)?.is_none() {
             return Ok(None);
         }
-        let mut target = format!("{CONFLICTS_DIR}/{rel}");
+        // `conflicts/` adds one component: a file at the deepest allowed path would not fit under
+        // it, so it goes to `conflicts/deep/<file name>` instead of being refused (and lost).
+        let kept = if rel.split('/').count() + 1 > MAX_DEPTH {
+            let file = rel.rsplit('/').next().unwrap_or(rel);
+            format!("{DEEP_CONFLICTS_DIR}/{file}")
+        } else {
+            rel.to_string()
+        };
+        let mut target = format!("{CONFLICTS_DIR}/{kept}");
         let mut attempt = 1;
         while fs::symlink_metadata(self.resolve(&target)?).is_ok() {
             attempt += 1;
-            let (stem, ext) = match rel.rsplit_once('.') {
+            let (stem, ext) = match kept.rsplit_once('.') {
                 Some((stem, ext)) => (stem, format!(".{ext}")),
-                None => (rel, String::new()),
+                None => (kept.as_str(), String::new()),
             };
             target = format!("{CONFLICTS_DIR}/{stem}-{attempt}{ext}");
         }
@@ -387,8 +403,7 @@ impl Jail {
         }
         // A temporary file and a rename: a symlink swapped in after the check above is replaced,
         // never followed.
-        let tmp = path.with_file_name(format!(".{TEAM_NAME_HINT}{TMP_SUFFIX}"));
-        let _ = fs::remove_file(&tmp);
+        let tmp = tmp_path(&path);
         {
             let mut file = fs::OpenOptions::new()
                 .write(true)

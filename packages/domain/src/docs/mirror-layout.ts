@@ -66,8 +66,11 @@ export function mirrorSegment(name: string, fallback: string): string {
     .replace(/[.\s-]+$/, "");
   const cut = truncateBytes(cleaned, MAX_SEGMENT_BYTES).replace(/[.\s-]+$/, "");
   if (cut === "") return fallback;
-  // A Windows device name (`CON`, `nul.txt`, `COM1`) cannot be a file or folder there.
-  return WINDOWS_RESERVED.test(cut) ? `${cut}_` : cut;
+  if (!WINDOWS_RESERVED.test(cut)) return cut;
+  // A Windows device name (`CON`, `nul.txt`, `COM1`) cannot be a file or folder there, whatever
+  // follows its dot. A leading `_` changes the stem itself (an appended one would not: the stem of
+  // `nul.txt_` is still `nul`), and the cut leaves it room inside the byte limit.
+  return `_${truncateBytes(cut, MAX_SEGMENT_BYTES - 1).replace(/[.\s-]+$/, "")}`;
 }
 
 /** `DOC-<n>-<slug>.md`; the number alone keeps two docs titled alike apart. */

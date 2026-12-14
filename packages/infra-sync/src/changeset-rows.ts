@@ -50,6 +50,8 @@ export type ChangesetOpInput = {
   targetId: string;
   targetScopeKey: string;
   baseRev?: number;
+  /** An edit with no known base (a file whose base revision is gone): the server flags it a conflict. */
+  unknownBase?: true;
   patch: Record<string, unknown>;
 };
 

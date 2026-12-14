@@ -29,6 +29,19 @@ export function useDocsActions(workspaceId: string) {
         });
         return docId;
       },
+      /** A doc made from a ghost link `[[Title]]`: answers its key (`DOC-12`) for the link. */
+      async createDocForLink(input: { scopeKey: string; folderId?: string; title: string }) {
+        const docId = newLogicalId();
+        const created = await client.mutation(api.docs.createDoc, {
+          workspaceId,
+          operationId: newLogicalId(),
+          docId,
+          scopeKey: input.scopeKey,
+          ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
+          title: input.title,
+        });
+        return { docId, key: created.key };
+      },
       async createFolder(input: { scopeKey: string; parentFolderId?: string; name: string }) {
         await client.mutation(api.docFolders.createDocFolder, {
           workspaceId,

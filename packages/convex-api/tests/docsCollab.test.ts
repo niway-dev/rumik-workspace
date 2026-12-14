@@ -5,7 +5,9 @@ import { Transform } from "@tiptap/pm/transform";
 import presenceTest from "@convex-dev/presence/test";
 import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, components } from "../convex/_generated/api";
+import { requireMember } from "../convex/lib/docOt";
+import type { Access } from "../convex/lib/guard";
 import { newTest, seedWorkspace } from "./helpers";
 
 // Layer 7.4, server half (AC13, AC14): the solo -> OT handover, the guarded component wrappers,
@@ -503,7 +505,7 @@ describe("presence (AC13)", () => {
     expect([...listed.members].sort()).toEqual([x.s.alice.memberId, x.s.bob.memberId].sort());
   });
 
-  it("refuses a read-only member, a bad session id and an agent-shaped caller", async () => {
+  it("refuses a read-only member and a bad session id", async () => {
     const x = await setup();
     const docId = await x.create(x.alice, x.scopeA);
     const carol = x.t.withIdentity(x.s.carol.identity);
@@ -753,5 +755,397 @@ describe("review hardening of layer 7.4", () => {
     );
     expect(row?.otSession?.lastEditorId).toBe(x.s.alice.memberId);
     expect(row?.otSession?.activeUntil).toBeGreaterThan(Date.now() + 50_000);
+  });
+});
+
+describe("review hardening of the docs bank backend", () => {
+  /** Submits `count` one-step appends on top of `json`; returns the version and content reached. */
+  async function fill(
+    x: Awaited<ReturnType<typeof setup>>,
+    docId: string,
+    otEpoch: number,
+    start: { version: number; lines: string[] },
+    count: number,
+  ) {
+    let { version } = start;
+    const lines = [...start.lines];
+    for (let i = 0; i < count; i += 1) {
+      const text = `line ${lines.length}`;
+      const steps = appendParagraph(doc("one", ...lines), text);
+      const result = await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps,
+      });
+      expect(result.status).toBe("synced");
+      version += steps.length;
+      lines.push(text);
+    }
+    return { version, lines };
+  }
+
+  const docRow = (x: Awaited<ReturnType<typeof setup>>, docId: string) =>
+    x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", docId))
+        .first(),
+    );
+
+  it("refuses a snapshot whose content or version the server's own replay does not confirm", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    // One submit of two steps: the log goes from version 1 to 3 in a single delta.
+    const tr = new Transform(Node.fromJSON(editorSchema, doc("one")));
+    tr.insert(
+      tr.doc.content.size,
+      editorSchema.nodes.paragraph.create(null, editorSchema.text("two")),
+    );
+    tr.insert(
+      tr.doc.content.size,
+      editorSchema.nodes.paragraph.create(null, editorSchema.text("three")),
+    );
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    const args = { ...x.w, docId, otEpoch };
+    const snapshotBefore = await x.alice.query(api.docsCollab.getSnapshot, args);
+    const stateBefore = await x.alice.query(api.docsCollab.getSteps, { ...args, version: 1 });
+
+    // A forged document at a real version.
+    expect(
+      await errorOf(() =>
+        x.alice.mutation(api.docsCollab.submitSnapshot, {
+          ...args,
+          version: 3,
+          content: JSON.stringify(doc("one", "two", "forged")),
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION", field: "content" });
+    // The final content filed under the version in the middle of that delta.
+    expect(
+      await errorOf(() =>
+        x.alice.mutation(api.docsCollab.submitSnapshot, {
+          ...args,
+          version: 2,
+          content: JSON.stringify(doc("one", "two", "three")),
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION", field: "content" });
+    // A document that is no document at all.
+    expect(
+      await errorOf(() =>
+        x.alice.mutation(api.docsCollab.submitSnapshot, {
+          ...args,
+          version: 3,
+          content: JSON.stringify({ type: "nope" }),
+        }),
+      ),
+    ).toMatchObject({ code: "VALIDATION" });
+
+    // None of that touched the OT state.
+    expect(await x.alice.query(api.docsCollab.getSnapshot, args)).toEqual(snapshotBefore);
+    expect(await x.alice.query(api.docsCollab.getSteps, { ...args, version: 1 })).toEqual(
+      stateBefore,
+    );
+
+    // What the replay confirms is accepted, and it becomes the snapshot editors load.
+    await x.alice.mutation(api.docsCollab.submitSnapshot, {
+      ...args,
+      version: 3,
+      content: JSON.stringify(doc("one", "two", "three")),
+    });
+    const accepted = await x.alice.query(api.docsCollab.getSnapshot, args);
+    expect(accepted).toMatchObject({ version: 3 });
+    expect(JSON.parse(accepted.content as string)).toEqual(doc("one", "two", "three"));
+  });
+
+  it("merges over a log of more than 100 delta rows: nothing past the first page is lost or missed", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await fill(x, docId, otEpoch, { version: 1, lines: [] }, 105);
+    const merged = await x.bob.mutation(api.docsCollab.mergeIncoming, {
+      ...x.w,
+      docId,
+      baseBodyRev: 1,
+      content: doc("ONE"),
+    });
+    const text = JSON.stringify(merged.content);
+    expect(text).toContain("ONE");
+    expect(text).toContain("line 0");
+    expect(text).toContain("line 104");
+    // The merge went in as steps on top of the whole log, so every editor receives it.
+    const latest = await x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch });
+    expect(latest).toBeGreaterThan(106);
+  });
+
+  it("detects a conflict with an edit that sits past the first 100 delta rows", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const reached = await fill(x, docId, otEpoch, { version: 1, lines: [] }, 105);
+    // The 106th delta rewrites the first paragraph.
+    const edit = new Transform(Node.fromJSON(editorSchema, doc("one", ...reached.lines)));
+    edit.replaceWith(1, 4, editorSchema.text("ALICE"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: reached.version,
+      clientId: "a",
+      steps: stepsOf(edit),
+    });
+    const before = await x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch });
+    expect(
+      await errorOf(() =>
+        x.bob.mutation(api.docsCollab.mergeIncoming, {
+          ...x.w,
+          docId,
+          baseBodyRev: 1,
+          content: doc("BOB"),
+        }),
+      ),
+    ).toMatchObject({ code: "CONFLICT", reason: "MERGE_CONFLICT" });
+    expect(await x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch })).toBe(
+      before,
+    );
+  });
+
+  it("refuses a base the caller supplies when it is not a document or is over the size cap", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "one");
+    await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const merge = (baseContent: unknown) =>
+      errorOf(() =>
+        x.bob.mutation(api.docsCollab.mergeIncoming, {
+          ...x.w,
+          docId,
+          baseBodyRev: 99,
+          baseContent,
+          content: doc("one offline"),
+        }),
+      );
+    expect(await merge({ type: "nope" })).toMatchObject({
+      code: "VALIDATION",
+      field: "baseContent",
+    });
+    expect(await merge({ type: "doc", content: [{ type: "text", text: "loose" }] })).toMatchObject({
+      code: "VALIDATION",
+      field: "baseContent",
+    });
+    expect(await merge(doc("x".repeat(524_289)))).toMatchObject({
+      code: "VALIDATION",
+      field: "baseContent",
+    });
+  });
+
+  it("refuses to publish a live document over 512 KiB and leaves the session and its state alone", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: `user:${x.s.alice.memberId}`,
+      title: "Draft",
+    });
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const seeded = await x.alice.query(api.docsCollab.getSnapshot, { ...x.w, docId, otEpoch });
+    let json: unknown = JSON.parse(seeded.content as string);
+    let version = 1;
+    // Ten 60 KB paragraphs: each submit is within the per-step cap, the sum is over the body cap.
+    for (let i = 0; i < 10; i += 1) {
+      const node = Node.fromJSON(editorSchema, json);
+      const tr = new Transform(node);
+      tr.insert(
+        node.content.size,
+        editorSchema.nodes.paragraph.create(null, editorSchema.text("x".repeat(60_000))),
+      );
+      const result = await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps: stepsOf(tr),
+      });
+      expect(result.status).toBe("synced");
+      version += tr.steps.length;
+      json = tr.doc.toJSON();
+    }
+    const stepsBefore = await x.alice.query(api.docsCollab.getSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+    });
+    const failure = await errorOf(() =>
+      x.alice.mutation(api.docs.publishDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId,
+        toScopeKey: x.scopeA,
+      }),
+    );
+    expect(failure).toMatchObject({ code: "VALIDATION", field: "content" });
+    const row = await docRow(x, docId);
+    expect(row?.otSession?.epoch).toBe(otEpoch);
+    expect(row?.otEpoch).toBe(otEpoch);
+    expect(row?.scopeKey).toBe(`user:${x.s.alice.memberId}`);
+    expect(
+      await x.alice.query(api.docsCollab.getSteps, { ...x.w, docId, otEpoch, version: 1 }),
+    ).toEqual(stepsBefore);
+  });
+
+  it("refuses to publish a session whose log cannot be applied, and the session stays open", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: `user:${x.s.alice.memberId}`,
+      title: "Draft",
+    });
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    // A step that parses but does not apply: it replaces a range far past the end of the document.
+    const bad = JSON.stringify({
+      stepType: "replace",
+      from: 900,
+      to: 901,
+      slice: { content: [{ type: "paragraph" }] },
+    });
+    await x.t.run((ctx) =>
+      ctx.runMutation(components.prosemirrorSync.lib.submitSteps, {
+        id: `${docId}:${otEpoch}`,
+        version: 1,
+        clientId: "x",
+        steps: [bad],
+      }),
+    );
+    expect(
+      await errorOf(() =>
+        x.alice.mutation(api.docs.publishDoc, {
+          ...x.w,
+          operationId: newLogicalId(),
+          docId,
+          toScopeKey: x.scopeA,
+        }),
+      ),
+    ).toMatchObject({ code: "CONFLICT", reason: "OT_UNREADABLE" });
+    expect((await docRow(x, docId))?.otSession?.epoch).toBe(otEpoch);
+  });
+
+  it("leaves a single publish revision after publishing over a live session", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: `user:${x.s.alice.memberId}`,
+      title: "Draft",
+    });
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.w,
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: docId,
+      baseRev: 0,
+      content: doc("draft"),
+    });
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("draft"), "typed"),
+    });
+    await x.alice.mutation(api.docs.publishDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      toScopeKey: x.scopeA,
+    });
+    const revisions = await x.t.run((ctx) =>
+      ctx.db
+        .query("docRevisions")
+        .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", docId))
+        .collect(),
+    );
+    expect(revisions.map((revision) => revision.source)).toEqual(["publish"]);
+  });
+
+  it("flushes and closes a live session when the doc moves to another team", async () => {
+    const x = await setup();
+    const docId = await x.create(x.bob, x.scopeA, "one");
+    const { otEpoch } = await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.bob.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "b",
+      steps: appendParagraph(doc("one"), "typed before the move"),
+    });
+    const scopeB = `team:${x.s.teamB}`;
+    await x.bob.mutation(api.docs.moveDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      toScopeKey: scopeB,
+    });
+    const row = await docRow(x, docId);
+    expect(row?.scopeKey).toBe(scopeB);
+    expect(row?.otSession).toBeUndefined();
+    expect(row?.otEpoch).toBeGreaterThan(otEpoch);
+    // What editors typed reached the body, and the old epoch answers nothing.
+    expect(JSON.stringify((await x.body(x.bob, docId))?.content)).toContain(
+      "typed before the move",
+    );
+    expect(
+      await errorOf(() => x.bob.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch })),
+    ).toMatchObject({ code: "CONFLICT", reason: "OT_INACTIVE" });
+  });
+
+  it("keeps a solo move working: no session, nothing to flush", async () => {
+    const x = await setup();
+    const docId = await x.create(x.bob, x.scopeA, "one");
+    await x.bob.mutation(api.docs.moveDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      toScopeKey: `team:${x.s.teamB}`,
+    });
+    const row = await docRow(x, docId);
+    expect(row?.scopeKey).toBe(`team:${x.s.teamB}`);
+    expect(row?.otSession).toBeUndefined();
+  });
+
+  it("refuses an agent-shaped caller at requireMember", () => {
+    const agent = { actor: { kind: "agent", id: "agent-1" } } as unknown as Access;
+    const member = { actor: { kind: "member", id: "m-1" } } as unknown as Access;
+    expect(() => requireMember(agent)).toThrow();
+    expect(() => requireMember(member)).not.toThrow();
+    try {
+      requireMember(agent);
+    } catch (error) {
+      expect((error as { data?: unknown }).data).toMatchObject({
+        code: "FORBIDDEN",
+        reason: "agent",
+      });
+    }
   });
 });

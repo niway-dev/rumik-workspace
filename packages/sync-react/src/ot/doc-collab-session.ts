@@ -25,6 +25,13 @@ export type CollabEditorPort = {
   isDirty(): boolean;
   /** Tells the view the sync state changed, so it can refresh what it shows (the dirty dot). */
   notifyChanged(): void;
+  /**
+   * The session detached and `content` is the last document the server confirmed. The view makes it
+   * its baseline (with the newest stored revision it knows), so text typed after the detach, and
+   * steps that never reached the server, count as unsaved and an offline edit starts from a base
+   * that includes what the others wrote meanwhile.
+   */
+  rebase?(content: unknown): void;
 };
 
 /** Read throttle of other editors' steps: peers see an edit within about this long. */
@@ -32,7 +39,22 @@ export const DOCS_OT_REMOTE_PULL_MS = 2_000;
 /** A snapshot is a compaction, not a sync point: rare is fine. */
 export const DOCS_OT_SNAPSHOT_MS = 5_000;
 
-export type DivergedLocalEdit = { baseRev: number; baseContent: unknown; content: unknown };
+/** The empty document: the merge base of a body that was never saved. */
+const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+
+export type DivergedLocalEdit = {
+  baseRev: number;
+  /** The body at `baseRev`; the empty document when the editor had none. Never `null`. */
+  baseContent: unknown;
+  /** What the member typed. */
+  content: unknown;
+  /**
+   * The live session's document the typed text could not be merged into. A draft saved from this
+   * edit has no stored revision with this text yet (the session materializes later), so a host
+   * that needs to show the overlap right away reads it from here.
+   */
+  theirsContent: unknown;
+};
 
 export type DocCollabSessionOptions = {
   api: DocCollabApi;
@@ -53,6 +75,30 @@ export type DocCollabSession = {
   /** Stops syncing and removes the collab plugin. Does not flush: call `flush()` first. */
   detach(): void;
 };
+
+/**
+ * The document of a live session: its snapshot plus every step after it (a snapshot is a
+ * compaction, the log may be ahead).
+ */
+export async function readOtHead(
+  api: Pick<DocCollabApi, "getSnapshot" | "getSteps">,
+  otEpoch: number,
+  schema: EditorState["schema"],
+): Promise<{ doc: Node; version: number }> {
+  const snapshot = await api.getSnapshot(otEpoch);
+  if (snapshot.content === null || snapshot.version === undefined) {
+    throw new Error("The collaboration session has no document yet.");
+  }
+  let version = snapshot.version;
+  const transform = new Transform(Node.fromJSON(schema, JSON.parse(snapshot.content)));
+  for (;;) {
+    const page = await api.getSteps(otEpoch, version);
+    if (page.steps.length === 0) break;
+    for (const raw of page.steps) transform.step(Step.fromJSON(schema, JSON.parse(raw)));
+    version = page.version;
+  }
+  return { doc: transform.doc, version };
+}
 
 const isOtInactive = (error: unknown) =>
   (error as { data?: { reason?: string } } | null)?.data?.reason === "OT_INACTIVE";
@@ -91,22 +137,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   let confirmed: { content: unknown; rev: number } | null = null;
   let failed = false;
 
-  /** The snapshot plus every step after it: a snapshot is a compaction, the log may be ahead. */
-  const readHead = async (otEpoch: number, schema: EditorState["schema"]) => {
-    const snapshot = await api.getSnapshot(otEpoch);
-    if (snapshot.content === null || snapshot.version === undefined) {
-      throw new Error("The collaboration session has no document yet.");
-    }
-    let version = snapshot.version;
-    const transform = new Transform(Node.fromJSON(schema, JSON.parse(snapshot.content)));
-    for (;;) {
-      const page = await api.getSteps(otEpoch, version);
-      if (page.steps.length === 0) break;
-      for (const raw of page.steps) transform.step(Step.fromJSON(schema, JSON.parse(raw)));
-      version = page.version;
-    }
-    return { doc: transform.doc, version };
-  };
+  const readHead = readOtHead.bind(null, api);
 
   const start = async (): Promise<void> => {
     const { otEpoch } = await api.enterOt();
@@ -131,8 +162,9 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       } else {
         options.onDiverged({
           baseRev: base?.rev ?? 0,
-          baseContent: base?.content ?? null,
+          baseContent: base?.content ?? EMPTY_DOC,
           content: mine,
+          theirsContent: headJson,
         });
       }
     }
@@ -225,6 +257,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     detach() {
       disposed = true;
       teardown();
+      // What the server holds is the baseline of whatever happens next (solo or offline editing).
+      if (confirmed !== null) port.rebase?.(confirmed.content);
       options.onChange?.();
     },
   };

@@ -100,6 +100,9 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
   const latest = useRef({ online, root, client, engine, store });
   latest.current = { online, root, client, engine, store };
   const inFlight = useRef(false);
+  // True from the moment `setRoot` starts until the core has switched folders: no pass may start
+  // on the old folder in between (a timer or a focus can fire while `mirrorSetConfig` is awaited).
+  const changingRoot = useRef(false);
   const pass = useRef<Promise<void>>(Promise.resolve());
   const lastRun = useRef(0);
 
@@ -111,7 +114,8 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
 
   const runPass = useCallback(async () => {
     const now = latest.current;
-    if (inFlight.current || typeof now.root !== "string" || !now.online) return;
+    if (inFlight.current || changingRoot.current) return;
+    if (typeof now.root !== "string" || !now.online) return;
     inFlight.current = true;
     setRunning(true);
     try {
@@ -157,6 +161,10 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
               ),
           },
           now: () => Date.now(),
+          // The access state is the replica's own word on which scopes it still holds: a purge
+          // that lands during the pass removes the scope from it.
+          isScopeActive: async (scopeKey) =>
+            ((await replica.getAccessState())?.scopes ?? []).includes(scopeKey),
         },
         {
           docs: snapshot.docs,
@@ -176,7 +184,7 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
   }, [profile.workspaceId, profileDto]);
 
   const run = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || changingRoot.current) return;
     const done = runPass();
     pass.current = done.catch(() => undefined);
     await done;
@@ -199,12 +207,18 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
 
   const setRoot = useCallback(
     async (next: string | null) => {
-      // A pass in flight works on the old folder: let it finish before the folder changes.
-      await pass.current;
-      const config = await commands.mirrorSetConfig(profileDto, next);
-      setRootState(config.root);
-      setReport(null);
-      setError(null);
+      // Closed first and synchronously, so nothing starts on the old folder from here on; a pass
+      // already in flight works on it and is let finish before the folder changes.
+      changingRoot.current = true;
+      try {
+        await pass.current;
+        const config = await commands.mirrorSetConfig(profileDto, next);
+        setRootState(config.root);
+        setReport(null);
+        setError(null);
+      } finally {
+        changingRoot.current = false;
+      }
     },
     [profileDto],
   );

@@ -168,7 +168,19 @@ pub fn validate_binary(preset: AdePreset, path: &str) -> Result<PathBuf, AdeErro
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let extension = path.extension().and_then(|s| s.to_str());
     // A `.cmd` or `.bat` file would run through the Windows command interpreter.
-    if stem != preset.binary_stem() || !matches!(extension, None | Some("exe")) {
+    // Windows file names are case-insensitive: `Claude.EXE` is the same binary as `claude.exe`.
+    let same = |a: &str, b: &str| {
+        if cfg!(windows) {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    };
+    let extension_ok = match extension {
+        None => true,
+        Some(extension) => same(extension, "exe"),
+    };
+    if !same(stem, preset.binary_stem()) || !extension_ok {
         return Err(AdeError::InvalidBinary(format!(
             "The AI CLI must be the `{}` binary.",
             preset.binary_stem()
@@ -259,6 +271,33 @@ fn kill_group(child: &std::process::Child) {
     let _ = child;
 }
 
+/// True once the child has exited but not been waited for yet (`waitid` with `WNOWAIT` leaves
+/// the zombie in place). Any error, such as the child already being reaped, reads as false.
+#[cfg(unix)]
+fn exited_unreaped(child: &std::process::Child) -> bool {
+    // SAFETY: `siginfo_t` is plain data that `waitid` fills in, and an all-zero value is valid.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: the pointer is to a live local; `WNOHANG` makes the call return at once.
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id() as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result != 0 {
+        return false;
+    }
+    // `si_pid` stays 0 when no child changed state.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: `waitid` filled the union for a child state change.
+    let pid = unsafe { info.si_pid() };
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let pid = info.si_pid;
+    pid != 0
+}
+
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
 /// returns its stdout. The caller picks the binary and the argv; neither depends on the prompt.
 pub fn run_cli(
@@ -313,12 +352,15 @@ pub fn run_cli(
             kill_tree(&mut child);
             break None;
         }
+        // A grandchild that kept the pipes open would hold the readers past the timeout. The
+        // group is killed while the exited child is still unreaped: its zombie keeps the pid (and
+        // so the group id) from being handed to an unrelated process before the kill lands.
+        #[cfg(unix)]
+        if exited_unreaped(&child) {
+            kill_group(&child);
+        }
         match child.try_wait() {
-            Ok(Some(status)) => {
-                // A grandchild that kept the pipes open would hold the readers past the timeout.
-                kill_group(&child);
-                break Some(status);
-            }
+            Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
                 outcome = Some(AdeError::Io(e.to_string()));

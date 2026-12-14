@@ -132,6 +132,12 @@ export type MirrorDeps = {
   server: MirrorServer;
   changeset: MirrorChangeset;
   now(): number;
+  /**
+   * True while the replica still holds the scope. A pass reads the docs once and then works for a
+   * while: a scope purged meanwhile must not get a new file, manifest row or `.team-name` back.
+   * Left out, every scope counts as active.
+   */
+  isScopeActive?(scopeKey: string): Promise<boolean>;
 };
 
 export type MirrorInput = {
@@ -381,7 +387,9 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
           await importEdit(moved, file, {
             baseRev: result.baseRev,
             doc: result.doc,
-            ...(head !== undefined && head > result.baseRev ? { headRev: head } : {}),
+            // Any other head, a restored older one too: the file was edited from a revision the
+            // server no longer has (the same rule as `classifyMirrorScan`).
+            ...(head !== undefined && head !== result.baseRev ? { headRev: head } : {}),
           });
         }
         break;
@@ -413,6 +421,8 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     try {
       const cached = fetched.get(doc.id);
       const body = cached !== undefined ? cached : await server.fetchBody(doc.id);
+      // The scope may have been purged since this pass read the docs: write nothing for it.
+      if (deps.isScopeActive !== undefined && !(await deps.isScopeActive(doc.scopeKey))) return;
       const rev = body?.rev ?? 0;
       const text = codec.exportMarkdown(doc, body?.content ?? EMPTY_BODY);
       const stamp = deps.now();
@@ -524,6 +534,7 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     const hint = mirrorTeamHintPath(teamId);
     if (name === undefined || hint === null) continue;
     try {
+      if (deps.isScopeActive !== undefined && !(await deps.isScopeActive(doc.scopeKey))) continue;
       await fs.writeTeamHint(hint, name);
     } catch {
       // A label only: a failure to write it must not fail the pass.

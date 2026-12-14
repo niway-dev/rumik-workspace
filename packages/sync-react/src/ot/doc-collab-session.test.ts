@@ -156,10 +156,53 @@ describe("attachDocCollab", () => {
       baseRev: 1,
       baseContent: doc("base"),
       content: doc("MINE"),
+      // The session's own text, for a host that has to show the overlap before `bodies` has it.
+      theirsContent: doc("THEIRS"),
     });
     expect(editor.doc()).toEqual(doc("THEIRS"));
     expect(session.hasUnsynced()).toBe(false);
     session.detach();
+  });
+
+  it("never reports a null base: an editor with no loaded body starts from the empty document", async () => {
+    const server = fakeServer(doc("THEIRS"));
+    const editor = fakePort(doc("MINE"), null);
+    editor.port.isDirty = () => true;
+    const diverged = vi.fn();
+    const session = await attachDocCollab({
+      api: server.api,
+      port: editor.port,
+      onDiverged: diverged,
+      onFailure: (error) => {
+        throw error as Error;
+      },
+    });
+    expect(diverged).toHaveBeenCalledWith({
+      baseRev: 0,
+      baseContent: { type: "doc", content: [{ type: "paragraph" }] },
+      content: doc("MINE"),
+      theirsContent: doc("THEIRS"),
+    });
+    session.detach();
+  });
+
+  it("hands the editor the server's confirmed text on detach, leaving unsent steps unsaved", async () => {
+    const server = fakeServer(doc("one"));
+    const editor = fakePort(doc("one"), { rev: 1, content: doc("one") });
+    const rebase = vi.fn();
+    editor.port.rebase = rebase;
+    const session = await attachDocCollab({
+      api: server.api,
+      port: editor.port,
+      onDiverged: () => {},
+      onFailure: () => {},
+    });
+    // Typed but never sent: the detach must not call these characters confirmed.
+    const state = editor.port.getState();
+    editor.port.dispatch(state.tr.insertText("!", state.doc.content.size - 1));
+    expect(session.hasUnsynced()).toBe(true);
+    session.detach();
+    expect(rebase).toHaveBeenCalledWith(doc("one"));
   });
 
   it("detach removes the collab plugin and stops listening", async () => {

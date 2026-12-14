@@ -7,11 +7,13 @@ import type { Access } from "./guard";
 import {
   errorResponse,
   okResponse,
+  MAX_AGENT_DOC_BODY_BYTES,
   parseAgentRequest,
   rateLimitedResponse,
 } from "./agentTransport";
 
 export type AgentRouteScope = "any" | "read" | "drafts:write" | "publish" | "lease";
+export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
 type QueryRef = FunctionReference<"query", "internal">;
 type MutationRef = FunctionReference<"mutation", "internal">;
@@ -19,8 +21,10 @@ type MutationRef = FunctionReference<"mutation", "internal">;
 export type AgentRouteDef = {
   /** `<noun>.<verb>`: the path is `/agent/v1/<name>`. */
   name: string;
-  /** The key scope the route needs (`any`: every valid key). The single source of that fact. */
-  scope: AgentRouteScope;
+  /** The key scope (or any of several) the route needs (`any`: every valid key). The single source of that fact. */
+  scope: AgentRouteScopeSpec;
+  /** The request body cap in bytes; 64 KiB when absent (the doc routes carry whole bodies). */
+  maxBodyBytes?: number;
   /** `<module>:<export>` of the internal handler, the form the AC7 test compares. */
   handlerName: string;
   /** The `model/*` functions the handler calls, as keys of `FUNCTION_CLASSES`; none may be governance. */
@@ -212,6 +216,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     name: "docs.create",
     kind: "write",
     scope: "drafts:write",
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.docsCreate,
     handlerName: "agentApi:docsCreate",
     models: [
@@ -223,7 +228,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "docs.update",
     kind: "write",
-    scope: "publish",
+    scope: ["drafts:write", "publish"],
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.docsUpdate,
     handlerName: "agentApi:docsUpdate",
     models: [
@@ -254,7 +260,13 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
 export function requireRouteScope(access: Access, name: string): void {
   const def = AGENT_ROUTES.find((route) => route.name === name);
   if (def === undefined) throw appError("INTERNAL", `Unknown agent route ${name}`);
-  if (def.scope !== "any") requireKeyScope(access, def.scope);
+  if (def.scope === "any") return;
+  if (typeof def.scope === "string") {
+    requireKeyScope(access, def.scope);
+    return;
+  }
+  const matched = def.scope.find((scope) => access.agentKey?.scopes.includes(scope));
+  requireKeyScope(access, matched ?? def.scope[0]!);
 }
 
 /**
@@ -267,7 +279,10 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
     path: `/agent/v1/${def.name}`,
     method: "POST",
     handler: httpAction(async (ctx, request) => {
-      const parsed = await parseAgentRequest(request);
+      const parsed = await parseAgentRequest(
+        request,
+        def.maxBodyBytes === undefined ? {} : { maxBodyBytes: def.maxBodyBytes },
+      );
       if (!parsed.ok) return parsed.response;
       const { keyHash, source, body } = parsed;
       const args = { ...body, keyHash, source };

@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
 import { editorExtensions } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -79,6 +79,11 @@ export type DescriptionEditorPort = {
   getLoaded(): { rev: number; content: unknown } | null;
   isDirty(): boolean;
   notifyChanged(): void;
+  /**
+   * The session detached: `content` is the last document the server confirmed. It becomes the
+   * baseline, with the newest stored revision this view was given.
+   */
+  rebase(content: unknown): void;
 };
 
 /**
@@ -124,6 +129,13 @@ export type DescriptionEditorViewProps = {
   onCollabPort?: (port: DescriptionEditorPort | null) => void;
   /** Optional. The live collaboration state; see {@link DescriptionCollab}. */
   collab?: DescriptionCollab;
+  /**
+   * Optional, for writers only. Called with the title of a clicked `[[Ghost Title]]`: it creates
+   * (or finds) the doc and answers its key (`DOC-12`), which replaces the ghost in the text;
+   * `null` leaves the ghost as it is. Without it, or while the editor is read-only, a ghost link
+   * is plain muted text.
+   */
+  onResolveGhostLink?: (title: string) => Promise<string | null>;
 };
 
 /**
@@ -145,6 +157,7 @@ export function DescriptionEditorView({
   noun = "description",
   onCollabPort,
   collab,
+  onResolveGhostLink,
 }: DescriptionEditorViewProps) {
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
@@ -182,10 +195,23 @@ export function DescriptionEditorView({
   const collabRef = useRef(collab);
   collabRef.current = collab;
   const collabActive = collab?.active === true;
+  // The newest body the host knows: the revision a detached session's text is based on.
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
   // Live editing carries the body: a "someone changed this doc" warning from a solo save that lost
   // the handover race is moot, and its Reload would overwrite the live text with a stale body.
   useEffect(() => {
     if (collabActive) setConflict(false);
+  }, [collabActive]);
+  // Back from OT to solo (offline, or the other editors left): text typed since the detach, and
+  // steps that never reached the server, are saved like any solo edit.
+  const wasCollabActive = useRef(false);
+  useEffect(() => {
+    const was = wasCollabActive.current;
+    wasCollabActive.current = collabActive;
+    if (was && !collabActive) void save();
+    // `save` reads only refs and the stable `editor`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [collabActive]);
   const isDirty = (): boolean => {
     // Under OT the text is on the server's path: only unsent steps count as unsaved.
@@ -338,12 +364,72 @@ export function DescriptionEditorView({
       isDirty: () =>
         loaded.current !== null && JSON.stringify(editor.getJSON()) !== loaded.current.json,
       notifyChanged: () => reportDirty(),
+      rebase: (content) => {
+        const current = loaded.current;
+        if (current === null) return;
+        // Over OT the stored revision moves on without this editor: the text the session held is
+        // what the newest stored revision stands for, so a save or an offline draft starts there.
+        const latest = bodyRef.current;
+        const rev = Math.max(current.rev, latest === undefined ? 0 : (latest?.rev ?? 0));
+        loaded.current = { rev, json: JSON.stringify(content) };
+        reportDirty();
+      },
     };
     onCollabPortRef.current?.(port);
     return () => onCollabPortRef.current?.(null);
     // `reportDirty` reads refs and the stable `editor`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, ready]);
+
+  // A writer clicks a `[[Ghost Title]]` to make it a link to a real doc. The ghost is found by its
+  // order among the ghosts of the text (the DOM carries no positions), and its node is rewritten
+  // in place, as an ordinary edit: a solo save or the OT session carries it to the server.
+  const onResolveGhostLinkRef = useRef(onResolveGhostLink);
+  onResolveGhostLinkRef.current = onResolveGhostLink;
+  const resolvingGhosts = useRef(new Set<string>());
+  const ghostNodes = (title?: string) => {
+    const found: { pos: number; attrs: Record<string, unknown> }[] = [];
+    editor?.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "wikiLink" || node.attrs.kind !== "ghost") return;
+      if (title === undefined || node.attrs.key === title) found.push({ pos, attrs: node.attrs });
+    });
+    return found;
+  };
+  const onGhostClick = (event: MouseEvent<HTMLDivElement>) => {
+    const resolve = onResolveGhostLinkRef.current;
+    if (resolve === undefined || readOnlyRef.current || editor === null) return;
+    const target = event.target as HTMLElement | null;
+    const element = target?.closest?.('[data-wiki-link][data-kind="ghost"]') ?? null;
+    if (element === null || !editor.view.dom.contains(element)) return;
+    event.preventDefault();
+    const title = element.getAttribute("data-wiki-link") ?? "";
+    const order = Array.from(
+      editor.view.dom.querySelectorAll('[data-wiki-link][data-kind="ghost"]'),
+    ).indexOf(element);
+    const clicked = ghostNodes()[order];
+    if (title === "" || clicked === undefined || clicked.attrs.key !== title) return;
+    if (resolvingGhosts.current.has(title)) return;
+    resolvingGhosts.current.add(title);
+    void resolve(title)
+      .then((key) => {
+        if (key === null || readOnlyRef.current) return;
+        // The text may have changed while the doc was created: take the closest ghost of the title.
+        const candidate = ghostNodes(title).sort(
+          (a, b) => Math.abs(a.pos - clicked.pos) - Math.abs(b.pos - clicked.pos),
+        )[0];
+        if (candidate === undefined) return;
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(candidate.pos, undefined, {
+            ...candidate.attrs,
+            key,
+            kind: null,
+          }),
+        );
+        void save();
+      })
+      .catch(() => onNotify(`Could not create the doc for [[${title}]].`, "error"))
+      .finally(() => resolvingGhosts.current.delete(title));
+  };
 
   const reload = async () => {
     if (inFlight.current) return;
@@ -366,6 +452,7 @@ export function DescriptionEditorView({
         {...stylex.props(styles.editor)}
         aria-busy={!ready}
         onBlur={() => void save()}
+        onClick={onGhostClick}
         onKeyDown={(event) => {
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
           if (event.key !== "Escape") return;

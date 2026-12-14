@@ -222,6 +222,23 @@ impl ReplicaStore {
         ] {
             tx.execute(sql, [scope_key])?;
         }
+        // The scope is no longer warm from this commit on, not only once the engine stores the
+        // new access state: `put_mirror_entry` reads it to refuse a pass that was already running.
+        let scopes: Option<String> = tx
+            .query_row(
+                "SELECT scopes FROM access_state WHERE singleton = 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(scopes) = scopes {
+            let mut list: Vec<String> = serde_json::from_str(&scopes)?;
+            list.retain(|scope| scope != scope_key);
+            tx.execute(
+                "UPDATE access_state SET scopes = ?1 WHERE singleton = 1",
+                [serde_json::to_string(&list)?],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
