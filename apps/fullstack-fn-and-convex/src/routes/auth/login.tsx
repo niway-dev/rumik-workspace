@@ -16,7 +16,7 @@ function LoginPage() {
       footerTo="/auth/signup"
       redirect={redirectTo}
     >
-      <SignInForm />
+      <SignInForm redirect={redirectTo} />
     </AuthShell>
   );
 }

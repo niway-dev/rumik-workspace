@@ -10,8 +10,9 @@ import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
 import { liftRetiredMarker } from "@/lib/sync/open-web-replica";
 import { controlStyles } from "@/components/auth-shell";
+import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
-export default function SignInForm() {
+export default function SignInForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -54,66 +55,69 @@ export default function SignInForm() {
   });
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        form.handleSubmit();
-      }}
-      {...stylex.props(controlStyles.form)}
-    >
-      <form.Field name="email">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={field.name}>Email</FieldLabel>
-            <Input
-              id={field.name}
-              name={field.name}
-              type="email"
-              autoComplete="email"
-              placeholder="you@company.com"
-              style={controlStyles.input}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-            />
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
-      </form.Field>
+    <div {...stylex.props(controlStyles.form)}>
+      <GoogleAuthButton redirect={redirect} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          form.handleSubmit();
+        }}
+        {...stylex.props(controlStyles.form)}
+      >
+        <form.Field name="email">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Email</FieldLabel>
+              <Input
+                id={field.name}
+                name={field.name}
+                type="email"
+                autoComplete="email"
+                placeholder="you@company.com"
+                style={controlStyles.input}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldError errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
 
-      <form.Field name="password">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-            <Input
-              id={field.name}
-              name={field.name}
-              type="password"
-              autoComplete="current-password"
-              placeholder="Your password"
-              style={controlStyles.input}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(e) => field.handleChange(e.target.value)}
-            />
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
-      </form.Field>
+        <form.Field name="password">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Password</FieldLabel>
+              <Input
+                id={field.name}
+                name={field.name}
+                type="password"
+                autoComplete="current-password"
+                placeholder="Your password"
+                style={controlStyles.input}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+              <FieldError errors={field.state.meta.errors} />
+            </Field>
+          )}
+        </form.Field>
 
-      <form.Subscribe>
-        {(state) => (
-          <Button
-            type="submit"
-            size="lg"
-            style={controlStyles.submit}
-            disabled={!state.canSubmit || state.isSubmitting}
-          >
-            {state.isSubmitting ? "Submitting..." : "Sign In"}
-          </Button>
-        )}
-      </form.Subscribe>
-    </form>
+        <form.Subscribe>
+          {(state) => (
+            <Button
+              type="submit"
+              size="lg"
+              style={controlStyles.submit}
+              disabled={!state.canSubmit || state.isSubmitting}
+            >
+              {state.isSubmitting ? "Submitting..." : "Sign In"}
+            </Button>
+          )}
+        </form.Subscribe>
+      </form>
+    </div>
   );
 }

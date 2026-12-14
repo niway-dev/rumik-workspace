@@ -13,6 +13,8 @@ paths:
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-client.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts
+  - apps/fullstack-fn-and-convex/src/components/auth/google-auth-button.tsx
+  - apps/fullstack-fn-and-convex/src/routes/auth/callback.tsx
   - apps/fullstack-fn-and-convex/src/routes/api/auth/$.ts
   - apps/fullstack-fn-and-convex/src/routes/__root.tsx
   - apps/fullstack-fn-and-convex/src/router.tsx
@@ -20,13 +22,14 @@ paths:
 
 # Auth
 
-Users sign up and sign in with an email and a password. Better Auth runs as a Convex component inside the deployment, so the web Worker holds no auth database and Convex functions see the same identity the browser holds. Sign-in is refused until the email is verified, and the verification link is printed to the Convex logs because no mail provider exists yet.
+Users sign up and sign in with Google OAuth or with an email and a password. Better Auth runs as a Convex component inside the deployment, so the web Worker holds no auth database and Convex functions see the same identity the browser holds. Email/password sign-in is refused until the email is verified (the verification link is printed to the Convex logs while no mail provider is wired); Google OAuth provides a verified email directly so no verification email is needed.
 
 The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the deployment's `.convex.site` host, so the browser only calls the web origin.
 
 ## What it does
 
-- A user signs up with an email and a password. Better Auth stores the user in the component's own tables, not in the app schema.
+- A user signs up or signs in with Google OAuth (when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set on Convex) or with an email and a password. Better Auth stores the user in the component's own tables, not in the app schema.
+- Google OAuth redirects through `/api/auth/callback/google` on the web origin (`SITE_URL`), which proxies to Convex, and returns to `/auth/callback` to lift any retired local-replica marker and strip the cross-domain `ott` query parameter before forwarding to the target path.
 - Sign-in requires a verified email (`requireEmailVerification`). The link is written to the Convex logs as `[auth] verification link for <email>: <url>`, and opening it signs the user in.
 - Every Convex function that needs the caller reads the identity through `requireVerifiedIdentity`. An absent or unverified identity throws `UNAUTHENTICATED`.
 - `getCurrentUser` is the only public function this adds. It returns the signed-in user or `undefined`, and reads no verified-email rule.
@@ -55,12 +58,21 @@ Set these once on the Convex deployment, from `packages/convex-api`. They live o
 ```sh
 bunx convex env set SITE_URL http://localhost:3004
 bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
+# Optional — enables "Continue with Google" (stored in Infisical /auth with tag rumik-api):
+bunx convex env set GOOGLE_CLIENT_ID "<client-id>.apps.googleusercontent.com"
+bunx convex env set GOOGLE_CLIENT_SECRET "<client-secret>"
 ```
+
+Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application client):
+
+- Dev: `http://localhost:3004/api/auth/callback/google`
+- Prod: `https://rumik.dev/api/auth/callback/google`
 
 `bunx convex dev --once` creates or reuses an anonymous local deployment and regenerates `convex/_generated/`; run `bun run dev:convex:setup` first on a machine that has none. The web app reads two variables from `apps/fullstack-fn-and-convex/.env.local` (git-ignored): `VITE_CONVEX_URL` (the `.convex.cloud` host) and `VITE_CONVEX_SITE_URL` (the `.convex.site` host). Copy both from the output of `bunx convex dev --once`. After editing the app's `.env.schema`, run `bun run env:generate` in that app and commit the result.
 
 ## Decisions
 
+- **Google OAuth is optional per deployment and runs inside Convex Better Auth:** setting both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (folder `/auth`, tag `rumik-api`) enables Google sign-in with verified emails and zero mail-provider dependency; setting neither keeps local/self-hosted deployments working; setting only one fails closed in `requireAuthEnv`. _Rejected:_ requiring Google credentials on every fresh dev deployment (blocks offline/self-hosted setup); running OAuth in the web Worker (splits sessions away from Convex). _Reopen when:_ a second OAuth provider or Passkeys/FIDO2 are added alongside Google.
 - **The verification link goes to the Convex logs:** no mail provider exists and the only users are the owner's team. _Rejected:_ a mail provider (cost and setup for no reader). _Reopen when:_ the first user outside the owner's team signs up.
 - **Auth lives inside Convex, not in the web Worker:** one deployment holds the data and the sessions, with no Postgres and no hand-made JWT. _Rejected:_ Postgres plus a custom JWT (two stores and a token handoff). _Reopen when:_ a second service needs sessions.
 - **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the claim in each function, or also accepting the snake-case `email_verified` (a second spelling would make a mistyped payload pass silently). _Reopen when:_ a second identity provider issues tokens without that claim.
