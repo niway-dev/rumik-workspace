@@ -530,14 +530,56 @@ export async function moveDoc(
 export async function publishDoc(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string; docId: string; toScopeKey: string; folderId?: string },
-  hooks: {
-    /** Runs once the publish is certain (not a replay, every check passed), before it writes. */
-    beforeWrite?: () => Promise<void>;
-  } = {},
+  input: PublishInput,
+  hooks: PublishHooks = {},
 ): Promise<{ rev: number; otEpoch: number }> {
   requireMemberActor(access);
+  return await runPublish(ctx, access, input, hooks);
+}
+
+type PublishInput = { operationId: string; docId: string; toScopeKey: string; folderId?: string };
+type PublishHooks = {
+  /** Runs once the publish is certain (not a replay, every check passed), before it writes. */
+  beforeWrite?: () => Promise<void>;
+};
+
+/**
+ * `docs.publish` (Layer 7.5): an agent publishes a `user:` draft it created to a team scope its key
+ * writes, never to `ws` (Decision 12). The same purge, epoch bump and clean revision as a member's
+ * publish; the route needs the `publish` scope. `docs:publishDoc` stays a member's act.
+ */
+export async function publishAgentDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: PublishInput,
+  hooks: PublishHooks = {},
+): Promise<{ rev: number; otEpoch: number }> {
+  if (input.toScopeKey === "ws") {
+    throw appError(
+      "FORBIDDEN",
+      "An agent never writes the workspace scope directly; ask a member to publish the draft",
+      { reason: "agent" },
+    );
+  }
+  return await runPublish(ctx, access, input, hooks);
+}
+
+async function runPublish(
+  ctx: WriteCtx,
+  access: Access,
+  input: PublishInput,
+  hooks: PublishHooks,
+): Promise<{ rev: number; otEpoch: number }> {
   const doc = await loadDoc(ctx, access, input.docId);
+  // An agent publishes only a draft it created (a member's own draft passes: `allowDraftWrite`).
+  if (access.actor.kind === "agent") {
+    if (doc.scopeKey === "ws") {
+      throw appError("FORBIDDEN", "An agent never writes the workspace scope directly", {
+        reason: "agent",
+      });
+    }
+    docScopeWritable(access, doc);
+  }
   const toScope = await requireDocScope(ctx, access, input.toScopeKey, "toScopeKey");
   if (toScope.startsWith("user:")) {
     throw appError("VALIDATION", "toScopeKey must be the workspace or a team scope", {

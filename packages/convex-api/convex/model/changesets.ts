@@ -115,7 +115,7 @@ const UPDATE_FIELDS: Record<string, FieldSpec> = {
 };
 
 // A doc op's `contentJson` is the whole ProseMirror document as JSON text (never a nested object:
-// Convex nests at most 16 levels), at most `MAX_BODY_BYTES`. Publishing doc ops is layer 7.5.
+// Convex nests at most 16 levels), at most `MAX_BODY_BYTES`. Publishing doc ops is not built.
 const DOC_CREATE_FIELDS: Record<string, FieldSpec> = {
   title: { type: "string", nullable: false },
   folderId: { type: "string", nullable: false },
@@ -652,11 +652,11 @@ export async function publishChangeset(
   }
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
-  // A doc op is stored and shown, but publishing one needs the doc merge of layer 7.5.
+  // A doc op is stored and shown, but publishing one is not built.
   if (ops.some((op) => op.targetKind === "doc")) {
     throw appError(
       "VALIDATION",
-      "Publishing a changeset with document operations is not available yet (layer 7.5)",
+      "Publishing a changeset with document operations is not available yet",
       { field: "op" },
     );
   }

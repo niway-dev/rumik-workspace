@@ -49,6 +49,7 @@ import type * as linearImport from "../linearImport.js";
 import type * as memberPrefs from "../memberPrefs.js";
 import type * as members from "../members.js";
 import type * as model_access from "../model/access.js";
+import type * as model_agentDocs from "../model/agentDocs.js";
 import type * as model_agentIssues from "../model/agentIssues.js";
 import type * as model_agentTracker from "../model/agentTracker.js";
 import type * as model_agents from "../model/agents.js";
@@ -131,6 +132,7 @@ declare const fullApi: ApiFromModules<{
   memberPrefs: typeof memberPrefs;
   members: typeof members;
   "model/access": typeof model_access;
+  "model/agentDocs": typeof model_agentDocs;
   "model/agentIssues": typeof model_agentIssues;
   "model/agentTracker": typeof model_agentTracker;
   "model/agents": typeof model_agents;
