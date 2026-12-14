@@ -1,12 +1,13 @@
 ---
 title: Releases and production deploy
 description: release-please versions the root product from conventional commits; merging its release pull request gates and deploys Convex and the Worker
-lastVerified: 2026-12-11
+lastVerified: 2026-12-14
 paths:
   - release-please-config.json
   - .release-please-manifest.json
   - .github/workflows/release.yml
   - .github/workflows/deploy-production.yml
+  - scripts/env-sync-convex-prod.ts
   - apps/fullstack-fn-and-convex/wrangler.jsonc
   - packages/convex-api
 ---
@@ -22,7 +23,7 @@ Scope is the root product only (web app and Convex). The desktop app is released
 - `release-please-config.json` has a single package `.` with release type `simple`, tags `v<version>` (no component), and `CHANGELOG.md`. `.release-please-manifest.json` starts at `0.0.0`, so the first release is `0.1.0` (a `feat` bumps the minor below 1.0.0). `feat` bumps the minor, `fix` the patch, `!` or `BREAKING CHANGE` the major (while below 1.0.0 release-please still bumps by these rules unless configured otherwise).
 - `simple` keeps the version in `version.txt` and the manifest and never edits a `package.json`, so the workspace packages keep their own versions. The `node` type would rewrite the root `package.json` version only; `simple` was picked because nothing reads that field.
 - `release.yml` runs on every push to `main`. The `release-please` job uses `googleapis/release-please-action@v4.4.1` with `contents: write` and `pull-requests: write`. When its `release_created` output is `true`, the `deploy` job calls `deploy-production.yml` with the new tag as `ref`.
-- `deploy-production.yml` (`workflow_call` and `workflow_dispatch`, environment `production`, one concurrency group `deploy-production` that queues instead of cancelling) does: checkout the ref, install, `bun run verify`, package builds, `bunx convex deploy --yes` from `packages/convex-api`, web build, then `bun run deploy` in the app (Varlock wraps Wrangler).
+- `deploy-production.yml` (`workflow_call` and `workflow_dispatch`, environment `production`, one concurrency group `deploy-production` that queues instead of cancelling) does: checkout the ref, install, `bun run verify`, package builds, `bun run env:sync-convex:prod` (syncs auth, Google OAuth, and email provider variables from GitHub Environment `production` to the Convex production deployment via `CONVEX_DEPLOY_KEY`, idempotent and fail-closed), `bunx convex deploy --yes` from `packages/convex-api`, web build, then `bun run deploy` in the app (Varlock wraps Wrangler).
 - Manual redeploy: Actions, Deploy to Production, Run workflow, optionally a tag or SHA in `ref`.
 
 ## Decisions
@@ -30,6 +31,7 @@ Scope is the root product only (web app and Convex). The desktop app is released
 - **release-please in manifest mode for the root only:** the web app and Convex ship together as one product, so one version and one changelog fit. The desktop app has its own tag flow and signing pipeline. _Rejected:_ per-package releases of every workspace (private packages nobody consumes by version); folding the desktop app in (a tag created by the default token does not start its workflow, and it needs a human-triggered, signed release). _Reopen when:_ a workspace package is published or consumed by version, or the desktop app should follow the product version.
 - **The deploy is chained inside the release workflow:** tags and releases created with `GITHUB_TOKEN` do not start other workflows, so a deploy listening for the tag would never run. _Rejected:_ a personal access token or GitHub App to make the tag trigger a separate workflow (one more credential to rotate); deploying on every push to `main` (no release boundary). _Reopen when:_ a GitHub App token exists for another reason, or deploys must run without a release.
 - **Convex deploys before the Worker, after `verify`:** the new client must not call functions that are not deployed yet, and a red `verify` must ship nothing. _Rejected:_ Worker first (a window where the client calls missing functions); running both in parallel (cannot order them, and a failed Convex deploy would still ship the Worker). _Reopen when:_ a change needs the Worker live before the schema or functions change (two-phase migration).
+- **Convex production env vars sync from GitHub Environment `production` on deploy:** `scripts/env-sync-convex-prod.ts` runs right before `convex deploy --yes` using `CONVEX_DEPLOY_KEY`, syncing `SITE_URL` (defaulting to `VITE_WEB_URL`), `BETTER_AUTH_SECRET`, optional Google OAuth credentials, and pluggable email provider keys (`cloudflare` reusing `CLOUDFLARE_ACCOUNT_ID` by default, `resend`, or `none`) via stdin without printing secret values. _Rejected:_ hand-running `convex env set --prod` on laptops for every auth/email secret (easy to drift from GitHub `production` and requires local Convex CLI auth). _Reopen when:_ production values are managed by an external secrets operator directly on Convex.
 - **`simple` release type:** see How it works. _Rejected:_ `node` (edits a version field no one reads). _Reopen when:_ the root `package.json` version becomes meaningful.
 
 ## Variables and secrets

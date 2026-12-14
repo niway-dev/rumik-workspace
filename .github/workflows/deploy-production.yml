@@ -1,6 +1,7 @@
 name: Deploy to Production
 
-# Gates, then deploys the Convex functions and the web app (Cloudflare Worker
+# Gates, syncs Convex production env vars from GitHub Environment `production`,
+# then deploys the Convex functions and the web app (Cloudflare Worker
 # `rumik-fullstack-fn-convex`) to production.
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
@@ -8,19 +9,30 @@ name: Deploy to Production
 # or run by hand from the Actions tab to redeploy a ref (default: the branch run on).
 # There is no push trigger.
 #
-# Order: `bun run verify` gates everything; Convex deploys before the Worker so the
-# new client never calls functions that are not there yet.
+# Order: `bun run verify` gates everything; Convex env sync + deploy run before the
+# Worker so the new client never calls functions or auth providers that are missing.
 #
 # ---------------------------------------------------------------------------
 # GitHub Environment `production` secrets:
 #   CONVEX_DEPLOY_KEY      production deploy key of the Convex deployment
 #   CLOUDFLARE_API_TOKEN   token allowed to edit Workers on the account
-#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id (also reused as CF_ACCOUNT_ID)
+#   BETTER_AUTH_SECRET     Better Auth signing secret (or already set in Convex)
+#   GOOGLE_CLIENT_ID       optional — Google OAuth web client id (pair with secret)
+#   GOOGLE_CLIENT_SECRET   optional — Google OAuth web client secret
+#   CF_EMAIL_API_TOKEN     required when EMAIL_PROVIDER=cloudflare (Email Sending: Edit)
+#   CF_ACCOUNT_ID          optional override if email uses a different CF account
+#   RESEND_API_KEY         required when EMAIL_PROVIDER=resend
+# GitHub Environment `production` variables (also accepted as secrets):
+#   EMAIL_PROVIDER         optional — `cloudflare` | `resend` | `none`
+#   MAIL_FROM              required when EMAIL_PROVIDER is `cloudflare` or `resend`
+#   MAIL_REPLY_TO          optional — Reply-To header (e.g. contacto@niway.dev)
+#   SITE_URL               optional override (defaults to repository var VITE_WEB_URL)
 # Repository variables:
 #   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
 #   VITE_CONVEX_SITE_URL   production Convex site URL (@public in the app schema)
-# Convex-side variables (SITE_URL, BETTER_AUTH_SECRET) live in the Convex
-# deployment, not here. Full table: docs/features/production-deploy.md.
+#   VITE_WEB_URL           production web origin (https://rumik.dev)
+# Full inventory: docs/features/env-config.md.
 # ---------------------------------------------------------------------------
 
 on:
@@ -66,6 +78,21 @@ jobs:
 
       - name: Build packages only
         run: bun run build --filter='@rumik/*'
+
+      - name: Sync Convex production env vars
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL || vars.VITE_WEB_URL }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          EMAIL_PROVIDER: ${{ vars.EMAIL_PROVIDER || secrets.EMAIL_PROVIDER }}
+          MAIL_FROM: ${{ vars.MAIL_FROM || secrets.MAIL_FROM }}
+          MAIL_REPLY_TO: ${{ vars.MAIL_REPLY_TO || secrets.MAIL_REPLY_TO }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || vars.CF_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_EMAIL_API_TOKEN: ${{ secrets.CF_EMAIL_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions
         working-directory: packages/convex-api
