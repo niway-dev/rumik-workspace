@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import {
+  CloudflareEmailProvider,
+  EMAIL_TEMPLATE_VALUES,
   EmailSendError,
+  EmailService,
+  ResendEmailProvider,
   buildInvitationEmail,
   buildInviteUrl,
+  buildPasswordResetEmail,
   buildVerificationEmail,
   createEmailSender,
+  createEmailService,
+  describeEmailFailure,
   emailProviderSends,
+  parseCloudflareAddress,
   readEmailConfig,
+  recipientDomain,
+  type IEmailProvider,
+  type ProviderEmailMessage,
 } from "../convex/lib/email";
 import { runAsAgent, seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace } from "./helpers";
@@ -61,17 +72,27 @@ describe("readEmailConfig", () => {
     });
   });
 
-  it("reads a complete cloudflare and resend configuration", () => {
+  it("reads a complete cloudflare and resend configuration with optional reply-to", () => {
     expect(readEmailConfig(cloudflareEnv)).toEqual({
       provider: "cloudflare",
       accountId: "acct-1",
       apiToken: CF_TOKEN,
       from: "Rumik <no-reply@rumik.dev>",
     });
-    expect(readEmailConfig(resendEnv)).toEqual({
+    expect(
+      readEmailConfig({ ...cloudflareEnv, MAIL_REPLY_TO: "Support <support@rumik.dev>" }),
+    ).toEqual({
+      provider: "cloudflare",
+      accountId: "acct-1",
+      apiToken: CF_TOKEN,
+      from: "Rumik <no-reply@rumik.dev>",
+      replyTo: "Support <support@rumik.dev>",
+    });
+    expect(readEmailConfig({ ...resendEnv, MAIL_REPLY_TO: "contacto@niway.dev" })).toEqual({
       provider: "resend",
       apiKey: RESEND_KEY,
       from: "Rumik <no-reply@rumik.dev>",
+      replyTo: "contacto@niway.dev",
     });
   });
 
@@ -113,6 +134,27 @@ describe("readEmailConfig", () => {
   });
 });
 
+describe("parseCloudflareAddress & recipientDomain", () => {
+  it("converts RFC 5322 display names to Cloudflare REST { address, name }", () => {
+    expect(parseCloudflareAddress("Rumik <no-reply@rumik.dev>")).toEqual({
+      address: "no-reply@rumik.dev",
+      name: "Rumik",
+    });
+    expect(parseCloudflareAddress('"Rumik Team" <no-reply@rumik.dev>')).toEqual({
+      address: "no-reply@rumik.dev",
+      name: "Rumik Team",
+    });
+    expect(parseCloudflareAddress("<no-reply@rumik.dev>")).toBe("no-reply@rumik.dev");
+    expect(parseCloudflareAddress("no-reply@rumik.dev")).toBe("no-reply@rumik.dev");
+  });
+
+  it("extracts only the domain for PII-safe error logs", () => {
+    expect(recipientDomain("Ana <Ana@Example.COM>")).toBe("example.com");
+    expect(recipientDomain("user@rumik.dev")).toBe("rumik.dev");
+    expect(recipientDomain("not-an-email")).toBe("unknown");
+  });
+});
+
 describe("none sender", () => {
   it("logs and never touches the network", async () => {
     const fetchImpl = vi.fn();
@@ -126,18 +168,33 @@ describe("none sender", () => {
 });
 
 describe("cloudflare sender", () => {
-  const config = readEmailConfig(cloudflareEnv);
+  const config = readEmailConfig({
+    ...cloudflareEnv,
+    MAIL_REPLY_TO: "Support <contacto@niway.dev>",
+  });
 
-  it("posts the documented request and accepts a success envelope", async () => {
-    const fetchImpl = mockFetch(200, { success: true, errors: [], result: {} });
-    await createEmailSender(config, fetchImpl as never).send(message);
+  it("posts the Cloudflare REST payload with structured from/reply_to and returns message_id", async () => {
+    const fetchImpl = mockFetch(200, {
+      success: true,
+      errors: [],
+      result: {
+        message_id: "<cf-msg-1@rumik.dev>",
+        delivered: ["ana@example.com"],
+        queued: [],
+        permanent_bounces: [],
+        suppressed_recipients: [],
+      },
+    });
+    const result = await createEmailSender(config, fetchImpl as never).send(message);
+    expect(result).toEqual({ id: "<cf-msg-1@rumik.dev>" });
     expect(fetchImpl).toHaveBeenCalledOnce();
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/acct-1/email/sending/send");
     expect(init?.method).toBe("POST");
     expect(init?.headers).toMatchObject({ Authorization: `Bearer ${CF_TOKEN}` });
     expect(JSON.parse(String(init?.body))).toEqual({
-      from: "Rumik <no-reply@rumik.dev>",
+      from: { address: "no-reply@rumik.dev", name: "Rumik" },
+      reply_to: { address: "contacto@niway.dev", name: "Support" },
       to: "ana@example.com",
       subject: "Hi",
       text: "hello",
@@ -145,10 +202,41 @@ describe("cloudflare sender", () => {
     });
   });
 
-  it("omits html when the message has none", async () => {
+  it("passes bare MAIL_FROM as a plain string and omits html/reply_to when unset", async () => {
+    const bareConfig = readEmailConfig({
+      ...cloudflareEnv,
+      MAIL_FROM: "no-reply@rumik.dev",
+    });
     const fetchImpl = mockFetch(200, { success: true });
-    await createEmailSender(config, fetchImpl as never).send({ ...message, html: undefined });
-    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).not.toHaveProperty("html");
+    await createEmailSender(bareConfig, fetchImpl as never).send({ ...message, html: undefined });
+    const parsed = JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body));
+    expect(parsed.from).toBe("no-reply@rumik.dev");
+    expect(parsed).not.toHaveProperty("html");
+    expect(parsed).not.toHaveProperty("reply_to");
+  });
+
+  it("throws structured permanent_bounce error when Cloudflare bounces all recipients on 200", async () => {
+    const fetchImpl = mockFetch(200, {
+      success: true,
+      errors: [],
+      result: {
+        message_id: "<cf-msg-2@rumik.dev>",
+        delivered: [],
+        queued: [],
+        permanent_bounces: ["ana@example.com"],
+        suppressed_recipients: [],
+      },
+    });
+    const error = await new CloudflareEmailProvider("acct-1", CF_TOKEN, fetchImpl as never)
+      .send({ ...message, from: "no-reply@rumik.dev" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(EmailSendError);
+    expect((error as EmailSendError).failure).toMatchObject({
+      provider: "cloudflare",
+      code: "permanent_bounce",
+      toDomain: "example.com",
+    });
+    expect((error as Error).message).not.toContain("ana@example.com");
   });
 
   it.each([401, 422])("throws a typed error on HTTP %s without the token", async (status) => {
@@ -162,6 +250,7 @@ describe("cloudflare sender", () => {
     expect(error).toBeInstanceOf(EmailSendError);
     expect((error as EmailSendError).status).toBe(status);
     expect((error as EmailSendError).provider).toBe("cloudflare");
+    expect((error as EmailSendError).failure.code).toBe("10000");
     expect((error as Error).message).toContain(String(status));
     expect((error as Error).message).not.toContain(CF_TOKEN);
   });
@@ -187,21 +276,24 @@ describe("cloudflare sender", () => {
       .send(message)
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(EmailSendError);
+    expect((error as EmailSendError).failure.code).toBe("network_error");
     expect((error as Error).message).not.toContain(CF_TOKEN);
   });
 });
 
 describe("resend sender", () => {
-  const config = readEmailConfig(resendEnv);
+  const config = readEmailConfig({ ...resendEnv, MAIL_REPLY_TO: "contacto@niway.dev" });
 
-  it("posts the documented request", async () => {
+  it("posts the documented request with reply_to and returns message id", async () => {
     const fetchImpl = mockFetch(200, { id: "msg_1" });
-    await createEmailSender(config, fetchImpl as never).send(message);
+    const result = await createEmailSender(config, fetchImpl as never).send(message);
+    expect(result).toEqual({ id: "msg_1" });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe("https://api.resend.com/emails");
     expect(init?.headers).toMatchObject({ Authorization: `Bearer ${RESEND_KEY}` });
     expect(JSON.parse(String(init?.body))).toEqual({
       from: "Rumik <no-reply@rumik.dev>",
+      reply_to: "contacto@niway.dev",
       to: "ana@example.com",
       subject: "Hi",
       text: "hello",
@@ -211,11 +303,12 @@ describe("resend sender", () => {
 
   it.each([401, 422])("throws a typed error on HTTP %s without the key", async (status) => {
     const fetchImpl = mockFetch(status, { name: "validation_error", message: `key ${RESEND_KEY}` });
-    const error = await createEmailSender(config, fetchImpl as never)
-      .send(message)
+    const error = await new ResendEmailProvider(RESEND_KEY, fetchImpl as never)
+      .send({ ...message, from: "Rumik <no-reply@rumik.dev>" })
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(EmailSendError);
     expect((error as EmailSendError).status).toBe(status);
+    expect((error as EmailSendError).failure.code).toBe("validation_error");
     expect((error as Error).message).toContain(String(status));
     expect((error as Error).message).not.toContain(RESEND_KEY);
   });
@@ -229,6 +322,80 @@ describe("resend sender", () => {
   });
 });
 
+describe("EmailService & describeEmailFailure (Kaipu abstraction)", () => {
+  it("dispatches typed templates through any IEmailProvider and stamps template on errors", async () => {
+    const sent: ProviderEmailMessage[] = [];
+    const fakeProvider: IEmailProvider = {
+      name: "cloudflare",
+      async send(envelope) {
+        sent.push(envelope);
+        return { id: "fake-id-1" };
+      },
+    };
+    const service = new EmailService(fakeProvider, "Rumik <no-reply@rumik.dev>", {
+      replyTo: "contacto@niway.dev",
+    });
+
+    const result = await service.sendEmail(
+      EMAIL_TEMPLATE_VALUES.RESET_PASSWORD,
+      "ana@example.com",
+      {
+        url: "https://rumik.dev/auth/reset-password?token=xyz",
+      },
+    );
+    expect(result).toEqual({ id: "fake-id-1" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.from).toBe("Rumik <no-reply@rumik.dev>");
+    expect(sent[0]!.replyTo).toBe("contacto@niway.dev");
+    expect(sent[0]!.subject).toMatch(/reset/i);
+    expect(sent[0]!.text).toContain("token=xyz");
+
+    const failingProvider: IEmailProvider = {
+      name: "resend",
+      async send(envelope) {
+        throw new EmailSendError({
+          provider: "resend",
+          code: "invalid_from_address",
+          detail: "domain not verified",
+          from: envelope.from,
+          toDomain: recipientDomain(envelope.to),
+          status: 422,
+        });
+      },
+    };
+    const failingService = new EmailService(failingProvider, "Rumik <no-reply@rumik.dev>");
+    const err = await failingService
+      .sendEmail(EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL, "ana@example.com", {
+        url: "https://rumik.dev/verify",
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EmailSendError);
+    expect((err as EmailSendError).failure.template).toBe(EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL);
+    const described = describeEmailFailure(err);
+    expect(described.summary).toContain("[verify-email]");
+    expect(described.summary).toContain("invalid_from_address");
+    expect(described.summary).not.toContain("ana@example.com");
+    expect(described.fields).toMatchObject({
+      provider: "resend",
+      code: "invalid_from_address",
+      template: "verify-email",
+      toDomain: "example.com",
+    });
+  });
+
+  it("createEmailService wires Cloudflare config end-to-end", async () => {
+    const fetchImpl = mockFetch(200, {
+      success: true,
+      result: { message_id: "cf-reset-1", delivered: ["ana@example.com"] },
+    });
+    const service = createEmailService(readEmailConfig(cloudflareEnv), fetchImpl as never);
+    const res = await service.sendEmail(EMAIL_TEMPLATE_VALUES.RESET_PASSWORD, "ana@example.com", {
+      url: "https://rumik.dev/auth/reset-password?token=abc",
+    });
+    expect(res).toEqual({ id: "cf-reset-1" });
+  });
+});
+
 describe("templates", () => {
   it("builds the verification email around the link", () => {
     const url = "https://rumik.dev/api/auth/verify-email?token=abc&callbackURL=%2F";
@@ -238,6 +405,17 @@ describe("templates", () => {
     expect(email.text).toContain(url);
     expect(email.html).toContain("href=");
     expect(email.html).toContain("token=abc&amp;callbackURL");
+  });
+
+  it("builds the password reset email around the reset link", () => {
+    const url =
+      "https://rumik.dev/api/auth/reset-password/tok?callbackURL=%2Fauth%2Freset-password";
+    const email = buildPasswordResetEmail({ email: "ana@example.com", url });
+    expect(email.to).toBe("ana@example.com");
+    expect(email.subject).toMatch(/reset/i);
+    expect(email.text).toContain(url);
+    expect(email.html).toContain("Reset password");
+    expect(email.html).toContain("callbackURL=%2Fauth%2Freset-password");
   });
 
   it("builds a single-origin invite link, with no tracking parameters", () => {
@@ -325,7 +503,7 @@ describe("invitation email dispatch", () => {
 
   it("schedules the invitation email when a real provider is configured", async () => {
     vi.useFakeTimers();
-    vi.stubEnv("EMAIL_PROVIDER", "resend");
+    vi.stubEnv("EMAIL_PROVIDER", "cloudflare");
     const x = await setup();
     const created = await invite(x);
     const jobs = await scheduled(x.t);
@@ -341,10 +519,14 @@ describe("invitation email dispatch", () => {
   });
 
   it("sendInvitationEmail posts the message through the configured provider", async () => {
-    const fetchImpl = mockFetch(200, { id: "msg_1" });
+    const fetchImpl = mockFetch(200, {
+      success: true,
+      result: { message_id: "cf-inv-1", delivered: ["ana@example.com"] },
+    });
     vi.stubGlobal("fetch", fetchImpl);
-    vi.stubEnv("EMAIL_PROVIDER", "resend");
-    vi.stubEnv("RESEND_API_KEY", RESEND_KEY);
+    vi.stubEnv("EMAIL_PROVIDER", "cloudflare");
+    vi.stubEnv("CF_ACCOUNT_ID", "acct-1");
+    vi.stubEnv("CF_EMAIL_API_TOKEN", CF_TOKEN);
     vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
     vi.stubEnv("SITE_URL", "https://rumik.dev");
     const { t } = await setup();
@@ -357,6 +539,7 @@ describe("invitation email dispatch", () => {
     });
     expect(fetchImpl).toHaveBeenCalledOnce();
     const body = JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body));
+    expect(body.from).toEqual({ address: "no-reply@rumik.dev", name: "Rumik" });
     expect(body.to).toBe("ana@example.com");
     expect(body.text).toContain("https://rumik.dev/invite/tok_1");
   });
