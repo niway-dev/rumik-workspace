@@ -46,7 +46,7 @@ export function WorkspacePicker({
       <div className={styles.center}>
         <Card title="No workspace">
           <p>You are not in a workspace yet. Create one on the web.</p>
-          <CopyLink url={webUrl} />
+          {webUrl === "" ? null : <CopyLink url={webUrl} />}
         </Card>
       </div>
     );

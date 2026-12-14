@@ -64,3 +64,84 @@ describe("sign-in screen", () => {
     expect(writeText).toHaveBeenCalledWith("https://web.example/auth/signup");
   });
 });
+
+describe("sign-in screen: Continue with Google", () => {
+  const emailOnly = { email: vi.fn(async () => ({ data: {}, error: null })) };
+
+  it("is hidden when the app cannot start a browser sign-in", () => {
+    render(
+      <SignInScreen
+        authClient={{ signIn: emailOnly }}
+        webUrl="https://web.example"
+        onSignedIn={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();
+  });
+
+  it("unseals writes, then starts the browser flow, and tells the member to finish there", async () => {
+    const calls: string[] = [];
+    const onBeforeSignIn = vi.fn(() => void calls.push("before"));
+    const onGoogleSignIn = vi.fn(async () => void calls.push("google"));
+    const onSignedIn = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SignInScreen
+        authClient={{ signIn: emailOnly }}
+        webUrl="https://web.example"
+        onSignedIn={onSignedIn}
+        onBeforeSignIn={onBeforeSignIn}
+        onGoogleSignIn={onGoogleSignIn}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(calls).toEqual(["before", "google"]);
+    expect(await screen.findByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    // The browser flow finishes through the deep link, not through this form.
+    expect(onSignedIn).not.toHaveBeenCalled();
+    expect(emailOnly.email).not.toHaveBeenCalled();
+  });
+
+  it("shows why the browser could not be started", async () => {
+    const user = userEvent.setup();
+    render(
+      <SignInScreen
+        authClient={{ signIn: emailOnly }}
+        webUrl="https://web.example"
+        onSignedIn={vi.fn()}
+        onGoogleSignIn={async () => {
+          throw new Error("Google is not enabled on this server");
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google is not enabled on this server",
+    );
+  });
+
+  it("keeps the email form working next to the Google button", async () => {
+    const onSignedIn = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SignInScreen
+        authClient={{ signIn: emailOnly }}
+        webUrl="https://web.example"
+        onSignedIn={onSignedIn}
+        onGoogleSignIn={async () => {}}
+      />,
+    );
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalled());
+    expect(emailOnly.email).toHaveBeenCalledWith({ email: "a@x.io", password: "hunter2" });
+  });
+
+  it("hides the sign-up hint for a server with no web app", () => {
+    render(<SignInScreen authClient={{ signIn: emailOnly }} webUrl="" onSignedIn={vi.fn()} />);
+    expect(screen.queryByText(/Create an account on the web/)).not.toBeInTheDocument();
+  });
+});

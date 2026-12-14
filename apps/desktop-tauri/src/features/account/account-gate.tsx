@@ -69,6 +69,9 @@ export function AccountGate({
   onClearSession,
   openStore,
   webUrl = import.meta.env.VITE_WEB_URL,
+  onGoogleSignIn,
+  externalSignInSignal = 0,
+  serverLabel,
   children,
 }: {
   authClient: GateAuthClient;
@@ -79,6 +82,12 @@ export function AccountGate({
   onClearSession?: () => Promise<void>;
   openStore?: OpenStore;
   webUrl?: string;
+  /** Starts the system-browser Google sign-in; the sign-in screen shows its button when given. */
+  onGoogleSignIn?: () => Promise<void>;
+  /** Changes whenever a sign-in finished outside the form (the browser callback stored a session). */
+  externalSignInSignal?: number;
+  /** The active server and its switcher, shown on the sign-in screen. */
+  serverLabel?: ReactNode;
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
@@ -97,6 +106,15 @@ export function AccountGate({
   const [waited, setWaited] = useState(false);
   const [clearSessionError, setClearSessionError] = useState<string | null>(null);
   const [retryingKeychain, setRetryingKeychain] = useState(false);
+
+  // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
+  const lastSignal = useRef(externalSignInSignal);
+  useEffect(() => {
+    if (lastSignal.current === externalSignInSignal) return;
+    lastSignal.current = externalSignInSignal;
+    setClearSessionError(null);
+    setExpired(false);
+  }, [externalSignInSignal]);
 
   // One shot at startup: if there is still no connection, this launch is an offline launch.
   const onlineNow = useRef(online);
@@ -253,6 +271,8 @@ export function AccountGate({
         webUrl={web}
         notice={signInNotices}
         onBeforeSignIn={() => sessionStore?.allowWrites()}
+        onGoogleSignIn={onGoogleSignIn}
+        serverLabel={serverLabel}
         onSignedIn={() => {
           setClearSessionError(null);
           setExpired(false);

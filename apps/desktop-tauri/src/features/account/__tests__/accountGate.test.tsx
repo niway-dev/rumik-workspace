@@ -50,6 +50,8 @@ function setup(options: {
   openStore?: ReturnType<typeof fakeOpenStore>["openStore"];
   sessionStore?: GateSessionStore;
   onClearSession?: () => Promise<void>;
+  onGoogleSignIn?: () => Promise<void>;
+  externalSignInSignal?: number;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -66,6 +68,8 @@ function setup(options: {
         onClearSession={options.onClearSession}
         openStore={openStore}
         webUrl="https://web.example"
+        onGoogleSignIn={options.onGoogleSignIn}
+        externalSignInSignal={options.externalSignInSignal}
       >
         <WorkspaceArea />
       </AccountGate>
@@ -620,5 +624,66 @@ describe("workspace picker selects one or lists several", () => {
     const { openStore } = setup({ convex });
     expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
     expect(openStore).not.toHaveBeenCalled();
+  });
+});
+
+describe("account gate: browser sign-in", () => {
+  it("unseals the session store, then starts the Google flow from the sign-in screen", async () => {
+    const calls: string[] = [];
+    const snapshot = {
+      hydrationState: "ready",
+      hydrationError: null,
+      persistenceError: null,
+      sealed: true,
+    } as const;
+    const sessionStore: GateSessionStore = {
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+      hydrate: async () => {},
+      allowWrites: () => void calls.push("allowWrites"),
+      clear: async () => {},
+    };
+    const onGoogleSignIn = vi.fn(async () => void calls.push("google"));
+    const user = userEvent.setup();
+    setup({ session: SIGNED_OUT, sessionStore, onGoogleSignIn });
+
+    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
+
+    expect(calls).toEqual(["allowWrites", "google"]);
+  });
+
+  it("offers no Google button when the app provides no browser flow", async () => {
+    setup({ session: SIGNED_OUT });
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the sign-in screen when a browser sign-in stored a session", async () => {
+    const auth = createFakeAuth(SIGNED_OUT);
+    const convex = createFakeConvex();
+    const { openStore } = fakeOpenStore();
+    const gate = (signal: number) => (
+      <Providers convex={convex}>
+        <AccountGate
+          authClient={auth.client}
+          convexClient={convex.client}
+          openStore={openStore}
+          webUrl="https://web.example"
+          externalSignInSignal={signal}
+        >
+          <p>workspace area</p>
+        </AccountGate>
+      </Providers>
+    );
+    const { rerender } = render(gate(0));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+
+    // The deep link stored a session: the Better Auth atom now reports the user and the signal moves.
+    act(() => auth.setSession(SIGNED_IN));
+    rerender(gate(1));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Sign in" })).not.toBeInTheDocument(),
+    );
   });
 });

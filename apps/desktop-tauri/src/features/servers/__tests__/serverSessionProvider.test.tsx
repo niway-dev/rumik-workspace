@@ -1,0 +1,375 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ConvexReactClient } from "convex/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createAuthSessionStore,
+  createMemoryAuthSessionPersistence,
+} from "@/lib/auth-session-store";
+import type { ServerAuthClient } from "@/lib/auth-client";
+import { createPendingOAuthStore } from "@/lib/deep-link";
+import { createServerProfile, type ServerProfile } from "@/lib/server-profile";
+import { createServerRegistry } from "@/lib/server-registry";
+import { createServerRuntimeManager } from "@/lib/server-runtime";
+import { ServerSessionProvider } from "../server-session-provider";
+import { ServerSwitcherButton } from "../server-switcher";
+import { useServers } from "../servers-context";
+import type { DeepLinkSource } from "../use-deep-links";
+
+const personal = createServerProfile({
+  id: "personal",
+  label: "Personal",
+  kind: "byoc",
+  convexUrl: "https://personal.convex.cloud",
+  convexSiteUrl: "https://personal.convex.site",
+  lastEmail: "cristian@gmail.com",
+});
+const company = createServerProfile({
+  id: "company1",
+  label: "Company 1",
+  kind: "invited",
+  convexUrl: "https://acme-eng.convex.cloud",
+  convexSiteUrl: "https://acme-eng.convex.site",
+  lastEmail: "cristian@company1.com",
+});
+
+function memoryStorage() {
+  const entries = new Map<string, string>();
+  return {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => void entries.set(key, value),
+    removeItem: (key: string) => void entries.delete(key),
+  };
+}
+
+function fakeDeepLinks() {
+  let handler: ((url: string) => void) | null = null;
+  const source: DeepLinkSource = {
+    listen: async (next) => {
+      handler = next;
+      return () => {
+        handler = null;
+      };
+    },
+    takePending: async () => [],
+  };
+  return { source, emit: (url: string) => act(() => handler?.(url)) };
+}
+
+/** The pieces `ServerSessionProvider` shows for the active server. */
+function Probe() {
+  const servers = useServers();
+  return (
+    <>
+      <p data-testid="active">{servers?.activeServerId}</p>
+      <p data-testid="signal">{servers?.signInSignal}</p>
+      <p data-testid="invite">
+        {servers?.pendingInvite ? servers.pendingInvite.profileId : "none"}
+      </p>
+      <ServerSwitcherButton />
+      <button type="button" onClick={() => void servers?.startGoogleSignIn()}>
+        start google
+      </button>
+    </>
+  );
+}
+
+function setup(profiles: ServerProfile[] = [personal, company]) {
+  const registry = createServerRegistry({ storage: memoryStorage(), defaultProfile: null });
+  for (const profile of profiles) registry.add(profile);
+  const persistence = createMemoryAuthSessionPersistence();
+  const closed: string[] = [];
+  const social = vi.fn(async (_input: { callbackURL: string }) => ({
+    data: { url: "https://accounts.google.com/o/oauth2/v2/auth" },
+    error: null,
+  }));
+  const manager = createServerRuntimeManager({
+    registry,
+    persistence,
+    createConvexClient: (url) =>
+      ({ close: async () => void closed.push(url) }) as unknown as ConvexReactClient,
+    wipeReplica: async () => {},
+    createAuth: (profile) => {
+      const sessionStore = createAuthSessionStore(profile.id, { persistence });
+      return {
+        profileId: profile.id,
+        convexSiteUrl: profile.convexSiteUrl,
+        storagePrefix: sessionStore.storagePrefix,
+        sessionStore,
+        authClient: {
+          useSession: () => ({ data: null, isPending: false }),
+          signIn: { social },
+          updateSession: vi.fn(),
+        },
+        hydrate: () => sessionStore.hydrate(),
+        allowWrites: () => sessionStore.allowWrites(),
+        clearSession: () => sessionStore.clear(),
+      } as unknown as ServerAuthClient;
+    },
+  });
+  const links = fakeDeepLinks();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  const pending = createPendingOAuthStore();
+  const fetchImpl = vi.fn(
+    async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response("{}", {
+        status: 200,
+        headers: { "set-better-auth-cookie": "better-auth.session_token=tok; Max-Age=3600" },
+      }),
+  );
+  const view = render(
+    <ServerSessionProvider
+      registry={registry}
+      manager={manager}
+      pending={pending}
+      openExternal={openExternal}
+      deepLinkSource={links.source}
+      fetchImpl={fetchImpl as unknown as typeof fetch}
+    >
+      {() => <Probe />}
+    </ServerSessionProvider>,
+  );
+  return {
+    registry,
+    manager,
+    persistence,
+    closed,
+    links,
+    openExternal,
+    fetchImpl,
+    social,
+    ...view,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe("Host-Trust gate for rumik://join", () => {
+  const joinLink = (server: string) =>
+    `rumik://join?server=${encodeURIComponent(server)}&token=invite-abc`;
+
+  it("shows the exact host and contacts nothing until the member confirms", async () => {
+    const { links, fetchImpl, registry } = setup();
+    await screen.findByTestId("active");
+
+    await links.emit(joinLink("https://acme-new.convex.site"));
+
+    const dialog = await screen.findByRole("dialog", { name: /Trust this server/ });
+    expect(within(dialog).getByTestId("trusted-host")).toHaveTextContent("acme-new.convex.site");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(registry.getSnapshot().profiles).toHaveLength(2);
+  });
+
+  it("adds the server as invited, makes it active and keeps the invite for sign-in on trust", async () => {
+    const user = userEvent.setup();
+    const { links, registry } = setup();
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://acme-new.convex.site"));
+
+    await user.click(
+      await screen.findByRole("button", { name: /Trust acme-new.convex.site and connect/ }),
+    );
+
+    const added = registry
+      .getSnapshot()
+      .profiles.find((p) => p.convexSiteUrl === "https://acme-new.convex.site");
+    expect(added).toMatchObject({
+      kind: "invited",
+      convexUrl: "https://acme-new.convex.cloud",
+      id: "acme-new.convex.site",
+    });
+    expect(registry.getSnapshot().activeServerId).toBe(added!.id);
+    await waitFor(() => expect(screen.getByTestId("invite")).toHaveTextContent(added!.id));
+    expect(screen.queryByRole("dialog", { name: /Trust this server/ })).not.toBeInTheDocument();
+  });
+
+  it("changes nothing when the member cancels", async () => {
+    const user = userEvent.setup();
+    const { links, registry } = setup();
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://acme-new.convex.site"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(registry.getSnapshot().profiles).toHaveLength(2);
+    expect(screen.getByTestId("invite")).toHaveTextContent("none");
+  });
+
+  it("asks for the Convex URL when it cannot be derived from the host", async () => {
+    const user = userEvent.setup();
+    const { links, registry } = setup();
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://rumik.acme.example"));
+
+    await user.type(
+      await screen.findByLabelText("Convex URL of this server"),
+      "https://acme.convex.cloud",
+    );
+    await user.click(screen.getByRole("button", { name: /Trust rumik.acme.example and connect/ }));
+
+    expect(registry.getSnapshot().profiles.at(-1)).toMatchObject({
+      kind: "invited",
+      convexUrl: "https://acme.convex.cloud",
+      convexSiteUrl: "https://rumik.acme.example",
+    });
+  });
+
+  it.each(["http://evil.com", "https://user:pw@acme.convex.site", "javascript:alert(1)"])(
+    "refuses an invite for %s and never opens the gate",
+    async (server) => {
+      const { links, fetchImpl } = setup();
+      await screen.findByTestId("active");
+      await links.emit(joinLink(server));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: /Trust this server/ })).not.toBeInTheDocument();
+      expect(fetchImpl).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("browser sign-in callback", () => {
+  it("drops an unsolicited rumik://auth/callback without contacting the server", async () => {
+    const { links, fetchImpl, persistence } = setup();
+    await screen.findByTestId("active");
+    await links.emit("rumik://auth/callback?profile=personal&ott=stolen&state=attacker");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(persistence.entries.size).toBe(0);
+  });
+
+  it("completes a sign-in this window started: opens the browser, exchanges once, stores the session", async () => {
+    const user = userEvent.setup();
+    const { links, fetchImpl, openExternal, social, persistence } = setup();
+    await screen.findByTestId("active");
+
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledTimes(1));
+    const callbackUrl = new URL(social.mock.calls[0]![0].callbackURL);
+    expect(callbackUrl.searchParams.get("profile")).toBe("personal");
+    const state = callbackUrl.searchParams.get("state")!;
+
+    await links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${state}`);
+
+    await waitFor(() => expect(screen.getByTestId("signal")).toHaveTextContent("1"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String(fetchImpl.mock.calls[0]![0])).toBe(
+      "https://personal.convex.site/api/auth/cross-domain/one-time-token/verify",
+    );
+    expect(persistence.entries.get("personal")).toContain("session_token");
+    expect(persistence.entries.has("company1")).toBe(false);
+
+    // The same link cannot be replayed.
+    await links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${state}`);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes a callback for another saved server and switches to it", async () => {
+    const user = userEvent.setup();
+    const { links, registry, social } = setup();
+    await screen.findByTestId("active");
+    // Start the flow on `personal`, then the member switches away before the browser returns.
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(social).toHaveBeenCalled());
+    const state = new URL(social.mock.calls[0]![0].callbackURL).searchParams.get("state")!;
+    act(() => registry.setActive("company1"));
+    await waitFor(() => expect(screen.getByTestId("active")).toHaveTextContent("company1"));
+
+    await links.emit(`rumik://auth/callback?profile=personal&ott=o&state=${state}`);
+
+    await waitFor(() => expect(screen.getByTestId("active")).toHaveTextContent("personal"));
+  });
+});
+
+describe("server and account switcher", () => {
+  it("lists every server with its host, hosting badge and last account", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Servers and accounts" });
+    expect(within(dialog).getByText("Personal")).toBeInTheDocument();
+    expect(within(dialog).getByText("BYOC")).toBeInTheDocument();
+    expect(within(dialog).getByText("personal.convex.site")).toBeInTheDocument();
+    expect(within(dialog).getByText("cristian@gmail.com")).toBeInTheDocument();
+    expect(within(dialog).getByText("Company 1")).toBeInTheDocument();
+    expect(within(dialog).getByText("Invited")).toBeInTheDocument();
+    expect(within(dialog).getByText("cristian@company1.com")).toBeInTheDocument();
+  });
+
+  it("switches with one click and closes the previous server's Convex client", async () => {
+    const user = userEvent.setup();
+    const { registry, closed } = setup();
+    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(screen.getByRole("button", { name: /^Company 1/ }));
+
+    expect(registry.getSnapshot().activeServerId).toBe("company1");
+    await waitFor(() => expect(screen.getByTestId("active")).toHaveTextContent("company1"));
+    await waitFor(() => expect(closed).toEqual(["https://personal.convex.cloud"]));
+  });
+
+  it("removes only the chosen server and wipes only its keychain slot", async () => {
+    const user = userEvent.setup();
+    const { registry, persistence } = setup();
+    await screen.findByTestId("active");
+    persistence.entries.set("personal", '{"keep":"me"}');
+    persistence.entries.set("company1", '{"wipe":"me"}');
+
+    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(screen.getByRole("button", { name: "Remove Company 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove and sign out" }));
+
+    await waitFor(() => expect(registry.get("company1")).toBeNull());
+    expect(persistence.entries.has("company1")).toBe(false);
+    expect(persistence.entries.get("personal")).toBe('{"keep":"me"}');
+    expect(registry.getSnapshot().activeServerId).toBe("personal");
+  });
+
+  it("adds a BYOC server from the switcher and switches to it", async () => {
+    const user = userEvent.setup();
+    const { registry } = setup([personal]);
+    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(screen.getByRole("button", { name: "+ Add server / Join by invite" }));
+    await user.click(screen.getByRole("button", { name: "Add BYOC / Self-hosted server" }));
+    await user.type(screen.getByLabelText("Label"), "Acme eng");
+    await user.type(screen.getByLabelText("Convex Cloud URL"), "https://acme.convex.cloud");
+    await user.type(screen.getByLabelText("Convex Site URL"), "https://acme.convex.site");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+
+    expect(registry.getSnapshot().activeServerId).toBe("acme-eng");
+    expect(registry.get("acme-eng")).toMatchObject({ label: "Acme eng", kind: "byoc" });
+  });
+});
+
+describe("entry screen with no saved server", () => {
+  it("offers the two choices, and validates a pasted invite before anything else", async () => {
+    const user = userEvent.setup();
+    setup([]);
+    expect(await screen.findByText("What do you want to do?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Join a server / paste invite link" }));
+
+    await user.type(
+      screen.getByLabelText("Invite link"),
+      "rumik://join?server=http%3A%2F%2Fevil.com&token=abc",
+    );
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/https/);
+    expect(screen.queryByRole("dialog", { name: /Trust this server/ })).not.toBeInTheDocument();
+  });
+
+  it("rejects a Convex URL that is not https and adds a valid BYOC server", async () => {
+    const user = userEvent.setup();
+    const { registry } = setup([]);
+    await user.click(await screen.findByRole("button", { name: "Add BYOC / Self-hosted server" }));
+    await user.type(screen.getByLabelText("Convex Cloud URL"), "http://acme.example");
+    await user.type(screen.getByLabelText("Convex Site URL"), "https://acme.convex.site");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Convex Cloud URL/);
+    expect(registry.getSnapshot().profiles).toHaveLength(0);
+
+    await user.clear(screen.getByLabelText("Convex Cloud URL"));
+    await user.type(screen.getByLabelText("Convex Cloud URL"), "https://acme.convex.cloud");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+    await waitFor(() => expect(registry.getSnapshot().profiles).toHaveLength(1));
+    expect(registry.getSnapshot().activeServerId).toBe("acme.convex.site");
+  });
+});

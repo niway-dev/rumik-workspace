@@ -4,12 +4,15 @@ import {
   type GateConvexClient,
   type GateSessionStore,
 } from "@/features/account/account-gate";
+import { InviteAcceptor } from "@/features/servers/invite-acceptor";
+import { ServerSwitcherButton } from "@/features/servers/server-switcher";
+import { useServers } from "@/features/servers/servers-context";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
 import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider, useWindowChrome } from "@/features/tabs/window-chrome";
 import { defaultServerAuth, defaultServerProfile } from "@/lib/auth-client";
-import { convexClient as defaultConvexClient } from "@/lib/convex";
+import { getDefaultConvexClient } from "@/lib/convex";
 import type { ServerProfile } from "@/lib/server-profile";
 import { SettingsPage } from "@/features/settings/settings-page";
 import styles from "./app.module.css";
@@ -31,7 +34,7 @@ export interface AppProps {
 export function App({
   serverProfile = defaultServerProfile,
   authClient = defaultServerAuth.authClient,
-  convexClient = defaultConvexClient,
+  convexClient = getDefaultConvexClient(),
   sessionStore = defaultServerAuth.sessionStore,
   onClearSession = defaultServerAuth.clearSession,
 }: AppProps = {}) {
@@ -59,6 +62,7 @@ function AppBody({
   onClearSession,
 }: Required<AppProps>) {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
+  const servers = useServers();
   useChromeShortcuts();
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
@@ -76,12 +80,17 @@ function AppBody({
           convexClient={convexClient}
           sessionStore={sessionStore}
           onClearSession={onClearSession}
+          webUrl={serverProfile.webUrl ?? ""}
+          onGoogleSignIn={servers?.startGoogleSignIn}
+          externalSignInSignal={servers?.signInSignal}
+          serverLabel={servers === null ? undefined : <ServerSwitcherButton />}
         >
           <DesktopTabsProvider>
             <DesktopShell />
           </DesktopTabsProvider>
         </AccountGate>
       </div>
+      {servers?.pendingInvite ? <InviteAcceptor /> : null}
       {settingsOpen ? (
         <div className={styles.content}>
           <SettingsPage />
