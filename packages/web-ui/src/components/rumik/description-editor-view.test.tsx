@@ -417,3 +417,138 @@ describe("DescriptionEditorView collaboration", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 });
+
+describe("DescriptionEditorView after a collaboration ends", () => {
+  const props = (over: Partial<DescriptionEditorViewProps>): DescriptionEditorViewProps => ({
+    body: { rev: 7, content: doc("Loaded") },
+    onSave: vi.fn<DescriptionEditorViewProps["onSave"]>(async () => ({ status: "saved", rev: 12 })),
+    onReload: vi.fn(async () => undefined),
+    onNotify: vi.fn(),
+    ...over,
+  });
+
+  it("starts the next save from the newest stored revision, not the one loaded before OT", async () => {
+    const onCollabPort = vi.fn();
+    const onSave = vi.fn<DescriptionEditorViewProps["onSave"]>(async () => ({
+      status: "saved",
+      rev: 12,
+    }));
+    const { rerender } = render(<DescriptionEditorView {...props({ onCollabPort, onSave })} />);
+    const editor = await editable();
+    await waitFor(() => expect(onCollabPort).toHaveBeenCalledTimes(1));
+    const port = onCollabPort.mock.calls[0]?.[0] as DescriptionEditorPort;
+    // While OT ran, the stored body moved on to revision 11 and the session held that text.
+    rerender(
+      <DescriptionEditorView
+        {...props({ onCollabPort, onSave, body: { rev: 11, content: doc("Over OT") } })}
+      />,
+    );
+    act(() => {
+      port.getState();
+      port.dispatch(
+        port.getState().tr.insertText("Over OT", 1, port.getState().doc.content.size - 1),
+      );
+      port.rebase(doc("Over OT"));
+    });
+    expect(port.isDirty()).toBe(false);
+    expect(port.getLoaded()?.rev).toBe(11);
+
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.keyboard("!");
+    await act(async () => editor.blur());
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]?.[0].baseRev).toBe(11);
+  });
+
+  it("saves the text typed during the collaboration that never reached the server once it detaches", async () => {
+    const onSave = vi.fn<DescriptionEditorViewProps["onSave"]>(async () => ({
+      status: "saved",
+      rev: 8,
+    }));
+    const collab = (active: boolean) => ({
+      active,
+      flush: async () => "blocked" as const,
+      hasUnsynced: () => true,
+    });
+    const { rerender } = render(
+      <DescriptionEditorView {...props({ onSave, collab: collab(true) })} />,
+    );
+    const editor = await editable();
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.keyboard(" offline");
+    expect(onSave).not.toHaveBeenCalled();
+    rerender(<DescriptionEditorView {...props({ onSave, collab: collab(false) })} />);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]?.[0].baseRev).toBe(7);
+  });
+});
+
+describe("DescriptionEditorView ghost links", () => {
+  const ghostDoc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "See " },
+          { type: "wikiLink", attrs: { key: "Ghost Title", kind: "ghost", label: null } },
+        ],
+      },
+    ],
+  };
+  const ghost = () => document.querySelector('[data-wiki-link="Ghost Title"]') as HTMLElement;
+
+  it("lets a writer turn a ghost into a link to the doc made for it, and saves the text", async () => {
+    const onResolveGhostLink = vi.fn(async () => "DOC-9");
+    const { onSave } = setup({
+      body: { rev: 3, content: ghostDoc },
+      ariaLabel: "Doc body",
+      onResolveGhostLink,
+    });
+    await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    expect(ghost()).toHaveAttribute("data-kind", "ghost");
+
+    await userEvent.setup().click(ghost());
+
+    expect(onResolveGhostLink).toHaveBeenCalledWith("Ghost Title");
+    await waitFor(() => expect(document.querySelector('[data-wiki-link="DOC-9"]')).not.toBeNull());
+    expect(ghost()).toBeNull();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ baseRev: 3 });
+    expect(JSON.stringify(onSave.mock.calls[0]?.[0].content)).toContain('"key":"DOC-9"');
+    expect(JSON.stringify(onSave.mock.calls[0]?.[0].content)).not.toContain("ghost");
+  });
+
+  it("keeps a ghost as it is when no doc could be made", async () => {
+    const onResolveGhostLink = vi.fn(async () => null);
+    const { onSave } = setup({ body: { rev: 3, content: ghostDoc }, onResolveGhostLink });
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    await userEvent.setup().click(ghost());
+    await waitFor(() => expect(onResolveGhostLink).toHaveBeenCalledTimes(1));
+    expect(ghost()).not.toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a reader: read-only, or no way to resolve", async () => {
+    const onResolveGhostLink = vi.fn(async () => "DOC-9");
+    const readOnly = setup({
+      body: { rev: 3, content: ghostDoc },
+      readOnly: true,
+      onResolveGhostLink,
+    });
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    await userEvent.setup().click(ghost());
+    expect(onResolveGhostLink).not.toHaveBeenCalled();
+    expect(ghost()).not.toBeNull();
+    readOnly.unmount();
+
+    const { onSave } = setup({ body: { rev: 3, content: ghostDoc } });
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    await userEvent.setup().click(ghost());
+    expect(ghost()).not.toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});

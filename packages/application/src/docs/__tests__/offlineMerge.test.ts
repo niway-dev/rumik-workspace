@@ -156,6 +156,51 @@ describe("reconcileOfflineDraft", () => {
     expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
   });
 
+  describe("a draft that overlaps a live editing session the stored body has not caught up with", () => {
+    /** The stored body still holds the base (rev 1) while a session holds a teammate's edit. */
+    async function overlapping() {
+      const t = setup({ rev: 1, content: doc("a", "b", "c") });
+      await t.ready;
+      class Overlap extends Error {}
+      t.deps.saveBody = async () => {
+        throw new Overlap("The changes overlap");
+      };
+      t.deps.isConflict = () => false;
+      t.deps.isOverlap = (error) => error instanceof Overlap;
+      return t;
+    }
+
+    it("opens the conflict against the live document instead of failing", async () => {
+      const t = await overlapping();
+      t.deps.loadLiveBody = async () => ({ content: doc("a", "B edited by a teammate", "c") });
+      const result = await reconcileOfflineDraft(t.deps, "d1");
+      expect(result.status).toBe("conflict");
+      if (result.status !== "conflict") return;
+      expect(result.conflict.theirsRev).toBe(1);
+      expect(result.conflict.theirs).toEqual(doc("a", "B edited by a teammate", "c"));
+      expect(result.conflict.result.conflictCount).toBe(1);
+      expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
+    });
+
+    it("rethrows the overlap when there is no live document to show", async () => {
+      const t = await overlapping();
+      t.deps.loadLiveBody = async () => null;
+      await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow("The changes overlap");
+      expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
+    });
+
+    it("rethrows the overlap when the live document does not confirm a conflict", async () => {
+      const t = await overlapping();
+      t.deps.loadLiveBody = async () => ({ content: doc("a", "b", "c edited by a teammate") });
+      await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow("The changes overlap");
+    });
+
+    it("keeps rethrowing an overlap when the host cannot read the live document", async () => {
+      const t = await overlapping();
+      await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow("The changes overlap");
+    });
+  });
+
   it("treats a doc with no body yet as an empty one", async () => {
     const t = setup(null, { baseBodyRev: 0, baseContent: doc(""), draftContent: doc("first") });
     await t.ready;

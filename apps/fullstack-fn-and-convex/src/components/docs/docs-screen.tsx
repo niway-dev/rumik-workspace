@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { blocksOfDoc, docKey, extractOutline } from "@rumik/domain/docs";
+import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DescriptionEditorView,
@@ -37,6 +37,7 @@ import {
   createConvexDocCollabApi,
   issueKeyOf,
   isOtActive,
+  loadLiveOtBody,
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
@@ -136,12 +137,26 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       search.doc === undefined ? "skip" : { workspaceId, docId: search.doc },
     ),
   );
-  const doc = search.doc === undefined ? undefined : docQuery.data;
+  const isOnline = useOnline();
+  // Offline, a doc that was never opened has no live answer: the warm replica still lists it, and
+  // a doc with an offline draft can be edited from it (the draft proves the member could write).
+  const replicaDocId = search.doc ?? "";
+  const replicaDoc =
+    explorer.state === "ready"
+      ? explorer.docs.find((entry) => entry.id === replicaDocId)
+      : undefined;
+  const replicaDraft = useOfflineDraft(replicaDocId);
+  const doc =
+    search.doc === undefined
+      ? undefined
+      : (docQuery.data ??
+        (isOnline || replicaDoc === undefined
+          ? undefined
+          : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
 
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
-  const isOnline = useOnline();
   // The editor writes its typed text into the draft before the reconnect merge starts.
   const editorHandle = useRef<DescriptionEditorHandle>(null);
   const online = useSettledOnline(isOnline, editorHandle);
@@ -159,6 +174,24 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     (next: number) => setRevState({ key: editorKey ?? "", rev: next }),
     [editorKey],
   );
+  // What the editor reports of its live session, for the header's mode pill.
+  const [liveState, setLiveState] = useState<{
+    key: string;
+    active: boolean;
+    sessions: number;
+  } | null>(null);
+  const onLive = useCallback(
+    (next: { active: boolean; sessions: number }) =>
+      setLiveState((current) =>
+        current?.key === (editorKey ?? "") &&
+        current.active === next.active &&
+        current.sessions === next.sessions
+          ? current
+          : { key: editorKey ?? "", ...next },
+      ),
+    [editorKey],
+  );
+  const live = editorKey !== null && liveState?.key === editorKey ? liveState : null;
   const merge = useOfflineDocMerge({
     docId: search.doc ?? "",
     online,
@@ -197,6 +230,15 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         errorData(error)?.code === "CONFLICT" &&
         errorData(error)?.reason !== "MERGE_CONFLICT" &&
         errorData(error)?.reason !== "BASE_UNAVAILABLE",
+      // An overlap with a live session the stored body has not caught up with opens as a conflict.
+      isOverlap: (error) => errorData(error)?.reason === "MERGE_CONFLICT",
+      loadLiveBody: async (docId) => {
+        const live = await convex.query(api.docs.getDoc, { workspaceId, docId });
+        return loadLiveOtBody(
+          createConvexDocCollabApi(convex, { workspaceId, docId }),
+          live?.otSession?.epoch,
+        );
+      },
     },
   });
   const showConflicts = conflictsOpen && merge.conflictCount > 0 && search.tab === "editor";
@@ -228,7 +270,13 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           setConflictsOpen(false);
           void goDocs({ doc: search.doc, tab });
         }}
-        modePill={search.tab === "editor" && doc ? `Confluence · rev ${rev ?? 0}` : undefined}
+        modePill={
+          search.tab === "editor" && doc
+            ? live?.active === true
+              ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
+              : `Confluence · rev ${rev ?? 0}`
+            : undefined
+        }
         onShare={canShare ? () => setSharingFor(sharing ? null : editorKey) : undefined}
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
@@ -285,8 +333,10 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           doc={doc}
           explorer={explorer}
           inspectorOpen={inspectorOpen}
+          online={online}
           rev={rev}
           onRev={onRev}
+          onLive={onLive}
           handleRef={editorHandle}
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
@@ -321,7 +371,8 @@ function OrphanedDrafts() {
         link.href = url;
         link.download = `${docId}.md`;
         link.click();
-        URL.revokeObjectURL(url);
+        // WebKit starts the download after the click returns: revoking at once aborts it.
+        setTimeout(() => URL.revokeObjectURL(url), 1_000);
       }}
       onDiscard={(docId) => void actions.discard(docId)}
     />
@@ -329,6 +380,11 @@ function OrphanedDrafts() {
 }
 
 type DocViewData = NonNullable<FunctionReturnType<typeof api.docs.getDoc>>;
+
+/** The doc as the replica knows it, when the live read is not available (offline). */
+function replicaDocView(row: DocRow, canEdit: boolean) {
+  return { ...row, key: docKey(row.number), access: canEdit ? "write" : "view" };
+}
 
 function ShareHost(props: {
   workspaceId: string;
@@ -474,8 +530,10 @@ function DocEditor({
   doc,
   explorer,
   inspectorOpen,
+  online,
   rev,
   onRev,
+  onLive,
   handleRef,
   mergePending,
   mergeError,
@@ -488,8 +546,12 @@ function DocEditor({
   doc: DocViewData;
   explorer: ReturnType<typeof useDocsExplorer>;
   inspectorOpen: boolean;
+  /** Online once the typed text was written into the draft: `useSettledOnline` of the screen. */
+  online: boolean;
   rev: number | null;
   onRev(rev: number): void;
+  /** The live session as the header shows it. */
+  onLive(status: { active: boolean; sessions: number }): void;
   /** The editor's handle, shared with the screen so it can flush before a merge. */
   handleRef: RefObject<DescriptionEditorHandle | null>;
   /** Online with an offline draft not merged yet: the editor waits for the merge. */
@@ -504,7 +566,6 @@ function DocEditor({
   const actions = useDocsActions(workspaceId);
   const saveBody = useMutation(api.bodies.saveBody);
   const convexClient = useConvex();
-  const online = useOnline();
   const body = useQuery(
     convexQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id }),
   );
@@ -525,10 +586,14 @@ function DocEditor({
   const serverBody = body.data as { rev: number; content: unknown } | null | undefined;
   const loadedBodies = useLoadedBodies(serverBody);
   // Offline edits stay on screen until a reconnect merge publishes them.
+  // While the draft is still being read (`undefined`) nothing loads: the editor takes its first
+  // body once, and the server's copy would hide the offline text that is about to arrive.
   const bodyData =
-    draft === null || draft === undefined
-      ? serverBody
-      : { rev: draft.baseBodyRev, content: draft.draftContent };
+    draft === undefined
+      ? undefined
+      : draft === null
+        ? serverBody
+        : { rev: draft.baseBodyRev, content: draft.draftContent };
   const loadedRev = bodyData === undefined ? undefined : (bodyData?.rev ?? 0);
   useEffect(() => {
     if (loadedRev !== undefined && rev === null) onRev(loadedRev);
@@ -556,7 +621,7 @@ function DocEditor({
       doc.archivedAt === undefined &&
       online &&
       !mergePending &&
-      (draft === null || draft === undefined),
+      draft === null,
     otSessionEpoch: doc.otSession?.epoch,
     onDiverged: (edit) => {
       // The text typed alone could not be merged into what the others wrote: keep it as an offline
@@ -581,6 +646,9 @@ function DocEditor({
   const peers = (collab.presence?.members ?? []).map(
     (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
   );
+  const sessions = collab.presence?.sessions ?? 0;
+  const editing = Math.max(peers.length, sessions);
+  useEffect(() => onLive({ active: collab.active, sessions }), [onLive, collab.active, sessions]);
   const ownerName =
     (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
   const scopeLabel =
@@ -614,6 +682,37 @@ function DocEditor({
       if (done !== undefined) toast.success(done);
     } catch (error) {
       toast.error(errorMessage(error));
+    }
+  };
+
+  // A writer's click on `[[Ghost Title]]` links the doc of that title: one that exists (this
+  // doc's scope first), or a new one next to this doc. Readers get the ghost as muted text.
+  const resolveGhostLink = async (title: string): Promise<string | null> => {
+    const wanted = title.trim().toLowerCase();
+    const known =
+      explorer.state === "ready"
+        ? explorer.docs
+            .filter(
+              (entry) =>
+                entry.archivedAt === undefined && entry.title.trim().toLowerCase() === wanted,
+            )
+            .sort(
+              (a, b) =>
+                Number(b.scopeKey === doc.scopeKey) - Number(a.scopeKey === doc.scopeKey) ||
+                a.number - b.number,
+            )[0]
+        : undefined;
+    if (known !== undefined) return docKey(known.number);
+    try {
+      const created = await actions.createDocForLink({
+        scopeKey: doc.scopeKey,
+        ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
+        title,
+      });
+      return created.key;
+    } catch (error) {
+      toast.error(errorMessage(error));
+      return null;
     }
   };
 
@@ -729,6 +828,7 @@ function DocEditor({
             noun="doc"
             body={bodyData}
             readOnly={readOnlyBody}
+            onResolveGhostLink={canWrite && !readOnlyBody ? resolveGhostLink : undefined}
             editorHandleRef={handle}
             onCollabPort={setPort}
             collab={{
@@ -805,6 +905,9 @@ function DocEditor({
           outline={extractOutline(bodyData?.content)}
           revision={rev ?? 0}
           syncLabel={online ? "Online" : "Offline"}
+          presenceLabel={
+            editing > 1 ? `${editing} editing${collab.active ? " · live" : ""}` : "Solo"
+          }
           linkedIssues={linked.map((issue) => ({
             id: issue.id,
             key: issue.key,

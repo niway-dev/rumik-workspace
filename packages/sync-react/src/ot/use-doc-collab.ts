@@ -139,11 +139,15 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
       cancelled = true;
       const current = attached;
       attached = null;
-      session.current = null;
-      setActive(false);
-      // What was typed gets a short window to reach the server; the plugin goes after it, and the
-      // next attach waits for that.
-      if (current !== null) leaving.current = leave(current);
+      if (current === null) return;
+      // The collab plugin stays mounted until `leave` detaches it, which may wait for the unsent
+      // steps: `active` (and the session `flush`/`hasUnsynced` read) stay true meanwhile, so a solo
+      // save cannot run beside a mounted plugin. A newer attach starts after this one is done.
+      leaving.current = leave(current).then(() => {
+        if (session.current !== current) return;
+        session.current = null;
+        setActive(false);
+      });
     };
   }, [wantsOt, api, port]);
 

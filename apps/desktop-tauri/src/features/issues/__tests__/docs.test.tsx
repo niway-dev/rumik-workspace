@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,15 @@ vi.mock("@/features/settings/settings-page", () => ({
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  cache.clear();
+});
 
 const USER_SCOPE = "user:m1";
 const SCOPES = ["ws", "team:t1", "team:t2", USER_SCOPE];
@@ -209,5 +216,152 @@ describe("the spec doc picker in the desktop peek (AC10)", () => {
       fn: "issues:updateIssue",
       args: { workspaceId: WORKSPACE_ID, issueId: "i1", patch: { specDocId: "d1" } },
     });
+  });
+});
+
+const paragraphs = (...texts: string[]) => ({
+  type: "doc",
+  content: texts.map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })),
+});
+const bodyKey = (docId: string) =>
+  `${GET_BODY}|${JSON.stringify({ workspaceId: WORKSPACE_ID, rootKind: "doc", rootId: docId })}`;
+const docKeyOf = (docId: string) =>
+  `${GET_DOC}|${JSON.stringify({ workspaceId: WORKSPACE_ID, docId })}`;
+
+const openOnboarding = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+  await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+  const editor = await screen.findByRole("textbox", { name: "Doc body" });
+  await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+  return editor;
+};
+
+describe("offline docs on the desktop (AC11, AC12)", () => {
+  it("writes unblurred offline text into the draft on reconnect, then merges it three ways", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (...args: unknown[]) => {
+      void args;
+      return { rev: 5 };
+    });
+    const store = await seedDocs();
+    const view = await renderShell({ store, live, mutation });
+    const editor = await openOnboarding(user);
+
+    await act(async () => view.setStatus({ state: "offline" }));
+    // The server moved on while the member was offline: a second paragraph, rev 4.
+    cache.set(bodyKey("d1"), { rev: 4, content: paragraphs("Welcome", "Their line") });
+    // Typed offline and never blurred: only the reconnect flush can keep it.
+    await user.click(editor);
+    await user.keyboard("Offline ");
+    expect(await store.getOfflineDraft("d1")).toBeNull();
+    await act(async () => view.setStatus({ state: "idle" }));
+
+    await waitFor(() => {
+      const saves = mutation.mock.calls.filter(
+        ([ref]) => getFunctionName(ref as never) === getFunctionName(api.bodies.saveBody),
+      );
+      expect(saves).toHaveLength(1);
+    });
+    const [, args] = mutation.mock.calls.find(
+      ([ref]) => getFunctionName(ref as never) === getFunctionName(api.bodies.saveBody),
+    ) as unknown as [unknown, { baseRev: number; content: unknown }];
+    const text = JSON.stringify(args.content);
+    expect(args.baseRev).toBe(4);
+    expect(text).toContain("Offline");
+    expect(text).toContain("Welcome");
+    expect(text).toContain("Their line");
+    await waitFor(async () => expect(await store.getOfflineDraft("d1")).toBeNull());
+  });
+
+  it("keeps an offline draft that loads after the cached server body", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 3,
+      baseContent: paragraphs("Welcome"),
+      draftContent: paragraphs("Offline text"),
+      updatedAt: 1,
+    });
+    await renderShell({ store, live, status: { state: "offline" } });
+
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+
+    // The server body is cached from the start; the draft arrives a tick later (an async read).
+    const editor = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(editor).toHaveTextContent("Offline text"));
+    expect(editor).not.toHaveTextContent("Welcome");
+  });
+});
+
+describe("ghost links on the desktop (AC13)", () => {
+  const ghostBody = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "See " },
+          { type: "wikiLink", attrs: { key: "Ghost Title", kind: "ghost", label: null } },
+        ],
+      },
+    ],
+  };
+  const ghost = () => document.querySelector('[data-wiki-link="Ghost Title"]') as HTMLElement;
+  const names = (mutation: { mock: { calls: unknown[][] } }) =>
+    mutation.mock.calls.map(([ref]) => getFunctionName(ref as never));
+
+  it("converts [[Ghost Title]] into the key of the doc made for it, for a writer", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (ref: unknown) =>
+      getFunctionName(ref as never) === getFunctionName(api.docs.createDoc)
+        ? { docId: "d9", number: 9, key: "DOC-9", rev: 1 }
+        : { rev: 4 },
+    );
+    cache.set(bodyKey("d1"), { rev: 3, content: ghostBody });
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await openOnboarding(user);
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await user.click(ghost());
+
+    await waitFor(() => expect(names(mutation)).toContain(getFunctionName(api.bodies.saveBody)));
+    const create = mutation.mock.calls.find(
+      ([ref]) => getFunctionName(ref as never) === getFunctionName(api.docs.createDoc),
+    ) as unknown as [unknown, Record<string, unknown>];
+    expect(create[1]).toMatchObject({ scopeKey: "ws", title: "Ghost Title" });
+    const save = mutation.mock.calls.find(
+      ([ref]) => getFunctionName(ref as never) === getFunctionName(api.bodies.saveBody),
+    ) as unknown as [unknown, { content: unknown }];
+    expect(JSON.stringify(save[1].content)).toContain("DOC-9");
+    expect(JSON.stringify(save[1].content)).not.toContain("ghost");
+  });
+
+  it("leaves the ghost alone for a reader", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    cache.set(bodyKey("d1"), { rev: 3, content: ghostBody });
+    cache.set(docKeyOf("d1"), {
+      id: "d1",
+      key: "DOC-1",
+      title: "Onboarding",
+      status: "published",
+      scopeKey: "ws",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "view",
+    });
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await user.click(ghost());
+
+    expect(mutation).not.toHaveBeenCalled();
+    expect(ghost()).toHaveAttribute("data-kind", "ghost");
   });
 });

@@ -89,6 +89,33 @@ describe("useDocCollab", () => {
     expect(live.flush).toHaveBeenCalled();
   });
 
+  it("stays active while unsent steps get their window, and goes solo only once the plugin is detached", async () => {
+    const { api } = fakeApi();
+    let finishFlush: (result: "saved") => void = () => {};
+    const live = session();
+    live.flush = vi.fn(
+      () =>
+        new Promise<"saved">((resolve) => {
+          finishFlush = resolve;
+        }),
+    );
+    attach.mockResolvedValue(live);
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useDocCollab(options(api, { otSessionEpoch: 3, enabled })),
+      { initialProps: { enabled: true } },
+    );
+    await waitFor(() => expect(result.current.active).toBe(true));
+    // The device goes offline: the doc is no longer collaborative, but the plugin is still mounted.
+    rerender({ enabled: false });
+    await act(async () => {});
+    expect(live.flush).toHaveBeenCalled();
+    expect(live.detach).not.toHaveBeenCalled();
+    expect(result.current.active).toBe(true);
+    await act(async () => finishFlush("saved"));
+    await waitFor(() => expect(result.current.active).toBe(false));
+    expect(live.detach).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a failed attach", async () => {
     const { api } = fakeApi();
     attach.mockRejectedValue(new Error("boom"));

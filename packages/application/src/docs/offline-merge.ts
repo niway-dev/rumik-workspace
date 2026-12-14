@@ -45,6 +45,18 @@ export type OfflineMergeDeps = {
    * race, worth another attempt. An overlap with live editors is not one, and must return false.
    */
   isConflict(error: unknown): boolean;
+  /**
+   * True for the rejection `saveBody` raises when the draft overlaps what live editors wrote and
+   * the server saved nothing (a live session holds text the stored body does not have yet). The
+   * reconcile then asks {@link OfflineMergeDeps.loadLiveBody} for that text, so the overlap opens
+   * as a conflict to resolve instead of failing the same way on every reconnect.
+   */
+  isOverlap?(error: unknown): boolean;
+  /**
+   * The document the live editing session holds right now, or `null` when there is none. Only
+   * called after `isOverlap` answered true.
+   */
+  loadLiveBody?(docId: string): Promise<{ content: unknown } | null>;
 };
 
 /** Three versions of a doc and the blocks the merge could not decide. */
@@ -99,16 +111,18 @@ export async function reconcileOfflineDraft(
     const theirs = remote?.content ?? EMPTY_DOC;
 
     if (theirsRev === draft.baseBodyRev) {
-      const saved = await saveOrLose(deps, docId, theirsRev, draft.draftContent, theirs);
+      const saved = await saveOrOverlap(deps, draft, theirsRev, draft.draftContent, theirs);
       if (saved === "lost") continue;
+      if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
       await deps.store.deleteOfflineDraft(docId);
       return { status: "published", mode: "fast-forward", rev: saved.rev };
     }
 
     const merge = mergeDocuments(draft.baseContent, draft.draftContent, theirs);
     if (merge.status === "clean") {
-      const saved = await saveOrLose(deps, docId, theirsRev, merge.content, theirs);
+      const saved = await saveOrOverlap(deps, draft, theirsRev, merge.content, theirs);
       if (saved === "lost") continue;
+      if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
       await deps.store.deleteOfflineDraft(docId);
       return { status: "published", mode: "merged", rev: saved.rev };
     }
@@ -133,6 +147,30 @@ function conflictOf(
     theirs,
     result,
   };
+}
+
+/**
+ * {@link saveOrLose}, except that an overlap with a live session becomes a conflict: the draft is
+ * merged (three-way) against the session's own document, which the stored body may not have caught
+ * up with. Any other failure, or an overlap the session's text does not confirm, is rethrown.
+ */
+async function saveOrOverlap(
+  deps: OfflineMergeDeps,
+  draft: OfflineDocDraft,
+  baseRev: number,
+  content: unknown,
+  baseContent: unknown,
+): Promise<{ rev: number } | "lost" | { conflict: OfflineConflict }> {
+  try {
+    return await saveOrLose(deps, draft.docId, baseRev, content, baseContent);
+  } catch (error) {
+    if (deps.isOverlap?.(error) !== true || deps.loadLiveBody === undefined) throw error;
+    const live = await deps.loadLiveBody(draft.docId);
+    if (live === null) throw error;
+    const merge = mergeDocuments(draft.baseContent, draft.draftContent, live.content);
+    if (merge.status !== "conflict") throw error;
+    return { conflict: conflictOf(draft, baseRev, live.content, merge.result) };
+  }
 }
 
 async function saveOrLose(
