@@ -1,6 +1,6 @@
 ---
 title: Docs bank
-description: The Markdown dialect and round trip, and the Convex data model for documents (folders, docs, revisions, links, cross-team grants); no document UI yet
+description: The Markdown dialect and round trip, the Convex data model for documents, and the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker) on web and desktop
 lastVerified: 2026-12-13
 paths:
   - packages/markdown
@@ -10,6 +10,12 @@ paths:
   - packages/convex-api/convex/model/docBodies.ts
   - packages/convex-api/convex/lib/docGrants.ts
   - packages/convex-api/convex/lib/docNames.ts
+  - packages/domain/src/docs
+  - packages/sync-react/src/docs.ts
+  - packages/web-ui/src/components/rumik/docs
+  - apps/fullstack-fn-and-convex/src/components/docs
+  - apps/fullstack-fn-and-convex/src/lib/docs
+  - apps/desktop-tauri/src/features/docs
   - apps/fullstack-fn-and-convex/src/routes/dev/markdown.tsx
   - apps/fullstack-fn-and-convex/src/components/markdown-round-trip.tsx
 ---
@@ -133,6 +139,18 @@ Documents live in Convex next to issues and use the same machinery: scoped rows,
 - **Changesets.** A changeset op may target a doc (`targetKind: "doc"`; body as JSON text). It is stored and listed, but `publishChangeset` refuses a changeset with a doc op until layer 7.5.
 - **`DOC` is not an issue prefix.** `validateIssuePrefix` rejects `DOC` (and the other reserved words) when a workspace is created, so `[[DOC-5]]` always means the doc.
 
+## Docs workspace UI (Layer 7.2)
+
+The first document UI. It reads the replica (so the explorer, the title search and the Knowledge bank table work offline) and writes through live Convex mutations. The editor, bodies, sharing and publishing are online-only in this layer; offline doc drafts, live editing and the `.md` mirror are later layers.
+
+- **Replica v2 and `doc_search`.** `REPLICA_MIGRATIONS` step 2 adds the FTS5 table `doc_search` (title only, prefix match) and `doc_search_ids`. Every `ILocalStore` has `searchDocs(text)` (web SQLite core, Memory, RPC and the Rust store); `withBodyDrop` also drops a stale `docs` row's body. `useDocSearch` is the hook; `⌘K` is its only surface.
+- **Domain helpers (`@rumik/domain/docs`).** `buildExplorerSections` (the four trees), `compactTree` (the a/b path compaction), `filterTree`, `extractOutline` (headings of a body) and `specDocCandidates` (which docs an issue's team can read). Pure, no React.
+- **Hooks (`@rumik/sync-react`).** `useDocsExplorer({teamId?})` reads `docFolders`, `docs` and `docGrants` from the `ws`, `user:` and warm team scopes and answers `syncing` until the `ws` and `user:` cursors exist; `useDocSearch` returns hits `{id, number, key, title, scopeKey}`.
+- **Components (`@rumik/web-ui`, `rumik/docs/`).** `DocsExplorerSidebar` (256 px: back link, Inbox and Agents badges, `⌘K`, filter, a/b toggle, four sections), `DocsHeaderBar`, `DocPropertiesStrip`, `DocInspectorDrawer`, `DocSharePopover`, `KnowledgeBankTable`, `DocSearchDialog` and `IssueSpecDocPicker`. They hold no data access; each app wires them.
+- **Web routes.** `/w/$slug/docs` (Workspace Docs) and `/w/$slug/team/$teamKey/docs`, both with `?doc=<id>&tab=editor|table`. Under either route the global sidebar is replaced by the Docs Explorer; the global sidebar adds `Workspace Docs` and keeps one flat `Docs` entry per team.
+- **Desktop.** A `docs` tab location (`{kind: "docs", docId, tab}`) opened from a `Docs` sidebar entry; the explorer sits inside the tab, beside the same editor, table and share popover, over the sync provider's Convex client. The tab title is the doc's title.
+- **`Issue.specDocId`.** The issue peek (web and desktop) has a `Spec` field with `IssueSpecDocPicker`; it offers the workspace docs, the issue's own team's docs and the docs granted to that team, never a draft or another team's doc, and writes `specDocId` through `issues:updateIssue` (or the private draft).
+
 ## Wiki links, ghosts and frontmatter (`@rumik/markdown`, Layer 7.1)
 
 - `[[DOC-5]]`, `[[RMK-12]]` resolve to a doc or an issue by number; `[[Some Title]]` is a ghost link that keeps its title (the writer converts it when the doc exists). `./links` is a dependency-free export (`extractWikiLinks`, key parsing) so Convex can read links without loading the editor.
@@ -156,6 +174,13 @@ Documents live in Convex next to issues and use the same machinery: scoped rows,
 - **`DOC` is reserved by a dedicated validator:** `validateIssuePrefix` rejects `DOC` for new workspaces. Existing workspaces that already use `DOC` are not migrated; their `DOC-N` keys stay ambiguous until the owner renames the prefix. _Rejected:_ a silent rename. _Reopen when:_ a workspace with prefix `DOC` is found in production.
 - **Doc-link targets resolve through the writer's own reads:** a link to a doc or issue the writer cannot read stays dangling (ghost-like), so a backlink never reveals an unreadable row. _Rejected:_ resolving through the raw database. _Reopen when:_ links must resolve across teams a writer does not belong to.
 - **Output is canonical, not a copy of the input:** the serializer fixes the markers and spacing, so two writes of the same document are identical, and fixtures are written in that form. A hand-written file may change in whitespace and markers after its first save. _Rejected:_ preserving the original text byte for byte (needs a source map beside the JSON). _Reopen when:_ file diffs from the mirror turn out too noisy for the people who edit files.
+- **`doc_search` indexes titles only:** a title index is small, rebuilt from the synced `docs` row, and needs no body on the device (bodies are online-only). _Rejected:_ indexing bodies (they are not in the replica, and a body index would have to be fed by a download). _Reopen when:_ bodies are stored offline (the `.md` mirror layer) and people search by content.
+- **Docs are written through live mutations, not the sync write registry:** a doc's metadata and body need the server's conflict check and permission read, and the offline doc draft model is a later layer. The replica picks the change up from the feed, so the UI updates without a local optimistic row. _Rejected:_ adding the docs mutations to the outbox now (an offline create would need the numbering, folder and grant rules on the device). _Reopen when:_ offline doc drafts ship (layer 7.5).
+- **An open doc is read through the live `getDoc` and `getBody`, not the replica row:** `getDoc` returns the caller's `access` (`write`, `edit` or `view`), which the row cannot (grants and the admin read are server rules), and a doc granted from another team has no full row on the device. _Rejected:_ reading the open doc from the replica (wrong access for granted docs). _Reopen when:_ the replica carries the caller's access per doc.
+- **Inbox is the number of `in_review` docs and Agents is the number of unexpired issue leases:** both come from synced rows, so the badges work offline. _Rejected:_ a server count (needs a connection and a new query). _Reopen when:_ review needs an assignee or a queue per reviewer.
+- **Publish shows only on a draft:** `publishDoc` moves a `user:` draft to `ws` or a team, so the row is offered only where it can succeed; a published doc moves through `moveDoc`, which has no UI yet. _Rejected:_ a Publish control on every doc. _Reopen when:_ the move-between-scopes UI ships.
+- **Doc navigation lives in the URL (web) or the tab location (desktop):** `?doc=&tab=` makes a doc a link, so back, forward and a copied URL open it. _Rejected:_ component state (the doc is lost on a reload). _Reopen when:_ a doc needs several panes at once.
+- **A new folder is named in a small dialog on desktop and a `prompt` on web:** the Tauri webview has no `window.prompt`. _Rejected:_ `prompt` on desktop (it returns nothing there). _Reopen when:_ the web gets the same dialog and the folder tree gets inline rename.
 
 ## Gotchas
 
@@ -177,3 +202,6 @@ Documents live in Convex next to issues and use the same machinery: scoped rows,
 - **`docCounters` is created lazily:** the first `createDoc` of a workspace inserts its counter row, so a workspace that never made a doc has none.
 - **A `DOC`-prefixed workspace created before this layer keeps its prefix:** the issue keys and the doc keys then collide in `[[DOC-N]]` links; nothing migrates them.
 - **`/dev/markdown` is a 404 in a production build, on purpose:** run it with `bun run dev`. The screen is not in the production bundle (see The dev screen), so nothing there needs to be removed before a deploy.
+- **The desktop docs tab has no `⌘\` hide and no Share for granted docs offline:** the explorer is always shown inside the tab, and Share needs a connection. The web hides the explorer with `⌘\`.
+- **`doc_search` is empty for a doc whose row has not synced:** a doc created online appears in the title search once the feed delivers its row, so a search right after a create can miss it for a moment.
+- **A `Spec` picker for an issue in draft mode writes to the private draft:** the draft overlay carries `specDocId`, so the shown value is the drafted one until the draft is published.
