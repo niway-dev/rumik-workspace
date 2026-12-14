@@ -1,14 +1,14 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: { sync: "src/sync/index.ts" },
+  entry: { sync: "src/sync/index.ts", docs: "src/docs/index.ts" },
 
   exports: {
     devExports: true,
-    // A single entry is exported as ".", but every consumer imports "@rumik/application/sync".
+    // Every consumer imports a subpath ("@rumik/application/sync", ".../docs"), never ".".
     customExports: (exports) => {
       const { ".": entry, ...rest } = exports;
-      return { "./sync": entry, ...rest };
+      return entry === undefined ? rest : { "./sync": entry, ...rest };
     },
   },
   format: ["esm"],

@@ -18,11 +18,13 @@
   "module": "./dist/sync.mjs",
   "types": "./dist/sync.d.mts",
   "exports": {
+    "./docs": "./src/docs/index.ts",
     "./sync": "./src/sync/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
+      "./docs": "./dist/docs.mjs",
       "./sync": "./dist/sync.mjs",
       "./package.json": "./package.json"
     }
