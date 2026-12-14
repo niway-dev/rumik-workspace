@@ -267,7 +267,7 @@ export const submitSteps = guardedMutation({
 });
 
 /**
- * An incoming whole-body write (a resolved offline merge, a draft `Publish`, later an agent) against
+ * An incoming whole-body write (a resolved offline merge, a draft `Publish`, an agent's `docs.update`) against
  * an OT session: three-way merge `(base, incoming, current OT doc)`, then `current -> merged`
  * applied through `prosemirrorSync.transform` in this one mutation, as the smallest block
  * replacement so editors' unconfirmed steps rebase over it. A conflict writes nothing.
@@ -282,80 +282,102 @@ export const mergeIncoming = guardedMutation({
     /** The text the caller merged against, used only when `baseBodyRev` is no longer kept. */
     baseContent: v.optional(v.any()),
   },
-  handler: async (ctx, { docId, baseBodyRev, content, baseContent: suppliedBase }) => {
-    if (!Number.isInteger(baseBodyRev) || baseBodyRev < 0) {
-      throw appError("VALIDATION", "Invalid base revision", { field: "baseBodyRev" });
-    }
+  handler: async (ctx, { docId, baseBodyRev, content, baseContent }) => {
     const doc = await requireEditableDoc(ctx, docId);
-    if (doc.otSession === undefined) {
-      throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
-    }
-    const body = await bodyOf(ctx, doc.id);
-    let baseContent: unknown;
-    if (body !== null && body.rev === baseBodyRev) baseContent = JSON.parse(body.contentJson);
-    else if (baseBodyRev === 0) baseContent = EMPTY_DOC;
-    else {
-      const revision = await ctx.db
-        .query("docRevisions")
-        .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseBodyRev))
-        .first();
-      const payload =
-        revision === null
-          ? null
-          : await ctx.db
-              .query("docRevisionBodies")
-              .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
-              .first();
-      if (payload !== null) baseContent = JSON.parse(payload.contentJson);
-      else if (suppliedBase !== undefined) {
-        // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
-        // caller's own copy of the base is as good (the caller may write anything it can edit).
-        baseContent = suppliedBase;
-      } else {
-        throw appError("CONFLICT", "The base revision is no longer kept", {
-          reason: "BASE_UNAVAILABLE",
-          currentRev: body?.rev ?? 0,
-        });
-      }
-    }
-    let incoming: Node;
-    try {
-      incoming = Node.fromJSON(editorSchema, content);
-      incoming.check();
-    } catch {
-      throw appError("VALIDATION", "The content is not a valid document", { field: "content" });
-    }
-    if (
-      new TextEncoder().encode(JSON.stringify(incoming.toJSON())).byteLength > MAX_BODY_BYTES_OT
-    ) {
-      throw appError("VALIDATION", "The document is too large", { field: "content" });
-    }
-    let conflicts = 0;
-    const merged = await sync.transform(
-      ctx,
-      componentDocId(doc.id, doc.otSession.epoch),
-      editorSchema,
-      (current) => {
-        const result = mergeDocuments(baseContent, incoming.toJSON(), current.toJSON());
-        if (result.status === "conflict") {
-          conflicts = result.result.conflictCount;
-          return null;
-        }
-        return docDiffTransform(current, Node.fromJSON(editorSchema, result.content));
-      },
-    );
-    if (conflicts > 0) {
-      throw appError("CONFLICT", "The changes overlap", { reason: "MERGE_CONFLICT", conflicts });
-    }
-    const mergedJson = merged.toJSON() as unknown;
-    // Throwing rolls the whole mutation back, so an oversized merge is never written.
-    if (new TextEncoder().encode(JSON.stringify(mergedJson)).byteLength > MAX_BODY_BYTES_OT) {
-      throw appError("VALIDATION", "The merged document is too large", { field: "content" });
-    }
-    await extendSession(ctx, { ...doc, otSession: doc.otSession });
-    return { content: mergedJson };
+    return await mergeIntoOtSession(ctx, doc, {
+      baseBodyRev,
+      content,
+      ...(baseContent === undefined ? {} : { baseContent }),
+    });
   },
 });
+
+/**
+ * The body of `mergeIncoming`, for a caller that has already proved write access to `doc`: a member
+ * (`mergeIncoming`) or an agent (`agentDocs.updateDocForAgent`, Decision 12). Three-way merges
+ * `(base, incoming, current OT doc)` and applies `current -> merged` through `sync.transform` in
+ * the caller's mutation; a conflict throws `CONFLICT` (`MERGE_CONFLICT`) and writes nothing. Only a
+ * member becomes the session's `lastEditorId`: an agent is not a human editor.
+ */
+export async function mergeIntoOtSession(
+  ctx: MutationCtxLike,
+  doc: Doc<"docs">,
+  input: { baseBodyRev: number; content: unknown; baseContent?: unknown },
+): Promise<{ content: unknown }> {
+  const { baseBodyRev, content, baseContent: suppliedBase } = input;
+  if (!Number.isInteger(baseBodyRev) || baseBodyRev < 0) {
+    throw appError("VALIDATION", "Invalid base revision", { field: "baseBodyRev" });
+  }
+  if (doc.otSession === undefined) {
+    throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
+  }
+  const body = await bodyOf(ctx, doc.id);
+  let baseContent: unknown;
+  if (body !== null && body.rev === baseBodyRev) baseContent = JSON.parse(body.contentJson);
+  else if (baseBodyRev === 0) baseContent = EMPTY_DOC;
+  else {
+    const revision = await ctx.db
+      .query("docRevisions")
+      .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseBodyRev))
+      .first();
+    const payload =
+      revision === null
+        ? null
+        : await ctx.db
+            .query("docRevisionBodies")
+            .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+            .first();
+    if (payload !== null) baseContent = JSON.parse(payload.contentJson);
+    else if (suppliedBase !== undefined) {
+      // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
+      // caller's own copy of the base is as good (the caller may write anything it can edit).
+      baseContent = suppliedBase;
+    } else {
+      throw appError("CONFLICT", "The base revision is no longer kept", {
+        reason: "BASE_UNAVAILABLE",
+        currentRev: body?.rev ?? 0,
+      });
+    }
+  }
+  let incoming: Node;
+  try {
+    incoming = Node.fromJSON(editorSchema, content);
+    incoming.check();
+  } catch {
+    throw appError("VALIDATION", "The content is not a valid document", { field: "content" });
+  }
+  if (new TextEncoder().encode(JSON.stringify(incoming.toJSON())).byteLength > MAX_BODY_BYTES_OT) {
+    throw appError("VALIDATION", "The document is too large", { field: "content" });
+  }
+  let conflicts = 0;
+  const merged = await sync.transform(
+    ctx,
+    componentDocId(doc.id, doc.otSession.epoch),
+    editorSchema,
+    (current) => {
+      const result = mergeDocuments(baseContent, incoming.toJSON(), current.toJSON());
+      if (result.status === "conflict") {
+        conflicts = result.result.conflictCount;
+        return null;
+      }
+      return docDiffTransform(current, Node.fromJSON(editorSchema, result.content));
+    },
+  );
+  if (conflicts > 0) {
+    throw appError("CONFLICT", "The changes overlap", { reason: "MERGE_CONFLICT", conflicts });
+  }
+  const mergedJson = merged.toJSON() as unknown;
+  // Throwing rolls the whole mutation back, so an oversized merge is never written.
+  if (new TextEncoder().encode(JSON.stringify(mergedJson)).byteLength > MAX_BODY_BYTES_OT) {
+    throw appError("VALIDATION", "The merged document is too large", { field: "content" });
+  }
+  await extendSession(
+    ctx,
+    { ...doc, otSession: doc.otSession },
+    { writer: ctx.access.actor.kind === "member" },
+  );
+  return { content: mergedJson };
+}
 
 /**
  * Runs every 5 s while a session is live (and once more when it ends): reads the authoritative OT

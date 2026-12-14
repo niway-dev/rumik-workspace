@@ -192,6 +192,59 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     handlerName: "agentApi:projectsList",
     models: ["model/access:requireKeyScope", "model/agentTracker:listProjectsForAgent"],
   },
+  {
+    name: "docs.list",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.docsList,
+    handlerName: "agentApi:docsList",
+    models: ["model/access:requireKeyScope", "model/agentDocs:listDocsForAgent"],
+  },
+  {
+    name: "docs.get",
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.docsGet,
+    handlerName: "agentApi:docsGet",
+    models: ["model/access:requireKeyScope", "model/agentDocs:getDocForAgent"],
+  },
+  {
+    name: "docs.create",
+    kind: "write",
+    scope: "drafts:write",
+    handler: internal.agentApi.docsCreate,
+    handlerName: "agentApi:docsCreate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentDocs:createDocForAgent",
+    ],
+  },
+  {
+    name: "docs.update",
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.docsUpdate,
+    handlerName: "agentApi:docsUpdate",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentDocs:updateDocForAgent",
+    ],
+  },
+  {
+    name: "docs.publish",
+    kind: "write",
+    scope: "publish",
+    handler: internal.agentApi.docsPublish,
+    handlerName: "agentApi:docsPublish",
+    models: [
+      "model/access:requireKeyScope",
+      "model/shared:requireLogicalId",
+      "model/agentDocs:requireDocByKey",
+      "model/docs:publishAgentDoc",
+    ],
+  },
 ];
 
 /**

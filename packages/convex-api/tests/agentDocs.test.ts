@@ -1,0 +1,676 @@
+import { newLogicalId } from "@rumik/domain/scope";
+import { editorSchema } from "@rumik/markdown/schema";
+import { Node } from "@tiptap/pm/model";
+import { Transform } from "@tiptap/pm/transform";
+import presenceTest from "@convex-dev/presence/test";
+import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../convex/_generated/api";
+import { seedAgent } from "./agentHelpers";
+import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+
+// Layer 7.5 (AC15): `/agent/v1/docs.*` through the HTTP transport. The delegator is Alice (team A);
+// Bob (teams A and B) and Olivia (owner) write the human side. Risks 3, 11 and 14 of the spec.
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+type Json = Record<string, any>;
+type Scope = "read" | "drafts:write" | "publish" | "lease";
+
+async function call(t: TestConvex, name: string, key: string, body: unknown = {}) {
+  const response = await t.fetch(`/agent/v1/${name}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}` },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  const parsed = (text === "" ? {} : JSON.parse(text)) as Json;
+  // The envelope is `{ data }` on success and `{ error }` on failure: tests read the payload directly.
+  return { status: response.status, json: (parsed.data ?? parsed) as Json };
+}
+
+const doc = (...paragraphs: string[]) => ({
+  type: "doc",
+  content: paragraphs.map((text) => ({
+    type: "paragraph",
+    content: text === "" ? [] : [{ type: "text", text }],
+  })),
+});
+
+const stepsOf = (tr: Transform) => tr.steps.map((step) => JSON.stringify(step.toJSON()));
+
+/** The steps that append `text` as a new paragraph to `json`. */
+function appendParagraph(json: unknown, text: string): string[] {
+  const node = Node.fromJSON(editorSchema, json);
+  const tr = new Transform(node);
+  tr.insert(node.content.size, editorSchema.nodes.paragraph.create(null, editorSchema.text(text)));
+  return stepsOf(tr);
+}
+
+const ALL: Scope[] = ["read", "drafts:write", "publish", "lease"];
+
+async function setup(opts: { scopes?: Scope[]; teamIds?: string[]; personalScope?: boolean } = {}) {
+  const t = newTest();
+  prosemirrorSyncTest.register(t);
+  presenceTest.register(t);
+  const s = await seedWorkspace(t);
+  const w = { workspaceId: s.workspaceId };
+  const olivia = t.withIdentity(s.olivia.identity);
+  const alice = t.withIdentity(s.alice.identity);
+  const bob = t.withIdentity(s.bob.identity);
+  const agent = await seedAgent(t, {
+    workspaceId: s.workspaceId,
+    memberId: s.alice.memberId,
+    scopes: opts.scopes ?? ALL,
+    teamIds: opts.teamIds ?? [s.teamA],
+    ...(opts.personalScope === undefined ? {} : { personalScope: opts.personalScope }),
+  });
+  const scopeA = `team:${s.teamA}`;
+  const scopeB = `team:${s.teamB}`;
+  /** A human-made doc with a body; returns its id and `DOC-n` key. */
+  const create = async (
+    who: typeof alice,
+    scopeKey: string,
+    title: string,
+    ...paragraphs: string[]
+  ) => {
+    const docId = newLogicalId();
+    await who.mutation(api.docs.createDoc, {
+      ...w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey,
+      title,
+    });
+    if (paragraphs.length > 0) {
+      await who.mutation(api.bodies.saveBody, {
+        ...w,
+        operationId: newLogicalId(),
+        rootKind: "doc",
+        rootId: docId,
+        baseRev: 0,
+        content: doc(...paragraphs),
+      });
+    }
+    const view = await who.query(api.docs.getDoc, { ...w, docId });
+    return { docId, key: view!.key };
+  };
+  const grant = (who: typeof alice, docId: string, granteeTeamId: string, role: "view" | "edit") =>
+    who.mutation(api.docGrants.grantToTeam, {
+      ...w,
+      operationId: newLogicalId(),
+      grantId: newLogicalId(),
+      docId,
+      granteeTeamId,
+      role,
+    });
+  const body = (who: typeof alice, docId: string) =>
+    who.query(api.bodies.getBody, { ...w, rootKind: "doc", rootId: docId });
+  const run = (name: string, payload: unknown = {}, key = agent.key) => call(t, name, key, payload);
+  return { t, s, w, olivia, alice, bob, agent, scopeA, scopeB, create, grant, body, run };
+}
+
+describe("docs.list and docs.get (read scope, delegator + key teams + grants)", () => {
+  it("lists ws, the key's teams and active grants, never another team's doc or someone's draft", async () => {
+    const x = await setup();
+    const ws = await x.create(x.olivia, "ws", "Handbook", "ws body");
+    const a = await x.create(x.alice, x.scopeA, "Team A spec", "a body");
+    const b = await x.create(x.bob, x.scopeB, "Team B private", "b body");
+    const shared = await x.create(x.bob, x.scopeB, "Team B shared", "shared body");
+    await x.grant(x.bob, shared.docId, x.s.teamA, "view");
+    const draft = await x.create(x.alice, `user:${x.s.alice.memberId}`, "Alice's own draft");
+
+    const list = await x.run("docs.list");
+    expect(list.status).toBe(200);
+    const keys = list.json.docs.map((row: Json) => row.key);
+    expect(keys).toEqual([ws.key, a.key, shared.key]);
+    expect(keys).not.toContain(b.key);
+    expect(keys).not.toContain(draft.key);
+    const shape = list.json.docs.find((row: Json) => row.key === shared.key);
+    expect(shape).toMatchObject({ access: "view", live: false, teamKey: "TMB" });
+    expect(shape).not.toHaveProperty("otSession");
+
+    // The team B doc is not found (not forbidden): its existence is not disclosed.
+    const hidden = await x.run("docs.get", { key: b.key });
+    expect(hidden.status).toBe(404);
+    expect((await x.run("docs.get", { key: draft.key })).status).toBe(404);
+  });
+
+  it("cuts the list by the key's teamIds and the grant by the same intersection", async () => {
+    const x = await setup({ teamIds: [] });
+    const a = await x.create(x.alice, x.scopeA, "Team A spec", "a body");
+    const ws = await x.create(x.olivia, "ws", "Handbook", "ws body");
+    const shared = await x.create(x.bob, x.scopeB, "Shared", "shared body");
+    await x.grant(x.bob, shared.docId, x.s.teamA, "edit");
+    const list = await x.run("docs.list");
+    expect(list.json.docs.map((row: Json) => row.key)).toEqual([ws.key]);
+    expect((await x.run("docs.get", { key: a.key })).status).toBe(404);
+    expect((await x.run("docs.get", { key: shared.key })).status).toBe(404);
+  });
+
+  it("returns the body with bodyRev and the links, and hides a revoked grant at once", async () => {
+    const x = await setup();
+    const target = await x.create(x.alice, x.scopeA, "Target", "t");
+    const source = await x.create(x.bob, x.scopeB, "Source", "see");
+    await x.bob.mutation(api.bodies.saveBody, {
+      ...x.w,
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: source.docId,
+      baseRev: 1,
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "wikiLink", attrs: { key: target.key } }] },
+        ],
+      },
+    });
+    await x.grant(x.bob, source.docId, x.s.teamA, "view");
+    const got = await x.run("docs.get", { key: source.key });
+    expect(got.json).toMatchObject({ bodyRev: 2, doc: { key: source.key, access: "view" } });
+    expect(got.json.content).toMatchObject({ type: "doc" });
+    expect(got.json.links).toEqual([
+      expect.objectContaining({ targetKind: "doc", targetKey: target.key, targetId: target.docId }),
+    ]);
+
+    await x.bob.mutation(api.docGrants.revokeDocGrant, {
+      ...x.w,
+      docId: source.docId,
+      granteeTeamId: x.s.teamA,
+    });
+    expect((await x.run("docs.get", { key: source.key })).status).toBe(404);
+  });
+
+  it("pages in number order with a cursor and refuses a bad limit or cursor", async () => {
+    const x = await setup();
+    const made = [];
+    for (let i = 0; i < 5; i += 1) made.push(await x.create(x.alice, x.scopeA, `Doc ${i}`));
+    const first = await x.run("docs.list", { limit: 2 });
+    expect(first.json.docs.map((row: Json) => row.key)).toEqual([made[0]!.key, made[1]!.key]);
+    expect(first.json.nextCursor).not.toBeNull();
+    const second = await x.run("docs.list", { limit: 2, cursor: first.json.nextCursor });
+    expect(second.json.docs.map((row: Json) => row.key)).toEqual([made[2]!.key, made[3]!.key]);
+    const third = await x.run("docs.list", { limit: 2, cursor: second.json.nextCursor });
+    expect(third.json.docs.map((row: Json) => row.key)).toEqual([made[4]!.key]);
+    expect(third.json.nextCursor).toBeNull();
+    expect((await x.run("docs.list", { limit: 101 })).status).toBe(400);
+    expect((await x.run("docs.list", { cursor: "nope" })).status).toBe(400);
+  });
+
+  it("shows another draft of the delegator only with personalScope (agentMayRead)", async () => {
+    const own = await setup();
+    const draft = await own.create(own.alice, `user:${own.s.alice.memberId}`, "Mine", "private");
+    expect((await own.run("docs.list")).json.docs).toEqual([]);
+
+    const personal = await setup({ personalScope: true });
+    const seen = await personal.create(
+      personal.alice,
+      `user:${personal.s.alice.memberId}`,
+      "Mine",
+      "private",
+    );
+    const list = await personal.run("docs.list");
+    expect(list.json.docs.map((row: Json) => row.key)).toEqual([seen.key]);
+    expect(draft.key).toBeDefined();
+  });
+});
+
+describe("docs.create (drafts:write, publish for live)", () => {
+  it("creates a live team doc with a body for a publish key", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "Live spec",
+      scopeKey: x.scopeA,
+      body: { operationId: newLogicalId(), content: doc("hello") },
+    });
+    expect(created.status).toBe(200);
+    expect(created.json).toMatchObject({ draft: false, docId, bodyRev: 1 });
+    const row = await x.alice.query(api.docs.getDoc, { ...x.w, docId });
+    expect(row).toMatchObject({ scopeKey: x.scopeA, createdBy: { kind: "agent" } });
+    expect((await x.body(x.alice, docId))?.content).toEqual(doc("hello"));
+  });
+
+  it("makes a private draft without the publish scope, and for a ws target (never a ws row)", async () => {
+    const x = await setup({ scopes: ["read", "drafts:write"] });
+    const live = newLogicalId();
+    const forTeam = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: live,
+      title: "Wants a team",
+      scopeKey: x.scopeA,
+    });
+    expect(forTeam.json).toMatchObject({ draft: true });
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId: live }))?.scopeKey).toBe(
+      `user:${x.s.alice.memberId}`,
+    );
+
+    const publisher = await setup();
+    const wsDraft = newLogicalId();
+    const forWs = await publisher.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: wsDraft,
+      title: "Wants the workspace",
+      scopeKey: "ws",
+    });
+    expect(forWs.json).toMatchObject({ draft: true });
+    expect(
+      (await publisher.alice.query(api.docs.getDoc, { ...publisher.w, docId: wsDraft }))?.scopeKey,
+    ).toBe(`user:${publisher.s.alice.memberId}`);
+    const rows = await publisher.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_ws_scope", (q) =>
+          q.eq("workspaceId", publisher.s.workspaceId).eq("scopeKey", "ws"),
+        )
+        .collect(),
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("refuses a team outside the key and another member's drafts, and replays a retry", async () => {
+    const x = await setup();
+    const forB = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Not mine",
+      scopeKey: x.scopeB,
+    });
+    expect(forB.status).toBe(403);
+    const forBob = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Not mine",
+      scopeKey: `user:${x.s.bob.memberId}`,
+    });
+    expect(forBob.status).toBe(403);
+
+    const request = {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Once",
+      scopeKey: x.scopeA,
+    };
+    const first = await x.run("docs.create", request);
+    const retry = await x.run("docs.create", request);
+    expect(retry.status).toBe(200);
+    expect(retry.json).toMatchObject({ docId: request.docId, key: first.json.key });
+  });
+});
+
+describe("docs.update: direct writes, grants and the body revision", () => {
+  it("denies a direct ws write (properties and body) and a view grant, with reason agent for ws", async () => {
+    const x = await setup();
+    const ws = await x.create(x.olivia, "ws", "Handbook", "ws body");
+    const patch = await x.run("docs.update", {
+      key: ws.key,
+      operationId: newLogicalId(),
+      patch: { title: "Hacked" },
+    });
+    expect(patch.status).toBe(403);
+    expect(patch.json.error.data).toMatchObject({ reason: "agent" });
+    const body = await x.run("docs.update", {
+      key: ws.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("hacked") },
+    });
+    expect(body.status).toBe(403);
+    expect((await x.body(x.olivia, ws.docId))?.content).toEqual(doc("ws body"));
+
+    const shared = await x.create(x.bob, x.scopeB, "Shared", "s");
+    await x.grant(x.bob, shared.docId, x.s.teamA, "view");
+    const viewWrite = await x.run("docs.update", {
+      key: shared.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("nope") },
+    });
+    expect(viewWrite.status).toBe(403);
+  });
+
+  it("lets an edit grant change the body only", async () => {
+    const x = await setup();
+    const shared = await x.create(x.bob, x.scopeB, "Shared", "one");
+    await x.grant(x.bob, shared.docId, x.s.teamA, "edit");
+    const title = await x.run("docs.update", {
+      key: shared.key,
+      operationId: newLogicalId(),
+      patch: { title: "Renamed" },
+    });
+    expect(title.status).toBe(403);
+    const saved = await x.run("docs.update", {
+      key: shared.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("one", "two") },
+    });
+    expect(saved).toMatchObject({ status: 200, json: { bodyRev: 2 } });
+    const row = await x.bob.query(api.docs.getDoc, { ...x.w, docId: shared.docId });
+    expect(row?.title).toBe("Shared");
+  });
+
+  it("applies a patch and a body atomically, and a stale baseBodyRev changes nothing", async () => {
+    const x = await setup();
+    const spec = await x.create(x.alice, x.scopeA, "Spec", "one");
+    const ok = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      patch: { title: "Spec v2", tags: ["agent"] },
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("one", "two") },
+    });
+    expect(ok.json).toMatchObject({ bodyRev: 2 });
+    expect(ok.json.rev).toBeGreaterThan(1);
+    const row = await x.alice.query(api.docs.getDoc, { ...x.w, docId: spec.docId });
+    expect(row).toMatchObject({ title: "Spec v2", tags: ["agent"] });
+    expect((await x.body(x.alice, spec.docId))?.rev).toBe(2);
+
+    // A human saved in between: the agent's write at rev 2 is stale, and its patch rolls back too.
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.w,
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: spec.docId,
+      baseRev: 2,
+      content: doc("human"),
+    });
+    const stale = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      patch: { title: "Lost" },
+      body: { operationId: newLogicalId(), baseBodyRev: 2, content: doc("stale") },
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.json.error.data).toMatchObject({ currentRev: 3 });
+    const after = await x.alice.query(api.docs.getDoc, { ...x.w, docId: spec.docId });
+    expect(after?.title).toBe("Spec v2");
+    expect((await x.body(x.alice, spec.docId))?.content).toEqual(doc("human"));
+  });
+
+  it("refuses an empty update and an owner change (not in the patch)", async () => {
+    const x = await setup();
+    const spec = await x.create(x.alice, x.scopeA, "Spec", "one");
+    expect(
+      (await x.run("docs.update", { key: spec.key, operationId: newLogicalId() })).status,
+    ).toBe(400);
+    const owner = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      patch: { ownerMemberId: x.s.bob.memberId },
+    });
+    expect(owner.status).toBe(400);
+  });
+});
+
+describe("docs.update over a live OT session (3-way merge + transform, Decision 12)", () => {
+  async function liveDoc(x: Awaited<ReturnType<typeof setup>>) {
+    const spec = await x.create(x.alice, x.scopeA, "Live", "alpha", "beta");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, {
+      ...x.w,
+      docId: spec.docId,
+    });
+    return { ...spec, otEpoch };
+  }
+
+  it("merges a disjoint agent edit with what editors typed, in the editors' own log", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    // Editors appended a paragraph in OT; the stored body still has rev 1.
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("alpha", "beta"), "gamma"),
+    });
+    const view = await x.run("docs.get", { key: spec.key });
+    expect(view.json.doc.live).toBe(true);
+    expect(view.json.bodyRev).toBe(1);
+
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    expect(merged).toMatchObject({ status: 200, json: { merged: true } });
+    expect(merged.json).not.toHaveProperty("bodyRev");
+
+    // The merge is ordinary steps on top of the editors' version, so their clients rebase over it.
+    const steps = await x.alice.query(api.docsCollab.getSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 2,
+    });
+    expect(steps.steps.length).toBeGreaterThan(0);
+  });
+
+  it("materializes agent and human edits together and keeps the human's typing", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const spec = await liveDoc(x);
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("alpha", "beta"), "gamma"),
+    });
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    expect(merged.status).toBe(200);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await x.body(x.alice, spec.docId))?.content).toEqual(doc("ALPHA", "beta", "gamma"));
+  });
+
+  it("answers CONFLICT (MERGE_CONFLICT) and writes nothing when the same block changed on both sides", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    const edit = new Transform(Node.fromJSON(editorSchema, doc("alpha", "beta")));
+    edit.replaceWith(1, 6, editorSchema.text("HUMAN"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(edit),
+    });
+    const before = await x.alice.query(api.docsCollab.latestVersion, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+    });
+    const conflict = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      patch: { title: "Rolled back" },
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("AGENT", "beta") },
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.json.error.data).toMatchObject({ reason: "MERGE_CONFLICT" });
+    expect(
+      await x.alice.query(api.docsCollab.latestVersion, {
+        ...x.w,
+        docId: spec.docId,
+        otEpoch: spec.otEpoch,
+      }),
+    ).toBe(before);
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId: spec.docId }))?.title).toBe(
+      "Live",
+    );
+  });
+
+  it("uses the supplied baseContent when the base revision is no longer kept", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    const unknown = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 77, content: doc("ALPHA", "beta") },
+    });
+    expect(unknown.status).toBe(409);
+    expect(unknown.json.error.data).toMatchObject({ reason: "BASE_UNAVAILABLE" });
+    const supplied = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: {
+        operationId: newLogicalId(),
+        baseBodyRev: 77,
+        baseContent: doc("alpha", "beta"),
+        content: doc("ALPHA", "beta"),
+      },
+    });
+    expect(supplied.json).toMatchObject({ merged: true });
+  });
+
+  it("does not make the agent the session's last editor", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId: spec.docId });
+    await x.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", spec.docId))
+        .first();
+      await ctx.db.patch(row!._id, {
+        otSession: { ...row!.otSession!, activeUntil: 0, lastEditorId: x.s.bob.memberId },
+      });
+    });
+    await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    const row = await x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", spec.docId))
+        .first(),
+    );
+    expect(row?.otSession?.lastEditorId).toBe(x.s.bob.memberId);
+  });
+});
+
+describe("docs.publish (publish scope; team only, never ws)", () => {
+  async function draftOf(x: Awaited<ReturnType<typeof setup>>) {
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "Proposal",
+      body: { operationId: newLogicalId(), content: doc("draft text") },
+    });
+    // A human comments on the draft: it must not survive the publish.
+    return { docId, key: created.json.key as string };
+  }
+
+  it("publishes the agent's own draft to a team it writes, restarting the body at rev 1", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    const operationId = newLogicalId();
+    const published = await x.run("docs.publish", {
+      key: draft.key,
+      operationId,
+      toScopeKey: x.scopeA,
+    });
+    expect(published.status).toBe(200);
+    expect(published.json.otEpoch).toBe(1);
+    const row = await x.alice.query(api.docs.getDoc, { ...x.w, docId: draft.docId });
+    expect(row).toMatchObject({ scopeKey: x.scopeA });
+    expect(await x.body(x.bob, draft.docId)).toMatchObject({ rev: 1 });
+    // Bob (team A) reads it; a retry is a replay, not a second publish.
+    expect((await x.bob.query(api.docs.getDoc, { ...x.w, docId: draft.docId }))?.scopeKey).toBe(
+      x.scopeA,
+    );
+    const retry = await x.run("docs.publish", {
+      key: draft.key,
+      operationId,
+      toScopeKey: x.scopeA,
+    });
+    expect(retry).toMatchObject({ status: 200, json: { otEpoch: 1 } });
+  });
+
+  it("refuses ws and a team outside the key, with reason agent for ws", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    const ws = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: "ws",
+    });
+    expect(ws.status).toBe(403);
+    expect(ws.json.error.data).toMatchObject({ reason: "agent" });
+    const other = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: x.scopeB,
+    });
+    expect([403, 404]).toContain(other.status);
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId: draft.docId }))?.scopeKey).toBe(
+      `user:${x.s.alice.memberId}`,
+    );
+  });
+
+  it("publishes only a draft this agent made, and needs the publish scope", async () => {
+    const x = await setup();
+    const human = await x.create(x.alice, `user:${x.s.alice.memberId}`, "Alice's draft", "mine");
+    const notMine = await x.run("docs.publish", {
+      key: human.key,
+      operationId: newLogicalId(),
+      toScopeKey: x.scopeA,
+    });
+    expect(notMine.status).toBe(404);
+    const team = await x.create(x.alice, x.scopeA, "Already live", "x");
+    const live = await x.run("docs.publish", {
+      key: team.key,
+      operationId: newLogicalId(),
+      toScopeKey: x.scopeA,
+    });
+    expect(live.status).toBe(400);
+
+    const drafts = await setup({ scopes: ["read", "drafts:write"] });
+    const draft = await draftOf(drafts);
+    const refused = await drafts.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: drafts.scopeA,
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.json.error.data).toMatchObject({ reason: "scope" });
+  });
+
+  it("flushes a live session of the draft into the body before it publishes", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    // The delegator keeps the agent's draft open in two tabs: an OT session on a `user:` doc.
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, {
+      ...x.w,
+      docId: draft.docId,
+    });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: draft.docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("draft text"), "typed live"),
+    });
+    const published = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: x.scopeA,
+    });
+    expect(published.status).toBe(200);
+    const body = await x.body(x.bob, draft.docId);
+    expect(JSON.stringify(body?.content)).toContain("typed live");
+    expect(body?.rev).toBe(1);
+  });
+});

@@ -1,9 +1,22 @@
 import { v } from "convex/values";
+import { flushOtSession, mergeIntoOtSession } from "./docsCollab";
 import { agentMutation, agentQuery } from "./lib/agentGuard";
 import { requireRouteScope } from "./lib/agentRoutes";
 import { appError } from "./lib/errors";
 import type { Access } from "./lib/guard";
-import { statusCategoryValidator } from "./lib/validators";
+import { docStatusValidator, statusCategoryValidator } from "./lib/validators";
+import {
+  createDocForAgent,
+  getDocForAgent,
+  listDocsForAgent,
+  requireDocByKey,
+  updateDocForAgent,
+  type AgentDocCreateResult,
+  type AgentDocDetail,
+  type AgentDocPage,
+  type AgentDocUpdateResult,
+} from "./model/agentDocs";
+import { publishAgentDoc } from "./model/docs";
 import {
   appendAgentDraftOp,
   createIssueForAgent,
@@ -322,5 +335,109 @@ export const projectsList = agentQuery({
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "projects.list");
     return await listProjectsForAgent(ctx, ctx.access, args);
+  },
+});
+
+// ---- Docs (Layer 7.5, Decision 12). `docs.list` and `docs.get` read what the key's teams, the
+// `docGrants` of those teams and the agent's own drafts open; the writes never touch `ws`.
+
+/** A page of the docs the key can read, in `DOC-<number>` order. */
+export const docsList = agentQuery({
+  args: {
+    cursor: v.optional(v.string()),
+    limit: v.optional(v.number()),
+    scopeKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<AgentDocPage> => {
+    requireRouteScope(ctx.access, "docs.list");
+    return await listDocsForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** One doc by key (`DOC-12`): metadata, body as ProseMirror JSON with `bodyRev`, readable links. */
+export const docsGet = agentQuery({
+  args: { key: v.string() },
+  handler: async (ctx, args): Promise<AgentDocDetail> => {
+    requireRouteScope(ctx.access, "docs.get");
+    return await getDocForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** A live team doc with the `publish` scope, else a private draft the agent owns. Never `ws`. */
+export const docsCreate = agentMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    title: v.string(),
+    scopeKey: v.optional(v.string()),
+    folderId: v.optional(v.string()),
+    icon: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    status: v.optional(docStatusValidator),
+    body: v.optional(v.object({ operationId: v.string(), content: v.any() })),
+  },
+  handler: async (ctx, args): Promise<AgentDocCreateResult> => {
+    requireRouteScope(ctx.access, "docs.create");
+    requireLogicalId(args.operationId, "operationId");
+    if (args.body !== undefined) requireLogicalId(args.body.operationId, "body.operationId");
+    return await createDocForAgent(ctx as WriteCtx, ctx.access, args);
+  },
+});
+
+const docPatch = v.object({
+  title: v.optional(v.string()),
+  icon: v.optional(nullableString),
+  status: v.optional(docStatusValidator),
+  tags: v.optional(v.array(v.string())),
+});
+
+/** Properties and/or the body (ProseMirror JSON read at `baseBodyRev`); merged into a live session. */
+export const docsUpdate = agentMutation({
+  args: {
+    key: v.string(),
+    operationId: v.string(),
+    patch: v.optional(docPatch),
+    body: v.optional(
+      v.object({
+        operationId: v.string(),
+        baseBodyRev: v.number(),
+        content: v.any(),
+        baseContent: v.optional(v.any()),
+      }),
+    ),
+  },
+  handler: async (ctx, args): Promise<AgentDocUpdateResult> => {
+    requireRouteScope(ctx.access, "docs.update");
+    requireLogicalId(args.operationId, "operationId");
+    if (args.body !== undefined) requireLogicalId(args.body.operationId, "body.operationId");
+    return await updateDocForAgent(ctx as WriteCtx, ctx.access, args, {
+      merge: (doc, input) => mergeIntoOtSession(ctx, doc, input),
+    });
+  },
+});
+
+/** Publishes a draft this agent created to a team its key writes (never `ws`). */
+export const docsPublish = agentMutation({
+  args: {
+    key: v.string(),
+    operationId: v.string(),
+    toScopeKey: v.string(),
+    folderId: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ rev: number; otEpoch: number }> => {
+    requireRouteScope(ctx.access, "docs.publish");
+    requireLogicalId(args.operationId, "operationId");
+    const doc = await requireDocByKey(ctx, ctx.access, args.key);
+    return await publishAgentDoc(
+      ctx as WriteCtx,
+      ctx.access,
+      {
+        operationId: args.operationId,
+        docId: doc.id,
+        toScopeKey: args.toScopeKey,
+        ...(args.folderId === undefined ? {} : { folderId: args.folderId }),
+      },
+      { beforeWrite: () => flushOtSession(ctx, doc.id) },
+    );
   },
 });
