@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import type { ConflictResolver, MarkdownCodec } from "@rumik/domain/docs";
-import { SyncContextProvider, useOfflineDocMerge } from "../index";
+import { SyncContextProvider, useOfflineDocMerge, useSettledOnline } from "../index";
 
 const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...texts: string[]) => ({ type: "doc", content: texts.map(para) });
@@ -16,7 +16,8 @@ const codec: MarkdownCodec = {
   toMarkdown: textOf,
   toBlocks: (markdown) => {
     if (markdown === "!!bad") throw new Error("not supported");
-    return markdown === "" ? [] : markdown.split("\n\n").map(para);
+    // Like the real codec: an empty Markdown string is one empty paragraph, not no block.
+    return markdown === "" ? [{ type: "paragraph" }] : markdown.split("\n\n").map(para);
   },
 };
 
@@ -208,5 +209,126 @@ describe("useOfflineDocMerge", () => {
       theirs: "B theirs again",
     });
     expect(result.current.publishError).toMatch(/teammate saved/);
+  });
+  it("keeping a deletion deletes the block, and blank text is no block", async () => {
+    const { store, wrapper } = harness();
+    // Mine deleted `B`; theirs edited it.
+    await store.putOfflineDraft(draft(doc("A")));
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B theirs") }),
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    expect(result.current.hunks.find((h) => h.kind === "conflict")).toMatchObject({ mine: "" });
+    act(() => result.current.resolve(0, { source: "mine", text: "" }));
+    await act(() => result.current.publish());
+    expect(saveBody).toHaveBeenCalledWith({ docId: "d1", baseRev: 2, content: doc("A") });
+  });
+
+  it("an edited resolution that is blank deletes the block too", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft(draft(doc("A", "B mine")));
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B theirs") }),
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    act(() => result.current.resolve(0, { source: "edited", text: "  \n" }));
+    await act(() => result.current.publish());
+    expect(saveBody).toHaveBeenCalledWith({ docId: "d1", baseRev: 2, content: doc("A") });
+  });
+
+  it("drops the conflict of the previous doc when another doc opens", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft(draft(doc("A", "B mine")));
+    const { result, rerender } = renderHook(
+      ({ docId }: { docId: string }) =>
+        useOfflineDocMerge({
+          docId,
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B theirs") }),
+            saveBody: vi.fn(),
+            isConflict: () => false,
+          },
+        }),
+      { wrapper, initialProps: { docId: "d1" } },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    rerender({ docId: "d2" });
+    expect(result.current.conflictCount).toBe(0);
+    expect(result.current.hunks).toEqual([]);
+    rerender({ docId: "d1" });
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+  });
+
+  it("reports a reconcile that failed and retries on demand", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft(draft(doc("A", "B edited")));
+    let fail = true;
+    const saveBody = vi.fn(async () => ({ rev: 2 }));
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => {
+              if (fail) throw new Error("Network down");
+              return { rev: 1, content: doc("A", "B") };
+            },
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.reconcileError).toBe("Network down"));
+    fail = false;
+    await act(() => result.current.reconcile());
+    await waitFor(() => expect(saveBody).toHaveBeenCalled());
+    expect(result.current.reconcileError).toBeUndefined();
+  });
+});
+
+describe("useSettledOnline", () => {
+  it("waits for the editor to flush before it reports the connection", async () => {
+    let release: () => void = () => {};
+    const flush = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    const editor = { current: { flush } };
+    const { result, rerender } = renderHook(
+      ({ online }: { online: boolean }) => useSettledOnline(online, editor),
+      { initialProps: { online: false } },
+    );
+    expect(result.current).toBe(false);
+    rerender({ online: true });
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe(false);
+    await act(async () => release());
+    await waitFor(() => expect(result.current).toBe(true));
   });
 });

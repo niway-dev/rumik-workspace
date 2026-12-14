@@ -126,8 +126,10 @@ impl AdeStore {
         if let (Some(preset), Some(path)) = (config.preset, config.binary_path.as_deref()) {
             validate_binary(preset, path)?;
         }
+        // The lock covers the write: two saves at once would share one temporary file.
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         write_config(&self.path, &config).map_err(|e| AdeError::Io(e.to_string()))?;
-        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = config.clone();
+        *cache = config.clone();
         Ok(config)
     }
 }
@@ -154,9 +156,9 @@ fn write_config(path: &Path, config: &AdeConfig) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-/// The binary must be an absolute path to an executable file named like the preset's CLI.
-/// A renderer that is compromised can then point the command at the member's `claude` and
-/// nothing else.
+/// The binary must be an absolute path to an executable file whose name is the preset's CLI
+/// (`claude`, `claude.exe`). A compromised renderer cannot then pick an arbitrary program by
+/// name, though it can still point at any executable file that carries that name.
 pub fn validate_binary(preset: AdePreset, path: &str) -> Result<PathBuf, AdeError> {
     let invalid = |message: &str| AdeError::InvalidBinary(message.to_string());
     let path = PathBuf::from(path);
@@ -236,6 +238,14 @@ fn inside_repository(path: &Path) -> bool {
 /// Kills the child and everything it started: on Unix the child leads its own process group,
 /// so a grandchild that inherited the pipes cannot keep a run alive past its timeout.
 fn kill_tree(child: &mut std::process::Child) {
+    kill_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Kills the process group the child leads (Unix only; Windows has no job object here, so a
+/// grandchild that outlives its parent there is not reached).
+fn kill_group(child: &std::process::Child) {
     #[cfg(unix)]
     {
         let pid = child.id() as libc::pid_t;
@@ -245,8 +255,8 @@ fn kill_tree(child: &mut std::process::Child) {
             libc::kill(-pid, libc::SIGKILL);
         }
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(not(unix))]
+    let _ = child;
 }
 
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
@@ -266,6 +276,8 @@ pub fn run_cli(
     command
         .args(args)
         .current_dir(&sandbox.0)
+        // The inherited `PWD` would still name the repository the app was launched from.
+        .env("PWD", &sandbox.0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -302,7 +314,11 @@ pub fn run_cli(
             break None;
         }
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => {
+                // A grandchild that kept the pipes open would hold the readers past the timeout.
+                kill_group(&child);
+                break Some(status);
+            }
             Ok(None) => {}
             Err(e) => {
                 outcome = Some(AdeError::Io(e.to_string()));
@@ -347,7 +363,8 @@ pub fn run_cli(
 }
 
 /// Reads at most `cap` bytes. When the stream holds more it raises `overflow` and stops, and
-/// the caller kills the child.
+/// the caller kills the child. Without an `overflow` flag the rest is read and dropped, so the
+/// child never meets a closed pipe.
 fn read_capped(stream: Option<impl Read>, cap: usize, overflow: Option<&AtomicBool>) -> Vec<u8> {
     let Some(mut stream) = stream else {
         return Vec::new();
@@ -363,8 +380,8 @@ fn read_capped(stream: Option<impl Read>, cap: usize, overflow: Option<&AtomicBo
                 if n > room {
                     if let Some(flag) = overflow {
                         flag.store(true, Ordering::Release);
+                        return buffer;
                     }
-                    return buffer;
                 }
             }
         }

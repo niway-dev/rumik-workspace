@@ -4,6 +4,7 @@ import { commands, type AdeConfig } from "@/bindings";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";
+import { ADE_CONFIG_CHANGED } from "@/features/docs/use-ade-resolver";
 import styles from "./settings.module.css";
 
 type AdeApi = {
@@ -49,6 +50,7 @@ export function AdeSettingsCard({ api = tauriAdeApi }: { api?: AdeApi }) {
       const next = await api.set(preset, binaryPath);
       setConfig(next);
       setPath(next.binaryPath ?? "");
+      window.dispatchEvent(new Event(ADE_CONFIG_CHANGED));
     } catch (error) {
       setFailure(typeof error === "string" ? error : t("ade.saveFailed"));
     }

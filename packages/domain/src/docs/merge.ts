@@ -271,6 +271,16 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
     start: Math.min(...members.map((index) => (regions[index] as Region).bs)),
     end: Math.max(...members.map((index) => (regions[index] as Region).be)),
   });
+  // A moved block widens its group to the span between its two ends, which hides the insertion
+  // point at one end: two inserts at the same anchor still collide, so compare the regions too.
+  const touchesAnchor = (first: number[], second: number[]): boolean =>
+    first.some((left) =>
+      second.some((right) => {
+        const l = regions[left] as Region;
+        const r = regions[right] as Region;
+        return overlaps({ start: l.bs, end: l.be }, { start: r.bs, end: r.be });
+      }),
+    );
   const membersOf = (): Map<number, number[]> => {
     const groups = new Map<number, number[]>();
     regions.forEach((_, index) => {
@@ -288,7 +298,8 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
         const second = groups[b] as [number, number[]];
         if (
           find(first[0]) !== find(second[0]) &&
-          overlaps(intervalOf(first[1]), intervalOf(second[1]))
+          (overlaps(intervalOf(first[1]), intervalOf(second[1])) ||
+            touchesAnchor(first[1], second[1]))
         ) {
           union(first[0], second[0]);
           changed = true;

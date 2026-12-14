@@ -140,6 +140,16 @@ describe("mergeBlocks: golden cases", () => {
     expect(keepMine.status === "resolved" ? texts(keepMine.blocks) : []).toEqual(texts(mine));
   });
 
+  it("a block moved to an anchor where the other side inserts: conflict, not a silent merge", () => {
+    const small = [p("A"), p("B"), p("C")];
+    // Mine moves `C` to the top; theirs inserts `Z` at the top.
+    const found = conflicts(small, [p("C"), p("A"), p("B")], [p("Z"), p("A"), p("B"), p("C")]);
+    expect(found.length).toBeGreaterThan(0);
+    // The same at the end of the doc: mine moves `A` to the end, theirs appends `Z`.
+    const atEnd = conflicts(small, [p("B"), p("C"), p("A")], [p("A"), p("B"), p("C"), p("Z")]);
+    expect(atEnd.length).toBeGreaterThan(0);
+  });
+
   it("insert versus insert at the same anchor with different content: conflict", () => {
     const mine = [h("Plan"), p("alpha"), p("mine note"), p("beta"), p("gamma"), p("delta")];
     const theirs = [h("Plan"), p("alpha"), p("their note"), p("beta"), p("gamma"), p("delta")];

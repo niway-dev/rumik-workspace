@@ -21,8 +21,30 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+/// `run_cli`, retried while the script is still open for writing in a thread that forked at the
+/// same moment (`ETXTBSY`): a test artifact of writing the binary right before running it.
+fn run_cli_retry(
+    binary: &Path,
+    args: &[&str],
+    prompt: &str,
+    timeout: Duration,
+    max_stdout: usize,
+) -> Result<String, AdeError> {
+    let mut last = None;
+    for _ in 0..50 {
+        match run_cli(binary, args, prompt, timeout, max_stdout) {
+            Err(AdeError::Io(message)) if message.contains("busy") => {
+                last = Some(AdeError::Io(message));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other,
+        }
+    }
+    Err(last.unwrap())
+}
+
 fn run(binary: &Path, args: &[&str], prompt: &str) -> Result<String, AdeError> {
-    run_cli(
+    run_cli_retry(
         binary,
         args,
         prompt,
@@ -89,7 +111,7 @@ fn a_run_past_the_timeout_is_killed() {
     let dir = temp_dir();
     let binary = script(&dir, "cli", "exec sleep 30");
     let started = Instant::now();
-    let err = run_cli(&binary, &[], "x", Duration::from_millis(200), 1024).unwrap_err();
+    let err = run_cli_retry(&binary, &[], "x", Duration::from_millis(200), 1024).unwrap_err();
     assert!(matches!(err, AdeError::Timeout), "{err:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -100,7 +122,7 @@ fn a_grandchild_holding_the_pipes_does_not_outlive_the_timeout() {
     // The shell forks a sleeper that inherits stdout, then waits for it.
     let binary = script(&dir, "cli", "sleep 30 &\nwait");
     let started = Instant::now();
-    let err = run_cli(&binary, &[], "x", Duration::from_millis(200), 1024).unwrap_err();
+    let err = run_cli_retry(&binary, &[], "x", Duration::from_millis(200), 1024).unwrap_err();
     assert!(matches!(err, AdeError::Timeout), "{err:?}");
     assert!(
         started.elapsed() < Duration::from_secs(5),
@@ -108,12 +130,37 @@ fn a_grandchild_holding_the_pipes_does_not_outlive_the_timeout() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_grandchild_left_behind_by_a_finished_cli_does_not_hold_the_run() {
+    let dir = temp_dir();
+    // The CLI answers and exits at once, leaving a sleeper that still holds the pipes.
+    let binary = script(&dir, "cli", "sleep 30 &\necho done");
+    let started = Instant::now();
+    let out = run_cli_retry(&binary, &[], "x", Duration::from_secs(20), 1024).unwrap();
+    assert_eq!(out.trim(), "done");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_chatty_stderr_never_closes_the_pipe_on_the_cli() {
+    let dir = temp_dir();
+    // 40 KiB on stderr is past the 8 KiB kept for messages; the CLI must still finish and answer.
+    let binary = script(
+        &dir,
+        "cli",
+        "head -c 40000 /dev/zero | tr '\\0' 'e' >&2\necho fine",
+    );
+    let out = run_cli_retry(&binary, &[], "x", Duration::from_secs(10), 1024).unwrap();
+    assert_eq!(out.trim(), "fine");
+}
+
 #[test]
 fn output_past_the_cap_is_refused_and_the_child_is_killed() {
     let dir = temp_dir();
     let binary = script(&dir, "cli", "yes x");
     let started = Instant::now();
-    let err = run_cli(&binary, &[], "x", Duration::from_secs(10), 4096).unwrap_err();
+    let err = run_cli_retry(&binary, &[], "x", Duration::from_secs(10), 4096).unwrap_err();
     assert!(matches!(err, AdeError::OutputTooLarge), "{err:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -122,7 +169,7 @@ fn output_past_the_cap_is_refused_and_the_child_is_killed() {
 fn output_at_the_cap_is_kept() {
     let dir = temp_dir();
     let binary = script(&dir, "cli", "head -c 4096 /dev/zero | tr '\\0' 'a'");
-    let out = run_cli(&binary, &[], "x", Duration::from_secs(5), 4096).unwrap();
+    let out = run_cli_retry(&binary, &[], "x", Duration::from_secs(5), 4096).unwrap();
     assert_eq!(out.len(), 4096);
 }
 

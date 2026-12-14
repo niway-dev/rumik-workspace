@@ -5,19 +5,27 @@ import { createClaudeResolver } from "./ade-conflict-resolver";
 
 const claude = createClaudeResolver((prompt) => commands.adeRun(prompt));
 
+/** Fired by the Settings card after it saved the config, so an open Docs screen re-reads it. */
+export const ADE_CONFIG_CHANGED = "rumik:ade-config-changed";
+
 /** The resolver the member configured in Settings, or `undefined` while none is. */
 export function useAdeResolver(): ConflictResolver | undefined {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let live = true;
-    commands
-      .adeGetConfig()
-      .then(
-        (config) => live && setEnabled(config.preset === "claude" && config.binaryPath !== null),
-      )
-      .catch(() => live && setEnabled(false));
+    const read = () => {
+      commands
+        .adeGetConfig()
+        .then(
+          (config) => live && setEnabled(config.preset === "claude" && config.binaryPath !== null),
+        )
+        .catch(() => live && setEnabled(false));
+    };
+    read();
+    window.addEventListener(ADE_CONFIG_CHANGED, read);
     return () => {
       live = false;
+      window.removeEventListener(ADE_CONFIG_CHANGED, read);
     };
   }, []);
   return enabled ? claude : undefined;

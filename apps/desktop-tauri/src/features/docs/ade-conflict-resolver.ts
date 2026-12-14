@@ -14,7 +14,13 @@ export function createClaudeResolver(run: (prompt: string) => Promise<string>): 
     id: "claude",
     label: "Resolve with Claude",
     async resolve(input: ConflictBlockInput, options?: { signal?: AbortSignal }) {
-      const output = await run(buildResolverPrompt(input));
+      let output: string;
+      try {
+        output = await run(buildResolverPrompt(input));
+      } catch (error) {
+        // Tauri rejects with the bare string the Rust core returned (timeout, output cap, exit).
+        throw error instanceof Error ? error : new Error(String(error));
+      }
       // The process cannot be recalled, but a stale answer is never shown: the caller aborted.
       if (options?.signal?.aborted) throw new Error("The request was cancelled.");
       return output;

@@ -74,4 +74,12 @@ describe("export-before-purge guard for offline doc drafts", () => {
     expect(await store.getOfflineDraft("d1")).not.toBeNull();
     expect((await engine.listOrphanedDrafts()).map((d) => d.docId)).toEqual(["d1"]);
   });
+
+  it("lists no orphan before the first sync wrote the access state", async () => {
+    const { store, engine } = setup();
+    await store.putOfflineDraft(draft("d1", "team:B"));
+
+    expect(await store.getAccessState()).toBeNull();
+    expect(await engine.listOrphanedDrafts()).toEqual([]);
+  });
 });

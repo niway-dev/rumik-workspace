@@ -20,7 +20,7 @@ export type ResolverOutput = string;
 export type ConflictResolutionProposal = { summary: string[]; markdown: string; blocks: Block[] };
 
 export interface ConflictResolver {
-  /** Stable id of the resolver (`claude`, `codex`, `opencode`). */
+  /** Stable id of the resolver (`claude` is the only preset that ships). */
   readonly id: string;
   /** What the button says (`Resolve with Claude`). */
   readonly label: string;

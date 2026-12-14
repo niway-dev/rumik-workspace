@@ -244,7 +244,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   /** Drafts of scopes the member no longer holds: their text exists nowhere else. */
   async function listOrphanedDrafts(): Promise<OfflineDocDraft[]> {
-    const held = new Set((await store.getAccessState())?.scopes ?? []);
+    // Before the first sync wrote the access state nothing is known, so nothing is orphaned yet.
+    const access = await store.getAccessState();
+    if (access === null) return [];
+    const held = new Set(access.scopes);
     return (await store.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
   }
 

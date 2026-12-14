@@ -80,13 +80,14 @@ export type {
 export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
 export {
+  useLoadedBodies,
   useOfflineDraft,
   useOfflineDraftActions,
   useOfflineDrafts,
   useOrphanedDrafts,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
-export { useOfflineDocMerge } from "./offline-doc-merge";
+export { useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
 export type {
   ConflictHunkView,
   ConflictProposalView,

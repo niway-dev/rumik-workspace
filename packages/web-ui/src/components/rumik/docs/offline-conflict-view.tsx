@@ -165,12 +165,21 @@ export type OfflineConflictViewProps = {
   onDiscardDraft?(): void;
 };
 
-function Version({ title, text }: { title: string; text: string }) {
+function Version({
+  title,
+  text,
+  emptyLabel = "(deleted)",
+}: {
+  title: string;
+  text: string;
+  /** What an empty version means here: a deleted block, or a block that did not exist yet. */
+  emptyLabel?: string;
+}) {
   return (
     <div {...stylex.props(styles.column)}>
       <span {...stylex.props(styles.columnTitle)}>{title}</span>
       {text === "" ? (
-        <p {...stylex.props(styles.text, styles.empty)}>(deleted)</p>
+        <p {...stylex.props(styles.text, styles.empty)}>{emptyLabel}</p>
       ) : (
         <pre {...stylex.props(styles.text)}>{text}</pre>
       )}
@@ -215,11 +224,13 @@ function ConflictHunk({
         )}
       </div>
       <div {...stylex.props(styles.columns)}>
-        <Version title="Base" text={hunk.base} />
+        <Version title="Base" text={hunk.base} emptyLabel="(nothing)" />
         <Version title="Your offline draft" text={hunk.mine} />
         <Version title="Team head" text={hunk.theirs} />
       </div>
-      {resolution === undefined ? null : <Version title="Result" text={resolution.text} />}
+      {resolution === undefined ? null : (
+        <Version title="Result" text={resolution.text} emptyLabel="(block removed)" />
+      )}
       <div {...stylex.props(styles.actions)}>
         <Button
           size="sm"
