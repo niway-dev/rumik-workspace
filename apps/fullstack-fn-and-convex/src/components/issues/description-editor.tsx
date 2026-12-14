@@ -26,8 +26,11 @@ export function DescriptionEditor({ workspaceId, issueId, warm, readOnly = false
 
   return (
     <DescriptionEditorView
+      // The editor loads one body for its whole life: a stale copy is shown read-only, and the
+      // fresh one mounts a new editor instead of being ignored.
+      key={body.stale ? "stale" : "fresh"}
       body={body.data}
-      readOnly={readOnly}
+      readOnly={readOnly || body.stale}
       onNotify={(message, kind) => (kind === "error" ? toast.error(message) : toast(message))}
       onSave={async ({ content, baseRev }) => {
         try {

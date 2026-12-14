@@ -10,7 +10,7 @@ import type {
   OutboxItemDto,
   RejectedItemDto,
 } from "../bindings";
-import { TauriLocalStore } from "./tauri-local-store";
+import { ReplicaIpcError, TauriLocalStore, toReplicaIpcError } from "./tauri-local-store";
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
@@ -282,5 +282,36 @@ describe("TauriLocalStore", () => {
     const store = await TauriLocalStore.open(freshProfile());
 
     await expect(store.listRows("issues")).rejects.toThrow("rev");
+  });
+
+  it("rejects with a ReplicaIpcError that carries the typed code of the rejected DTO", async () => {
+    clearMocks();
+    mockIPC((cmd) => {
+      if (cmd === "replica_open") return "k";
+      // Tauri rejects an invoke with the serialized DTO, a plain object and not an Error.
+      return Promise.reject({ code: "BUSY", message: "database is locked" });
+    });
+    const store = await TauriLocalStore.open(freshProfile());
+
+    const failure = await store.getCursors().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ReplicaIpcError);
+    expect(failure).toMatchObject({
+      name: "ReplicaIpcError",
+      code: "BUSY",
+      message: "database is locked",
+    });
+  });
+
+  it("types an open failure too, and keeps any other error as it is", async () => {
+    clearMocks();
+    mockIPC(() => Promise.reject({ code: "NEWER_SCHEMA", message: "newer" }));
+    await expect(TauriLocalStore.open(freshProfile())).rejects.toMatchObject({
+      code: "NEWER_SCHEMA",
+    });
+
+    const plain = new Error("plain");
+    expect(toReplicaIpcError(plain)).toBe(plain);
+    expect(toReplicaIpcError("text")).toBe("text");
+    expect(toReplicaIpcError({ message: "no code" })).toEqual({ message: "no code" });
   });
 });

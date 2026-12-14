@@ -11,7 +11,12 @@ import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { createConvexSyncTransport, type ConvexSyncClient } from "@rumik/infra-sync";
 import { SyncContextProvider, useSyncStatus } from "@rumik/sync-react";
-import { TauriLocalStore, type ReplicaProfile } from "@/infrastructure/tauri-local-store";
+import {
+  ReplicaIpcError,
+  TauriLocalStore,
+  type ReplicaErrorCode,
+  type ReplicaProfile,
+} from "@/infrastructure/tauri-local-store";
 import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
@@ -36,6 +41,23 @@ function inOrder<T>(task: () => Promise<T>): Promise<T> {
 }
 
 type Live = { store: ReplicaStore; engine: SyncEngine };
+
+/** What the person can do about a replica that would not open, by the code Rust reported. */
+function failureGuidance(failure: Error): string {
+  const code: ReplicaErrorCode | null = failure instanceof ReplicaIpcError ? failure.code : null;
+  switch (code) {
+    case "NEWER_SCHEMA":
+      return "This local data was written by a newer version of Rumik. Update the app to open it.";
+    case "BUSY":
+      return "The local data is in use by another process. Close other Rumik windows, then try again.";
+    case "FULL":
+      return "The disk is full. Free some space, then try again.";
+    case "CORRUPT":
+      return "The local data file is damaged. Sign out to remove it; your changes already synced are safe on the server.";
+    default:
+      return "Try again. If it keeps failing, sign out to remove the local data and sign in again.";
+  }
+}
 
 const ConvexClientContext = createContext<ConvexSyncClient | null>(null);
 
@@ -175,7 +197,7 @@ export function DesktopSyncProvider({
       <div className={styles.center}>
         <Card title="Could not open your local data">
           <p role="alert">{failure.message}</p>
-          <p>This local data was written by a newer version of Rumik. Update the app to open it.</p>
+          <p>{failureGuidance(failure)}</p>
           <Button variant="primary" onClick={onSignOut}>
             Sign out
           </Button>

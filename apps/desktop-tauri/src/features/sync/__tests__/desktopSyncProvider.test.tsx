@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { DesktopSyncProvider } from "../desktop-sync-provider";
 
 const created = vi.hoisted(() => ({ args: [] as Record<string, unknown>[] }));
@@ -76,6 +77,45 @@ function renderProvider(props: Partial<Parameters<typeof DesktopSyncProvider>[0]
 }
 
 describe("desktop sync provider", () => {
+  it("tells a newer-schema replica from the other open failures", async () => {
+    const newer = renderProvider({
+      openStore: async () => {
+        throw new ReplicaIpcError("NEWER_SCHEMA", "Replica was written by a newer version");
+      },
+    });
+    expect(await screen.findByText(/newer version of Rumik/)).toBeInTheDocument();
+    newer.unmount();
+
+    const cases = [
+      ["BUSY", /in use by another process/],
+      ["FULL", /disk is full/],
+      ["CORRUPT", /damaged/],
+      ["DB", /Try again/],
+    ] as const;
+    for (const [code, guidance] of cases) {
+      const view = renderProvider({
+        openStore: async () => {
+          throw new ReplicaIpcError(code, `replica failed: ${code}`);
+        },
+      });
+      expect(await screen.findByText(`replica failed: ${code}`)).toBeInTheDocument();
+      expect(screen.getByText(guidance)).toBeInTheDocument();
+      expect(screen.queryByText(/newer version of Rumik/)).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("shows the generic guidance for an error that is not a typed replica error", async () => {
+    renderProvider({
+      openStore: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+    expect(screen.getByText(/Try again/)).toBeInTheDocument();
+    expect(screen.queryByText(/newer version of Rumik/)).toBeNull();
+  });
+
   it("opens one store and starts one engine under StrictMode", async () => {
     const { engine } = fakeEngine();
     const openStore = vi.fn(async () => fakeStore());
@@ -96,7 +136,7 @@ describe("desktop sync provider", () => {
     );
     expect(await screen.findByText("inside")).toBeInTheDocument();
     expect(openStore).toHaveBeenCalledTimes(1);
-    expect(engine.start).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(engine.start).toHaveBeenCalledTimes(1));
   });
 
   it("stops the engine and waits for its round before closing the store, and never clears it", async () => {

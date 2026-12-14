@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import { SyncContextProvider } from "@rumik/sync-react";
+import { sessionOverOpenBody } from "@/components/issues/__tests__/replicaFixtures";
 
 const live = { data: undefined as unknown, refetch: vi.fn(), args: undefined as unknown };
 vi.mock("@tanstack/react-query", () => ({
@@ -16,21 +17,21 @@ vi.mock("@tanstack/react-query", () => ({
 
 import { useIssueBody } from "./use-issue-body";
 
+// `useSyncExternalStore` needs the same snapshot until something changes.
+const IDLE_STATUS = { state: "idle", pending: 0, rejected: 0, skippedOps: 0, lastSyncedAt: null };
+
 function setup(engine: Partial<Record<"openBody" | "syncOnce", ReturnType<typeof vi.fn>>>) {
-  const full = {
+  const full: Record<string, unknown> & { openBody: ReturnType<typeof vi.fn> } = {
     subscribe: () => () => {},
-    getStatus: () => ({
-      state: "idle",
-      pending: 0,
-      rejected: 0,
-      skippedOps: 0,
-      lastSyncedAt: null,
-    }),
+    getStatus: () => IDLE_STATUS,
     stop: () => {},
     openBody: vi.fn(async () => null),
     syncOnce: vi.fn(async () => {}),
     ...engine,
   };
+  full.openBodySession = sessionOverOpenBody(
+    full as unknown as { openBody: (id: string) => Promise<unknown> },
+  );
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SyncContextProvider engine={full as unknown as SyncEngine} store={new MemoryLocalStore()}>
       {children}
@@ -132,9 +133,10 @@ describe("useIssueBody", () => {
         engine={
           {
             subscribe: () => () => {},
-            getStatus: () => ({}),
+            getStatus: () => IDLE_STATUS,
             stop: () => {},
             openBody: async () => null,
+            openBodySession: () => ({ close: () => {} }),
           } as unknown as SyncEngine
         }
         store={store}

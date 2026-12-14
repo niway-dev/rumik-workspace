@@ -140,6 +140,13 @@ export type RejectedItemDto = {
 	rejectedAt: number | null,
 };
 
+/**
+ *  What a failed replica command sends the webview: a stable `code` to branch on and a
+ *  human `message`. SQLite failures the user can act on (a locked or full disk, a damaged
+ *  file) get their own code; every other database failure is `DB`.
+ */
+export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "NEWER_SCHEMA"; message: string } | { code: "BUSY"; message: string } | { code: "FULL"; message: string } | { code: "CORRUPT"; message: string } | { code: "DB"; message: string } | { code: "IO"; message: string } | { code: "JSON"; message: string } | { code: "INVALID"; message: string };
+
 /**  A root whose hydration is done (`hydrated`) or still pending. */
 export type RootKeyDto = {
 	rootKind: string,

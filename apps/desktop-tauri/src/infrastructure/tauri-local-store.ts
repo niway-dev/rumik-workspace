@@ -12,7 +12,52 @@ import {
   type LocalRowDto,
   type OutboxItemDto,
   type RejectedItemDto,
+  type ReplicaErrorDto,
 } from "../bindings";
+
+/** The stable code of a failed replica command (`ReplicaErrorDto`'s `code`). */
+export type ReplicaErrorCode = ReplicaErrorDto["code"];
+
+/**
+ * A replica command that failed. Tauri rejects an `invoke` with the serialized `ReplicaErrorDto`
+ * (a plain object, not an `Error`), so the adapter converts it: callers get a real `Error` with a
+ * `code` they can branch on (`NEWER_SCHEMA`, `BUSY`, `FULL`, `CORRUPT`, ...).
+ */
+export class ReplicaIpcError extends Error {
+  override readonly name = "ReplicaIpcError";
+  constructor(
+    readonly code: ReplicaErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function isReplicaErrorDto(value: unknown): value is ReplicaErrorDto {
+  if (typeof value !== "object" || value === null || value instanceof Error) return false;
+  const { code, message } = value as { code?: unknown; message?: unknown };
+  return typeof code === "string" && typeof message === "string";
+}
+
+/** A rejected `ReplicaErrorDto` becomes a `ReplicaIpcError`; anything else is returned as it is. */
+export function toReplicaIpcError(error: unknown): unknown {
+  return isReplicaErrorDto(error) ? new ReplicaIpcError(error.code, error.message) : error;
+}
+
+/** Every command of `native` rejects with a `ReplicaIpcError` instead of the raw DTO. */
+function withTypedErrors(native: ReplicaCommands): ReplicaCommands {
+  const wrapped: Record<string, unknown> = {};
+  for (const [name, command] of Object.entries(native)) {
+    wrapped[name] = async (...args: unknown[]) => {
+      try {
+        return await (command as (...a: unknown[]) => unknown)(...args);
+      } catch (error) {
+        throw toReplicaIpcError(error);
+      }
+    };
+  }
+  return wrapped as ReplicaCommands;
+}
 
 /** The subset of the generated bindings this adapter needs, injectable for tests. */
 export type ReplicaCommands = Pick<
@@ -120,22 +165,23 @@ function toBatchDto(batch: LocalBatch): LocalBatchDto {
  * side returned from `replicaOpen` travels with every call.
  */
 export class TauriLocalStore implements ILocalStore {
+  private readonly native: ReplicaCommands;
+
   private constructor(
-    private readonly native: ReplicaCommands,
+    native: ReplicaCommands,
     private readonly key: string,
-  ) {}
+  ) {
+    this.native = native;
+  }
 
   /** Opens (creating if needed) the replica of one profile and returns its store. */
   static async open(
     profile: ReplicaProfile,
     native: ReplicaCommands = commands,
   ): Promise<TauriLocalStore> {
-    const key = await native.replicaOpen(
-      profile.deploymentUrl,
-      profile.userId,
-      profile.workspaceId,
-    );
-    return new TauriLocalStore(native, key);
+    const typed = withTypedErrors(native);
+    const key = await typed.replicaOpen(profile.deploymentUrl, profile.userId, profile.workspaceId);
+    return new TauriLocalStore(typed, key);
   }
 
   /** Drops the connection (not the file). Not part of `ILocalStore`. */

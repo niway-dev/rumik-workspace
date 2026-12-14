@@ -39,6 +39,36 @@ export const issueRow = (id: string, number: number | null, extra: Record<string
     number === null ? 0 : 1,
   );
 
+/**
+ * A body session over the fake's `openBody`: the tests keep scripting `openBody`, and the session
+ * delivers its answer as a fresh body or its rejection as an error, once, unless closed first.
+ */
+export function sessionOverOpenBody(engine: { openBody: (id: string) => Promise<unknown> }) {
+  return vi.fn(
+    (
+      rootId: string,
+      handlers: {
+        onData(event: { body: unknown; stale: boolean }): void;
+        onError?(error: unknown): void;
+      },
+    ) => {
+      let open = true;
+      engine.openBody(rootId).then(
+        (body) => open && handlers.onData({ body, stale: false }),
+        (error: unknown) => open && handlers.onError?.(error),
+      );
+      return {
+        close: () => {
+          open = false;
+        },
+      };
+    },
+  );
+}
+
+// `useSyncExternalStore` needs the same snapshot until something changes.
+const IDLE_STATUS = { state: "idle", pending: 0, rejected: 0, skippedOps: 0, lastSyncedAt: null };
+
 /** A fake engine over a real store: `emit` is what the engine does after a write or a round. */
 export function fakeEngine() {
   const listeners = new Set<() => void>();
@@ -47,20 +77,16 @@ export function fakeEngine() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    getStatus: () => ({
-      state: "idle",
-      pending: 0,
-      rejected: 0,
-      skippedOps: 0,
-      lastSyncedAt: null,
-    }),
+    getStatus: () => IDLE_STATUS,
     write: vi.fn(async () => {}),
     openBody: vi.fn(async () => null),
+    openBodySession: undefined as unknown,
     syncOnce: vi.fn(async () => {}),
     dismissRejected: vi.fn(async () => {}),
     start: () => {},
     stop: () => {},
   };
+  engine.openBodySession = sessionOverOpenBody(engine);
   return {
     engine: engine as unknown as SyncEngine & { write: ReturnType<typeof vi.fn> },
     emit: () => act(() => listeners.forEach((listener) => listener())),

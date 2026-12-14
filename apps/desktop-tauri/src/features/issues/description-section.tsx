@@ -22,42 +22,48 @@ type Loaded = DescriptionBody | null | undefined | "unavailable";
 
 const isShown = (body: Loaded): boolean => body !== undefined && body !== "unavailable";
 
+type LoadedBody = { id: string; body: Loaded; stale: boolean };
+
 /**
- * The body of one issue: the local row when fresh, a fetch when online and stale (engine rules).
- * A body that is known to exist but was never stored is `"unavailable"`, never `null`: an editor
- * started from an empty document would let a save overwrite the real one.
+ * The body of one issue as an engine session: the local row when fresh; when it is stale and the
+ * connection is up, the fetch gets 150 ms to replace it before the stale copy is shown (`stale`,
+ * read-only, until the fresh one arrives). A body that is known to exist but was never stored is
+ * `"unavailable"`, never `null`: an editor started from an empty document would let a save
+ * overwrite the real one.
  */
-function useIssueBody(issueId: string, online: boolean): Loaded {
+function useIssueBody(issueId: string, online: boolean): { body: Loaded; stale: boolean } {
   const { engine } = useSyncEngine();
-  const [state, setState] = useState<{ id: string; body: Loaded }>({
-    id: issueId,
-    body: undefined,
-  });
+  const [state, setState] = useState<LoadedBody>({ id: issueId, body: undefined, stale: false });
   useEffect(() => {
-    let current = true;
-    engine
-      .openBody(issueId)
-      .catch(() => "unavailable" as const)
-      .then((body) => {
-        if (!current) return;
-        // A body already on screen stays: a later read that fails (the connection dropped, and a
-        // save dropped the stored copy) must not unmount the editor and the text typed in it.
+    const session = engine.openBodySession(issueId, {
+      onData: ({ body, stale }) =>
+        // A body already on screen is only replaced by a fresh one: a stale answer (the connection
+        // dropped and the session reopened) must not turn the editor read-only under typed text.
         setState((previous) =>
-          body === "unavailable" && previous.id === issueId && isShown(previous.body)
+          stale && previous.id === issueId && isShown(previous.body)
             ? previous
-            : { id: issueId, body },
-        );
-      });
-    return () => {
-      current = false;
-    };
+            : { id: issueId, body, stale },
+        ),
+      // A body already on screen stays: a later read that fails (the connection dropped, and a
+      // save dropped the stored copy) must not unmount the editor and the text typed in it.
+      onError: () =>
+        setState((previous) =>
+          previous.id === issueId && isShown(previous.body)
+            ? previous
+            : { id: issueId, body: "unavailable", stale: false },
+        ),
+    });
+    return () => session.close();
     // A body that was not on this device is asked for again when the connection returns; the
-    // read also re-runs on a drop, where a body already shown is kept (above).
+    // session also restarts on a drop, where a body already shown is kept (above).
   }, [engine, issueId, online]);
-  return state.id === issueId ? state.body : undefined;
+  return state.id === issueId
+    ? { body: state.body, stale: state.stale }
+    : { body: undefined, stale: false };
 }
 
 const OFFLINE_NOTICE = "You're offline. The description is read-only until you reconnect.";
+const STALE_NOTICE = "Updating the description. It is read-only until it is current.";
 const NO_WORKSPACE_NOTICE =
   "The workspace is not available right now. The description is read-only until it is back.";
 
@@ -82,7 +88,7 @@ export function DescriptionSection({
   const client = useConvexClient();
   const { engine, store } = useSyncEngine();
   const online = useSyncStatus().state !== "offline";
-  const body = useIssueBody(issueId, online);
+  const { body, stale } = useIssueBody(issueId, online);
   const [message, setMessage] = useState<{ text: string; kind: "info" | "error" } | null>(null);
   // The tabs ask this editor before they unmount it: a switch, a close or a history step must not
   // drop typed text. It reports clean until the editor itself is mounted (the body is loading).
@@ -116,13 +122,18 @@ export function DescriptionSection({
   return (
     <>
       <DescriptionEditorView
+        // The editor loads one body for its whole life: a stale copy is shown read-only, and the
+        // fresh one mounts a new editor instead of being ignored.
+        key={stale ? "stale" : "fresh"}
         editorHandleRef={handle}
         onDirtyChange={() => registry?.notify()}
         body={body}
         // Without the workspace row there is nothing to save to, and unmounting the editor would
         // drop typed text unasked: it stays, read-only, and reports dirty so a tab change asks.
-        readOnly={!online || workspaceId === null}
-        readOnlyNotice={online ? NO_WORKSPACE_NOTICE : OFFLINE_NOTICE}
+        readOnly={!online || workspaceId === null || stale}
+        readOnlyNotice={
+          !online ? OFFLINE_NOTICE : workspaceId === null ? NO_WORKSPACE_NOTICE : STALE_NOTICE
+        }
         onNotify={(text, kind) => setMessage({ text, kind })}
         onSave={async ({ content, baseRev }) => {
           if (workspaceId === null) return { status: "failed" };

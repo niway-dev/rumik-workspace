@@ -10,6 +10,7 @@ export type {
 export { TransportError } from "@rumik/domain/repositories";
 export { createSyncEngine } from "./engine";
 export type { SyncEngine, SyncStatus } from "./engine";
+export type { BodyEvent, BodyValue, OpenBodySessionHandlers } from "./cold-body-runtime";
 export {
   CHILD_TABLES,
   ENTITY_TABLES,

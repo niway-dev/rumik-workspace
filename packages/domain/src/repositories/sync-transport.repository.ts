@@ -43,11 +43,17 @@ export type FetchRootResult =
  * Every transport call throws this, so neither `domain` nor `application` imports Convex.
  * Codes the engine acts on: OFFLINE, UNAUTHENTICATED, ACCESS_LOST, INTERNAL, MEMBER_REVOKED;
  * any other code is the server's own (VALIDATION, FORBIDDEN, CONFLICT, ...).
+ *
+ * Recoverable codes (RATE_LIMITED, MIGRATING, SERVICE_UNAVAILABLE) say the request was fine and
+ * the server cannot take it right now: the engine keeps the work and retries with a backoff,
+ * waiting `retryAfterMs` instead when the server sent one.
  */
 export class TransportError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** How long the server asks the client to wait before retrying, when it said. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "TransportError";

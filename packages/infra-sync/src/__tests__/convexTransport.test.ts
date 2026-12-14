@@ -1,5 +1,5 @@
 import { TransportError } from "@rumik/domain/repositories";
-import { ConvexError } from "convex/values";
+import { ConvexError, type Value } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
 import { createConvexSyncTransport, type ConvexSyncClient } from "../convex-transport";
 
@@ -133,6 +133,39 @@ describe("createConvexSyncTransport", () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TransportError);
     expect(error).toMatchObject({ code: "ACCESS_LOST", message: "gone" });
+  });
+
+  it("carries a valid retryAfterMs of a recoverable ConvexError and drops an invalid one", async () => {
+    const attempt = async (data: Record<string, Value>) => {
+      const { client } = fakeClient({
+        query: () => {
+          throw new ConvexError(data);
+        },
+      });
+      return createConvexSyncTransport(client, WS)
+        .bootstrap({ scopeKey: "team:A" })
+        .then(
+          () => {
+            throw new Error("expected a failure");
+          },
+          (e: unknown) => e as TransportError,
+        );
+    };
+
+    const limited = await attempt({
+      code: "RATE_LIMITED",
+      message: "slow down",
+      retryAfterMs: 2500,
+    });
+    expect(limited).toMatchObject({ code: "RATE_LIMITED", retryAfterMs: 2500 });
+    expect(await attempt({ code: "MIGRATING", retryAfterMs: 0 })).toMatchObject({
+      retryAfterMs: 0,
+    });
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, "5", null]) {
+      const error = await attempt({ code: "RATE_LIMITED", retryAfterMs: bad });
+      expect(error.retryAfterMs).toBeUndefined();
+    }
+    expect((await attempt({ code: "SERVICE_UNAVAILABLE" })).retryAfterMs).toBeUndefined();
   });
 
   it("reads the code of a ConvexError thrown by another copy of the convex package", async () => {
