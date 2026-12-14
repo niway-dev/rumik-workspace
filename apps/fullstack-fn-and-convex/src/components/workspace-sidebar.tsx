@@ -6,6 +6,7 @@ import {
   Bot,
   CalendarDays,
   ChevronsUpDown,
+  BookText,
   CircleDot,
   Home,
   ListTree,
@@ -137,6 +138,19 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
           />
         ),
       },
+      {
+        label: "Docs",
+        level: 1,
+        icon: <BookText size={14} />,
+        selected: pathname === `${base}/team/${team.key}/docs`,
+        render: (
+          <Link
+            to="/w/$slug/team/$teamKey/docs"
+            params={{ slug, teamKey: team.key }}
+            search={{ doc: undefined, tab: "editor" }}
+          />
+        ),
+      },
     ]);
 
   // The open draft, when it has ops; it opens the issues page of the team its first op targets.
@@ -168,6 +182,14 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         link("Home", "/w/$slug", <Home size={14} />, base),
         link("Today", "/w/$slug/today", <Sun size={14} />, `${base}/today`),
         link("This week", "/w/$slug/this-week", <CalendarDays size={14} />, `${base}/this-week`),
+        {
+          label: "Workspace Docs",
+          icon: <BookText size={14} />,
+          selected: pathname === `${base}/docs`,
+          render: (
+            <Link to="/w/$slug/docs" params={{ slug }} search={{ doc: undefined, tab: "editor" }} />
+          ),
+        },
       ],
     },
     {

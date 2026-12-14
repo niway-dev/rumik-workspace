@@ -1,0 +1,518 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import * as stylex from "@stylexjs/stylex";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import { docKey, extractOutline } from "@rumik/domain/docs";
+import { newLogicalId } from "@rumik/domain/scope";
+import {
+  DescriptionEditorView,
+  DocInspectorDrawer,
+  DocPropertiesStrip,
+  DocSharePopover,
+  DocsHeaderBar,
+  KnowledgeBankTable,
+  NativeSelect,
+  type KnowledgeBankRow,
+} from "@rumik/web-ui";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { issueKeyOf, useDocSearch, useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
+
+import { useDocsActions } from "@/components/docs/use-docs-actions";
+import { errorData, errorMessage } from "@/lib/convex-errors";
+import type { DocsSearch } from "@/lib/docs/docs-nav";
+import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
+
+const styles = stylex.create({
+  page: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    minHeight: 0,
+    position: "relative",
+  },
+  split: { display: "flex", flex: "1 1 auto", minHeight: 0 },
+  main: {
+    boxSizing: "border-box",
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflowY: "auto",
+    padding: "20px 32px",
+  },
+  canvas: { margin: "0 auto", maxWidth: "820px" },
+  title: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "28px",
+    fontWeight: 600,
+    outline: "none",
+    paddingBlock: "4px",
+    width: "100%",
+  },
+  note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  publishRow: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12.5px",
+    gap: "8px",
+    marginBlock: "6px",
+  },
+});
+
+const subscribeOnline = (notify: () => void) => {
+  window.addEventListener("online", notify);
+  window.addEventListener("offline", notify);
+  return () => {
+    window.removeEventListener("online", notify);
+    window.removeEventListener("offline", notify);
+  };
+};
+const useOnline = () =>
+  useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
+
+type Props = {
+  slug: string;
+  workspaceId: string;
+  /** Present in a team's Docs; Workspace Docs lists every joined team. */
+  teamKey?: string;
+  teamId?: string;
+  search: DocsSearch;
+};
+
+/** The Docs workspace page: header, then the Editor or the Knowledge bank table. */
+export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props) {
+  const goDocs = useDocsNavigate(slug, teamKey);
+  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [sharing, setSharing] = useState(false);
+  const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
+
+  const docQuery = useQuery(
+    convexQuery(
+      api.docs.getDoc,
+      search.doc === undefined ? "skip" : { workspaceId, docId: search.doc },
+    ),
+  );
+  const doc = search.doc === undefined ? undefined : docQuery.data;
+
+  const [rev, setRev] = useState<number | null>(null);
+  const crumb = [
+    rootLabel,
+    ...(search.tab === "table" ? ["Knowledge bank"] : doc ? [doc.title || "Untitled"] : []),
+  ];
+
+  return (
+    <div {...stylex.props(styles.page)}>
+      <DocsHeaderBar
+        breadcrumb={crumb}
+        tab={search.tab}
+        onTabChange={(tab) => {
+          if (tab !== "conflicts") void goDocs({ doc: search.doc, tab });
+        }}
+        modePill={search.tab === "editor" && doc ? `Confluence · rev ${rev ?? 0}` : undefined}
+        onShare={
+          search.tab === "editor" && doc?.scopeKey.startsWith("team:") && doc.access === "write"
+            ? () => setSharing((open) => !open)
+            : undefined
+        }
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((open) => !open)}
+        sharePanel={
+          doc && sharing ? (
+            <ShareHost
+              workspaceId={workspaceId}
+              docId={doc.id}
+              sourceScopeKey={doc.scopeKey}
+              teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
+              onClose={() => setSharing(false)}
+            />
+          ) : null
+        }
+      />
+      {search.tab === "table" ? (
+        <TableHost
+          explorer={explorer}
+          onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+        />
+      ) : search.doc === undefined ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Select a doc in the explorer, or create one with + Doc.
+        </p>
+      ) : doc === undefined ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Loading…
+        </p>
+      ) : doc === null ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Doc not found, or you cannot read it.
+        </p>
+      ) : (
+        <DocEditor
+          key={doc.id}
+          slug={slug}
+          workspaceId={workspaceId}
+          doc={doc}
+          explorer={explorer}
+          inspectorOpen={inspectorOpen}
+          rev={rev}
+          onRev={setRev}
+        />
+      )}
+    </div>
+  );
+}
+
+type DocViewData = NonNullable<FunctionReturnType<typeof api.docs.getDoc>>;
+
+function ShareHost(props: {
+  workspaceId: string;
+  docId: string;
+  sourceScopeKey: string;
+  teamNames: Record<string, string>;
+  onClose(): void;
+}) {
+  const { workspaceId, docId, sourceScopeKey } = props;
+  const actions = useDocsActions(workspaceId);
+  const online = useOnline();
+  const grants = useQuery(convexQuery(api.docGrants.listDocGrants, { workspaceId, docId }));
+  const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sourceTeamId = sourceScopeKey.slice("team:".length);
+  const active = (grants.data ?? []).filter((grant) => grant.archivedAt === undefined);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <DocSharePopover
+      open
+      onClose={props.onClose}
+      busy={busy}
+      error={error}
+      unavailableReason={online ? undefined : "Sharing needs a connection."}
+      grants={active.map((grant) => ({
+        id: grant.id,
+        teamId: grant.granteeTeamId,
+        teamName: props.teamNames[grant.granteeTeamId] ?? "Team",
+        role: grant.role,
+      }))}
+      candidates={(teams.data ?? [])
+        .filter(
+          (team) =>
+            team.teamId !== sourceTeamId &&
+            !active.some((grant) => grant.granteeTeamId === team.teamId),
+        )
+        .map((team) => ({ id: team.teamId, name: team.name }))}
+      onGrant={({ teamId, role }) =>
+        void run(() => actions.grant({ docId, granteeTeamId: teamId, role }))
+      }
+      onRevoke={(grantId) => {
+        const grant = active.find((entry) => entry.id === grantId);
+        if (grant !== undefined) {
+          void run(() => actions.revoke({ docId, granteeTeamId: grant.granteeTeamId }));
+        }
+      }}
+    />
+  );
+}
+
+function TableHost({
+  explorer,
+  onOpen,
+}: {
+  explorer: ReturnType<typeof useDocsExplorer>;
+  onOpen(docId: string): void;
+}) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const hits = useDocSearch(query);
+  const members = useReplicaRows("members");
+  const rows = useMemo<KnowledgeBankRow[]>(() => {
+    if (explorer.state !== "ready") return [];
+    const scopes = new Set(explorer.sections.map((section) => section.scopeKey));
+    const names = new Map(
+      (members ?? []).map((row) => [row.id, String(row.data.displayName ?? "")]),
+    );
+    const scopeLabel = (scopeKey: string) =>
+      scopeKey === "ws"
+        ? "Workspace"
+        : scopeKey.startsWith("user:")
+          ? "My draft"
+          : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
+    const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    const own = explorer.docs
+      .filter((entry) => scopes.has(entry.scopeKey))
+      .filter((entry) => matching === null || matching.has(entry.id))
+      .map(
+        (entry): KnowledgeBankRow => ({
+          id: entry.id,
+          key: docKey(entry.number),
+          title: entry.title,
+          status: entry.status,
+          scopeLabel: scopeLabel(entry.scopeKey),
+          ownerName: names.get(entry.ownerMemberId) ?? "",
+          tags: entry.tags,
+          ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }),
+        }),
+      );
+    const needle = query.trim().toLowerCase();
+    const shared = explorer.grants
+      .filter((grant) => grant.archivedAt === undefined)
+      .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      .map(
+        (grant): KnowledgeBankRow => ({
+          id: grant.docId,
+          key: docKey(grant.docNumber),
+          title: grant.docTitle,
+          status: grant.docStatus,
+          scopeLabel: scopeLabel(grant.granteeTeamId),
+          ownerName: "",
+          tags: [],
+          sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
+        }),
+      );
+    return [...own, ...shared]
+      .filter((row) => status === "" || row.status === status)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  }, [explorer, hits, members, query, status]);
+  return (
+    <div {...stylex.props(styles.main)}>
+      <KnowledgeBankTable
+        rows={rows}
+        query={query}
+        onQueryChange={setQuery}
+        statusFilter={status}
+        onStatusFilterChange={setStatus}
+        onOpen={onOpen}
+      />
+    </div>
+  );
+}
+
+function DocEditor({
+  slug,
+  workspaceId,
+  doc,
+  explorer,
+  inspectorOpen,
+  rev,
+  onRev,
+}: {
+  slug: string;
+  workspaceId: string;
+  doc: DocViewData;
+  explorer: ReturnType<typeof useDocsExplorer>;
+  inspectorOpen: boolean;
+  rev: number | null;
+  onRev(rev: number): void;
+}) {
+  const navigate = useNavigate();
+  const actions = useDocsActions(workspaceId);
+  const saveBody = useMutation(api.bodies.saveBody);
+  const online = useOnline();
+  const body = useQuery(
+    convexQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id }),
+  );
+  const issues = useReplicaRows("issues");
+  const workspaces = useReplicaRows("workspaces");
+  const teams = useReplicaRows("teams");
+  const members = useReplicaRows("members");
+  const [title, setTitle] = useState(doc.title);
+  const [lastTitle, setLastTitle] = useState(doc.title);
+  if (doc.title !== lastTitle) {
+    setLastTitle(doc.title);
+    setTitle(doc.title);
+  }
+  const [target, setTarget] = useState("ws");
+
+  const bodyData = body.data as { rev: number; content: unknown } | null | undefined;
+  const loadedRev = bodyData === undefined ? undefined : (bodyData?.rev ?? 0);
+  useEffect(() => {
+    if (loadedRev !== undefined && rev === null) onRev(loadedRev);
+  }, [loadedRev, rev, onRev]);
+
+  const canWrite = doc.access === "write";
+  const readOnlyBody = doc.access === "view" || !online;
+  const isDraft = doc.scopeKey.startsWith("user:");
+  const ownerName =
+    (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
+  const scopeLabel =
+    doc.scopeKey === "ws"
+      ? "Workspace"
+      : isDraft
+        ? "My draft"
+        : ((explorer.state === "ready"
+            ? explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name
+            : undefined) ?? "Team");
+
+  const linked = useMemo(
+    () =>
+      (issues ?? [])
+        .filter((row) => row.data.specDocId === doc.id && row.data.archivedAt === undefined)
+        .map((row) => ({
+          id: row.id,
+          key: issueKeyOf(row, workspaces?.[0]) ?? "DRAFT",
+          title: String(row.data.title ?? ""),
+          teamKey: String(
+            (teams ?? []).find((team) => team.id === row.data.teamId)?.data.key ?? "",
+          ),
+        })),
+    [issues, workspaces, teams, doc.id],
+  );
+
+  const run = async (action: () => Promise<void>, done?: string) => {
+    try {
+      await action();
+      if (done !== undefined) toast.success(done);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  return (
+    <div {...stylex.props(styles.split)}>
+      <div {...stylex.props(styles.main)}>
+        <div {...stylex.props(styles.canvas)}>
+          <input
+            aria-label="Doc title"
+            placeholder="Untitled"
+            value={title}
+            readOnly={!canWrite}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={() => {
+              const next = title.trim();
+              if (next === doc.title) return;
+              if (next === "") return setTitle(doc.title);
+              void run(() => actions.updateDoc(doc.id, { title: next }));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") (event.target as HTMLElement).blur();
+            }}
+            {...stylex.props(styles.title)}
+          />
+          <DocPropertiesStrip
+            status={doc.status}
+            onStatusChange={(status) =>
+              void run(() =>
+                actions.updateDoc(doc.id, {
+                  status: status as "draft" | "in_review" | "published" | "deprecated",
+                }),
+              )
+            }
+            ownerName={String(ownerName)}
+            linkedTicket={
+              linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
+            }
+            scopeLabel={scopeLabel}
+            tags={doc.tags}
+            onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            readOnly={!canWrite}
+          />
+          {isDraft && canWrite ? (
+            <div {...stylex.props(styles.publishRow)}>
+              <span>Publish to</span>
+              <NativeSelect
+                aria-label="Publish to"
+                value={target}
+                onChange={(event) => setTarget(event.target.value)}
+              >
+                <option value="ws">Workspace</option>
+                {(explorer.state === "ready" ? explorer.teams : []).map((team) => (
+                  <option key={team.id} value={`team:${team.id}`}>
+                    {team.name}
+                  </option>
+                ))}
+              </NativeSelect>
+              <button
+                type="button"
+                onClick={() => void run(() => actions.publishDoc(doc.id, target), "Published")}
+              >
+                Publish
+              </button>
+            </div>
+          ) : null}
+          {online ? null : (
+            <p {...stylex.props(styles.note)}>Doc bodies are online-only: reconnect to edit.</p>
+          )}
+          <DescriptionEditorView
+            heading={null}
+            ariaLabel="Doc body"
+            noun="doc"
+            body={bodyData}
+            readOnly={readOnlyBody}
+            readOnlyNotice={
+              doc.access === "view" ? "You can read this doc, not edit it." : undefined
+            }
+            onNotify={(message, kind) => (kind === "error" ? toast.error(message) : toast(message))}
+            onSave={async ({ content, baseRev }) => {
+              try {
+                const result = await saveBody({
+                  workspaceId,
+                  operationId: newLogicalId(),
+                  rootKind: "doc",
+                  rootId: doc.id,
+                  baseRev,
+                  content: content as never,
+                });
+                onRev(result.rev);
+                return { status: "saved", rev: result.rev };
+              } catch (error) {
+                if (errorData(error)?.code === "CONFLICT") return { status: "conflict" };
+                toast.error(errorMessage(error));
+                return { status: "failed" };
+              }
+            }}
+            onReload={async () => {
+              const fresh = await body.refetch();
+              if (fresh.isError || fresh.data === undefined) return undefined;
+              const data = fresh.data as { rev: number; content: unknown } | null;
+              if (data !== null) onRev(data.rev);
+              return data;
+            }}
+          />
+        </div>
+      </div>
+      {inspectorOpen ? (
+        <DocInspectorDrawer
+          outline={extractOutline(bodyData?.content)}
+          revision={rev ?? 0}
+          syncLabel={online ? "Online" : "Offline"}
+          linkedIssues={linked.map((issue) => ({
+            id: issue.id,
+            key: issue.key,
+            title: issue.title,
+          }))}
+          onOpenIssue={(issueId) => {
+            const issue = linked.find((entry) => entry.id === issueId);
+            if (issue === undefined || issue.teamKey === "") return;
+            void navigate({
+              to: "/w/$slug/team/$teamKey/issues",
+              params: { slug, teamKey: issue.teamKey },
+              search: { layout: "board", peek: issue.key },
+            });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

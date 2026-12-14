@@ -1,17 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
 import { NativeSelect } from "../native-select";
 
 const styles = stylex.create({
   field: { alignItems: "center", display: "flex", gap: "8px" },
-  name: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: "10.5px",
-    letterSpacing: "0.06em",
-    textTransform: "uppercase",
-  },
-  note: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
 
 export type SpecDocOption = { id: string; key: string; title: string };
@@ -37,8 +28,7 @@ export function IssueSpecDocPicker({
 }: IssueSpecDocPickerProps) {
   const known = value === null || candidates.some((entry) => entry.id === value);
   return (
-    <label {...stylex.props(styles.field)}>
-      <span {...stylex.props(styles.name)}>Spec</span>
+    <div {...stylex.props(styles.field)}>
       <NativeSelect
         aria-label="Spec doc"
         value={value ?? ""}
@@ -53,6 +43,6 @@ export function IssueSpecDocPicker({
           </option>
         ))}
       </NativeSelect>
-    </label>
+    </div>
   );
 }

@@ -5,7 +5,12 @@ import { GitBranch, X } from "lucide-react";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { COPY_BRANCH_SHORTCUT_LABEL, type IssueLeaseView } from "@rumik/sync-react";
+import { specDocCandidates } from "@rumik/domain/docs";
+import {
+  COPY_BRANCH_SHORTCUT_LABEL,
+  useDocsExplorer,
+  type IssueLeaseView,
+} from "@rumik/sync-react";
 import {
   Avatar,
   Button,
@@ -17,6 +22,7 @@ import {
   DropdownMenuTrigger,
   IssueActionsMenu,
   IssueDateFields,
+  IssueSpecDocPicker,
   LeaseChip,
   PriorityIcon,
   StatusGlyph,
@@ -132,6 +138,7 @@ type Patch = {
   labelIds?: string[];
   startDate?: string | null;
   dueDate?: string | null;
+  specDocId?: string | null;
 };
 
 type Props = {
@@ -248,6 +255,13 @@ function PeekBody({
       issue.unsynced === true ? "skip" : { workspaceId, issueId: issue.id },
     ),
   );
+
+  // The docs the issue's whole team can read: the server refuses any other `specDocId`.
+  const docs = useDocsExplorer();
+  const specCandidates =
+    docs.state === "ready"
+      ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: issue.teamId })
+      : [];
 
   const [title, setTitle] = useState(view.title);
   const [synced, setSynced] = useState(view.title);
@@ -469,6 +483,16 @@ function PeekBody({
             dueDate={view.dueDate ?? null}
             disabled={readOnly}
             onChange={save}
+          />
+        </dd>
+
+        <dt {...stylex.props(styles.label)}>Spec</dt>
+        <dd {...stylex.props(styles.value)}>
+          <IssueSpecDocPicker
+            value={view.specDocId ?? null}
+            candidates={specCandidates}
+            disabled={readOnly || docs.state !== "ready"}
+            onChange={(docId) => save({ specDocId: docId })}
           />
         </dd>
       </dl>

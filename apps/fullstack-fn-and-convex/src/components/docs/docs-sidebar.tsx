@@ -1,0 +1,124 @@
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { compactTree, filterTree } from "@rumik/domain/docs";
+import type { ExplorerSection } from "@rumik/domain/docs";
+import { DocsExplorerSidebar } from "@rumik/web-ui";
+import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
+
+import { DocSearchDialog } from "@/components/docs/doc-search-dialog";
+import { useDocsActions } from "@/components/docs/use-docs-actions";
+import { errorMessage } from "@/lib/convex-errors";
+import { parseDocsSearch } from "@/lib/docs/docs-nav";
+import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
+import { useTeamByKey } from "@/hooks/use-workspace";
+
+const COMPACT_KEY = "rumik.docs.compact";
+
+type Props = { slug: string; workspaceId: string; teamKey?: string };
+
+/**
+ * The Docs Explorer: the one contextual sidebar Docs swaps in for the workspace sidebar. Inbox is
+ * the number of docs waiting in review; Agents is the number of live issue leases. `⌘K` searches
+ * titles, `⌘\` hides the sidebar.
+ */
+export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
+  const navigate = useNavigate();
+  const goDocs = useDocsNavigate(slug, teamKey);
+  const actions = useDocsActions(workspaceId);
+  const search = parseDocsSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  const team = useTeamByKey(workspaceId, teamKey ?? "", { fromReplica: true });
+  const teamId = teamKey !== undefined && team.status === "ready" ? team.teamId : undefined;
+  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const leases = useReplicaRows("issueLeases");
+
+  const [filter, setFilter] = useState("");
+  const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) === "1");
+  const [searching, setSearching] = useState(false);
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearching(true);
+      } else if (event.key === "\\") {
+        event.preventDefault();
+        setHidden((current) => !current);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const sections = useMemo(() => {
+    if (explorer.state !== "ready") return [];
+    return explorer.sections.map((section: ExplorerSection) => {
+      const filtered = filterTree(section.nodes, filter);
+      return { ...section, nodes: compact ? compactTree(filtered) : filtered };
+    });
+  }, [explorer, filter, compact]);
+
+  const inboxCount =
+    explorer.state === "ready"
+      ? explorer.docs.filter((doc) => doc.status === "in_review").length
+      : 0;
+  const now = Date.now();
+  const agentsCount = (leases ?? []).filter((row) => {
+    const holder = row.data.holder as { expiresAt?: unknown } | null | undefined;
+    return typeof holder?.expiresAt === "number" && holder.expiresAt > now;
+  }).length;
+
+  const run = async (action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  if (hidden) return null;
+  return (
+    <>
+      <DocsExplorerSidebar
+        sections={sections}
+        selectedDocId={search.doc ?? null}
+        filter={filter}
+        onFilterChange={setFilter}
+        compact={compact}
+        onCompactChange={(value) => {
+          setCompact(value);
+          localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
+        }}
+        backHref={`/w/${slug}`}
+        onBack={() => void navigate({ to: "/w/$slug", params: { slug } })}
+        inboxCount={inboxCount}
+        agentsCount={agentsCount}
+        onOpenInbox={() => void goDocs({ tab: "table" })}
+        onOpenAgents={() => void navigate({ to: "/w/$slug/settings/agents", params: { slug } })}
+        onOpenSearch={() => setSearching(true)}
+        onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+        onNewDoc={(target) =>
+          void run(async () => {
+            const docId = await actions.createDoc(target);
+            await goDocs({ doc: docId, tab: "editor" });
+          })
+        }
+        onNewFolder={(target) => {
+          const name = window.prompt("Folder name")?.trim();
+          if (name === undefined || name === "") return;
+          void run(() => actions.createFolder({ ...target, name }));
+        }}
+      />
+      <DocSearchDialog
+        open={searching}
+        onOpenChange={setSearching}
+        onSelect={(docId) => {
+          setSearching(false);
+          void goDocs({ doc: docId, tab: "editor" });
+        }}
+      />
+    </>
+  );
+}
