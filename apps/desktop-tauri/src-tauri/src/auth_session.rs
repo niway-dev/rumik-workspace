@@ -25,10 +25,59 @@ pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 /// passwords as UTF-16 (at most 2 UTF-16 bytes per UTF-8 byte). Capping each chunk at 1,000
 /// UTF-8 bytes keeps every entry at or below 2,000 UTF-16 bytes.
 pub const MAX_CHUNK_BYTES: usize = 1000;
-/// Prefix identifying a chunk manifest stored in the profile's base slot.
-const CHUNK_MANIFEST_PREFIX: &str = "__rumik_chunked_v1__:";
+/// Prefix shared by every chunk manifest version stored in the profile's base slot. A payload
+/// that starts with it is always stored chunked so it can never be mistaken for a manifest.
+const CHUNK_MANIFEST_PREFIX: &str = "__rumik_chunked_v";
+/// Legacy (v1) manifest: `__rumik_chunked_v1__:<count>` with chunks at `<account>:<index>`.
+const CHUNK_MANIFEST_V1_PREFIX: &str = "__rumik_chunked_v1__:";
+/// Current (v2) manifest: `__rumik_chunked_v2__:<slot>:<count>` with chunks at
+/// `<account>:<slot>:<index>`.
+const CHUNK_MANIFEST_V2_PREFIX: &str = "__rumik_chunked_v2__:";
 /// Upper bound on valid chunk counts for a `MAX_PAYLOAD_BYTES` payload.
 const MAX_CHUNKS: usize = 128;
+
+/// One of the two chunk generations a profile alternates between.
+///
+/// A rewrite always fills the slot the live manifest does not point at, flips the manifest last
+/// and only then deletes the old slot, so a failure at any step leaves the previous session fully
+/// readable. Two fixed slots (instead of unbounded generation ids) also keep the key space finite:
+/// a corrupt manifest can still be swept deterministically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChunkSlot {
+    A,
+    B,
+}
+
+impl ChunkSlot {
+    fn as_str(self) -> &'static str {
+        match self {
+            ChunkSlot::A => "a",
+            ChunkSlot::B => "b",
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            ChunkSlot::A => ChunkSlot::B,
+            ChunkSlot::B => ChunkSlot::A,
+        }
+    }
+}
+
+/// How the profile's base slot currently stores its session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoredLayout {
+    /// Nothing stored.
+    Empty,
+    /// Raw payload stored directly in the base slot.
+    Inline,
+    /// Legacy chunks at `<account>:<index>`.
+    LegacyChunks(usize),
+    /// Chunks at `<account>:<slot>:<index>`.
+    SlotChunks(ChunkSlot, usize),
+    /// The base slot looks like a manifest but cannot be parsed; chunks may be orphaned anywhere.
+    Corrupt,
+}
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum AuthSessionError {
@@ -72,25 +121,51 @@ pub fn account_key(profile_id: &str) -> Result<String, AuthSessionError> {
     Ok(format!("{ACCOUNT_PREFIX}{profile_id}"))
 }
 
-/// Formats a chunk account key `rumik.auth.<profileId>:<index>`. Because `:` is rejected from
-/// `profile_id`, chunk keys cannot collide with any other profile's base or chunk slots.
-fn chunk_key(account: &str, index: usize) -> String {
+/// Formats a legacy chunk account key `rumik.auth.<profileId>:<index>`. Because `:` is rejected
+/// from `profile_id`, chunk keys cannot collide with any other profile's base or chunk slots.
+fn legacy_chunk_key(account: &str, index: usize) -> String {
     format!("{account}:{index}")
 }
 
-fn parse_chunk_manifest(raw: &str) -> Result<Option<usize>, AuthSessionError> {
-    let Some(rest) = raw.strip_prefix(CHUNK_MANIFEST_PREFIX) else {
-        return Ok(None);
+/// Formats a slot chunk account key `rumik.auth.<profileId>:<slot>:<index>`.
+fn slot_chunk_key(account: &str, slot: ChunkSlot, index: usize) -> String {
+    format!("{account}:{}:{index}", slot.as_str())
+}
+
+fn parse_chunk_count(raw: &str) -> Option<usize> {
+    let count: usize = raw.parse().ok()?;
+    (1..=MAX_CHUNKS).contains(&count).then_some(count)
+}
+
+/// Classifies the raw base-slot value.
+fn parse_layout(raw: Option<&str>) -> StoredLayout {
+    let Some(raw) = raw else {
+        return StoredLayout::Empty;
     };
-    let count: usize = rest.parse().map_err(|_| {
-        AuthSessionError::Backend("corrupt chunked auth session manifest".to_string())
-    })?;
-    if count == 0 || count > MAX_CHUNKS {
-        return Err(AuthSessionError::Backend(
-            "corrupt chunked auth session manifest".to_string(),
-        ));
+    if !raw.starts_with(CHUNK_MANIFEST_PREFIX) {
+        return StoredLayout::Inline;
     }
-    Ok(Some(count))
+    if let Some(rest) = raw.strip_prefix(CHUNK_MANIFEST_V1_PREFIX) {
+        return parse_chunk_count(rest).map_or(StoredLayout::Corrupt, StoredLayout::LegacyChunks);
+    }
+    if let Some(rest) = raw.strip_prefix(CHUNK_MANIFEST_V2_PREFIX) {
+        let parsed = rest.split_once(':').and_then(|(slot, count)| {
+            let slot = match slot {
+                "a" => ChunkSlot::A,
+                "b" => ChunkSlot::B,
+                _ => return None,
+            };
+            Some((slot, parse_chunk_count(count)?))
+        });
+        return parsed.map_or(StoredLayout::Corrupt, |(slot, count)| {
+            StoredLayout::SlotChunks(slot, count)
+        });
+    }
+    StoredLayout::Corrupt
+}
+
+fn corrupt_manifest_error() -> AuthSessionError {
+    AuthSessionError::Backend("corrupt chunked auth session manifest".to_string())
 }
 
 fn split_chunks(value: &str, max_bytes: usize) -> Vec<&str> {
@@ -173,19 +248,24 @@ impl AuthSessionStore {
 
     pub fn get(&self, profile_id: &str) -> Result<Option<String>, AuthSessionError> {
         let account = account_key(profile_id)?;
-        let Some(raw) = self.backend.get(&self.service, &account)? else {
-            return Ok(None);
-        };
-        let Some(chunk_count) = parse_chunk_manifest(&raw)? else {
-            return Ok(Some(raw));
+        let raw = self.backend.get(&self.service, &account)?;
+        let layout = parse_layout(raw.as_deref());
+        let keys = match layout {
+            StoredLayout::Empty => return Ok(None),
+            StoredLayout::Inline => return Ok(raw),
+            StoredLayout::Corrupt => return Err(corrupt_manifest_error()),
+            StoredLayout::LegacyChunks(_) | StoredLayout::SlotChunks(..) => {
+                Self::chunk_keys_of(&account, layout)
+            }
         };
 
+        let chunk_count = keys.len();
         let mut assembled = String::new();
-        for index in 1..=chunk_count {
-            let key = chunk_key(&account, index);
-            let chunk = self.backend.get(&self.service, &key)?.ok_or_else(|| {
+        for (position, key) in keys.iter().enumerate() {
+            let chunk = self.backend.get(&self.service, key)?.ok_or_else(|| {
                 AuthSessionError::Backend(format!(
-                    "missing auth session chunk {index} of {chunk_count}"
+                    "missing auth session chunk {} of {chunk_count}",
+                    position + 1
                 ))
             })?;
             if assembled.len().saturating_add(chunk.len()) > MAX_PAYLOAD_BYTES {
@@ -196,75 +276,107 @@ impl AuthSessionStore {
         Ok(Some(assembled))
     }
 
+    /// Account keys of every chunk a `layout` could own. For a corrupt manifest this is the whole
+    /// bounded key space (both slots and the legacy range), so nothing can stay orphaned.
+    fn chunk_keys_of(account: &str, layout: StoredLayout) -> Vec<String> {
+        match layout {
+            StoredLayout::Empty | StoredLayout::Inline => Vec::new(),
+            StoredLayout::LegacyChunks(count) => (1..=count)
+                .map(|index| legacy_chunk_key(account, index))
+                .collect(),
+            StoredLayout::SlotChunks(slot, count) => (1..=count)
+                .map(|index| slot_chunk_key(account, slot, index))
+                .collect(),
+            StoredLayout::Corrupt => {
+                let mut keys: Vec<String> = (1..=MAX_CHUNKS)
+                    .map(|index| legacy_chunk_key(account, index))
+                    .collect();
+                for slot in [ChunkSlot::A, ChunkSlot::B] {
+                    keys.extend((1..=MAX_CHUNKS).map(|index| slot_chunk_key(account, slot, index)));
+                }
+                keys
+            }
+        }
+    }
+
+    /// Deletes `keys` best-effort, returning the first error after attempting all of them.
+    fn delete_all(&self, keys: &[String]) -> Result<(), AuthSessionError> {
+        let mut first_err: Option<AuthSessionError> = None;
+        for key in keys {
+            if let Err(err) = self.backend.delete(&self.service, key) {
+                first_err.get_or_insert(err);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
     pub fn set(&self, profile_id: &str, value: &str) -> Result<(), AuthSessionError> {
         let account = account_key(profile_id)?;
         if value.len() > MAX_PAYLOAD_BYTES {
             return Err(AuthSessionError::PayloadTooLarge);
         }
 
-        let previous_chunks = match self.backend.get(&self.service, &account)? {
-            Some(existing) => parse_chunk_manifest(&existing).unwrap_or(None).unwrap_or(0),
-            None => 0,
-        };
+        let existing = self.backend.get(&self.service, &account)?;
+        let previous = parse_layout(existing.as_deref());
+        if previous == StoredLayout::Corrupt {
+            // The old session is unreadable already, so sweep its orphaned chunks first; a
+            // failure here aborts before anything new is written.
+            self.delete_all(&Self::chunk_keys_of(&account, previous))?;
+        }
 
         let needs_chunking =
             value.len() > MAX_CHUNK_BYTES || value.starts_with(CHUNK_MANIFEST_PREFIX);
-        let new_chunks = if needs_chunking {
+        if needs_chunking {
+            // Write the new generation into the slot the live manifest does not use, flip the
+            // manifest last, and only then delete the previous generation.
+            let slot = match previous {
+                StoredLayout::SlotChunks(slot, _) => slot.other(),
+                _ => ChunkSlot::A,
+            };
             let chunks = split_chunks(value, MAX_CHUNK_BYTES);
-            for (idx, chunk) in chunks.iter().enumerate() {
-                let key = chunk_key(&account, idx + 1);
-                if let Err(err) = self.backend.set(&self.service, &key, chunk) {
-                    // Best-effort cleanup of newly written chunks beyond the previous manifest.
-                    for written in (previous_chunks + 1)..=idx {
-                        let _ = self
-                            .backend
-                            .delete(&self.service, &chunk_key(&account, written));
-                    }
-                    return Err(err);
-                }
+            let written_keys: Vec<String> = (1..=chunks.len())
+                .map(|index| slot_chunk_key(&account, slot, index))
+                .collect();
+            let manifest = format!(
+                "{CHUNK_MANIFEST_V2_PREFIX}{}:{}",
+                slot.as_str(),
+                chunks.len()
+            );
+            let write_result = chunks
+                .iter()
+                .zip(&written_keys)
+                .try_for_each(|(chunk, key)| self.backend.set(&self.service, key, chunk))
+                .and_then(|()| self.backend.set(&self.service, &account, &manifest));
+            if let Err(err) = write_result {
+                // The previous manifest still points at the previous generation, which was not
+                // touched. Drop the partial new generation best-effort.
+                let _ = self.delete_all(&written_keys);
+                return Err(err);
             }
-            let manifest = format!("{CHUNK_MANIFEST_PREFIX}{}", chunks.len());
-            self.backend.set(&self.service, &account, &manifest)?;
-            chunks.len()
         } else {
             self.backend.set(&self.service, &account, value)?;
-            0
-        };
+        }
 
-        let mut cleanup_err: Option<AuthSessionError> = None;
-        for index in (new_chunks + 1)..=previous_chunks {
-            let key = chunk_key(&account, index);
-            if let Err(err) = self.backend.delete(&self.service, &key) {
-                cleanup_err.get_or_insert(err);
-            }
-        }
-        if let Some(err) = cleanup_err {
-            return Err(err);
-        }
-        Ok(())
+        // The new session is live. Remove whatever the previous layout owned that the new layout
+        // does not reuse; a failure here is reported but never loses the new session.
+        let stale = if previous == StoredLayout::Corrupt {
+            // Already swept above; sweeping again would delete the generation just written.
+            Vec::new()
+        } else {
+            Self::chunk_keys_of(&account, previous)
+        };
+        self.delete_all(&stale)
     }
 
     pub fn clear(&self, profile_id: &str) -> Result<(), AuthSessionError> {
         let account = account_key(profile_id)?;
-        let chunk_count = match self.backend.get(&self.service, &account)? {
-            Some(existing) => parse_chunk_manifest(&existing).unwrap_or(None).unwrap_or(0),
-            None => 0,
-        };
+        let existing = self.backend.get(&self.service, &account)?;
+        let layout = parse_layout(existing.as_deref());
 
-        let mut first_err: Option<AuthSessionError> = None;
-        for index in 1..=chunk_count {
-            let key = chunk_key(&account, index);
-            if let Err(err) = self.backend.delete(&self.service, &key) {
-                first_err.get_or_insert(err);
-            }
-        }
-        if let Err(err) = self.backend.delete(&self.service, &account) {
-            first_err.get_or_insert(err);
-        }
-        if let Some(err) = first_err {
-            return Err(err);
-        }
-        Ok(())
+        // Chunks first, base slot last: if any chunk deletion fails, the manifest stays so a
+        // retry still knows what to remove.
+        self.delete_all(&Self::chunk_keys_of(&account, layout))?;
+        self.backend.delete(&self.service, &account)
     }
 }
 
@@ -325,14 +437,35 @@ mod tests {
         entries: Mutex<HashMap<(String, String), String>>,
         max_entry_utf8_bytes: Option<usize>,
         max_entry_utf16_bytes: Option<usize>,
+        /// Account keys whose `set` fails, simulating a keychain write error mid-sequence.
+        failing_set_accounts: Mutex<Vec<String>>,
     }
 
     impl MemorySecretBackend {
+        fn fail_set_on(&self, account: &str) {
+            self.failing_set_accounts
+                .lock()
+                .unwrap()
+                .push(account.to_string());
+        }
+
+        fn stop_failing(&self) {
+            self.failing_set_accounts.lock().unwrap().clear();
+        }
+
+        fn insert_raw(&self, account: &str, value: &str) {
+            self.entries.lock().unwrap().insert(
+                (SERVICE_NAME.to_string(), account.to_string()),
+                value.to_string(),
+            );
+        }
+
         fn with_entry_limits(max_utf8_bytes: usize, max_utf16_bytes: usize) -> Self {
             Self {
                 entries: Mutex::new(HashMap::new()),
                 max_entry_utf8_bytes: Some(max_utf8_bytes),
                 max_entry_utf16_bytes: Some(max_utf16_bytes),
+                failing_set_accounts: Mutex::new(Vec::new()),
             }
         }
 
@@ -352,6 +485,17 @@ mod tests {
         }
 
         fn set(&self, service: &str, account: &str, value: &str) -> Result<(), AuthSessionError> {
+            if self
+                .failing_set_accounts
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|failing| failing == account)
+            {
+                return Err(AuthSessionError::Backend(format!(
+                    "injected write failure for {account}"
+                )));
+            }
             if let Some(limit) = self.max_entry_utf8_bytes {
                 if value.len() > limit {
                     return Err(AuthSessionError::Backend(format!(
@@ -537,12 +681,14 @@ mod tests {
             after_large
                 .get(&(SERVICE_NAME.to_string(), "rumik.auth.default".to_string()))
                 .map(String::as_str),
-            Some("__rumik_chunked_v1__:5")
+            Some("__rumik_chunked_v2__:a:5")
         );
-        assert!(after_large
-            .contains_key(&(SERVICE_NAME.to_string(), "rumik.auth.default:5".to_string())));
+        assert!(after_large.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:a:5".to_string()
+        )));
 
-        // Overwriting with a smaller chunked payload (2 chunks) deletes trailing chunks 3..=5.
+        // Overwriting with a smaller chunked payload (2 chunks) moves to slot b and deletes slot a.
         let medium_payload = "m".repeat(1500);
         store.set("default", &medium_payload).unwrap();
         assert_eq!(
@@ -550,12 +696,20 @@ mod tests {
             Some(medium_payload.as_str())
         );
         let after_medium = backend.snapshot();
-        assert!(!after_medium
-            .contains_key(&(SERVICE_NAME.to_string(), "rumik.auth.default:3".to_string())));
-        assert!(!after_medium
-            .contains_key(&(SERVICE_NAME.to_string(), "rumik.auth.default:5".to_string())));
+        assert!(!after_medium.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:a:1".to_string()
+        )));
+        assert!(!after_medium.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:a:5".to_string()
+        )));
+        assert!(after_medium.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:b:2".to_string()
+        )));
 
-        // Overwriting with an inline payload deletes all remaining chunks 1..=2.
+        // Overwriting with an inline payload deletes all remaining slot b chunks.
         let small_payload = r#"{"rumik-auth-default_cookie":"{}"}"#;
         store.set("default", small_payload).unwrap();
         assert_eq!(
@@ -563,10 +717,14 @@ mod tests {
             Some(small_payload)
         );
         let after_small = backend.snapshot();
-        assert!(!after_small
-            .contains_key(&(SERVICE_NAME.to_string(), "rumik.auth.default:1".to_string())));
-        assert!(!after_small
-            .contains_key(&(SERVICE_NAME.to_string(), "rumik.auth.default:2".to_string())));
+        assert!(!after_small.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:b:1".to_string()
+        )));
+        assert!(!after_small.contains_key(&(
+            SERVICE_NAME.to_string(),
+            "rumik.auth.default:b:2".to_string()
+        )));
 
         // Write large payload again, then clear("default") removes every default chunk and keeps
         // server-b's chunked session completely intact.
@@ -620,12 +778,161 @@ mod tests {
 
         // Simulate external tampering / missing chunk.
         backend
-            .delete(SERVICE_NAME, "rumik.auth.default:2")
+            .delete(SERVICE_NAME, "rumik.auth.default:a:2")
             .unwrap();
 
         assert!(matches!(
             store.get("default"),
             Err(AuthSessionError::Backend(_))
         ));
+    }
+
+    fn has_key(backend: &MemorySecretBackend, account: &str) -> bool {
+        backend
+            .snapshot()
+            .contains_key(&(SERVICE_NAME.to_string(), account.to_string()))
+    }
+
+    #[test]
+    fn a_failed_chunk_write_keeps_the_previous_session_readable() {
+        let (store, backend) = windows_capped_store();
+        let previous = "p".repeat(2500);
+        store.set("default", &previous).unwrap();
+        let before = backend.snapshot();
+
+        // The next generation lands in slot b; fail its second chunk mid-write.
+        backend.fail_set_on("rumik.auth.default:b:2");
+        let next = "n".repeat(3500);
+        assert!(store.set("default", &next).is_err());
+
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some(previous.as_str())
+        );
+        // The partial new generation is rolled back: the keychain is exactly as before.
+        assert_eq!(backend.snapshot(), before);
+
+        // Once the backend recovers, the same overwrite succeeds and removes the old generation.
+        backend.stop_failing();
+        store.set("default", &next).unwrap();
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some(next.as_str())
+        );
+        assert!(!has_key(&backend, "rumik.auth.default:a:1"));
+    }
+
+    #[test]
+    fn a_failed_manifest_write_keeps_the_previous_session_readable() {
+        let (store, backend) = windows_capped_store();
+        let previous = "p".repeat(2500);
+        store.set("default", &previous).unwrap();
+        let before = backend.snapshot();
+
+        backend.fail_set_on("rumik.auth.default");
+        assert!(store.set("default", &"n".repeat(2500)).is_err());
+
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some(previous.as_str())
+        );
+        assert_eq!(backend.snapshot(), before);
+    }
+
+    #[test]
+    fn upgrades_a_legacy_v1_chunked_session_and_deletes_its_chunks() {
+        let (store, backend) = windows_capped_store();
+        backend.insert_raw("rumik.auth.default", "__rumik_chunked_v1__:2");
+        backend.insert_raw("rumik.auth.default:1", "legacy-");
+        backend.insert_raw("rumik.auth.default:2", "session");
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some("legacy-session")
+        );
+
+        let next = "n".repeat(2500);
+        store.set("default", &next).unwrap();
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some(next.as_str())
+        );
+        assert!(!has_key(&backend, "rumik.auth.default:1"));
+        assert!(!has_key(&backend, "rumik.auth.default:2"));
+    }
+
+    #[test]
+    fn clear_sweeps_orphaned_chunks_behind_a_corrupt_manifest() {
+        let (store, backend) = windows_capped_store();
+        let other = "o".repeat(1500);
+        store.set("server-b", &other).unwrap();
+        backend.insert_raw("rumik.auth.default", "__rumik_chunked_v2__:zz:oops");
+        backend.insert_raw("rumik.auth.default:a:1", "live-session-a");
+        backend.insert_raw("rumik.auth.default:b:3", "live-session-b");
+        backend.insert_raw("rumik.auth.default:2", "live-session-legacy");
+
+        assert!(matches!(
+            store.get("default"),
+            Err(AuthSessionError::Backend(_))
+        ));
+        store.clear("default").unwrap();
+
+        for key in backend.snapshot().keys() {
+            assert!(
+                !key.1.starts_with("rumik.auth.default"),
+                "found leftover key after clear: {}",
+                key.1
+            );
+        }
+        assert_eq!(
+            store.get("server-b").unwrap().as_deref(),
+            Some(other.as_str())
+        );
+    }
+
+    #[test]
+    fn set_recovers_from_a_corrupt_manifest_without_leaving_orphans() {
+        let (store, backend) = windows_capped_store();
+        backend.insert_raw("rumik.auth.default", "__rumik_chunked_v1__:0");
+        backend.insert_raw("rumik.auth.default:1", "live-session-legacy");
+        backend.insert_raw("rumik.auth.default:b:1", "live-session-b");
+
+        let next = "n".repeat(1500);
+        store.set("default", &next).unwrap();
+
+        assert_eq!(
+            store.get("default").unwrap().as_deref(),
+            Some(next.as_str())
+        );
+        assert!(!has_key(&backend, "rumik.auth.default:1"));
+        assert!(!has_key(&backend, "rumik.auth.default:b:1"));
+        assert!(has_key(&backend, "rumik.auth.default:a:1"));
+        assert!(has_key(&backend, "rumik.auth.default:a:2"));
+    }
+
+    #[test]
+    fn clear_keeps_the_manifest_when_a_chunk_cannot_be_deleted() {
+        // Chunks go first, the manifest last, so a retry still knows what to remove.
+        struct FailingDelete(MemorySecretBackend);
+        impl SecretBackend for FailingDelete {
+            fn get(&self, s: &str, a: &str) -> Result<Option<String>, AuthSessionError> {
+                self.0.get(s, a)
+            }
+            fn set(&self, s: &str, a: &str, v: &str) -> Result<(), AuthSessionError> {
+                self.0.set(s, a, v)
+            }
+            fn delete(&self, s: &str, a: &str) -> Result<(), AuthSessionError> {
+                if a.ends_with(":a:2") {
+                    return Err(AuthSessionError::Backend("injected delete failure".into()));
+                }
+                self.0.delete(s, a)
+            }
+        }
+        let backend = Arc::new(FailingDelete(MemorySecretBackend::default()));
+        let store = AuthSessionStore::with_backend(SERVICE_NAME, backend.clone());
+        store.set("default", &"x".repeat(1500)).unwrap();
+
+        assert!(store.clear("default").is_err());
+        assert!(has_key(&backend.0, "rumik.auth.default"));
+        assert!(has_key(&backend.0, "rumik.auth.default:a:2"));
     }
 }

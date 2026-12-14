@@ -504,6 +504,44 @@ describe("account gate forgets the profile on sign-out", () => {
     expect(alert).toHaveTextContent(/keychain write denied/i);
   });
 
+  it("keeps the workspace mounted while the keychain banner appears and disappears", async () => {
+    let failWrites = true;
+    const persistence: AuthSessionPersistence = {
+      get: async () => null,
+      set: async () => {
+        if (failWrites) throw new Error("keychain write denied");
+      },
+      clear: async () => {},
+    };
+    const sessionStore = createAuthSessionStore("default", {
+      persistence,
+      onPersistenceError: () => {},
+    });
+    await sessionStore.hydrate();
+
+    const { openStore } = setup({ sessionStore });
+    const marker = await screen.findByText("workspace area");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"one"}');
+      await sessionStore.flush();
+    });
+    await screen.findByRole("alert");
+    // The same DOM node and a single replica open: the banner did not remount the provider.
+    expect(screen.getByText("workspace area")).toBe(marker);
+
+    failWrites = false;
+    await act(async () => {
+      await sessionStore.storage.setItem("rumik-auth-default_cookie", '{"tok":"two"}');
+      await sessionStore.flush();
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+
+    expect(screen.getByText("workspace area")).toBe(marker);
+    expect(openStore).toHaveBeenCalledTimes(1);
+  });
+
   it("confirms before removing local data that has unsynced changes, then clears the store", async () => {
     const user = userEvent.setup();
     const { store, convex } = setup({});

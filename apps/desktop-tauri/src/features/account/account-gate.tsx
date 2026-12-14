@@ -10,7 +10,11 @@ import {
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
-import type { AuthSessionStore, AuthSessionStoreSnapshot } from "@/lib/auth-session-store";
+import {
+  formatErrorMessage,
+  type AuthSessionStore,
+  type AuthSessionStoreSnapshot,
+} from "@/lib/auth-session-store";
 import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
@@ -48,12 +52,6 @@ const FALLBACK_SESSION_SNAPSHOT: AuthSessionStoreSnapshot = {
 };
 const noopSubscribe = () => () => {};
 const getFallbackSnapshot = () => FALLBACK_SESSION_SNAPSHOT;
-
-function describeError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === "string" && error.length > 0) return error;
-  return "Unknown secure storage error";
-}
 
 /**
  * Decides what the workspace area shows: a splash, the sign-in screen, the workspace picker, or the
@@ -157,7 +155,7 @@ export function AccountGate({
     });
     if (result.clearSessionError !== null) {
       setClearSessionError(
-        `Signed out of this window, but failed to clear your saved session from the OS keychain (${describeError(result.clearSessionError)}). Your previous session may still exist on this device and return on the next launch.`,
+        `Signed out of this window, but failed to clear your saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}). Your previous session may still exist on this device and return on the next launch.`,
       );
     } else {
       setClearSessionError(null);
@@ -214,6 +212,17 @@ export function AccountGate({
       </div>
     ) : null;
 
+  // The wrapper is identical whether or not the banner shows, so a keychain notice appearing or
+  // clearing never changes the root element type and never remounts the workspace or the picker.
+  const withKeychainBanner = (content: ReactNode) => (
+    <div className={styles.gateWithBanner}>
+      {keychainStorageNotice !== null ? (
+        <div className={styles.gateBanner}>{keychainStorageNotice}</div>
+      ) : null}
+      <div className={styles.gateBody}>{content}</div>
+    </div>
+  );
+
   if (profile !== null) {
     const syncContent = (
       <DesktopSyncProvider
@@ -230,13 +239,7 @@ export function AccountGate({
         </AccountActionsContext.Provider>
       </DesktopSyncProvider>
     );
-    if (keychainStorageNotice === null) return syncContent;
-    return (
-      <div className={styles.gateWithBanner}>
-        <div className={styles.gateBanner}>{keychainStorageNotice}</div>
-        <div className={styles.gateBody}>{syncContent}</div>
-      </div>
-    );
+    return withKeychainBanner(syncContent);
   }
 
   if (offlineLaunch && !online && cached === null) {
@@ -278,11 +281,5 @@ export function AccountGate({
       }}
     />
   );
-  if (keychainStorageNotice === null) return picker;
-  return (
-    <div className={styles.gateWithBanner}>
-      <div className={styles.gateBanner}>{keychainStorageNotice}</div>
-      <div className={styles.gateBody}>{picker}</div>
-    </div>
-  );
+  return withKeychainBanner(picker);
 }

@@ -134,7 +134,7 @@ function safeRemoveLocalStorage(key: string): void {
   }
 }
 
-function formatErrorMessage(error: unknown): string {
+export function formatErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === "string" && error.length > 0) return error;
   return "Unknown secure storage error";
@@ -176,6 +176,10 @@ export function createAuthSessionStore(
   };
   let generation = 0;
   let writeQueue: Promise<void> = Promise.resolve();
+  // True from `clear()` until the keychain slot is confirmed deleted (or overwritten by a newer
+  // successful write). While set, `hydrate()` retries the delete instead of re-importing the
+  // session that sign-out failed to remove.
+  let pendingClear = false;
 
   const updateSnapshot = (patch: Partial<AuthSessionStoreSnapshot>): void => {
     const next: AuthSessionStoreSnapshot = { ...snapshot, ...patch };
@@ -245,6 +249,8 @@ export function createAuthSessionStore(
           return;
         }
         await persistence.set(profileId, serialized);
+        // A successful write replaces whatever a failed sign-out left in the keychain slot.
+        pendingClear = false;
         if (snapshot.persistenceError !== null) {
           updateSnapshot({ persistenceError: null });
         }
@@ -254,7 +260,40 @@ export function createAuthSessionStore(
     },
   };
 
+  /** Persists the whole in-memory cache as the keychain slot's new value. */
+  const persistCache = async (): Promise<void> => {
+    const targetGeneration = ++generation;
+    const serialized = serializeCache(cache);
+    try {
+      await enqueue(async () => {
+        if (generation !== targetGeneration || snapshot.sealed) return;
+        await persistence.set(profileId, serialized);
+        pendingClear = false;
+      });
+    } catch (error: unknown) {
+      reportPersistenceError(error);
+      throw error;
+    }
+  };
+
   const hydrate = async (): Promise<void> => {
+    // A sign-out that could not delete the keychain slot left the old session behind. Retry the
+    // delete before reading, or the read would re-import that session and unseal the store.
+    if (pendingClear) {
+      try {
+        await enqueue(async () => {
+          await persistence.clear(profileId);
+          pendingClear = false;
+        });
+      } catch (error: unknown) {
+        updateSnapshot({
+          hydrationState: "failed",
+          hydrationError: formatErrorMessage(error),
+        });
+        throw error;
+      }
+    }
+
     const startGeneration = generation;
     const wasFailed = snapshot.hydrationState === "failed";
     let raw: string | null;
@@ -268,10 +307,26 @@ export function createAuthSessionStore(
       throw error;
     }
 
-    // If a write or clear landed while hydration was in flight, do not clobber the newer state.
-    if (generation !== startGeneration) return;
-
-    if (raw !== null) {
+    if (generation !== startGeneration) {
+      // A write or clear landed while the keychain was being read.
+      if (snapshot.sealed) {
+        // Sign-out won: never import the session it removed. Once its delete has settled, the
+        // keychain is known readable, so leave "failed" unless that delete itself failed.
+        await writeQueue;
+        if (!pendingClear) {
+          updateSnapshot({ hydrationState: "ready", hydrationError: null });
+        }
+        return;
+      }
+      // A newer in-memory session won: keep it (the keychain value may be older), leave "failed"
+      // and persist it over the slot.
+      updateSnapshot({
+        hydrationState: "ready",
+        hydrationError: null,
+        persistenceError: null,
+      });
+      await persistCache();
+    } else if (raw !== null) {
       cache.clear();
       const parsed = parseStoredPayload(raw);
       for (const [key, value] of Object.entries(parsed)) {
@@ -292,17 +347,7 @@ export function createAuthSessionStore(
         persistenceError: null,
         sealed: false,
       });
-      const targetGeneration = ++generation;
-      const serialized = serializeCache(cache);
-      try {
-        await enqueue(async () => {
-          if (generation !== targetGeneration || snapshot.sealed) return;
-          await persistence.set(profileId, serialized);
-        });
-      } catch (error: unknown) {
-        reportPersistenceError(error);
-        throw error;
-      }
+      await persistCache();
     } else {
       cache.clear();
       updateSnapshot({
@@ -351,10 +396,16 @@ export function createAuthSessionStore(
   const clear = async (): Promise<void> => {
     updateSnapshot({ sealed: true });
     cache.clear();
+    pendingClear = true;
     const targetGeneration = ++generation;
     await enqueue(async () => {
-      if (generation !== targetGeneration) return;
+      if (generation !== targetGeneration) {
+        // A newer unsealed write overwrites the slot; a newer clear owns the delete.
+        if (!snapshot.sealed) pendingClear = false;
+        return;
+      }
       await persistence.clear(profileId);
+      pendingClear = false;
       if (snapshot.persistenceError !== null) {
         updateSnapshot({ persistenceError: null });
       }

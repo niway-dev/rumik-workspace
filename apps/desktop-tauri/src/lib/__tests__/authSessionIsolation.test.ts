@@ -466,6 +466,125 @@ describe("desktop per-server auth session isolation", () => {
     expect(setSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the store sealed and retries the delete when sign-out failed to clear the keychain, instead of re-importing the stale session", async () => {
+    const cookieKey = "rumik-auth-server-a_cookie";
+    const stale = JSON.stringify({ [cookieKey]: JSON.stringify({ tok: "stale" }) });
+    const entries = new Map<string, string>([["server-a", stale]]);
+    let failClear = true;
+    const persistence: AuthSessionPersistence = {
+      get: async (id) => entries.get(id) ?? null,
+      set: async (id, value) => {
+        entries.set(id, value);
+      },
+      clear: async (id) => {
+        if (failClear) throw new Error("keychain delete denied");
+        entries.delete(id);
+      },
+    };
+    const store = createAuthSessionStore("server-a", { persistence });
+    await store.hydrate();
+    expect(store.storage.getItem(cookieKey)).not.toBeNull();
+
+    // Sign-out: the keychain delete fails, so the old session is still stored.
+    await expect(store.clear()).rejects.toThrow("keychain delete denied");
+    expect(store.getSnapshot().sealed).toBe(true);
+    expect(entries.get("server-a")).toBe(stale);
+
+    // A retry while the delete still fails neither imports the stale session nor unseals.
+    await expect(store.hydrate()).rejects.toThrow("keychain delete denied");
+    expect(store.storage.getItem(cookieKey)).toBeNull();
+    expect(store.getSnapshot()).toMatchObject({ sealed: true, hydrationState: "failed" });
+
+    // Once the delete works, the retry finishes the sign-out and reads an empty keychain.
+    failClear = false;
+    await store.hydrate();
+    expect(entries.has("server-a")).toBe(false);
+    expect(store.storage.getItem(cookieKey)).toBeNull();
+    expect(store.getSnapshot()).toMatchObject({
+      sealed: false,
+      hydrationState: "ready",
+      hydrationError: null,
+    });
+  });
+
+  it("leaves 'failed' on a retry hydrate when a newer in-memory write lands during the keychain read", async () => {
+    const cookieKey = "rumik-auth-server-a_cookie";
+    const onDisk = JSON.stringify({ [cookieKey]: JSON.stringify({ tok: "old-on-disk" }) });
+    const entries = new Map<string, string>([["server-a", onDisk]]);
+    let locked = true;
+    let releaseRead: () => void = () => {};
+    const persistence: AuthSessionPersistence = {
+      get: async (id) => {
+        if (locked) throw new Error("Secret Service unavailable");
+        await new Promise<void>((resolve) => {
+          releaseRead = resolve;
+        });
+        return entries.get(id) ?? null;
+      },
+      set: async (id, value) => {
+        entries.set(id, value);
+      },
+      clear: async (id) => {
+        entries.delete(id);
+      },
+    };
+    const store = createAuthSessionStore("server-a", { persistence });
+    await expect(store.hydrate()).rejects.toThrow("Secret Service unavailable");
+    expect(store.getSnapshot().hydrationState).toBe("failed");
+
+    locked = false;
+    const retry = store.hydrate();
+    await vi.waitFor(() => expect(releaseRead).not.toBe(undefined));
+    // A sign-in response lands while the retry's keychain read is still in flight.
+    await store.storage.setItem(cookieKey, JSON.stringify({ tok: "fresh-in-memory" }));
+    releaseRead();
+    await retry;
+
+    expect(store.getSnapshot()).toMatchObject({ hydrationState: "ready", hydrationError: null });
+    expect(store.storage.getItem(cookieKey)).toBe(JSON.stringify({ tok: "fresh-in-memory" }));
+    // The newer session was written over the keychain slot, so a restart finds it.
+    expect(entries.get("server-a")).toBe(
+      JSON.stringify({ [cookieKey]: JSON.stringify({ tok: "fresh-in-memory" }) }),
+    );
+  });
+
+  it("does not import the keychain session when a sign-out lands during a retry hydrate", async () => {
+    const cookieKey = "rumik-auth-server-a_cookie";
+    const onDisk = JSON.stringify({ [cookieKey]: JSON.stringify({ tok: "old-on-disk" }) });
+    const entries = new Map<string, string>([["server-a", onDisk]]);
+    let locked = true;
+    let releaseRead: () => void = () => {};
+    const persistence: AuthSessionPersistence = {
+      get: async (id) => {
+        if (locked) throw new Error("Secret Service unavailable");
+        const value = entries.get(id) ?? null;
+        await new Promise<void>((resolve) => {
+          releaseRead = resolve;
+        });
+        return value;
+      },
+      set: async (id, value) => {
+        entries.set(id, value);
+      },
+      clear: async (id) => {
+        entries.delete(id);
+      },
+    };
+    const store = createAuthSessionStore("server-a", { persistence });
+    await expect(store.hydrate()).rejects.toThrow("Secret Service unavailable");
+
+    locked = false;
+    const retry = store.hydrate();
+    await vi.waitFor(() => expect(releaseRead).not.toBe(undefined));
+    await store.clear();
+    releaseRead();
+    await retry;
+
+    expect(store.storage.getItem(cookieKey)).toBeNull();
+    expect(entries.has("server-a")).toBe(false);
+    expect(store.getSnapshot()).toMatchObject({ hydrationState: "ready", sealed: true });
+  });
+
   it("reports persistence write failures through observable state and clears the error once a write succeeds", async () => {
     let failWrites = true;
     const persistence: AuthSessionPersistence = {
