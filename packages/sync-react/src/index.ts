@@ -79,3 +79,10 @@ export type {
 } from "./team-views";
 export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
+export {
+  useOfflineDraft,
+  useOfflineDraftActions,
+  useOfflineDrafts,
+  useOrphanedDrafts,
+} from "./offline-drafts";
+export type { OfflineDraftActions } from "./offline-drafts";
