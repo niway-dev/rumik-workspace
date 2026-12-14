@@ -109,7 +109,11 @@ export function useTabsDirty(): boolean {
 
 /** The editor is the active tab's, so it unmounts when the active tab, team or peeked issue changes. */
 const editorKey = (location: DesktopLocation) =>
-  location.kind === "team-issues" ? `${location.teamId}|${location.peekIssueId}` : location.kind;
+  location.kind === "team-issues"
+    ? `${location.teamId}|${location.peekIssueId}`
+    : location.kind === "docs"
+      ? `docs|${location.docId}|${location.tab}`
+      : location.kind;
 
 /** The `view` field of a location, or nothing: a tab on All issues carries no key at all. */
 const viewOf = (view: string | undefined) => (view === undefined ? {} : { view });

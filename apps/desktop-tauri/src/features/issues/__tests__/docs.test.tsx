@@ -46,7 +46,19 @@ const GET_BODY = getFunctionName(api.bodies.getBody);
 
 const answer = (ref: unknown, args: unknown) => {
   const name = getFunctionName(ref as never);
-  const { docId } = args as { docId?: string };
+  const { docId, rootId } = args as { docId?: string; rootId?: string };
+  if (name === GET_DOC && docId === "d2") {
+    return {
+      id: "d2",
+      key: "DOC-2",
+      title: "Engineering runbook",
+      status: "in_review",
+      scopeKey: "team:t1",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "write",
+    };
+  }
   if (name === GET_DOC && docId === "d1") {
     return {
       id: "d1",
@@ -61,7 +73,7 @@ const answer = (ref: unknown, args: unknown) => {
   }
   if (name === GET_BODY) {
     return {
-      rev: 3,
+      rev: rootId === "d2" ? 1 : 3,
       content: {
         type: "doc",
         content: [{ type: "paragraph", content: [{ type: "text", text: "Welcome" }] }],
@@ -84,7 +96,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
 
-    await user.click(await screen.findByRole("button", { name: "Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
@@ -93,10 +105,33 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
   });
 
+  it("swaps the global sidebar for the one Docs Explorer, and offers one Docs entry per team", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    expect(await screen.findByRole("button", { name: "ENG Docs" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "OPS Docs" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
+
+    expect(await screen.findByRole("navigation", { name: "Docs explorer" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
+  });
+
+  it("scopes the explorer to one team from that team's Docs entry", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+
+    await user.click(await screen.findByRole("button", { name: "ENG Docs" }));
+
+    expect(await screen.findByRole("region", { name: "ENG" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "OPS" })).not.toBeInTheDocument();
+    expect(screen.getByText("ENG Docs")).toBeInTheDocument();
+  });
+
   it("opens a doc in the editor with its live body", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
-    await user.click(await screen.findByRole("button", { name: "Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
 
@@ -104,11 +139,24 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
   });
 
+  it("shows the revision of the doc that is open, not the previous doc's", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    expect(await screen.findByText("Confluence · rev 3")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: /Engineering runbook/ }));
+    expect(await screen.findByText("Confluence · rev 1")).toBeInTheDocument();
+    expect(screen.queryByText("Confluence · rev 3")).not.toBeInTheDocument();
+  });
+
   it("creates a doc with a live mutation and opens it", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
     await renderShell({ store: await seedDocs(), live, mutation });
-    await user.click(await screen.findByRole("button", { name: "Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     await user.click(await screen.findByRole("button", { name: "New doc in MY DRAFTS" }));
 
@@ -125,7 +173,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
   it("shows the Knowledge bank table from the Inbox badge", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
-    await user.click(await screen.findByRole("button", { name: "Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     await user.click(await screen.findByRole("button", { name: "Inbox, 1 unread" }));
 

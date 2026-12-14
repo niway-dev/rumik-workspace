@@ -181,4 +181,19 @@ describe("docs locations", () => {
     expect(parseLocation({ kind: "docs", docId: "", tab: "editor" })).toBeNull();
     expect(parseLocation({ kind: "docs", docId: 3, tab: "editor" })).toBeNull();
   });
+
+  it("scopes a team's Docs by teamId: a different place, kept through JSON, dropped when bad", () => {
+    const team: DesktopLocation = { kind: "docs", docId: null, tab: "editor", teamId: "t1" };
+    expect(dedupKey(team)).toBe("docs:t1:editor");
+    expect(dedupKey({ ...team, docId: "d1" })).toBe("doc:d1");
+    expect(sameLocation(team, editor(null))).toBe(false);
+    expect(sameLocation(team, { ...team })).toBe(true);
+    expect(parseLocation({ kind: "docs", docId: null, tab: "editor", teamId: "t1" })).toEqual(team);
+    expect(parseLocation({ kind: "docs", docId: null, tab: "editor", teamId: 3 })).toEqual(
+      editor(null),
+    );
+    expect(parseLocation({ kind: "docs", docId: null, tab: "editor", teamId: "" })).toEqual(
+      editor(null),
+    );
+  });
 });

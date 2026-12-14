@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { compactTree, docKey, extractOutline, filterTree } from "@rumik/domain/docs";
@@ -75,12 +75,17 @@ export type DocsLocation = { docId: string | null; tab: "editor" | "table" };
 
 type Props = {
   workspaceId: string;
+  /** Set on a team's Docs: the explorer then shows that team's section only. */
+  teamId?: string;
+  teamKey?: string;
   location: DocsLocation;
   onNavigate(location: DocsLocation): void;
   /** Opens the issue a doc specifies in its team's screen. */
   onOpenIssue(teamId: string, issueId: string): void;
   /** Leaves Docs for the member's first place (the "← Workspace" link). */
   onBack(): void;
+  /** The `Agents` badge opens the place where the member's agents are managed. */
+  onOpenAgents(): void;
 };
 
 /**
@@ -91,12 +96,15 @@ type Props = {
  */
 export function DesktopDocsScreen({
   workspaceId,
+  teamId,
+  teamKey,
   location,
   onNavigate,
   onOpenIssue,
   onBack,
+  onOpenAgents,
 }: Props) {
-  const explorer = useDocsExplorer();
+  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const actions = useDocsActions(workspaceId);
   const leases = useReplicaRows("issueLeases");
   const [filter, setFilter] = useState("");
@@ -111,8 +119,7 @@ export function DesktopDocsScreen({
   const [folderName, setFolderName] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [sharing, setSharing] = useState(false);
-  const [rev, setRev] = useState<number | null>(null);
+  const [sharingFor, setSharingFor] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -156,7 +163,23 @@ export function DesktopDocsScreen({
     api.docs.getDoc,
     location.tab === "editor" && docId !== null ? { workspaceId, docId } : "skip",
   );
-  const rootLabel = "Workspace Docs";
+  const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
+  // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
+  // scope and body revision), starts from a fresh revision and a closed Share panel.
+  const editorKey = doc ? `${doc.id}|${doc.scopeKey}|${doc.otEpoch}` : null;
+  const [revState, setRevState] = useState<{ key: string; rev: number } | null>(null);
+  const rev = editorKey !== null && revState?.key === editorKey ? revState.rev : null;
+  const onRev = useCallback(
+    (next: number) => setRevState({ key: editorKey ?? "", rev: next }),
+    [editorKey],
+  );
+  const canShare =
+    location.tab === "editor" &&
+    doc !== undefined &&
+    doc !== null &&
+    doc.scopeKey.startsWith("team:") &&
+    doc.access === "write";
+  const sharing = editorKey !== null && sharingFor === editorKey;
   const crumb = [
     rootLabel,
     ...(location.tab === "table" ? ["Knowledge bank"] : doc ? [doc.title || "Untitled"] : []),
@@ -179,6 +202,7 @@ export function DesktopDocsScreen({
           onBack={onBack}
           inboxCount={inboxCount}
           agentsCount={agentsCount}
+          onOpenAgents={onOpenAgents}
           onOpenInbox={() => onNavigate({ docId, tab: "table" })}
           onOpenSearch={() => setSearching(true)}
           onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
@@ -202,21 +226,17 @@ export function DesktopDocsScreen({
             if (tab !== "conflicts") onNavigate({ docId, tab });
           }}
           modePill={location.tab === "editor" && doc ? `Confluence · rev ${rev ?? 0}` : undefined}
-          onShare={
-            location.tab === "editor" && doc?.scopeKey.startsWith("team:") && doc.access === "write"
-              ? () => setSharing((open) => !open)
-              : undefined
-          }
+          onShare={canShare ? () => setSharingFor(sharing ? null : editorKey) : undefined}
           inspectorOpen={inspectorOpen}
           onToggleInspector={() => setInspectorOpen((open) => !open)}
           sharePanel={
-            doc && sharing ? (
+            doc && canShare && sharing ? (
               <ShareHost
                 workspaceId={workspaceId}
                 docId={doc.id}
                 sourceScopeKey={doc.scopeKey}
                 teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
-                onClose={() => setSharing(false)}
+                onClose={() => setSharingFor(null)}
               />
             ) : null
           }
@@ -245,13 +265,13 @@ export function DesktopDocsScreen({
           </p>
         ) : (
           <DocEditor
-            key={doc.id}
+            key={editorKey}
             workspaceId={workspaceId}
             doc={doc}
             explorer={explorer}
             inspectorOpen={inspectorOpen}
             rev={rev}
-            onRev={setRev}
+            onRev={onRev}
             onOpenIssue={onOpenIssue}
           />
         )}
@@ -434,16 +454,21 @@ function TableHost({
         }),
       );
     const needle = query.trim().toLowerCase();
+    // The grants to the teams shown here, once per doc: a doc granted to two of the member's teams
+    // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
+    const seen = new Set(own.map((row) => row.id));
+    const shownTeams = new Set(explorer.teams.map((team) => team.id));
     const shared = explorer.grants
-      .filter((grant) => grant.archivedAt === undefined)
+      .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
       .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
           id: grant.docId,
           key: docKey(grant.docNumber),
           title: grant.docTitle,
           status: grant.docStatus,
-          scopeLabel: scopeLabel(grant.granteeTeamId),
+          scopeLabel: scopeLabel(`team:${grant.granteeTeamId}`),
           ownerName: "",
           tags: [],
           sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
@@ -521,7 +546,8 @@ function DocEditor({
     if (loadedRev !== undefined && rev === null) onRev(loadedRev);
   }, [loadedRev, rev, onRev]);
 
-  const canWrite = doc.access === "write";
+  // Title, properties and Publish are live mutations: offline they are read-only like the body.
+  const canWrite = doc.access === "write" && online;
   const readOnlyBody = doc.access === "view" || !online;
   const isDraft = doc.scopeKey.startsWith("user:");
   const ownerName =
@@ -532,7 +558,8 @@ function DocEditor({
       : isDraft
         ? "My draft"
         : ((explorer.state === "ready"
-            ? explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name
+            ? (explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name ??
+              explorer.teamNames[doc.scopeKey.slice("team:".length)])
             : undefined) ?? "Team");
 
   const linked = useMemo(
@@ -615,7 +642,15 @@ function DocEditor({
               </NativeSelect>
               <button
                 type="button"
-                onClick={() => void run(() => actions.publishDoc(doc.id, target), "Published")}
+                onClick={() =>
+                  void run(async () => {
+                    // Publish restarts the body at revision 1: typed text must be saved first.
+                    if ((await handle.current?.flush()) === "blocked") {
+                      throw new Error("Save or reload your edits before publishing.");
+                    }
+                    await actions.publishDoc(doc.id, target);
+                  }, "Published")
+                }
               >
                 Publish
               </button>

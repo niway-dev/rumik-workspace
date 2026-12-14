@@ -105,8 +105,16 @@ export function DesktopShell() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
-  const docsPlace = (): DesktopLocation =>
-    location?.kind === "docs" ? location : { kind: "docs", docId: null, tab: "editor" };
+  const docsPlace = (teamId?: string): DesktopLocation => ({
+    kind: "docs",
+    docId: null,
+    tab: "editor",
+    ...(teamId === undefined ? {} : { teamId }),
+  });
+  const docsTeamKey =
+    location?.kind === "docs" && location.teamId !== undefined
+      ? String(warmTeams.find((team) => team.id === location.teamId)?.data.key ?? "")
+      : undefined;
   const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
   const sections: SidebarSection[] = [
     {
@@ -145,11 +153,24 @@ export function DesktopShell() {
     {
       items: [
         {
-          label: "Docs",
-          selected: location?.kind === "docs",
+          label: "Workspace Docs",
+          selected: location?.kind === "docs" && location.teamId === undefined,
           onClick: (event) => openPlace(docsPlace(), event),
-          onAuxClick: (event) => openInNewTab({ kind: "docs", docId: null, tab: "editor" }, event),
+          onAuxClick: (event) => openInNewTab(docsPlace(), event),
         },
+        // A team's Docs is one flat entry per team, as on the web: the explorer shows that team.
+        ...warmTeams.map((team): SidebarSection["items"][number] => ({
+          label: `${String(team.data.key ?? team.id)} Docs`,
+          selected: location?.kind === "docs" && location.teamId === team.id,
+          onClick: (event) => openPlace(docsPlace(team.id), event),
+          onAuxClick: (event) => openInNewTab(docsPlace(team.id), event),
+        })),
+      ],
+    },
+    {
+      // Its own section: the team entries above arrive after the first render, and an item's key
+      // includes its position, so Settings after them would be remounted under a click.
+      items: [
         {
           label: t("settings.title"),
           selected: location?.kind === "settings",
@@ -167,19 +188,22 @@ export function DesktopShell() {
       </ChromeTabBarSlot>
       <AppShell
         fill
+        // Docs swaps the global sidebar for its own Docs Explorer, which the screen renders.
         sidebar={
-          <RumikSidebar
-            workspaceName={
-              typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-            }
-            sections={sections}
-            footer={
-              <>
-                <DesktopSyncFooter />
-                <AccountMenu />
-              </>
-            }
-          />
+          location?.kind === "docs" ? null : (
+            <RumikSidebar
+              workspaceName={
+                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+              }
+              sections={sections}
+              footer={
+                <>
+                  <DesktopSyncFooter />
+                  <AccountMenu />
+                </>
+              }
+            />
+          )
         }
       >
         <LeaveBar />
@@ -214,14 +238,21 @@ export function DesktopShell() {
               <DesktopDocsScreen
                 key={active?.tab.id}
                 workspaceId={workspace.id}
+                {...(location.teamId === undefined ? {} : { teamId: location.teamId })}
+                {...(docsTeamKey === undefined ? {} : { teamKey: docsTeamKey })}
                 location={location}
                 onNavigate={(next) =>
                   dispatch({
                     type: "go",
-                    location: { kind: "docs", ...next },
+                    location: {
+                      kind: "docs",
+                      ...(location.teamId === undefined ? {} : { teamId: location.teamId }),
+                      ...next,
+                    },
                     id: createTabId(),
                   })
                 }
+                onOpenAgents={() => openPlace({ kind: "settings" })}
                 onOpenIssue={(teamId, issueId) =>
                   dispatch({
                     type: "go",
