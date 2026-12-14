@@ -15,6 +15,9 @@ import type * as auth from "../auth.js";
 import type * as bodies from "../bodies.js";
 import type * as changesets from "../changesets.js";
 import type * as comments from "../comments.js";
+import type * as docsCollab from "../docsCollab.js";
+import type * as docsOtSpike from "../docsOtSpike.js";
+import type * as docsPresence from "../docsPresence.js";
 import type * as http from "../http.js";
 import type * as invitations from "../invitations.js";
 import type * as issues from "../issues.js";
@@ -26,6 +29,7 @@ import type * as lib_agentRoutes from "../lib/agentRoutes.js";
 import type * as lib_agentTransport from "../lib/agentTransport.js";
 import type * as lib_authEnv from "../lib/authEnv.js";
 import type * as lib_desktopOrigins from "../lib/desktopOrigins.js";
+import type * as lib_docOtSpike from "../lib/docOtSpike.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functionClasses from "../lib/functionClasses.js";
 import type * as lib_guard from "../lib/guard.js";
@@ -35,6 +39,7 @@ import type * as lib_policy from "../lib/policy.js";
 import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_rootKinds from "../lib/rootKinds.js";
+import type * as lib_spikeBlockMerge from "../lib/spikeBlockMerge.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as linearImport from "../linearImport.js";
@@ -85,6 +90,9 @@ declare const fullApi: ApiFromModules<{
   bodies: typeof bodies;
   changesets: typeof changesets;
   comments: typeof comments;
+  docsCollab: typeof docsCollab;
+  docsOtSpike: typeof docsOtSpike;
+  docsPresence: typeof docsPresence;
   http: typeof http;
   invitations: typeof invitations;
   issues: typeof issues;
@@ -96,6 +104,7 @@ declare const fullApi: ApiFromModules<{
   "lib/agentTransport": typeof lib_agentTransport;
   "lib/authEnv": typeof lib_authEnv;
   "lib/desktopOrigins": typeof lib_desktopOrigins;
+  "lib/docOtSpike": typeof lib_docOtSpike;
   "lib/errors": typeof lib_errors;
   "lib/functionClasses": typeof lib_functionClasses;
   "lib/guard": typeof lib_guard;
@@ -105,6 +114,7 @@ declare const fullApi: ApiFromModules<{
   "lib/publicAllowlist": typeof lib_publicAllowlist;
   "lib/rateLimits": typeof lib_rateLimits;
   "lib/rootKinds": typeof lib_rootKinds;
+  "lib/spikeBlockMerge": typeof lib_spikeBlockMerge;
   "lib/tokens": typeof lib_tokens;
   "lib/validators": typeof lib_validators;
   linearImport: typeof linearImport;
@@ -170,4 +180,6 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   betterAuth: import("@convex-dev/better-auth/_generated/component.js").ComponentApi<"betterAuth">;
+  prosemirrorSync: import("@convex-dev/prosemirror-sync/_generated/component.js").ComponentApi<"prosemirrorSync">;
+  presence: import("@convex-dev/presence/_generated/component.js").ComponentApi<"presence">;
 };

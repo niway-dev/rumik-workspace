@@ -11,7 +11,12 @@
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
+    "@convex-dev/presence": "0.4.1",
+    "@convex-dev/prosemirror-sync": "0.3.0",
     "@rumik/domain": "workspace:*",
+    "@rumik/markdown": "workspace:*",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "0.1.139",
