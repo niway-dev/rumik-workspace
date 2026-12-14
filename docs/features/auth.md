@@ -70,14 +70,13 @@ bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 bunx convex env set GOOGLE_CLIENT_ID "<client-id>.apps.googleusercontent.com"
 bunx convex env set GOOGLE_CLIENT_SECRET "<client-secret>"
 # Optional — real outbound email (verification, password reset, and invitations); unset or "none" logs instead.
-# Cloudflare Email Service (folder /auth, tag rumik-api):
-bunx convex env set EMAIL_PROVIDER cloudflare
-bunx convex env set MAIL_FROM "Rumik <no-reply@rumik.dev>"
-bunx convex env set CF_ACCOUNT_ID "<account-id>"
-bunx convex env set CF_EMAIL_API_TOKEN "<api-token>"
-# Optional reply-to header shared by both providers:
+# Resend (active initial provider on Niway's verified updates.niway.dev domain; Infisical /auth, tag rumik-api):
+bunx convex env set EMAIL_PROVIDER resend
+bunx convex env set MAIL_FROM "Rumik Workspace <noreply@updates.niway.dev>"
 bunx convex env set MAIL_REPLY_TO "contacto@niway.dev"
-# Or Resend: EMAIL_PROVIDER resend, MAIL_FROM, RESEND_API_KEY.
+bunx convex env set RESEND_API_KEY "<re_...>"
+# Or Cloudflare Email Service (once Workers Paid + Email Sending domain onboarding are active):
+# EMAIL_PROVIDER=cloudflare, MAIL_FROM, CF_ACCOUNT_ID, CF_EMAIL_API_TOKEN.
 ```
 
 After setting the provider, the workspace owner can call `emailActions:sendTestEmail` (with the workspace id) to send a test message to their own address.
