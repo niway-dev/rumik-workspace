@@ -3,33 +3,22 @@ import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Field,
-  FieldLabel,
-  Input,
-} from "@rumik/web-ui";
-import { tokens } from "@rumik/tokens/tokens.stylex";
+import { Button, Field, FieldLabel, Input } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { AuthShell, controlStyles } from "@/components/auth-shell";
 import { errorMessage } from "@/lib/convex-errors";
 import { slugFromName } from "@/lib/slug";
 
 const styles = stylex.create({
-  page: {
-    alignItems: "center",
-    display: "flex",
-    justifyContent: "center",
-    minHeight: "100svh",
-    paddingInline: tokens.space4,
+  row: {
+    display: "grid",
+    gap: "12px",
+    gridTemplateColumns: {
+      "@media (min-width: 480px)": "1fr 1fr",
+      default: "1fr",
+    },
   },
-  card: { maxWidth: "440px", width: "100%" },
-  form: { display: "flex", flexDirection: "column", gap: tokens.space4 },
 });
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
@@ -68,97 +57,121 @@ function OnboardingPage() {
   };
 
   return (
-    <main {...stylex.props(styles.page)}>
-      <Card style={styles.card}>
-        <CardHeader>
-          <CardTitle>Create your workspace</CardTitle>
-          <CardDescription>A workspace holds your teams, issues and docs.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void onSubmit();
-            }}
-            {...stylex.props(styles.form)}
-          >
-            <Field>
-              <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
-              <Input
-                id="workspace-name"
-                required
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  if (!slugEdited) setSlug(slugFromName(event.target.value));
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="workspace-slug">URL slug</FieldLabel>
-              <Input
-                id="workspace-slug"
-                required
-                value={slug}
-                onChange={(event) => {
-                  setSlug(event.target.value);
-                  setSlugEdited(true);
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="issue-prefix">Issue prefix</FieldLabel>
-              <Input
-                id="issue-prefix"
-                required
-                maxLength={5}
-                value={issuePrefix}
-                onChange={(event) => setIssuePrefix(event.target.value.toUpperCase())}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="team-key">Team key</FieldLabel>
-              <Input
-                id="team-key"
-                required
-                maxLength={5}
-                value={teamKey}
-                onChange={(event) => setTeamKey(event.target.value.toUpperCase())}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="timezone">Time zone</FieldLabel>
-              <Input
-                id="timezone"
-                required
-                value={timezone}
-                onChange={(event) => setTimezone(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="display-name">Your name</FieldLabel>
-              <Input
-                id="display-name"
-                required
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="team-name">First team name</FieldLabel>
-              <Input
-                id="team-name"
-                required
-                value={teamName}
-                onChange={(event) => setTeamName(event.target.value)}
-              />
-            </Field>
-            <Button type="submit" disabled={submitting}>
-              Create workspace
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
+    <AuthShell
+      wide
+      title="Create your workspace"
+      description="A workspace holds your teams, issues and docs."
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void onSubmit();
+        }}
+        {...stylex.props(controlStyles.form)}
+      >
+        <Field>
+          <FieldLabel htmlFor="display-name">Your name</FieldLabel>
+          <Input
+            id="display-name"
+            required
+            autoComplete="name"
+            placeholder="Ada Lovelace"
+            style={controlStyles.input}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+          />
+        </Field>
+        <div {...stylex.props(styles.row)}>
+          <Field>
+            <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
+            <Input
+              id="workspace-name"
+              required
+              placeholder="Rumik Core"
+              style={controlStyles.input}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (!slugEdited) setSlug(slugFromName(event.target.value));
+              }}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="workspace-slug">URL slug</FieldLabel>
+            <Input
+              id="workspace-slug"
+              required
+              placeholder="rumik-core"
+              spellCheck={false}
+              style={[controlStyles.input, controlStyles.mono]}
+              value={slug}
+              onChange={(event) => {
+                setSlug(event.target.value);
+                setSlugEdited(true);
+              }}
+            />
+          </Field>
+        </div>
+        <div {...stylex.props(styles.row)}>
+          <Field>
+            <FieldLabel htmlFor="issue-prefix">Issue prefix</FieldLabel>
+            <Input
+              id="issue-prefix"
+              required
+              maxLength={5}
+              placeholder="RMK"
+              spellCheck={false}
+              style={[controlStyles.input, controlStyles.monoUpper]}
+              value={issuePrefix}
+              onChange={(event) => setIssuePrefix(event.target.value.toUpperCase())}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="team-key">Team key</FieldLabel>
+            <Input
+              id="team-key"
+              required
+              maxLength={5}
+              placeholder="CORE"
+              spellCheck={false}
+              style={[controlStyles.input, controlStyles.monoUpper]}
+              value={teamKey}
+              onChange={(event) => setTeamKey(event.target.value.toUpperCase())}
+            />
+          </Field>
+        </div>
+        <div {...stylex.props(styles.row)}>
+          <Field>
+            <FieldLabel htmlFor="team-name">First team name</FieldLabel>
+            <Input
+              id="team-name"
+              required
+              placeholder="Core"
+              style={controlStyles.input}
+              value={teamName}
+              onChange={(event) => setTeamName(event.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="timezone">Time zone</FieldLabel>
+            <Input
+              id="timezone"
+              required
+              placeholder="America/Lima"
+              spellCheck={false}
+              style={[controlStyles.input, controlStyles.mono]}
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
+            />
+          </Field>
+        </div>
+        <p {...stylex.props(controlStyles.hint)}>
+          Issues read as <code>PREFIX-123</code>. The prefix and team key take up to five letters.
+        </p>
+        <Button type="submit" size="lg" style={controlStyles.submit} disabled={submitting}>
+          {submitting ? "Creating..." : "Create workspace"}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }

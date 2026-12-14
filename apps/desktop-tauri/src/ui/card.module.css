@@ -1,26 +1,37 @@
 .card {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 10px;
   background: var(--card);
   color: var(--card-foreground);
+  box-shadow: 0 8px 24px rgba(24, 24, 22, 0.08);
+}
+
+/* Dark themes: the top specular sheen (v5 `--sheen`), then a deeper drop shadow. */
+:global(.dark) .card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
 .header {
-  padding: 1rem 1.25rem 0.75rem;
+  padding: 18px 20px 4px;
 }
 
 .title {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
 }
 
 .description {
-  margin: 0.25rem 0 0;
+  margin: 4px 0 0;
   color: var(--muted-foreground);
-  font-size: 0.8125rem;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .body {
-  padding: 0.75rem 1.25rem 1.25rem;
+  padding: 14px 20px 20px;
 }

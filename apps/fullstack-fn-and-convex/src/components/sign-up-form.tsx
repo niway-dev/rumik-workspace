@@ -1,25 +1,16 @@
 import { useForm } from "@tanstack/react-form";
 import { useRouter } from "@tanstack/react-router";
+import { useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
-import { tokens } from "@rumik/tokens/tokens.stylex";
 import { authClient } from "@/lib/auth/auth-client";
-
-const styles = stylex.create({
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.space4,
-  },
-  submit: {
-    width: "100%",
-  },
-});
+import { controlStyles } from "@/components/auth-shell";
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   const form = useForm({
     defaultValues: {
@@ -38,6 +29,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
         {
           onSuccess: async () => {
             await router.invalidate();
+            setSentTo(value.email);
             toast.success("Check your email for a verification link");
           },
           onError: (error) => {
@@ -55,6 +47,33 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
     },
   });
 
+  if (sentTo !== null) {
+    return (
+      <div role="status" {...stylex.props(controlStyles.form)}>
+        <p {...stylex.props(controlStyles.notice)}>
+          <strong {...stylex.props(controlStyles.noticeTitle)}>
+            Verify your email to continue
+          </strong>
+          We created your account for {sentTo}. Open the verification link we sent to finish signing
+          in.{" "}
+          <span {...stylex.props(controlStyles.noticeMuted)}>
+            While there is no mail provider, the link is printed in your Convex deployment logs
+            (open the Convex dashboard, then Logs, and look for "[auth] verification link").
+          </span>
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          style={controlStyles.submit}
+          onClick={() => setSentTo(null)}
+        >
+          Use a different email
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <form
       onSubmit={(e) => {
@@ -62,7 +81,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
         e.stopPropagation();
         form.handleSubmit();
       }}
-      {...stylex.props(styles.form)}
+      {...stylex.props(controlStyles.form)}
     >
       <form.Field name="name">
         {(field) => (
@@ -71,6 +90,9 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
             <Input
               id={field.name}
               name={field.name}
+              autoComplete="name"
+              placeholder="Ada Lovelace"
+              style={controlStyles.input}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -88,6 +110,9 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
               id={field.name}
               name={field.name}
               type="email"
+              autoComplete="email"
+              placeholder="you@company.com"
+              style={controlStyles.input}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -105,6 +130,9 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
               id={field.name}
               name={field.name}
               type="password"
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              style={controlStyles.input}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -118,10 +146,11 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
         {(state) => (
           <Button
             type="submit"
-            {...stylex.props(styles.submit)}
+            size="lg"
+            style={controlStyles.submit}
             disabled={!state.canSubmit || state.isSubmitting}
           >
-            {state.isSubmitting ? "Submitting..." : "Sign Up"}
+            {state.isSubmitting ? "Submitting..." : "Create account"}
           </Button>
         )}
       </form.Subscribe>
