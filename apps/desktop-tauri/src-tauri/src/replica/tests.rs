@@ -765,6 +765,9 @@ fn clear_empties_every_table_and_keeps_the_store_usable() {
     let rejected = item("o2", "ws", 2.0);
     store.enqueue(&rejected, None).unwrap();
     store.reject(&rejected, "VALIDATION", "no", 1).unwrap();
+    store
+        .put_offline_draft(&draft("d1", "ws", 2.0, 5.0))
+        .unwrap();
 
     store.clear().unwrap();
 
@@ -780,6 +783,7 @@ fn clear_empties_every_table_and_keeps_the_store_usable() {
         "issue_search_ids",
         "doc_search",
         "doc_search_ids",
+        "offline_doc_drafts",
     ] {
         assert_eq!(count(&store, table), 0, "{table} must be empty");
     }
@@ -1084,11 +1088,122 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
     store
         .apply_batch(&upserts(vec![doc_row("d1", "ws", "After upgrade", 1.0)]))
         .unwrap();
     assert_eq!(doc_ids(&store, "after"), ["d1"]);
+}
+
+fn draft(doc_id: &str, scope: &str, base_rev: f64, updated_at: f64) -> OfflineDraftDto {
+    OfflineDraftDto {
+        doc_id: doc_id.into(),
+        scope_key: scope.into(),
+        base_body_rev: base_rev,
+        base_content_json: doc("base").to_string(),
+        draft_content_json: doc("mine").to_string(),
+        updated_at,
+    }
+}
+
+#[test]
+fn offline_drafts_round_trip_list_by_scope_and_delete() {
+    let mut store = open();
+    assert_eq!(store.get_offline_draft("d1").unwrap(), None);
+    store
+        .put_offline_draft(&draft("d1", "ws", 2.0, 20.0))
+        .unwrap();
+    store
+        .put_offline_draft(&draft("d2", "team:A", 1.0, 10.0))
+        .unwrap();
+    assert_eq!(
+        store.get_offline_draft("d1").unwrap(),
+        Some(draft("d1", "ws", 2.0, 20.0))
+    );
+    let ids = |d: Vec<OfflineDraftDto>| d.into_iter().map(|d| d.doc_id).collect::<Vec<_>>();
+    assert_eq!(ids(store.list_offline_drafts(None).unwrap()), ["d2", "d1"]);
+    assert_eq!(
+        ids(store.list_offline_drafts(Some("team:A")).unwrap()),
+        ["d2"]
+    );
+    store.delete_offline_draft("d1").unwrap();
+    store.delete_offline_draft("missing").unwrap();
+    assert_eq!(store.get_offline_draft("d1").unwrap(), None);
+}
+
+#[test]
+fn a_second_put_keeps_the_base_and_replaces_the_draft() {
+    let mut store = open();
+    store
+        .put_offline_draft(&draft("d1", "ws", 2.0, 20.0))
+        .unwrap();
+    let mut later = draft("d1", "other", 9.0, 30.0);
+    later.base_content_json = doc("other base").to_string();
+    later.draft_content_json = doc("later").to_string();
+    store.put_offline_draft(&later).unwrap();
+    let kept = store.get_offline_draft("d1").unwrap().unwrap();
+    assert_eq!(kept.scope_key, "ws");
+    assert_eq!(kept.base_body_rev, 2.0);
+    assert_eq!(kept.base_content_json, doc("base").to_string());
+    assert_eq!(kept.draft_content_json, doc("later").to_string());
+    assert_eq!(kept.updated_at, 30.0);
+}
+
+#[test]
+fn purge_scope_keeps_offline_drafts() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![doc_row("d1", "ws", "Doc", 1.0)]))
+        .unwrap();
+    store
+        .put_offline_draft(&draft("d1", "ws", 1.0, 5.0))
+        .unwrap();
+    store.purge_scope("ws", 9).unwrap();
+    assert!(store.get_row("docs", "d1").unwrap().is_none());
+    assert!(store.get_offline_draft("d1").unwrap().is_some());
+}
+
+#[test]
+fn offline_drafts_reject_invalid_json_and_fractional_numbers() {
+    let mut store = open();
+    let mut bad = draft("d1", "ws", 1.0, 5.0);
+    bad.draft_content_json = "{not json".into();
+    assert!(store.put_offline_draft(&bad).is_err());
+    assert!(store
+        .put_offline_draft(&draft("d1", "ws", 1.5, 5.0))
+        .is_err());
+    assert_eq!(store.get_offline_draft("d1").unwrap(), None);
+}
+
+#[test]
+fn a_v2_file_upgrades_to_v3_and_keeps_its_rows() {
+    let path = temp_dir().join("v2.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../../../../../packages/domain/src/sync/replica-v1.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('issues', 'i1', 'ws', 1, '{\"id\":\"i1\",\"title\":\"Kept\"}')",
+            [],
+        )
+        .unwrap();
+    }
+    let mut store = ReplicaStore::open(&path).unwrap();
+    let version: i64 = store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+    assert!(store.get_row("issues", "i1").unwrap().is_some());
+    store
+        .put_offline_draft(&draft("d1", "ws", 1.0, 5.0))
+        .unwrap();
+    assert!(store.get_offline_draft("d1").unwrap().is_some());
 }

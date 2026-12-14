@@ -3,6 +3,7 @@ import type {
   ILocalStore,
   LocalBatch,
   LocalRow,
+  OfflineDocDraft,
   OutboxItem,
   RejectedItem,
 } from "@rumik/domain/repositories";
@@ -66,6 +67,18 @@ export abstract class RpcLocalStore implements ILocalStore {
   }
   dismissRejected(operationId: string): Promise<void> {
     return this.call("dismissRejected", [operationId]);
+  }
+  putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    return this.call("putOfflineDraft", [draft]);
+  }
+  getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
+    return this.call("getOfflineDraft", [docId]);
+  }
+  listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]> {
+    return this.call("listOfflineDrafts", filter === undefined ? [] : [filter]);
+  }
+  deleteOfflineDraft(docId: string): Promise<void> {
+    return this.call("deleteOfflineDraft", [docId]);
   }
   listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {
     return this.call("listPendingHydration", []);

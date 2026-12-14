@@ -15,6 +15,7 @@ export type ReaderEngine = {
 const ACCESS_TABLE = "$access";
 const CURSORS_TABLE = "$cursors";
 const REJECTED_TABLE = "$rejected";
+const OFFLINE_DRAFTS_TABLE = "$offlineDrafts";
 
 /** The tables a key's read depends on; `undefined` for a key this reader does not know. */
 function tablesOfKey(key: string): readonly string[] | undefined {
@@ -30,6 +31,10 @@ function tablesOfKey(key: string): readonly string[] | undefined {
       return [ACCESS_TABLE, CURSORS_TABLE];
     case "rejected":
       return [REJECTED_TABLE];
+    case "drafts":
+      return [OFFLINE_DRAFTS_TABLE];
+    case "orphans":
+      return [ACCESS_TABLE, OFFLINE_DRAFTS_TABLE];
     default:
       return undefined;
   }
@@ -41,6 +46,9 @@ export const warmKey = (scopeKey: string) => `warm|${scopeKey}`;
 export const readyKey = (scopeKey: string) => `ready|${scopeKey}`;
 export const scopesKey = () => "scopes|*";
 export const rejectedKey = () => "rejected|*";
+/** `docId` omitted: every draft. */
+export const draftsKey = (docId?: string) => `drafts|${docId ?? "*"}`;
+export const orphansKey = () => "orphans|*";
 
 type Entry = {
   count: number;
@@ -123,6 +131,18 @@ export class ReplicaReader {
         if (this.entries.size === 0) this.stopFollowing();
       }
     };
+  }
+
+  /**
+   * Re-reads every held key that depends on one of `tables`. A write that went through the store
+   * but not through the engine (an offline draft) calls it, because the engine has no event for it.
+   */
+  touch(tables: readonly string[]): void {
+    for (const entry of this.entries.values()) {
+      if (entry.tables === undefined || tables.some((table) => entry.tables?.has(table) === true)) {
+        void this.refresh(entry);
+      }
+    }
   }
 
   private followEngine(): void {

@@ -1,12 +1,13 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { runLocalStoreContract } from "@rumik/infra-sync/testing";
-import type { LocalRow, OutboxItem } from "@rumik/domain/repositories";
+import type { LocalRow, OfflineDocDraft, OutboxItem } from "@rumik/domain/repositories";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   AccessStateDto,
   LocalBatchDto,
   LocalRowDto,
+  OfflineDraftDto,
   OutboxItemDto,
   RejectedItemDto,
 } from "../bindings";
@@ -46,6 +47,24 @@ const itemToDto = (item: OutboxItem): OutboxItemDto => ({
   scopeKey: item.scopeKey,
   createdAt: item.createdAt,
   attempts: item.attempts,
+});
+
+const draftFromDto = (dto: OfflineDraftDto): OfflineDocDraft => ({
+  docId: dto.docId,
+  scopeKey: dto.scopeKey,
+  baseBodyRev: dto.baseBodyRev as number,
+  baseContent: JSON.parse(dto.baseContentJson) as unknown,
+  draftContent: JSON.parse(dto.draftContentJson) as unknown,
+  updatedAt: dto.updatedAt as number,
+});
+
+const draftToDto = (draft: OfflineDocDraft): OfflineDraftDto => ({
+  docId: draft.docId,
+  scopeKey: draft.scopeKey,
+  baseBodyRev: draft.baseBodyRev,
+  baseContentJson: JSON.stringify(draft.baseContent),
+  draftContentJson: JSON.stringify(draft.draftContent),
+  updatedAt: draft.updatedAt,
 });
 
 /**
@@ -122,6 +141,23 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
         );
         return rows.map(rowToDto);
       }
+      case "replica_put_offline_draft":
+        await store.putOfflineDraft(draftFromDto(args.draft as OfflineDraftDto));
+        return null;
+      case "replica_get_offline_draft": {
+        const draft = await store.getOfflineDraft(args.docId as string);
+        return draft === null ? null : draftToDto(draft);
+      }
+      case "replica_list_offline_drafts": {
+        const filter = args.filter as { scopeKey: string | null } | null;
+        const drafts = await store.listOfflineDrafts(
+          filter?.scopeKey != null ? { scopeKey: filter.scopeKey } : undefined,
+        );
+        return drafts.map(draftToDto);
+      }
+      case "replica_delete_offline_draft":
+        await store.deleteOfflineDraft(args.docId as string);
+        return null;
       case "replica_search_issues":
         return (await store.searchIssues(args.text as string)).map(rowToDto);
       case "replica_search_docs":

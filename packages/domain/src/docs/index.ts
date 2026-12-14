@@ -2,3 +2,7 @@
 // sections, the `a/b` compaction, the filter, the outline and the `specDocId` candidates. No I/O,
 // no React. Exposed as `@rumik/domain/docs`.
 export * from "./explorer";
+// The deterministic 3-way block merge of an offline doc edit (Layer 7.3).
+export * from "./merge";
+// The open `ConflictResolver` hook and its prompt/validation helpers (Layer 7.3).
+export * from "./conflict-resolver";

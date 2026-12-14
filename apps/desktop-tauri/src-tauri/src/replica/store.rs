@@ -193,7 +193,8 @@ impl ReplicaStore {
     }
 
     /// One transaction: the scope's rows, search rows, cursor, pending hydration and child
-    /// heads go, and its outbox items move to the rejected list as `ACCESS_LOST`.
+    /// heads go, and its outbox items move to the rejected list as `ACCESS_LOST`. Offline doc
+    /// drafts stay: the engine exports them before the purge, and the user may still need them.
     pub fn purge_scope(&mut self, scope_key: &str, rejected_at: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -438,6 +439,56 @@ impl ReplicaStore {
             .optional()?)
     }
 
+    /// The first put of a doc fixes its scope and base; a later one only replaces the draft
+    /// and its time. `purge_scope` never deletes a draft (the engine exports it first).
+    pub fn put_offline_draft(&mut self, draft: &OfflineDraftDto) -> Result<()> {
+        let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
+        let updated_at = to_int(draft.updated_at, "updatedAt")?;
+        self.conn.execute(
+            "INSERT INTO offline_doc_drafts
+               (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (doc_id) DO UPDATE SET
+               draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at",
+            params![
+                draft.doc_id,
+                draft.scope_key,
+                base_body_rev,
+                draft.base_content_json,
+                draft.draft_content_json,
+                updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_offline_draft(&self, doc_id: &str) -> Result<Option<OfflineDraftDto>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {DRAFT_COLUMNS} FROM offline_doc_drafts WHERE doc_id = ?1"),
+                [doc_id],
+                draft_dto,
+            )
+            .optional()?)
+    }
+
+    /// Every draft, or the ones of one scope; oldest first.
+    pub fn list_offline_drafts(&self, scope_key: Option<&str>) -> Result<Vec<OfflineDraftDto>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {DRAFT_COLUMNS} FROM offline_doc_drafts
+             WHERE ?1 IS NULL OR scope_key = ?1 ORDER BY updated_at, doc_id"
+        ))?;
+        let rows = stmt.query_map([scope_key], draft_dto)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_offline_draft(&mut self, doc_id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM offline_doc_drafts WHERE doc_id = ?1", [doc_id])?;
+        Ok(())
+    }
+
     /// Empties every table in one transaction and keeps the connection.
     pub fn clear(&mut self) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -453,12 +504,27 @@ impl ReplicaStore {
             "issue_search_ids",
             "doc_search",
             "doc_search_ids",
+            "offline_doc_drafts",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         tx.commit()?;
         Ok(())
     }
+}
+
+const DRAFT_COLUMNS: &str =
+    "doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at";
+
+fn draft_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<OfflineDraftDto> {
+    Ok(OfflineDraftDto {
+        doc_id: r.get(0)?,
+        scope_key: r.get(1)?,
+        base_body_rev: r.get::<_, i64>(2)? as f64,
+        base_content_json: r.get(3)?,
+        draft_content_json: r.get(4)?,
+        updated_at: r.get::<_, i64>(5)? as f64,
+    })
 }
 
 fn row_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalRowDto> {

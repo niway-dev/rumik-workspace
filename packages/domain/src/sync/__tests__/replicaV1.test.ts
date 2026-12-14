@@ -7,6 +7,7 @@ import {
 } from "../generate-replica-sql";
 import { REPLICA_V1_SQL } from "../replica-v1.generated";
 import { REPLICA_V2_SQL } from "../replica-v2.generated";
+import { REPLICA_V3_SQL } from "../replica-v3.generated";
 
 const sqlPath = new URL("../replica-v1.sql", import.meta.url);
 const generatedPath = new URL("../replica-v1.generated.ts", import.meta.url);
@@ -54,6 +55,28 @@ describe("replica-v2.sql", () => {
   });
 
   it("has a generated module for every step the generator knows", () => {
-    expect(REPLICA_VERSIONS).toEqual([1, 2]);
+    expect(REPLICA_VERSIONS).toEqual([1, 2, 3]);
+  });
+});
+
+describe("replica-v3.sql", () => {
+  it("is what the generated module exports, so desktop and web run the same DDL", () => {
+    const sql = readFileSync(new URL("../replica-v3.sql", import.meta.url), "utf8");
+    expect(REPLICA_V3_SQL).toBe(sql);
+    expect(readFileSync(new URL("../replica-v3.generated.ts", import.meta.url), "utf8")).toBe(
+      renderReplicaModule(3, sql),
+    );
+  });
+
+  it("only appends: it creates offline_doc_drafts and touches no earlier table", () => {
+    expect(REPLICA_V3_SQL).toMatch(/CREATE TABLE offline_doc_drafts\b/);
+    expect(REPLICA_V3_SQL).not.toMatch(
+      /ALTER|DROP|DELETE|INSERT|CREATE (VIRTUAL )?TABLE (?!offline_doc_drafts)/,
+    );
+  });
+
+  it("keeps the base and the draft as valid JSON", () => {
+    expect(REPLICA_V3_SQL).toMatch(/CHECK \(json_valid\(base_content_json\)\)/);
+    expect(REPLICA_V3_SQL).toMatch(/CHECK \(json_valid\(draft_content_json\)\)/);
   });
 });

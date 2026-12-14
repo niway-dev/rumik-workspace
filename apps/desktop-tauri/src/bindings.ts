@@ -48,6 +48,26 @@ export const commands = {
 	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
 	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
 	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
+	replicaPutOfflineDraft: (profileKey: string, draft: OfflineDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_draft", { profileKey, draft }),
+	replicaGetOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<{
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+} | null>("replica_get_offline_draft", { profileKey, docId }),
+	replicaListOfflineDrafts: (profileKey: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
+	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
+	adeGetConfig: () => __TAURI_INVOKE<AdeConfig>("ade_get_config"),
+	adeSetConfig: (preset: "claude" | null, binaryPath: string | null) => __TAURI_INVOKE<AdeConfig>("ade_set_config", { preset, binaryPath }),
+	/**
+	 *  Sends `prompt` to the configured CLI and returns what it printed. Blocking work runs off
+	 *  the async runtime's workers.
+	 */
+	adeRun: (prompt: string) => __TAURI_INVOKE<string>("ade_run", { prompt }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -66,6 +86,22 @@ export type AccessStateDto = {
 	accessVersion: number | null,
 	scopes: string[],
 };
+
+/**  What the member configured: which CLI, and where its binary is. */
+export type AdeConfig = {
+	preset: AdePreset | null,
+	binaryPath: string | null,
+};
+
+/**
+ *  The CLIs with a verified tool-disabled preset.
+ * 
+ *  `codex` and `opencode` have no preset: `codex exec --sandbox read-only` still lets the model
+ *  read any file the user can, and `opencode run` has no flag that turns its tools off, so
+ *  neither can keep the "tools disabled" part of the contract. Add one here when a CLI gains a
+ *  verified flag (`docs/features/docs-bank.md`, Decisions).
+ */
+export type AdePreset = "claude";
 
 export type AppSettings = {
 	locale: Locale,
@@ -115,6 +151,19 @@ export type LocalRowDto = {
  *  agree, so adding a locale there without adding it here fails `check-types`.
  */
 export type Locale = "en" | "es";
+
+/**
+ *  A doc edited offline: the body it started from and the one the user is writing. The
+ *  two bodies travel as JSON text, like a synced row.
+ */
+export type OfflineDraftDto = {
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+};
 
 export type OutboxItemDto = {
 	operationId: string,

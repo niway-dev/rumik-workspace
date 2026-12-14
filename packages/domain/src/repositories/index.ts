@@ -4,6 +4,7 @@ export type {
   ILocalStore,
   LocalBatch,
   LocalRow,
+  OfflineDocDraft,
   OutboxItem,
   RejectedItem,
 } from "./local-store.repository";

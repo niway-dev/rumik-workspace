@@ -11,7 +11,7 @@ export function useSyncEngine(): SyncContextValue {
 }
 
 /** One reader key as an external store: `undefined` until the first read. */
-function useReaderKey<T>(
+export function useReaderKey<T>(
   key: string,
   read: () => Promise<T>,
   tables?: readonly string[],

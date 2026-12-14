@@ -1,3 +1,4 @@
+mod ade;
 mod bindings;
 mod error;
 #[cfg(target_os = "macos")]
@@ -27,6 +28,7 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
 
             app.manage(replica::Replicas::default());
+            app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
 
             let store = settings::SettingsStore::load(config_dir.join("settings.json"));
             let initial = store.get();

@@ -364,6 +364,68 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       });
     });
 
+    describe("offline doc drafts", () => {
+      const draft = (docId: string, text: string, extra: Record<string, unknown> = {}) => ({
+        docId,
+        scopeKey: "team:A",
+        baseBodyRev: 3,
+        baseContent: { type: "doc", content: [{ type: "paragraph" }] },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt: 100,
+        ...extra,
+      });
+
+      it("round-trips a draft and lists it, optionally by scope", async () => {
+        const store = await make();
+        expect(await store.getOfflineDraft("d1")).toBeNull();
+        await store.putOfflineDraft(draft("d1", "mine"));
+        await store.putOfflineDraft(draft("d2", "other", { scopeKey: "ws" }));
+        expect(await store.getOfflineDraft("d1")).toEqual(draft("d1", "mine"));
+        expect((await store.listOfflineDrafts()).map((d) => d.docId).sort()).toEqual(["d1", "d2"]);
+        expect((await store.listOfflineDrafts({ scopeKey: "ws" })).map((d) => d.docId)).toEqual([
+          "d2",
+        ]);
+      });
+
+      it("a second put keeps the first base and replaces the draft", async () => {
+        const store = await make();
+        await store.putOfflineDraft(draft("d1", "first"));
+        await store.putOfflineDraft(
+          draft("d1", "second", { baseBodyRev: 9, baseContent: { type: "doc" }, updatedAt: 200 }),
+        );
+        expect(await store.getOfflineDraft("d1")).toEqual(
+          draft("d1", "second", { updatedAt: 200 }),
+        );
+      });
+
+      it("deletes a draft", async () => {
+        const store = await make();
+        await store.putOfflineDraft(draft("d1", "mine"));
+        await store.deleteOfflineDraft("d1");
+        expect(await store.getOfflineDraft("d1")).toBeNull();
+        await store.deleteOfflineDraft("d1");
+      });
+
+      it("purgeScope never destroys a draft: the member's unsynced words wait for an export", async () => {
+        const store = await make();
+        await store.putOfflineDraft(draft("d1", "mine"));
+        await store.purgeScope("team:A", 1);
+        expect((await store.getOfflineDraft("d1"))?.draftContent).toEqual(
+          draft("d1", "mine").draftContent,
+        );
+      });
+
+      it("clear removes drafts too", async () => {
+        const store = await make();
+        await store.putOfflineDraft(draft("d1", "mine"));
+        await store.clear();
+        expect(await store.listOfflineDrafts()).toEqual([]);
+      });
+    });
+
     it("clear empties everything, outbox and rejected included", async () => {
       const store = await make();
       await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });

@@ -9,6 +9,7 @@ import {
   type ILocalStore,
   type ISyncTransport,
   type LocalRow,
+  type OfflineDocDraft,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { createColdRuntime } from "../cold-body-runtime";
@@ -122,7 +123,14 @@ export class FakeTransport implements ISyncTransport {
   }
 }
 
-export function setup(now = 1000, options: { prefetchBodies?: boolean; store?: ILocalStore } = {}) {
+export function setup(
+  now = 1000,
+  options: {
+    prefetchBodies?: boolean;
+    store?: ILocalStore;
+    exportDraft?: (draft: OfflineDocDraft) => Promise<void>;
+  } = {},
+) {
   const { store = new MemoryLocalStore(), ...engineOptions } = options;
   const transport = new FakeTransport();
   const clock = { value: now };

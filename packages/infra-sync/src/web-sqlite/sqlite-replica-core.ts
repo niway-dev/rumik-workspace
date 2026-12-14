@@ -4,6 +4,7 @@ import {
   type ILocalStore,
   type LocalBatch,
   type LocalRow,
+  type OfflineDocDraft,
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
@@ -84,6 +85,29 @@ function toOutboxItem(record: OutboxRecord): OutboxItem {
     scopeKey: record.scope_key,
     createdAt: Number(record.created_at),
     attempts: Number(record.attempts),
+  };
+}
+
+type DraftRecord = {
+  doc_id: string;
+  scope_key: string;
+  base_body_rev: number;
+  base_content_json: string;
+  draft_content_json: string;
+  updated_at: number;
+};
+
+const DRAFT_COLUMNS =
+  "doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at";
+
+function toDraft(record: DraftRecord): OfflineDocDraft {
+  return {
+    docId: record.doc_id,
+    scopeKey: record.scope_key,
+    baseBodyRev: Number(record.base_body_rev),
+    baseContent: JSON.parse(record.base_content_json) as unknown,
+    draftContent: JSON.parse(record.draft_content_json) as unknown,
+    updatedAt: Number(record.updated_at),
   };
 }
 
@@ -447,6 +471,55 @@ export class SqliteReplicaCore implements ILocalStore {
       .map((record) => ({ rootKind: record.root_kind, rootId: record.root_id }));
   }
 
+  async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
+    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    // The first put fixes scope and base; a later one only replaces the draft and its time.
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT INTO offline_doc_drafts
+           (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (doc_id) DO UPDATE SET
+           draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at`,
+        [
+          draft.docId,
+          draft.scopeKey,
+          baseBodyRev,
+          JSON.stringify(draft.baseContent),
+          JSON.stringify(draft.draftContent),
+          updatedAt,
+        ],
+      );
+    });
+  }
+
+  async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
+    const record = this.db.one<DraftRecord>(
+      `SELECT ${DRAFT_COLUMNS} FROM offline_doc_drafts WHERE doc_id = ?`,
+      [docId],
+    );
+    return record === undefined ? null : toDraft(record);
+  }
+
+  async listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]> {
+    const records =
+      filter?.scopeKey === undefined
+        ? this.db.all<DraftRecord>(
+            `SELECT ${DRAFT_COLUMNS} FROM offline_doc_drafts ORDER BY updated_at, doc_id`,
+          )
+        : this.db.all<DraftRecord>(
+            `SELECT ${DRAFT_COLUMNS} FROM offline_doc_drafts WHERE scope_key = ?
+             ORDER BY updated_at, doc_id`,
+            [filter.scopeKey],
+          );
+    return records.map(toDraft);
+  }
+
+  async deleteOfflineDraft(docId: string): Promise<void> {
+    this.write(() => this.db.run("DELETE FROM offline_doc_drafts WHERE doc_id = ?", [docId]));
+  }
+
   async clear(): Promise<void> {
     this.write(() => {
       for (const table of [
@@ -461,6 +534,7 @@ export class SqliteReplicaCore implements ILocalStore {
         "issue_search_ids",
         "doc_search",
         "doc_search_ids",
+        "offline_doc_drafts",
         "body_lru",
       ]) {
         this.db.exec(`DELETE FROM ${table}`);

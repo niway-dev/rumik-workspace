@@ -287,3 +287,54 @@ pub async fn replica_get_child_head(
         .map(|head| head.map(|rev| rev as f64))
         .map_err(message)
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_put_offline_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    draft: OfflineDraftDto,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.put_offline_draft(&draft))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_offline_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    doc_id: String,
+) -> CommandResult<Option<OfflineDraftDto>> {
+    replicas
+        .with(&profile_key, |s| s.get_offline_draft(&doc_id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_offline_drafts(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    filter: Option<RowFilterDto>,
+) -> CommandResult<Vec<OfflineDraftDto>> {
+    let scope_key = filter.and_then(|f| f.scope_key);
+    replicas
+        .with(&profile_key, |s| {
+            s.list_offline_drafts(scope_key.as_deref())
+        })
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_delete_offline_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    doc_id: String,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.delete_offline_draft(&doc_id))
+        .map_err(message)
+}

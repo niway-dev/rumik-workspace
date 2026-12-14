@@ -3,6 +3,7 @@ import type {
   ILocalStore,
   LocalBatch,
   LocalRow,
+  OfflineDocDraft,
   OutboxItem,
   RejectedItem,
 } from "@rumik/domain/repositories";
@@ -10,6 +11,7 @@ import {
   commands,
   type LocalBatchDto,
   type LocalRowDto,
+  type OfflineDraftDto,
   type OutboxItemDto,
   type RejectedItemDto,
   type ReplicaErrorDto,
@@ -83,6 +85,10 @@ export type ReplicaCommands = Pick<
   | "replicaDismissRejected"
   | "replicaListPendingHydration"
   | "replicaGetChildHead"
+  | "replicaPutOfflineDraft"
+  | "replicaGetOfflineDraft"
+  | "replicaListOfflineDrafts"
+  | "replicaDeleteOfflineDraft"
 >;
 
 export type ReplicaProfile = { deploymentUrl: string; userId: string; workspaceId: string };
@@ -144,6 +150,17 @@ function toRejected(dto: RejectedItemDto): RejectedItem {
     code: dto.code,
     message: dto.message,
     rejectedAt: num(dto.rejectedAt, "rejectedAt"),
+  };
+}
+
+function toDraft(dto: OfflineDraftDto): OfflineDocDraft {
+  return {
+    docId: dto.docId,
+    scopeKey: dto.scopeKey,
+    baseBodyRev: num(dto.baseBodyRev, "baseBodyRev"),
+    baseContent: JSON.parse(dto.baseContentJson) as unknown,
+    draftContent: JSON.parse(dto.draftContentJson) as unknown,
+    updatedAt: num(dto.updatedAt, "updatedAt"),
   };
 }
 
@@ -274,6 +291,34 @@ export class TauriLocalStore implements ILocalStore {
 
   async dismissRejected(operationId: string): Promise<void> {
     await this.native.replicaDismissRejected(this.key, operationId);
+  }
+
+  async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    await this.native.replicaPutOfflineDraft(this.key, {
+      docId: draft.docId,
+      scopeKey: draft.scopeKey,
+      baseBodyRev: draft.baseBodyRev,
+      baseContentJson: JSON.stringify(draft.baseContent),
+      draftContentJson: JSON.stringify(draft.draftContent),
+      updatedAt: draft.updatedAt,
+    });
+  }
+
+  async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
+    const dto = await this.native.replicaGetOfflineDraft(this.key, docId);
+    return dto === null ? null : toDraft(dto);
+  }
+
+  async listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]> {
+    const dtos = await this.native.replicaListOfflineDrafts(
+      this.key,
+      filter?.scopeKey === undefined ? null : { scopeKey: filter.scopeKey },
+    );
+    return dtos.map(toDraft);
+  }
+
+  async deleteOfflineDraft(docId: string): Promise<void> {
+    await this.native.replicaDeleteOfflineDraft(this.key, docId);
   }
 
   async listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {

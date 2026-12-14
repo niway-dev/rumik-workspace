@@ -1,0 +1,431 @@
+//! The sandboxed ADE: the member's own AI CLI, run to propose a merge of one conflicting block.
+//!
+//! The text of a doc is written by teammates, so it is untrusted data (Decision 10 of the Docs
+//! bank, `docs/features/docs-bank.md`). This module is the only place a CLI is spawned, and it
+//! keeps one contract:
+//!
+//! - **No shell, fixed argv.** The program is the binary the member configured and the arguments
+//!   are a constant of the preset. Nothing from a doc, a title or the renderer reaches `argv`.
+//! - **The prompt goes through stdin only.**
+//! - **Tools are disabled** by the preset's flags (verified per CLI, see [`AdePreset`]).
+//! - **An empty temporary working directory** outside any repository, removed afterwards.
+//! - **A hard timeout and a stdout cap.** The child is killed when either is hit.
+//! - **Only the configured binary.** The renderer sends a prompt and nothing else; the binary
+//!   must be an absolute path to an executable file named like the preset's CLI.
+//!
+//! The output is text the caller still has to validate; the CLI never writes to a doc.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::State;
+
+/// Hard limit on a run (spec Decision 10).
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Hard limit on what a run may print: 128 KiB.
+pub const MAX_STDOUT_BYTES: usize = 128 * 1024;
+/// Largest prompt accepted from the renderer: three versions of one block fit far below this.
+pub const MAX_PROMPT_BYTES: usize = 512 * 1024;
+const MAX_STDERR_BYTES: usize = 8 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AdeError {
+    #[error("No AI CLI is configured. Choose one in Settings.")]
+    NotConfigured,
+    #[error("{0}")]
+    InvalidBinary(String),
+    #[error("The prompt is too large.")]
+    PromptTooLarge,
+    #[error("The AI CLI took longer than {} seconds.", TIMEOUT.as_secs())]
+    Timeout,
+    #[error("The AI CLI printed more than {} KiB.", MAX_STDOUT_BYTES / 1024)]
+    OutputTooLarge,
+    #[error("The AI CLI failed: {0}")]
+    Failed(String),
+    #[error("The AI CLI answered nothing.")]
+    EmptyOutput,
+    #[error("Could not run the AI CLI: {0}")]
+    Io(String),
+}
+
+/// The CLIs with a verified tool-disabled preset.
+///
+/// `codex` and `opencode` have no preset: `codex exec --sandbox read-only` still lets the model
+/// read any file the user can, and `opencode run` has no flag that turns its tools off, so
+/// neither can keep the "tools disabled" part of the contract. Add one here when a CLI gains a
+/// verified flag (`docs/features/docs-bank.md`, Decisions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum AdePreset {
+    Claude,
+}
+
+impl AdePreset {
+    /// The file stem the configured binary must have.
+    fn binary_stem(self) -> &'static str {
+        match self {
+            AdePreset::Claude => "claude",
+        }
+    }
+
+    /// The fixed argv. `claude -p` reads the prompt from stdin; `--tools ""` removes every
+    /// built-in tool, `--strict-mcp-config` with no config loads no MCP server,
+    /// `--setting-sources ""` skips user, project and local settings (hooks included),
+    /// and nothing is written to disk. Verified against claude 2.1.336 with a prompt that
+    /// asked for a shell command: no tool ran and no file was created.
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            AdePreset::Claude => &[
+                "-p",
+                "--tools",
+                "",
+                "--disable-slash-commands",
+                "--no-session-persistence",
+                "--setting-sources",
+                "",
+                "--strict-mcp-config",
+                "--output-format",
+                "text",
+            ],
+        }
+    }
+}
+
+/// What the member configured: which CLI, and where its binary is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AdeConfig {
+    pub preset: Option<AdePreset>,
+    pub binary_path: Option<String>,
+}
+
+/// Persists the configuration as `ade.json` in the config dir, like the settings store.
+pub struct AdeStore {
+    path: PathBuf,
+    cache: Mutex<AdeConfig>,
+}
+
+impl AdeStore {
+    pub fn load(path: PathBuf) -> Self {
+        let cache = Mutex::new(read_config(&path));
+        Self { path, cache }
+    }
+
+    pub fn get(&self) -> AdeConfig {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Validates the binary before saving, so a bad path never becomes the configuration.
+    pub fn set(&self, config: AdeConfig) -> Result<AdeConfig, AdeError> {
+        if let (Some(preset), Some(path)) = (config.preset, config.binary_path.as_deref()) {
+            validate_binary(preset, path)?;
+        }
+        // The lock covers the write: two saves at once would share one temporary file.
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        write_config(&self.path, &config).map_err(|e| AdeError::Io(e.to_string()))?;
+        *cache = config.clone();
+        Ok(config)
+    }
+}
+
+fn read_config(path: &Path) -> AdeConfig {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_config(path: &Path, config: &AdeConfig) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(
+        &tmp,
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(config).map_err(std::io::Error::other)?
+        ),
+    )?;
+    std::fs::rename(tmp, path)
+}
+
+/// The binary must be an absolute path to an executable file whose name is the preset's CLI
+/// (`claude`, `claude.exe`). A compromised renderer cannot then pick an arbitrary program by
+/// name, though it can still point at any executable file that carries that name.
+pub fn validate_binary(preset: AdePreset, path: &str) -> Result<PathBuf, AdeError> {
+    let invalid = |message: &str| AdeError::InvalidBinary(message.to_string());
+    let path = PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err(invalid("The AI CLI path must be absolute."));
+    }
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let extension = path.extension().and_then(|s| s.to_str());
+    // A `.cmd` or `.bat` file would run through the Windows command interpreter.
+    if stem != preset.binary_stem() || !matches!(extension, None | Some("exe")) {
+        return Err(AdeError::InvalidBinary(format!(
+            "The AI CLI must be the `{}` binary.",
+            preset.binary_stem()
+        )));
+    }
+    let metadata = std::fs::metadata(&path).map_err(|_| invalid("The AI CLI was not found."))?;
+    if !metadata.is_file() {
+        return Err(invalid("The AI CLI path is not a file."));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return Err(invalid("The AI CLI is not executable."));
+        }
+    }
+    Ok(path)
+}
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh empty directory, private to the run and removed when dropped.
+struct Sandbox(PathBuf);
+
+impl Sandbox {
+    fn create() -> Result<Self, AdeError> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let name = format!(
+            "rumik-ade-{}-{nanos}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = std::env::temp_dir().join(name);
+        // `create_dir` fails when the path exists, so the run never reuses a directory.
+        std::fs::create_dir(&dir).map_err(|e| AdeError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| AdeError::Io(e.to_string()))?;
+        }
+        let sandbox = Sandbox(dir);
+        if inside_repository(&sandbox.0) {
+            return Err(AdeError::Io(
+                "The temporary directory is inside a repository.".to_string(),
+            ));
+        }
+        Ok(sandbox)
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// True when the path or one of its ancestors holds a `.git`, so a CLI started there would
+/// read a repository.
+fn inside_repository(path: &Path) -> bool {
+    path.ancestors().any(|dir| dir.join(".git").exists())
+}
+
+/// Kills the child and everything it started: on Unix the child leads its own process group,
+/// so a grandchild that inherited the pipes cannot keep a run alive past its timeout.
+fn kill_tree(child: &mut std::process::Child) {
+    kill_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Kills the process group the child leads (Unix only; Windows has no job object here, so a
+/// grandchild that outlives its parent there is not reached).
+fn kill_group(child: &std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: `kill` takes plain integers and has no memory effects; a negative pid
+        // addresses the process group the child leads.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
+/// returns its stdout. The caller picks the binary and the argv; neither depends on the prompt.
+pub fn run_cli(
+    binary: &Path,
+    args: &[&str],
+    prompt: &str,
+    timeout: Duration,
+    max_stdout: usize,
+) -> Result<String, AdeError> {
+    if prompt.len() > MAX_PROMPT_BYTES {
+        return Err(AdeError::PromptTooLarge);
+    }
+    let sandbox = Sandbox::create()?;
+    let mut command = Command::new(binary);
+    command
+        .args(args)
+        .current_dir(&sandbox.0)
+        // The inherited `PWD` would still name the repository the app was launched from.
+        .env("PWD", &sandbox.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| AdeError::Io(e.to_string()))?;
+
+    // The pipes are drained on their own threads so a full pipe never blocks the child, and
+    // the prompt is written on a thread so a child that never reads cannot block the timeout.
+    let stdin = child.stdin.take();
+    let prompt_bytes = prompt.as_bytes().to_vec();
+    let writer = std::thread::spawn(move || {
+        if let Some(mut stdin) = stdin {
+            // A child that exits early closes the pipe; that is not an error of ours.
+            let _ = stdin.write_all(&prompt_bytes);
+        }
+    });
+    let overflow = Arc::new(AtomicBool::new(false));
+    let stdout = child.stdout.take();
+    let flag = Arc::clone(&overflow);
+    let reader = std::thread::spawn(move || read_capped(stdout, max_stdout, Some(&flag)));
+    let stderr = child.stderr.take();
+    let err_reader = std::thread::spawn(move || read_capped(stderr, MAX_STDERR_BYTES, None));
+
+    let started = Instant::now();
+    let mut outcome = None;
+    let status = loop {
+        if overflow.load(Ordering::Acquire) {
+            outcome = Some(AdeError::OutputTooLarge);
+            kill_tree(&mut child);
+            break None;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                // A grandchild that kept the pipes open would hold the readers past the timeout.
+                kill_group(&child);
+                break Some(status);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                outcome = Some(AdeError::Io(e.to_string()));
+                kill_tree(&mut child);
+                break None;
+            }
+        }
+        if started.elapsed() >= timeout {
+            outcome = Some(AdeError::Timeout);
+            kill_tree(&mut child);
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let out = reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    let _ = writer.join();
+
+    if let Some(error) = outcome {
+        return Err(error);
+    }
+    // A child that wrote more than the cap and then exited is still over the cap.
+    if overflow.load(Ordering::Acquire) {
+        return Err(AdeError::OutputTooLarge);
+    }
+    let status = status.expect("a finished child has a status");
+    if !status.success() {
+        let detail = String::from_utf8_lossy(&err);
+        let detail = detail.trim();
+        let detail = if detail.is_empty() {
+            format!("exit status {status}")
+        } else {
+            detail.chars().take(500).collect()
+        };
+        return Err(AdeError::Failed(detail));
+    }
+    let text = String::from_utf8_lossy(&out).into_owned();
+    if text.trim().is_empty() {
+        return Err(AdeError::EmptyOutput);
+    }
+    Ok(text)
+}
+
+/// Reads at most `cap` bytes. When the stream holds more it raises `overflow` and stops, and
+/// the caller kills the child. Without an `overflow` flag the rest is read and dropped, so the
+/// child never meets a closed pipe.
+fn read_capped(stream: Option<impl Read>, cap: usize, overflow: Option<&AtomicBool>) -> Vec<u8> {
+    let Some(mut stream) = stream else {
+        return Vec::new();
+    };
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return buffer,
+            Ok(n) => {
+                let room = cap.saturating_sub(buffer.len());
+                buffer.extend_from_slice(&chunk[..n.min(room)]);
+                if n > room {
+                    if let Some(flag) = overflow {
+                        flag.store(true, Ordering::Release);
+                        return buffer;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn ade_get_config(store: State<'_, AdeStore>) -> AdeConfig {
+    store.get()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn ade_set_config(
+    store: State<'_, AdeStore>,
+    preset: Option<AdePreset>,
+    binary_path: Option<String>,
+) -> Result<AdeConfig, String> {
+    store
+        .set(AdeConfig {
+            preset,
+            binary_path,
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Sends `prompt` to the configured CLI and returns what it printed. Blocking work runs off
+/// the async runtime's workers.
+#[tauri::command]
+#[specta::specta]
+pub async fn ade_run(store: State<'_, AdeStore>, prompt: String) -> Result<String, String> {
+    let config = store.get();
+    let (Some(preset), Some(path)) = (config.preset, config.binary_path) else {
+        return Err(AdeError::NotConfigured.to_string());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let binary = validate_binary(preset, &path)?;
+        run_cli(&binary, preset.args(), &prompt, TIMEOUT, MAX_STDOUT_BYTES)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(all(test, unix))]
+mod tests;

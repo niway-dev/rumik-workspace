@@ -1,7 +1,7 @@
 ---
 title: Docs bank
 description: The Markdown dialect and round trip, the Convex data model for documents, and the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker) on web and desktop
-lastVerified: 2026-12-13
+lastVerified: 2026-12-14
 paths:
   - packages/markdown
   - packages/convex-api/convex/model/docs.ts
@@ -13,6 +13,11 @@ paths:
   - packages/domain/src/docs
   - packages/sync-react/src/docs.ts
   - packages/web-ui/src/components/rumik/docs
+  - packages/application/src/docs
+  - packages/sync-react/src/offline-drafts.ts
+  - packages/sync-react/src/offline-doc-merge.ts
+  - apps/desktop-tauri/src-tauri/src/ade.rs
+  - apps/desktop-tauri/src/features/settings/ade-settings-card.tsx
   - apps/fullstack-fn-and-convex/src/components/docs
   - apps/fullstack-fn-and-convex/src/lib/docs
   - apps/desktop-tauri/src/features/docs
@@ -141,7 +146,7 @@ Documents live in Convex next to issues and use the same machinery: scoped rows,
 
 ## Docs workspace UI (Layer 7.2)
 
-The first document UI. It reads the replica (so the explorer, the title search and the Knowledge bank table work offline) and writes through live Convex mutations. The editor, bodies, sharing and publishing are online-only in this layer; offline doc drafts, live editing and the `.md` mirror are later layers.
+The first document UI. It reads the replica (so the explorer, the title search and the Knowledge bank table work offline) and writes through live Convex mutations. Sharing and publishing are online-only. The editor body is online-first: Layer 7.3 (below) adds offline drafts and the reconnect merge. Live editing and the `.md` mirror are later layers.
 
 - **Replica v2 and `doc_search`.** `REPLICA_MIGRATIONS` step 2 adds the FTS5 table `doc_search` (title only, prefix match) and `doc_search_ids`. Every `ILocalStore` has `searchDocs(text)` (web SQLite core, Memory, RPC and the Rust store); `withBodyDrop` also drops a stale `docs` row's body. `useDocSearch` is the hook; `⌘K` and the Knowledge bank search box are its surfaces. A v1 file already holds the docs Layer 7.1 synced, so the step also backfills `doc_search` from the stored `docs` rows.
 - **Domain helpers (`@rumik/domain/docs`).** `buildExplorerSections` (the four trees), `compactTree` (the a/b path compaction), `filterTree`, `extractOutline` (headings of a body) and `specDocCandidates` (which docs an issue's team can read). Pure, no React.
@@ -150,6 +155,18 @@ The first document UI. It reads the replica (so the explorer, the title search a
 - **Web routes.** `/w/$slug/docs` (Workspace Docs) and `/w/$slug/team/$teamKey/docs`, both with `?doc=<id>&tab=editor|table`. Under either route the global sidebar is replaced by the Docs Explorer; the global sidebar adds `Workspace Docs` and keeps one flat `Docs` entry per team.
 - **Desktop.** A `docs` tab location (`{kind: "docs", docId, tab, teamId?}`) opened from the `Workspace Docs` sidebar entry or a flat per-team `<KEY> Docs` entry (`teamId` scopes the explorer to that team). While a tab is on Docs the global sidebar is not rendered: the tab's own 256 px Docs Explorer is the only sidebar, as on the web. It sits beside the same editor, table and share popover, over the sync provider's Convex client. The tab title is the doc's title.
 - **`Issue.specDocId`.** The issue peek (web and desktop) has a `Spec` field with `IssueSpecDocPicker`; it offers the workspace docs, the issue's own team's docs and the docs granted to that team, never a draft or another team's doc, and writes `specDocId` through `issues:updateIssue` (or the private draft).
+
+## Offline drafts, 3-way merge and the sandboxed ADE (Layer 7.3)
+
+A member can keep typing in a doc while offline; when the device is back, the text merges with what the team saved meanwhile, block by block, and only a person decides what a real conflict says.
+
+- **Drafts (replica v3).** `offline_doc_drafts` (doc id, scope, `base_body_rev`, `base_content`, `draft_content`, `updated_at`) is shared by web SQLite and the Tauri store (`ILocalStore.putOfflineDraft/getOfflineDraft/listOfflineDrafts/deleteOfflineDraft`). The first put of a doc fixes the base (the body the member loaded online); later puts replace only the draft text. `purgeScope` never deletes a draft. The editor writes it (`useOfflineDraftActions`); the sync engine never does.
+- **Capture.** The editor stays editable offline for a doc with `write` access whose body was loaded while online. The merge base is the body of the revision the editor holds (`useLoadedBodies` remembers each body it saw, by revision), not whatever the live query shows at save time: a teammate's newer revision must stay a `theirs` to merge, not become the base. A doc never opened online has no base, so it stays read-only with a note. Title, properties, sharing and Publish stay online-only.
+- **Reconcile (`@rumik/application/docs`).** `reconcileOfflineDraft` runs when the device is online (`useOfflineDocMerge`): head rev equals the base rev, so the draft is saved (fast-forward); otherwise `mergeDocuments(base, mine, theirs)` runs, and a clean merge is saved over the head rev. A lost race (`CONFLICT`) is retried up to 3 times, after which the draft simply waits for the next trigger. Only the open doc reconciles on reconnect; the draft of another doc merges when it is opened.
+- **Merge (`@rumik/domain/docs`).** A deterministic LCS alignment of top-level blocks (`mergeBlocks`): a block changed by one side only, or by both to the same text, merges silently; modify-modify, delete-modify, insert-insert and repeated blocks that cannot be told apart become conflicts, each with an id. Past `MAX_ALIGNMENT_CELLS` the merge does not try and asks for a decision.
+- **Conflicts tab.** `DocsHeaderBar` shows `Offline Conflict (N)` when `conflictCount > 0` (it opens over the editor, also from the Table tab; the open state is per doc); it renders `OfflineConflictView` (Base, Your offline draft, Team head per conflict; Keep Mine, Keep Theirs, Edit, and on Desktop `Resolve with Claude`). A resolution is text in the editor's Markdown dialect; invalid text is refused with a message before anything is saved. Keep Mine and Keep Theirs publish the hunk's own blocks (a kept deletion stays a deletion), and edited text that is blank means no block. `Accept Merge & Publish` is the only save and is enabled once every conflict has a resolution. If a teammate saved meanwhile, `publishResolvedMerge` answers `stale`, the choices are dropped and the merge runs again.
+- **ADE.** `ade_run` (Rust) runs the configured `claude` binary: no shell, fixed argv, the prompt on stdin only (the three versions sit between fences with a random token and are declared data), tools disabled, an empty temp directory outside any repository as cwd, 30 s timeout, 128 KiB stdout cap, the whole process group killed on timeout or overflow. The binary is a path the member typed in Settings; it must be absolute, named `claude` and executable, and is checked again at every run. The answer must be two `INTENT:` lines and a merged Markdown block that parses in the dialect; it is shown as a proposal and nothing is applied until the member picks it and accepts the whole merge. The web has no resolver.
+- **Orphaned drafts.** A draft of a scope the member lost is never purged: the engine calls an optional `exportDraft` and deletes only after it succeeds; with none, the draft stays and `useOrphanedDrafts` lists it so `OrphanedDraftsNotice` offers `Export Markdown` or `Discard`.
 
 ## Wiki links, ghosts and frontmatter (`@rumik/markdown`, Layer 7.1)
 
@@ -182,6 +199,13 @@ The first document UI. It reads the replica (so the explorer, the title search a
 - **Doc navigation lives in the URL (web) or the tab location (desktop):** `?doc=&tab=` makes a doc a link, so back, forward and a copied URL open it. _Rejected:_ component state (the doc is lost on a reload). _Reopen when:_ a doc needs several panes at once.
 - **A new folder is named in a small dialog on desktop and a `prompt` on web:** the Tauri webview has no `window.prompt`. _Rejected:_ `prompt` on desktop (it returns nothing there). _Reopen when:_ the web gets the same dialog and the folder tree gets inline rename.
 
+- **Offline merge is a 3-way merge of top-level blocks, never character OT:** two people editing one paragraph offline is one conflict, resolved by a person. _Rejected:_ merging inside a block (a silent guess about intent) and Yjs (see the JSON-snapshot decision). _Reopen when:_ conflicts on long single paragraphs are common enough to need a word-level merge.
+- **A draft stores its own base:** the three-way merge needs the common ancestor, and the server keeps only the head and a bounded history. _Rejected:_ fetching the base revision at reconnect (the revision may be pruned). _Reopen when:_ revisions are kept without a cap.
+- **Only the `claude` ADE preset ships:** the contract needs tools disabled, and only `claude` has a verified flag for it. `codex exec --sandbox read-only` still lets the model read any file the user can, and `opencode run` has no flag that turns its tools off. _Rejected:_ shipping them with a weaker sandbox. _Reopen when:_ either CLI gains a verified tool-disabled mode (add it to `AdePreset` with a hostile-input test).
+- **The ADE config lives in `ade.json`, not in `AppSettings`:** `AppSettings` is `Copy` and mirrored to the renderer on every change; a binary path is neither. _Rejected:_ a field on `AppSettings`. _Reopen when:_ settings get a typed store with non-`Copy` values.
+- **A proposal only stages, one click publishes:** an AI answer is untrusted text, so the member sees the two-line intent summary and the proposed block, picks it per conflict and then accepts the merged document. _Rejected:_ applying a valid proposal directly. _Reopen when:_ never for a destructive publish; revisit only the number of clicks.
+- **A draft is never deleted by a purge:** it is the only copy of the member's text. _Rejected:_ dropping drafts with the scope. _Reopen when:_ an export path runs on every device by default (the engine already exports before deleting once `exportDraft` is wired).
+
 ## Gotchas
 
 - **The `code` mark excludes every other mark:** the editor cannot make bold code, and an import of inline code inside bold, italic, strike or a link raises `codeWithMarks`.
@@ -208,3 +232,8 @@ The first document UI. It reads the replica (so the explorer, the title search a
 - **Generated files are excluded from the Lefthook format job by name:** `oxfmt` formats a path it is given even when `.oxfmtrc.json` ignores it, so `replica-v*.generated.ts` and `apps/desktop-tauri/src/bindings.ts` are in the job's `exclude` (a reformatted `bindings.ts` fails `verify:rust`).
 - **`doc_search` is empty for a doc whose row has not synced:** a doc created online appears in the title search once the feed delivers its row, so a search right after a create can miss it for a moment.
 - **A `Spec` picker for an issue in draft mode writes to the private draft:** the draft overlay carries `specDocId`, so the shown value is the drafted one until the draft is published.
+- **Offline editing needs a doc opened online first:** the base text comes from the body loaded while online, so a doc never opened in this session (or a fresh Convex query cache) is read-only offline. Other docs' drafts merge when those docs are opened, not on reconnect.
+- **Going online flushes the editor before the merge starts:** `useSettledOnline` holds the connection back until the editor wrote its typed text into the draft; otherwise the editor turns read-only, the merge publishes and remounts it, and text typed since the last blur is lost.
+- **A draft saved while a reconcile is running is deleted with it:** the reconcile deletes the draft by doc id after it published, and the replica has no compare-and-delete. It cannot happen from the editor (it is read-only while online with a draft); a second window typing offline at the same moment could lose that text.
+- **The ADE kills the process group on Unix only:** a grandchild that outlives its parent is killed after a normal exit and on timeout there; Windows has no job object yet, so such a grandchild is not reached.
+- **A draft keeps the editor read-only while online until it merges:** with a conflict pending, the editor shows a `Review conflicts` link instead of letting text be saved over the head.

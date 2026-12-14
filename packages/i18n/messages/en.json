@@ -48,6 +48,17 @@
     "title": "Your preferences",
     "description": "Saved to your account, so web and desktop use the same time zone and week start."
   },
+  "ade": {
+    "title": "AI CLI for offline merges",
+    "description": "When your offline edit conflicts with your team's, you can ask a local AI CLI to propose a merge. It runs without tools in an empty folder, and nothing is saved until you accept.",
+    "binaryLabel": "Claude binary",
+    "binaryHint": "Absolute path of the claude executable on this computer.",
+    "enabled": "Resolve with Claude is on.",
+    "disabled": "Resolve with Claude is off.",
+    "save": "Save",
+    "clear": "Turn off",
+    "saveFailed": "Could not save the AI CLI settings."
+  },
   "tray": {
     "show": "Show window",
     "quit": "Quit"
