@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DocCollabApi, DocPresence } from "./doc-collab-api";
 import {
   attachDocCollab,
@@ -21,6 +21,12 @@ export type UseDocCollabOptions = {
   enabled: boolean;
   /** `doc.otSession?.epoch` from the live doc: a live session means attach, whoever started it. */
   otSessionEpoch: number | undefined;
+  /**
+   * `true` only once `otSessionEpoch` is an answer from the server (the live doc has loaded), so
+   * `undefined` means "no live session" and not "not loaded yet". Left out it is `false`, and
+   * `canMoveSolo` never opens: the solo gate must not guess.
+   */
+  otSessionKnown?: boolean;
   /** Text that could not be merged into the session is kept as an offline draft by the host. */
   onDiverged(edit: DivergedLocalEdit): void;
   onFailure(error: unknown): void;
@@ -33,6 +39,17 @@ export type DocCollab = {
   presence: DocPresence | undefined;
   flush(): Promise<"clean" | "saved" | "blocked">;
   hasUnsynced(): boolean;
+  /**
+   * Stable, fail-closed answer to "may the editor apply a solo-only block move right now?".
+   * Reads the latest committed state at call time; call it at every gesture step, not once.
+   * `true` only when ALL of these hold: mounted; `enabled` (online, write access, not archived,
+   * no merge waiting) with an api and an editor; the server's session knowledge is initialized
+   * (`otSessionKnown`) and says there is no live session (`otSessionEpoch === undefined`); the
+   * room does not hold two or more sessions; no attach is pending or starting; nothing is
+   * attached or leaving (the plugin may still be mounted while unsent steps flush); and no attach
+   * or session failure is latched. Presence alone never opens it: it can only close it.
+   */
+  canMoveSolo(): boolean;
 };
 
 /** Flushes (bounded: an offline tab would wait forever) and then detaches; never rejects. */
@@ -68,6 +85,7 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   const { api, port, enabled, otSessionEpoch } = options;
   const callbacks = useRef(options);
   callbacks.current = options;
+  const { otSessionKnown = false } = options;
   const [presence, setPresence] = useState<DocPresence | undefined>(undefined);
   const [active, setActive] = useState(false);
   const session = useRef<DocCollabSession | null>(null);
@@ -75,6 +93,22 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   const leaving = useRef<Promise<void>>(Promise.resolve());
   const sessionId = useMemo(newSessionId, []);
   const running = enabled && api !== null && port !== null;
+  // The solo gate's lifecycle facts, read by `canMoveSolo` at call time (refs, never state).
+  /** Attach effects that started and have not settled (including a result that arrives late). */
+  const pendingAttaches = useRef(0);
+  /** `leave`s in flight: the collab plugin may still be mounted. */
+  const pendingLeaves = useRef(0);
+  /** An attach or a live session failed: the server may have entered OT, so solo stays closed. */
+  const failed = useRef(false);
+  const mounted = useRef(false);
+  const startLeave = useCallback((current: DocCollabSession, then?: () => void): Promise<void> => {
+    pendingLeaves.current += 1;
+    return leave(current)
+      .then(then)
+      .finally(() => {
+        pendingLeaves.current -= 1;
+      });
+  }, []);
 
   // Presence: heartbeat and the room list.
   useEffect(() => {
@@ -104,10 +138,33 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
 
   // OT: attach when the server has a live session or a second editor is here.
   const wantsOt = running && (otSessionEpoch !== undefined || (presence?.sessions ?? 0) >= 2);
+  // What `canMoveSolo` reads, committed with the render it describes (a discarded render must not
+  // open the gate).
+  const gate = useRef({ closed: true });
+  useLayoutEffect(() => {
+    gate.current.closed =
+      !running ||
+      !otSessionKnown ||
+      otSessionEpoch !== undefined ||
+      (presence?.sessions ?? 0) >= 2 ||
+      wantsOt ||
+      active;
+  }, [running, otSessionKnown, otSessionEpoch, presence, wantsOt, active]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // A new doc or editor starts from a clean failure latch.
+  useEffect(() => {
+    failed.current = false;
+  }, [api, port]);
   useEffect(() => {
     if (!wantsOt || api === null || port === null) return;
     let cancelled = false;
     let attached: DocCollabSession | null = null;
+    pendingAttaches.current += 1;
     void leaving.current
       .then(() =>
         cancelled
@@ -116,7 +173,10 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
               api,
               port,
               onDiverged: (edit) => callbacks.current.onDiverged(edit),
-              onFailure: (error) => callbacks.current.onFailure(error),
+              onFailure: (error) => {
+                failed.current = true;
+                callbacks.current.onFailure(error);
+              },
               onChange: () => port.notifyChanged(),
             }),
       )
@@ -124,17 +184,24 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
         (result) => {
           if (result === null) return;
           if (cancelled) {
-            leaving.current = leave(result);
+            leaving.current = startLeave(result);
             return;
           }
           attached = result;
           session.current = result;
+          // The handshake worked: an earlier transient failure no longer says anything about now.
+          failed.current = false;
           setActive(true);
         },
         (error: unknown) => {
+          failed.current = true;
           if (!cancelled) callbacks.current.onFailure(error);
         },
-      );
+      )
+      .finally(() => {
+        // After the leave above has registered itself: no instant where nothing is pending.
+        pendingAttaches.current -= 1;
+      });
     return () => {
       cancelled = true;
       const current = attached;
@@ -143,18 +210,28 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
       // The collab plugin stays mounted until `leave` detaches it, which may wait for the unsent
       // steps: `active` (and the session `flush`/`hasUnsynced` read) stay true meanwhile, so a solo
       // save cannot run beside a mounted plugin. A newer attach starts after this one is done.
-      leaving.current = leave(current).then(() => {
+      leaving.current = startLeave(current, () => {
         if (session.current !== current) return;
         session.current = null;
         setActive(false);
       });
     };
-  }, [wantsOt, api, port]);
+  }, [wantsOt, api, port, startLeave]);
 
   const flush = useCallback(async () => {
     const current = session.current;
     return current === null ? "clean" : await current.flush();
   }, []);
   const hasUnsynced = useCallback(() => session.current?.hasUnsynced() ?? false, []);
-  return { active, presence, flush, hasUnsynced };
+  const canMoveSolo = useCallback(
+    () =>
+      mounted.current &&
+      !gate.current.closed &&
+      !failed.current &&
+      pendingAttaches.current === 0 &&
+      pendingLeaves.current === 0 &&
+      session.current === null,
+    [],
+  );
+  return { active, presence, flush, hasUnsynced, canMoveSolo };
 }
