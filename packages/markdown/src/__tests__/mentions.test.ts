@@ -7,6 +7,9 @@ import {
   MENTION_HOST,
   mentionHref,
   mentionLabel,
+  mentionTextNode,
+  NEUTRAL_MENTION_LABEL,
+  neutralizeMentionLabels,
   resolveMention,
   rewriteMentionLabels,
   UNAVAILABLE_MENTION_NAME,
@@ -245,5 +248,54 @@ describe("what a reader sees", () => {
   it("leaves a document without mentions byte-identical", () => {
     const doc = fromMarkdown("# Title\n\nPlain [link](https://example.com) and @Ana.\n");
     expect(rewriteMentionLabels(doc, writer)).toEqual(doc);
+  });
+});
+
+describe("the stored form is neutral", () => {
+  it("builds a mention node with the neutral label and the versioned link, never a name", () => {
+    const node = mentionTextNode(ANA_1);
+    expect(node).toEqual({
+      type: "text",
+      text: "@member",
+      marks: [{ type: "link", attrs: { href: mentionHref(ANA_1) } }],
+    });
+    expect(NEUTRAL_MENTION_LABEL).toBe("@member");
+    expect(() => mentionTextNode("not an id")).toThrow(RangeError);
+  });
+
+  it("exports and reimports without any name, and keeps the id", () => {
+    const markdown = toMarkdown(docOf(para({ type: "text", text: "Hi " }, mentionTextNode(ANA_1))));
+    expect(markdown).toBe(`Hi [@member](${mentionHref(ANA_1)})\n`);
+    expect(extractMentions(fromMarkdown(markdown))).toEqual([
+      { kind: "member", memberId: ANA_1, label: "@member", occurrences: 1 },
+    ]);
+    expect(toMarkdown(fromMarkdown(markdown))).toBe(markdown);
+  });
+
+  it("clears a name stored by an older client or typed by hand, in every position", () => {
+    const old = fromMarkdown(
+      `**[@Private Person](${mentionHref(ANA_1)})** and [@A](${mentionHref(ANA_2)})[**na**](${mentionHref(ANA_2)}) and [@Ghost](https://mention.rumik.invalid/v9/x)\n`,
+    );
+    const clean = neutralizeMentionLabels(old);
+    const markdown = toMarkdown(clean);
+    expect(markdown).not.toMatch(/Private|Ghost|Ana/);
+    expect(
+      extractMentions(clean).map((m) => (m.kind === "member" ? m.memberId : "unsupported")),
+    ).toEqual([ANA_1, ANA_2, "unsupported"]);
+    expect(toMarkdown(neutralizeMentionLabels(clean))).toBe(markdown);
+  });
+
+  it("leaves a body with neutral mentions and no mentions equal, and does not touch code", () => {
+    const body = fromMarkdown(
+      `Plain @Ana [site](https://example.com) \`[@x](${mentionHref(ANA_1)})\` [@member](${mentionHref(ANA_1)})\n`,
+    );
+    expect(neutralizeMentionLabels(body)).toEqual(body);
+  });
+
+  it("does not mutate its input", () => {
+    const old = fromMarkdown(`[@Private Person](${mentionHref(ANA_1)})\n`);
+    const before = structuredClone(old);
+    neutralizeMentionLabels(old);
+    expect(old).toEqual(before);
   });
 });

@@ -190,9 +190,10 @@ describe("@ shows Documents and People together", () => {
     key("Enter");
 
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect(text(editor)).toBe("Ask @Ana ");
+    // The stored text is neutral: the picked name is not in the body.
+    expect(text(editor)).toBe("Ask @member ");
     expect(extractMentions(editor.getJSON())).toEqual([
-      { kind: "member", memberId: "m_ana_2", label: "@Ana", occurrences: 1 },
+      { kind: "member", memberId: "m_ana_2", label: "@member", occurrences: 1 },
     ]);
     // Typing continues outside the link.
     typeText(editor, "ok");
@@ -201,21 +202,15 @@ describe("@ shows Documents and People together", () => {
     expect(nodes.at(-1)!.marks).toBeUndefined();
   });
 
-  it("restores the typed text with one undo", () => {
-    // History merges edits made within 500 ms; a writer picks from a menu later than that.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const { editor, type, key } = setup({ providers: [composeSuggestionProviders([people()])] });
-      type("@Be");
-      vi.setSystemTime(Date.now() + 2000);
-      key("Enter");
-      expect(extractMentions(editor.getJSON())).toHaveLength(1);
-      act(() => void editor.commands.undo());
-      expect(text(editor)).toBe("@Be");
-      expect(extractMentions(editor.getJSON())).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("restores the typed text with one undo, right after typing", () => {
+    // No clock games: the insertion is its own undo step even within the history's merge window.
+    const { editor, type, key } = setup({ providers: [composeSuggestionProviders([people()])] });
+    type("@Be");
+    key("Enter");
+    expect(extractMentions(editor.getJSON())).toHaveLength(1);
+    act(() => void editor.commands.undo());
+    expect(text(editor)).toBe("@Be");
+    expect(extractMentions(editor.getJSON())).toEqual([]);
   });
 
   it("keeps the literal text when the menu is dismissed", () => {
@@ -302,7 +297,7 @@ describe("the stored form survives export, rename and reimport", () => {
   it("keeps two people named Ana distinct", () => {
     const markdown = exported(writeWithBothAnas());
     expect(markdown).toBe(
-      `Ping [@Ana](${mentionHref("m_ana_1")}) and [@Ana](${mentionHref("m_ana_2")}) today\n`,
+      `Ping [@member](${mentionHref("m_ana_1")}) and [@member](${mentionHref("m_ana_2")}) today\n`,
     );
     const again = markdownToProsemirror(markdown).content;
     expect(

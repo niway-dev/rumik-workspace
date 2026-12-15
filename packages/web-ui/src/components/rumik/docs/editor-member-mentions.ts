@@ -2,21 +2,26 @@
  * People in the Docs editor (`@`): who the writer may mention, how a mention is stored and what a
  * reader sees. The stored form is the versioned Markdown link of `@rumik/markdown/mentions`:
  *
- *   [@Ana](https://mention.rumik.invalid/v1/member/<memberId>)
+ *   [@member](https://mention.rumik.invalid/v1/member/<memberId>)
  *
- * so there is no new schema node and an export or reimport keeps the identity. See that module for
- * the format. This file is the editor side:
+ * so there is no new schema node and an export or reimport keeps the identity. The stored text is
+ * always the neutral `@member`: the member's display name is NEVER written into the body (JSON,
+ * Markdown, mirror), so a rename or a hidden member cannot leak through a saved document. Names are
+ * painted at view time only, from the viewer's own directory, by `MemberMentionView`
+ * (`./editor-member-mention-view`). See `@rumik/markdown/mentions` for the format. This file is
+ * the editor side:
  *
  * - {@link buildMemberMentionEntries} / {@link searchMemberMentions}: what the picker offers. Only
  *   rows the host passes in, only active members, matched by name (never by email, so a search
  *   cannot be used to probe who exists). Two people with one name show different context rows.
  * - {@link createMemberMentionProvider}: a `SuggestionProvider` for the `mention` trigger. Join it
  *   with the documents provider through `composeSuggestionProviders`.
- * - {@link insertMemberMention}: one transaction that replaces only the trigger text.
- * - {@link createMentionDomHandlers}: stops a click on a mention from navigating (the link is not
- *   a real address) and reports which member was activated.
+ * - {@link insertMemberMention}: one transaction, its own undo step, that replaces only the trigger
+ *   text with the neutral link.
+ * - {@link createMentionDomHandlers}: stops a click on a mention (the stored link or its view
+ *   decoration) from navigating, and reports which member was activated.
  * - {@link createMentionDirectory}: the viewer's directory as the lookup that `resolveMention` and
- *   `rewriteMentionLabels` take, for a read-only view, an export or a renamed-member refresh.
+ *   the view decoration take.
  *
  * Authority stays with the host: `members` is what the server already lets the viewer read (for
  * example `listMembers`, whose `email` is admin-only). A mention grants no access and sends no
@@ -26,10 +31,10 @@ import {
   classifyMentionHref,
   isMentionHref,
   MEMBER_ID,
-  mentionHref,
-  mentionLabel,
+  mentionTextNode,
   type MentionDirectory,
 } from "@rumik/markdown/mentions";
+import { closeHistory } from "@tiptap/pm/history";
 import type { Editor } from "@tiptap/react";
 import type { DocRange } from "./editor-commands";
 import { normalizeTitle } from "./editor-document-links";
@@ -167,27 +172,28 @@ export function createMentionDirectory(rows: readonly MemberDirectoryRow[]): Men
 // ── Inserting ────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Replaces `range` (the typed `@query`) with the mention link and one plain space after it, in a
- * single transaction: one undo brings the typed text back, and typing on continues outside the
- * link. Returns false in a read-only editor or for an id the link cannot carry.
+ * Replaces `range` (the typed `@query`) with the neutral mention link (`@member`, the member id in
+ * the href) and one plain space after it, in a single transaction. The member's name is not stored:
+ * `member.name` is accepted so a caller can pass the picked entry, and is ignored by the document.
+ *
+ * The transaction closes the undo group before it, so it is always its own step, whatever the
+ * time since the last keystroke: one undo brings the typed text back and typing on continues
+ * outside the link. Returns false in a read-only editor or for an id the link cannot carry.
  */
 export function insertMemberMention(
   editor: Editor,
   range: DocRange,
-  member: { memberId: string; name: string },
+  member: { memberId: string; name?: string },
 ): boolean {
   if (!editor.isEditable || !MEMBER_ID.test(member.memberId)) return false;
   return editor
     .chain()
     .focus()
-    .insertContentAt(range, [
-      {
-        type: "text",
-        text: mentionLabel(member.name),
-        marks: [{ type: "link", attrs: { href: mentionHref(member.memberId) } }],
-      },
-      { type: "text", text: " " },
-    ])
+    .command(({ tr }) => {
+      closeHistory(tr);
+      return true;
+    })
+    .insertContentAt(range, [mentionTextNode(member.memberId), { type: "text", text: " " }])
     .run();
 }
 
@@ -237,6 +243,7 @@ export function createMemberMentionProvider(
       group: "people",
     }),
     onSelect(entry, { editor, range }) {
+      // `name` goes to the host callback only; the document stores the neutral label.
       const member = { memberId: entry.memberId, name: entry.name };
       if (insertMemberMention(editor, range, member)) options.onInserted?.(member);
     },
@@ -245,8 +252,15 @@ export function createMemberMentionProvider(
 
 // ── In the editor view ───────────────────────────────────────────────────────────────────────
 
+/** Attribute of the element `MemberMentionView` paints in place of a stored mention. */
+export const MENTION_VIEW_ATTRIBUTE = "data-rumik-mention";
+/** `available` (a member the viewer may see) or `unavailable` (anything else, all alike). */
+export const MENTION_STATE_ATTRIBUTE = "data-mention-state";
+/** Present on an `available` view only; an unavailable view never carries an id. */
+export const MENTION_MEMBER_ATTRIBUTE = "data-mention-member";
+
 export type MentionActivation = {
-  /** Null for a link under the mention host that is not a version 1 member (shown neutrally). */
+  /** Null for a mention the viewer cannot resolve: shown neutrally, nothing to open. */
   memberId: string | null;
 };
 
@@ -255,21 +269,31 @@ type EditorView = Editor["view"];
 /**
  * DOM handlers for the editor's `editorProps.handleDOMEvents`. A click or middle click on a
  * mention never navigates: its address is reserved and not real, and in a read-only editor the
- * browser would otherwise follow it. `onActivate` hears which member was activated, for a profile
- * card or nothing at all; it learns an id only, never a name.
+ * browser would otherwise follow it. This covers the stored link and the element
+ * `MemberMentionView` paints over it. `onActivate` hears which member was activated, for a
+ * profile card or nothing at all; it learns an id only, never a name, and `null` for a mention
+ * the viewer cannot resolve.
  *
  *   useEditor({ editorProps: { handleDOMEvents: createMentionDomHandlers({ onActivate }) } })
  *
- * This file adds no ProseMirror plugin (web-ui depends on `@tiptap/react` only). To show another
- * reader the names from their own directory, load a copy of the document through
- * `rewriteMentionLabels(doc, createMentionDirectory(rows))` instead of decorating the live one.
+ * The body is never rewritten to show a name: add `MemberMentionView` to the extensions.
  */
 export function createMentionDomHandlers(
   options: { onActivate?: (target: MentionActivation) => void } = {},
 ): Record<"click" | "auxclick", (view: EditorView, event: Event) => boolean> {
   const handle = (_view: EditorView, event: Event): boolean => {
-    const anchor = (event.target as Element | null)?.closest?.("a[href]");
-    const href = anchor?.getAttribute("href");
+    const target = event.target instanceof Element ? event.target : null;
+    const painted = target?.closest(`[${MENTION_VIEW_ATTRIBUTE}]`);
+    if (painted) {
+      event.preventDefault();
+      const memberId =
+        painted.getAttribute(MENTION_STATE_ATTRIBUTE) === "available"
+          ? painted.getAttribute(MENTION_MEMBER_ATTRIBUTE)
+          : null;
+      options.onActivate?.({ memberId: memberId && MEMBER_ID.test(memberId) ? memberId : null });
+      return true;
+    }
+    const href = target?.closest("a[href]")?.getAttribute("href");
     if (!href || !isMentionHref(href)) return false;
     event.preventDefault();
     const parsed = classifyMentionHref(href);

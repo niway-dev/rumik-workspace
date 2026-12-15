@@ -13,10 +13,14 @@
  *   accepts as a safe link (`isSafeHref`).
  * - **The version is in the path** (`v1`). A path this code does not understand under the same
  *   host is `unsupported`: shown as a neutral unavailable mention, never as a link to follow.
- * - **The label is a snapshot** of the name the writer saw. It is display text only: a reader sees
- *   the name from their own directory (`resolveMention`), or a neutral label when the member is
- *   missing, removed or not visible to them. Both failures look identical, so the document never
- *   tells a reader which one it was. A forged label cannot impersonate anyone for the same reason.
+ * - **The stored label is neutral** (`@member`, `NEUTRAL_MENTION_LABEL`). A member's display name is
+ *   never written into the document, so the JSON, the Markdown export, the desktop mirror and a
+ *   reimport carry an id and nothing else about the person; a rename or a hidden member cannot leak
+ *   through a saved body. A reader sees the name from their own directory (`resolveMention`) or a
+ *   neutral unavailable label when the member is missing, removed or not visible to them; both
+ *   failures look identical, so the document never tells a reader which one it was. A forged label
+ *   cannot impersonate anyone for the same reason. Documents written before this rule may still
+ *   carry a snapshot: `neutralizeMentionLabels` clears it (apply it when saving or exporting).
  * - **A mention grants nothing and notifies nobody.** It is text plus an id.
  *
  * Dependency free, like `links.ts`: Convex (V8) may import it.
@@ -31,6 +35,8 @@ export const MEMBER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const MAX_MENTION_NAME_LENGTH = 80;
 export const UNAVAILABLE_MENTION_NAME = "Unavailable member";
+/** The only text a mention stores: `@member`. Never a person's name. */
+export const NEUTRAL_MENTION_LABEL = "@member";
 
 export type MentionHref =
   | { kind: "mention"; version: 1; memberId: string }
@@ -77,7 +83,32 @@ export function isMentionHref(href: string): boolean {
 }
 
 /**
- * `@Name` as link text. Control and format characters (bidi overrides, zero-width joiners) are
+ * The persisted text of a mention: neutral and identical for everyone. Use this, never
+ * {@link mentionLabel}, for anything that is saved, exported or mirrored.
+ */
+export function neutralMentionLabel(): string {
+  return NEUTRAL_MENTION_LABEL;
+}
+
+/**
+ * The ProseMirror JSON text node that stores a mention: neutral text plus the versioned link.
+ * Throws on an id the format cannot carry.
+ */
+export function mentionTextNode(memberId: string): {
+  type: "text";
+  text: string;
+  marks: { type: "link"; attrs: { href: string } }[];
+} {
+  return {
+    type: "text",
+    text: NEUTRAL_MENTION_LABEL,
+    marks: [{ type: "link", attrs: { href: mentionHref(memberId) } }],
+  };
+}
+
+/**
+ * `@Name` as DISPLAY text (a picker row, a view decoration, a projected copy). It is never what a
+ * document stores: see {@link neutralMentionLabel}. Control and format characters (bidi overrides, zero-width joiners) are
  * dropped, whitespace is collapsed and the length is capped, so a name cannot spoof its
  * neighbours or break the line the Markdown link lives on.
  */
@@ -192,17 +223,19 @@ export function resolveMention(
 export type RewriteMentionOptions = {
   unavailableName?: string;
   /**
-   * `neutral` (default) replaces the stored name of a member the reader cannot see, so a document
-   * shown to someone else never carries the writer's snapshot. `keep` leaves it, for a writer
-   * refreshing renamed members without touching the rest.
+   * `neutral` (default) replaces the text of a member the reader cannot see with the unavailable
+   * label, so a copy shown to someone else never carries a stored snapshot. `keep` leaves the
+   * stored text of those mentions as it is.
    */
   unavailable?: "neutral" | "keep";
 };
 
 /**
- * A copy of a ProseMirror JSON document whose mention texts follow the directory: renamed members
- * show their current name; the others get the neutral label (or stay, with `keep`). Marks and
- * hrefs are untouched, so the result still exports to the same links. Adjacent text nodes of
+ * A DISPLAY copy of a ProseMirror JSON document whose mention texts follow the directory: renamed
+ * members show their current name; the others get the unavailable label (or stay, with `keep`).
+ * Marks and hrefs are untouched. **Never save, export or mirror the result**: it carries names the
+ * reader is allowed to see, not the document's own text. To show names in a live editor without
+ * touching the body, decorate it (`MemberMentionView` in web-ui) instead. Adjacent text nodes of
  * one mention (the writer bolded half of it) collapse to one node with the first node's marks.
  */
 export function rewriteMentionLabels<T>(
@@ -210,6 +243,26 @@ export function rewriteMentionLabels<T>(
   directory: MentionDirectory,
   options: RewriteMentionOptions = {},
 ): T {
+  return mapMentionTexts(doc, (href, original) => {
+    const result = resolveMention(href, directory, options);
+    return result.status === "unavailable" && options.unavailable === "keep"
+      ? original
+      : result.label;
+  });
+}
+
+/**
+ * A copy of a ProseMirror JSON document whose every mention text is the neutral `@member`, whatever
+ * it said before: the clean-up for a body written by an older client, hand-typed Markdown or a
+ * paste that carried a name. Apply it where a body is saved or exported. Marks, hrefs and
+ * everything else are untouched; a document without a snapshot comes back equal. Adjacent text
+ * nodes of one mention collapse into one node with the first node's marks.
+ */
+export function neutralizeMentionLabels<T>(doc: T): T {
+  return mapMentionTexts(doc, neutralMentionLabel);
+}
+
+function mapMentionTexts<T>(doc: T, labelFor: (href: string, original: string) => string): T {
   const rewrite = (node: JsonNode): JsonNode => {
     if (!Array.isArray(node.content)) return node;
     const children: JsonNode[] = [];
@@ -226,10 +279,7 @@ export function rewriteMentionLabels<T>(
         end += 1;
         original += node.content[end]!.text!;
       }
-      const result = resolveMention(href, directory, options);
-      const text =
-        result.status === "unavailable" && options.unavailable === "keep" ? original : result.label;
-      children.push({ ...child, text });
+      children.push({ ...child, text: labelFor(href, original) });
       i = end;
     }
     return { ...node, content: children };
