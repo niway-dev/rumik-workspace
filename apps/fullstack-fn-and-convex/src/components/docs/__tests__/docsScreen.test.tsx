@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,12 +248,20 @@ describe("DocsScreen: ghost links", () => {
   });
   const ghost = () => document.querySelector('[data-wiki-link="Ghost Title"]') as HTMLElement;
 
-  it("converts [[Ghost Title]] into the key of the doc made for it, for a writer", async () => {
+  const savedText = () =>
+    JSON.stringify((saveBody.mock.calls[0]![0] as { content: unknown }).content);
+
+  it("asks before creating the doc of a ghost, then links its key", async () => {
     renderScreen(await seeded());
     await editableBody();
     await waitFor(() => expect(ghost()).not.toBeNull());
 
     await userEvent.setup().click(ghost());
+
+    // Nothing is written until the writer confirms the title and the place.
+    expect(await screen.findByText("Create a new doc")).toBeInTheDocument();
+    expect(createDoc).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Create and link" }));
 
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
     expect(createDoc.mock.calls[0]![0]).toMatchObject({
@@ -261,9 +269,89 @@ describe("DocsScreen: ghost links", () => {
       title: "Ghost Title",
     });
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
-    const text = JSON.stringify((saveBody.mock.calls[0]![0] as { content: unknown }).content);
-    expect(text).toContain("DOC-9");
-    expect(text).not.toContain("ghost");
+    expect(savedText()).toContain("DOC-9");
+    expect(savedText()).not.toContain("ghost");
+  });
+
+  it("retries a lost response with the same operation and doc ids", async () => {
+    createDoc.mockRejectedValueOnce(new Error("network"));
+    renderScreen(await seeded());
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    const user = userEvent.setup();
+
+    await user.click(ghost());
+    await user.click(await screen.findByRole("button", { name: "Create and link" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(2));
+    const [first, second] = createDoc.mock.calls.map((call) => call[0] as Record<string, unknown>);
+    expect(second!.operationId).toBe(first!.operationId);
+    expect(second!.docId).toBe(first!.docId);
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(savedText()).toContain("DOC-9");
+  });
+
+  it("links an existing doc of that title without creating one", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d2", TEAM_SCOPE, {
+          number: 2,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    renderScreen(store);
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await userEvent.setup().click(ghost());
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(createDoc).not.toHaveBeenCalled();
+    expect(savedText()).toContain("DOC-2");
+  });
+
+  it("asks the writer to choose when several readable docs share the title", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d2", TEAM_SCOPE, {
+          number: 2,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("docs", "d3", "ws", {
+          number: 3,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    renderScreen(store);
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    const user = userEvent.setup();
+
+    await user.click(ghost());
+
+    const list = await screen.findByRole("list", { name: "Docs with this title" });
+    expect(saveBody).not.toHaveBeenCalled();
+    await user.click(within(list).getByRole("button", { name: /Workspace · DOC-3/ }));
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(createDoc).not.toHaveBeenCalled();
+    expect(savedText()).toContain("DOC-3");
   });
 
   it("leaves the ghost alone for a reader", async () => {

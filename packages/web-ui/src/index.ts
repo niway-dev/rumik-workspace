@@ -161,6 +161,47 @@ export type {
   DocSharePopoverProps,
   ShareGrantView,
 } from "./components/rumik/docs/doc-share-popover";
+export { useDocumentLinks } from "./components/rumik/docs/use-document-links";
+export type {
+  DocumentLinksHost,
+  UseDocumentLinksOptions,
+} from "./components/rumik/docs/use-document-links";
+export { DocumentChoiceDialog } from "./components/rumik/docs/document-choice-dialog";
+export type { DocumentChoiceRequest } from "./components/rumik/docs/document-choice-dialog";
+export {
+  buildDocumentLinkEntries,
+  cleanNewDocTitle,
+  createDocumentLinksPort,
+  DocumentCreationLedger,
+  DocumentIntentChangedError,
+  DocumentPositionMemory,
+  docKeyOf,
+  isCreatableTitle,
+  normalizeTitle,
+  planDocumentCreation,
+  resolveGhostTitle,
+  searchDocumentLinks,
+} from "./components/rumik/docs/editor-document-links";
+export type {
+  CreateDocumentLinksPortOptions,
+  DocumentCreateIds,
+  DocumentCreateRequest,
+  DocumentCreateResult,
+  DocumentCreateScope,
+  DocumentCreationContext,
+  DocumentCreationPlan,
+  DocumentDescription,
+  DocumentLinkDocRow,
+  DocumentLinkEntry,
+  DocumentLinkFolderRow,
+  DocumentLinkGrantRow,
+  DocumentLinkInput,
+  DocumentLinkSource,
+  DocumentLinksPort,
+  DocumentLinksProp,
+  DocumentSourcePosition,
+  GhostResolution,
+} from "./components/rumik/docs/editor-document-links";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";

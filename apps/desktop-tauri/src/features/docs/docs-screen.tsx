@@ -49,7 +49,9 @@ import {
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DocOutlineEntry,
+  type DocumentLinkInput,
   type KnowledgeBankRow,
+  useDocumentLinks,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -435,6 +437,7 @@ export function DesktopDocsScreen({
             workspaceId={workspaceId}
             doc={doc}
             explorer={explorer}
+            onOpenDoc={(docId) => onNavigate({ docId, tab: "editor" })}
             inspectorOpen={inspectorOpen}
             online={online}
             rev={rev}
@@ -707,6 +710,7 @@ function DocEditor({
   workspaceId,
   doc,
   explorer,
+  onOpenDoc,
   inspectorOpen,
   online,
   rev,
@@ -723,6 +727,8 @@ function DocEditor({
   workspaceId: string;
   doc: DocViewData;
   explorer: ReturnType<typeof useDocsExplorer>;
+  /** Opens a doc in this Docs tab (a link target, or the recovery link of a failed link). */
+  onOpenDoc(docId: string): void;
   inspectorOpen: boolean;
   /** Online once the typed text was written into the draft: `useSettledOnline` of the screen. */
   online: boolean;
@@ -756,6 +762,12 @@ function DocEditor({
   }
   const [target, setTarget] = useState("ws");
   const [message, setMessage] = useState<string | null>(null);
+  // An action that belongs to one message (the recovery link of a failed link insertion).
+  const [messageAction, setMessageAction] = useState<{
+    forMessage: string;
+    label: string;
+    run(): void;
+  } | null>(null);
 
   // The tabs ask this editor before they unmount it: a switch or a close must not drop typed text.
   const registry = useTabDirtyRegistry();
@@ -885,36 +897,59 @@ function DocEditor({
     }
   };
 
-  // A writer's click on `[[Ghost Title]]` links the doc of that title: one that exists (this
-  // doc's scope first), or a new one next to this doc. Readers get the ghost as muted text.
-  const resolveGhostLink = async (title: string): Promise<string | null> => {
-    const wanted = title.trim().toLowerCase();
-    const known =
-      explorer.state === "ready"
-        ? explorer.docs
-            .filter(
-              (entry) =>
-                entry.archivedAt === undefined && entry.title.trim().toLowerCase() === wanted,
-            )
-            .sort(
-              (a, b) =>
-                Number(b.scopeKey === doc.scopeKey) - Number(a.scopeKey === doc.scopeKey) ||
-                a.number - b.number,
-            )[0]
-        : undefined;
-    if (known !== undefined) return docKey(known.number);
-    try {
-      const created = await actions.createDocForLink({
+  // Document references (Layer 3): what the writer may link to, from the replica the screen
+  // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
+  // `[[Ghost Title]]` finds the doc, asks when several match, and creates one only on confirmation.
+  const linkScopeLabel = (scopeKey: string): string =>
+    scopeKey === "ws"
+      ? "Workspace"
+      : scopeKey.startsWith("user:")
+        ? "My draft"
+        : ((explorer.state === "ready"
+            ? explorer.teamNames[scopeKey.slice("team:".length)]
+            : undefined) ?? "Team");
+  const linkInput = useMemo<DocumentLinkInput>(
+    () => ({
+      source: {
+        docId: doc.id,
         scopeKey: doc.scopeKey,
         ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
-        title,
-      });
-      return created.key;
-    } catch (error) {
-      setMessage(errorMessage(error));
-      return null;
-    }
-  };
+      },
+      docs: explorer.state === "ready" ? explorer.docs : [],
+      folders: explorer.state === "ready" ? explorer.folders : [],
+      grants: explorer.state === "ready" ? explorer.grants : [],
+      // The replica holds a grant only in the feed of a team the viewer belongs to.
+      teamIds:
+        explorer.state === "ready" ? explorer.grants.map((grant) => grant.granteeTeamId) : [],
+      teamNames: explorer.state === "ready" ? explorer.teamNames : {},
+      scopeLabel: linkScopeLabel,
+    }),
+    // `linkScopeLabel` reads only `explorer`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [doc.id, doc.scopeKey, doc.folderId, explorer],
+  );
+  const links = useDocumentLinks({
+    input: linkInput,
+    ready: explorer.state === "ready",
+    canWrite: canWrite && !readOnlyBody,
+    sourceScopeWritable:
+      isDraft ||
+      doc.scopeKey === "ws" ||
+      (explorer.state === "ready" &&
+        explorer.sections.some(
+          (section) => section.kind !== "shared" && section.scopeKey === doc.scopeKey,
+        )),
+    ...(explorer.state === "ready" ? { draftScopeKey: `user:${explorer.memberId}` } : {}),
+    newId: newLogicalId,
+    createLinkedDoc: actions.createLinkedDoc,
+    createdForIntent: actions.createdForIntent,
+    openDoc: onOpenDoc,
+    notify: (text, action) => {
+      setMessage(text);
+      setMessageAction(action === undefined ? null : { forMessage: text, ...action });
+    },
+    errorMessage,
+  });
 
   return (
     <div {...stylex.props(styles.split)}>
@@ -1019,6 +1054,14 @@ function DocEditor({
           {message === null ? null : (
             <p role="status" {...stylex.props(styles.note)}>
               {message}
+              {messageAction !== null && messageAction.forMessage === message ? (
+                <>
+                  {" "}
+                  <button type="button" onClick={messageAction.run}>
+                    {messageAction.label}
+                  </button>
+                </>
+              ) : null}
             </p>
           )}
           {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (
@@ -1046,7 +1089,8 @@ function DocEditor({
               noun="doc"
               body={bodyData}
               readOnly={readOnlyBody}
-              onResolveGhostLink={canWrite && !readOnlyBody ? resolveGhostLink : undefined}
+              onResolveGhostLink={canWrite && !readOnlyBody ? links.resolveGhostLink : undefined}
+              {...links.viewProps}
               readOnlyNotice={
                 doc.access === "view" ? "You can read this doc, not edit it." : undefined
               }
@@ -1117,6 +1161,7 @@ function DocEditor({
               }}
             />
           )}
+          {links.dialog}
         </div>
       </div>
       {inspectorOpen ? (
