@@ -11,10 +11,10 @@
  * - People: beside the documents on `@` (`composeMentions`), or alone when the view has no document
  *   port. The members the replica holds (`useReplicaRows("members")`), which never carries an
  *   email or a user id, and only the active ones. A mention grants nothing and notifies nobody.
- * - Tags: the manual tags of the docs the viewer can read (the replica's warm scopes) plus the live
- *   `#tags` of the open doc. The bodies of other docs are not read, so a prose-only tag of an
- *   unopened doc is not suggested and does not match a filter (the spec asks for that to be
- *   validated before it is promised). Archived docs never count.
+ * - Tags: the manual tags of the docs the viewer can read (the replica's warm scopes), the saved
+ *   `#tags` of those docs (`inlineTags`, which the server projects from each saved body and the
+ *   replica carries, so an unopened doc counts) and the live `#tags` of the open doc. Bodies are
+ *   never read here. Archived docs never count, and neither does a doc outside the warm scopes.
  * - Web link: the existing `/link` dialog, labeled "Web link" so it reads apart from "Link to
  *   document". Pick the action's address through `parseExternalUrl`, never the document links.
  *

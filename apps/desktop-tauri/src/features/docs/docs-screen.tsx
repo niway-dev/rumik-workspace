@@ -17,6 +17,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   createConvexDocCollabApi,
+  createSoloBlockMovePlanner,
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
@@ -32,10 +33,12 @@ import {
   useReplicaRows,
   useSettledOnline,
   useSyncStatus,
+  type SoloBlockMovePlanner,
+  type SoloMoveContext,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
-  DescriptionEditorView,
+  DocsPageEditor,
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSearchDialog,
@@ -463,6 +466,7 @@ export function DesktopDocsScreen({
             key={`${editorKey}|${mergeEpoch}`}
             workspaceId={workspaceId}
             doc={doc}
+            liveServerDoc={doc === liveDoc}
             explorer={explorer}
             onOpenDoc={(docId) => onNavigate({ docId, tab: "editor" })}
             onTagFilter={(filter) => {
@@ -758,9 +762,21 @@ function replicaDocView(row: DocRow, canEdit: boolean) {
   return { ...row, key: docKey(row.number), access: canEdit ? "write" : "view" };
 }
 
+/**
+ * The solo-only block move planner of one editor. Its context is read at every gesture step (menu,
+ * action, drop), never once, through the newest render's closure. `null` (no editor yet) and any
+ * throw keep the controls off.
+ */
+function useSoloMovePlanner(readContext: () => SoloMoveContext | null): SoloBlockMovePlanner {
+  const latest = useRef(readContext);
+  latest.current = readContext;
+  return useMemo(() => createSoloBlockMovePlanner(() => latest.current()), []);
+}
+
 function DocEditor({
   workspaceId,
   doc,
+  liveServerDoc,
   explorer,
   onOpenDoc,
   onTagFilter,
@@ -779,6 +795,11 @@ function DocEditor({
 }: {
   workspaceId: string;
   doc: DocViewData;
+  /**
+   * `doc` is the live query's current answer, not a replica copy made while offline. Only then is
+   * its `otSession` an answer: the solo block-move gate never opens on a guess.
+   */
+  liveServerDoc: boolean;
   explorer: ReturnType<typeof useDocsExplorer>;
   /** Opens a doc in this Docs tab (a link target, or the recovery link of a failed link). */
   onOpenDoc(docId: string): void;
@@ -880,6 +901,8 @@ function DocEditor({
       !mergePending &&
       draft === null,
     otSessionEpoch: doc.otSession?.epoch,
+    // Only the live query's own answer says "no session": a replica copy is "unknown".
+    otSessionKnown: liveServerDoc,
     onDiverged: (edit) => {
       // The text typed alone could not be merged into what the others wrote: keep it as an offline
       // draft, which the reconnect merge turns into a conflict to review.
@@ -901,6 +924,21 @@ function DocEditor({
     },
     onFailure: (error) => setMessage(`Live collaboration stopped: ${errorMessage(error)}`),
   });
+
+  // Block moves are solo-only. `canMoveSolo()` is true only for a mounted, enabled (online, writer,
+  // not archived, no merge waiting) editor whose live server doc says no session exists
+  // (`otSessionKnown`) with nothing attached or leaving; the planner adds the editor state, the
+  // write permission and the connection. All of it is read when a gesture asks.
+  const movePlanner = useSoloMovePlanner(() =>
+    port === null
+      ? null
+      : {
+          state: port.getState(),
+          readOnly: readOnlyBody || !canWrite,
+          online,
+          collaboration: collab.canMoveSolo() ? "solo" : "live",
+        },
+  );
   const isDraft = doc.scopeKey.startsWith("user:");
   const peers = (collab.presence?.members ?? []).map(
     (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
@@ -1139,8 +1177,11 @@ function DocEditor({
           {bodyData === undefined ? (
             <p {...stylex.props(styles.note)}>Loading…</p>
           ) : (
-            <DescriptionEditorView
-              editorHandleRef={handle}
+            <DocsPageEditor
+              ref={handle}
+              menus={menus}
+              members={members}
+              blockMovePlanner={movePlanner}
               onCollabPort={setPort}
               collab={{
                 active: collab.active,
@@ -1148,16 +1189,11 @@ function DocEditor({
                 hasUnsynced: collab.hasUnsynced,
               }}
               onDirtyChange={() => registry?.notify()}
-              heading={null}
-              presentation="page"
               onOutlineChange={setLiveOutline}
-              ariaLabel="Doc body"
-              noun="doc"
               body={bodyData}
               readOnly={readOnlyBody}
               onResolveGhostLink={canWrite && !readOnlyBody ? links.resolveGhostLink : undefined}
               {...links.viewProps}
-              editorMenus={menus.editorMenus}
               readOnlyNotice={
                 doc.access === "view" ? "You can read this doc, not edit it." : undefined
               }

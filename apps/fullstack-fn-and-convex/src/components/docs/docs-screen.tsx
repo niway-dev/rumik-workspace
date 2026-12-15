@@ -18,7 +18,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
-  DescriptionEditorView,
+  DocsPageEditor,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DocOutlineEntry,
@@ -43,6 +43,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   createConvexDocCollabApi,
+  createSoloBlockMovePlanner,
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
@@ -57,6 +58,8 @@ import {
   useOrphanedDrafts,
   useReplicaRows,
   useSettledOnline,
+  type SoloBlockMovePlanner,
+  type SoloMoveContext,
 } from "@rumik/sync-react";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
@@ -363,6 +366,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           slug={slug}
           workspaceId={workspaceId}
           doc={doc}
+          liveServerDoc={doc === docQuery.data && !docQuery.isError}
           explorer={explorer}
           onOpenDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
           onTagFilter={(filter) => {
@@ -582,10 +586,22 @@ function TableHost({
   );
 }
 
+/**
+ * The solo-only block move planner of one editor. Its context is read at every gesture step (menu,
+ * action, drop), never once, through the newest render's closure. `null` (no editor yet) and any
+ * throw keep the controls off.
+ */
+function useSoloMovePlanner(readContext: () => SoloMoveContext | null): SoloBlockMovePlanner {
+  const latest = useRef(readContext);
+  latest.current = readContext;
+  return useMemo(() => createSoloBlockMovePlanner(() => latest.current()), []);
+}
+
 function DocEditor({
   slug,
   workspaceId,
   doc,
+  liveServerDoc,
   explorer,
   onOpenDoc,
   onTagFilter,
@@ -604,6 +620,11 @@ function DocEditor({
   slug: string;
   workspaceId: string;
   doc: DocViewData;
+  /**
+   * `doc` is the server's current live answer, not a replica copy made while offline. Only then is
+   * its `otSession` an answer: the solo block-move gate never opens on a guess.
+   */
+  liveServerDoc: boolean;
   explorer: ReturnType<typeof useDocsExplorer>;
   /** Opens a doc in this Docs workspace (a link target, or the recovery link of a failed link). */
   onOpenDoc(docId: string): void;
@@ -690,6 +711,8 @@ function DocEditor({
       !mergePending &&
       draft === null,
     otSessionEpoch: doc.otSession?.epoch,
+    // Only the server's own live answer says "no session": a replica copy is "unknown".
+    otSessionKnown: liveServerDoc,
     onDiverged: (edit) => {
       // The text typed alone could not be merged into what the others wrote: keep it as an offline
       // draft, which the reconnect merge turns into a conflict to review.
@@ -709,6 +732,21 @@ function DocEditor({
     },
     onFailure: (error) => toast.error(`Live collaboration stopped: ${errorMessage(error)}`),
   });
+
+  // Block moves are solo-only. `canMoveSolo()` is true only for a mounted, enabled (online, writer,
+  // not archived, no merge waiting) editor whose live server doc says no session exists
+  // (`otSessionKnown`) with nothing attached or leaving; the planner adds the editor state, the
+  // write permission and the connection. All of it is read when a gesture asks.
+  const movePlanner = useSoloMovePlanner(() =>
+    port === null
+      ? null
+      : {
+          state: port.getState(),
+          readOnly: readOnlyBody || !canWrite,
+          online,
+          collaboration: collab.canMoveSolo() ? "solo" : "live",
+        },
+  );
   const isDraft = doc.scopeKey.startsWith("user:");
   const peers = (collab.presence?.members ?? []).map(
     (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
@@ -924,18 +962,16 @@ function DocEditor({
               {collab.active ? " · live" : ""}
             </p>
           ) : null}
-          <DescriptionEditorView
-            heading={null}
-            presentation="page"
+          <DocsPageEditor
             onOutlineChange={setLiveOutline}
-            ariaLabel="Doc body"
-            noun="doc"
+            menus={menus}
+            members={members}
+            blockMovePlanner={movePlanner}
             body={bodyData}
             readOnly={readOnlyBody}
             onResolveGhostLink={canWrite && !readOnlyBody ? links.resolveGhostLink : undefined}
             {...links.viewProps}
-            editorMenus={menus.editorMenus}
-            editorHandleRef={handle}
+            ref={handle}
             onCollabPort={setPort}
             collab={{
               active: collab.active,

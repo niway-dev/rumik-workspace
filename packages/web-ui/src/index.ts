@@ -217,6 +217,16 @@ export type {
   UseDocsEditorMenusOptions,
 } from "./components/rumik/docs/use-docs-editor-menus";
 export type { DescriptionEditorMenus } from "./components/rumik/description-editor-view";
+export { DocsPageEditor } from "./components/rumik/docs/docs-page-editor";
+export type {
+  DocsEditorCoordinatedProps,
+  DocsPageEditorProps,
+} from "./components/rumik/docs/docs-page-editor";
+export type {
+  BlockMoveGate,
+  BlockMovePlanner,
+  BlockMoveResolution,
+} from "./components/rumik/docs/block-move-port";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";
