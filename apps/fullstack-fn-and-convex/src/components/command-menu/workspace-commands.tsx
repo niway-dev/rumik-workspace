@@ -1,0 +1,107 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { FileSearch, SquarePen } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CommandMenu, useCommandRegistry, type MenuShortcut } from "@rumik/web-ui";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+
+const mod =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+/** Every shortcut the web app handles, for the command menu's list. */
+export const WEB_SHORTCUTS: MenuShortcut[] = [
+  { label: "Command menu", keys: [mod, "K"] },
+  { label: "New issue", keys: ["C"] },
+  { label: "Search issues", keys: ["/"] },
+  { label: "Submit the new issue", keys: [mod, "↵"] },
+  { label: "Copy the branch name", keys: [mod, "⇧", "."] },
+  { label: "Hide the docs sidebar", keys: [mod, "\\"] },
+  { label: "Close", keys: ["Esc"] },
+];
+
+/** The team the URL is on (`/w/<slug>/team/<KEY>/…`), if any. */
+export function teamKeyOfPath(pathname: string, slug: string): string | undefined {
+  const prefix = `/w/${slug}/team/`;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const key = pathname.slice(prefix.length).split("/")[0];
+  return key === undefined || key === "" ? undefined : decodeURIComponent(key);
+}
+
+/**
+ * Opens the New issue modal: the team issues screen handles the request when it is mounted;
+ * otherwise this goes to the issues of the team in the URL, or the first team the member is in,
+ * and the request runs once that screen mounts.
+ */
+export function useOpenNewIssue(slug: string, workspaceId: string): () => void {
+  const registry = useCommandRegistry();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  return useCallback(() => {
+    if (registry?.request("new-issue") === true) return;
+    const teamKey = teamKeyOfPath(pathname, slug) ?? teams?.find((team) => team.isMember)?.key;
+    if (teamKey === undefined) return;
+    void navigate({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug, teamKey },
+      search: { layout: "board", peek: undefined },
+    });
+  }, [registry, pathname, slug, teams, navigate]);
+}
+
+/** True while a dialog other than the command menu is open: Cmd/Ctrl+K then does nothing. */
+function otherDialogOpen(): boolean {
+  return document.querySelector('[role="dialog"]:not([data-command-menu])') !== null;
+}
+
+/** The workspace's Cmd/Ctrl+K menu: one listener for the whole app (the docs screens have none). */
+export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; workspaceId: string }) {
+  const [open, setOpen] = useState(false);
+  const registry = useCommandRegistry();
+  const navigate = useNavigate();
+  const openNewIssue = useOpenNewIssue(slug, workspaceId);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      setOpen((current) => (current ? false : !otherDialogOpen()));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const searchDocs = () => {
+    if (registry?.request("search-docs") === true) return;
+    void navigate({
+      to: "/w/$slug/docs",
+      params: { slug },
+      search: { doc: undefined, tab: "editor" },
+    });
+  };
+
+  return (
+    <CommandMenu
+      open={open}
+      onOpenChange={setOpen}
+      commands={[
+        {
+          id: "new-issue",
+          label: "Create new issue",
+          icon: <SquarePen size={14} />,
+          keys: ["C"],
+          run: openNewIssue,
+        },
+        {
+          id: "search-docs",
+          label: "Search documents",
+          icon: <FileSearch size={14} />,
+          run: searchDocs,
+        },
+      ]}
+      shortcuts={WEB_SHORTCUTS}
+    />
+  );
+}

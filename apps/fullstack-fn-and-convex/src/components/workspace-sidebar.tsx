@@ -33,6 +33,7 @@ import {
 } from "@rumik/web-ui";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 import { useOpenChangeset, useReplicaRows, useSyncEngine } from "@rumik/sync-react";
 
 import { AccountFooter } from "@/components/sync/account-footer";
@@ -85,6 +86,7 @@ type Props = {
 
 /** The v5 sidebar of one workspace, built from live `listTeams` and `listMyWorkspaces`. */
 export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: Props) {
+  const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { signOutLocal } = useSyncEngine();
@@ -258,6 +260,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   return (
     <RumikSidebar
       workspaceName={workspaceName}
+      onCompose={openNewIssue}
       header={
         <DropdownMenu>
           <DropdownMenuTrigger {...stylex.props(styles.switcher)} aria-label="Switch workspace">

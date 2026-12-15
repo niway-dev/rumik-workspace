@@ -67,10 +67,10 @@ function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> =
 }
 
 describe("DocsExplorerSidebar", () => {
-  it("shows the four sections, ← Workspace, ⌘K and the a/b toggle", () => {
+  it("shows the four sections, ← Workspace, Search docs and the a/b toggle", () => {
     const props = sidebar();
     expect(screen.getByRole("link", { name: "← Workspace" })).toHaveAttribute("href", "/w/acme");
-    expect(screen.getByRole("button", { name: "Search docs" })).toHaveTextContent("⌘K");
+    expect(screen.getByRole("button", { name: "Search docs" })).not.toHaveTextContent("⌘K");
     expect(screen.getByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();

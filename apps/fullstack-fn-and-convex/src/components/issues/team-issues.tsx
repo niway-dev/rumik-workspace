@@ -40,6 +40,7 @@ import {
   type BoardMove,
   type IssueMoveTarget,
   type NewIssueValues,
+  useCommandHandler,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -535,6 +536,9 @@ function TeamIssuesView({
     });
   };
 
+  // The command menu, the sidebar compose button and a request made before this screen mounted.
+  useCommandHandler("new-issue", () => openNewIssue(), !readOnly && !data.loading);
+
   const peekIssue = peek === undefined ? undefined : data.peeked;
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
 
@@ -894,6 +898,7 @@ function TeamIssuesView({
         open={dialog.open}
         onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
         teamName={team.name}
+        teamKey={team.key}
         statuses={data.statuses}
         initialStatusId={dialog.statusId ?? columns[0]?.status.id ?? ""}
         labels={data.labels}

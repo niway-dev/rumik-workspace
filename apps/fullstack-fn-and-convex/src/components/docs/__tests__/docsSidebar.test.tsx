@@ -66,7 +66,7 @@ async function seeded() {
 const props = { slug: "acme", workspaceId: "w1" };
 
 describe("Docs Explorer sidebar (AC9)", () => {
-  it("shows ← Workspace, ⌘K, the Inbox badge and the four trees", async () => {
+  it("shows ← Workspace, Search docs, the Inbox badge and the four trees", async () => {
     renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
     expect(screen.getByRole("region", { name: "SHARED WITH CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "← Workspace" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search docs" })).toHaveTextContent("⌘K");
+    expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc is waiting in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
     const shared = screen.getByRole("region", { name: "SHARED WITH CORE" });
