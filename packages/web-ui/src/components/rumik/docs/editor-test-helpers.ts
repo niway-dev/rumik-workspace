@@ -1,6 +1,7 @@
 /** Test helpers: a real Tiptap editor on the shared schema, and typing that goes through ProseMirror. */
 import { editorExtensions } from "@rumik/markdown";
 import { Editor, type JSONContent } from "@tiptap/react";
+import { afterEach } from "vitest";
 import { DocsInteractions, type DocsInteractionsOptions } from "./editor-interactions";
 
 /** jsdom has no layout; ProseMirror asks for rectangles when it places the caret. */
@@ -12,6 +13,25 @@ export function mockLayout(): void {
 
 export const paragraph = (text?: string): JSONContent =>
   text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" };
+
+/** Editors made by `createEditor` that the current test has not torn down yet, with their mounts. */
+const mounted = new Set<{ editor: Editor; element: HTMLElement }>();
+
+/**
+ * Destroys every editor `createEditor` made and removes its container. Destroying stops
+ * ProseMirror's observers and timers, and the focus that `createEditor` schedules checks
+ * `isDestroyed`, so nothing fires after the test (or the jsdom window) is gone.
+ */
+export function destroyEditors(): void {
+  for (const { editor, element } of mounted) {
+    if (!editor.isDestroyed) editor.destroy();
+    element.remove();
+  }
+  mounted.clear();
+}
+
+// Every test file that imports this helper gets the teardown, so no file can forget it.
+afterEach(destroyEditors);
 
 export function createEditor(
   content: JSONContent[] = [paragraph()],
@@ -26,6 +46,7 @@ export function createEditor(
     extensions: [...editorExtensions, DocsInteractions.configure(options)],
     content: { type: "doc", content },
   });
+  mounted.add({ editor, element });
   editor.commands.focus("end");
   return editor;
 }
