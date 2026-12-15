@@ -1,6 +1,6 @@
 /**
- * Block controls for the Docs editor (Layer 5): a `+` and a six-dot handle in a reserved gutter
- * beside the block the pointer or the caret is on. The handle drags the block (drop line,
+ * Block controls for the Docs editor (Layer 5): a `+` and a six-dot handle hanging in the margin
+ * before the block the pointer or the caret is on (the text keeps the column's own left edge). The handle drags the block (drop line,
  * auto-scroll near the edges, Escape cancels) and opens a keyboard menu with Move up, Move down,
  * Duplicate and Delete. Reusable: it takes any Tiptap editor and any `BlockMovePlanner`.
  *
@@ -57,11 +57,14 @@ import { computePopupPlacement, type PopupPlacement } from "./editor-popup-posit
 const ROW_HEIGHT = 24;
 const DRAG_THRESHOLD_PX = 4;
 const SCROLL_TICK_MS = 16;
+/** Space kept between the handle and the text, for the focus cue and a pointer's way to the row. */
+const TEXT_CLEARANCE_PX = 16;
 
 const styles = stylex.create({
   frame: { boxSizing: "border-box", position: "relative" },
   overlay: {
     insetBlockStart: 0,
+    insetInlineEnd: 0,
     insetInlineStart: 0,
     pointerEvents: "none",
     position: "absolute",
@@ -76,6 +79,8 @@ const styles = stylex.create({
     pointerEvents: "auto",
     position: "absolute",
     insetInlineStart: 0,
+    boxSizing: "border-box",
+    paddingInlineEnd: `${TEXT_CLEARANCE_PX}px`,
   },
   button: {
     alignItems: "center",
@@ -162,7 +167,12 @@ export type BlockControlsProps = {
   labels?: Partial<BlockControlsLabels>;
   /** Typed into the new block by `+`, so the command menu opens. `null` for a host with no menu. */
   commandTrigger?: string | null;
-  /** The reserved gutter, in px. The frame pads its start by this much, so text never shifts. */
+  /**
+   * The margin the controls hang in, in px. The frame reaches this far before the text (a negative
+   * start margin cancels its own padding), so the text stays on the column's left edge and the
+   * pointer still finds the controls over the whole margin. The host keeps this much free before
+   * the column: an ancestor that scrolls or clips would cut the controls off.
+   */
   gutter?: number;
   children: ReactNode;
 };
@@ -216,7 +226,7 @@ export function BlockControls({
   planner,
   labels,
   commandTrigger = "/",
-  gutter = 56,
+  gutter = 68,
   children,
 }: BlockControlsProps) {
   const text = useMemo<BlockControlsLabels>(
@@ -657,7 +667,10 @@ export function BlockControls({
     setMenu((previous) => (previous === null ? { index, returnTo: "handle" } : null));
   };
 
-  const frameStyle = { paddingInlineStart: `${gutter}px` };
+  const frameStyle = {
+    marginInlineStart: `${-gutter}px`,
+    paddingInlineStart: `${gutter}px`,
+  };
   const lineTop =
     drag?.target !== null && drag !== null && frameRef.current !== null
       ? Math.round(drag.target.lineY - frameRef.current.getBoundingClientRect().top)
@@ -679,7 +692,7 @@ export function BlockControls({
     >
       {children}
       {editor !== null && editable ? (
-        <div data-block-controls="" style={{ width: gutter }} {...stylex.props(styles.overlay)}>
+        <div data-block-controls="" {...stylex.props(styles.overlay)}>
           {active !== null ? (
             <div
               data-block-row={active}

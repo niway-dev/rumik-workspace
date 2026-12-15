@@ -79,7 +79,10 @@ const styles = stylex.create({
     flex: "1 1 auto",
     minWidth: 0,
     overflowY: "auto",
-    padding: "20px 32px",
+    // The block controls hang in the 68px before the column: this scroller clips what leaves its
+    // padding box, so the start padding keeps them whole at every width (and in read-only, where
+    // they are not drawn, the page does not move).
+    padding: "20px 32px 20px 68px",
   },
   // One measure for the title, the properties and the page: 78 characters of 16px body text.
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },

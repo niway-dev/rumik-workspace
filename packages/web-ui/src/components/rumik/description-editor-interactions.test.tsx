@@ -100,6 +100,8 @@ describe("the empty-page hint", () => {
     const root = await editor();
     const hint = await screen.findByTestId("empty-page-hint");
     expect(hint).toHaveTextContent(/^Type \/ for commands$/);
+    // The text keeps the column's left edge, so the hint takes no gutter offset.
+    expect(hint.style.left).toBe("");
     expect(root).toHaveAttribute("aria-describedby", hint.id);
     expect(root.contains(hint)).toBe(false);
     expect(root.textContent).toBe("");

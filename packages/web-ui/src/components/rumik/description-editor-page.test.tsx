@@ -169,7 +169,10 @@ describe("Docs page keyboard focus", () => {
 
     await user.tab();
     expect(root).toHaveFocus();
-    expect(await screen.findByTestId("active-block-cue")).toHaveAttribute("aria-hidden", "true");
+    const cue = await screen.findByTestId("active-block-cue");
+    expect(cue).toHaveAttribute("aria-hidden", "true");
+    // The cue sits in the clearance before the text, never at a gutter-shifted position.
+    expect(cue.style.left).toBe("-10px");
 
     await user.click(root);
     await waitFor(() => expect(screen.queryByTestId("active-block-cue")).toBeNull());

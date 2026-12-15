@@ -88,9 +88,11 @@ describe("revealing the controls", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("reserves the gutter so text never shifts", () => {
+  it("hangs the controls before the text: the frame pads and pulls back by the gutter", () => {
     const { frame } = setup({ props: { gutter: 48 } });
     expect(frame.style.paddingInlineStart).toBe("48px");
+    // The text keeps the column's edge: the negative margin cancels the padding exactly.
+    expect(frame.style.marginInlineStart).toBe("-48px");
   });
 });
 

@@ -103,6 +103,7 @@ const styles = stylex.create({
     color: v5.ink3,
     margin: 0,
     pointerEvents: "none",
+    insetInlineStart: 0,
     position: "absolute",
     right: 0,
     top: 0,
@@ -120,11 +121,13 @@ const styles = stylex.create({
 });
 
 /**
- * The width the block controls reserve before the text of the page. The active-block cue sits
- * `CUE_OFFSET` px before the text, so it moves with the gutter.
+ * The margin the block controls hang in before the column of the page. The text, the empty hint
+ * and the title and properties above all keep the column's left edge; the host leaves this much
+ * free before the column (`docs-screen`: 68px of start padding). The active-block cue sits
+ * `CUE_OFFSET` px before the text, in the clearance between the handle and the text.
  */
-const BLOCK_GUTTER = 56;
-const CUE_OFFSET = 16;
+const BLOCK_GUTTER = 68;
+const CUE_OFFSET = 10;
 
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -1206,7 +1209,8 @@ export function DescriptionEditorView({
     onNotify("Your edits were discarded.", "info");
   };
 
-  // The gutter the block controls reserve before the text; the hint and the cue move with it.
+  // The margin the block controls hang in. The text, hint and cue do not move with it: the cue sits
+  // a fixed distance before the text, between the text and the controls.
   const gutter = page && blockMovePlanner !== undefined ? BLOCK_GUTTER : 0;
 
   return (
@@ -1244,12 +1248,7 @@ export function DescriptionEditorView({
           <EditorContent editor={editor} />
         )}
         {hintVisible ? (
-          <p
-            id={hintId}
-            data-testid="empty-page-hint"
-            style={{ left: gutter }}
-            {...stylex.props(styles.hint)}
-          >
+          <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
             Type / for commands
           </p>
         ) : null}
@@ -1260,7 +1259,7 @@ export function DescriptionEditorView({
             {...stylex.props(styles.cue)}
             style={{
               height: cue.height - 4,
-              left: gutter - CUE_OFFSET,
+              left: -CUE_OFFSET,
               top: cue.top + 2,
             }}
           />
