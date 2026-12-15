@@ -9,6 +9,9 @@ export const AccountActionsContext = createContext<(() => Promise<void>) | null>
 
 export const useCloseProfile = () => useContext(AccountActionsContext);
 
+/** How long a sign-out request may take before the local session is cleared without waiting for it. */
+export const SIGN_OUT_REQUEST_TIMEOUT_MS = 5_000;
+
 export interface SignOutServerSessionResult {
   readonly signOutFailed: boolean;
   readonly clearSessionError: unknown | null;
@@ -35,12 +38,23 @@ export async function signOutServerSession({
   let signOutFailed = false;
   let clearSessionError: unknown | null = null;
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await signOut();
+    // An unreachable server can leave the request pending for good; the local session must not wait on it.
+    await Promise.race([
+      signOut(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("sign-out timed out")),
+          SIGN_OUT_REQUEST_TIMEOUT_MS,
+        );
+      }),
+    ]);
   } catch {
     // Offline, the server cannot end the session. Local profile state is still cleared below.
     signOutFailed = true;
   } finally {
+    clearTimeout(timer);
     if (clearSession) {
       try {
         await clearSession();

@@ -7,6 +7,7 @@ import { installFakeApi } from "@/test/fake-api";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { AccountMenu } from "../account-menu";
 import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
+import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
 import {
   createAuthSessionStore,
   createMemoryAuthSessionPersistence,
@@ -173,6 +174,25 @@ describe("account gate routes each state", () => {
         .click(screen.getByRole("button", { name: "Sign out" }));
       await waitFor(() => expect(onClearSession).toHaveBeenCalledTimes(1));
       expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
+
+    it("clears the stored session even when the sign-out request never answers", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const onClearSession = vi.fn(async () => {});
+      const { auth } = setup({ authenticated: false, onClearSession });
+      vi.mocked(auth.client.signOut).mockImplementation(() => new Promise(() => {}));
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole("button", { name: "Sign out" }));
+      expect(onClearSession).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(SIGN_OUT_REQUEST_TIMEOUT_MS + 100);
+      });
+      await waitFor(() => expect(onClearSession).toHaveBeenCalledTimes(1));
     });
 
     it("does not time out an account that opens in time", async () => {
