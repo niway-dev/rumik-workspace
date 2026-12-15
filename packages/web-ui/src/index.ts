@@ -136,7 +136,11 @@ export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-h
 export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
-export type { DocInspectorDrawerProps } from "./components/rumik/docs/doc-inspector-drawer";
+export type {
+  DocInspectorDrawerProps,
+  DocInspectorOutlineEntry,
+} from "./components/rumik/docs/doc-inspector-drawer";
+export type { DocOutlineEntry } from "./components/rumik/docs/doc-outline";
 export { OrphanedDraftsNotice } from "./components/rumik/docs/orphaned-drafts-notice";
 export type { OrphanedDraftItem } from "./components/rumik/docs/orphaned-drafts-notice";
 export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";

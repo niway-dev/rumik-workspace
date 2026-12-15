@@ -2,8 +2,9 @@ import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
 import { editorExtensions } from "@rumik/markdown";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -25,6 +26,35 @@ const styles = stylex.create({
     fontSize: "13.5px",
     minHeight: "96px",
     padding: "8px 10px",
+  },
+  // The Docs page: the text is the page, so no frame, radius, inset or focus shadow. The wrapper
+  // grows through the viewport, so a click below the last line still lands in the document.
+  pageWrap: {
+    boxSizing: "border-box",
+    color: v5.ink,
+    cursor: "text",
+    display: "flex",
+    flexDirection: "column",
+    fontSize: "16px",
+    lineHeight: 1.6,
+    minHeight: "60vh",
+    paddingBottom: "35vh",
+    position: "relative",
+  },
+  // The editable root of the Docs page. The browser focus ring and the desktop `:focus-visible`
+  // rule are replaced by the caret and the active-block cue.
+  pageRoot: {
+    flex: "1 1 auto",
+    outline: "none",
+    outlineStyle: "none",
+  },
+  cue: {
+    backgroundColor: { default: v5Accent.acc, "@media (forced-colors: active)": "Highlight" },
+    borderRadius: "1px",
+    left: "-16px",
+    pointerEvents: "none",
+    position: "absolute",
+    width: "2px",
   },
   notice: {
     alignItems: "center",
@@ -58,6 +88,11 @@ export type DescriptionFlushResult = "clean" | "saved" | "blocked";
  * in the editor (a conflict, a failed save, or offline), so the host must keep the editor or ask.
  */
 export type DescriptionEditorHandle = {
+  /**
+   * Scrolls to the `index`-th heading of the document as it is now (`DocOutlineEntry.index`), and
+   * puts the caret there when the editor is editable. `false` when that heading no longer exists.
+   */
+  revealHeading(index: number): boolean;
   /** Typed text differs from the last loaded or saved body. A running save does not count. */
   isDirty(): boolean;
   /** The typed text as plain text, paragraphs on separate lines. For a host that cannot save it. */
@@ -136,6 +171,17 @@ export type DescriptionEditorViewProps = {
    * is plain muted text.
    */
   onResolveGhostLink?: (title: string) => Promise<string | null>;
+  /**
+   * How the editor looks. `field` (default) is a bordered input, as in an issue. `page` is the
+   * Docs writing surface: no frame or inset, the text starts at the left edge of the page, and a
+   * click below the last line puts the caret at the end.
+   */
+  presentation?: "field" | "page";
+  /**
+   * Optional. The headings of the document as it is in the editor, told after the body loads and
+   * after every change of the document (typing, undo, a remote step), never for a selection move.
+   */
+  onOutlineChange?: (outline: DocOutlineEntry[]) => void;
 };
 
 /**
@@ -158,7 +204,10 @@ export function DescriptionEditorView({
   onCollabPort,
   collab,
   onResolveGhostLink,
+  presentation = "field",
+  onOutlineChange,
 }: DescriptionEditorViewProps) {
+  const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
@@ -188,7 +237,12 @@ export function DescriptionEditorView({
     content: EMPTY_DOC,
     // Read-only until the stored body arrived: text typed before it would be replaced by it.
     editable: false,
-    editorProps: { attributes: { "aria-label": ariaLabel } },
+    editorProps: {
+      attributes: {
+        "aria-label": ariaLabel,
+        ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
+      },
+    },
     onUpdate: () => updated.current(),
   });
 
@@ -228,7 +282,23 @@ export function DescriptionEditorView({
     reportedDirty.current = dirty;
     onDirtyChangeRef.current?.(dirty);
   };
-  updated.current = reportDirty;
+  // The outline last told to the host, so an edit that leaves the headings alone tells nothing.
+  const onOutlineChangeRef = useRef(onOutlineChange);
+  onOutlineChangeRef.current = onOutlineChange;
+  const lastOutline = useRef<string | null>(null);
+  const reportOutline = () => {
+    const listener = onOutlineChangeRef.current;
+    if (editor === null || listener === undefined) return;
+    const outline = liveOutline(editor.state.doc);
+    const json = JSON.stringify(outline);
+    if (json === lastOutline.current) return;
+    lastOutline.current = json;
+    listener(outline);
+  };
+  updated.current = () => {
+    reportDirty();
+    reportOutline();
+  };
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
@@ -238,6 +308,7 @@ export function DescriptionEditorView({
     });
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
+    reportOutline();
   };
 
   // Load once, when both the editor and the first answer exist. Later answers (another member's
@@ -331,12 +402,30 @@ export function DescriptionEditorView({
   isDirtyRef.current = isDirty;
   const editorRef = useRef(editor);
   editorRef.current = editor;
+  const revealHeading = (index: number): boolean => {
+    if (editor === null) return false;
+    const pos = headingPosition(editor.state.doc, index);
+    if (pos === null) return false;
+    // A selection move is not an edit: nothing is saved and no outline is told.
+    if (editor.isEditable)
+      editor
+        .chain()
+        .setTextSelection(pos + 1)
+        .focus(null, { scrollIntoView: false })
+        .run();
+    const dom = editor.view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) dom.scrollIntoView?.({ block: "start", behavior: "auto" });
+    return true;
+  };
+  const revealRef = useRef(revealHeading);
+  revealRef.current = revealHeading;
   useImperativeHandle(
     editorHandleRef,
     () => ({
       isDirty: () => isDirtyRef.current(),
       getText: () => editorRef.current?.getText({ blockSeparator: "\n" }) ?? "",
       flush: () => flushRef.current(),
+      revealHeading: (index) => revealRef.current(index),
     }),
     [],
   );
@@ -431,6 +520,74 @@ export function DescriptionEditorView({
       .finally(() => resolvingGhosts.current.delete(title));
   };
 
+  // The Docs page shows a short accent line beside the block the caret is in, for keyboard focus
+  // only: a pointer already shows where it is. The line is an overlay of this view, not a node of
+  // the document, so it never reaches the editor's DOM or the saved body.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [cue, setCue] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!page || editor === null) return;
+    const target: Editor = editor;
+    let keyboard = true;
+    const onKey = (event: KeyboardEvent) => {
+      // A bare modifier is not navigation.
+      if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+      keyboard = true;
+      place();
+    };
+    const onPointer = () => {
+      keyboard = false;
+      setCue(null);
+    };
+    function place() {
+      const wrap = wrapRef.current;
+      if (wrap === null || !target.isFocused || !target.isEditable || !keyboard) {
+        setCue(null);
+        return;
+      }
+      const { selection } = target.state;
+      const pos = selection.$from.depth === 0 ? selection.from : selection.$from.before(1);
+      const block = target.view.nodeDOM(pos);
+      if (!(block instanceof HTMLElement)) {
+        setCue(null);
+        return;
+      }
+      const top = block.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+      // The cue marks the first line only: it stays short on a long block.
+      const lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
+      const height = Number.isFinite(lineHeight) ? lineHeight : 24;
+      setCue((current) =>
+        current !== null && current.top === top && current.height === height
+          ? current
+          : { top, height },
+      );
+    }
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    target.on("selectionUpdate", place);
+    target.on("update", place);
+    target.on("focus", place);
+    target.on("blur", place);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointer, true);
+      target.off("selectionUpdate", place);
+      target.off("update", place);
+      target.off("focus", place);
+      target.off("blur", place);
+    };
+  }, [editor, page]);
+
+  // A click below the last line, in the blank part of the page, puts the caret at the end. The
+  // schema's trailing paragraph keeps a place to type after a closing table or rule. Focusing alone
+  // changes nothing, so a body is only saved once it was edited.
+  const onPageClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!page || editor === null || !editor.isEditable) return;
+    if (editor.view.dom.contains(event.target as Node)) return;
+    if ((event.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+    editor.commands.focus("end");
+  };
+
   const reload = async () => {
     if (inFlight.current) return;
     const fresh = await onReload();
@@ -449,10 +606,15 @@ export function DescriptionEditorView({
     <section {...stylex.props(styles.section)}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       <div
-        {...stylex.props(styles.editor)}
+        ref={wrapRef}
+        {...stylex.props(page ? styles.pageWrap : styles.editor)}
+        data-presentation={presentation}
         aria-busy={!ready}
         onBlur={() => void save()}
-        onClick={onGhostClick}
+        onClick={(event) => {
+          onGhostClick(event);
+          onPageClick(event);
+        }}
         onKeyDown={(event) => {
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
           if (event.key !== "Escape") return;
@@ -461,6 +623,14 @@ export function DescriptionEditorView({
         }}
       >
         <EditorContent editor={editor} />
+        {page && cue !== null ? (
+          <span
+            aria-hidden="true"
+            data-testid="active-block-cue"
+            {...stylex.props(styles.cue)}
+            style={{ height: cue.height - 4, top: cue.top + 2 }}
+          />
+        ) : null}
       </div>
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>

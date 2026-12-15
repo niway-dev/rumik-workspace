@@ -236,6 +236,41 @@ describe("DocInspectorDrawer", () => {
     expect(onOpenIssue).toHaveBeenCalledWith("i1");
   });
 
+  it("turns a live heading into a button that reveals it, and keeps a saved one as text", () => {
+    const onSelectHeading = vi.fn();
+    render(
+      <DocInspectorDrawer
+        outline={[
+          { level: 2, text: "Plan", index: 0 },
+          { level: 2, text: "Plan", index: 1 },
+          { level: 1, text: "Saved only" },
+        ]}
+        onSelectHeading={onSelectHeading}
+        revision={1}
+        syncLabel="Synced"
+        linkedIssues={[]}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", { name: "Plan" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]!);
+    expect(onSelectHeading).toHaveBeenCalledWith({ level: 2, text: "Plan", index: 1 });
+    expect(screen.queryByRole("button", { name: "Saved only" })).toBeNull();
+    expect(screen.getByText("Saved only")).toBeInTheDocument();
+  });
+
+  it("lists plain text when the host cannot reveal headings", () => {
+    render(
+      <DocInspectorDrawer
+        outline={[{ level: 1, text: "Intro", index: 0 }]}
+        revision={1}
+        syncLabel="Synced"
+        linkedIssues={[]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Intro" })).toBeNull();
+  });
+
   it("says so when there is no outline and no linked issue", () => {
     render(<DocInspectorDrawer outline={[]} revision={0} syncLabel="Offline" linkedIssues={[]} />);
     expect(screen.getByText("No headings yet.")).toBeInTheDocument();

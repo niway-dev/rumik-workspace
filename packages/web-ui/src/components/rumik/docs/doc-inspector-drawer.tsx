@@ -40,6 +40,14 @@ const styles = stylex.create({
   meta: { display: "grid", gap: "4px 10px", gridTemplateColumns: "auto 1fr", margin: 0 },
   metaName: { color: v5.ink3, fontSize: "12px" },
   metaValue: { color: v5.ink, fontSize: "12px", margin: 0 },
+  outlineBtn: {
+    display: "block",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    width: "100%",
+  },
   linkBtn: {
     backgroundColor: "transparent",
     borderStyle: "none",
@@ -54,8 +62,13 @@ const styles = stylex.create({
 
 const OUTLINE_INDENT = [styles.outline1, styles.outline2, styles.outline3] as const;
 
+/** One outline row. `index` is set for a heading of the live editor, which can be revealed. */
+export type DocInspectorOutlineEntry = { level: number; text: string; index?: number };
+
 export type DocInspectorDrawerProps = {
-  outline: { level: number; text: string }[];
+  outline: DocInspectorOutlineEntry[];
+  /** Optional. A row with an `index` becomes a button; this reveals that heading in the editor. */
+  onSelectHeading?(entry: DocInspectorOutlineEntry): void;
   revision: number;
   /** `Synced`, `Saving…`, `Offline`, …: the host knows. */
   syncLabel: string;
@@ -70,6 +83,7 @@ export type DocInspectorDrawerProps = {
 /** Right panel with only `Outline`, the technical metadata and `Linked Issues`. */
 export function DocInspectorDrawer({
   outline,
+  onSelectHeading,
   revision,
   syncLabel,
   presenceLabel = "Solo",
@@ -90,7 +104,17 @@ export function DocInspectorDrawer({
                 key={`${entry.text}:${index}`}
                 {...stylex.props(styles.item, OUTLINE_INDENT[Math.min(entry.level, 3) - 1])}
               >
-                {entry.text}
+                {onSelectHeading !== undefined && entry.index !== undefined ? (
+                  <button
+                    type="button"
+                    {...stylex.props(styles.linkBtn, styles.outlineBtn)}
+                    onClick={() => onSelectHeading(entry)}
+                  >
+                    {entry.text}
+                  </button>
+                ) : (
+                  entry.text
+                )}
               </li>
             ))}
           </ul>

@@ -48,6 +48,7 @@ import {
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
+  type DocOutlineEntry,
   type KnowledgeBankRow,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
@@ -73,15 +74,17 @@ const styles = stylex.create({
     overflowY: "auto",
     padding: "20px 32px",
   },
-  canvas: { margin: "0 auto", maxWidth: "820px" },
+  // One measure for the title, the properties and the page: 78 characters of 16px body text.
+  canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
   title: {
     backgroundColor: "transparent",
     borderStyle: "none",
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "28px",
+    fontSize: "32px",
     fontWeight: 600,
+    lineHeight: 1.25,
     outline: "none",
     paddingBlock: "4px",
     width: "100%",
@@ -793,6 +796,9 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  // The headings of the text in the editor, as typed: the Outline follows them before any save.
+  // Until the editor reports, the saved body's headings stand in. The doc editor remounts per doc.
+  const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
   const collabApi = useMemo(
     () => createConvexDocCollabApi(client, { workspaceId, docId: doc.id }),
     [client, workspaceId, doc.id],
@@ -1034,6 +1040,8 @@ function DocEditor({
               }}
               onDirtyChange={() => registry?.notify()}
               heading={null}
+              presentation="page"
+              onOutlineChange={setLiveOutline}
               ariaLabel="Doc body"
               noun="doc"
               body={bodyData}
@@ -1113,7 +1121,10 @@ function DocEditor({
       </div>
       {inspectorOpen ? (
         <DocInspectorDrawer
-          outline={extractOutline(bodyData?.content)}
+          outline={liveOutline ?? extractOutline(bodyData?.content)}
+          onSelectHeading={(entry) => {
+            if (entry.index !== undefined) handle.current?.revealHeading(entry.index);
+          }}
           revision={rev ?? 0}
           syncLabel={online ? "Online" : "Offline"}
           presenceLabel={
