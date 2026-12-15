@@ -112,6 +112,9 @@ export type {
   DocCollabSession,
   DocCollabSessionOptions,
 } from "./ot/doc-collab-session";
+export { createSocketFreshness } from "./ot/socket-freshness";
+export type { SocketConnection, SocketFreshness } from "./ot/socket-freshness";
+export { useSoloMovePlanner } from "./ot/use-solo-move-planner";
 export { DOCS_HEARTBEAT_MS, useDocCollab } from "./ot/use-doc-collab";
 export type { DocCollab, UseDocCollabOptions } from "./ot/use-doc-collab";
 export { loadLiveOtBody } from "./ot/live-body";

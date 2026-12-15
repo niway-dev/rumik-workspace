@@ -316,6 +316,124 @@ describe("useDocCollab", () => {
       expect(result.current.canMoveSolo()).toBe(true);
     });
 
+    describe("with the real socket (connection)", () => {
+      /** A Convex client stand-in: the socket the test drops and restores. */
+      const socket = () => {
+        const state = { isWebSocketConnected: true, connectionCount: 1 };
+        const subscribers = new Set<(next: typeof state) => void>();
+        const connection = {
+          connectionState: () => ({ ...state }),
+          subscribeToConnectionState: (cb: (next: typeof state) => void) => {
+            subscribers.add(cb);
+            return () => subscribers.delete(cb);
+          },
+        };
+        return {
+          connection,
+          drop: () =>
+            act(() => {
+              state.isWebSocketConnected = false;
+              subscribers.forEach((cb) => cb({ ...state }));
+            }),
+          reconnect: () =>
+            act(() => {
+              state.isWebSocketConnected = true;
+              state.connectionCount += 1;
+              subscribers.forEach((cb) => cb({ ...state }));
+            }),
+        };
+      };
+      /** Heartbeats the test settles one by one, like a server that answers when it is told to. */
+      const slowApi = () => {
+        const { api } = fakeApi();
+        const pending: Array<() => void> = [];
+        vi.mocked(api.heartbeat).mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              pending.push(() => resolve({ sessionToken: "tok" }));
+            }),
+        );
+        return { api, answer: () => act(async () => pending.shift()?.()) };
+      };
+      const settle = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        });
+
+      it("stays closed until the first heartbeat of this connection resolves", async () => {
+        const { connection } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection });
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+
+      it("closes when the socket drops while the host's online flag still says online", async () => {
+        const { connection, drop } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection, enabled: true });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+
+        // `enabled` (the host's online flag) never changed, and no render happened.
+        expect(result.current.canMoveSolo()).toBe(false);
+      });
+
+      it("refuses the cached session answer through a reconnect until a new heartbeat resolves", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection, otSessionEpoch: undefined });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+        await reconnect();
+
+        // The cached "no live session" is back on a new socket, not yet refreshed by the server.
+        expect(api.heartbeat).toHaveBeenCalledTimes(2); // the reconnect asks at once, not in 30 s
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+
+      it("stays closed when the refreshed doc turned out to have a live session", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result, rerender } = mount(api, { connection, otSessionEpoch: undefined });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+        await reconnect();
+        rerender({ connection, otSessionEpoch: 4 }); // the first transition says someone went live
+        await answer();
+        await settle();
+
+        expect(result.current.canMoveSolo()).toBe(false);
+      });
+
+      it("does not trust a heartbeat that was queued before the reconnect", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection });
+        await drop();
+        await reconnect();
+        expect(api.heartbeat).toHaveBeenCalledTimes(2);
+
+        await answer(); // the heartbeat of the old connection, resent by Convex
+        await settle();
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer(); // the one this connection asked for
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+    });
+
     it("is closed after unmount, for a gesture that outlives the editor", async () => {
       const { api } = fakeApi();
       const { result, unmount } = mount(api);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DocCollabApi, DocPresence } from "./doc-collab-api";
+import { createSocketFreshness, type SocketConnection } from "./socket-freshness";
 import {
   attachDocCollab,
   type CollabEditorPort,
@@ -27,6 +28,14 @@ export type UseDocCollabOptions = {
    * `canMoveSolo` never opens: the solo gate must not guess.
    */
   otSessionKnown?: boolean;
+  /**
+   * The host's real Convex client. With it `canMoveSolo` reads the socket at call time and trusts
+   * `otSessionEpoch` only after a heartbeat (a server round trip) resolved on the current
+   * connection: the browser's and the replica's online flags stay `true` when only the socket
+   * drops, and a Convex client keeps its last query results through a reconnect. Left out, the
+   * gate is unchanged.
+   */
+  connection?: SocketConnection;
   /** Text that could not be merged into the session is kept as an offline draft by the host. */
   onDiverged(edit: DivergedLocalEdit): void;
   onFailure(error: unknown): void;
@@ -47,7 +56,9 @@ export type DocCollab = {
    * (`otSessionKnown`) and says there is no live session (`otSessionEpoch === undefined`); the
    * room does not hold two or more sessions; no attach is pending or starting; nothing is
    * attached or leaving (the plugin may still be mounted while unsent steps flush); and no attach
-   * or session failure is latched. Presence alone never opens it: it can only close it.
+   * or session failure is latched. Presence alone never opens it: it can only close it. With a
+   * `connection` it also needs the real socket open and a heartbeat resolved on this very
+   * connection, so a session answer cached across a reconnect never opens it.
    */
   canMoveSolo(): boolean;
 };
@@ -82,7 +93,7 @@ const newSessionId = (): string => {
  * stays attached while the tab is open: the heartbeat keeps the server session alive.
  */
 export function useDocCollab(options: UseDocCollabOptions): DocCollab {
-  const { api, port, enabled, otSessionEpoch } = options;
+  const { api, port, enabled, otSessionEpoch, connection } = options;
   const callbacks = useRef(options);
   callbacks.current = options;
   const { otSessionKnown = false } = options;
@@ -101,6 +112,10 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   /** An attach or a live session failed: the server may have entered OT, so solo stays closed. */
   const failed = useRef(false);
   const mounted = useRef(false);
+  const freshness = useMemo(
+    () => (connection === undefined ? null : createSocketFreshness(connection)),
+    [connection],
+  );
   const startLeave = useCallback((current: DocCollabSession, then?: () => void): Promise<void> => {
     pendingLeaves.current += 1;
     return leave(current)
@@ -115,26 +130,47 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
     if (!running || api === null) return;
     let stopped = false;
     let token: string | undefined;
+    let confirmTimer: ReturnType<typeof setTimeout> | undefined;
     const beat = () => {
+      const mark = freshness?.mark() ?? 0;
       api.heartbeat(sessionId).then(
         (result) => {
           if (stopped) void api.leave(result.sessionToken).catch(() => {});
-          else token = result.sessionToken;
+          else {
+            token = result.sessionToken;
+            // One macrotask later: a host that delivers query results through a scheduler
+            // (react-query) has rendered the answer this round trip vouches for by then.
+            if (freshness !== null) {
+              confirmTimer = setTimeout(() => freshness.confirm(mark), 0);
+            }
+          }
         },
         () => {},
       );
     };
     beat();
     const timer = setInterval(beat, DOCS_HEARTBEAT_MS);
+    // A new connection must not wait up to 30 s for its confirming round trip.
+    let beatenOn = freshness?.mark();
+    const stopConnection =
+      freshness === null
+        ? undefined
+        : connection?.subscribeToConnectionState?.((state) => {
+            if (!state.isWebSocketConnected || state.connectionCount === beatenOn) return;
+            beatenOn = state.connectionCount;
+            beat();
+          });
     const stopWatching = api.watchPresence(setPresence);
     return () => {
       stopped = true;
       clearInterval(timer);
+      clearTimeout(confirmTimer);
+      stopConnection?.();
       stopWatching();
       if (token !== undefined) void api.leave(token).catch(() => {});
       setPresence(undefined);
     };
-  }, [running, api, sessionId]);
+  }, [running, api, sessionId, freshness, connection]);
 
   // OT: attach when the server has a live session or a second editor is here.
   const wantsOt = running && (otSessionEpoch !== undefined || (presence?.sessions ?? 0) >= 2);
@@ -226,12 +262,13 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   const canMoveSolo = useCallback(
     () =>
       mounted.current &&
+      (freshness === null || freshness.isFresh()) &&
       !gate.current.closed &&
       !failed.current &&
       pendingAttaches.current === 0 &&
       pendingLeaves.current === 0 &&
       session.current === null,
-    [],
+    [freshness],
   );
   return { active, presence, flush, hasUnsynced, canMoveSolo };
 }

@@ -190,19 +190,33 @@ export type FakeComment = {
   deletedAt?: number;
 };
 
+/** The Convex socket of the fake client: `count` rises on every (re)connect, as in Convex. */
+type FakeSocket = {
+  connected: boolean;
+  count: number;
+  subscribers: Set<(state: unknown) => void>;
+};
+
 /**
  * The Convex client the shell runs against: the real `useQuery` reads `watchQuery`, whose result
  * for a function name comes from `results` or `live` (a missing name stays loading, as a pending query does).
  */
 function clientWith(
   mutation: (...args: unknown[]) => Promise<unknown>,
-  connected: boolean,
+  socket: FakeSocket,
   results: Map<string, unknown>,
   listeners: Set<() => void>,
   live?: (ref: unknown, args: unknown) => unknown,
 ) {
   return {
-    connectionState: () => ({ isWebSocketConnected: connected }),
+    connectionState: () => ({
+      isWebSocketConnected: socket.connected,
+      connectionCount: socket.count,
+    }),
+    subscribeToConnectionState: (callback: (state: unknown) => void) => {
+      socket.subscribers.add(callback);
+      return () => socket.subscribers.delete(callback);
+    },
     query: async (ref: unknown, args: unknown) => (live === undefined ? {} : live(ref, args)),
     mutation,
     watchQuery: (ref: never, args?: unknown) => ({
@@ -254,9 +268,18 @@ export async function renderShell(
     [getFunctionName(api.comments.listComments), options.comments ?? []],
   ]);
   const listeners = new Set<() => void>();
+  const socket: FakeSocket = {
+    connected: options.connected ?? true,
+    count: 1,
+    subscribers: new Set(),
+  };
+  const publishSocket = () =>
+    socket.subscribers.forEach((callback) =>
+      callback({ isWebSocketConnected: socket.connected, connectionCount: socket.count }),
+    );
   const convexClient = clientWith(
     options.mutation ?? (async () => ({})),
-    options.connected ?? true,
+    socket,
     results,
     listeners,
     options.live,
@@ -309,6 +332,20 @@ export async function renderShell(
     emit,
     setStatus,
     setComments,
+    /** The live queries changed on the server: every subscriber reads its result again. */
+    notifyQueries: () => act(async () => listeners.forEach((listener) => listener())),
+    /** Only the Convex WebSocket drops: the browser and the replica status stay as they were. */
+    dropSocket: () =>
+      act(async () => {
+        socket.connected = false;
+        publishSocket();
+      }),
+    reconnectSocket: () =>
+      act(async () => {
+        socket.connected = true;
+        socket.count += 1;
+        publishSocket();
+      }),
     ...view,
     refresh: () => act(async () => emit()),
     /** The live tab API; throws before the first render. */

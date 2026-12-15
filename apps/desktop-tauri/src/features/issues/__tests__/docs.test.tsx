@@ -584,6 +584,94 @@ describe("solo block moves and editor wiring on the desktop", () => {
 
     await waitFor(() => expect(planner().availability().enabled).toBe(false));
   });
+
+  describe("with only the Convex socket dropping", () => {
+    const writableDoc = () =>
+      cache.set(docKeyOf("d1"), {
+        id: "d1",
+        key: "DOC-1",
+        title: "Onboarding",
+        status: "published",
+        scopeKey: "ws",
+        ownerMemberId: "m1",
+        tags: [],
+        access: "write",
+      });
+    /** Heartbeats the test answers one by one, as a server that replies when told to. */
+    const slowHeartbeats = () => {
+      const pending: Array<() => void> = [];
+      const mutation = vi.fn(async (ref: unknown) =>
+        getFunctionName(ref as never) === "docsPresence:heartbeat"
+          ? new Promise((resolve) => pending.push(() => resolve({ sessionToken: "tok" })))
+          : {},
+      );
+      return {
+        mutation: mutation as unknown as (...args: unknown[]) => Promise<unknown>,
+        beats: () =>
+          mutation.mock.calls.filter(
+            ([ref]) => getFunctionName(ref as never) === "docsPresence:heartbeat",
+          ).length,
+        answer: () => act(async () => pending.shift()?.()),
+      };
+    };
+
+    it("refuses at once when the socket drops while the replica status and the browser stay online", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const view = await renderShell({ store: await seedDocs(), live });
+      await openOnboarding(user);
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+
+      expect(navigator.onLine).toBe(true);
+      expect(planner().availability().enabled).toBe(false);
+    });
+
+    it("refuses the cached session answer after a reconnect, until a heartbeat on the new connection resolves", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const beats = slowHeartbeats();
+      const view = await renderShell({ store: await seedDocs(), live, mutation: beats.mutation });
+      await openOnboarding(user);
+      expect(planner().availability().enabled).toBe(false); // nothing confirmed this connection yet
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+      await view.reconnectSocket();
+
+      // The live query still holds "no session" from before the drop: it is not trusted yet.
+      expect(beats.beats()).toBe(2);
+      expect(planner().availability().enabled).toBe(false);
+
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+    });
+
+    it("stays closed after a reconnect that refreshed the doc to a live session", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const beats = slowHeartbeats();
+      const view = await renderShell({ store: await seedDocs(), live, mutation: beats.mutation });
+      await openOnboarding(user);
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+      // Someone else went live while this tab was cut off; the first transition says so.
+      cache.set(docKeyOf("d1"), {
+        ...(cache.get(docKeyOf("d1")) as object),
+        otSession: { epoch: 5 },
+      });
+      await view.reconnectSocket();
+      await view.notifyQueries();
+      await beats.answer();
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(planner().availability().enabled).toBe(false);
+    });
+  });
 });
 
 describe("tag filter over unopened docs on the desktop (AC7)", () => {

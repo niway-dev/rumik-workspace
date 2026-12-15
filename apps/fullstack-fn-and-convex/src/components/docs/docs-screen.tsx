@@ -43,7 +43,6 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   createConvexDocCollabApi,
-  createSoloBlockMovePlanner,
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
@@ -58,8 +57,7 @@ import {
   useOrphanedDrafts,
   useReplicaRows,
   useSettledOnline,
-  type SoloBlockMovePlanner,
-  type SoloMoveContext,
+  useSoloMovePlanner,
 } from "@rumik/sync-react";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
@@ -586,17 +584,6 @@ function TableHost({
   );
 }
 
-/**
- * The solo-only block move planner of one editor. Its context is read at every gesture step (menu,
- * action, drop), never once, through the newest render's closure. `null` (no editor yet) and any
- * throw keep the controls off.
- */
-function useSoloMovePlanner(readContext: () => SoloMoveContext | null): SoloBlockMovePlanner {
-  const latest = useRef(readContext);
-  latest.current = readContext;
-  return useMemo(() => createSoloBlockMovePlanner(() => latest.current()), []);
-}
-
 function DocEditor({
   slug,
   workspaceId,
@@ -713,6 +700,9 @@ function DocEditor({
     otSessionEpoch: doc.otSession?.epoch,
     // Only the server's own live answer says "no session": a replica copy is "unknown".
     otSessionKnown: liveServerDoc,
+    // The real socket: the online flag above stays true when only Convex drops, and the cached
+    // session answer is only trusted after a round trip on the current connection.
+    connection: convexClient,
     onDiverged: (edit) => {
       // The text typed alone could not be merged into what the others wrote: keep it as an offline
       // draft, which the reconnect merge turns into a conflict to review.
@@ -737,15 +727,19 @@ function DocEditor({
   // not archived, no merge waiting) editor whose live server doc says no session exists
   // (`otSessionKnown`) with nothing attached or leaving; the planner adds the editor state, the
   // write permission and the connection. All of it is read when a gesture asks.
-  const movePlanner = useSoloMovePlanner(() =>
-    port === null
-      ? null
-      : {
-          state: port.getState(),
-          readOnly: readOnlyBody || !canWrite,
-          online,
-          collaboration: collab.canMoveSolo() ? "solo" : "live",
-        },
+  const movePlanner = useSoloMovePlanner(
+    () =>
+      port === null
+        ? null
+        : {
+            state: port.getState(),
+            readOnly: readOnlyBody || !canWrite,
+            online,
+            collaboration: collab.canMoveSolo() ? "solo" : "live",
+          },
+    // The planner also reads the real socket at each gesture: `online` stays true when only
+    // Convex drops.
+    convexClient,
   );
   const isDraft = doc.scopeKey.startsWith("user:");
   const peers = (collab.presence?.members ?? []).map(
