@@ -4,6 +4,7 @@ import {
   type GateConvexClient,
   type GateSessionStore,
 } from "@/features/account/account-gate";
+import { useGoogleEnabled } from "@/features/account/use-google-enabled";
 import { InviteAcceptor } from "@/features/servers/invite-acceptor";
 import { ServerSwitcherButton } from "@/features/servers/server-switcher";
 import { useServers } from "@/features/servers/servers-context";
@@ -63,6 +64,7 @@ function AppBody({
 }: Required<AppProps>) {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
   const servers = useServers();
+  const googleEnabled = useGoogleEnabled(serverProfile.convexUrl);
   useChromeShortcuts();
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
@@ -81,7 +83,7 @@ function AppBody({
           sessionStore={sessionStore}
           onClearSession={onClearSession}
           webUrl={serverProfile.webUrl ?? ""}
-          onGoogleSignIn={servers?.startGoogleSignIn}
+          onGoogleSignIn={googleEnabled ? servers?.startGoogleSignIn : undefined}
           externalSignInSignal={servers?.signInSignal}
           serverLabel={servers === null ? undefined : <ServerSwitcherButton />}
         >
