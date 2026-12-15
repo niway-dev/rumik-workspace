@@ -36,14 +36,14 @@
     "lint": "oxlint src"
   },
   "dependencies": {
-    "use-intl": "^4.13.2"
+    "use-intl": "catalog:"
   },
   "devDependencies": {
     "@types/node": "^22.14.1",
-    "@types/react": "^19",
+    "@types/react": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "^4.1.9"
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "react": "^19"

@@ -47,7 +47,7 @@
   "devDependencies": {
     "@rumik/infra-sync": "workspace:*",
     "@rumik/markdown": "workspace:*",
-    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "^22.14.1",
     "tsdown": "catalog:",
     "typescript": "catalog:",

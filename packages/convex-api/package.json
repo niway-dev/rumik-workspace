@@ -10,16 +10,16 @@
     "check-types": "tsc --noEmit -p convex"
   },
   "dependencies": {
-    "@convex-dev/better-auth": "0.13.1",
-    "@convex-dev/presence": "0.4.1",
-    "@convex-dev/prosemirror-sync": "0.3.0",
+    "@convex-dev/better-auth": "catalog:",
+    "@convex-dev/presence": "catalog:",
+    "@convex-dev/prosemirror-sync": "catalog:",
     "@rumik/domain": "workspace:*",
     "@rumik/markdown": "workspace:*",
-    "@tiptap/core": "3.35.2",
-    "@tiptap/pm": "3.35.2",
+    "@tiptap/core": "catalog:",
+    "@tiptap/pm": "catalog:",
     "better-auth": "catalog:",
     "convex": "catalog:",
-    "convex-helpers": "0.1.139",
+    "convex-helpers": "catalog:",
     "fractional-indexing": "3.2.0"
   },
   "devDependencies": {

@@ -19,7 +19,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@convex-dev/better-auth": "0.13.1",
+    "@convex-dev/better-auth": "catalog:",
     "@rumik/convex-api": "workspace:*",
     "@rumik/domain": "workspace:*",
     "@rumik/infra-sync": "workspace:*",
@@ -28,11 +28,11 @@
     "@rumik/web-ui": "workspace:*",
     "@stylexjs/stylex": "catalog:",
     "@tauri-apps/api": "2.12.0",
-    "@tiptap/react": "3.35.2",
+    "@tiptap/react": "catalog:",
     "better-auth": "catalog:",
     "convex": "catalog:",
-    "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
@@ -48,8 +48,8 @@
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
-    "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "catalog:",
     "typescript": "catalog:",

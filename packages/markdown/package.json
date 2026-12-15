@@ -40,12 +40,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tiptap/core": "3.35.2",
-    "@tiptap/extension-image": "3.35.2",
-    "@tiptap/extension-list": "3.35.2",
-    "@tiptap/extension-table": "3.35.2",
-    "@tiptap/pm": "3.35.2",
-    "@tiptap/starter-kit": "3.35.2",
+    "@tiptap/core": "catalog:",
+    "@tiptap/extension-image": "catalog:",
+    "@tiptap/extension-list": "catalog:",
+    "@tiptap/extension-table": "catalog:",
+    "@tiptap/pm": "catalog:",
+    "@tiptap/starter-kit": "catalog:",
     "mdast-util-to-markdown": "2.1.2",
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
