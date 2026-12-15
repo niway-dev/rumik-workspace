@@ -8,7 +8,6 @@ import {
   userHashOf,
   workspaceHashOf,
 } from "@rumik/infra-sync/web-sqlite";
-import { setImmediate as realTick } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearRetiredMarker,
@@ -19,7 +18,7 @@ import {
   wipeReplicasOnSignOut,
   type OpfsDirectoryLike,
 } from "../web-sqlite-sign-out";
-import { PROFILE, World, settle, warmSqlite } from "./webSqliteWorld";
+import { PROFILE, World, advanceUntil, settle, warmSqlite } from "./webSqliteWorld";
 
 class FakeDirectory implements OpfsDirectoryLike {
   readonly children = new Map<string, FakeDirectory>();
@@ -92,13 +91,9 @@ describe("lock-guarded sign-out wipe (AC11)", () => {
       (v) => ((value = v), (done = true)),
       (e) => ((failure = e), (done = true)),
     );
-    // Each round also yields a real macrotask: the hashing of the user id runs on real crypto, which
-    // fake timers cannot advance, so a loaded machine would otherwise run out of rounds first.
-    for (let i = 0; i < 400 && !done; i += 1) {
-      await vi.advanceTimersByTimeAsync(25);
-      await realTick();
-    }
-    if (!done) throw new Error("The wipe did not finish");
+    // The hashing of the user id runs on real crypto, which fake timers cannot advance, so the wait is
+    // bounded by real time, not by a count of clock steps a loaded machine can run out of.
+    await advanceUntil(() => done);
     if (failure !== undefined) throw failure;
     return value as T;
   }
