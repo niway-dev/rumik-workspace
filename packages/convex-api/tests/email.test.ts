@@ -483,6 +483,47 @@ describe("templates", () => {
     expect(email.html).toContain("token=abc&amp;callbackURL");
   });
 
+  it("brands the html with the hosted Rumik mark when the site url is known", () => {
+    const url = "https://rumik.dev/api/auth/verify-email?token=abc";
+    const email = buildVerificationEmail({
+      email: "ana@example.com",
+      url,
+      siteUrl: "https://rumik.dev/",
+    });
+    expect(email.html).toContain('src="https://rumik.dev/brand/rumik-mark-email.png"');
+    expect(email.html).toContain('alt="Rumik"');
+    expect(email.html).toContain("Local-first workspace for docs, specs and issues");
+    expect(email.html).toContain(`href="${url.replaceAll("&", "&amp;")}"`);
+  });
+
+  it("renders the wordmark without an image when the site url is unknown", () => {
+    const email = buildVerificationEmail({
+      email: "ana@example.com",
+      url: "https://rumik.dev/verify",
+    });
+    expect(email.html).not.toContain("<img");
+    expect(email.html).toContain(">Rumik</span>");
+    expect(email.html).toContain('href="https://rumik.dev/verify"');
+  });
+
+  it("escapes the site url inside the logo src and treats a blank one as unknown", () => {
+    const hostile = buildPasswordResetEmail({
+      email: "ana@example.com",
+      url: "https://rumik.dev/reset",
+      siteUrl: 'https://rumik.dev/"onerror="x',
+    });
+    expect(hostile.html).not.toContain('"onerror="');
+    expect(hostile.html).toContain(
+      "https://rumik.dev/&quot;onerror=&quot;x/brand/rumik-mark-email.png",
+    );
+    const blank = buildPasswordResetEmail({
+      email: "ana@example.com",
+      url: "https://rumik.dev/reset",
+      siteUrl: "   ",
+    });
+    expect(blank.html).not.toContain("<img");
+  });
+
   it("builds the password reset email around the reset link", () => {
     const url =
       "https://rumik.dev/api/auth/reset-password/tok?callbackURL=%2Fauth%2Freset-password";

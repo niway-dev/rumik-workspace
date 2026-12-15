@@ -55,6 +55,7 @@ export const sendInvitationEmail = internalAction({
           inviterName: args.inviterName,
           role: args.role,
           inviteUrl: buildInviteUrl({ siteUrl, token: args.token }),
+          siteUrl,
         },
       );
       if (result.id) {
