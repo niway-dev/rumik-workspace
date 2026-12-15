@@ -1,8 +1,18 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
-import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
+import {
+  AppShell,
+  CommandMenu,
+  CommandRegistryProvider,
+  RumikSidebar,
+  SyncFooter,
+  TeamMark,
+  useCommandRegistry,
+  type MenuShortcut,
+  type SidebarSection,
+} from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
 import { agentsUrlOf, preferencesUrlOf } from "@/features/settings/agents-url";
@@ -15,6 +25,7 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
+import { isMac } from "@/features/tabs/native-window";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
@@ -38,13 +49,43 @@ function DesktopSyncFooter() {
   );
 }
 
+/** Every shortcut the desktop handles, for the command menu's list. */
+function desktopShortcuts(): MenuShortcut[] {
+  const mod = isMac() ? "⌘" : "Ctrl";
+  return [
+    { label: "Command menu", keys: [mod, "K"] },
+    { label: "New issue", keys: [mod, "N"] },
+    { label: "New issue (on a team's issues)", keys: ["C"] },
+    { label: "Search issues", keys: ["/"] },
+    { label: "New tab", keys: [mod, "T"] },
+    { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
+    { label: "Close the tab", keys: [mod, "W"] },
+    { label: "Switch to tab 1 to 8", keys: [mod, "1-8"] },
+    { label: "Switch to the last tab", keys: [mod, "9"] },
+    { label: "Back", keys: [mod, "["] },
+    { label: "Forward", keys: [mod, "]"] },
+    { label: "Settings", keys: [mod, ","] },
+    { label: "Submit the new issue", keys: [mod, "↵"] },
+    { label: "Close", keys: ["Esc"] },
+  ];
+}
+
+/** The signed-in desktop screen, inside the command registry its screens register handlers in. */
+export function DesktopShell() {
+  return (
+    <CommandRegistryProvider>
+      <DesktopShellBody />
+    </CommandRegistryProvider>
+  );
+}
+
 /**
  * The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and the active
  * tab's screen. Only the active tab mounts (its team's issues or Settings), so an inactive tab
  * holds no editor, body reader or subscription. Where a tab is lives in the tab state; what the
  * whole workspace shares (draft mode) lives here.
  */
-export function DesktopShell() {
+function DesktopShellBody() {
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
   const t = useTranslations();
@@ -61,7 +102,8 @@ export function DesktopShell() {
     searchFocusTabId,
     clearSearchFocus,
   } = useDesktopTabs();
-  useDesktopShortcuts();
+  const registry = useCommandRegistry();
+  const [menuOpen, setMenuOpen] = useState(false);
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -110,6 +152,29 @@ export function DesktopShell() {
     event.preventDefault();
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
+
+  // The team the new issue goes to when no issues screen is mounted: the one on screen, else the
+  // first warm team. The screen registers its handler on mount and runs the pending request.
+  const newIssueTeamId = currentId ?? warmTeams[0]?.id ?? null;
+  const openNewIssue = useCallback(() => {
+    if (registry?.request("new-issue") === true) return;
+    if (newIssueTeamId === null) return;
+    dispatch({
+      type: "go",
+      location: { kind: "team-issues", teamId: newIssueTeamId, layout: "list", peekIssueId: null },
+      id: createTabId(),
+    });
+  }, [registry, newIssueTeamId, dispatch]);
+  const searchDocs = useCallback(() => {
+    if (registry?.request("search-docs") === true) return;
+    dispatch({
+      type: "go",
+      location: { kind: "docs", docId: null, tab: "editor" },
+      id: createTabId(),
+    });
+  }, [registry, dispatch]);
+  const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
+  useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",
@@ -202,6 +267,7 @@ export function DesktopShell() {
                 typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
               }
               sections={sections}
+              onCompose={openNewIssue}
               footer={
                 <>
                   <DesktopSyncFooter />
@@ -212,6 +278,15 @@ export function DesktopShell() {
           )
         }
       >
+        <CommandMenu
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          commands={[
+            { id: "new-issue", label: "Create new issue", keys: ["C"], run: openNewIssue },
+            { id: "search-docs", label: "Search documents", run: searchDocs },
+          ]}
+          shortcuts={desktopShortcuts()}
+        />
         <LeaveBar />
         <div
           id={TAB_PANEL_ID}

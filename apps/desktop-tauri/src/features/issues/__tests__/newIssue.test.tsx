@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { renderShell, row } from "./harness";
+import { headerNewIssueButton, renderShell, row } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -21,8 +21,8 @@ const writes = (engine: unknown): WriteCall[] =>
 
 const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
   await screen.findByRole("button", { name: "Fix login redirect" });
-  await user.click(screen.getByRole("button", { name: "New issue" }));
-  return screen.findByRole("dialog", { name: /New issue in Engineering/ });
+  await user.click(headerNewIssueButton());
+  return screen.findByRole("dialog", { name: /New issue/ });
 };
 
 describe("new issue (desktop)", () => {
@@ -39,7 +39,7 @@ describe("new issue (desktop)", () => {
 
     await user.click(document.body);
     await user.keyboard("c");
-    expect(await screen.findByRole("dialog", { name: /New issue in Engineering/ })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
   it("opens from the New issue button and creates through the engine with an optimistic row", async () => {
@@ -48,12 +48,19 @@ describe("new issue (desktop)", () => {
     const dialog = await openDialog(user);
 
     // The team's statuses, without the web's private-draft switch (the desktop has no drafts yet).
-    expect(within(dialog).getByRole("option", { name: "Todo" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: /^Status:/ }));
+    expect(await screen.findByRole("option", { name: "Todo" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      within(dialog).queryByRole("switch", { name: "Save to private draft" }),
+    ).not.toBeInTheDocument();
 
     await user.type(within(dialog).getByLabelText("Title"), "  Ship the importer  ");
-    await user.selectOptions(within(dialog).getByLabelText("Priority"), "2");
-    await user.click(within(dialog).getByRole("button", { name: "Bug" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /^Labels/ }));
+    await user.click(await screen.findByRole("option", { name: "Bug" }));
+    await user.keyboard("{Escape}");
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

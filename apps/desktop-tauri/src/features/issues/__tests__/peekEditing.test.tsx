@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ROWS, renderShell, row, seedStore } from "./harness";
+import { ROWS, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -237,18 +237,19 @@ describe("the peek edits in draft mode", () => {
 describe("the new issue dialog project", () => {
   const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     await screen.findByRole("button", { name: "Fix login redirect" });
-    await user.click(screen.getByRole("button", { name: "New issue" }));
-    return screen.findByRole("dialog", { name: /New issue in Engineering/ });
+    await user.click(headerNewIssueButton());
+    return screen.findByRole("dialog", { name: /New issue/ });
   };
 
   it("sends the chosen projectId with the create, and none when No project is chosen", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ store: await seed() });
     let dialog = await openDialog(user);
-    expect(within(dialog).getByRole("option", { name: "Roadmap" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("option", { name: "Ops cleanup" })).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Title"), "With a project");
-    await user.selectOptions(within(dialog).getByLabelText("Project"), "p1");
+    await user.click(within(dialog).getByRole("combobox", { name: /^Project:/ }));
+    expect(await screen.findByRole("option", { name: "Roadmap" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Ops cleanup" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Launch" }));
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
@@ -280,7 +281,8 @@ describe("the new issue dialog project", () => {
     await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
     const dialog = await openDialog(user);
     await user.type(within(dialog).getByLabelText("Title"), "Drafted with a project");
-    await user.selectOptions(within(dialog).getByLabelText("Project"), "p2");
+    await user.click(within(dialog).getByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
     await user.click(
       within(dialog).getByRole("button", { name: /Save to private draft|Add to draft/i }),
     );

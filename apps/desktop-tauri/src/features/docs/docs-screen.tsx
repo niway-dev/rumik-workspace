@@ -54,6 +54,7 @@ import {
   MarkdownImportDialog,
   NativeSelect,
   OfflineConflictView,
+  useCommandHandler,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -206,17 +207,8 @@ export function DesktopDocsScreen({
     [explorer],
   );
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSearching(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // Cmd/Ctrl+K belongs to the shell's command menu, whose "Search documents" lands here.
+  useCommandHandler("search-docs", () => setSearching(true));
 
   const run = async (action: () => Promise<void>) => {
     setFailure(null);

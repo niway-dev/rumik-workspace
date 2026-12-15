@@ -4,7 +4,7 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
+import { ROWS, WORKSPACE_ID, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -45,8 +45,8 @@ const draftSwitch = () => screen.findByRole("switch", { name: "Draft mode" });
 
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Fix login redirect" });
-  await user.click(screen.getByRole("button", { name: "New issue" }));
-  return screen.findByRole("dialog", { name: /New issue in Engineering/ });
+  await user.click(headerNewIssueButton());
+  return screen.findByRole("dialog", { name: /New issue/ });
 }
 
 /** A draft typed offline whose `createChangeset` and `appendChangesetOp` were both refused. */
