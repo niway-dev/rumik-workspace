@@ -1016,7 +1016,7 @@ export function DescriptionEditorView({
 
   // Each reader sees the title they may read for a `[[DOC-42]]`: the document stores the key (and
   // an alias the writer typed), never a title. A key the viewer cannot read, or that no longer
-  // exists, reads as a neutral "unavailable". While the replica loads, the key stays as it is.
+  // exists, reads as a neutral "unavailable". While the replica loads, show only the key.
   // The nodes are atoms the editor never reads back, so their text and attributes are set here,
   // after each change of the document, without touching the saved body.
   const labelUnavailable = "Unavailable doc";
@@ -1036,20 +1036,13 @@ export function DescriptionEditorView({
         continue;
       }
       if (port === undefined || !isDocumentKey(key) || element.hasAttribute("data-label")) continue;
-      if (!port.ready()) continue;
-      const described = port.describe(key);
-      // A doc this writer created a moment ago may not be in the replica yet.
-      const recent =
-        described.state === "available" ? undefined : documentCreationRef.current?.recentTitle(key);
+      const described = port.ready() ? port.describe(key) : undefined;
       const shown =
-        described.state === "available" ? described.title : (recent ?? labelUnavailable);
+        described?.state === "available" ? described.title : described ? labelUnavailable : key;
       if (element.textContent !== shown) element.textContent = shown;
-      if (described.state === "available") {
+      if (described?.state === "available") {
         element.removeAttribute("data-unavailable");
         element.setAttribute("title", `${key} · ${described.scopeLabel}`);
-      } else if (recent !== undefined) {
-        element.removeAttribute("data-unavailable");
-        element.removeAttribute("title");
       } else {
         element.setAttribute("data-unavailable", "");
         element.removeAttribute("title");

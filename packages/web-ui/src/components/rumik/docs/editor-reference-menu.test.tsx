@@ -296,7 +296,7 @@ describe("creating a doc from a reference", () => {
   const createRow = () => screen.findByRole("option", { name: /Create “Brand new”/ });
 
   it("asks first, creates once on a double submit, then links the returned key", async () => {
-    const { user, sent, json, created } = setup();
+    const { user, sent, json, created, update } = setup();
     await typeInto(user, "@Brand new");
     await user.click(await createRow());
     // Nothing is written and the typed text stays while the preview is open.
@@ -310,8 +310,13 @@ describe("creating a doc from a reference", () => {
     expect(created()).toBe(1);
     expect(sent).toHaveLength(1);
     expect(JSON.stringify(json())).not.toContain("Brand new");
-    // Before the replica holds the doc, the writer sees the title they just chose.
-    expect(document.querySelector('[data-wiki-link="DOC-40"]')).toHaveTextContent("Brand new");
+    const shown = () => document.querySelector('[data-wiki-link="DOC-40"]');
+    const row = { ...inputFor().docs[0]!, id: "new-doc", number: 40, title: "Brand new" };
+    update({ input: inputFor({ docs: [...inputFor().docs, row] }) });
+    await waitFor(() => expect(shown()).toHaveTextContent("Brand new"));
+    update({ input: inputFor() });
+    await waitFor(() => expect(shown()).toHaveTextContent("Unavailable doc"));
+    expect(shown()).not.toHaveAttribute("title");
   });
 
   it("keeps the typed text when the preview is cancelled and creates nothing", async () => {
@@ -618,7 +623,6 @@ describe("a ghost click against the port as it is when the answer arrives", () =
         request: async () => null,
         takeCreated: () => createdDoc,
         linked,
-        recentTitle: () => undefined,
       },
     };
     const view = render(<DescriptionEditorView {...props} documentLinks={port as never} />);

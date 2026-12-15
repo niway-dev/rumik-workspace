@@ -50,15 +50,7 @@ export type DocumentCreationFlow = {
   takeCreated(key: string): DocumentCreateResult | undefined;
   /** The link to a doc this flow created is in the text: say so and offer to open it. */
   linked(result: DocumentCreateResult): void;
-  /**
-   * The title of a doc this session just created, for the moments before the replica has it. It
-   * expires, and the replica's own answer always wins, so a later revoke is never masked.
-   */
-  recentTitle(key: string): string | undefined;
 };
-
-/** How long a created doc's title may stand in for a replica that has not caught up. */
-const RECENT_TITLE_MS = 2 * 60 * 1000;
 
 export type DocumentLinksViewProps = DocumentLinksProp & { documentCreation: DocumentCreationFlow };
 
@@ -156,8 +148,6 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
   const createdForGhost = useRef(new Map<string, DocumentCreateResult>());
   const portRef = useRef(port);
   portRef.current = port;
-  const recentCreated = useRef(new Map<string, { title: string; at: number }>());
-
   const resolveGhostLink = useCallback(
     async (title: string): Promise<string | null> => {
       const resolution = portRef.current.resolveTitle(title);
@@ -216,15 +206,6 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
         createdForGhost.current.delete(key);
         return created;
       },
-      recentTitle: (key) => {
-        const recent = recentCreated.current.get(key);
-        if (recent === undefined) return undefined;
-        if (Date.now() - recent.at > RECENT_TITLE_MS) {
-          recentCreated.current.delete(key);
-          return undefined;
-        }
-        return recent.title;
-      },
       linked: (result) =>
         latest.current.notify(`Linked ${result.key} “${result.title}”.`, {
           label: "Open",
@@ -244,7 +225,6 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
         try {
           // The newest port: a writer who lost access while the preview was open cannot create.
           const created = await portRef.current.create(request);
-          recentCreated.current.set(created.key, { title: created.title, at: Date.now() });
           creatingRef.current = false;
           closeDialog({ key: created.key, created });
         } catch (error) {
