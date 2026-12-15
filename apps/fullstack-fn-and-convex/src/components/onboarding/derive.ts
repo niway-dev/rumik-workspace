@@ -86,17 +86,81 @@ export function listTimeZones(deviceZone: string): string[] {
   return !deviceZone || zones.includes(deviceZone) ? zones : [deviceZone, ...zones];
 }
 
-/**
- * `America/Lima (GMT-5)`: the zone with its current UTC offset, so a long list is easy to scan.
- * The offset is today's (daylight saving shifts it), and a zone the runtime rejects shows bare.
- */
-export function timeZoneLabel(zone: string, at: Date = new Date()): string {
+export type TimeZoneOption = {
+  /** IANA identifier, the value the server stores. */
+  value: string;
+  /** Last path segment, readable: `Buenos_Aires` becomes `Buenos Aires`. */
+  city: string;
+  /** Everything before the city, such as `America/Argentina`; empty for `UTC`. */
+  region: string;
+  /** Today's offset as Intl prints it: `GMT-5`, `GMT+5:30`, and `GMT+0` for UTC. Empty when unknown. */
+  offsetLabel: string;
+  /** The same offset in minutes east of UTC, used for sorting. */
+  offsetMinutes: number;
+  /** Generic name such as `Peru Time`; empty when the runtime has none. */
+  longName: string;
+};
+
+const OFFSET_LABEL = /^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/;
+
+function zoneNamePart(zone: string, at: Date, timeZoneName: "shortOffset" | "longGeneric") {
+  return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName })
+    .formatToParts(at)
+    .find((part) => part.type === "timeZoneName")?.value;
+}
+
+function offsetMinutesOf(offsetLabel: string): number {
+  const match = OFFSET_LABEL.exec(offsetLabel);
+  if (!match?.[1]) return 0;
+  const minutes = Number(match[2]) * 60 + Number(match[3] ?? 0);
+  return match[1] === "-" ? -minutes : minutes;
+}
+
+function describeZone(zone: string, at: Date): TimeZoneOption {
+  const segments = zone.split("/");
+  const city = (segments.pop() ?? zone).replaceAll("_", " ");
+  let offsetLabel = "";
+  let longName = "";
   try {
-    const offset = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
-      .formatToParts(at)
-      .find((part) => part.type === "timeZoneName")?.value;
-    return offset ? `${zone} (${offset})` : zone;
+    offsetLabel = zoneNamePart(zone, at, "shortOffset") ?? "";
+    longName = zoneNamePart(zone, at, "longGeneric") ?? "";
   } catch {
-    return zone;
+    // A zone the runtime cannot format keeps empty labels rather than failing the whole list.
   }
+  if (offsetLabel === "GMT") offsetLabel = "GMT+0";
+  return {
+    value: zone,
+    city,
+    region: segments.join("/"),
+    offsetLabel,
+    offsetMinutes: offsetMinutesOf(offsetLabel),
+    longName,
+  };
+}
+
+/**
+ * Every zone for the picker, with today's offset, sorted by offset and then city, so the zones
+ * that share a clock time sit together. The device zone is always in the list.
+ */
+export function listTimeZoneOptions(deviceZone: string, at: Date = new Date()): TimeZoneOption[] {
+  return listTimeZones(deviceZone)
+    .map((zone) => describeZone(zone, at))
+    .sort((a, b) => a.offsetMinutes - b.offsetMinutes || a.city.localeCompare(b.city, "en"));
+}
+
+/**
+ * Case-insensitive substring match on the city, the zone id, the generic name and the offset, so
+ * `lima`, `peru`, `gmt-5` and `america/li` all find America/Lima. A blank query matches everything.
+ */
+export function matchesTimeZone(option: TimeZoneOption, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [option.city, option.value, option.longName, option.offsetLabel].some((field) =>
+    field.toLowerCase().includes(needle),
+  );
+}
+
+/** The headline of a zone, also the closed field's text: `Lima · GMT-5`. */
+export function timeZoneDisplay(option: TimeZoneOption): string {
+  return option.offsetLabel ? `${option.city} · ${option.offsetLabel}` : option.city;
 }

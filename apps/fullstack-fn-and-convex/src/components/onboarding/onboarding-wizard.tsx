@@ -1,19 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Button,
-  Field,
-  FieldLabel,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@rumik/web-ui";
+import { Button, Field, FieldLabel, Input } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { AuthShell, controlStyles } from "@/components/auth-shell";
@@ -26,12 +16,11 @@ import {
   isSlug,
   isUppercaseKey,
   keyFromName,
-  listTimeZones,
-  timeZoneLabel,
   prefixFromName,
   sanitizeKey,
 } from "./derive";
 import { STEP_LABELS, StoneSteps } from "./stone-steps";
+import { TimeZoneField } from "./time-zone-field";
 import { WorkspacePreviewCard } from "./workspace-preview-card";
 
 const styles = stylex.create({
@@ -71,7 +60,6 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
   const navigate = useNavigate();
   const createWorkspace = useMutation(api.workspaces.createWorkspace);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const zones = useMemo(() => listTimeZones(deviceZone), [deviceZone]);
 
   const [step, setStep] = useState(0);
   const [displayName, setDisplayName] = useState(sessionName);
@@ -256,23 +244,12 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
           <>
             <Field>
               <FieldLabel htmlFor="timezone">Time zone</FieldLabel>
-              <Select
+              <TimeZoneField
+                id="timezone"
                 value={timezone}
-                onValueChange={(value) => {
-                  if (value) setTimezone(value);
-                }}
-              >
-                <SelectTrigger id="timezone" style={[controlStyles.input, controlStyles.mono]}>
-                  <SelectValue>{(value: string) => timeZoneLabel(value)}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {zones.map((zone) => (
-                    <SelectItem key={zone} value={zone}>
-                      {timeZoneLabel(zone)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                deviceZone={deviceZone}
+                onValueChange={setTimezone}
+              />
             </Field>
             <p {...stylex.props(controlStyles.hint)}>
               Decides which day is Today for members who haven't set their own zone, and when
