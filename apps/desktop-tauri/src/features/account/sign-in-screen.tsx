@@ -34,7 +34,7 @@ export function SignInScreen({
    * Starts the system-browser Google sign-in. The session arrives later through the
    * `rumik://auth/callback` deep link, so this only opens the browser. Omit it to hide the button.
    */
-  onGoogleSignIn?: () => Promise<void>;
+  onGoogleSignIn?: () => Promise<string | void>;
   /** The server and its switcher, shown above the card when the app can hold several servers. */
   serverLabel?: ReactNode;
   notice?: ReactNode;
@@ -44,6 +44,8 @@ export function SignInScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [browserOpened, setBrowserOpened] = useState(false);
+  // The Google authorization URL of the browser sign-in in progress, for another browser profile.
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
   const servers = useServers();
   const googleFailure =
     servers?.googleFailure && servers.googleFailure.profileId === servers.activeServerId
@@ -53,7 +55,10 @@ export function SignInScreen({
 
   // The browser told us the sign-in failed: the "finish in your browser" hint no longer applies.
   useEffect(() => {
-    if (failureId !== undefined) setBrowserOpened(false);
+    if (failureId !== undefined) {
+      setBrowserOpened(false);
+      setAuthUrl(null);
+    }
   }, [failureId]);
 
   const google = async (): Promise<void> => {
@@ -61,10 +66,12 @@ export function SignInScreen({
     setBusy(true);
     setError(null);
     setBrowserOpened(false);
+    setAuthUrl(null);
     servers?.clearGoogleFailure();
     try {
       onBeforeSignIn?.();
-      await onGoogleSignIn();
+      const url = await onGoogleSignIn();
+      setAuthUrl(typeof url === "string" && url.length > 0 ? url : null);
       setBrowserOpened(true);
     } catch (cause) {
       setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
@@ -110,9 +117,19 @@ export function SignInScreen({
               </div>
             ) : null}
             {browserOpened ? (
-              <p role="status" className={styles.hint}>
-                Finish signing in in your browser, then come back to Rumik.
-              </p>
+              <>
+                <p role="status" className={styles.hint}>
+                  Finish signing in in your browser, then come back to Rumik.
+                </p>
+                {authUrl !== null ? (
+                  <>
+                    <p className={styles.hint}>
+                      Wrong browser profile? Paste this link into the right one.
+                    </p>
+                    <CopyLink url={authUrl} label="Copy sign-in link" />
+                  </>
+                ) : null}
+              </>
             ) : null}
             <p className={styles.hint}>Or use your email:</p>
           </div>

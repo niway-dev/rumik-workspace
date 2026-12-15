@@ -253,7 +253,7 @@ export function ServerSessionProvider({
       openSwitcher: () => setSwitcherOpen(true),
       startGoogleSignIn: async () => {
         if (current === null) throw new Error("No server is open.");
-        await startGoogleSignIn({
+        return startGoogleSignIn({
           profile: current.profile,
           authClient: current.auth.authClient as unknown as SocialSignInClient,
           pending,

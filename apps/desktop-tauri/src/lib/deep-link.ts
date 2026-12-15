@@ -227,6 +227,9 @@ export interface SocialSignInClient {
  * Starts the RFC 8252 flow: asks the server for the Google authorization URL (its `state` lives
  * on the server, ours rides in `callbackURL`) and opens it in the system browser, never in the
  * webview. The session arrives later through `rumik://auth/callback`.
+ *
+ * Returns the authorization URL so the sign-in screen can offer it as a copyable link. It is
+ * portable between browser profiles because the OAuth state is kept on the server.
  */
 export async function startGoogleSignIn({
   profile,
@@ -238,7 +241,7 @@ export async function startGoogleSignIn({
   authClient: SocialSignInClient;
   pending: PendingOAuthStore;
   openExternal: (url: string) => Promise<void>;
-}): Promise<void> {
+}): Promise<string> {
   const state = pending.begin(profile.id);
   const callbackUrl = buildAuthCallbackUrl(profile.id, state);
   const result = await authClient.signIn.social({
@@ -256,6 +259,7 @@ export async function startGoogleSignIn({
     );
   }
   await openExternal(url);
+  return url;
 }
 
 // --- One-time token exchange --------------------------------------------------------------------

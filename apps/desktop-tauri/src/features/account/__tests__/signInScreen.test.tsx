@@ -175,6 +175,30 @@ describe("sign-in screen: Continue with Google", () => {
     expect(screen.queryByText(/Create an account on the web/)).not.toBeInTheDocument();
   });
 
+  it("offers a copy button for the sign-in link once the browser is open, for another browser profile", async () => {
+    const url = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
+    // `userEvent.setup()` installs its own clipboard, so spy after it.
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    render(
+      <SignInScreen
+        authClient={{ signIn: emailOnly }}
+        webUrl="https://web.example"
+        onSignedIn={vi.fn()}
+        onGoogleSignIn={async () => url}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Copy sign-in link" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(
+      await screen.findByText("Wrong browser profile? Paste this link into the right one."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy sign-in link" }));
+    expect(writeText).toHaveBeenCalledWith(url);
+  });
+
   it("replaces the finish-in-your-browser hint with the reason when the browser reports a failure", async () => {
     const emailOnly2 = { email: vi.fn(async () => ({ data: {}, error: null })) };
     const clearGoogleFailure = vi.fn();
