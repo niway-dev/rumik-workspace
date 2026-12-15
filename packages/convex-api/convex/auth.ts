@@ -9,9 +9,15 @@ import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
+import { deliverResetPasswordEmail } from "./lib/authEmail";
 import { isGoogleOAuthEnabled, requireAuthEnv } from "./lib/authEnv";
 import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
-import { buildVerificationEmail, createEmailSender, readEmailConfig } from "./lib/email";
+import {
+  EMAIL_TEMPLATE_VALUES,
+  createEmailService,
+  describeEmailFailure,
+  readEmailConfig,
+} from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
@@ -43,7 +49,14 @@ export const createAuth = (
     baseURL: siteUrl,
     trustedOrigins: siteUrl ? [siteUrl, ...DESKTOP_ORIGINS] : [],
     database: authComponent.adapter(ctx),
-    emailAndPassword: { enabled: true, requireEmailVerification: true },
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      // Never rejects: a delivery failure must not reveal that the account exists (a 500 for a
+      // real account vs the neutral 200 for an unknown one). See `deliverResetPasswordEmail`.
+      sendResetPassword: ({ user, url }) =>
+        deliverResetPasswordEmail({ email: user.email, url }, process.env),
+    },
     ...(google
       ? {
           socialProviders: {
@@ -65,7 +78,20 @@ export const createAuth = (
           console.log(`[auth] verification link for ${user.email}: ${url}`);
           return;
         }
-        await createEmailSender(config).send(buildVerificationEmail({ email: user.email, url }));
+        try {
+          const result = await createEmailService(config).sendEmail(
+            EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL,
+            user.email,
+            { url },
+          );
+          if (result.id) {
+            console.log(`[auth] sent verification email via ${config.provider} (id=${result.id})`);
+          }
+        } catch (err) {
+          const { summary, fields } = describeEmailFailure(err);
+          console.error(`[auth] failed to send verification email: ${summary}`, fields);
+          throw err;
+        }
       },
     },
     plugins: [

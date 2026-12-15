@@ -6,17 +6,22 @@ paths:
   - packages/convex-api/convex/convex.config.ts
   - packages/convex-api/convex/auth.config.ts
   - packages/convex-api/convex/auth.ts
+  - packages/convex-api/convex/emailActions.ts
   - packages/convex-api/convex/http.ts
   - packages/convex-api/convex/lib/authEnv.ts
   - packages/convex-api/convex/lib/email.ts
-  - packages/convex-api/convex/emailActions.ts
   - packages/convex-api/convex/lib/errors.ts
   - packages/convex-api/convex/lib/identity.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-client.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/get-auth-session.ts
+  - apps/fullstack-fn-and-convex/src/components/auth/check-email.tsx
+  - apps/fullstack-fn-and-convex/src/components/auth/forgot-password-form.tsx
   - apps/fullstack-fn-and-convex/src/components/auth/google-auth-button.tsx
+  - apps/fullstack-fn-and-convex/src/components/auth/reset-password-form.tsx
   - apps/fullstack-fn-and-convex/src/routes/auth/callback.tsx
+  - apps/fullstack-fn-and-convex/src/routes/auth/forgot-password.tsx
+  - apps/fullstack-fn-and-convex/src/routes/auth/reset-password.tsx
   - apps/fullstack-fn-and-convex/src/routes/api/auth/$.ts
   - apps/fullstack-fn-and-convex/src/routes/__root.tsx
   - apps/fullstack-fn-and-convex/src/router.tsx
@@ -40,8 +45,8 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 
 - `convex.config.ts` installs the Better Auth component with `app.use(betterAuth)`. The component owns its tables, so none are added to `schema.ts`.
 - `auth.config.ts` trusts the component's JWTs through `getAuthConfigProvider()`, which makes a `customJwt` provider. Convex passes the token's claims through verbatim as the identity's fields, with no renaming. It reads only `CONVEX_SITE_URL`, which Convex sets on every deployment.
-- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, the verification mail (sent through the email adapter, or logged as before when `EMAIL_PROVIDER` is unset or `none`), and the `convex` plugin. The plugin's `definePayload` is `jwtPayloadFromUser` (in `lib/identity.ts`), which writes `email`, `emailVerified` and `name` into the JWT.
-- `lib/email.ts` is the outbound email adapter: `readEmailConfig(env)` validates `EMAIL_PROVIDER` (`none | cloudflare | resend`) and its variables, `createEmailSender(config, fetch)` sends through Cloudflare Email Service or Resend (or logs for `none`), and `buildVerificationEmail`, `buildInvitationEmail` and `buildInviteUrl` are the pure message builders. `emailActions.ts` has the internal `sendInvitationEmail` action that `createInvitation` schedules when a real provider is configured, and the owner-only `sendTestEmail` mutation, which schedules a message to the owner's own address.
+- `auth.ts` builds `createAuth(ctx)`: the component's database adapter, email and password with `requireEmailVerification`, `sendResetPassword`, and `sendVerificationEmail` (each dispatched through `EmailService`, or logged to Convex logs when `EMAIL_PROVIDER` is unset or `none`), optional Google OAuth (`socialProviders.google`), and the `convex` plugin. The plugin's `definePayload` is `jwtPayloadFromUser` (in `lib/identity.ts`), which writes `email`, `emailVerified` and `name` into the JWT.
+- `lib/email.ts` implements the Kaipu-style email abstraction inside Convex: `IEmailProvider` (`CloudflareEmailProvider`, `ResendEmailProvider`, `ConsoleEmailProvider`), `EmailService` with typed `EMAIL_TEMPLATE_VALUES` (`verify-email`, `reset-password`, `invitation`, `test-email`), `readEmailConfig(env)` fail-closed validation (`EMAIL_PROVIDER`, `MAIL_FROM`, optional `MAIL_REPLY_TO`, plus provider keys), and PII-safe `EmailSendError` / `describeEmailFailure`. `CloudflareEmailProvider` translates RFC 5322 `"Name <addr>"` senders to Cloudflare Email Service's REST `{ address, name }` shape, sends `reply_to`, returns `result.message_id`, and rejects silent `permanent_bounces` / `suppressed_recipients`. `emailActions.ts` has the internal `sendInvitationEmail` action that `createInvitation` schedules when a real provider is configured, and the owner-only `sendTestEmail` mutation, which schedules a message to the owner's own address.
 - `http.ts` serves the Better Auth routes with `authComponent.registerRoutes(http, createAuth)`; they live on the deployment's `.convex.site` host.
 - `lib/identity.ts` has `jwtPayloadFromUser`, a pure function from the Better Auth user to the JWT claims, and `verifiedIdentityFrom`, a pure function over a Convex `UserIdentity`, and `requireVerifiedIdentity(ctx)`, which feeds it `ctx.auth.getUserIdentity()`. `verifiedIdentityFrom` is the only code that reads `emailVerified`, and only the camel-case name. It throws `UNAUTHENTICATED` for no identity, for `emailVerified` not `true` and for no `email`, and returns the email lowercased with `name ?? null`.
 - `lib/errors.ts` has `appError(code, message)`, which returns a `ConvexError({ code, message })`. Only `UNAUTHENTICATED` is defined so far.
@@ -52,7 +57,7 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 - `lib/auth/auth-client.ts` uses `convexClient()` from `@convex-dev/better-auth/client/plugins`. `RootDocument` wraps the app in `ConvexBetterAuthProvider` with `initialToken` from the route context, which gives the browser Convex client its auth token.
 - `router.tsx` creates the `ConvexQueryClient` with `expectAuth: true`.
 - `useSignOut` (`hooks/use-session.ts`) ends on `/auth/login`. The `_authenticated` route also redirects a signed-out visitor there, so both navigations agree.
-- The sign-up form tells the user to check their email, and stays on the page. The sign-in form shows the server message on any failure, including the `403` for an unverified email.
+- After sign-up, `CheckEmail` prompts the user to verify their email, offers a Gmail shortcut when applicable, and provides a 60-second rate-limited "Resend verification email" button (`authClient.sendVerificationEmail`). On sign-in, an unverified-email `403` surfaces the same resend control inline so users are never trapped. Password recovery runs through `/auth/forgot-password` (`authClient.requestPasswordReset`, enumeration-safe) and `/auth/reset-password` (`authClient.resetPassword`).
 
 ## Setup
 
@@ -64,13 +69,14 @@ bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 # Optional — enables "Continue with Google" (stored in Infisical /auth with tag rumik-api):
 bunx convex env set GOOGLE_CLIENT_ID "<client-id>.apps.googleusercontent.com"
 bunx convex env set GOOGLE_CLIENT_SECRET "<client-secret>"
-# Optional — real outbound email (verification and invitations); unset or "none" logs instead.
-# Cloudflare Email Service (folder /auth, tag rumik-api):
-bunx convex env set EMAIL_PROVIDER cloudflare
-bunx convex env set MAIL_FROM "Rumik <no-reply@your-domain>"
-bunx convex env set CF_ACCOUNT_ID "<account-id>"
-bunx convex env set CF_EMAIL_API_TOKEN "<api-token>"
-# Or Resend: EMAIL_PROVIDER resend, MAIL_FROM, RESEND_API_KEY.
+# Optional — real outbound email (verification, password reset, and invitations); unset or "none" logs instead.
+# Resend (active initial provider on Niway's verified updates.niway.dev domain; Infisical /auth, tag rumik-api):
+bunx convex env set EMAIL_PROVIDER resend
+bunx convex env set MAIL_FROM "Rumik Workspace <noreply@updates.niway.dev>"
+bunx convex env set MAIL_REPLY_TO "contacto@niway.dev"
+bunx convex env set RESEND_API_KEY "<re_...>"
+# Or Cloudflare Email Service (once Workers Paid + Email Sending domain onboarding are active):
+# EMAIL_PROVIDER=cloudflare, MAIL_FROM, CF_ACCOUNT_ID, CF_EMAIL_API_TOKEN.
 ```
 
 After setting the provider, the workspace owner can call `emailActions:sendTestEmail` (with the workspace id) to send a test message to their own address.

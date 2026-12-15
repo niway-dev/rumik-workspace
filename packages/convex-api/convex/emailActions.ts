@@ -6,9 +6,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 import {
-  buildInvitationEmail,
+  EMAIL_TEMPLATE_VALUES,
   buildInviteUrl,
-  createEmailSender,
+  createEmailService,
+  describeEmailFailure,
   readEmailConfig,
   type EmailMessage,
 } from "./lib/email";
@@ -45,14 +46,25 @@ export const sendInvitationEmail = internalAction({
     });
     if (!deliverable) return;
     // Until the multi-server `/join` page exists, every invitation is the web app's own page.
-    const message = buildInvitationEmail({
-      workspaceName: args.workspaceName,
-      inviterName: args.inviterName,
-      role: args.role,
-      recipientEmail: args.recipientEmail,
-      inviteUrl: buildInviteUrl({ siteUrl, token: args.token }),
-    });
-    await createEmailSender(config).send(message);
+    try {
+      const result = await createEmailService(config).sendEmail(
+        EMAIL_TEMPLATE_VALUES.INVITATION,
+        args.recipientEmail,
+        {
+          workspaceName: args.workspaceName,
+          inviterName: args.inviterName,
+          role: args.role,
+          inviteUrl: buildInviteUrl({ siteUrl, token: args.token }),
+        },
+      );
+      if (result.id) {
+        console.log(`[email] sent invitation email via ${config.provider} (id=${result.id})`);
+      }
+    } catch (err) {
+      const { summary, fields } = describeEmailFailure(err);
+      console.error(`[email] failed to send invitation email: ${summary}`, fields);
+      throw err;
+    }
   },
 });
 
@@ -60,8 +72,21 @@ export const sendInvitationEmail = internalAction({
 export const sendMessage = internalAction({
   args: { to: v.string(), subject: v.string(), text: v.string() },
   handler: async (_ctx, args) => {
+    const config = readEmailConfig(process.env);
     const message: EmailMessage = { to: args.to, subject: args.subject, text: args.text };
-    await createEmailSender(readEmailConfig(process.env)).send(message);
+    try {
+      const result = await createEmailService(config).sendRaw(
+        message,
+        EMAIL_TEMPLATE_VALUES.TEST_EMAIL,
+      );
+      if (result.id) {
+        console.log(`[email] sent test email via ${config.provider} (id=${result.id})`);
+      }
+    } catch (err) {
+      const { summary, fields } = describeEmailFailure(err);
+      console.error(`[email] failed to send test email: ${summary}`, fields);
+      throw err;
+    }
   },
 });
 
