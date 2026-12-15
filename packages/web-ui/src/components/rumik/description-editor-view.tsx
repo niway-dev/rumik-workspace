@@ -1,10 +1,29 @@
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type Ref,
+} from "react";
 import { editorExtensions } from "@rumik/markdown";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
+import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
+import { DocsInteractions, getSuggestionController } from "./docs/editor-interactions";
+import { pasteLiteral, pasteMarkdown } from "./docs/editor-markdown-paste";
+import {
+  createCommandProvider,
+  EditorSuggestionPopup,
+  useEditorSuggestions,
+  type SuggestionProvider,
+} from "./docs/editor-suggestions";
+import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -56,6 +75,18 @@ const styles = stylex.create({
     position: "absolute",
     width: "2px",
   },
+  // The empty-page hint is an overlay of this view, never a node of the document: it sits on the
+  // first line, takes no pointer event and is gone as soon as there is anything to read.
+  hint: {
+    color: v5.ink3,
+    left: 0,
+    margin: 0,
+    pointerEvents: "none",
+    position: "absolute",
+    right: 0,
+    top: 0,
+    userSelect: "none",
+  },
   notice: {
     alignItems: "center",
     color: v5.ink2,
@@ -69,6 +100,46 @@ const styles = stylex.create({
 
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+
+/** The `/` menu: the only one the Docs page opens until a host supplies more (`editorMenus`). */
+const COMMAND_TRIGGER = defaultTriggers().filter((trigger) => trigger.id === "command");
+
+/** How long a Paste as Markdown shortcut stays armed for the paste event that follows it. */
+const MARKDOWN_PASTE_WINDOW_MS = 1500;
+
+/** The shortcut that pastes the clipboard as Markdown, in the words of this platform. */
+function markdownPasteShortcut(): string {
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform ?? "");
+  return mac ? "⌘⇧V" : "Ctrl+Shift+V";
+}
+
+/**
+ * What a host adds to the Docs page menus (`presentation="page"`). The page opens the `/` command
+ * menu by itself; `@`, `#` and `[[` need a trigger here and a provider that answers it, so a
+ * feature that owns documents, tags or people plugs in without this view knowing about it:
+ *
+ *   editorMenus={{
+ *     triggers: defaultTriggers().filter((trigger) => trigger.id !== "command"),
+ *     providers: [documentProvider, tagProvider],
+ *     commandActions: { "link-document": ..., "new-document": ... },
+ *   }}
+ *
+ * Pass a stable object (memoize it). `triggers` is read when the editor is created and again when
+ * the set of trigger ids changes; the other fields are read on every render.
+ */
+export type DescriptionEditorMenus = {
+  /** Triggers to open besides `/`. Their ids must be served by a provider. */
+  triggers?: readonly TriggerDefinition[];
+  /** Item sources for those triggers (or extra ones for `command`). */
+  providers?: readonly SuggestionProvider[];
+  /** Handlers for the `/` entries that need another surface; an entry without one stays hidden. */
+  commandActions?: EditorCommandActions;
+  /** Localized names, descriptions and search aliases of the `/` entries. */
+  commandLabels?: EditorCommandLabels;
+};
+
+/** A Markdown paste that changed nothing, with the text the member may still paste as it is. */
+type PasteIssue = { text: string; reason: string };
 
 /** The stored body of one issue. */
 export type DescriptionBody = { rev: number; content: unknown };
@@ -182,6 +253,8 @@ export type DescriptionEditorViewProps = {
    * after every change of the document (typing, undo, a remote step), never for a selection move.
    */
   onOutlineChange?: (outline: DocOutlineEntry[]) => void;
+  /** Optional, `page` only. Plugs more menus (`@`, `#`, `[[`) into the editor; see {@link DescriptionEditorMenus}. */
+  editorMenus?: DescriptionEditorMenus;
 };
 
 /**
@@ -206,6 +279,7 @@ export function DescriptionEditorView({
   onResolveGhostLink,
   presentation = "field",
   onOutlineChange,
+  editorMenus,
 }: DescriptionEditorViewProps) {
   const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
@@ -229,9 +303,23 @@ export function DescriptionEditorView({
   onDirtyChangeRef.current = onDirtyChange;
   // `useEditor` keeps the callbacks of its first render, so it calls through this ref.
   const updated = useRef<() => void>(() => {});
+  // Same reason: the paste handler is read once, so it calls through this ref.
+  const pasted = useRef<(event: ClipboardEvent) => boolean>(() => false);
+  // When Paste as Markdown was last asked for (`0`: not asked): the paste that follows is Markdown.
+  const markdownAskedAt = useRef(0);
+  const [pasteIssue, setPasteIssue] = useState<PasteIssue | null>(null);
 
   const editor = useEditor({
-    extensions: editorExtensions,
+    // The issue description stays the stock schema. Only the Docs page gets the typing rules,
+    // keyboard menu and trigger detection.
+    extensions: page
+      ? [
+          ...editorExtensions,
+          DocsInteractions.configure({
+            triggers: [...COMMAND_TRIGGER, ...(editorMenus?.triggers ?? [])],
+          }),
+        ]
+      : editorExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
     content: EMPTY_DOC,
@@ -242,6 +330,7 @@ export function DescriptionEditorView({
         "aria-label": ariaLabel,
         ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
       },
+      handlePaste: (_view, event) => pasted.current(event),
     },
     onUpdate: () => updated.current(),
   });
@@ -306,6 +395,9 @@ export function DescriptionEditorView({
     // step either, so the first undo cannot return to the empty document the editor held before
     // the body arrived, and after a reload it cannot bring back the text that was discarded
     // (the replaced range drops the older steps). The first load and a reload share this transaction.
+    // A replaced document ends any open menu and any paste offer that belonged to the old one.
+    getSuggestionController(editor)?.reset();
+    setPasteIssue(null);
     editor
       .chain()
       .setMeta("addToHistory", false)
@@ -585,6 +677,102 @@ export function DescriptionEditorView({
     };
   }, [editor, page]);
 
+  // The keyboard menus of the Docs page. `/` is built in; a host adds the rest (`editorMenus`).
+  // The hook leaves the field presentation alone: it gets no editor, so no menu ever opens there.
+  const commandActions = editorMenus?.commandActions;
+  const commandLabels = editorMenus?.commandLabels;
+  const extraProviders = editorMenus?.providers;
+  const providers = useMemo(
+    () => [
+      createCommandProvider({ actions: commandActions, labels: commandLabels }),
+      ...(extraProviders ?? []),
+    ],
+    [commandActions, commandLabels, extraProviders],
+  );
+  const menu = useEditorSuggestions(page ? editor : null, providers);
+  // A host that changes which menus exist after the editor was created.
+  const extraTriggers = editorMenus?.triggers;
+  const triggerKey = extraTriggers?.map((trigger) => trigger.id).join("|") ?? "";
+  useEffect(() => {
+    if (!page) return;
+    getSuggestionController(editor)?.setTriggers([...COMMAND_TRIGGER, ...(extraTriggers ?? [])]);
+    // `triggerKey` stands for the ids of `extraTriggers`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, page, triggerKey]);
+
+  // The empty-page hint: shown while an editable page holds nothing, and gone with the first
+  // character, block or pasted line. Reading `isEmpty` after every transaction also covers undo,
+  // a remote step and a reload.
+  const hintId = useId();
+  const [empty, setEmpty] = useState(false);
+  useEffect(() => {
+    if (!page || editor === null) return;
+    const target: Editor = editor;
+    const sync = () => setEmpty(target.isEmpty);
+    sync();
+    target.on("transaction", sync);
+    return () => {
+      target.off("transaction", sync);
+    };
+  }, [editor, page]);
+  const hintVisible = page && ready && !readOnly && empty;
+  useEffect(() => {
+    if (editor === null || !hintVisible) return;
+    const dom = editor.view.dom;
+    dom.setAttribute("aria-describedby", hintId);
+    return () => dom.removeAttribute("aria-describedby");
+  }, [editor, hintVisible, hintId]);
+
+  // Paste as Markdown is explicit: Ctrl+Shift+V (⌘⇧V on a Mac) arms it for the paste that follows.
+  // An ordinary paste keeps the browser and Tiptap behavior. The whole fragment is parsed before
+  // the selection is touched, so an unsupported construct changes nothing and offers the text as is.
+  const askMarkdownPaste = (
+    event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "key">,
+  ) => {
+    if (!page || readOnlyRef.current) return;
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v") {
+      markdownAskedAt.current = Date.now();
+    }
+  };
+  pasted.current = (event) => {
+    const asked = Date.now() - markdownAskedAt.current < MARKDOWN_PASTE_WINDOW_MS;
+    markdownAskedAt.current = 0;
+    if (!page || !asked || editor === null || !editor.isEditable) return false;
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    if (text === "") return false;
+    const result = pasteMarkdown(editor, text);
+    switch (result.status) {
+      case "inserted":
+        setPasteIssue(null);
+        if (result.ignoredFrontmatter) {
+          onNotify(
+            `The front matter was not applied: it never changes the ${noun}'s title, tags or access.`,
+            "info",
+          );
+        }
+        return true;
+      case "unsupported":
+        setPasteIssue({
+          text,
+          reason: `This Markdown uses ${result.construct} (line ${result.line}), which the editor cannot show.`,
+        });
+        return true;
+      case "rejected":
+        setPasteIssue({ text, reason: "The editor could not take this Markdown." });
+        return true;
+      case "too-large":
+        onNotify("That is too large to paste as Markdown (512 KiB at most).", "error");
+        return true;
+      default:
+        // Nothing to paste: leave the browser's own paste alone.
+        return false;
+    }
+  };
+  const pasteAsText = () => {
+    if (editor === null || pasteIssue === null) return;
+    if (pasteLiteral(editor, pasteIssue.text)) setPasteIssue(null);
+  };
+
   // A click below the last line, in the blank part of the page, puts the caret at the end. The
   // schema's trailing paragraph keeps a place to type after a closing table or rule. Focusing alone
   // changes nothing, so a body is only saved once it was edited.
@@ -623,6 +811,9 @@ export function DescriptionEditorView({
           onPageClick(event);
         }}
         onKeyDown={(event) => {
+          askMarkdownPaste(event);
+          // An open menu used the Escape itself (the editor already prevented it): the field stays.
+          if (event.defaultPrevented) return;
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
           if (event.key !== "Escape") return;
           event.preventDefault();
@@ -630,6 +821,11 @@ export function DescriptionEditorView({
         }}
       >
         <EditorContent editor={editor} />
+        {hintVisible ? (
+          <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
+            Type / for commands, or paste Markdown with {markdownPasteShortcut()}
+          </p>
+        ) : null}
         {page && cue !== null ? (
           <span
             aria-hidden="true"
@@ -639,6 +835,18 @@ export function DescriptionEditorView({
           />
         ) : null}
       </div>
+      {page ? <EditorSuggestionPopup menu={menu} /> : null}
+      {pasteIssue !== null ? (
+        <p role="alert" {...stylex.props(styles.notice)}>
+          {pasteIssue.reason} Nothing was pasted.
+          <Button size="sm" variant="outline" onClick={pasteAsText}>
+            Paste as text
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setPasteIssue(null)}>
+            Dismiss
+          </Button>
+        </p>
+      ) : null}
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
           Someone changed this {noun}. Reload it to see their version.
