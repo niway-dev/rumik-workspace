@@ -202,6 +202,21 @@ export type {
   DocumentSourcePosition,
   GhostResolution,
 } from "./components/rumik/docs/editor-document-links";
+export {
+  docsInScopes,
+  memberDirectoryOf,
+  tagFilterDocIds,
+  tagFilterLabel,
+  useDocsEditorMenus,
+  WEB_LINK_LABELS,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type {
+  DocsEditorMenusHost,
+  ReplicaMemberRow,
+  TagFilter,
+  UseDocsEditorMenusOptions,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type { DescriptionEditorMenus } from "./components/rumik/description-editor-view";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";

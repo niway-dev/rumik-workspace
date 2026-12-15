@@ -32,6 +32,11 @@ import {
   OrphanedDraftsNotice,
   type KnowledgeBankRow,
   type DocumentLinkInput,
+  type TagFilter,
+  docsInScopes,
+  tagFilterDocIds,
+  tagFilterLabel,
+  useDocsEditorMenus,
   useDocumentLinks,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -91,6 +96,24 @@ const styles = stylex.create({
     width: "100%",
   },
   note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  tagFilter: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12.5px",
+    gap: "8px",
+    marginBottom: "10px",
+  },
+  tagFilterClear: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: v5.ink,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12.5px",
+    padding: 0,
+    textDecorationLine: "underline",
+  },
   publishRow: {
     alignItems: "center",
     color: v5.ink2,
@@ -134,6 +157,8 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [sharingFor, setSharingFor] = useState<string | null>(null);
+  // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
+  const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
   const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
 
   const docQuery = useQuery(
@@ -316,6 +341,8 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       ) : search.tab === "table" ? (
         <TableHost
           explorer={explorer}
+          tagFilter={tagFilter}
+          onClearTagFilter={() => setTagFilter(null)}
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         />
       ) : search.doc === undefined ? (
@@ -338,6 +365,10 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           doc={doc}
           explorer={explorer}
           onOpenDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+          onTagFilter={(filter) => {
+            setTagFilter(filter);
+            void goDocs({ doc: search.doc, tab: "table" });
+          }}
           inspectorOpen={inspectorOpen}
           online={online}
           rev={rev}
@@ -454,9 +485,14 @@ function ShareHost(props: {
 
 function TableHost({
   explorer,
+  tagFilter,
+  onClearTagFilter,
   onOpen,
 }: {
   explorer: ReturnType<typeof useDocsExplorer>;
+  /** Show only the readable docs that carry this tag (manual, or typed in the clicked doc). */
+  tagFilter: TagFilter | null;
+  onClearTagFilter(): void;
   onOpen(docId: string): void;
 }) {
   const [query, setQuery] = useState("");
@@ -476,8 +512,13 @@ function TableHost({
           ? "My draft"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
     const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    const tagged =
+      tagFilter === null
+        ? null
+        : tagFilterDocIds(docsInScopes(explorer.docs, explorer.sections), tagFilter);
     const own = explorer.docs
       .filter((entry) => scopes.has(entry.scopeKey))
+      .filter((entry) => tagged === null || tagged.has(entry.id))
       .filter((entry) => matching === null || matching.has(entry.id))
       .map(
         (entry): KnowledgeBankRow => ({
@@ -496,7 +537,8 @@ function TableHost({
     // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
     const seen = new Set(own.map((row) => row.id));
     const shownTeams = new Set(explorer.teams.map((team) => team.id));
-    const shared = explorer.grants
+    // A shared row carries no tags of its own, so a tag filter leaves it out.
+    const shared = (tagFilter === null ? explorer.grants : [])
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
       .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
@@ -515,9 +557,19 @@ function TableHost({
     return [...own, ...shared]
       .filter((row) => status === "" || row.status === status)
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  }, [explorer, hits, members, query, status]);
+  }, [explorer, hits, members, query, status, tagFilter]);
   return (
     <div {...stylex.props(styles.main)}>
+      {tagFilter === null ? null : (
+        <p {...stylex.props(styles.tagFilter)} role="status">
+          <span>
+            Docs tagged <strong>{tagFilterLabel(tagFilter)}</strong>
+          </span>
+          <button type="button" onClick={onClearTagFilter} {...stylex.props(styles.tagFilterClear)}>
+            Clear filter
+          </button>
+        </p>
+      )}
       <KnowledgeBankTable
         rows={rows}
         query={query}
@@ -536,6 +588,7 @@ function DocEditor({
   doc,
   explorer,
   onOpenDoc,
+  onTagFilter,
   inspectorOpen,
   online,
   rev,
@@ -554,6 +607,8 @@ function DocEditor({
   explorer: ReturnType<typeof useDocsExplorer>;
   /** Opens a doc in this Docs workspace (a link target, or the recovery link of a failed link). */
   onOpenDoc(docId: string): void;
+  /** A writer clicked `#tag`: show the readable docs that carry it. */
+  onTagFilter(filter: TagFilter): void;
   inspectorOpen: boolean;
   /** Online once the typed text was written into the draft: `useSettledOnline` of the screen. */
   online: boolean;
@@ -728,6 +783,17 @@ function DocEditor({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [doc.id, doc.scopeKey, doc.folderId, explorer],
   );
+  // `#` tags, `@` people and the `/` Web link, from what the replica already holds.
+  const tagDocs = useMemo(
+    () => (explorer.state === "ready" ? docsInScopes(explorer.docs, explorer.sections) : undefined),
+    [explorer],
+  );
+  const menus = useDocsEditorMenus({
+    docId: doc.id,
+    members,
+    docs: tagDocs,
+    onTagFilter,
+  });
   const links = useDocumentLinks({
     input: linkInput,
     ready: explorer.state === "ready",
@@ -868,6 +934,7 @@ function DocEditor({
             readOnly={readOnlyBody}
             onResolveGhostLink={canWrite && !readOnlyBody ? links.resolveGhostLink : undefined}
             {...links.viewProps}
+            editorMenus={menus.editorMenus}
             editorHandleRef={handle}
             onCollabPort={setPort}
             collab={{
@@ -938,6 +1005,7 @@ function DocEditor({
             }}
           />
           {links.dialog}
+          {menus.dialog}
         </div>
       </div>
       {inspectorOpen ? (

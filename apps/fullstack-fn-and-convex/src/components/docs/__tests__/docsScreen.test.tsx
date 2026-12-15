@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +28,26 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
-vi.mock("@/lib/docs/use-docs-navigate", () => ({ useDocsNavigate: () => vi.fn() }));
+// Navigation is steered by the test: a click on a tag asks the screen to open the Knowledge bank.
+const nav = vi.hoisted(() => {
+  const state = {
+    go: null as null | ((next: { doc?: string; tab: "editor" | "table" }) => void),
+    onTagFilter: null as null | ((filter: { tag: string; docId: string }) => void),
+  };
+  return { state, goDocs: (next: { doc?: string; tab: "editor" | "table" }) => state.go?.(next) };
+});
+vi.mock("@/lib/docs/use-docs-navigate", () => ({ useDocsNavigate: () => nav.goDocs }));
+// The editor view's tag-click hookup is a separate change: the test fires the click's callback.
+vi.mock("@rumik/web-ui", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/web-ui")>();
+  return {
+    ...original,
+    useDocsEditorMenus: (options: Parameters<typeof original.useDocsEditorMenus>[0]) => {
+      nav.state.onTagFilter = options.onTagFilter;
+      return original.useDocsEditorMenus(options);
+    },
+  };
+});
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => {
@@ -426,3 +446,144 @@ describe("DocsScreen: live editing labels", () => {
     expect(screen.queryByText(/^Confluence/)).not.toBeInTheDocument();
   });
 });
+
+describe("DocsScreen: tags, people and web links (AC7, AC8)", () => {
+  const emptyBody = { type: "doc", content: [{ type: "paragraph" }] };
+  const docRow = (id: string, number: number, scope: string, title: string, extra = {}) =>
+    row("docs", id, scope, {
+      number,
+      title,
+      status: "published",
+      ownerMemberId: "m1",
+      tags: [],
+      ...extra,
+    });
+
+  async function seededMenus() {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [], "user:m1");
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+        row("members", "m1", "ws", { displayName: "Ana Ruiz", status: "active", role: "admin" }),
+        row("members", "m2", "ws", { displayName: "Ana Gone", status: "removed" }),
+        row("members", "m3", "ws", { displayName: "Ana Paused", status: "suspended" }),
+        docRow("d1", 1, TEAM_SCOPE, "Runbook", { tags: ["Launch"] }),
+        docRow("d2", 2, TEAM_SCOPE, "Launch checklist", { tags: ["launch", "infra"] }),
+        docRow("d3", 3, "user:m1", "Private notes", { status: "draft", tags: ["mine"] }),
+        docRow("d4", 4, TEAM_SCOPE, "Retired", { tags: ["retired"], archivedAt: 9 }),
+        // A team the member has not joined: its rows never reach the replica's warm scopes.
+        docRow("d5", 5, "team:0190a000-0000-7000-8000-000000000002", "Ops secrets", {
+          tags: ["secret"],
+        }),
+      ],
+      deletes: [],
+    });
+    return store;
+  }
+
+  const typeInto = async (keys: string) => {
+    const user = userEvent.setup();
+    await user.click(await editableBody());
+    await user.keyboard(keys);
+    return user;
+  };
+
+  it("offers only members the replica holds as active, and inserts the stable link", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("@Ana");
+
+    const option = await screen.findByRole("option", { name: /Ana Ruiz/ });
+    const list = option.closest('[role="listbox"]') as HTMLElement;
+    expect(within(list).queryByRole("option", { name: /Ana (Gone|Paused)/ })).toBeNull();
+    expect(list.textContent).not.toMatch(/Gone|Paused|@\w+\.(com|dev)/);
+
+    await user.click(option);
+    const link = await waitFor(() => {
+      const found = await_editor().querySelector('a[href*="mention.rumik.invalid"]');
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    // The stored text is neutral; the name is painted at view time (c1c546f).
+    expect(link.textContent).toBe("@member");
+    expect(link.getAttribute("href")).toContain("/v1/member/m1");
+  });
+
+  it("suggests tags only from docs the viewer can read, never archived or unjoined ones", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("#");
+    await user.keyboard("l");
+    const launch = await screen.findByRole("option", { name: /#launch/i });
+    const list = launch.closest('[role="listbox"]') as HTMLElement;
+    expect(list.textContent).not.toMatch(/secret|retired/i);
+
+    await user.keyboard("{Backspace}se");
+    const fresh = await screen.findByRole("option", { name: /New tag “se”/ });
+    expect(fresh.closest('[role="listbox"]')!.textContent).not.toMatch(/#secret/);
+  });
+
+  it("names the external URL action Web link and inserts a validated link", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("/link");
+
+    const web = await screen.findByRole("option", { name: /Web link/ });
+    expect(screen.getByRole("option", { name: /Link to document/ })).toBeInTheDocument();
+    await user.click(web);
+    await new Promise((r) => setTimeout(r, 300));
+    console.log("DEBUG2", document.body.innerHTML.slice(-1500), await_editor().outerHTML);
+    const address = await screen.findByLabelText("Address");
+    await user.type(address, "javascript:alert(1){Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Only http, https and mailto/);
+    await user.clear(address);
+    await user.type(address, "example.com");
+    await user.type(screen.getByLabelText("Text"), "Example{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await_editor().querySelector('a[href="https://example.com"]')?.textContent).toBe(
+      "Example",
+    );
+  });
+
+  it("filters the Knowledge bank by a clicked tag over readable docs, then clears", async () => {
+    const store = await seededMenus();
+    function Harness() {
+      const [tab, setTab] = useState<"editor" | "table">("editor");
+      nav.state.go = (next) => setTab(next.tab);
+      return (
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab }}
+        />
+      );
+    }
+    renderInSync(<Harness />, store);
+    await editableBody();
+
+    act(() => nav.state.onTagFilter?.({ tag: "launch", docId: "d1" }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #launch");
+    expect(within(table).getByText("Runbook")).toBeInTheDocument();
+    expect(within(table).getByText("Launch checklist")).toBeInTheDocument();
+    for (const hidden of ["Private notes", "Retired", "Ops secrets"]) {
+      expect(within(table).queryByText(hidden)).not.toBeInTheDocument();
+    }
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(within(await screen.findByRole("table")).getByText("Private notes")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+// The dialog of another test may still hold the page inert: look the editor up by its label.
+function await_editor() {
+  return document.querySelector<HTMLElement>('[aria-label="Doc body"]')!;
+}

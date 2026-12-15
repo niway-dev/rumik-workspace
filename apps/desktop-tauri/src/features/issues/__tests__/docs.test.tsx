@@ -9,6 +9,21 @@ vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
 }));
 
+// The editor view's tag-click hookup is a separate change: the test fires the click's callback.
+const menus = vi.hoisted(() => ({
+  onTagFilter: null as null | ((filter: { tag: string; docId: string }) => void),
+}));
+vi.mock("@rumik/web-ui", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/web-ui")>();
+  return {
+    ...original,
+    useDocsEditorMenus: (options: Parameters<typeof original.useDocsEditorMenus>[0]) => {
+      menus.onTagFilter = options.onTagFilter;
+      return original.useDocsEditorMenus(options);
+    },
+  };
+});
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
@@ -363,5 +378,115 @@ describe("ghost links on the desktop (AC13)", () => {
 
     expect(mutation).not.toHaveBeenCalled();
     expect(ghost()).toHaveAttribute("data-kind", "ghost");
+  });
+});
+
+describe("tags, people and web links in the desktop editor (AC7, AC8)", () => {
+  const MENTION_HOST = "mention.rumik.invalid";
+  const emptyBody = { type: "doc", content: [{ type: "paragraph" }] };
+  const seedMenus = () =>
+    seedStore({
+      scopes: ["ws", "team:t1", USER_SCOPE],
+      rows: [
+        ...ROWS,
+        row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+        row("members", "m3", "ws", { displayName: "Grace Gone", status: "removed" }),
+        row("members", "m4", "ws", { displayName: "Grace Paused", status: "suspended" }),
+        doc("d1", 1, "ws", "Onboarding", { tags: ["Launch"] }),
+        doc("d2", 2, "team:t1", "Engineering runbook", { tags: ["launch", "infra"] }),
+        doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft", tags: ["mine"] }),
+        doc("d4", 4, "ws", "Retired", { tags: ["retired"], archivedAt: 9 }),
+        // A team the member has not joined: its rows are not in the replica's warm scopes.
+        doc("d5", 5, "team:t2", "Ops secrets", { tags: ["secret"] }),
+      ],
+    });
+
+  it("offers only members the replica lets this viewer mention, and inserts the stable link", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+
+    await user.click(editor);
+    await user.keyboard("@Gra");
+
+    const grace = await screen.findByRole("option", { name: /Grace Hopper/ });
+    const list = grace.closest('[role="listbox"]') as HTMLElement;
+    expect(within(list).queryByRole("option", { name: /Grace (Gone|Paused)/ })).toBeNull();
+    expect(screen.queryByText(/Grace Gone|Grace Paused/)).not.toBeInTheDocument();
+    expect(list.textContent).not.toMatch(/@[\w.]+\.(com|dev)/);
+
+    await user.click(grace);
+    const link = await waitFor(() => {
+      const found = editor.querySelector(`a[href*="${MENTION_HOST}"]`);
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    // The stored text is neutral; the name is painted at view time (c1c546f).
+    expect(link.textContent).toBe("@member");
+    expect(link.getAttribute("href")).toContain("/v1/member/m2");
+  });
+
+  it("suggests tags only from docs the viewer can read, not archived or unjoined ones", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+    await user.click(editor);
+
+    await user.keyboard("#");
+    await user.keyboard("l");
+    const launch = await screen.findByRole("option", { name: /#launch/i });
+    const list = launch.closest('[role="listbox"]') as HTMLElement;
+    expect(list.textContent).not.toMatch(/secret|retired/i);
+    expect(within(list).queryByRole("option", { name: /#mine/ })).not.toBeInTheDocument();
+
+    // A tag only an unjoined team or an archived doc carries is just a new value.
+    await user.keyboard("{Backspace}se");
+    const secret = await screen.findByRole("option", { name: /New tag “se”/ });
+    expect(secret.closest('[role="listbox"]')!.textContent).not.toMatch(/#secret/);
+  });
+
+  it("names the external URL action Web link and keeps Link to document apart", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+    await user.click(editor);
+
+    await user.keyboard("/link");
+
+    const web = await screen.findByRole("option", { name: /Web link/ });
+    expect(screen.getByRole("option", { name: /Link to document/ })).toBeInTheDocument();
+    await user.click(web);
+    const address = await screen.findByLabelText("Address");
+    await user.type(address, "javascript:alert(1){Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Only http, https and mailto/);
+    await user.clear(address);
+    await user.type(address, "example.com");
+    await user.type(screen.getByLabelText("Text"), "Example{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const link = editor.querySelector('a[href="https://example.com"]');
+    expect(link?.textContent).toBe("Example");
+  });
+
+  it("filters the Knowledge bank by a clicked tag over readable docs only, then clears", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedMenus(), live });
+    await openOnboarding(user);
+
+    act(() => menus.onTagFilter?.({ tag: "launch", docId: "d1" }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #launch");
+    expect(within(table).getByText("Onboarding")).toBeInTheDocument();
+    expect(within(table).getByText("Engineering runbook")).toBeInTheDocument();
+    expect(within(table).queryByText("Private notes")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Retired")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Ops secrets")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(within(await screen.findByRole("table")).getByText("Private notes")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
