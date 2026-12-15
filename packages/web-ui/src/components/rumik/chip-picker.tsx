@@ -11,6 +11,9 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 
+// Inline, because the vendored popup pins min-width to the anchor through its own class.
+const POPUP_STYLE = { minWidth: "220px" } as const;
+
 const styles = stylex.create({
   trigger: {
     alignItems: "center",
@@ -28,6 +31,11 @@ const styles = stylex.create({
     fontSize: "12px",
     gap: "6px",
     height: "26px",
+    // The vendored trigger is an icon pinned inside an input (absolute, centred): undo that here.
+    insetInlineEnd: "auto",
+    position: "relative",
+    top: "auto",
+    transform: "none",
     maxWidth: "220px",
     outline: "none",
     paddingInline: "8px",
@@ -37,7 +45,6 @@ const styles = stylex.create({
   triggerSet: { color: v5.ink },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
-  popup: { minWidth: "220px" },
   search: { fontSize: "12.5px" },
   option: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
 });
@@ -107,7 +114,7 @@ export function ChipPicker(props: ChipPickerProps) {
   }
 
   const list = (
-    <ComboboxContent className={stylex.props(styles.popup).className ?? ""}>
+    <ComboboxContent style={POPUP_STYLE}>
       <ComboboxInput
         showTrigger={false}
         placeholder={searchPlaceholder ?? `${label}…`}
@@ -150,6 +157,7 @@ export function ChipPicker(props: ChipPickerProps) {
     return (
       <Combobox
         multiple
+        autoHighlight
         items={items}
         value={props.value}
         itemToStringLabel={labelOf}
@@ -162,6 +170,8 @@ export function ChipPicker(props: ChipPickerProps) {
   }
   return (
     <Combobox
+      // Highlight the first match while filtering, so Enter alone picks it.
+      autoHighlight
       items={items}
       value={props.value}
       itemToStringLabel={labelOf}

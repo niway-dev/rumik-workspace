@@ -4,6 +4,10 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "../ui/combobox";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 
+// Inline (the vendored item forwards `style` as is): it keeps room on the right for a check mark
+// that a command never shows.
+const ROW_STYLE = { paddingInlineEnd: "0.5rem" } as const;
+
 const styles = stylex.create({
   content: {
     gap: 0,
@@ -34,7 +38,9 @@ const styles = stylex.create({
     height: "44px",
     paddingInline: "14px",
   },
-  body: { maxHeight: "min(420px, 60vh)", overflowY: "auto", paddingBlock: "6px" },
+  // A fixed height, not a max: the dialog is centred, so a list that shrinks while filtering would
+  // move the search field under the user's eyes.
+  body: { height: "min(380px, 60vh)", overflowY: "auto", paddingBlock: "6px" },
   list: { paddingInline: "6px" },
   item: { alignItems: "center", display: "flex", gap: "10px", width: "100%" },
   icon: { color: v5.ink3, display: "inline-flex", flexShrink: 0 },
@@ -186,7 +192,7 @@ function CommandMenuContent({
               const command = byId.get(id);
               if (command === undefined) return null;
               return (
-                <ComboboxItem key={id} value={id}>
+                <ComboboxItem key={id} value={id} style={ROW_STYLE}>
                   <span {...stylex.props(styles.item)}>
                     {command.icon === undefined ? null : (
                       <span aria-hidden {...stylex.props(styles.icon)}>

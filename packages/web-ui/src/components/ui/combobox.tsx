@@ -99,7 +99,8 @@ const styles = stylex.create({
   empty: {
     color: colors.mutedForeground,
     fontSize: "0.875rem",
-    paddingBlock: "1.5rem",
+    // Base UI always renders Empty and fills it only when nothing matches: no gap otherwise.
+    paddingBlock: { default: "1.5rem", ":empty": 0 },
     textAlign: "center",
   },
   groupLabel: {

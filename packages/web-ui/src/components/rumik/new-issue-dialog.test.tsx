@@ -88,13 +88,13 @@ describe("NewIssueDialog project chip", () => {
 });
 
 describe("NewIssueDialog pickers", () => {
-  it("filters by typing and picks with Enter", async () => {
+  it("filters by typing and picks the first match with Enter alone", async () => {
     const { user, onSubmit } = setup();
     await user.type(screen.getByLabelText("Title"), "A title");
     await user.click(chip("Status"));
     await user.type(await screen.findByLabelText("Search status"), "progr");
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["In Progress"]);
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(chip("Status")).toHaveAccessibleName("Status: In Progress"));
     await user.click(screen.getByRole("button", { name: "Create issue" }));
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ statusId: "s2" });
