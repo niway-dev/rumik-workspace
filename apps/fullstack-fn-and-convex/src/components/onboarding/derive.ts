@@ -85,3 +85,18 @@ export function listTimeZones(deviceZone: string): string[] {
   const zones = supported.length > 0 ? [...supported] : ["UTC"];
   return !deviceZone || zones.includes(deviceZone) ? zones : [deviceZone, ...zones];
 }
+
+/**
+ * `America/Lima (GMT-5)`: the zone with its current UTC offset, so a long list is easy to scan.
+ * The offset is today's (daylight saving shifts it), and a zone the runtime rejects shows bare.
+ */
+export function timeZoneLabel(zone: string, at: Date = new Date()): string {
+  try {
+    const offset = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value;
+    return offset ? `${zone} (${offset})` : zone;
+  } catch {
+    return zone;
+  }
+}
