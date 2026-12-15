@@ -10,14 +10,14 @@ A new document should feel like a page from the first keystroke. Align the title
 
 ## What changes
 
-| Area | Current evidence | Proposed result |
-| --- | --- | --- |
-| Page | The first three captures show a short bordered field, a second blue rectangle on focus and an inset first line. | Continuous writing surface through the remaining viewport. |
-| Markdown | A large heading and literal `#dadwd` coexist. The inspector still says “No headings yet”. | Explicit rules for typing and paste. Outline follows local headings immediately. |
-| Commands | The shared view mounts `editorExtensions`. The reference menus show actions the schema can already represent. | One searchable menu for keyboard and pointer. |
-| Tags | The properties strip writes `doc.tags` through `updateDoc`. | Suggest tags in prose and make their relationship to properties explicit. |
+| Area       | Current evidence                                                                                                   | Proposed result                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Page       | The first three captures show a short bordered field, a second blue rectangle on focus and an inset first line.    | Continuous writing surface through the remaining viewport.                                                    |
+| Markdown   | A large heading and literal `#dadwd` coexist. The inspector still says “No headings yet”.                          | Explicit rules for typing and paste. Outline follows local headings immediately.                              |
+| Commands   | The shared view mounts `editorExtensions`. The reference menus show actions the schema can already represent.      | One searchable menu for keyboard and pointer.                                                                 |
+| Tags       | The properties strip writes `doc.tags` through `updateDoc`.                                                        | Suggest tags in prose and make their relationship to properties explicit.                                     |
 | References | Wiki nodes already encode document and issue keys. A writer can click a parsed ghost to find or create a document. | Select the exact destination, navigate, or explicitly create and link. Add people as a separate result group. |
-| Blocks | The body is already an ordered tree. The schema disables dropcursor and gapcursor. | Move top-level nodes with a handle or keyboard. |
+| Blocks     | The body is already an ordered tree. The schema disables dropcursor and gapcursor.                                 | Move top-level nodes with a handle or keyboard.                                                               |
 
 ### Evidence and limits
 
@@ -43,18 +43,18 @@ Use the current theme and typography tokens. Keep the explorer, header, inspecto
 
 At the beginning of a paragraph, one to six hashes followed by a space create the matching heading. A single hash waits for the next character. Multiple hashes suppress tag suggestions. Seven hashes stay literal. Enter after a heading starts body text. Shift+Enter adds a soft visual break subject to the [documented export limits](../features/docs-bank.md). Backspace at the start can restore a paragraph. Undo reverses a shortcut in one step.
 
-| Menu entry | Typed equivalent or action |
-| --- | --- |
-| Text | Convert the current compatible block to a paragraph |
-| Heading 1–4 | `# ` through `#### `. Find H5 and H6 by search too |
-| Bulleted list, Numbered list | `- ` or `* `, and `1. ` |
-| To-do list | `- [ ] ` or `- [x] `. Also recognize the checkbox after the bullet rule has fired |
-| Quote | `> ` |
-| Divider | `---` then Enter on a line of its own |
-| Code block | Three backticks, optional language, then Enter |
-| Link to document, New document | Open the same picker or creation flow as @ |
-| Mention person, Tag, Link | Open the corresponding picker or edit a safe URL on selected text |
-| Table, Callout, Image URL | Follow-up commands after dialect and URL checks. Keep the first row as header and one paragraph per cell |
+| Menu entry                     | Typed equivalent or action                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Text                           | Convert the current compatible block to a paragraph                                                      |
+| Heading 1–4                    | `# ` through `#### `. Find H5 and H6 by search too                                                       |
+| Bulleted list, Numbered list   | `- ` or `* `, and `1. `                                                                                  |
+| To-do list                     | `- [ ] ` or `- [x] `. Also recognize the checkbox after the bullet rule has fired                        |
+| Quote                          | `> `                                                                                                     |
+| Divider                        | `---` then Enter on a line of its own                                                                    |
+| Code block                     | Three backticks, optional language, then Enter                                                           |
+| Link to document, New document | Open the same picker or creation flow as @                                                               |
+| Mention person, Tag, Link      | Open the corresponding picker or edit a safe URL on selected text                                        |
+| Table, Callout, Image URL      | Follow-up commands after dialect and URL checks. Keep the first row as header and one paragraph per cell |
 
 Support bold, italic, strikethrough, inline code and inline Markdown links on closing delimiters. Keep platform formatting shortcuts. Enter continues a list, an empty item exits it, Tab and Shift+Tab indent and outdent only in supported list contexts. Never interpret triggers inside code, URLs, emails, escaped text or active IME composition. Test punctuation, accents and multiword queries.
 
@@ -86,11 +86,11 @@ A move can be encoded as deletion and insertion. A concurrent edit inside the re
 
 ## Decisions under review
 
-| Proposal | Reason | Reopen when | Owner doc |
-| --- | --- | --- | --- |
-| Shared editor with Docs presentation | Reuse save, collaboration and schema. A global outline reset harms other fields | Another surface needs the page treatment | [UI](../features/web-ui-and-tokens.md) |
-| Reuse wikiLink and derive inline tags | Markdown stays readable. Large banks may need a server projection for filters | Measured reads or stale filters justify indexing | [Docs](../features/docs-bank.md) |
-| Keep one body and move nodes | Avoid per-block persistence and migration | Independent block permissions or durable block references become necessary | [Docs](../features/docs-bank.md) |
+| Proposal                              | Reason                                                                          | Reopen when                                                                | Owner doc                              |
+| ------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------- |
+| Shared editor with Docs presentation  | Reuse save, collaboration and schema. A global outline reset harms other fields | Another surface needs the page treatment                                   | [UI](../features/web-ui-and-tokens.md) |
+| Reuse wikiLink and derive inline tags | Markdown stays readable. Large banks may need a server projection for filters   | Measured reads or stale filters justify indexing                           | [Docs](../features/docs-bank.md)       |
+| Keep one body and move nodes          | Avoid per-block persistence and migration                                       | Independent block permissions or durable block references become necessary | [Docs](../features/docs-bank.md)       |
 
 ## Execution order
 
@@ -103,13 +103,13 @@ Start with a regression baseline and a two-client experiment before building any
 
 ## Layers and acceptance criteria
 
-| Layer | Deliverable | Criteria | Risk | Depends on |
-| --- | --- | --- | --- | --- |
-| 1 | Docs surface and live outline | AC1–2 | Low | — |
-| 2 | Markdown typing, paste and command menu | AC3–4 | Medium | 1 |
-| 3 | Document picker, navigation and creation | AC5–6 | High | 2 |
-| 4 | Tags and member mentions | AC7–8 | High | 2 and approved identity format |
-| 5 | Move menu, then drag | AC9–10 | High | 1 and concurrency proof |
+| Layer | Deliverable                              | Criteria | Risk   | Depends on                     |
+| ----- | ---------------------------------------- | -------- | ------ | ------------------------------ |
+| 1     | Docs surface and live outline            | AC1–2    | Low    | —                              |
+| 2     | Markdown typing, paste and command menu  | AC3–4    | Medium | 1                              |
+| 3     | Document picker, navigation and creation | AC5–6    | High   | 2                              |
+| 4     | Tags and member mentions                 | AC7–8    | High   | 2 and approved identity format |
+| 5     | Move menu, then drag                     | AC9–10   | High   | 1 and concurrency proof        |
 
 - [ ] **AC1** Capture empty, focused, filled and read-only states on web and desktop. No body rectangle, shifted text or lost keyboard cue. Issue fields retain focus styling.
 - [ ] **AC2** Create two identically named headings, rename, move and undo. Outline tracks both immediately and after reload.
