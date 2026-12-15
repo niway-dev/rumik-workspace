@@ -387,7 +387,9 @@ describe("syncMirror: review regressions", () => {
         detail: expect.stringContaining("512"),
       }),
     ]);
-  });
+    // Parsing a 600 KiB body takes ~0.2 s alone but over 5 s on a loaded CI runner, where every
+    // suite runs in parallel; the default 5 s timeout made this test flaky there.
+  }, 30_000);
 
   it("flags a moved and edited file as a conflict when the server moved on", async () => {
     const t = setup([d1], { [ID1]: { rev: 1, content: body("one") } });
