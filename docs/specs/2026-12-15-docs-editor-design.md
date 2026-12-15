@@ -70,6 +70,12 @@ Open `/` at the start of a block. Filter by localized name, aliases and syntax. 
 4. **Create separately.** Offer “Create ‘Runbook’” as a deliberate action, including via `/new`. Preview editable title, scope and folder. Default to the source location when authorized and make visibility explicit. Offer a private draft when supported. Never widen access implicitly. Show exact matches first. Confirm once, create through the existing action, insert the returned key, keep writing and offer Open. Undo removes the reference only. Generating prose with AI requires a separate decision about inputs, permission and cost.
 5. **Pending reference.** Preserve existing `[[Some Title]]` ghosts and validate typed titles with `isGhostTitle`. Today the resolver prefers the same scope then lowest number. Ask the writer to choose on ambiguity. Never create on partial input, a search error or a reader click. Offline, retain the unresolved text or ghost and require confirmation after reconnect.
 
+## What counts as a movable line?
+
+**Owner direction, 15 December.** Preserve existing editing and synchronization behavior. Treat even a one-line paragraph as a block and account for concurrent changes at that size.
+
+Enter in ordinary prose creates another paragraph with its own handle. A line wrapped by screen width or separated by Shift+Enter stays inside its paragraph. Resizing the window must never change what moves. A list item belongs to its list in the first release. Moving a single item within a list needs separate nesting and numbering tests.
+
 ## Should blocks move?
 
 **Yes, starting with whole top-level blocks.** A writer can move a checklist above a paragraph without losing checks, links or indentation. The existing JSON already expresses this order. Separate database rows would add ordering, permission, merge and mirror work without improving that operation.
@@ -86,6 +92,15 @@ A move can be encoded as deletion and insertion. A concurrent edit inside the re
 | Reuse wikiLink and derive inline tags | Markdown stays readable. Large banks may need a server projection for filters | Measured reads or stale filters justify indexing | [Docs](../features/docs-bank.md) |
 | Keep one body and move nodes | Avoid per-block persistence and migration | Independent block permissions or durable block references become necessary | [Docs](../features/docs-bank.md) |
 
+## Execution order
+
+Start with a regression baseline and a two-client experiment before building any move controls. These checks can run alongside the page styling work. Keep the other editor improvements independently releasable if the move experiment fails.
+
+1. Save fixtures with duplicate one-line paragraphs, nested tasks, links, headings and a table. Record current JSON, canonical Markdown, undo behavior, offline recovery and collaboration results. Open and close each fixture without editing. Require zero new revisions and no implicit migration.
+2. In two clients open three paragraphs A, B, C. One user moves B after C while the other changes B to B2. Exercise both arrival orders, including a local edit still awaiting server acknowledgement. Accept A, C, B2 or a visibly cancelled move with A, B2, C. Reject a lost edit, duplicate paragraph, silent cancellation or divergent clients. Reload and check the persisted body and exported order.
+3. Repeat with two identical paragraphs, a deleted destination, competing moves, a second writer joining, reconnect and undo after a remote edit. Track the original range through changes. Never identify it by text alone. Undo must preserve the other writer's text. A deleted source must stay deleted.
+4. Inspect the server version check and client handling of pending steps. A stale-version rejection alone cannot protect an edit that has yet to arrive. If safe transformation cannot be demonstrated, defer collaborative moves. Ship solo moves only if the transition to live editing and offline reconciliation also pass. Keep ordinary editing available in every case.
+
 ## Layers and acceptance criteria
 
 | Layer | Deliverable | Criteria | Risk | Depends on |
@@ -94,7 +109,7 @@ A move can be encoded as deletion and insertion. A concurrent edit inside the re
 | 2 | Markdown typing, paste and command menu | AC3–4 | Medium | 1 |
 | 3 | Document picker, navigation and creation | AC5–6 | High | 2 |
 | 4 | Tags and member mentions | AC7–8 | High | 2 and approved identity format |
-| 5 | Move menu, then drag | AC9 | High | 1 and concurrency proof |
+| 5 | Move menu, then drag | AC9–10 | High | 1 and concurrency proof |
 
 - [ ] **AC1** Capture empty, focused, filled and read-only states on web and desktop. No body rectangle, shifted text or lost keyboard cue. Issue fields retain focus styling.
 - [ ] **AC2** Create two identically named headings, rename, move and undo. Outline tracks both immediately and after reload.
@@ -105,6 +120,7 @@ A move can be encoded as deletion and insertion. A concurrent edit inside the re
 - [ ] **AC7** Remove duplicate inline tags across paragraphs. Preserve manual tags through undo, offline reconciliation and mirror edits.
 - [ ] **AC8** Two people named Ana remain distinct after export, rename and reimport. No grant, notification or unauthorized directory disclosure.
 - [ ] **AC9** Move each supported block first and last, cancel, undo, reload and export. Two clients must retain both the move and concurrent content or safely reject the move.
+- [ ] **AC10** A one-line paragraph moves independently. Wrapping or Shift+Enter keeps it intact. Every race in the execution plan preserves the accepted edits across both clients, reload and Markdown export.
 
 ## Failures this must protect against
 
