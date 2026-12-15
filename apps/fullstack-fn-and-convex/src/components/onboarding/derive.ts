@@ -4,6 +4,8 @@
  * server would reject the value.
  */
 
+import { ZONE_COUNTRY } from "./zone-countries";
+
 const DIACRITICS = /[̀-ͯ]/g;
 const UPPERCASE_KEY = /^[A-Z]{2,5}$/;
 const SLUG = /^[a-z0-9-]{3,32}$/;
@@ -86,22 +88,49 @@ export function listTimeZones(deviceZone: string): string[] {
   return !deviceZone || zones.includes(deviceZone) ? zones : [deviceZone, ...zones];
 }
 
-export type TimeZoneOption = {
-  /** IANA identifier, the value the server stores. */
+export type TimeZoneGroup = {
+  /** IANA zone the row stores: the device zone when it is in the row, else a preferred zone, else the first alphabetically. */
   value: string;
-  /** Last path segment, readable: `Buenos_Aires` becomes `Buenos Aires`. */
-  city: string;
-  /** Everything before the city, such as `America/Argentina`; empty for `UTC`. */
-  region: string;
   /** Today's offset as Intl prints it: `GMT-5`, `GMT+5:30`, and `GMT+0` for UTC. Empty when unknown. */
   offsetLabel: string;
-  /** The same offset in minutes east of UTC, used for sorting. */
+  /** The same offset in minutes east of UTC, used for grouping and sorting. */
   offsetMinutes: number;
-  /** Generic name such as `Peru Time`; empty when the runtime has none. */
+  /** Generic name the runtime gives the zones of this row, such as `Eastern Time`. Empty when unknown. */
   longName: string;
+  /** Readable city names, the row's value city first, then the rest alphabetically by zone id. */
+  cities: string[];
+  /** English country names for the zones of this row. Zones without a known country add nothing. */
+  countries: string[];
+  /** Every IANA zone collapsed into this row, sorted. */
+  zones: string[];
 };
 
+/** Zones that represent a row when the device zone is not in it, most recognisable first. */
+const PREFERRED_ZONES = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Lima",
+  "America/Bogota",
+  "America/Mexico_City",
+  "America/Sao_Paulo",
+  "America/Argentina/Buenos_Aires",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Madrid",
+  "Europe/Berlin",
+  "Asia/Tokyo",
+  "Asia/Shanghai",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+  "UTC",
+];
+
 const OFFSET_LABEL = /^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/;
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
 
 function zoneNamePart(zone: string, at: Date, timeZoneName: "shortOffset" | "longGeneric") {
   return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName })
@@ -116,9 +145,16 @@ function offsetMinutesOf(offsetLabel: string): number {
   return match[1] === "-" ? -minutes : minutes;
 }
 
-function describeZone(zone: string, at: Date): TimeZoneOption {
-  const segments = zone.split("/");
-  const city = (segments.pop() ?? zone).replaceAll("_", " ");
+type ZoneInfo = {
+  zone: string;
+  city: string;
+  offsetLabel: string;
+  offsetMinutes: number;
+  longName: string;
+};
+
+function describeZone(zone: string, at: Date): ZoneInfo {
+  const city = (zone.split("/").pop() ?? zone).replaceAll("_", " ");
   let offsetLabel = "";
   let longName = "";
   try {
@@ -129,38 +165,91 @@ function describeZone(zone: string, at: Date): TimeZoneOption {
   }
   if (offsetLabel === "GMT") offsetLabel = "GMT+0";
   return {
-    value: zone,
+    zone,
     city,
-    region: segments.join("/"),
     offsetLabel,
     offsetMinutes: offsetMinutesOf(offsetLabel),
     longName,
   };
 }
 
-/**
- * Every zone for the picker, with today's offset, sorted by offset and then city, so the zones
- * that share a clock time sit together. The device zone is always in the list.
- */
-export function listTimeZoneOptions(deviceZone: string, at: Date = new Date()): TimeZoneOption[] {
-  return listTimeZones(deviceZone)
-    .map((zone) => describeZone(zone, at))
-    .sort((a, b) => a.offsetMinutes - b.offsetMinutes || a.city.localeCompare(b.city, "en"));
+function toGroup(members: ZoneInfo[], deviceZone: string): TimeZoneGroup {
+  const zones = members.map((member) => member.zone).sort();
+  const value =
+    (zones.includes(deviceZone) && deviceZone) ||
+    PREFERRED_ZONES.find((zone) => zones.includes(zone)) ||
+    zones[0];
+  const representative = members.find((member) => member.zone === value) ?? members[0];
+  const cities = [
+    representative.city,
+    ...members
+      .filter((member) => member.zone !== value)
+      .sort((a, b) => a.zone.localeCompare(b.zone, "en"))
+      .map((member) => member.city),
+  ];
+  const countries = [
+    ...new Set(
+      zones.flatMap((zone) => {
+        const code = ZONE_COUNTRY[zone];
+        return code ? [regionNames.of(code) ?? code] : [];
+      }),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "en"));
+  return {
+    value,
+    offsetLabel: representative.offsetLabel,
+    offsetMinutes: representative.offsetMinutes,
+    longName: representative.longName,
+    cities: [...new Set(cities)],
+    countries,
+    zones,
+  };
 }
 
 /**
- * Case-insensitive substring match on the city, the zone id, the generic name and the offset, so
- * `lima`, `peru`, `gmt-5` and `america/li` all find America/Lima. A blank query matches everything.
+ * The picker rows: every zone the runtime knows, collapsed so that zones sharing an offset and a
+ * generic name (New York and Detroit both read `Eastern Time` at GMT-5) become one row. Sorted by
+ * offset, then by generic name. The device zone is always listed, and it is the value of its row.
  */
-export function matchesTimeZone(option: TimeZoneOption, query: string): boolean {
+export function listTimeZoneGroups(deviceZone: string, at: Date = new Date()): TimeZoneGroup[] {
+  const rows = new Map<string, ZoneInfo[]>();
+  for (const zone of listTimeZones(deviceZone)) {
+    const info = describeZone(zone, at);
+    const key = `${info.offsetMinutes}|${info.longName}`;
+    rows.set(key, [...(rows.get(key) ?? []), info]);
+  }
+  return [...rows.values()]
+    .map((members) => toGroup(members, deviceZone))
+    .sort(
+      (a, b) => a.offsetMinutes - b.offsetMinutes || a.longName.localeCompare(b.longName, "en"),
+    );
+}
+
+/** `+5` or `-5` with no GMT or UTC prefix becomes `gmt+5` or `gmt-5`; `utc-5` becomes `gmt-5`. */
+function offsetNeedleOf(needle: string): string | null {
+  const compact = needle.replace(/\s+/g, "").replace(/^utc/, "gmt");
+  if (compact.startsWith("gmt")) return compact;
+  if (!/^[+-]?\d/.test(compact)) return null;
+  return /^[+-]/.test(compact) ? `gmt${compact}` : `gmt+${compact}`;
+}
+
+/**
+ * Case-insensitive match on the generic name, the offset, any city, any country and any zone id.
+ * `lima`, `peru`, `eastern`, `new york`, `united states`, `gmt -5`, `utc-5` and `-5` all work.
+ * A blank query matches every row.
+ */
+export function matchesTimeZoneGroup(group: TimeZoneGroup, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return true;
-  return [option.city, option.value, option.longName, option.offsetLabel].some((field) =>
+  const offset = offsetNeedleOf(needle);
+  if (offset !== null && group.offsetLabel.toLowerCase().includes(offset)) return true;
+  return [group.longName, ...group.cities, ...group.countries, ...group.zones].some((field) =>
     field.toLowerCase().includes(needle),
   );
 }
 
-/** The headline of a zone, also the closed field's text: `Lima · GMT-5`. */
-export function timeZoneDisplay(option: TimeZoneOption): string {
-  return option.offsetLabel ? `${option.city} · ${option.offsetLabel}` : option.city;
+/** The headline of a row, also the closed field's text: `Eastern Time · GMT-5`. */
+export function timeZoneGroupDisplay(group: TimeZoneGroup): string {
+  const name = group.longName || group.cities[0] || group.value;
+  return group.offsetLabel ? `${name} · ${group.offsetLabel}` : name;
 }

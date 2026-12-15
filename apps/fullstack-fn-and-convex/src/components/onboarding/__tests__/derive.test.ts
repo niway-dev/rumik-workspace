@@ -6,11 +6,11 @@ import {
   isSlug,
   isUppercaseKey,
   keyFromName,
-  listTimeZoneOptions,
-  matchesTimeZone,
+  listTimeZoneGroups,
+  matchesTimeZoneGroup,
   prefixFromName,
   sanitizeKey,
-  timeZoneDisplay,
+  timeZoneGroupDisplay,
 } from "../derive";
 
 describe("prefixFromName", () => {
@@ -94,109 +94,117 @@ describe("initialsFromName", () => {
   });
 });
 
-describe("listTimeZoneOptions", () => {
+describe("listTimeZoneGroups", () => {
   const winter = new Date("2026-01-15T12:00:00Z");
+  const groups = listTimeZoneGroups("UTC", winter);
 
-  it("labels Lima with its readable city, region, GMT offset and generic name", () => {
-    const lima = listTimeZoneOptions("America/Lima", winter).find(
-      (option) => option.value === "America/Lima",
+  it("collapses zones that share an offset and a generic name into one row", () => {
+    const eastern = groups.filter((group) => group.zones.includes("America/New_York"));
+    expect(eastern).toHaveLength(1);
+    expect(eastern[0]).toMatchObject({
+      value: "America/New_York",
+      offsetLabel: "GMT-5",
+      offsetMinutes: -300,
+      longName: "Eastern Time",
+    });
+    expect(eastern[0].zones).toEqual(
+      expect.arrayContaining(["America/New_York", "America/Detroit"]),
     );
+    expect(eastern[0].cities).toEqual(expect.arrayContaining(["New York", "Detroit"]));
+    expect(eastern[0].countries).toEqual(expect.arrayContaining(["Canada", "United States"]));
+  });
+
+  it("keeps Central Time as its own row, apart from Eastern Time", () => {
+    const central = groups.find((group) => group.zones.includes("America/Chicago"));
+    expect(central).toMatchObject({ longName: "Central Time", offsetMinutes: -360 });
+    expect(central?.zones).not.toContain("America/New_York");
+  });
+
+  it("describes Lima with its offset, generic name and country", () => {
+    const lima = groups.find((group) => group.zones.includes("America/Lima"));
     expect(lima).toEqual({
       value: "America/Lima",
-      city: "Lima",
-      region: "America",
       offsetLabel: "GMT-5",
       offsetMinutes: -300,
+      // The runtime's ICU data names Peru's generic time as its standard time.
       longName: "Peru Standard Time",
+      cities: ["Lima"],
+      countries: ["Peru"],
+      zones: ["America/Lima"],
     });
   });
 
-  it("turns underscores in the city into spaces and keeps the nested region", () => {
-    const options = listTimeZoneOptions("UTC", winter);
-    expect(options.find((option) => option.value === "America/Buenos_Aires")).toMatchObject({
-      city: "Buenos Aires",
-      region: "America",
-    });
-    expect(options.find((option) => option.value === "America/Indiana/Knox")).toMatchObject({
-      city: "Knox",
-      region: "America/Indiana",
-    });
+  it("sorts rows by offset, then by generic name", () => {
+    const keys = groups.map((group) => [group.offsetMinutes, group.longName] as const);
+    const sorted = [...keys].sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1], "en"));
+    expect(keys).toEqual(sorted);
   });
 
-  it("parses half-hour offsets into minutes", () => {
-    // The runtime lists Kolkata as Asia/Calcutta, so Kolkata is here as the device zone.
-    const kolkata = listTimeZoneOptions("Asia/Kolkata", winter).find(
-      (option) => option.value === "Asia/Kolkata",
-    );
-    expect(kolkata).toMatchObject({ offsetLabel: "GMT+5:30", offsetMinutes: 330 });
+  it("lists every runtime zone exactly once, and has fewer rows than zones", () => {
+    const all = Intl.supportedValuesOf("timeZone");
+    const zones = groups.flatMap((group) => group.zones);
+    expect(new Set(zones).size).toBe(zones.length);
+    expect(zones).toEqual(expect.arrayContaining(all));
+    expect(groups.length).toBeLessThan(all.length);
   });
 
-  it("prints UTC as GMT+0 so every offset has a sign", () => {
-    const utc = listTimeZoneOptions("UTC", winter).find((option) => option.value === "UTC");
-    expect(utc).toMatchObject({ offsetLabel: "GMT+0", offsetMinutes: 0 });
+  it("makes the device zone the value of its own row", () => {
+    const detroitRows = listTimeZoneGroups("America/Detroit", winter);
+    const row = detroitRows.find((group) => group.zones.includes("America/Detroit"));
+    expect(row?.value).toBe("America/Detroit");
+    expect(row?.zones).toContain("America/New_York");
   });
 
-  it("sorts by offset, then by city", () => {
-    const options = listTimeZoneOptions("UTC", winter);
-    const minutes = options.map((option) => option.offsetMinutes);
-    expect(minutes).toEqual([...minutes].sort((a, b) => a - b));
-    for (let i = 1; i < options.length; i++) {
-      const [previous, current] = [options[i - 1], options[i]];
-      if (previous.offsetMinutes === current.offsetMinutes) {
-        expect(previous.city.localeCompare(current.city, "en")).toBeLessThanOrEqual(0);
-      }
-    }
-  });
-
-  it("includes the device zone even when the runtime does not list it", () => {
-    const options = listTimeZoneOptions("Etc/GMT+5", winter);
-    expect(options.find((option) => option.value === "Etc/GMT+5")).toMatchObject({
-      offsetLabel: "GMT-5",
-      offsetMinutes: -300,
-    });
-  });
-
-  it("keeps a device zone the runtime cannot format, with no offset", () => {
-    const options = listTimeZoneOptions("Not/AZone", winter);
-    expect(options.find((option) => option.value === "Not/AZone")).toMatchObject({
-      city: "AZone",
-      offsetLabel: "",
-    });
+  it("adds a device zone the runtime does not list", () => {
+    const rows = listTimeZoneGroups("Not/AZone", winter);
+    expect(rows.find((group) => group.value === "Not/AZone")?.zones).toEqual(["Not/AZone"]);
   });
 });
 
-describe("matchesTimeZone", () => {
+describe("matchesTimeZoneGroup", () => {
   const winter = new Date("2026-01-15T12:00:00Z");
-  const lima = listTimeZoneOptions("UTC", winter).find(
-    (option) => option.value === "America/Lima",
-  )!;
+  const groups = listTimeZoneGroups("UTC", winter);
+  const lima = groups.find((group) => group.zones.includes("America/Lima"))!;
+  const eastern = groups.find((group) => group.zones.includes("America/New_York"))!;
 
-  it("matches the city, the zone id, the generic name and the offset, ignoring case", () => {
-    for (const query of ["lima", "LIMA", "peru", "gmt-5", "america/li", "peru standard"]) {
-      expect(matchesTimeZone(lima, query)).toBe(true);
-    }
+  it.each(["lima", "LIMA", "peru", "america/li", "gmt-5", "gmt -5", "utc-5", "-5"])(
+    "matches Lima for %s",
+    (query) => {
+      expect(matchesTimeZoneGroup(lima, query)).toBe(true);
+    },
+  );
+
+  it.each(["eastern", "new york", "united states", "detroit", "america/detroit"])(
+    "matches Eastern Time for %s",
+    (query) => {
+      expect(matchesTimeZoneGroup(eastern, query)).toBe(true);
+    },
+  );
+
+  it("does not match Lima for an unrelated query", () => {
+    expect(matchesTimeZoneGroup(lima, "tokyo")).toBe(false);
+    expect(matchesTimeZoneGroup(lima, "gmt+9")).toBe(false);
   });
 
-  it("treats a blank query as matching everything and rejects unrelated text", () => {
-    expect(matchesTimeZone(lima, "   ")).toBe(true);
-    expect(matchesTimeZone(lima, "tokyo")).toBe(false);
+  it("matches every row for a blank query", () => {
+    expect(matchesTimeZoneGroup(lima, "   ")).toBe(true);
   });
 });
 
-describe("timeZoneDisplay", () => {
+describe("timeZoneGroupDisplay", () => {
   const winter = new Date("2026-01-15T12:00:00Z");
 
-  it("shows the city and offset, the closed field's text", () => {
-    const lima = listTimeZoneOptions("UTC", winter).find(
-      (option) => option.value === "America/Lima",
+  it("reads as the generic name and the offset", () => {
+    const lima = listTimeZoneGroups("UTC", winter).find((group) =>
+      group.zones.includes("America/Lima"),
     )!;
-    expect(timeZoneDisplay(lima)).toBe("Lima · GMT-5");
+    expect(timeZoneGroupDisplay(lima)).toBe("Peru Standard Time · GMT-5");
   });
 
-  it("shows the city alone when the offset is unknown", () => {
-    const unknown = listTimeZoneOptions("Not/AZone", winter).find(
-      (option) => option.value === "Not/AZone",
+  it("shows the city alone when the runtime has no offset for the zone", () => {
+    const unknown = listTimeZoneGroups("Not/AZone", winter).find(
+      (group) => group.value === "Not/AZone",
     )!;
-    expect(timeZoneDisplay(unknown)).toBe("AZone");
+    expect(timeZoneGroupDisplay(unknown)).toBe("AZone");
   });
 });
