@@ -4,6 +4,8 @@ import {
   ComboboxCollection,
   ComboboxContent,
   ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
@@ -12,7 +14,14 @@ import { useMemo } from "react";
 
 import { controlStyles } from "@/components/auth-shell";
 
-import { listTimeZoneOptions, matchesTimeZone, timeZoneDisplay } from "./derive";
+import {
+  listTimeZoneGroups,
+  matchesTimeZoneGroup,
+  timeZoneGroupDisplay,
+  type TimeZoneGroup,
+} from "./derive";
+
+const CITIES_SHOWN = 3;
 
 const styles = stylex.create({
   text: {
@@ -27,7 +36,7 @@ const styles = stylex.create({
     gap: "0.5rem",
     minWidth: 0,
   },
-  city: {
+  name: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -50,11 +59,44 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  offset: {
-    color: "var(--muted-foreground)",
-    flexShrink: 0,
+  sectionLabel: {
+    fontSize: "11px",
+    letterSpacing: "0.04em",
+    textTransform: "uppercase",
   },
 });
+
+/** One offset header and the rows that share it, in the order the rows are listed. */
+type OffsetSection = {
+  value: string;
+  label: string;
+  items: string[];
+};
+
+function sectionsOf(rows: TimeZoneGroup[]): OffsetSection[] {
+  const sections: OffsetSection[] = [];
+  for (const row of rows) {
+    const last = sections.at(-1);
+    if (last?.value === String(row.offsetMinutes)) {
+      last.items.push(row.value);
+    } else {
+      sections.push({
+        value: String(row.offsetMinutes),
+        label: row.offsetLabel,
+        items: [row.value],
+      });
+    }
+  }
+  return sections;
+}
+
+/** `New York, Detroit, Toronto +12 · United States, Canada`, the muted line under a row's name. */
+function metaOf(row: TimeZoneGroup): string {
+  const shown = row.cities.slice(0, CITIES_SHOWN).join(", ");
+  const more = row.cities.length > CITIES_SHOWN ? ` +${row.cities.length - CITIES_SHOWN}` : "";
+  const places = `${shown}${more}`;
+  return row.countries.length > 0 ? `${places} · ${row.countries.join(", ")}` : places;
+}
 
 export type TimeZoneFieldProps = {
   id: string;
@@ -65,67 +107,69 @@ export type TimeZoneFieldProps = {
 };
 
 /**
- * Searchable time zone picker. The closed field shows `Lima · GMT-5`; typing filters by city, zone
- * id, generic name or offset, and the list stays sorted by offset.
+ * Searchable time zone picker. Rows are zones that share an offset and a generic name, grouped
+ * under their GMT offset. The closed field shows `Eastern Time · GMT-5`; typing filters by generic
+ * name, offset, city, country or zone id.
  */
 export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZoneFieldProps) {
-  const options = useMemo(() => listTimeZoneOptions(deviceZone), [deviceZone]);
-  const byValue = useMemo(
-    () => new Map(options.map((option) => [option.value, option])),
-    [options],
-  );
-  const zones = useMemo(() => options.map((option) => option.value), [options]);
+  const rows = useMemo(() => listTimeZoneGroups(deviceZone), [deviceZone]);
+  const rowByValue = useMemo(() => new Map(rows.map((row) => [row.value, row])), [rows]);
+  const sections = useMemo(() => sectionsOf(rows), [rows]);
 
   return (
     <Combobox
-      items={zones}
+      items={sections}
       value={value}
       onValueChange={(zone) => {
         if (zone) onValueChange(zone);
       }}
       filter={(zone, query) => {
-        const option = byValue.get(zone);
-        return option !== undefined && matchesTimeZone(option, query);
+        const row = rowByValue.get(zone);
+        return row !== undefined && matchesTimeZoneGroup(row, query);
       }}
       itemToStringLabel={(zone) => {
-        const option = byValue.get(zone);
-        return option ? timeZoneDisplay(option) : zone;
+        const row = rowByValue.get(zone);
+        return row ? timeZoneGroupDisplay(row) : zone;
       }}
     >
       <ComboboxInput
         id={id}
-        placeholder="Search a city or zone"
+        placeholder="Search a city, zone or offset"
         style={[controlStyles.input, controlStyles.mono]}
       />
       <ComboboxContent>
         <ComboboxEmpty>No time zone matches.</ComboboxEmpty>
         <ComboboxList>
-          <ComboboxCollection>
-            {(zone: string) => {
-              const option = byValue.get(zone);
-              if (!option) return null;
-              return (
-                <ComboboxItem key={zone} value={zone}>
-                  <span {...stylex.props(styles.text)}>
-                    <span {...stylex.props(styles.headline)}>
-                      <span {...stylex.props(styles.city)}>{option.city}</span>
-                      {zone === deviceZone && (
-                        <span {...stylex.props(styles.device)}>Your device</span>
-                      )}
-                    </span>
-                    {(option.longName || option.region) && (
-                      <span {...stylex.props(styles.meta)}>
-                        {[option.longName, option.region].filter(Boolean).join(" · ")}
+          {(section: OffsetSection) => (
+            <ComboboxGroup key={section.value} items={section.items}>
+              <ComboboxGroupLabel>
+                <span {...stylex.props(styles.sectionLabel, controlStyles.mono)}>
+                  {section.label}
+                </span>
+              </ComboboxGroupLabel>
+              <ComboboxCollection>
+                {(zone: string) => {
+                  const row = rowByValue.get(zone);
+                  if (!row) return null;
+                  return (
+                    <ComboboxItem key={zone} value={zone}>
+                      <span {...stylex.props(styles.text)}>
+                        <span {...stylex.props(styles.headline)}>
+                          <span {...stylex.props(styles.name)}>
+                            {row.longName || row.cities[0]}
+                          </span>
+                          {row.zones.includes(deviceZone) && (
+                            <span {...stylex.props(styles.device)}>Your device</span>
+                          )}
+                        </span>
+                        <span {...stylex.props(styles.meta)}>{metaOf(row)}</span>
                       </span>
-                    )}
-                  </span>
-                  <span {...stylex.props(styles.offset, controlStyles.mono)}>
-                    {option.offsetLabel}
-                  </span>
-                </ComboboxItem>
-              );
-            }}
-          </ComboboxCollection>
+                    </ComboboxItem>
+                  );
+                }}
+              </ComboboxCollection>
+            </ComboboxGroup>
+          )}
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
