@@ -48,7 +48,7 @@ A member asks to join a team they are not in (`joinRequests.ts`, `model/joinRequ
 
 ## Web screens
 
-The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (create a workspace and its first team), `/w/$slug` (layout with the v5 sidebar, plus the home page), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
+The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (four stone steps: you, workspace, first team, time zone, with a live preview of what will be created; the last step creates the workspace and its first team), `/w/$slug` (layout with the v5 sidebar, plus the home page), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
 
 - `useWorkspaceBySlug` and `useTeamByKey` (`hooks/use-workspace.ts`) resolve the URL against the live `listMyWorkspaces` and `listTeams` queries, so a role, team or access change shows without a reload.
 - The layout sends the user to `/` when `listTeams` or `getWorkspace` throws `MEMBER_REVOKED`, or when a workspace it already showed leaves `listMyWorkspaces`.
