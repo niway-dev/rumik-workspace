@@ -8,7 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { wipeWorkspaceReplica } from "../replica-recovery";
 import type { OpfsDirectoryLike } from "../web-sqlite-sign-out";
-import { PROFILE, World, settle } from "./webSqliteWorld";
+import { PROFILE, World, advanceUntil, settle } from "./webSqliteWorld";
 
 class FakeDirectory implements OpfsDirectoryLike {
   readonly children = new Map<string, FakeDirectory>();
@@ -93,9 +93,7 @@ describe("wipeWorkspaceReplica (revocation, AC14)", () => {
       let result: Awaited<ReturnType<typeof wipe>> | undefined;
       void wipe({ lockTimeoutMs: 500 }).then((value) => (result = value));
       // The hashes use real `crypto.subtle`, so keep advancing until the timeout has fired.
-      for (let i = 0; i < 400 && result === undefined; i += 1) {
-        await vi.advanceTimersByTimeAsync(25);
-      }
+      await advanceUntil(() => result !== undefined);
       if (result === undefined) throw new Error("the wipe never finished");
       expect(result.wiped).toBe(false);
       expect(result.reason).toContain(lockNameOf(userHash, wsHash));
