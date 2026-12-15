@@ -566,6 +566,37 @@ describe("ConvexManagementClient", () => {
     expect(error.message).toContain("[REDACTED]");
   });
 
+  it("redacts a secret before cutting the detail, so one straddling the cut leaves no prefix", async () => {
+    const message = `${"x".repeat(190)}${ACCESS}${"y".repeat(50)}`; // ACCESS spans index 200
+    const { fetch } = mockFetch({ status: 500, body: { message } });
+    const error = await caught(client(fetch).listTeams());
+    expect(error.message).not.toContain(ACCESS.slice(0, 8));
+    expect(error.message).not.toContain("convex-");
+    expect(error.message).toContain("[REDACTED]");
+  });
+
+  it("redacts the bare credential when an error body echoes it without the scheme", async () => {
+    const { fetch } = mockFetch({
+      status: 500,
+      body: { message: `invalid key ${DEPLOY_KEY} for deployment` },
+    });
+    let thrown: unknown;
+    try {
+      await client(fetch).updateEnvironmentVariables({
+        deploymentUrl: "https://happy-animal-123.convex.cloud",
+        authHeader: deployKeyAuthHeader(DEPLOY_KEY),
+        envVars: { SITE_URL: "https://acme.convex.site" },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    const error = thrown as ByocError;
+    expect(error.status).toBe(500);
+    expect(error.message).not.toContain(DEPLOY_KEY);
+    expect(error.message).not.toContain("0123456789abcdef");
+    expect(error.message).toContain("[REDACTED]");
+  });
+
   it("does not echo a non-JSON error body", async () => {
     const { fetch } = mockFetch({ status: 502, text: `<html>proxy saw ${ACCESS}</html>` });
     const error = await caught(client(fetch).listTeams());

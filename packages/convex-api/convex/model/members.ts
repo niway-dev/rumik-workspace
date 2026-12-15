@@ -3,6 +3,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access, AppendOperationInput } from "../lib/guard";
+import { requireTrialMemberQuota } from "../lib/trialQuotas";
 import { assertKeepsAnOwner, requireAdmin, requireMemberActor, requireOwner } from "./access";
 
 type Role = Doc<"members">["role"];
@@ -126,6 +127,9 @@ export async function reactivateMember(
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireMayActOn(access, target);
   if (target.status === "active") return null;
+  // Reactivating re-adds an active seat: without this check, suspending and reactivating members
+  // would let a trial workspace grow past its member cap.
+  await requireTrialMemberQuota(ctx.db, access.workspaceId);
   await changeMember(ctx, target, { status: "active" });
   return null;
 }

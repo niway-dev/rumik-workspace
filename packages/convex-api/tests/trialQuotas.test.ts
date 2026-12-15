@@ -147,6 +147,12 @@ describe("uncapped deployment (TRIAL_SANDBOX_MODE unset)", () => {
     const { agentId } = await x.olivia.mutation(api.agents.createAgent, { ...x.w, name: "Bot" });
     await x.olivia.mutation(api.agents.mintAgentKey, { ...x.w, agentId, scopes: ["read"] });
   });
+
+  it("reactivates a suspended member past the default member cap", async () => {
+    const x = await setup(); // 4 active members, over the trial default of 3
+    await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
+    await x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId });
+  });
 });
 
 describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
@@ -206,6 +212,27 @@ describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
         .withIdentity(identityFor("erin@example.com"))
         .mutation(api.invitations.acceptInvitation, { token: erin.token }),
     ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
+  it("refuses to reactivate a suspended member when the workspace is at the cap", async () => {
+    const x = await setup(); // 4 active members
+    await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
+    trialOn({ TRIAL_MAX_MEMBERS_PER_WORKSPACE: "3" }); // 3 active: reactivating would make 4
+    await expect(
+      x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId }),
+    ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+    const status = await x.t.run(
+      async (ctx) =>
+        (await ctx.db.query("members").collect()).find((m) => m.id === x.s.alice.memberId)?.status,
+    );
+    expect(status).toBe("suspended");
+  });
+
+  it("reactivates a suspended member while the workspace is under the cap", async () => {
+    const x = await setup();
+    await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
+    trialOn({ TRIAL_MAX_MEMBERS_PER_WORKSPACE: "4" }); // 3 active: one seat free
+    await x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId });
   });
 
   it("refuses agents and agent keys unless explicitly allowed", async () => {

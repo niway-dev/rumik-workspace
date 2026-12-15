@@ -164,7 +164,9 @@ export class ConvexManagementClient {
     body?: unknown,
     extraSecrets: readonly string[] = [],
   ): Promise<unknown> {
-    const secrets = [this.#accessToken, authHeader, ...extraSecrets];
+    // The bare credential (after any scheme, e.g. `Convex `) is redacted too: an error body can echo it alone.
+    const bareCredential = authHeader.replace(/^[A-Za-z]+\s+/, "");
+    const secrets = [this.#accessToken, authHeader, bareCredential, ...extraSecrets];
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
     let response: Awaited<ReturnType<FetchPort>>;
@@ -191,7 +193,8 @@ export class ConvexManagementClient {
     }
 
     if (!response.ok) {
-      const detail = redactSecrets(errorDetail(text), secrets);
+      // Redact the whole message first, then cut: a secret that straddles the cut must not leave a prefix.
+      const detail = redactSecrets(errorDetail(text), secrets).slice(0, MAX_DETAIL_LENGTH);
       throw new ByocError(
         "HTTP_ERROR",
         `Convex responded with status ${response.status}${detail === "" ? "" : `: ${detail}`}.`,
@@ -214,13 +217,15 @@ const isIdLike = (value: unknown): value is string | number =>
   (typeof value === "number" && Number.isFinite(value));
 const invalidResponse = (message: string) => new ByocError("INVALID_RESPONSE", message);
 
-/** The `message` or `code` of a Convex JSON error body, cut to 200 characters; raw text is never echoed. */
+const MAX_DETAIL_LENGTH = 200;
+
+/** The `message` or `code` of a Convex JSON error body, whitespace-normalized and not yet cut; raw text is never echoed. */
 function errorDetail(text: string): string {
   try {
     const parsed: unknown = JSON.parse(text);
     if (isRecord(parsed)) {
       const detail = parsed.message ?? parsed.code;
-      if (typeof detail === "string") return detail.replace(/\s+/g, " ").trim().slice(0, 200);
+      if (typeof detail === "string") return detail.replace(/\s+/g, " ").trim();
     }
   } catch {
     // A non-JSON body (an HTML error page) is not shown.
