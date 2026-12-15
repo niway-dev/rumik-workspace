@@ -46,6 +46,7 @@ vi.mock("@/features/account/account-gate", () => ({
     );
   },
 }));
+vi.mock("@/features/account/use-google-enabled", () => ({ useGoogleEnabled: () => false }));
 vi.mock("@/features/settings/settings-page", () => ({ SettingsPage: () => <p>settings area</p> }));
 
 beforeEach(() => {
