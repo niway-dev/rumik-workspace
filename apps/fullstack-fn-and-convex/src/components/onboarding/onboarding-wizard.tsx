@@ -27,6 +27,7 @@ import {
   isUppercaseKey,
   keyFromName,
   listTimeZones,
+  timeZoneLabel,
   prefixFromName,
   sanitizeKey,
 } from "./derive";
@@ -48,8 +49,14 @@ const styles = stylex.create({
     gap: "10px",
     justifyContent: "flex-end",
   },
+  back: {
+    borderRadius: "8px",
+    flexShrink: 0,
+    height: "36px",
+  },
   grow: {
     flexGrow: 1,
+    width: "auto",
   },
 });
 
@@ -201,8 +208,8 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
               />
             </Field>
             <p {...stylex.props(controlStyles.hint)}>
-              Every issue starts with it: <code>CS-1</code>, <code>CS-2</code>. Two to five capital
-              letters.
+              Every issue starts with it: <code>{issuePrefix || "CS"}-1</code>,{" "}
+              <code>{issuePrefix || "CS"}-2</code>. Two to five capital letters.
             </p>
           </>
         )}
@@ -256,12 +263,12 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
                 }}
               >
                 <SelectTrigger id="timezone" style={[controlStyles.input, controlStyles.mono]}>
-                  <SelectValue />
+                  <SelectValue>{(value: string) => timeZoneLabel(value)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {zones.map((zone) => (
                     <SelectItem key={zone} value={zone}>
-                      {zone}
+                      {timeZoneLabel(zone)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -289,6 +296,7 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
               type="button"
               variant="outline"
               size="lg"
+              style={styles.back}
               onClick={() => setStep(step - 1)}
               disabled={submitting}
             >

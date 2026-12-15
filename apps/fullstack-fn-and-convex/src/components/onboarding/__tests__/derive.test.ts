@@ -9,6 +9,7 @@ import {
   listTimeZones,
   prefixFromName,
   sanitizeKey,
+  timeZoneLabel,
 } from "../derive";
 
 describe("prefixFromName", () => {
@@ -97,5 +98,18 @@ describe("listTimeZones", () => {
     const zones = listTimeZones("America/Lima");
     expect(zones).toContain("America/Lima");
     expect(zones.length).toBeGreaterThan(50);
+  });
+});
+
+describe("timeZoneLabel", () => {
+  const winter = new Date("2026-01-15T12:00:00Z");
+
+  it("appends the zone's GMT offset on that date", () => {
+    expect(timeZoneLabel("America/Lima", winter)).toBe("America/Lima (GMT-5)");
+    expect(timeZoneLabel("Asia/Kolkata", winter)).toBe("Asia/Kolkata (GMT+5:30)");
+  });
+
+  it("shows a zone the runtime rejects without an offset", () => {
+    expect(timeZoneLabel("Not/AZone", winter)).toBe("Not/AZone");
   });
 });
