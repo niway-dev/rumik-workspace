@@ -18,12 +18,14 @@
   "module": "./dist/sync.mjs",
   "types": "./dist/sync.d.mts",
   "exports": {
+    "./byoc": "./src/byoc/index.ts",
     "./docs": "./src/docs/index.ts",
     "./sync": "./src/sync/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
+      "./byoc": "./dist/byoc.mjs",
       "./docs": "./dist/docs.mjs",
       "./sync": "./dist/sync.mjs",
       "./package.json": "./package.json"

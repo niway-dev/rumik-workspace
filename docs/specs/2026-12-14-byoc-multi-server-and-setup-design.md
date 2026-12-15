@@ -99,9 +99,12 @@ server sidebar):
 
 1. **Button A — Try Rumik (Capped Sandbox):**
    - Connects immediately to Rumik's managed trial deployment (`trial.rumik.dev`).
-   - Enforces server-side trial quotas (hypothesis defaults: 1 workspace, 500 issues, 50 docs, 3
-     members, no high-volume agent keys) with a visible quota meter and one-click export/migration
-     guide to BYOC.
+   - Enforces server-side trial quotas, active only when `TRIAL_SANDBOX_MODE=true` (implemented in
+     `trialQuotas.ts`): 1 owned workspace per person, 3 active members per workspace (pending
+     invitations count as seats when inviting, and `reactivateMember` enforces the cap too), 500
+     issues, 50 docs, and no agent or agent-key creation. Issue and doc counts come from the
+     workspace counters and include archived rows, so archiving does not free quota. A visible quota
+     meter and a one-click export/migration guide to BYOC are still planned.
 2. **Button B — Set up your own cloud (BYOC):**
    - **Desktop (Tauri):** Launches the 3-step zero-code **Setup Your Cloud** wizard (Section 4).
    - **Web:** Shows the guided BYOC setup path (link to download/open Desktop for zero-intermediary
@@ -128,8 +131,12 @@ Invitations never touch a Niway central database:
 3. The invitee clicks the link **without needing a pre-existing account**:
    - The client validates that `server` is a strict `https://` origin (no `http://` outside
      `localhost`, no credentials/userinfo in URL, no arbitrary path traversal).
-   - The client calls `previewInvitation(token)` **directly against `server`** to fetch workspace
-     name, role, inviter display name, and masked email hint (`c***@company1.com`).
+   - The client calls the Convex query `previewInvitation(token)` **directly against the server's
+     `.convex.cloud` URL** to fetch workspace name, role, inviter display name, and masked email hint
+     (`c***@company1.com`). Convex queries run on `.convex.cloud`, while the Better Auth HTTP routes
+     (sign-in, OAuth callback) run on `.convex.site`. The join link carries the `.convex.site`
+     origin, so the client derives the `.convex.cloud` URL from it (same deployment name), or the
+     link carries both origins.
    - **Explicit Host-Trust Gate:** The UI prominently displays the target host
      (`acme-eng.convex.site`) and asks the user to confirm trusting this server before showing any
      sign-in buttons.

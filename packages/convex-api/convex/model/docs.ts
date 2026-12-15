@@ -10,6 +10,7 @@ import { loadFolder, requireDocScope } from "./docFolders";
 import { rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { requireTrialDocQuota } from "../lib/trialQuotas";
 
 const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
 
@@ -159,6 +160,7 @@ export async function applyDocCreate(
   meta: OperationMeta,
 ): Promise<{ docId: string; number: number; key: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
+  await requireTrialDocQuota(ctx.sys.db, access.workspaceId);
   const title = validateDocTitle(input.title);
   const icon = input.icon === undefined ? undefined : validateDocIcon(input.icon);
   const tags = validateDocTags(input.tags ?? []);

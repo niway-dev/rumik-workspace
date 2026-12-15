@@ -3,6 +3,7 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
+import { requireTrialAgentKeysAllowed } from "../lib/trialQuotas";
 import { agentKeyPrefix, hashToken, newAgentKey } from "../lib/tokens";
 import { requireMemberActor } from "./access";
 
@@ -60,6 +61,7 @@ export async function createAgent(
   input: { name: string },
 ): Promise<{ agentId: string }> {
   requireMemberActor(access);
+  requireTrialAgentKeysAllowed();
   const name = input.name.trim();
   if (name.length < 1 || name.length > MAX_NAME_LENGTH) {
     throw appError("VALIDATION", `name must be 1 to ${MAX_NAME_LENGTH} characters`, {
@@ -159,6 +161,7 @@ export async function mintAgentKey(
   },
 ): Promise<{ keyId: string; key: string; keyPrefix: string; expiresAt?: number }> {
   requireMemberActor(access);
+  requireTrialAgentKeysAllowed();
   const agent = await loadOwnAgent(ctx, access, input.agentId);
   if (agent.status !== "active") throw appError("NOT_FOUND", "Agent not found");
 
