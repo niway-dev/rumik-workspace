@@ -1,8 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { RumikMark } from "@rumik/web-ui";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";
+import { signInErrorMessage } from "@/lib/oauth-errors";
+import { useServers } from "@/features/servers/servers-context";
 import { CopyLink } from "./copy-link";
 import styles from "./account.module.css";
 
@@ -10,17 +12,10 @@ export type SignInClient = {
   signIn: {
     email(input: { email: string; password: string }): Promise<{
       data: unknown;
-      error: { code?: string; message?: string } | null;
+      error: { code?: string; status?: number; message?: string } | null;
     }>;
   };
 };
-
-/** Better Auth's `error.code` to a sentence a person can act on. */
-function messageFor(error: { code?: string; message?: string }): string {
-  if (error.code === "INVALID_EMAIL_OR_PASSWORD") return "Wrong email or password.";
-  if (error.code === "EMAIL_NOT_VERIFIED") return "Verify your email first. We sent you a link.";
-  return error.message || "Something went wrong";
-}
 
 export function SignInScreen({
   authClient,
@@ -49,18 +44,30 @@ export function SignInScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [browserOpened, setBrowserOpened] = useState(false);
+  const servers = useServers();
+  const googleFailure =
+    servers?.googleFailure && servers.googleFailure.profileId === servers.activeServerId
+      ? servers.googleFailure
+      : null;
+  const failureId = googleFailure?.id;
+
+  // The browser told us the sign-in failed: the "finish in your browser" hint no longer applies.
+  useEffect(() => {
+    if (failureId !== undefined) setBrowserOpened(false);
+  }, [failureId]);
 
   const google = async (): Promise<void> => {
     if (!onGoogleSignIn) return;
     setBusy(true);
     setError(null);
     setBrowserOpened(false);
+    servers?.clearGoogleFailure();
     try {
       onBeforeSignIn?.();
       await onGoogleSignIn();
       setBrowserOpened(true);
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "Something went wrong");
+      setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
     } finally {
       setBusy(false);
     }
@@ -73,7 +80,7 @@ export function SignInScreen({
     try {
       onBeforeSignIn?.();
       const result = await authClient.signIn.email({ email, password });
-      if (result.error) setError(messageFor(result.error));
+      if (result.error) setError(signInErrorMessage(result.error));
       else onSignedIn();
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : "Something went wrong");
@@ -95,6 +102,12 @@ export function SignInScreen({
             <Button type="button" variant="secondary" disabled={busy} onClick={() => void google()}>
               Continue with Google
             </Button>
+            {googleFailure ? (
+              <div role="alert" className={styles.error}>
+                <strong>{googleFailure.title}</strong>
+                <p>{googleFailure.body}</p>
+              </div>
+            ) : null}
             {browserOpened ? (
               <p role="status" className={styles.hint}>
                 Finish signing in in your browser, then come back to Rumik.

@@ -63,6 +63,11 @@ function Probe() {
     <>
       <p data-testid="active">{servers?.activeServerId}</p>
       <p data-testid="signal">{servers?.signInSignal}</p>
+      <p data-testid="google-failure">
+        {servers?.googleFailure
+          ? `${servers.googleFailure.profileId}: ${servers.googleFailure.title}`
+          : "none"}
+      </p>
       <p data-testid="invite">
         {servers?.pendingInvite ? servers.pendingInvite.profileId : "none"}
       </p>
@@ -277,6 +282,62 @@ describe("browser sign-in callback", () => {
     await links.emit(`rumik://auth/callback?profile=personal&ott=o&state=${state}`);
 
     await waitFor(() => expect(screen.getByTestId("active")).toHaveTextContent("personal"));
+  });
+});
+
+describe("browser sign-in failure", () => {
+  async function start(user: ReturnType<typeof userEvent.setup>, ctx: ReturnType<typeof setup>) {
+    await screen.findByTestId("active");
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(ctx.social).toHaveBeenCalled());
+    const input = ctx.social.mock.calls[0]![0] as { callbackURL: string; errorCallbackURL: string };
+    // Better Auth appends `error=<code>` to this URL, so it must carry the profile and the nonce.
+    expect(input.errorCallbackURL).toBe(input.callbackURL);
+    return new URL(input.callbackURL).searchParams.get("state")!;
+  }
+
+  it("shows why Google sign-in failed for the server that started it, and stores no session", async () => {
+    const user = userEvent.setup();
+    const ctx = setup();
+    const state = await start(user, ctx);
+
+    await ctx.links.emit(
+      `rumik://auth/callback?profile=personal&state=${state}&error=account_not_linked`,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("google-failure")).toHaveTextContent(
+        "personal: This email already has an account",
+      ),
+    );
+    expect(ctx.fetchImpl).not.toHaveBeenCalled();
+    expect(ctx.persistence.entries.size).toBe(0);
+    expect(screen.getByTestId("signal")).toHaveTextContent("0");
+  });
+
+  it("ignores a failure this window did not start", async () => {
+    const { links, fetchImpl } = setup();
+    await screen.findByTestId("active");
+    await links.emit("rumik://auth/callback?profile=personal&state=attacker&error=access_denied");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+    expect(screen.getByTestId("google-failure")).toHaveTextContent("none");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("uses a failure nonce once", async () => {
+    const user = userEvent.setup();
+    const ctx = setup();
+    const state = await start(user, ctx);
+    const link = `rumik://auth/callback?profile=personal&state=${state}&error=access_denied`;
+    await ctx.links.emit(link);
+    await waitFor(() =>
+      expect(screen.getByTestId("google-failure")).toHaveTextContent(
+        "Google sign-in was cancelled",
+      ),
+    );
+    // The same URL is dropped before the handler (`useDeepLinks` dedupes); a replay differs in a detail.
+    await ctx.links.emit(`${link}&error_description=again`);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
   });
 });
 

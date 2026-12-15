@@ -1,5 +1,6 @@
 import { register } from "@convex-dev/better-auth/test";
 import { describe, expect, it } from "vitest";
+import { createAuth } from "../convex/auth";
 import { newTest } from "./helpers";
 
 function preflight(origin: string) {
@@ -37,5 +38,19 @@ describe("auth accepts the desktop origins", () => {
   it("allows no other origin", async () => {
     const res = await preflight("https://evil.example");
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("Google sign-in redirect targets for the desktop", () => {
+  // Better Auth skips its origin check under NODE_ENV=test, so the HTTP path cannot show a refusal
+  // here. The list is what production enforces: scheme, authority and path of `callbackURL` and
+  // `errorCallbackURL` must match one entry (path-pinned for a custom scheme).
+  it("trusts exactly rumik://auth/callback next to the site and the Tauri origins", () => {
+    const { options } = createAuth({} as never, { optionsOnly: true });
+    expect(options.trustedOrigins).toEqual([
+      "http://localhost:3004",
+      ...TAURI_ORIGINS,
+      "rumik://auth/callback",
+    ]);
   });
 });

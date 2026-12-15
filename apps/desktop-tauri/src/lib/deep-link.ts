@@ -1,4 +1,5 @@
 import { getSetCookie } from "@convex-dev/better-auth/client/plugins";
+import { OAUTH_ERROR_CODE_PATTERN, signInErrorMessage } from "./oauth-errors";
 import { assertValidServerProfileId, type ServerProfile } from "./server-profile";
 
 /**
@@ -7,6 +8,9 @@ import { assertValidServerProfileId, type ServerProfile } from "./server-profile
  *
  * - `rumik://auth/callback?profile=<id>&ott=<token>&state=<nonce>`: RFC 8252 redirect after the
  *   system-browser Google sign-in. Accepted only with the `state` nonce this window created.
+ * - `rumik://auth/callback?profile=<id>&state=<nonce>&error=<code>`: the same redirect when Google
+ *   sign-in failed (the server appends `error` to the `errorCallbackURL`). Same nonce rule; it only
+ *   ever produces a message, never a session.
  * - `rumik://join?server=<https origin>&token=<invite>`: an invite. Never connects by itself: the
  *   member must confirm the exact host first (Host-Trust gate).
  */
@@ -18,6 +22,7 @@ const MAX_LINK_LENGTH = 4096;
 
 export type DeepLink =
   | { kind: "auth-callback"; profileId: string; ott: string; state: string }
+  | { kind: "auth-error"; profileId: string; state: string; code: string }
   | { kind: "join"; serverOrigin: string; inviteToken: string };
 
 export type DeepLinkParseResult = { ok: true; link: DeepLink } | { ok: false; reason: string };
@@ -84,7 +89,11 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
     const profileId = single(url.searchParams, "profile");
     const ott = single(url.searchParams, "ott");
     const state = single(url.searchParams, "state");
-    if (profileId === null || ott === null || state === null) {
+    const errorCode = single(url.searchParams, "error");
+    if (url.searchParams.has("error") && (errorCode === null || ott !== null)) {
+      return fail("The sign-in link is malformed.");
+    }
+    if (profileId === null || state === null || (ott === null && errorCode === null)) {
       return fail("The sign-in link is incomplete.");
     }
     try {
@@ -92,6 +101,16 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
     } catch {
       return fail("The sign-in link names an invalid server.");
     }
+    if (errorCode !== null) {
+      if (!OAUTH_ERROR_CODE_PATTERN.test(errorCode) || !TOKEN_PATTERN.test(state)) {
+        return fail("The sign-in link is malformed.");
+      }
+      return {
+        ok: true,
+        link: { kind: "auth-error", profileId, state, code: errorCode.toLowerCase() },
+      };
+    }
+    if (ott === null) return fail("The sign-in link is incomplete.");
     if (!TOKEN_PATTERN.test(ott) || !TOKEN_PATTERN.test(state)) {
       return fail("The sign-in link is malformed.");
     }
@@ -177,7 +196,10 @@ export function createPendingOAuthStore(
   };
 }
 
-/** The `callbackURL` the server redirects the system browser to after Google sign-in. */
+/**
+ * The `callbackURL` the server redirects the system browser to after Google sign-in. It is also
+ * the `errorCallbackURL`: on failure the server appends `error=<code>` to it.
+ */
 export function buildAuthCallbackUrl(profileId: string, state: string): string {
   assertValidServerProfileId(profileId);
   const params = new URLSearchParams({ profile: profileId, state });
@@ -189,9 +211,14 @@ export function buildAuthCallbackUrl(profileId: string, state: string): string {
 /** The part of the Better Auth client the Google start needs. */
 export interface SocialSignInClient {
   signIn: {
-    social(input: { provider: "google"; callbackURL: string; disableRedirect: true }): Promise<{
+    social(input: {
+      provider: "google";
+      callbackURL: string;
+      errorCallbackURL: string;
+      disableRedirect: true;
+    }): Promise<{
       data: { url?: string | null } | null;
-      error: { message?: string } | null;
+      error: { message?: string; code?: string; status?: number } | null;
     }>;
   };
 }
@@ -213,14 +240,20 @@ export async function startGoogleSignIn({
   openExternal: (url: string) => Promise<void>;
 }): Promise<void> {
   const state = pending.begin(profile.id);
+  const callbackUrl = buildAuthCallbackUrl(profile.id, state);
   const result = await authClient.signIn.social({
     provider: "google",
-    callbackURL: buildAuthCallbackUrl(profile.id, state),
+    callbackURL: callbackUrl,
+    errorCallbackURL: callbackUrl,
     disableRedirect: true,
   });
   const url = result.data?.url;
   if (result.error || typeof url !== "string" || url.length === 0) {
-    throw new Error(result.error?.message || "The server did not return a Google sign-in address.");
+    throw new Error(
+      result.error
+        ? signInErrorMessage(result.error)
+        : "The server did not return a Google sign-in address.",
+    );
   }
   await openExternal(url);
 }
