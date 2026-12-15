@@ -18,6 +18,7 @@ import {
   type SocialSignInClient,
 } from "@/lib/deep-link";
 import { formatErrorMessage } from "@/lib/auth-session-store";
+import { oauthErrorNotice } from "@/lib/oauth-errors";
 import { createServerProfile, type ServerProfile } from "@/lib/server-profile";
 import type { ServerRegistry } from "@/lib/server-registry";
 import type { ServerRuntime, ServerRuntimeManager } from "@/lib/server-runtime";
@@ -26,7 +27,12 @@ import styles from "./servers.module.css";
 import { AddServerPanel } from "./add-server-panel";
 import { HostTrustCard, type JoinRequest, type TrustedServer } from "./host-trust-card";
 import { ServerSwitcherDialog } from "./server-switcher";
-import { ServersContext, type PendingInvite, type ServersApi } from "./servers-context";
+import {
+  ServersContext,
+  type GoogleFailure,
+  type PendingInvite,
+  type ServersApi,
+} from "./servers-context";
 import { useDeepLinks, type DeepLinkSource } from "./use-deep-links";
 
 export interface ServerSessionProviderProps {
@@ -93,6 +99,8 @@ export function ServerSessionProvider({
   const [joinRequest, setJoinRequest] = useState<JoinRequest | null>(null);
   const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(null);
   const [signInSignal, setSignInSignal] = useState(0);
+  const [googleFailure, setGoogleFailure] = useState<GoogleFailure | null>(null);
+  const failureCount = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Acquire the active server's runtime; release the previous one only once the new one is ready,
@@ -137,6 +145,23 @@ export function ServerSessionProvider({
         return;
       }
 
+      if (link.kind === "auth-error") {
+        // Same nonce rule as a session: a failure this window did not start is not shown.
+        if (!pending.consume(link.profileId, link.state)) {
+          setNotice("That sign-in was not started from this window, so it was ignored.");
+          return;
+        }
+        failureCount.current += 1;
+        setGoogleFailure({
+          id: failureCount.current,
+          profileId: link.profileId,
+          ...oauthErrorNotice(link.code),
+        });
+        // The browser is open on an error page; bring the person to the sign-in screen of that server.
+        if (registry.get(link.profileId) !== null) registry.setActive(link.profileId);
+        return;
+      }
+
       const profile = registry.get(link.profileId);
       let target: ServerRuntime | null = null;
       try {
@@ -167,6 +192,7 @@ export function ServerSessionProvider({
         },
       });
       if (outcome.ok) {
+        setGoogleFailure(null);
         setSignInSignal((value) => value + 1);
         registry.setActive(link.profileId);
       } else {
@@ -235,6 +261,8 @@ export function ServerSessionProvider({
         });
       },
       signInSignal,
+      googleFailure,
+      clearGoogleFailure: () => setGoogleFailure(null),
       pendingInvite,
       clearPendingInvite: () => setPendingInvite(null),
       reportError: setNotice,
@@ -246,6 +274,7 @@ export function ServerSessionProvider({
       pending,
       openExternal,
       signInSignal,
+      googleFailure,
       pendingInvite,
     ],
   );

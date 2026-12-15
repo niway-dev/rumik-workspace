@@ -20,9 +20,20 @@ export interface ServersApi {
   startGoogleSignIn(): Promise<void>;
   /** Increments whenever a browser sign-in finished and its session was stored. */
   readonly signInSignal: number;
+  /** The last browser Google sign-in that failed, for the sign-in screen of that server. */
+  readonly googleFailure: GoogleFailure | null;
+  clearGoogleFailure(): void;
   readonly pendingInvite: PendingInvite | null;
   clearPendingInvite(): void;
   reportError(message: string): void;
+}
+
+export interface GoogleFailure {
+  /** Changes on every failure, so the screen can react to a repeat of the same one. */
+  readonly id: number;
+  readonly profileId: string;
+  readonly title: string;
+  readonly body: string;
 }
 
 export const ServersContext = createContext<ServersApi | null>(null);

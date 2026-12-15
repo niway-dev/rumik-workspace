@@ -50,6 +50,44 @@ describe("parseDeepLink: auth callback", () => {
   });
 });
 
+describe("parseDeepLink: auth failure", () => {
+  it("accepts the redirect the server builds from errorCallbackURL", () => {
+    expect(
+      parseDeepLink(callback("profile=personal&state=deadbeef&error=account_not_linked")),
+    ).toEqual({
+      ok: true,
+      link: {
+        kind: "auth-error",
+        profileId: "personal",
+        state: "deadbeef",
+        code: "account_not_linked",
+      },
+    });
+  });
+
+  it("ignores the extra error_description the server may append, and lowercases the code", () => {
+    expect(
+      parseDeepLink(callback("profile=personal&state=s&error=ACCESS_DENIED&error_description=No")),
+    ).toEqual({
+      ok: true,
+      link: { kind: "auth-error", profileId: "personal", state: "s", code: "access_denied" },
+    });
+  });
+
+  it.each([
+    ["no state", "profile=personal&error=access_denied"],
+    ["no profile", "state=s&error=access_denied"],
+    ["empty error", "profile=personal&state=s&error="],
+    ["error with a space", "profile=personal&state=s&error=a%20b"],
+    ["error that is too long", `profile=personal&state=s&error=${"a".repeat(65)}`],
+    ["duplicate error", "profile=personal&state=s&error=a&error=b"],
+    ["error together with a token", "profile=personal&state=s&ott=abc&error=access_denied"],
+    ["invalid profile", "profile=Personal&state=s&error=access_denied"],
+  ])("rejects %s", (_name, query) => {
+    expect(parseDeepLink(callback(query)).ok).toBe(false);
+  });
+});
+
 describe("parseDeepLink: join", () => {
   it("accepts a https convex.site server and normalizes it to its origin", () => {
     expect(parseDeepLink(join("https://acme.convex.site"))).toEqual({
@@ -322,7 +360,12 @@ describe("startGoogleSignIn", () => {
   it("opens the system browser with a callback tied to the profile and a fresh state", async () => {
     const pending = createPendingOAuthStore();
     const social = vi.fn(
-      async (_input: { provider: "google"; callbackURL: string; disableRedirect: true }) => ({
+      async (_input: {
+        provider: "google";
+        callbackURL: string;
+        errorCallbackURL: string;
+        disableRedirect: true;
+      }) => ({
         data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" },
         error: null,
       }),
@@ -338,6 +381,8 @@ describe("startGoogleSignIn", () => {
 
     const input = social.mock.calls[0]![0];
     expect(input).toMatchObject({ provider: "google", disableRedirect: true });
+    // A failure comes back through the same link, with `error=<code>` appended by the server.
+    expect(input.errorCallbackURL).toBe(input.callbackURL);
     const callbackUrl = new URL(input.callbackURL);
     expect(`${callbackUrl.protocol}//${callbackUrl.host}${callbackUrl.pathname}`).toBe(
       "rumik://auth/callback",

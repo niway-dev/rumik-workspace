@@ -11,7 +11,7 @@ import { query } from "./_generated/server";
 import authConfig from "./auth.config";
 import { deliverResetPasswordEmail } from "./lib/authEmail";
 import { isGoogleOAuthEnabled, requireAuthEnv } from "./lib/authEnv";
-import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
+import { DESKTOP_ORIGINS, DESKTOP_REDIRECT_URLS } from "./lib/desktopOrigins";
 import {
   EMAIL_TEMPLATE_VALUES,
   createEmailService,
@@ -47,7 +47,7 @@ export const createAuth = (
     logger: { disabled: optionsOnly },
     secret,
     baseURL: siteUrl,
-    trustedOrigins: siteUrl ? [siteUrl, ...DESKTOP_ORIGINS] : [],
+    trustedOrigins: siteUrl ? [siteUrl, ...DESKTOP_ORIGINS, ...DESKTOP_REDIRECT_URLS] : [],
     database: authComponent.adapter(ctx),
     emailAndPassword: {
       enabled: true,

@@ -1,9 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
 import { SignInScreen } from "../sign-in-screen";
 
-function setup(result: { data: unknown; error: { code?: string; message?: string } | null }) {
+function setup(result: {
+  data: unknown;
+  error: { code?: string; status?: number; message?: string } | null;
+}) {
   const signIn = { email: vi.fn(async () => result) };
   const onSignedIn = vi.fn();
   render(
@@ -46,6 +50,32 @@ describe("sign-in screen", () => {
     setup({ data: null, error: { code: "TOO_MANY", message: "Try again in a minute" } });
     await submit();
     expect(await screen.findByText("Try again in a minute")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ status: 429 }, "Too many attempts. Wait a minute and try again."],
+    [{ status: 503 }, "The server had a problem. Try again in a moment."],
+    [
+      { message: "Failed to fetch" },
+      "Can't reach the server. Check your connection and try again.",
+    ],
+  ])("explains %o in plain words", async (error, sentence) => {
+    setup({ data: null, error });
+    await submit();
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it("explains a network failure that makes the client throw instead of returning an error", async () => {
+    const signIn = {
+      email: vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    };
+    render(<SignInScreen authClient={{ signIn }} webUrl="" onSignedIn={vi.fn()} />);
+    await submit();
+    expect(
+      await screen.findByText("Can't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument();
   });
 
   it("falls back to a generic message", async () => {
@@ -143,5 +173,61 @@ describe("sign-in screen: Continue with Google", () => {
   it("hides the sign-up hint for a server with no web app", () => {
     render(<SignInScreen authClient={{ signIn: emailOnly }} webUrl="" onSignedIn={vi.fn()} />);
     expect(screen.queryByText(/Create an account on the web/)).not.toBeInTheDocument();
+  });
+
+  it("replaces the finish-in-your-browser hint with the reason when the browser reports a failure", async () => {
+    const emailOnly2 = { email: vi.fn(async () => ({ data: {}, error: null })) };
+    const clearGoogleFailure = vi.fn();
+    const api = (failure: ServersApi["googleFailure"]) =>
+      ({
+        activeServerId: "personal",
+        googleFailure: failure,
+        clearGoogleFailure,
+      }) as unknown as ServersApi;
+    const screenFor = (failure: ServersApi["googleFailure"]) => (
+      <ServersContext.Provider value={api(failure)}>
+        <SignInScreen
+          authClient={{ signIn: emailOnly2 }}
+          webUrl="https://web.example"
+          onSignedIn={vi.fn()}
+          onGoogleSignIn={async () => {}}
+        />
+      </ServersContext.Provider>
+    );
+    const user = userEvent.setup();
+    const view = render(screenFor(null));
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(await screen.findByText(/Finish signing in in your browser/)).toBeInTheDocument();
+    expect(clearGoogleFailure).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      screenFor({
+        id: 1,
+        profileId: "personal",
+        title: "This email already has an account",
+        body: "Sign in with that password.",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("This email already has an account");
+    expect(screen.queryByText(/Finish signing in in your browser/)).not.toBeInTheDocument();
+  });
+
+  it("does not show a failure that belongs to another server", () => {
+    const api = {
+      activeServerId: "company1",
+      googleFailure: { id: 1, profileId: "personal", title: "Wrong server", body: "x" },
+      clearGoogleFailure: vi.fn(),
+    } as unknown as ServersApi;
+    render(
+      <ServersContext.Provider value={api}>
+        <SignInScreen
+          authClient={{ signIn: emailOnly }}
+          webUrl="https://web.example"
+          onSignedIn={vi.fn()}
+          onGoogleSignIn={async () => {}}
+        />
+      </ServersContext.Provider>,
+    );
+    expect(screen.queryByText("Wrong server")).not.toBeInTheDocument();
   });
 });
