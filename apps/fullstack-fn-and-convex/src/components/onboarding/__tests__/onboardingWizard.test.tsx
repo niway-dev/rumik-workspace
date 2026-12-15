@@ -10,9 +10,11 @@ const { createWorkspace, navigate } = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({ useMutation: () => createWorkspace }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 
+import { listTimeZoneOptions, timeZoneDisplay } from "../derive";
 import { OnboardingWizard } from "../onboarding-wizard";
 
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const deviceOption = listTimeZoneOptions(deviceZone).find((option) => option.value === deviceZone)!;
 
 function nextButton() {
   return screen.getByRole("button", { name: "Next" });
@@ -37,7 +39,33 @@ describe("OnboardingWizard", () => {
     expect(screen.getByLabelText("Team key")).toHaveValue("CORE");
     await user.click(nextButton());
 
-    expect(screen.getByRole("combobox", { name: "Time zone" })).toHaveTextContent(deviceZone);
+    expect(screen.getByRole("combobox", { name: "Time zone" })).toHaveValue(
+      timeZoneDisplay(deviceOption),
+    );
+  });
+
+  it("finds a time zone by typing in the filter and saves its IANA value", async () => {
+    const user = userEvent.setup();
+    render(<OnboardingWizard sessionName="Cristian Sotomayor" />);
+
+    await user.click(nextButton());
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    await user.click(nextButton());
+    await user.click(nextButton());
+
+    const timezone = screen.getByRole("combobox", { name: "Time zone" });
+    await user.clear(timezone);
+    await user.type(timezone, "lima");
+    await user.click(await screen.findByRole("option", { name: /^Lima/ }));
+
+    expect(timezone).toHaveValue("Lima · GMT-5");
+    await user.click(screen.getByRole("button", { name: "Create workspace" }));
+
+    await waitFor(() =>
+      expect(createWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ timezone: "America/Lima" }),
+      ),
+    );
   });
 
   it("disables Next until the current step is valid", async () => {
@@ -88,12 +116,15 @@ describe("OnboardingWizard", () => {
     });
   });
 
-  it("names each stone with its position and state", () => {
+  it("names the stone cluster with the current step and the finished steps", async () => {
+    const user = userEvent.setup();
     render(<OnboardingWizard sessionName="Cristian Sotomayor" />);
 
-    expect(screen.getByRole("img", { name: "Step 1 of 4: You, current" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Step 1 of 4: You." })).toBeInTheDocument();
+
+    await user.click(nextButton());
     expect(
-      screen.getByRole("img", { name: "Step 2 of 4: Workspace, upcoming" }),
+      screen.getByRole("img", { name: "Step 2 of 4: Workspace. Done: You." }),
     ).toBeInTheDocument();
   });
 
