@@ -385,7 +385,9 @@ export async function commitBody(
 /**
  * Keeps `docs.inlineTags` in step with the body just saved, in the same mutation. The row is
  * written (and the change put on the doc's own scope feed as an `update`, so a replica that never
- * opens the doc learns it) only when the tags changed: every patch wakes every open `getDoc`.
+ * opens the doc learns it) only when the tags changed: every patch wakes every open `getDoc`. A
+ * change bumps `rev` and `updatedAt` like any other root update; an unchanged projection writes
+ * nothing.
  * Readers of the row are exactly the readers of the body, and a grantee team's shell has no such
  * field. The manual `tags` are not touched.
  */
@@ -397,7 +399,9 @@ async function projectInlineTags(
   const inlineTags = nextInlineTags(doc.inlineTags, input.content);
   if (inlineTags === null) return;
   const rev = doc.rev + 1;
-  await ctx.db.patch(doc._id, { inlineTags, rev });
+  // `updatedAt` rides the operation's `createdAt` into a replica (the apply rule for a root update),
+  // so the row and the operation are stamped in this one mutation, where `Date.now()` is one value.
+  await ctx.db.patch(doc._id, { inlineTags, rev, updatedAt: Date.now() });
   await ctx.sys.appendOperation({
     operationId: `${input.operationId}:inline-tags`,
     kind: "update",

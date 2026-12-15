@@ -2,9 +2,11 @@ import { newLogicalId } from "@rumik/domain/scope";
 import presenceTest from "@convex-dev/presence/test";
 import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { editorSchema } from "@rumik/markdown/schema";
+import type { FeedOp, LocalRow } from "@rumik/domain/repositories";
 import { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyOp } from "../../application/src/sync/apply";
 import { api } from "../convex/_generated/api";
 import { code, feedSetup } from "./feed";
 
@@ -372,5 +374,145 @@ describe("docs.inlineTags: OT materialization and moves", () => {
       inlineTags: ["from-draft"],
       tags: ["m"],
     });
+  });
+});
+
+describe("docs.inlineTags: server and replica agree on rev and updatedAt", () => {
+  const appendParagraph = (json: unknown, text: string): string[] => {
+    const node = Node.fromJSON(editorSchema, json);
+    const tr = new Transform(node);
+    tr.insert(
+      node.content.size,
+      editorSchema.nodes.paragraph.create(null, editorSchema.text(text)),
+    );
+    return tr.steps.map((step) => JSON.stringify(step.toJSON()));
+  };
+
+  /**
+   * A replica of one doc: bootstrapped now, then fed every later operation of the doc through the
+   * application's own apply rules, so what it holds is what a real client would hold.
+   */
+  async function replicaOf(
+    x: Awaited<ReturnType<typeof setup>>,
+    who: Awaited<ReturnType<typeof setup>>["alice"],
+    scopeKey: string,
+    docId: string,
+  ) {
+    const boot = await x.bootstrapAll(who, scopeKey);
+    const bootRow = boot.rows.find((entry) => entry.table === "docs" && entry.row.id === docId);
+    let local: LocalRow = {
+      table: "docs",
+      id: docId,
+      scopeKey,
+      rev: bootRow!.row.rev as number,
+      data: { ...bootRow!.row },
+    };
+    let cursor = boot.startSeq;
+    return {
+      /** Pulls what happened since the last call and applies the doc's operations in order. */
+      async catchUp() {
+        const { heads, accessVersion } = await x.heads(who);
+        const cursors = Object.fromEntries(Object.keys(heads).map((scope) => [scope, 0]));
+        const pulled = await x.pull(who, accessVersion, { ...cursors, [scopeKey]: cursor });
+        if (pulled.kind !== "ok") throw new Error("reconcile");
+        const scope = pulled.scopes.find((entry) => entry.scopeKey === scopeKey);
+        for (const op of (scope?.ops ?? []) as FeedOp[]) {
+          cursor = Math.max(cursor, op.seq);
+          if (op.rootId !== docId) continue;
+          const applied = applyOp(op, local);
+          const upsert = applied.batch.upserts.find((row) => row.id === docId);
+          if (upsert !== undefined) local = upsert;
+        }
+        return local;
+      },
+    };
+  }
+
+  const expectInStep = async (
+    x: Awaited<ReturnType<typeof setup>>,
+    replica: Awaited<ReturnType<typeof replicaOf>>,
+    docId: string,
+  ) => {
+    const server = (await x.row(docId))!;
+    const local = await replica.catchUp();
+    expect(local.data.updatedAt).toBe(server.updatedAt);
+    expect(local.rev).toBe(server.rev);
+    expect(local.data.rev).toBe(server.rev);
+    expect(local.data.inlineTags).toEqual(server.inlineTags);
+    return server;
+  };
+
+  it("a saved body that changes the tags stamps the row with the operation's time", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    const created = (await x.row(docId))!;
+    const replica = await replicaOf(x, x.alice, x.scopeA, docId);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await x.save(x.alice, docId, 0, "#one");
+    const changed = await expectInStep(x, replica, docId);
+    expect(changed.rev).toBe(created.rev + 1);
+    expect(changed.updatedAt).toBeGreaterThan(created.updatedAt);
+  });
+
+  it("a saved body that keeps the tags writes nothing: row, rev and replica stay put", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    await x.save(x.alice, docId, 0, "#one");
+    const replica = await replicaOf(x, x.alice, x.scopeA, docId);
+    const before = (await x.row(docId))!;
+    const opsBefore = (await x.operations()).length;
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await x.save(x.alice, docId, 1, "#one, rewritten around it");
+    const after = await expectInStep(x, replica, docId);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(after.rev).toBe(before.rev);
+    // The save adds its pointer operation and nothing else: no inline-tags update.
+    const added = (await x.operations()).slice(opsBefore);
+    expect(added.filter((op) => op.kind === "update" && op.rootId === docId)).toEqual([]);
+  });
+
+  it("a live-session materialization that changes the tags agrees too, and an unchanged one does not move the row", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    await x.save(x.alice, docId, 0, "start #before");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const replica = await replicaOf(x, x.alice, x.scopeA, docId);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("start #before"), "typed #live"),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const changed = await expectInStep(x, replica, docId);
+    expect(changed.inlineTags).toEqual(["before", "live"]);
+
+    // Text without a tag: the next materialization leaves the row (and so the replica) alone.
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 2,
+      clientId: "a",
+      steps: appendParagraph(doc("start #before", "typed #live"), "plain words"),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const unchanged = await expectInStep(x, replica, docId);
+    expect(unchanged.updatedAt).toBe(changed.updatedAt);
+    expect(unchanged.rev).toBe(changed.rev);
+
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 });
