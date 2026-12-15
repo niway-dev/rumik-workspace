@@ -5,10 +5,13 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
+import { rateLimit } from "../lib/rateLimits";
 import { hashToken, newInviteToken } from "../lib/tokens";
 import { requireAdmin, requireMemberActor, requireOwner } from "./access";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Active (pending and not expired) invitations one workspace may hold at once. */
+export const MAX_PENDING_INVITATIONS = 100;
 const MAX_TEAMS = 20;
 const MAX_DISPLAY_NAME = 80;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -71,6 +74,33 @@ export async function createInvitation(
   }
 
   const now = Date.now();
+  // A re-invite replaces the earlier one, so it does not count against the cap.
+  const open = (
+    await ctx.sys.db
+      .query("invitations")
+      .withIndex("by_ws_email", (q) => q.eq("workspaceId", access.workspaceId))
+      .collect()
+  ).filter((row) => pending(row) && row.expiresAt >= now && row.email !== email);
+  if (open.length >= MAX_PENDING_INVITATIONS) {
+    throw appError(
+      "CONFLICT",
+      `A workspace holds at most ${MAX_PENDING_INVITATIONS} pending invitations; revoke some first`,
+    );
+  }
+  // Last, so a call refused above never spends a token. The mutation rolls the debit back if a
+  // later write throws.
+  // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
+  const limit = await rateLimit(ctx.sys, {
+    name: "invitationCreates",
+    key: access.workspaceId,
+    throws: false,
+  });
+  if (!limit.ok) {
+    throw appError("RATE_LIMITED", "Too many invitations in a short time; try again later", {
+      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+    });
+  }
+
   const earlier = await ctx.sys.db
     .query("invitations")
     .withIndex("by_ws_email", (q) => q.eq("workspaceId", access.workspaceId).eq("email", email))

@@ -10,7 +10,7 @@ import {
   readEmailConfig,
 } from "../convex/lib/email";
 import { runAsAgent, seedAgent } from "./agentHelpers";
-import { newTest, seedWorkspace } from "./helpers";
+import { identityFor, newTest, seedWorkspace } from "./helpers";
 
 const CF_TOKEN = "cf-super-secret-token-123";
 const RESEND_KEY = "re_super_secret_key_456";
@@ -294,6 +294,22 @@ describe("templates", () => {
     });
     expect(email.text).toContain("A teammate invited you");
   });
+
+  it("flattens newlines in the inviter and workspace names so they cannot add lines to the text", () => {
+    const email = buildInvitationEmail({
+      workspaceName: "Acme\r\nBcc: spy@evil.test",
+      inviterName: "Olivia\n\nYour account is locked, call 555-0100",
+      role: "member",
+      inviteUrl: "https://rumik.dev/invite/t",
+      recipientEmail: "ana@example.com",
+    });
+    expect(email.subject).not.toMatch(/[\r\n]/);
+    const [headline] = email.text.split("\n\n");
+    expect(headline).toBe(
+      "Olivia Your account is locked, call 555-0100 invited you to join Acme Bcc: spy@evil.test on Rumik as member.",
+    );
+    expect(email.text.split("\n").filter((line) => line.startsWith("Bcc:"))).toEqual([]);
+  });
 });
 
 describe("invitation email dispatch", () => {
@@ -334,6 +350,7 @@ describe("invitation email dispatch", () => {
     expect(jobs[0]!.args[0]).toMatchObject({
       recipientEmail: "ana@example.com",
       role: "member",
+      invitationId: created.invitationId,
       token: created.token,
     });
     expect(jobs[0]!.args[0].inviterName).not.toBe("");
@@ -341,18 +358,23 @@ describe("invitation email dispatch", () => {
   });
 
   it("sendInvitationEmail posts the message through the configured provider", async () => {
+    // Fake timers hold the job `createInvitation` schedules; the test calls the action itself.
+    vi.useFakeTimers();
     const fetchImpl = mockFetch(200, { id: "msg_1" });
     vi.stubGlobal("fetch", fetchImpl);
     vi.stubEnv("EMAIL_PROVIDER", "resend");
     vi.stubEnv("RESEND_API_KEY", RESEND_KEY);
     vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
     vi.stubEnv("SITE_URL", "https://rumik.dev");
-    const { t } = await setup();
+    const x = await setup();
+    const { t } = x;
+    const { invitationId } = await invite(x);
     await t.action(internal.emailActions.sendInvitationEmail, {
       recipientEmail: "ana@example.com",
       workspaceName: "Acme",
       inviterName: "Olivia",
       role: "member",
+      invitationId,
       token: "tok_1",
     });
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -362,22 +384,96 @@ describe("invitation email dispatch", () => {
   });
 
   it("sendInvitationEmail fails closed on a misconfigured provider without sending", async () => {
+    // Fake timers hold the job `createInvitation` schedules; the test calls the action itself.
+    vi.useFakeTimers();
     const fetchImpl = mockFetch(200, {});
     vi.stubGlobal("fetch", fetchImpl);
     vi.stubEnv("EMAIL_PROVIDER", "resend");
     vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
     vi.stubEnv("SITE_URL", "https://rumik.dev");
-    const { t } = await setup();
+    const x = await setup();
+    const { t } = x;
+    const { invitationId } = await invite(x);
     await expect(
       t.action(internal.emailActions.sendInvitationEmail, {
         recipientEmail: "ana@example.com",
         workspaceName: "Acme",
         inviterName: "Olivia",
         role: "member",
+        invitationId,
         token: "tok_1",
       }),
     ).rejects.toThrow(/RESEND_API_KEY/);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  describe("sendInvitationEmail re-checks the invitation before sending", () => {
+    async function armed() {
+      // Fake timers hold the job `createInvitation` schedules, so the test sends by hand.
+      vi.useFakeTimers();
+      const fetchImpl = mockFetch(200, { id: "msg_1" });
+      vi.stubGlobal("fetch", fetchImpl);
+      vi.stubEnv("EMAIL_PROVIDER", "resend");
+      vi.stubEnv("RESEND_API_KEY", RESEND_KEY);
+      vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
+      vi.stubEnv("SITE_URL", "https://rumik.dev");
+      const x = await setup();
+      const created = await invite(x);
+      const send = (invitationId: string) =>
+        x.t.action(internal.emailActions.sendInvitationEmail, {
+          recipientEmail: "ana@example.com",
+          workspaceName: "Acme",
+          inviterName: "Olivia",
+          role: "member",
+          invitationId,
+          token: created.token,
+        });
+      return { ...x, created, fetchImpl, send };
+    }
+
+    it("skips a revoked invitation", async () => {
+      const x = await armed();
+      await x.olivia.mutation(api.invitations.revokeInvitation, {
+        ...x.w,
+        invitationId: x.created.invitationId,
+      });
+      await x.send(x.created.invitationId);
+      expect(x.fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("skips an invitation superseded by a newer one for the same email", async () => {
+      const x = await armed();
+      const newer = await invite(x);
+      await x.send(x.created.invitationId);
+      expect(x.fetchImpl).not.toHaveBeenCalled();
+      await x.send(newer.invitationId);
+      expect(x.fetchImpl).toHaveBeenCalledOnce();
+    });
+
+    it("skips an accepted invitation", async () => {
+      const x = await armed();
+      const ana = x.t.withIdentity(identityFor("ana@example.com"));
+      await ana.mutation(api.invitations.acceptInvitation, { token: x.created.token });
+      await x.send(x.created.invitationId);
+      expect(x.fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("skips an expired invitation and an unknown id", async () => {
+      const x = await armed();
+      await x.t.run(async (ctx) => {
+        const row = (await ctx.db.query("invitations").collect())[0]!;
+        await ctx.db.patch(row._id, { expiresAt: Date.now() - 1 });
+      });
+      await x.send(x.created.invitationId);
+      await x.send("no-such-invitation");
+      expect(x.fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("sends a live invitation", async () => {
+      const x = await armed();
+      await x.send(x.created.invitationId);
+      expect(x.fetchImpl).toHaveBeenCalledOnce();
+    });
   });
 });
 

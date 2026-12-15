@@ -11,6 +11,7 @@ export const ERROR_CODES = [
   "VALIDATION",
   "LAST_OWNER",
   "ALREADY_MEMBER",
+  "RATE_LIMITED",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -29,6 +30,7 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   VALIDATION: "Check the form and try again.",
   LAST_OWNER: "A workspace needs at least one active owner.",
   ALREADY_MEMBER: "Already a member.",
+  RATE_LIMITED: "Too many requests. Wait a moment and try again.",
 };
 
 /**

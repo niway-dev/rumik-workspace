@@ -15,6 +15,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   // workspace settings change who has access or under which rules; statuses and labels writes
   // change the workspace vocabulary. Identity-only functions never take an agent (no key, no JWT).
   "auth:getCurrentUser": "governance",
+  "auth:getAuthProviders": "governance",
   "workspaces:createWorkspace": "governance",
   "workspaces:listMyWorkspaces": "governance",
   "workspaces:updateWorkspace": "governance",

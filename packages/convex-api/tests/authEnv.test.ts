@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { requireAuthEnv } from "../convex/lib/authEnv";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../convex/_generated/api";
+import { isGoogleOAuthEnabled, requireAuthEnv } from "../convex/lib/authEnv";
+import { newTest } from "./helpers";
 
 const set = { BETTER_AUTH_SECRET: "s3cret", SITE_URL: "http://localhost:3004" };
 
@@ -58,5 +60,34 @@ describe("requireAuthEnv", () => {
     expect(() =>
       requireAuthEnv({ ...set, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "top-google-secret" }),
     ).toThrow(/^(?!.*top-google-secret).*GOOGLE_CLIENT_ID/s);
+  });
+});
+
+describe("isGoogleOAuthEnabled", () => {
+  it("is true only when both variables are set and not blank", () => {
+    expect(isGoogleOAuthEnabled({ GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" })).toBe(
+      true,
+    );
+    expect(isGoogleOAuthEnabled({})).toBe(false);
+    expect(isGoogleOAuthEnabled({ GOOGLE_CLIENT_ID: "id" })).toBe(false);
+    expect(isGoogleOAuthEnabled({ GOOGLE_CLIENT_SECRET: "secret" })).toBe(false);
+    expect(isGoogleOAuthEnabled({ GOOGLE_CLIENT_ID: " ", GOOGLE_CLIENT_SECRET: "secret" })).toBe(
+      false,
+    );
+  });
+});
+
+describe("auth:getAuthProviders", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("tells a signed-out caller whether Google is enabled, as booleans only", async () => {
+    const t = newTest();
+    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({ google: false });
+    vi.stubEnv("GOOGLE_CLIENT_ID", "id.apps.googleusercontent.com");
+    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({ google: false });
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "super-secret");
+    const result = await t.query(api.auth.getAuthProviders, {});
+    expect(result).toEqual({ google: true });
+    expect(JSON.stringify(result)).not.toContain("super-secret");
   });
 });

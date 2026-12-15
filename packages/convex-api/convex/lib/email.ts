@@ -257,6 +257,9 @@ export function buildInviteUrl(input: {
   return `${siteUrl}/invite/${input.token}`;
 }
 
+/** Member-chosen names go into a plain-text body and a subject: one line each, never a spoofed extra line. */
+const oneLine = (value: string): string => value.replace(/[\r\n]+/g, " ").trim();
+
 export function buildInvitationEmail(input: {
   workspaceName: string;
   inviterName: string;
@@ -264,12 +267,14 @@ export function buildInvitationEmail(input: {
   inviteUrl: string;
   recipientEmail: string;
 }): EmailMessage {
-  const inviter = input.inviterName.trim() === "" ? "A teammate" : input.inviterName.trim();
-  const headline = `${inviter} invited you to join ${input.workspaceName} on Rumik as ${input.role}.`;
+  const inviterName = oneLine(input.inviterName);
+  const workspaceName = oneLine(input.workspaceName);
+  const inviter = inviterName === "" ? "A teammate" : inviterName;
+  const headline = `${inviter} invited you to join ${workspaceName} on Rumik as ${input.role}.`;
   const note = `This invitation is for ${input.recipientEmail}, can be used once and expires in 7 days.`;
   return {
     to: input.recipientEmail,
-    subject: `${inviter} invited you to ${input.workspaceName} on Rumik`,
+    subject: `${inviter} invited you to ${workspaceName} on Rumik`,
     text: `${headline}\n\nAccept the invitation:\n${input.inviteUrl}\n\n${note}`,
     html: htmlPage([headline, note], input.inviteUrl, "Accept invitation"),
   };

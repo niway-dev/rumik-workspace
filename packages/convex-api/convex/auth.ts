@@ -9,7 +9,7 @@ import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
-import { requireAuthEnv } from "./lib/authEnv";
+import { isGoogleOAuthEnabled, requireAuthEnv } from "./lib/authEnv";
 import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
 import { buildVerificationEmail, createEmailSender, readEmailConfig } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
@@ -85,4 +85,13 @@ export const createAuth = (
 export const getCurrentUser = query({
   args: {},
   handler: (ctx) => authComponent.safeGetAuthUser(ctx),
+});
+
+/**
+ * Public and unguarded: the login and signup screens read it while signed out, to show "Continue
+ * with Google" only on a deployment that can complete it. Booleans only, never a credential.
+ */
+export const getAuthProviders = query({
+  args: {},
+  handler: () => ({ google: isGoogleOAuthEnabled(process.env) }),
 });
