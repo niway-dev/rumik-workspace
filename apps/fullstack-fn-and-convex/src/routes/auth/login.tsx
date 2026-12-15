@@ -1,10 +1,11 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AuthShell } from "@/components/auth/auth-shell";
 import SignInForm from "@/components/sign-in-form";
+import { parseOAuthErrorCode } from "@/lib/auth/auth-errors";
 import { safeRedirect } from "@/lib/redirect";
 
 function LoginPage() {
-  const { redirect: redirectTo } = Route.useSearch();
+  const { redirect: redirectTo, error } = Route.useSearch();
 
   return (
     <AuthShell
@@ -16,7 +17,7 @@ function LoginPage() {
       footerTo="/auth/signup"
       redirect={redirectTo}
     >
-      <SignInForm redirect={redirectTo} />
+      <SignInForm redirect={redirectTo} oauthError={error} />
     </AuthShell>
   );
 }
@@ -27,9 +28,13 @@ export const Route = createFileRoute("/auth/login")({
   }),
   component: LoginPage,
   // An optional key: links to these pages need no `search` when there is nothing to carry.
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+  validateSearch: (search: Record<string, unknown>): { redirect?: string; error?: string } => {
     const redirect = safeRedirect(search.redirect);
-    return redirect === undefined ? {} : { redirect };
+    const error = parseOAuthErrorCode(search.error);
+    return {
+      ...(redirect === undefined ? {} : { redirect }),
+      ...(error === undefined ? {} : { error }),
+    };
   },
   beforeLoad: async ({ context, search }) => {
     if (context.isAuthenticated) {

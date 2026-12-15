@@ -6,6 +6,7 @@ import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { v5Accent } from "@rumik/tokens/v5.stylex";
 import { controlStyles } from "@/components/auth-shell";
+import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { authClient } from "@/lib/auth/auth-client";
 
 const styles = stylex.create({
@@ -45,7 +46,7 @@ export function ResetPasswordForm({
         token,
       });
       if (result?.error) {
-        toast.error(result.error.message || result.error.statusText || "Could not reset password");
+        toast.error(authErrorMessage(result.error, "Could not reset password"));
         return;
       }
       toast.success("Password updated. You can sign in now.");

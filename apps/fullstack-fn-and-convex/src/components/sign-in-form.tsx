@@ -13,6 +13,7 @@ import { authClient } from "@/lib/auth/auth-client";
 import { liftRetiredMarker } from "@/lib/sync/open-web-replica";
 import { controlStyles } from "@/components/auth-shell";
 import { formatCountdown, useResendVerification } from "@/hooks/use-resend-verification";
+import { authErrorMessage, oauthErrorNotice } from "@/lib/auth/auth-errors";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
 const styles = stylex.create({
@@ -51,10 +52,20 @@ export function isUnverifiedEmailError(error: {
   );
 }
 
-export default function SignInForm({ redirect }: { redirect?: string }) {
+export default function SignInForm({
+  redirect,
+  oauthError,
+}: {
+  redirect?: string;
+  /** Better Auth `?error=` code from a failed Google sign-in that returned to this page. */
+  oauthError?: string;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [oauthNotice, setOauthNotice] = useState(() =>
+    oauthError === undefined ? null : oauthErrorNotice(oauthError),
+  );
   const { remaining, counting, resending, resend } = useResendVerification({
     email: unverifiedEmail,
     redirect,
@@ -67,6 +78,7 @@ export default function SignInForm({ redirect }: { redirect?: string }) {
     },
     onSubmit: async ({ value }) => {
       setUnverifiedEmail(null);
+      setOauthNotice(null);
       await authClient.signIn.email(
         {
           email: value.email,
@@ -89,7 +101,7 @@ export default function SignInForm({ redirect }: { redirect?: string }) {
             if (isUnverifiedEmailError(error.error)) {
               setUnverifiedEmail(value.email);
             }
-            toast.error(error.error.message || error.error.statusText);
+            toast.error(authErrorMessage(error.error));
           },
         },
       );
@@ -104,6 +116,12 @@ export default function SignInForm({ redirect }: { redirect?: string }) {
 
   return (
     <div {...stylex.props(controlStyles.form)}>
+      {oauthNotice !== null ? (
+        <p role="alert" {...stylex.props(controlStyles.notice)}>
+          <strong {...stylex.props(controlStyles.noticeTitle)}>{oauthNotice.title}</strong>
+          {oauthNotice.body}
+        </p>
+      ) : null}
       <GoogleAuthButton redirect={redirect} />
       <form
         onSubmit={(e) => {
