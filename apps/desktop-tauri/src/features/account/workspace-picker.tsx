@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
+import { SignedInAs } from "./account-identity";
 import { CopyLink } from "./copy-link";
 import { readLastWorkspace, writeLastWorkspace } from "./account-storage";
 import styles from "./account.module.css";
@@ -12,11 +13,17 @@ export function WorkspacePicker({
   workspaces,
   webUrl,
   serverProfileId = DEFAULT_SERVER_PROFILE_ID,
+  email = null,
+  onSignOut,
   onSelect,
 }: {
   workspaces: WorkspaceOption[];
   webUrl: string;
   serverProfileId?: string;
+  /** The signed-in account, shown when there is no workspace: a wrong account is the usual cause. */
+  email?: string | null;
+  /** Ends the session; with it the empty state offers Sign out. */
+  onSignOut?: () => void;
   onSelect: (workspaceId: string) => void;
 }) {
   const choose = (workspaceId: string) => {
@@ -47,6 +54,7 @@ export function WorkspacePicker({
         <Card title="No workspace">
           <p>You are not in a workspace yet. Create one on the web.</p>
           {webUrl === "" ? null : <CopyLink url={webUrl} />}
+          {onSignOut === undefined ? null : <SignedInAs email={email} onSignOut={onSignOut} />}
         </Card>
       </div>
     );

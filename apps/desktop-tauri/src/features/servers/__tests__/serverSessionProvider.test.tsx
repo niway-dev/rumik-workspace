@@ -458,3 +458,44 @@ describe("entry screen with no saved server", () => {
     expect(registry.getSnapshot().activeServerId).toBe("acme.convex.site");
   });
 });
+
+describe("a server that cannot be opened", () => {
+  it("says what failed and retries, instead of loading for good", async () => {
+    const registry = createServerRegistry({ storage: memoryStorage(), defaultProfile: null });
+    registry.add(personal);
+    const runtime = {
+      profile: personal,
+      auth: { authClient: { useSession: () => ({ data: null, isPending: false }) } },
+    } as unknown as Awaited<ReturnType<ReturnType<typeof createServerRuntimeManager>["acquire"]>>;
+    const acquire = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("keychain exploded"))
+      .mockResolvedValue(runtime);
+    const manager = {
+      acquire,
+      peek: () => null,
+      release: async () => {},
+      remove: async () => {},
+    };
+    render(
+      <ServerSessionProvider
+        registry={registry}
+        manager={manager}
+        deepLinkSource={fakeDeepLinks().source}
+      >
+        {() => <p>server open</p>}
+      </ServerSessionProvider>,
+    );
+
+    expect(await screen.findByText("Could not open this server")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Personal did not open: .*keychain exploded/,
+    );
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Switch server" })).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("server open")).toBeInTheDocument();
+    expect(acquire).toHaveBeenCalledTimes(2);
+  });
+});
