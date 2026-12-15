@@ -17,6 +17,7 @@ import {
   parseCloudflareAddress,
   readEmailConfig,
   recipientDomain,
+  scrubEmailAddresses,
   type IEmailProvider,
   type ProviderEmailMessage,
 } from "../convex/lib/email";
@@ -278,6 +279,81 @@ describe("cloudflare sender", () => {
     expect(error).toBeInstanceOf(EmailSendError);
     expect((error as EmailSendError).failure.code).toBe("network_error");
     expect((error as Error).message).not.toContain(CF_TOKEN);
+  });
+});
+
+describe("recipient PII never reaches errors or logs", () => {
+  const recipient = "alice@company.com";
+  const to = { ...message, to: recipient };
+
+  it("scrubs known and general addresses, idempotently", () => {
+    const out = scrubEmailAddresses(
+      "bad to <alice@company.com>; cc bob+x@other.io; alice@localhost",
+      ["Alice <alice@localhost>"],
+    );
+    expect(out).not.toMatch(/alice|bob|@other|@company/);
+    expect(out).toContain("[redacted-email]");
+    expect(scrubEmailAddresses(out)).toBe(out);
+  });
+
+  it.each([
+    [
+      "cloudflare",
+      readEmailConfig(cloudflareEnv),
+      { success: false, errors: [{ code: 1, message: `invalid recipient ${recipient}` }] },
+      422,
+    ],
+    [
+      "resend",
+      readEmailConfig(resendEnv),
+      { name: "validation_error", message: `The ${recipient} address is invalid` },
+      422,
+    ],
+  ] as const)(
+    "%s error body echoing the recipient is redacted",
+    async (_name, config, body, status) => {
+      const error = await createEmailSender(config, mockFetch(status, body) as never)
+        .send(to)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(EmailSendError);
+      const described = describeEmailFailure(error);
+      const everything = JSON.stringify([
+        (error as Error).message,
+        described.summary,
+        described.fields,
+      ]);
+      expect(everything).not.toContain(recipient);
+      expect(everything).toContain("[redacted-email]");
+      expect(described.fields).toMatchObject({ toDomain: "company.com" });
+    },
+  );
+
+  it("redacts the recipient from network failures and from a 200 success:false body", async () => {
+    const network = await createEmailSender(
+      readEmailConfig(resendEnv),
+      vi.fn(async () => {
+        throw new Error(`connect failed for ${recipient}`);
+      }) as never,
+    )
+      .send(to)
+      .catch((e: unknown) => e);
+    expect((network as Error).message).not.toContain(recipient);
+
+    const soft = await createEmailSender(
+      readEmailConfig(cloudflareEnv),
+      mockFetch(200, {
+        success: false,
+        errors: [{ code: 7, message: `rejected ${recipient}` }],
+      }) as never,
+    )
+      .send(to)
+      .catch((e: unknown) => e);
+    expect((soft as Error).message).not.toContain(recipient);
+  });
+
+  it("describeEmailFailure scrubs a plain Error that carries an address", () => {
+    const described = describeEmailFailure(new Error(`oops ${recipient}`));
+    expect(JSON.stringify(described)).not.toContain(recipient);
   });
 });
 

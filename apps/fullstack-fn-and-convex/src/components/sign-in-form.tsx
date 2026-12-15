@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import z from "zod";
@@ -10,10 +10,9 @@ import { v5Accent } from "@rumik/tokens/v5.stylex";
 import { sessionKeys } from "@/hooks/use-session";
 import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
-import { safeRedirect } from "@/lib/redirect";
 import { liftRetiredMarker } from "@/lib/sync/open-web-replica";
 import { controlStyles } from "@/components/auth-shell";
-import { formatCountdown, RESEND_COOLDOWN_S } from "@/components/auth/check-email";
+import { formatCountdown, useResendVerification } from "@/hooks/use-resend-verification";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
 const styles = stylex.create({
@@ -44,52 +43,22 @@ export function isUnverifiedEmailError(error: {
   code?: string;
   message?: string;
 }): boolean {
-  if (error.status === 403) return true;
-  if (error.code === "EMAIL_NOT_VERIFIED") return true;
-  return typeof error.message === "string" && /not verified|verify your email/i.test(error.message);
+  // Better Auth answers an unverified sign-in with 403 + EMAIL_NOT_VERIFIED. A bare 403 can be
+  // something else (banned, forbidden origin), so the status alone never selects this prompt.
+  if (typeof error.code === "string" && /^email_not_verified$/i.test(error.code)) return true;
+  return (
+    typeof error.message === "string" && /email.*not.*verif|verify your email/i.test(error.message)
+  );
 }
 
 export default function SignInForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const [resendUntil, setResendUntil] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
-  const [resending, setResending] = useState(false);
-
-  const remaining = Math.max(0, Math.ceil((resendUntil - now) / 1000));
-  const counting = remaining > 0;
-
-  useEffect(() => {
-    if (!counting) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [counting]);
-
-  async function handleResendVerification() {
-    if (!unverifiedEmail) return;
-    setResending(true);
-    const start = Date.now();
-    try {
-      const result = await authClient.sendVerificationEmail({
-        email: unverifiedEmail,
-        callbackURL: safeRedirect(redirect) ?? "/",
-      });
-      if (result?.error) {
-        toast.error(
-          result.error.message || result.error.statusText || "Could not resend verification email",
-        );
-        return;
-      }
-      setNow(start);
-      setResendUntil(start + RESEND_COOLDOWN_S * 1000);
-      toast.success("Verification email sent");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not resend verification email");
-    } finally {
-      setResending(false);
-    }
-  }
+  const { remaining, counting, resending, resend } = useResendVerification({
+    email: unverifiedEmail,
+    redirect,
+  });
 
   const form = useForm({
     defaultValues: {
@@ -205,7 +174,7 @@ export default function SignInForm({ redirect }: { redirect?: string }) {
               size="lg"
               style={controlStyles.submit}
               disabled={counting || resending}
-              onClick={() => void handleResendVerification()}
+              onClick={() => void resend()}
             >
               {resending
                 ? "Sending..."

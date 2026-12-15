@@ -135,6 +135,23 @@ export function recipientDomain(address: string): string {
   return at > -1 && at < bare.length - 1 ? bare.slice(at + 1).toLowerCase() : "unknown";
 }
 
+const EMAIL_ADDRESS_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/**
+ * Replaces every email address in `text` with `[redacted-email]`: the addresses in `known` (the
+ * recipient handed to `send()`, in whatever form a provider may echo it back) and anything that
+ * looks like an address. Provider error bodies often echo the recipient, and logs must never hold
+ * recipient PII (only the domain is kept, in `toDomain`). Pure and idempotent.
+ */
+export function scrubEmailAddresses(text: string, known: readonly string[] = []): string {
+  let out = text;
+  for (const address of known) {
+    const bare = (/<([^<>]+)>/.exec(address)?.[1] ?? address).trim();
+    if (bare) out = out.split(bare).join("[redacted-email]");
+  }
+  return out.replace(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
+}
+
 function formatFailure(failure: EmailFailure): string {
   const status = failure.status === undefined ? "" : ` (HTTP ${failure.status})`;
   const template = failure.template ? ` [${failure.template}]` : "";
@@ -152,11 +169,13 @@ export class EmailSendError extends Error {
   readonly status: number | undefined;
 
   constructor(failure: EmailFailure) {
-    super(formatFailure(failure));
+    // Backstop: whatever a call site passes, no address survives in the message or the fields.
+    const safe: EmailFailure = { ...failure, detail: scrubEmailAddresses(failure.detail) };
+    super(formatFailure(safe));
     this.name = "EmailSendError";
-    this.failure = failure;
-    this.provider = failure.provider;
-    this.status = failure.status;
+    this.failure = safe;
+    this.provider = safe.provider;
+    this.status = safe.status;
   }
 
   /** Re-stamp with the template once it is known, on the way up the stack. */
@@ -174,20 +193,22 @@ export function describeEmailFailure(err: unknown): {
     return { summary: err.message, fields: { ...err.failure } };
   }
   if (err instanceof Error) {
+    const detail = scrubEmailAddresses(err.message);
     return {
-      summary: `${err.name}: ${err.message}`,
-      fields: { errorName: err.name, detail: err.message },
+      summary: `${err.name}: ${detail}`,
+      fields: { errorName: err.name, detail },
     };
   }
-  return { summary: String(err), fields: { detail: String(err) } };
+  const detail = scrubEmailAddresses(String(err));
+  return { summary: detail, fields: { detail } };
 }
 
-function redact(text: string, secrets: string[]): string {
+function redact(text: string, secrets: string[], recipients: string[] = []): string {
   let out = text;
   for (const secret of secrets) {
     if (secret) out = out.split(secret).join("[redacted]");
   }
-  return out;
+  return scrubEmailAddresses(out, recipients);
 }
 
 /**
@@ -266,7 +287,7 @@ async function postJson(
     throw new EmailSendError({
       provider,
       code: "network_error",
-      detail: redact(reason, [secret]),
+      detail: redact(reason, [secret], [meta.to]),
       from: meta.from,
       toDomain: recipientDomain(meta.to),
     });
@@ -278,7 +299,7 @@ async function postJson(
     throw new EmailSendError({
       provider,
       code: parsed.code ?? `http_${response.status}`,
-      detail: redact(parsed.detail || `rejected with HTTP ${response.status}`, [secret]),
+      detail: redact(parsed.detail || `rejected with HTTP ${response.status}`, [secret], [meta.to]),
       from: meta.from,
       toDomain: recipientDomain(meta.to),
       status: response.status,
@@ -340,7 +361,11 @@ export class CloudflareEmailProvider implements IEmailProvider {
       throw new EmailSendError({
         provider: this.name,
         code: parsed.code ?? "cloudflare_error",
-        detail: redact(parsed.detail || "cloudflare reported failure", [this.apiToken]),
+        detail: redact(
+          parsed.detail || "cloudflare reported failure",
+          [this.apiToken],
+          [message.to],
+        ),
         from: message.from,
         toDomain: recipientDomain(message.to),
       });

@@ -14,6 +14,28 @@ export function buildResetRedirectUrl(origin: string, redirect?: string): string
   return safe ? `${base}?redirect=${encodeURIComponent(safe)}` : base;
 }
 
+const RESET_FAILED = "Could not request password reset";
+
+/**
+ * Returns an error message when the request did not succeed, or null on success. Any error
+ * (429 rate limit, 400, 5xx, a response without a status, or a rejected fetch) counts: Better
+ * Auth already returns 200 for an unknown address, so an error is never the "no such account"
+ * case, and showing the confirmation for it would tell the user a link is coming when none is.
+ */
+async function requestReset(email: string, redirectTo: string): Promise<string | null> {
+  try {
+    const result = await authClient.requestPasswordReset({ email, redirectTo });
+    if (result?.error) {
+      const { status, message, statusText } = result.error;
+      if (status === 429) return "Too many attempts. Wait a minute and try again.";
+      return message || statusText || RESET_FAILED;
+    }
+    return null;
+  } catch (error) {
+    return error instanceof Error && error.message ? error.message : RESET_FAILED;
+  }
+}
+
 export function ForgotPasswordForm({ redirect }: { redirect?: string }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
 
@@ -21,17 +43,13 @@ export function ForgotPasswordForm({ redirect }: { redirect?: string }) {
     defaultValues: { email: "" },
     onSubmit: async ({ value }) => {
       const origin = typeof window === "undefined" ? "" : window.location.origin;
-      const result = await authClient.requestPasswordReset({
-        email: value.email,
-        redirectTo: buildResetRedirectUrl(origin, redirect),
-      });
-      if (result?.error && (result.error.status ?? 0) >= 500) {
-        toast.error(
-          result.error.message || result.error.statusText || "Could not request password reset",
-        );
+      const failure = await requestReset(value.email, buildResetRedirectUrl(origin, redirect));
+      if (failure) {
+        toast.error(failure);
         return;
       }
-      // Enumeration-safe: always show the same neutral confirmation once accepted.
+      // Enumeration-safe: Better Auth answers 200 for an unknown address too, so a successful
+      // response always gets the same neutral confirmation.
       setSentTo(value.email);
     },
     validators: {

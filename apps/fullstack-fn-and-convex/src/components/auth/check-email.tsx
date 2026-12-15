@@ -1,18 +1,14 @@
-import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Mail } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@rumik/web-ui";
 import { controlStyles } from "@/components/auth-shell";
-import { authClient } from "@/lib/auth/auth-client";
-import { safeRedirect } from "@/lib/redirect";
+import {
+  formatCountdown,
+  RESEND_COOLDOWN_S,
+  useResendVerification,
+} from "@/hooks/use-resend-verification";
 
-/** Seconds between two resend requests; starts right after sign-up sends the initial email. */
-export const RESEND_COOLDOWN_S = 60;
-
-export function formatCountdown(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
+export { formatCountdown, RESEND_COOLDOWN_S };
 
 export function webmailFor(email: string): string | null {
   const domain = email.split("@")[1]?.toLowerCase();
@@ -59,44 +55,11 @@ export function CheckEmail({
   redirect?: string;
   onChangeEmail: () => void;
 }) {
-  const [until, setUntil] = useState(() => Date.now() + RESEND_COOLDOWN_S * 1000);
-  const [now, setNow] = useState(() => Date.now());
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
-
-  const remaining = Math.max(0, Math.ceil((until - now) / 1000));
-  const counting = remaining > 0;
-
-  useEffect(() => {
-    if (!counting) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [counting]);
-
-  async function handleResend() {
-    setResending(true);
-    const start = Date.now();
-    try {
-      const result = await authClient.sendVerificationEmail({
-        email,
-        callbackURL: safeRedirect(redirect) ?? "/",
-      });
-      if (result?.error) {
-        toast.error(
-          result.error.message || result.error.statusText || "Could not resend verification email",
-        );
-        return;
-      }
-      setNow(start);
-      setUntil(start + RESEND_COOLDOWN_S * 1000);
-      setResent(true);
-      toast.success("Verification email sent");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not resend verification email");
-    } finally {
-      setResending(false);
-    }
-  }
+  const { remaining, counting, resending, resent, resend } = useResendVerification({
+    email,
+    redirect,
+    startCoolingDown: true,
+  });
 
   const webmail = webmailFor(email);
 
@@ -127,7 +90,7 @@ export function CheckEmail({
           size="lg"
           style={controlStyles.submit}
           disabled={counting || resending}
-          onClick={() => void handleResend()}
+          onClick={() => void resend()}
         >
           {resending
             ? "Sending..."

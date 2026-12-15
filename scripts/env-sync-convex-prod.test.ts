@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { buildProdEnvPlan, syncProd } from "./env-sync-convex-prod";
+import { buildProdEnvPlan, parseEnvNames, syncProd } from "./env-sync-convex-prod";
 import type { RunResult, Runner } from "./infisical";
 
 const BASE_ENV = {
@@ -101,12 +101,71 @@ describe("buildProdEnvPlan", () => {
     );
   });
 
+  it("orders writes so provider credentials come first and EMAIL_PROVIDER last", () => {
+    const cf = buildProdEnvPlan({
+      ...BASE_ENV,
+      EMAIL_PROVIDER: "cloudflare",
+      CF_ACCOUNT_ID: "acct",
+      CF_EMAIL_API_TOKEN: "tok",
+      MAIL_FROM: "no-reply@rumik.dev",
+      MAIL_REPLY_TO: "contacto@niway.dev",
+    });
+    expect("desired" in cf && [...cf.desired.keys()].slice(-5)).toEqual([
+      "CF_ACCOUNT_ID",
+      "CF_EMAIL_API_TOKEN",
+      "MAIL_FROM",
+      "MAIL_REPLY_TO",
+      "EMAIL_PROVIDER",
+    ]);
+    const resend = buildProdEnvPlan({
+      ...BASE_ENV,
+      EMAIL_PROVIDER: "resend",
+      RESEND_API_KEY: "re_k",
+      MAIL_FROM: "no-reply@rumik.dev",
+    });
+    expect("desired" in resend && [...resend.desired.keys()].slice(-3)).toEqual([
+      "RESEND_API_KEY",
+      "MAIL_FROM",
+      "EMAIL_PROVIDER",
+    ]);
+  });
+
+  it("writes EMAIL_PROVIDER=none, and no credentials, for none or an unset provider", () => {
+    const unset = buildProdEnvPlan({
+      ...BASE_ENV,
+      RESEND_API_KEY: "re_stale",
+      MAIL_FROM: "no-reply@rumik.dev",
+    });
+    expect("desired" in unset && unset.desired.get("EMAIL_PROVIDER")).toBe("none");
+    expect("desired" in unset && [...unset.desired.keys()]).not.toContain("RESEND_API_KEY");
+    expect("notices" in unset && unset.notices.join(" ")).toContain("EMAIL_PROVIDER is not set");
+
+    const explicit = buildProdEnvPlan({
+      ...BASE_ENV,
+      EMAIL_PROVIDER: " None ",
+      MAIL_REPLY_TO: "x@y.dev",
+    });
+    expect("desired" in explicit && explicit.desired.get("EMAIL_PROVIDER")).toBe("none");
+    expect("desired" in explicit && explicit.desired.has("MAIL_REPLY_TO")).toBe(false);
+    expect("notices" in explicit && explicit.notices).toEqual([]);
+  });
+
   it("allows BETTER_AUTH_SECRET to remain on the deployment when not passed from GitHub", () => {
     const res = buildProdEnvPlan({
       CONVEX_DEPLOY_KEY: "prod:x|y",
       VITE_WEB_URL: "https://rumik.dev",
     });
     expect("requireOnDeployment" in res && res.requireOnDeployment).toEqual(["BETTER_AUTH_SECRET"]);
+  });
+});
+
+describe("parseEnvNames", () => {
+  it("reads names from plain or dotenv-style lines and ignores blanks", () => {
+    expect([...parseEnvNames("SITE_URL\n\nBETTER_AUTH_SECRET=\nexport X_1=v\n")]).toEqual([
+      "SITE_URL",
+      "BETTER_AUTH_SECRET",
+      "X_1",
+    ]);
   });
 });
 
@@ -158,8 +217,117 @@ describe("syncProd", () => {
     expect(combinedLogs).not.toContain("super-secret-auth-key");
   });
 
+  function fakeConvex(remote: Map<string, string>) {
+    const sets: string[] = [];
+    const convex: Runner = (args, options): RunResult => {
+      if (args[1] === "list") {
+        return { exitCode: 0, stdout: [...remote.keys()].join("\n") + "\n", stderr: "" };
+      }
+      if (args[1] === "get") {
+        const val = remote.get(args[2]!);
+        return val !== undefined
+          ? { exitCode: 0, stdout: `${val}\n`, stderr: "" }
+          : { exitCode: 1, stdout: "", stderr: "not found" };
+      }
+      if (args[1] === "set") {
+        sets.push(args[2]!);
+        remote.set(args[2]!, options?.stdin ?? "");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      return { exitCode: 1, stdout: "", stderr: "unexpected" };
+    };
+    return { convex, sets };
+  }
+
+  it("writes provider credentials before EMAIL_PROVIDER, so a mid-sync failure keeps old email working", () => {
+    const { convex, sets } = fakeConvex(new Map());
+    const code = syncProd({
+      convex,
+      processEnv: {
+        ...BASE_ENV,
+        EMAIL_PROVIDER: "resend",
+        RESEND_API_KEY: "re_k",
+        MAIL_FROM: "no-reply@rumik.dev",
+        MAIL_REPLY_TO: "contacto@niway.dev",
+      },
+      log: () => {},
+    });
+    expect(code).toBe(0);
+    expect(sets).toEqual([
+      "SITE_URL",
+      "BETTER_AUTH_SECRET",
+      "RESEND_API_KEY",
+      "MAIL_FROM",
+      "MAIL_REPLY_TO",
+      "EMAIL_PROVIDER",
+    ]);
+  });
+
+  it("stops before EMAIL_PROVIDER when a credential write fails", () => {
+    const { convex, sets } = fakeConvex(new Map([["EMAIL_PROVIDER", "cloudflare"]]));
+    const failing: Runner = (args, options) =>
+      args[1] === "set" && args[2] === "MAIL_FROM"
+        ? { exitCode: 1, stdout: "", stderr: "boom" }
+        : convex(args, options);
+    const code = syncProd({
+      convex: failing,
+      processEnv: {
+        ...BASE_ENV,
+        EMAIL_PROVIDER: "resend",
+        RESEND_API_KEY: "re_k",
+        MAIL_FROM: "no-reply@rumik.dev",
+      },
+      log: () => {},
+    });
+    expect(code).toBe(1);
+    expect(sets).not.toContain("EMAIL_PROVIDER");
+  });
+
+  it("switches stale cloudflare/resend to none when EMAIL_PROVIDER is unset in CI", () => {
+    const remote = new Map([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "cloudflare"],
+      ["CF_EMAIL_API_TOKEN", "old"],
+    ]);
+    const { convex, sets } = fakeConvex(remote);
+    const logs: string[] = [];
+    const code = syncProd({ convex, processEnv: BASE_ENV, log: (l) => logs.push(l) });
+    expect(code).toBe(0);
+    expect(sets).toEqual(["EMAIL_PROVIDER"]);
+    expect(remote.get("EMAIL_PROVIDER")).toBe("none");
+    expect(logs.join("\n")).toContain("warning: EMAIL_PROVIDER is not set");
+  });
+
+  it("keeps BETTER_AUTH_SECRET only when `env list --names-only` names it", () => {
+    const processEnv = { CONVEX_DEPLOY_KEY: "prod:x|y", VITE_WEB_URL: "https://rumik.dev" };
+    const present = fakeConvex(new Map([["BETTER_AUTH_SECRET", "kept"]]));
+    expect(syncProd({ convex: present.convex, processEnv, log: () => {} })).toBe(0);
+
+    // `env get` answering exit 0 with blank output must not count as present.
+    const blankGet: Runner = (args) =>
+      args[1] === "list"
+        ? { exitCode: 0, stdout: "SITE_URL\n", stderr: "" }
+        : { exitCode: 0, stdout: "\n", stderr: "" };
+    const logs: string[] = [];
+    expect(syncProd({ convex: blankGet, processEnv, log: (l) => logs.push(l) })).toBe(1);
+    expect(logs.join("\n")).toContain("missing on the Convex deployment");
+  });
+
+  it("fails closed when `env list` itself fails", () => {
+    const processEnv = { CONVEX_DEPLOY_KEY: "prod:x|y", VITE_WEB_URL: "https://rumik.dev" };
+    const logs: string[] = [];
+    const code = syncProd({
+      convex: () => ({ exitCode: 2, stdout: "", stderr: "offline" }),
+      processEnv,
+      log: (l) => logs.push(l),
+    });
+    expect(code).toBe(1);
+    expect(logs.join("\n")).toContain("convex env list failed");
+  });
+
   it("fails if BETTER_AUTH_SECRET is omitted in CI and absent on the Convex deployment", () => {
-    const convex: Runner = (): RunResult => ({ exitCode: 1, stdout: "", stderr: "not found" });
+    const convex: Runner = (): RunResult => ({ exitCode: 0, stdout: "SITE_URL\n", stderr: "" });
     const logs: string[] = [];
     const code = syncProd({
       convex,

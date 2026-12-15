@@ -5,6 +5,11 @@
  * Requires `CONVEX_DEPLOY_KEY` so it can never target a local dev deployment. Validates optional
  * Google OAuth and pluggable email provider settings (`cloudflare` | `resend` | `none`) fail-closed
  * before writing anything, pipes every value through stdin (never argv), and prints key names only.
+ *
+ * Write order matters because `readEmailConfig` throws on a selected provider with a missing
+ * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
+ * switching to `none` writes `EMAIL_PROVIDER` first, so a mid-sync failure never leaves live
+ * production email half-configured. `desired` is a Map whose insertion order is the write order.
  */
 import { join } from "node:path";
 
@@ -21,8 +26,10 @@ export type ProdSyncOptions = {
 
 type PlanResult =
   | {
+      /** Insertion order is the order `syncProd` writes. */
       desired: Map<string, string>;
       requireOnDeployment: string[];
+      notices: string[];
     }
   | { error: string };
 
@@ -48,6 +55,7 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
 
   const desired = new Map<string, string>();
   const requireOnDeployment: string[] = [];
+  const notices: string[] = [];
 
   const siteUrl = trimmed(env, "SITE_URL", "VITE_WEB_URL");
   if (!siteUrl) {
@@ -78,62 +86,83 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("GOOGLE_CLIENT_SECRET", googleSecret);
   }
 
-  const rawProvider = trimmed(env, "EMAIL_PROVIDER")?.toLowerCase();
-  if (rawProvider !== undefined) {
-    if (!(SUPPORTED_EMAIL_PROVIDERS as readonly string[]).includes(rawProvider)) {
-      return {
-        error: `EMAIL_PROVIDER has an unsupported value. Supported providers: ${SUPPORTED_EMAIL_PROVIDERS.join(" | ")}.`,
-      };
-    }
-    desired.set("EMAIL_PROVIDER", rawProvider);
-
-    if (rawProvider === "cloudflare") {
-      const accountId = trimmed(env, "CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID");
-      const apiToken = trimmed(env, "CF_EMAIL_API_TOKEN");
-      const mailFrom = trimmed(env, "MAIL_FROM");
-      if (!accountId) {
-        return {
-          error:
-            'CF_ACCOUNT_ID (or CLOUDFLARE_ACCOUNT_ID) is required when EMAIL_PROVIDER is "cloudflare".',
-        };
-      }
-      if (!apiToken) {
-        return {
-          error: 'CF_EMAIL_API_TOKEN is required when EMAIL_PROVIDER is "cloudflare".',
-        };
-      }
-      if (!mailFrom) {
-        return {
-          error: 'MAIL_FROM is required when EMAIL_PROVIDER is "cloudflare".',
-        };
-      }
-      desired.set("CF_ACCOUNT_ID", accountId);
-      desired.set("CF_EMAIL_API_TOKEN", apiToken);
-      desired.set("MAIL_FROM", mailFrom);
-    } else if (rawProvider === "resend") {
-      const apiKey = trimmed(env, "RESEND_API_KEY");
-      const mailFrom = trimmed(env, "MAIL_FROM");
-      if (!apiKey) {
-        return {
-          error: 'RESEND_API_KEY is required when EMAIL_PROVIDER is "resend".',
-        };
-      }
-      if (!mailFrom) {
-        return {
-          error: 'MAIL_FROM is required when EMAIL_PROVIDER is "resend".',
-        };
-      }
-      desired.set("RESEND_API_KEY", apiKey);
-      desired.set("MAIL_FROM", mailFrom);
-    }
-
-    const replyTo = trimmed(env, "MAIL_REPLY_TO");
-    if (replyTo && rawProvider !== "none") {
-      desired.set("MAIL_REPLY_TO", replyTo);
-    }
+  // Unset in CI is `none`, the same as on a fresh deployment (docs/features/env-config.md). Writing
+  // it explicitly keeps a previously configured `cloudflare`/`resend` from staying live after the
+  // GitHub variable is removed.
+  const providerInput = trimmed(env, "EMAIL_PROVIDER")?.toLowerCase();
+  const rawProvider = providerInput ?? "none";
+  if (!(SUPPORTED_EMAIL_PROVIDERS as readonly string[]).includes(rawProvider)) {
+    return {
+      error: `EMAIL_PROVIDER has an unsupported value. Supported providers: ${SUPPORTED_EMAIL_PROVIDERS.join(" | ")}.`,
+    };
   }
 
-  return { desired, requireOnDeployment };
+  if (rawProvider === "none") {
+    // First, and with no credentials after it: nothing depends on a key that is not there yet.
+    desired.set("EMAIL_PROVIDER", "none");
+    if (providerInput === undefined) {
+      notices.push(
+        "EMAIL_PROVIDER is not set in GitHub Environment production: setting it to none (email disabled). Set it to cloudflare or resend to send real mail.",
+      );
+    }
+  } else if (rawProvider === "cloudflare") {
+    const accountId = trimmed(env, "CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID");
+    const apiToken = trimmed(env, "CF_EMAIL_API_TOKEN");
+    const mailFrom = trimmed(env, "MAIL_FROM");
+    if (!accountId) {
+      return {
+        error:
+          'CF_ACCOUNT_ID (or CLOUDFLARE_ACCOUNT_ID) is required when EMAIL_PROVIDER is "cloudflare".',
+      };
+    }
+    if (!apiToken) {
+      return {
+        error: 'CF_EMAIL_API_TOKEN is required when EMAIL_PROVIDER is "cloudflare".',
+      };
+    }
+    if (!mailFrom) {
+      return {
+        error: 'MAIL_FROM is required when EMAIL_PROVIDER is "cloudflare".',
+      };
+    }
+    desired.set("CF_ACCOUNT_ID", accountId);
+    desired.set("CF_EMAIL_API_TOKEN", apiToken);
+    desired.set("MAIL_FROM", mailFrom);
+  } else {
+    const apiKey = trimmed(env, "RESEND_API_KEY");
+    const mailFrom = trimmed(env, "MAIL_FROM");
+    if (!apiKey) {
+      return {
+        error: 'RESEND_API_KEY is required when EMAIL_PROVIDER is "resend".',
+      };
+    }
+    if (!mailFrom) {
+      return {
+        error: 'MAIL_FROM is required when EMAIL_PROVIDER is "resend".',
+      };
+    }
+    desired.set("RESEND_API_KEY", apiKey);
+    desired.set("MAIL_FROM", mailFrom);
+  }
+
+  if (rawProvider !== "none") {
+    const replyTo = trimmed(env, "MAIL_REPLY_TO");
+    if (replyTo) desired.set("MAIL_REPLY_TO", replyTo);
+    // Last: every credential this provider needs is already on the deployment.
+    desired.set("EMAIL_PROVIDER", rawProvider);
+  }
+
+  return { desired, requireOnDeployment, notices };
+}
+
+/** Variable names from `convex env list --names-only`, tolerating `NAME=` dotenv-style lines. */
+export function parseEnvNames(stdout: string): Set<string> {
+  const names = new Set<string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:=.*)?$/.exec(line);
+    if (match) names.add(match[1]!);
+  }
+  return names;
 }
 
 /** Returns the process exit code. Prints key names only — never secret values. */
@@ -147,14 +176,26 @@ export function syncProd(options: ProdSyncOptions): number {
   const plan = buildProdEnvPlan(processEnv);
   if ("error" in plan) return fail(plan.error);
 
-  for (const name of plan.requireOnDeployment) {
-    const existing = convex(["env", "get", name]);
-    if (existing.exitCode !== 0 || !existing.stdout.trim()) {
+  for (const notice of plan.notices) log(`warning: ${notice}`);
+
+  if (plan.requireOnDeployment.length > 0) {
+    // Names only: the list never carries a value, and a missing variable cannot pass for an
+    // empty `env get` answer (whose exit code differs between CLI versions).
+    const listed = convex(["env", "list", "--names-only"]);
+    if (listed.exitCode !== 0) {
       return fail(
-        `${name} is not set in GitHub Environment production and is missing on the Convex deployment. Add ${name} to GitHub Environment production secrets.`,
+        `convex env list failed (exit ${listed.exitCode}); cannot confirm ${plan.requireOnDeployment.join(", ")} on the deployment.`,
       );
     }
-    log(`  ${name.padEnd(24)} kept on deployment`);
+    const onDeployment = parseEnvNames(listed.stdout);
+    for (const name of plan.requireOnDeployment) {
+      if (!onDeployment.has(name)) {
+        return fail(
+          `${name} is not set in GitHub Environment production and is missing on the Convex deployment. Add ${name} to GitHub Environment production secrets.`,
+        );
+      }
+      log(`  ${name.padEnd(24)} kept on deployment`);
+    }
   }
 
   for (const [name, value] of plan.desired) {

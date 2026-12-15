@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
 import { buildResetRedirectUrl, ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 import { isUnverifiedEmailError } from "@/components/sign-in-form";
+import { parseResetPasswordSearch } from "@/lib/auth/reset-search";
 
 const mocks = vi.hoisted(() => ({
   sendVerificationEmail: vi.fn(),
@@ -63,9 +64,13 @@ describe("CheckEmail helpers", () => {
   });
 
   it("detects unverified-email sign-in errors", () => {
-    expect(isUnverifiedEmailError({ status: 403 })).toBe(true);
+    expect(isUnverifiedEmailError({ status: 403, code: "EMAIL_NOT_VERIFIED" })).toBe(true);
     expect(isUnverifiedEmailError({ code: "EMAIL_NOT_VERIFIED" })).toBe(true);
+    expect(isUnverifiedEmailError({ status: 403, message: "Email not verified" })).toBe(true);
     expect(isUnverifiedEmailError({ message: "Email is not verified" })).toBe(true);
+    // A bare 403 (banned, forbidden origin) is not an unverified email.
+    expect(isUnverifiedEmailError({ status: 403 })).toBe(false);
+    expect(isUnverifiedEmailError({ status: 403, message: "User is banned" })).toBe(false);
     expect(isUnverifiedEmailError({ status: 401, message: "Invalid credentials" })).toBe(false);
   });
 });
@@ -133,6 +138,69 @@ describe("ForgotPasswordForm", () => {
       redirectTo: `${window.location.origin}/auth/reset-password`,
     });
     expect(await screen.findByText(/check your email/i)).toBeInTheDocument();
+  });
+});
+
+describe("ForgotPasswordForm failures", () => {
+  async function submit(user: ReturnType<typeof userEvent.setup>) {
+    render(<ForgotPasswordForm />);
+    await user.type(screen.getByLabelText(/email/i), "ada@example.com");
+    await user.click(screen.getByRole("button", { name: /send reset link/i }));
+  }
+
+  it.each([
+    ["429 rate limit", { error: { status: 429, message: "Too many requests" } }],
+    ["400", { error: { status: 400, message: "Invalid email" } }],
+    ["500", { error: { status: 500, statusText: "Internal Server Error" } }],
+    ["a response without a status", { error: { message: "Failed to fetch" } }],
+  ])("shows an error, not the confirmation, on %s", async (_name, response) => {
+    const user = userEvent.setup();
+    mocks.requestPasswordReset.mockResolvedValue(response);
+    await submit(user);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/check your email/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /send reset link/i })).toBeInTheDocument();
+  });
+
+  it("shows an error when the request itself rejects (network down)", async () => {
+    const user = userEvent.setup();
+    mocks.requestPasswordReset.mockRejectedValue(new TypeError("NetworkError"));
+    await submit(user);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("NetworkError"));
+    expect(screen.queryByText(/check your email/i)).not.toBeInTheDocument();
+  });
+
+  it("uses a rate-limit message for 429", async () => {
+    const user = userEvent.setup();
+    mocks.requestPasswordReset.mockResolvedValue({ error: { status: 429, message: "x" } });
+    await submit(user);
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/too many attempts/i)),
+    );
+  });
+});
+
+describe("reset link round trip", () => {
+  it("keeps ?redirect= next to the token Better Auth appends to redirectTo", () => {
+    const redirectTo = buildResetRedirectUrl("https://rumik.dev", "/w/acme?tab=issues");
+    // Better Auth: redirectCallback does `new URL(callbackURL); searchParams.set("token", token)`.
+    const landed = new URL(redirectTo);
+    landed.searchParams.set("token", "tok_123");
+    const search = Object.fromEntries(landed.searchParams);
+    expect(parseResetPasswordSearch(search)).toEqual({
+      token: "tok_123",
+      redirect: "/w/acme?tab=issues",
+    });
+  });
+
+  it("drops an unsafe redirect and blank values, and keeps INVALID_TOKEN", () => {
+    expect(
+      parseResetPasswordSearch({
+        token: "  ",
+        error: "INVALID_TOKEN",
+        redirect: "https://evil.example",
+      }),
+    ).toEqual({ error: "INVALID_TOKEN" });
   });
 });
 

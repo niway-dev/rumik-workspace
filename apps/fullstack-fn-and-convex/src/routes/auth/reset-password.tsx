@@ -1,27 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
-import { safeRedirect } from "@/lib/redirect";
+import { parseResetPasswordSearch } from "@/lib/auth/reset-search";
 
 export const Route = createFileRoute("/auth/reset-password")({
   head: () => ({
     meta: [{ title: "Choose New Password — Rumik" }],
   }),
   component: ResetPasswordPage,
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { token?: string; error?: string; redirect?: string } => {
-    const token =
-      typeof search.token === "string" && search.token.trim() ? search.token.trim() : undefined;
-    const error =
-      typeof search.error === "string" && search.error.trim() ? search.error.trim() : undefined;
-    const redirectTo = safeRedirect(search.redirect);
-    return {
-      ...(token ? { token } : {}),
-      ...(error ? { error } : {}),
-      ...(redirectTo ? { redirect: redirectTo } : {}),
-    };
-  },
+  validateSearch: parseResetPasswordSearch,
 });
 
 function ResetPasswordPage() {

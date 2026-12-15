@@ -9,6 +9,7 @@ import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
+import { deliverResetPasswordEmail } from "./lib/authEmail";
 import { requireAuthEnv } from "./lib/authEnv";
 import { DESKTOP_ORIGINS } from "./lib/desktopOrigins";
 import {
@@ -51,29 +52,10 @@ export const createAuth = (
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
-      sendResetPassword: async ({ user, url }) => {
-        const config = readEmailConfig(process.env);
-        if (config.provider === "none") {
-          console.log(`[auth] password reset link for ${user.email}: ${url}`);
-          return;
-        }
-        try {
-          const result = await createEmailService(config).sendEmail(
-            EMAIL_TEMPLATE_VALUES.RESET_PASSWORD,
-            user.email,
-            { url },
-          );
-          if (result.id) {
-            console.log(
-              `[auth] sent password reset email via ${config.provider} (id=${result.id})`,
-            );
-          }
-        } catch (err) {
-          const { summary, fields } = describeEmailFailure(err);
-          console.error(`[auth] failed to send password reset email: ${summary}`, fields);
-          throw err;
-        }
-      },
+      // Never rejects: a delivery failure must not reveal that the account exists (a 500 for a
+      // real account vs the neutral 200 for an unknown one). See `deliverResetPasswordEmail`.
+      sendResetPassword: ({ user, url }) =>
+        deliverResetPasswordEmail({ email: user.email, url }, process.env),
     },
     ...(google
       ? {
