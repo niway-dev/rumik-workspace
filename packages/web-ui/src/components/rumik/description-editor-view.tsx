@@ -302,10 +302,17 @@ export function DescriptionEditorView({
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
-    // `emitUpdate: false`: loading a version is not an edit.
-    editor.commands.setContent(content as Parameters<typeof editor.commands.setContent>[0], {
-      emitUpdate: false,
-    });
+    // `emitUpdate: false`: loading a version is not an edit. `addToHistory: false`: it is no undo
+    // step either, so the first undo cannot return to the empty document the editor held before
+    // the body arrived, and after a reload it cannot bring back the text that was discarded
+    // (the replaced range drops the older steps). The first load and a reload share this transaction.
+    editor
+      .chain()
+      .setMeta("addToHistory", false)
+      .setContent(content as Parameters<typeof editor.commands.setContent>[0], {
+        emitUpdate: false,
+      })
+      .run();
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
     reportOutline();
