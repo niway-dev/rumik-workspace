@@ -228,11 +228,11 @@ describe("sign-in screen: Continue with Google", () => {
       screenFor({
         id: 1,
         profileId: "personal",
-        title: "Google sign-in didn't finish",
+        title: "This email already has an account",
         body: "Sign in with that password.",
       }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("Google sign-in didn't finish");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This email already has an account");
     expect(screen.queryByText(/Finish signing in in your browser/)).not.toBeInTheDocument();
   });
 
