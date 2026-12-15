@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
+import { MAX_PENDING_INVITATIONS } from "../convex/model/invitations";
 import { hashToken, newInviteToken } from "../convex/lib/tokens";
 import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
@@ -515,5 +516,65 @@ describe("invitations", () => {
         .mutation(api.invitations.acceptInvitation, { token: second.token }),
     ).rejects.toMatchObject(code("MEMBER_REVOKED"));
     expect(await memberByEmail(t, "alice@example.com")).toHaveLength(1);
+  });
+});
+
+describe("invitation abuse limits", () => {
+  const create = (x: Awaited<ReturnType<typeof setup>>, email: string) =>
+    x.olivia.mutation(api.invitations.createInvitation, {
+      ...x.w,
+      email,
+      role: "member",
+      teamIds: [],
+    });
+
+  it("rate limits a rapid loop of invitations per workspace and leaves no row for the refused call", async () => {
+    const x = await setup();
+    // The bucket holds a burst of 20.
+    for (let i = 0; i < 20; i += 1) await create(x, `burst${i}@example.com`);
+    await expect(create(x, "burst20@example.com")).rejects.toMatchObject({
+      data: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) },
+    });
+    const rows = await invitationRows(x.t);
+    expect(rows).toHaveLength(20);
+    expect(rows.some((row) => row.email === "burst20@example.com")).toBe(false);
+  });
+
+  it("does not spend a token on a call refused by validation", async () => {
+    const x = await setup();
+    for (let i = 0; i < 30; i += 1) {
+      await expect(create(x, "not-an-email")).rejects.toMatchObject(code("VALIDATION"));
+    }
+    await create(x, "ana@example.com");
+  });
+
+  it("caps the pending invitations of a workspace", async () => {
+    const x = await setup();
+    const now = Date.now();
+    await x.t.run(async (ctx) => {
+      for (let i = 0; i < MAX_PENDING_INVITATIONS; i += 1) {
+        await ctx.db.insert("invitations", {
+          id: `seed-${i}`,
+          workspaceId: x.s.workspaceId,
+          email: `seed${i}@example.com`,
+          role: "member",
+          teamIds: [],
+          tokenHash: `hash-${i}`,
+          invitedBy: x.s.olivia.memberId,
+          expiresAt: now + DAY,
+          createdAt: now,
+        });
+      }
+    });
+    await expect(create(x, "over@example.com")).rejects.toMatchObject(code("CONFLICT"));
+    // Re-inviting an email that is already pending replaces its row, so it still fits.
+    await create(x, "seed0@example.com");
+    // An expired or revoked row does not count.
+    await x.t.run(async (ctx) => {
+      const row = (await ctx.db.query("invitations").collect()).find((r) => r.id === "seed-1")!;
+      await ctx.db.patch(row._id, { expiresAt: now - 1 });
+    });
+    await create(x, "over@example.com");
+    await expect(create(x, "over2@example.com")).rejects.toMatchObject(code("CONFLICT"));
   });
 });

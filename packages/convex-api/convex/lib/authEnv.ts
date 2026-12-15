@@ -47,3 +47,12 @@ export function requireAuthEnv(env: Record<string, string | undefined>): AuthEnv
     ...(google ? { google } : {}),
   };
 }
+
+/**
+ * Pure. True when both Google OAuth variables are set, the same condition under which `createAuth`
+ * registers the provider. Never throws (a half-configured deployment is `false` here; the sign-in
+ * request itself fails closed in `requireAuthEnv`), and returns a boolean only, never a value.
+ */
+export function isGoogleOAuthEnabled(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim());
+}

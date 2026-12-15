@@ -46,7 +46,7 @@
     "build:no-cache": "turbo run build --force",
     "check-types": "turbo run check-types",
     "test": "turbo run test && bun run test:scripts",
-    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-check.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts",
+    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts",
     "bench:docs-ot-gates": "bun packages/sync-react/scripts/bench-docs-ot-gates.ts",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
     "test:web": "turbo run test --filter=@rumik/web-ui",
@@ -59,6 +59,7 @@
     "env:pull": "bun scripts/env-pull.ts",
     "env:check": "bun scripts/env-check.ts",
     "env:sync-convex": "bun scripts/env-sync-convex.ts",
+    "env:sync-convex:prod": "bun scripts/env-sync-convex-prod.ts",
     "setup": "bun scripts/setup.ts"
   },
   "dependencies": {

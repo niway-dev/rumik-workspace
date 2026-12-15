@@ -201,6 +201,7 @@ describe("statusForCode and errorResponse", () => {
     LAST_OWNER: 409,
     ALREADY_MEMBER: 409,
     TRIAL_LIMIT_REACHED: 403,
+    RATE_LIMITED: 429,
     INTERNAL: 500,
   };
 

@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { authClient } from "@/lib/auth/auth-client";
+import { safeRedirect } from "@/lib/redirect";
 import { controlStyles } from "@/components/auth-shell";
+import { CheckEmail } from "@/components/auth/check-email";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
@@ -25,7 +27,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
           email: value.email,
           password: value.password,
           name: value.name,
-          callbackURL: redirect,
+          callbackURL: safeRedirect(redirect) ?? "/",
         },
         {
           onSuccess: async () => {
@@ -49,30 +51,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
   });
 
   if (sentTo !== null) {
-    return (
-      <div role="status" {...stylex.props(controlStyles.form)}>
-        <p {...stylex.props(controlStyles.notice)}>
-          <strong {...stylex.props(controlStyles.noticeTitle)}>
-            Verify your email to continue
-          </strong>
-          We created your account for {sentTo}. Open the verification link we sent to finish signing
-          in.{" "}
-          <span {...stylex.props(controlStyles.noticeMuted)}>
-            While there is no mail provider, the link is printed in your Convex deployment logs
-            (open the Convex dashboard, then Logs, and look for "[auth] verification link").
-          </span>
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          style={controlStyles.submit}
-          onClick={() => setSentTo(null)}
-        >
-          Use a different email
-        </Button>
-      </div>
-    );
+    return <CheckEmail email={sentTo} redirect={redirect} onChangeEmail={() => setSentTo(null)} />;
   }
 
   return (

@@ -175,6 +175,8 @@ export function statusForCode(code: ErrorCode): number {
     case "LAST_OWNER":
     case "ALREADY_MEMBER":
       return 409;
+    case "RATE_LIMITED":
+      return 429;
     case "INTERNAL":
       return 500;
     default: {
