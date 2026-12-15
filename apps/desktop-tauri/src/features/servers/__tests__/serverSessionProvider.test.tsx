@@ -324,6 +324,30 @@ describe("browser sign-in failure", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("forgets the failure once a sign-in completes", async () => {
+    const user = userEvent.setup();
+    const ctx = setup();
+    const failed = await start(user, ctx);
+    await ctx.links.emit(
+      `rumik://auth/callback?profile=personal&state=${failed}&error=access_denied`,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("google-failure")).toHaveTextContent(
+        "Google sign-in was cancelled",
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(ctx.social).toHaveBeenCalledTimes(2));
+    const state = new URL(
+      (ctx.social.mock.calls[1]![0] as { callbackURL: string }).callbackURL,
+    ).searchParams.get("state")!;
+    await ctx.links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${state}`);
+
+    await waitFor(() => expect(screen.getByTestId("signal")).toHaveTextContent("1"));
+    expect(screen.getByTestId("google-failure")).toHaveTextContent("none");
+  });
+
   it("uses a failure nonce once", async () => {
     const user = userEvent.setup();
     const ctx = setup();

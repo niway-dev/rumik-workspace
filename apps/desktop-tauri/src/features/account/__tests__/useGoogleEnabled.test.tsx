@@ -11,7 +11,12 @@ vi.mock("convex/browser", () => ({
   },
 }));
 
-import { GOOGLE_PROBE_RETRY_MS, useGoogleEnabled } from "../use-google-enabled";
+import {
+  GOOGLE_PROBE_MIN_GAP_MS,
+  GOOGLE_PROBE_RETRY_MS,
+  GOOGLE_PROBE_TIMEOUT_MS,
+  useGoogleEnabled,
+} from "../use-google-enabled";
 
 beforeEach(() => {
   convex.query.mockReset();
@@ -58,7 +63,7 @@ describe("useGoogleEnabled", () => {
     expect(result.current).toBe(true);
   });
 
-  it("probes again as soon as the network comes back", async () => {
+  it("probes again when the network comes back, but not more often than the minimum gap", async () => {
     vi.useFakeTimers();
     convex.query.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ google: true });
     const { result } = renderHook(() => useGoogleEnabled("https://a.convex.cloud"));
@@ -70,8 +75,36 @@ describe("useGoogleEnabled", () => {
       window.dispatchEvent(new Event("online"));
       await vi.advanceTimersByTimeAsync(0);
     });
+    // Too soon after the first attempt: ignored.
+    expect(convex.query).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GOOGLE_PROBE_MIN_GAP_MS);
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(result.current).toBe(true);
+    expect(convex.query.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("gives up the automatic retries for a server that keeps failing", async () => {
+    vi.useFakeTimers();
+    convex.query.mockRejectedValue(new Error("Could not find public function"));
+    renderHook(() => useGoogleEnabled("https://a.convex.cloud"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(convex.query).toHaveBeenCalledTimes(1 + GOOGLE_PROBE_RETRY_MS.length);
+  });
+
+  it("does not let a request that never answers block the next probe", async () => {
+    vi.useFakeTimers();
+    convex.query.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue({ google: true });
+    const { result } = renderHook(() => useGoogleEnabled("https://a.convex.cloud"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GOOGLE_PROBE_TIMEOUT_MS + GOOGLE_PROBE_RETRY_MS[0]);
+    });
     expect(convex.query).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(true);
   });
 
   it("stops probing once unmounted", async () => {

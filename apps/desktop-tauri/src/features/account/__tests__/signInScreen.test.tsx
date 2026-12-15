@@ -65,6 +65,19 @@ describe("sign-in screen", () => {
     expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
 
+  it("explains a network failure that makes the client throw instead of returning an error", async () => {
+    const signIn = {
+      email: vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    };
+    render(<SignInScreen authClient={{ signIn }} webUrl="" onSignedIn={vi.fn()} />);
+    await submit();
+    expect(
+      await screen.findByText("Can't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument();
+  });
+
   it("falls back to a generic message", async () => {
     setup({ data: null, error: {} });
     await submit();

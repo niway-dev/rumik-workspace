@@ -192,6 +192,7 @@ export function ServerSessionProvider({
         },
       });
       if (outcome.ok) {
+        setGoogleFailure(null);
         setSignInSignal((value) => value + 1);
         registry.setActive(link.profileId);
       } else {

@@ -77,13 +77,14 @@ export function SignInScreen({
     event.preventDefault();
     setBusy(true);
     setError(null);
+    servers?.clearGoogleFailure();
     try {
       onBeforeSignIn?.();
       const result = await authClient.signIn.email({ email, password });
       if (result.error) setError(signInErrorMessage(result.error));
       else onSignedIn();
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "Something went wrong");
+      setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
     } finally {
       setBusy(false);
     }
