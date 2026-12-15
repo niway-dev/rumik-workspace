@@ -1,7 +1,12 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: { index: "src/index.ts", schema: "src/schema.ts", links: "src/links.ts" },
+  entry: {
+    index: "src/index.ts",
+    schema: "src/schema.ts",
+    links: "src/links.ts",
+    mentions: "src/mentions.ts",
+  },
 
   exports: {
     devExports: true,
