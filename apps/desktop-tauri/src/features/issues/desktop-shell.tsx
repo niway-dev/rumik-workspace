@@ -56,7 +56,6 @@ function desktopShortcuts(): MenuShortcut[] {
     { label: "Command menu", keys: [mod, "K"] },
     { label: "New issue", keys: [mod, "N"] },
     { label: "New issue (on a team's issues)", keys: ["C"] },
-    { label: "Search issues", keys: ["/"] },
     { label: "New tab", keys: [mod, "T"] },
     { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
     { label: "Close the tab", keys: [mod, "W"] },
