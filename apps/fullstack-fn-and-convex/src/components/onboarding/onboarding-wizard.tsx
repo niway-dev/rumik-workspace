@@ -1,13 +1,13 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
-import { Button, Field, FieldLabel, Input } from "@rumik/web-ui";
+import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { AuthShell, controlStyles } from "@/components/auth-shell";
-import { errorMessage } from "@/lib/convex-errors";
+import { AuthShell, authLinkStyles, controlStyles } from "@/components/auth-shell";
+import { errorData, errorMessage } from "@/lib/convex-errors";
 import { slugFromName } from "@/lib/slug";
 
 import {
@@ -47,16 +47,48 @@ const styles = stylex.create({
     flexGrow: 1,
     width: "auto",
   },
+  account: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "4px 10px",
+    justifyContent: "center",
+  },
+  email: {
+    color: "var(--foreground)",
+    fontWeight: 500,
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
 });
 
 const LAST_STEP = STEP_LABELS.length - 1;
 
+/** The step that owns each field a server error can name. */
+const FIELD_STEP: Record<string, number> = { slug: 1, key: 2 };
+
+/** The inline error of a field: the field's name and the copy to show under it. */
+type FieldIssue = { field: string; message: string };
+
 export type OnboardingWizardProps = {
   /** The signed-in person's name, used as the default for step 1. */
   sessionName?: string;
+  /** The signed-in account, shown on every step so a wrong account is easy to spot. */
+  email?: string;
+  /** Ends the session. Shown as "Sign out" next to the email; it rejects when that fails. */
+  onSignOut?: () => Promise<void>;
+  /** The person already has a workspace: this is an extra one, and a way back is offered. */
+  hasWorkspaces?: boolean;
 };
 
-export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
+export function OnboardingWizard({
+  sessionName = "",
+  email,
+  onSignOut,
+  hasWorkspaces = false,
+}: OnboardingWizardProps) {
   const navigate = useNavigate();
   const createWorkspace = useMutation(api.workspaces.createWorkspace);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -73,6 +105,8 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
   const [keyEdited, setKeyEdited] = useState(false);
   const [timezone, setTimezone] = useState(deviceZone);
   const [submitting, setSubmitting] = useState(false);
+  const [issue, setIssue] = useState<FieldIssue | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   // The session loads after the first paint. Fill the name once it arrives, never over a typed one.
   useEffect(() => {
@@ -87,19 +121,30 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
   ][step];
   const isLast = step === LAST_STEP;
 
+  /** Edits clear the inline error of the field they change. */
+  const clearIssue = (field: string) =>
+    setIssue((current) => (current?.field === field ? null : current));
+
   const onName = (value: string) => {
     setName(value);
-    if (!slugEdited) setSlug(slugFromName(value));
+    if (!slugEdited) {
+      setSlug(slugFromName(value));
+      clearIssue("slug");
+    }
     if (!prefixEdited) setIssuePrefix(prefixFromName(value));
   };
 
   const onTeamName = (value: string) => {
     setTeamName(value);
-    if (!keyEdited) setTeamKey(keyFromName(value));
+    if (!keyEdited) {
+      setTeamKey(keyFromName(value));
+      clearIssue("key");
+    }
   };
 
   const create = async () => {
     setSubmitting(true);
+    setIssue(null);
     try {
       const created = await createWorkspace({
         name,
@@ -111,8 +156,26 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
       });
       await navigate({ to: "/w/$slug", params: { slug: created.slug } });
     } catch (error) {
-      toast.error(errorMessage(error));
+      const field = errorData(error)?.field;
+      const owner = field === undefined ? undefined : FIELD_STEP[field];
+      if (field !== undefined && owner !== undefined) {
+        // Jump back to the step that owns the field and say it there, not in a toast on the last step.
+        setIssue({ field, message: errorMessage(error) });
+        setStep(owner);
+      } else {
+        toast.error(errorMessage(error));
+      }
       setSubmitting(false);
+    }
+  };
+
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await onSignOut?.();
+    } catch {
+      toast.error("Could not sign out. Check your connection and try again.");
+      setSigningOut(false);
     }
   };
 
@@ -126,8 +189,37 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
   return (
     <AuthShell
       wide
-      title="Create your workspace"
+      title={hasWorkspaces ? "New workspace" : "Create your workspace"}
       description="A workspace holds your teams, issues and docs."
+      footer={
+        email !== undefined || hasWorkspaces ? (
+          <span {...stylex.props(styles.account)}>
+            {email !== undefined && (
+              <>
+                <span>
+                  Signed in as <span {...stylex.props(styles.email)}>{email}</span>
+                </span>
+                {onSignOut !== undefined && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={signingOut || submitting}
+                    onClick={() => void signOut()}
+                  >
+                    Sign out
+                  </Button>
+                )}
+              </>
+            )}
+            {hasWorkspaces && (
+              <Link to="/" {...stylex.props(authLinkStyles.link)}>
+                Back to your workspaces
+              </Link>
+            )}
+          </span>
+        ) : undefined
+      }
     >
       <StoneSteps current={step} />
       <form onSubmit={onSubmit} {...stylex.props(controlStyles.form)}>
@@ -170,13 +262,16 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
                   required
                   placeholder="rumik-core"
                   spellCheck={false}
+                  aria-invalid={issue?.field === "slug" || undefined}
                   style={[controlStyles.input, controlStyles.mono]}
                   value={slug}
                   onChange={(event) => {
                     setSlug(event.target.value);
                     setSlugEdited(true);
+                    clearIssue("slug");
                   }}
                 />
+                {issue?.field === "slug" && <FieldError>{issue.message}</FieldError>}
               </Field>
             </div>
             <Field>
@@ -224,13 +319,16 @@ export function OnboardingWizard({ sessionName = "" }: OnboardingWizardProps) {
                   maxLength={5}
                   placeholder="CORE"
                   spellCheck={false}
+                  aria-invalid={issue?.field === "key" || undefined}
                   style={[controlStyles.input, controlStyles.monoUpper]}
                   value={teamKey}
                   onChange={(event) => {
                     setTeamKey(sanitizeKey(event.target.value));
                     setKeyEdited(true);
+                    clearIssue("key");
                   }}
                 />
+                {issue?.field === "key" && <FieldError>{issue.message}</FieldError>}
               </Field>
             </div>
             <p {...stylex.props(controlStyles.hint)}>
