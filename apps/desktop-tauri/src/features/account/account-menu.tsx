@@ -3,6 +3,7 @@ import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
 import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
 import { Button } from "@/ui/button";
+import { ServerSwitcherButton } from "@/features/servers/server-switcher";
 import { useCloseProfile } from "./account-actions";
 import styles from "./account.module.css";
 
@@ -38,6 +39,7 @@ function AccountActions({ onClosed }: { onClosed: () => Promise<void> }) {
 
   return (
     <div className={styles.bar}>
+      <ServerSwitcherButton />
       {confirming ? (
         <>
           <span role="alert" className={styles.confirm}>
