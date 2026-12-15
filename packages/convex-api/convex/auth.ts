@@ -63,6 +63,9 @@ export const createAuth = (
             google: {
               clientId: google.clientId,
               clientSecret: google.clientSecret,
+              // Always show Google's account chooser, so the user picks the account (and the
+              // browser profile is not forced to reuse the last Google session).
+              prompt: "select_account",
             },
           },
         }

@@ -37,6 +37,7 @@ The web app holds no `betterAuth` instance. It proxies `/api/auth/*` to the depl
 
 - A user signs up or signs in with Google OAuth (when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set on Convex) or with an email and a password. Better Auth stores the user in the component's own tables, not in the app schema.
 - Google OAuth redirects through `/api/auth/callback/google` on the web origin (`SITE_URL`), which proxies to Convex, and returns to `/auth/callback`, which lifts any retired local-replica marker and then navigates with `replace: true` to the `redirect` target (or `/`). The cross-domain `ott` query parameter stays behind on the callback route; it is not carried onto the workspace route.
+- The desktop app's Google sign-in passes the same `rumik://auth/callback` link as `callbackURL` and `errorCallbackURL`, so a failure returns `error=<code>` to the app, which shows a plain sentence; the Google provider always sends `prompt: "select_account"` so the account chooser appears (`convex/auth.ts`).
 - Sign-in requires a verified email (`requireEmailVerification`). The link is written to the Convex logs as `[auth] verification link for <email>: <url>`, and opening it signs the user in.
 - Every Convex function that needs the caller reads the identity through `requireVerifiedIdentity`. An absent or unverified identity throws `UNAUTHENTICATED`.
 - `getCurrentUser` is the only public function this adds. It returns the signed-in user or `undefined`, and reads no verified-email rule.
