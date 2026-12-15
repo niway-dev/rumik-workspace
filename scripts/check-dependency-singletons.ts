@@ -202,6 +202,12 @@ export function check(inputs: Inputs): string[] {
       `package.json: packageManager must be bun@x.y.z, found "${inputs.root.packageManager}"`,
     );
   }
+  for (const { dir, pkg } of inputs.workspaces) {
+    if (dir === "." || pkg.packageManager === undefined) continue;
+    problems.push(
+      `${dir}/package.json: remove packageManager ("${pkg.packageManager}"); the Bun version lives only in the root package.json`,
+    );
+  }
   for (const [file, text] of Object.entries(inputs.workflows)) {
     if (/^\s*bun-version:/m.test(text)) {
       problems.push(

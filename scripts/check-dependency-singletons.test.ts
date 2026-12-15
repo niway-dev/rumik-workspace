@@ -112,6 +112,14 @@ describe("check", () => {
     expect(check(inputs)).toContain('catalog: convex must be an exact version, found "^1.51.0"');
   });
 
+  test("a workspace that declares its own packageManager fails", () => {
+    const inputs = healthy();
+    inputs.workspaces[0]!.pkg.packageManager = "bun@1.3.4";
+    expect(check(inputs)).toEqual([
+      'apps/web/package.json: remove packageManager ("bun@1.3.4"); the Bun version lives only in the root package.json',
+    ]);
+  });
+
   test("a workflow with a fixed bun-version fails", () => {
     const inputs = healthy();
     inputs.workflows["release.yml"] = "      with:\n        bun-version: 1.3.4\n";

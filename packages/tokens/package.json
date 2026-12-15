@@ -54,6 +54,5 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "packageManager": "bun@1.3.4"
+  }
 }

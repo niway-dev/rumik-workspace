@@ -68,6 +68,5 @@
   },
   "peerDependencies": {
     "react": "^19"
-  },
-  "packageManager": "bun@1.3.4"
+  }
 }
