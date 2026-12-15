@@ -19,7 +19,10 @@ import { requireTestEmailRecipient } from "./model/emailTest";
 /**
  * Sends one invitation email. Scheduled by `createInvitation` only when `EMAIL_PROVIDER` sends
  * real mail; the invite link the admin copies never depends on it. `token` is the single-use
- * invite token, so this function is internal and its arguments appear only in the scheduler.
+ * invite token, so this function is internal and its arguments appear only in the scheduler (see
+ * `createInvitation` for why that is acceptable). Before it sends, it re-checks `invitationId`: a
+ * job that waited past a revoke, a re-invite of the same email, an acceptance or the expiry skips
+ * the send quietly, so a dead link is never mailed.
  */
 export const sendInvitationEmail = internalAction({
   args: {
@@ -27,9 +30,10 @@ export const sendInvitationEmail = internalAction({
     workspaceName: v.string(),
     inviterName: v.string(),
     role: v.string(),
+    invitationId: v.string(),
     token: v.string(),
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
     const config = readEmailConfig(process.env);
     const siteUrl = process.env.SITE_URL?.trim();
     if (!siteUrl) {
@@ -37,6 +41,10 @@ export const sendInvitationEmail = internalAction({
         "SITE_URL is not set on this Convex deployment; an invitation email needs it to build the link.",
       );
     }
+    const deliverable = await ctx.runQuery(internal.invitations.isInvitationDeliverable, {
+      invitationId: args.invitationId,
+    });
+    if (!deliverable) return;
     // Until the multi-server `/join` page exists, every invitation is the web app's own page.
     try {
       const result = await createEmailService(config).sendEmail(

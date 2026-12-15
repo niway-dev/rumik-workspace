@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ConvexHttpClient } from "convex/browser";
+import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import { Button } from "@rumik/web-ui";
+import { api } from "@rumik/convex-api/convex/_generated/api";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
 import { safeRedirect } from "@/lib/redirect";
 
@@ -75,8 +79,34 @@ export function buildGoogleCallbackUrls(redirect?: string): {
   };
 }
 
+/**
+ * Whether this deployment can complete Google sign-in (`GOOGLE_CLIENT_ID` and
+ * `GOOGLE_CLIENT_SECRET` set on Convex). One HTTP call, not the live socket: the router's Convex
+ * client runs with `expectAuth`, which keeps the socket paused while signed out, and these screens
+ * are for signed-out people.
+ */
+function useGoogleEnabled(): boolean {
+  const providers = useQuery({
+    queryKey: ["authProviders"],
+    queryFn: () => new ConvexHttpClient(env.VITE_CONVEX_URL).query(api.auth.getAuthProviders, {}),
+    staleTime: 5 * 60_000,
+  });
+  return providers.data?.google === true;
+}
+
 export function GoogleAuthButton({ redirect }: { redirect?: string }) {
+  const googleEnabled = useGoogleEnabled();
   const [pending, setPending] = useState(false);
+
+  // Back from Google's consent screen restores this page from the browser's back/forward cache with
+  // `pending` still true, which would leave the button disabled until a reload.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   const handleClick = async () => {
     setPending(true);
@@ -96,6 +126,10 @@ export function GoogleAuthButton({ redirect }: { redirect?: string }) {
       setPending(false);
     }
   };
+
+  // Hidden (with its divider) until the deployment says Google works: a button that always fails
+  // is worse than none, and the email form below stays the whole screen.
+  if (!googleEnabled) return null;
 
   return (
     <div {...stylex.props(styles.stack)}>
