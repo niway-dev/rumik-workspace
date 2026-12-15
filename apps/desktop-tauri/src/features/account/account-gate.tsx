@@ -1,9 +1,23 @@
 import { useConvexAuth, useQuery } from "convex/react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
+import {
+  formatErrorMessage,
+  type AuthSessionStore,
+  type AuthSessionStoreSnapshot,
+} from "@/lib/auth-session-store";
+import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
+import { Button } from "@/ui/button";
 import {
   clearLastProfile,
   clearLastWorkspace,
@@ -11,7 +25,7 @@ import {
   writeLastProfile,
   type CachedProfile,
 } from "./account-storage";
-import { AccountActionsContext } from "./account-actions";
+import { AccountActionsContext, signOutServerSession } from "./account-actions";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
 import styles from "./account.module.css";
@@ -25,6 +39,19 @@ export type GateAuthClient = SignInClient & {
   signOut(): Promise<unknown>;
 };
 export type GateConvexClient = ConvexSyncClient;
+export type GateSessionStore = Pick<
+  AuthSessionStore,
+  "getSnapshot" | "subscribe" | "hydrate" | "allowWrites" | "clear"
+>;
+
+const FALLBACK_SESSION_SNAPSHOT: AuthSessionStoreSnapshot = {
+  hydrationState: "ready",
+  hydrationError: null,
+  persistenceError: null,
+  sealed: false,
+};
+const noopSubscribe = () => () => {};
+const getFallbackSnapshot = () => FALLBACK_SESSION_SNAPSHOT;
 
 /**
  * Decides what the workspace area shows: a splash, the sign-in screen, the workspace picker, or the
@@ -36,14 +63,31 @@ export type GateConvexClient = ConvexSyncClient;
 export function AccountGate({
   authClient,
   convexClient,
+  serverProfileId = DEFAULT_SERVER_PROFILE_ID,
+  deploymentUrl = import.meta.env.VITE_CONVEX_URL,
+  sessionStore,
+  onClearSession,
   openStore,
   webUrl = import.meta.env.VITE_WEB_URL,
+  onGoogleSignIn,
+  externalSignInSignal = 0,
+  serverLabel,
   children,
 }: {
   authClient: GateAuthClient;
   convexClient: GateConvexClient;
+  serverProfileId?: string;
+  deploymentUrl?: string;
+  sessionStore?: GateSessionStore;
+  onClearSession?: () => Promise<void>;
   openStore?: OpenStore;
   webUrl?: string;
+  /** Starts the system-browser Google sign-in; the sign-in screen shows its button when given. */
+  onGoogleSignIn?: () => Promise<void>;
+  /** Changes whenever a sign-in finished outside the form (the browser callback stored a session). */
+  externalSignInSignal?: number;
+  /** The active server and its switcher, shown on the sign-in screen. */
+  serverLabel?: ReactNode;
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
@@ -51,11 +95,26 @@ export function AccountGate({
   const signedIn = session.data !== null && session.data !== undefined;
   const online = useOnline(convexClient);
   const { isAuthenticated } = useConvexAuth();
+  const sessionState = useSyncExternalStore(
+    sessionStore ? sessionStore.subscribe : noopSubscribe,
+    sessionStore ? sessionStore.getSnapshot : getFallbackSnapshot,
+  );
 
   const [profile, setProfile] = useState<CachedProfile | null>(null);
   const [expired, setExpired] = useState(false);
   const [offlineLaunch, setOfflineLaunch] = useState(false);
   const [waited, setWaited] = useState(false);
+  const [clearSessionError, setClearSessionError] = useState<string | null>(null);
+  const [retryingKeychain, setRetryingKeychain] = useState(false);
+
+  // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
+  const lastSignal = useRef(externalSignInSignal);
+  useEffect(() => {
+    if (lastSignal.current === externalSignInSignal) return;
+    lastSignal.current = externalSignInSignal;
+    setClearSessionError(null);
+    setExpired(false);
+  }, [externalSignInSignal]);
 
   // One shot at startup: if there is still no connection, this launch is an offline launch.
   const onlineNow = useRef(online);
@@ -68,7 +127,7 @@ export function AccountGate({
     return () => clearTimeout(id);
   }, []);
 
-  const cached = readLastProfile();
+  const cached = readLastProfile(serverProfileId);
   const launchedOffline = useRef(false);
   useEffect(() => {
     if (!offlineLaunch || launchedOffline.current || profile !== null || cached === null) return;
@@ -80,31 +139,113 @@ export function AccountGate({
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
 
+  const effectiveClearSession = useCallback(async (): Promise<void> => {
+    if (onClearSession) {
+      await onClearSession();
+      return;
+    }
+    if (sessionStore) {
+      await sessionStore.clear();
+    }
+  }, [onClearSession, sessionStore]);
+  const hasClearSession = onClearSession !== undefined || sessionStore !== undefined;
+
+  const retryKeychain = useCallback(async (): Promise<void> => {
+    if (!sessionStore) return;
+    setRetryingKeychain(true);
+    try {
+      await sessionStore.hydrate();
+    } catch (error: unknown) {
+      console.error("[account-gate] failed to retry keychain hydration", error);
+    } finally {
+      setRetryingKeychain(false);
+    }
+  }, [sessionStore]);
+
   // `expired` also covers a sign-out in progress: the Better Auth session clears a tick after
   // `signOut()` is called, and until then the gate would see a signed-in user and reopen a workspace.
   const endSession = useCallback(async (): Promise<void> => {
     setExpired(true);
     setProfile(null);
-    try {
-      await authClient.signOut();
-    } catch {
-      // Offline, the server cannot end the session. The cached profile is already gone.
+    const result = await signOutServerSession({
+      signOut: () => authClient.signOut(),
+      clearSession: hasClearSession ? effectiveClearSession : undefined,
+    });
+    if (result.clearSessionError !== null) {
+      setClearSessionError(
+        `Signed out of this window, but failed to clear your saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}). Your previous session may still exist on this device and return on the next launch.`,
+      );
+    } else {
+      setClearSessionError(null);
     }
-  }, [authClient]);
+  }, [authClient, effectiveClearSession, hasClearSession]);
   const closeProfile = useCallback(async (): Promise<void> => {
-    clearLastProfile();
-    clearLastWorkspace();
+    clearLastProfile(serverProfileId);
+    clearLastWorkspace(serverProfileId);
     await endSession();
-  }, [endSession]);
+  }, [endSession, serverProfileId]);
   // The server refused the token: drop the stale client session too, or a new sign-in would find
   // the old one still "signed in" and query with it. The replica and its outbox stay.
   const onSessionExpired = useCallback(() => void endSession(), [endSession]);
 
+  const keychainStorageNotice =
+    sessionState.hydrationState === "failed" ? (
+      <div role="alert" className={styles.warning}>
+        <span>
+          OS keychain is unavailable or locked
+          {sessionState.hydrationError ? ` (${sessionState.hydrationError})` : ""}. Sessions are
+          kept in memory only and will not persist across restarts until the keychain is available.
+        </span>
+        {sessionStore ? (
+          <div className={styles.noticeActions}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={retryingKeychain}
+              onClick={() => void retryKeychain()}
+            >
+              {retryingKeychain ? "Retrying…" : "Retry keychain"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    ) : sessionState.persistenceError !== null ? (
+      <div role="alert" className={styles.warning}>
+        <span>
+          Could not save your session to the OS keychain ({sessionState.persistenceError}). Your
+          session will stay active in this window but will not survive a restart.
+        </span>
+      </div>
+    ) : null;
+
+  const signInNotices =
+    clearSessionError !== null || keychainStorageNotice !== null ? (
+      <div className={styles.noticeStack}>
+        {clearSessionError !== null ? (
+          <p role="alert" className={styles.error}>
+            {clearSessionError}
+          </p>
+        ) : null}
+        {keychainStorageNotice}
+      </div>
+    ) : null;
+
+  // The wrapper is identical whether or not the banner shows, so a keychain notice appearing or
+  // clearing never changes the root element type and never remounts the workspace or the picker.
+  const withKeychainBanner = (content: ReactNode) => (
+    <div className={styles.gateWithBanner}>
+      {keychainStorageNotice !== null ? (
+        <div className={styles.gateBanner}>{keychainStorageNotice}</div>
+      ) : null}
+      <div className={styles.gateBody}>{content}</div>
+    </div>
+  );
+
   if (profile !== null) {
-    return (
+    const syncContent = (
       <DesktopSyncProvider
-        key={`${profile.userId}|${profile.workspaceId}`}
-        profile={{ deploymentUrl: import.meta.env.VITE_CONVEX_URL, ...profile }}
+        key={`${serverProfileId}|${profile.userId}|${profile.workspaceId}`}
+        profile={{ deploymentUrl, ...profile }}
         convexClient={convexClient}
         openStore={openStore}
         authenticated={isAuthenticated}
@@ -116,6 +257,7 @@ export function AccountGate({
         </AccountActionsContext.Provider>
       </DesktopSyncProvider>
     );
+    return withKeychainBanner(syncContent);
   }
 
   if (offlineLaunch && !online && cached === null) {
@@ -124,7 +266,18 @@ export function AccountGate({
   // A cold offline launch reads no session yet: wait out the connection check before asking to sign in.
   if (expired || (!session.isPending && !signedIn && (online || waited))) {
     return (
-      <SignInScreen authClient={authClient} webUrl={web} onSignedIn={() => setExpired(false)} />
+      <SignInScreen
+        authClient={authClient}
+        webUrl={web}
+        notice={signInNotices}
+        onBeforeSignIn={() => sessionStore?.allowWrites()}
+        onGoogleSignIn={onGoogleSignIn}
+        serverLabel={serverLabel}
+        onSignedIn={() => {
+          setClearSessionError(null);
+          setExpired(false);
+        }}
+      />
     );
   }
   if (
@@ -136,15 +289,17 @@ export function AccountGate({
   ) {
     return <p className={styles.splash}>Loading…</p>;
   }
-  return (
+  const picker = (
     <WorkspacePicker
       workspaces={workspaces}
       webUrl={web}
+      serverProfileId={serverProfileId}
       onSelect={(workspaceId) => {
         const next = { userId: currentUser._id, workspaceId };
-        writeLastProfile(next);
+        writeLastProfile(next, serverProfileId);
         setProfile(next);
       }}
     />
   );
+  return withKeychainBanner(picker);
 }

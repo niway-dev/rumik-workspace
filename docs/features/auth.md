@@ -1,13 +1,15 @@
 ---
 title: Auth
 description: Better Auth runs inside Convex; sign-in needs a verified email and Convex functions read the identity through one helper
-lastVerified: 2026-12-09
+lastVerified: 2026-12-14
 paths:
   - packages/convex-api/convex/convex.config.ts
   - packages/convex-api/convex/auth.config.ts
   - packages/convex-api/convex/auth.ts
   - packages/convex-api/convex/http.ts
   - packages/convex-api/convex/lib/authEnv.ts
+  - packages/convex-api/convex/lib/email.ts
+  - packages/convex-api/convex/emailActions.ts
   - packages/convex-api/convex/lib/errors.ts
   - packages/convex-api/convex/lib/identity.ts
   - apps/fullstack-fn-and-convex/src/lib/auth/auth-server.ts
@@ -88,6 +90,7 @@ Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application clie
 - **The test email is a guarded mutation, owner only, to the owner's own address:** a public action cannot use the workspace guard, so `sendTestEmail` is a `guardedMutation` that checks the member actor and the owner role (`requireTestEmailRecipient`) and then schedules an internal action. It takes no recipient, so it cannot be used to send mail to arbitrary addresses. _Rejected:_ a public action with its own identity check (outside the guard coverage tests). _Reopen when:_ a non-owner role must test email.
 - **Auth lives inside Convex, not in the web Worker:** one deployment holds the data and the sessions, with no Postgres and no hand-made JWT. _Rejected:_ Postgres plus a custom JWT (two stores and a token handoff). _Reopen when:_ a second service needs sessions.
 - **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the claim in each function, or also accepting the snake-case `email_verified` (a second spelling would make a mistyped payload pass silently). _Reopen when:_ a second identity provider issues tokens without that claim.
+- **Desktop cross-domain sessions are isolated per server profile in the OS keychain:** the Tauri client no longer stores `crossDomainClient` cookies in global `localStorage`; each `ServerProfile` owns an in-memory adapter hydrated from Rust keychain slot `rumik.auth.<profileId>` with `storagePrefix: "rumik-auth-" + profileId` and one-time legacy `localStorage` migration (see [desktop-tauri](desktop-tauri.md#decisions)). _Rejected:_ sharing Better Auth's default `localStorage` key across servers. The system-browser OAuth hand-off now stores into the same per-profile slot (see [desktop-tauri](desktop-tauri.md#servers-and-browser-sign-in)). _Reopen when:_ a sign-in method needs a session that is not one Better Auth cookie bundle per server.
 
 ## Gotchas
 

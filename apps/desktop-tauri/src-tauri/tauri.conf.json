@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://*.convex.cloud wss://*.convex.cloud https://*.convex.site http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https: wss: http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
     }
   },
   "bundle": {
@@ -44,6 +44,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["rumik"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MjZFOUU0RTAxMDlBOEUKUldTT21oRGc1T2ttMW5MOVdOYkRKZnBlcUhkeDJpTGl1SkRkN1RpQ0hiaEh0OUZzRHUway9nZVAK",
       "endpoints": [
