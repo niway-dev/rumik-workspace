@@ -10,6 +10,18 @@ export const commands = {
 	settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
 	settingsSetLocale: (locale: Locale) => __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
 	settingsSetTheme: (theme: ThemePreference) => __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
+	/**
+	 *  Reads the serialized auth session payload for one server profile from OS secure storage.
+	 *  Returns `null` when no session is stored for `profile_id`.
+	 */
+	authSessionGet: (profileId: string) => __TAURI_INVOKE<string | null>("auth_session_get", { profileId }),
+	/**  Writes the serialized auth session payload for one server profile to OS secure storage. */
+	authSessionSet: (profileId: string, value: string) => __TAURI_INVOKE<null>("auth_session_set", { profileId, value }),
+	/**
+	 *  Removes the stored auth session payload for one server profile. Clearing an absent profile is a
+	 *  no-op and never affects other profiles.
+	 */
+	authSessionClear: (profileId: string) => __TAURI_INVOKE<null>("auth_session_clear", { profileId }),
 	replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) => __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
 	replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
 	replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
@@ -94,11 +106,22 @@ export const commands = {
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**
+	 *  Drain the `rumik://` URLs received before the renderer was listening (a cold launch from a
+	 *  browser redirect). Each URL is returned once.
+	 */
+	deepLinkTakePending: () => __TAURI_INVOKE<string[]>("deep_link_take_pending"),
+	/**
+	 *  Open `url` in the system browser (the OAuth start page). Refuses anything but `https://`
+	 *  (or loopback `http://`) without credentials.
+	 */
+	openExternalUrl: (url: string) => __TAURI_INVOKE<null>("open_external_url", { url }),
 };
 
 /** Events */
 export const events = {
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
+	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
@@ -145,6 +168,14 @@ export type CloseTabRequested = null;
 export type CursorDto = {
 	scopeKey: string,
 	seq: number | null,
+};
+
+/**
+ *  Emitted for every accepted `rumik://` URL while the app runs. A URL received before the
+ *  renderer listened is also in the inbox ([`deep_link_take_pending`]).
+ */
+export type DeepLinkReceived = {
+	url: string,
 };
 
 /**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */

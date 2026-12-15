@@ -1,7 +1,7 @@
 ---
 title: Auth
 description: Better Auth runs inside Convex; sign-in needs a verified email and Convex functions read the identity through one helper
-lastVerified: 2026-12-09
+lastVerified: 2026-12-14
 paths:
   - packages/convex-api/convex/convex.config.ts
   - packages/convex-api/convex/auth.config.ts
@@ -76,6 +76,7 @@ Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application clie
 - **The verification link goes to the Convex logs:** no mail provider exists and the only users are the owner's team. _Rejected:_ a mail provider (cost and setup for no reader). _Reopen when:_ the first user outside the owner's team signs up.
 - **Auth lives inside Convex, not in the web Worker:** one deployment holds the data and the sessions, with no Postgres and no hand-made JWT. _Rejected:_ Postgres plus a custom JWT (two stores and a token handoff). _Reopen when:_ a second service needs sessions.
 - **`verifiedIdentityFrom` reads only `emailVerified`:** one reader means one place to change if the claim moves, and a missing claim fails closed. _Rejected:_ reading the claim in each function, or also accepting the snake-case `email_verified` (a second spelling would make a mistyped payload pass silently). _Reopen when:_ a second identity provider issues tokens without that claim.
+- **Desktop cross-domain sessions are isolated per server profile in the OS keychain:** the Tauri client no longer stores `crossDomainClient` cookies in global `localStorage`; each `ServerProfile` owns an in-memory adapter hydrated from Rust keychain slot `rumik.auth.<profileId>` with `storagePrefix: "rumik-auth-" + profileId` and one-time legacy `localStorage` migration (see [desktop-tauri](desktop-tauri.md#decisions)). _Rejected:_ sharing Better Auth's default `localStorage` key across servers. The system-browser OAuth hand-off now stores into the same per-profile slot (see [desktop-tauri](desktop-tauri.md#servers-and-browser-sign-in)). _Reopen when:_ a sign-in method needs a session that is not one Better Auth cookie bundle per server.
 
 - **The BYOC setup engine is a pure module with an injected `fetch`:** `@rumik/application/byoc` generates the `BETTER_AUTH_SECRET` (256-bit Web Crypto), validates server origins and join links (https only, `localhost` and `127.0.0.1` exempt, no credentials, path or fragment), builds the Convex env-var payload failing closed, and calls the Convex Management and Deployment APIs through a `fetch` port, so Desktop, Web and Bun scripts share one tested core and no secret reaches Niway. Every error names a field, never a value. The live Deployment API contract is still unproven until `scripts/spike-convex-byoc.ts` runs against a real deployment (Spike S1). _Rejected:_ the wizard logic living in Rust only (untestable from the web and the scripts). _Reopen when:_ Spike S1 shows the Management API cannot push env vars without the Convex CLI.
 

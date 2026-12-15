@@ -5,6 +5,8 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::ade;
+use crate::auth_session;
+use crate::deep_link;
 use crate::mirror::commands as mirror;
 use crate::replica::commands as replica;
 use crate::settings;
@@ -16,6 +18,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::settings_get,
             settings::settings_set_locale,
             settings::settings_set_theme,
+            auth_session::auth_session_get,
+            auth_session::auth_session_set,
+            auth_session::auth_session_clear,
             replica::replica_open,
             replica::replica_close,
             replica::replica_clear,
@@ -55,10 +60,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_set_config,
             ade::ade_run,
             window::hide_main_window,
+            deep_link::deep_link_take_pending,
+            deep_link::open_external_url,
         ])
         .events(collect_events![
             settings::SettingsChanged,
-            window::CloseTabRequested
+            window::CloseTabRequested,
+            deep_link::DeepLinkReceived
         ])
         // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)
