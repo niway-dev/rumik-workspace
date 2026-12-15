@@ -14,12 +14,18 @@ import {
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import { editorExtensions } from "@rumik/markdown";
+import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { BlockControls } from "./docs/block-controls";
+import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
+import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
 import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
 import type { DocumentCreateResult, DocumentLinksPort } from "./docs/editor-document-links";
 import { nodeAnchor, trackRange } from "./docs/editor-link-anchor";
+import { MemberMentionView, setMentionViewDirectory } from "./docs/editor-member-mention-view";
+import { createMentionDomHandlers } from "./docs/editor-member-mentions";
 import { createReferenceMenu, isDocumentKey } from "./docs/editor-reference-menu";
 import { DocsInteractions, getSuggestionController } from "./docs/editor-interactions";
 import { pasteLiteral, pasteMarkdown } from "./docs/editor-markdown-paste";
@@ -34,6 +40,11 @@ import {
   type SuggestionProvider,
   type SuggestionSelection,
 } from "./docs/editor-suggestions";
+import {
+  DocTagHighlights,
+  setTagClickHandler,
+  type TagClickHandler,
+} from "./docs/editor-tag-decorations";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
 
@@ -82,7 +93,6 @@ const styles = stylex.create({
   cue: {
     backgroundColor: { default: v5Accent.acc, "@media (forced-colors: active)": "Highlight" },
     borderRadius: "1px",
-    left: "-16px",
     pointerEvents: "none",
     position: "absolute",
     width: "2px",
@@ -91,7 +101,6 @@ const styles = stylex.create({
   // first line, takes no pointer event and is gone as soon as there is anything to read.
   hint: {
     color: v5.ink3,
-    left: 0,
     margin: 0,
     pointerEvents: "none",
     position: "absolute",
@@ -109,6 +118,13 @@ const styles = stylex.create({
   },
   saving: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
+
+/**
+ * The width the block controls reserve before the text of the page. The active-block cue sits
+ * `CUE_OFFSET` px before the text, so it moves with the gutter.
+ */
+const BLOCK_GUTTER = 56;
+const CUE_OFFSET = 16;
 
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -279,6 +295,24 @@ export type DescriptionEditorViewProps = {
   documentLinks?: DocumentLinksPort;
   /** Optional. The creation preview of the host; without it `Create` rows and `/new` are hidden. */
   documentCreation?: DocumentCreationFlow;
+  /**
+   * Optional, `page` only. Called when a writer clicks a `#tag` (a plain primary click; the click
+   * still places the caret). It works in a read-only page too. Without it, tags are painted but
+   * clicking one does nothing.
+   */
+  onTagClick?: TagClickHandler;
+  /**
+   * Optional, `page` only. What this viewer may know of the workspace's members: every stored
+   * `@mention` is painted with the name this directory gives, at view time, and never written to
+   * the document. A member it does not hold (or no directory yet) reads as an unavailable mention.
+   */
+  mentionDirectory?: MentionDirectory;
+  /**
+   * Optional, `page` only. The solo-only planner of the host (`createSoloBlockMovePlanner`),
+   * injected so web-ui never imports sync-react. Without one, or while it says no, block moves
+   * are off (fail closed); duplicate, delete and `+` stay. Read at every gesture.
+   */
+  blockMovePlanner?: BlockMovePlanner;
 };
 
 /**
@@ -306,11 +340,15 @@ export function DescriptionEditorView({
   editorMenus,
   documentLinks,
   documentCreation,
+  onTagClick,
+  mentionDirectory,
+  blockMovePlanner,
 }: DescriptionEditorViewProps) {
   const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
+  const [, setEditableVersion] = useState(0);
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
@@ -341,6 +379,8 @@ export function DescriptionEditorView({
   documentCreationRef.current = documentCreation;
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
+  const onTagClickRef = useRef(onTagClick);
+  onTagClickRef.current = onTagClick;
   // Counts the times the whole document was replaced (load, reload): an anchor older than that
   // points into text that is gone.
   const epoch = useRef(0);
@@ -382,7 +422,20 @@ export function DescriptionEditorView({
     // The issue description stays the stock schema. Only the Docs page gets the typing rules,
     // keyboard menu and trigger detection.
     extensions: page
-      ? [...editorExtensions, DocsInteractions.configure({ triggers: pageTriggers })]
+      ? [
+          ...editorExtensions,
+          DocsInteractions.configure({ triggers: pageTriggers }),
+          // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
+          DocTagHighlights,
+          mentionDirectory === undefined
+            ? MemberMentionView
+            : MemberMentionView.configure({ directory: mentionDirectory }),
+          // History never undoes a block move over text another writer changed since.
+          BlockMoveUndoGuard.configure({
+            onRefused: (kind) =>
+              onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
+          }),
+        ]
       : editorExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
@@ -394,6 +447,9 @@ export function DescriptionEditorView({
         "aria-label": ariaLabel,
         ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
       },
+      // A mention's stored address is reserved and not real: no click may follow it, editable or
+      // not. Other links are left to the browser.
+      ...(page ? { handleDOMEvents: createMentionDomHandlers() } : {}),
     },
     onUpdate: () => updated.current(),
   });
@@ -492,6 +548,9 @@ export function DescriptionEditorView({
   useEffect(() => {
     if (editor === null || !ready) return;
     editor.setEditable(!readOnly);
+    // `setEditable` is no transaction: the block controls read `isEditable` at render, so they are
+    // told here, or they would stay on a page that just turned read-only.
+    setEditableVersion((version) => version + 1);
     if (!readOnly) void save();
     // `save` reads only refs and the stable `editor`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -887,17 +946,26 @@ export function DescriptionEditorView({
       referenceActions === undefined ? commandActions : { ...referenceActions, ...commandActions },
     [referenceActions, commandActions],
   );
-  const providers = useMemo(
-    () => [
+  const providers = useMemo(() => {
+    const merged: SuggestionProvider[] = [
       withPasteMarkdownCommand(
         createCommandProvider({ actions: mergedActions, labels: commandLabels }),
         (selection) => choosePaste.current(selection),
       ),
       ...referenceProviders,
-      ...(extraProviders ?? []),
-    ],
-    [mergedActions, commandLabels, referenceProviders, extraProviders],
-  );
+    ];
+    // A trigger is served by the first provider that lists it. A host provider whose triggers are
+    // all served already (People on `@`, which the composite of documents and people covers) can
+    // never answer, so it is left out instead of sitting behind the composite.
+    for (const provider of extraProviders ?? []) {
+      if (merged.includes(provider)) continue;
+      const covered = provider.triggers.every((trigger) =>
+        merged.some((entry) => entry.triggers.includes(trigger)),
+      );
+      if (!covered) merged.push(provider);
+    }
+    return merged;
+  }, [mergedActions, commandLabels, referenceProviders, extraProviders]);
   const menu = useEditorSuggestions(page ? editor : null, providers);
   // A host that changes which menus exist after the editor was created.
   const triggerKey = pageTriggers.map((trigger) => trigger.id).join("|");
@@ -907,6 +975,32 @@ export function DescriptionEditorView({
     // `triggerKey` stands for the ids of `pageTriggers`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, page, triggerKey]);
+
+  // A click on a `#tag` goes to the host's latest handler. The editor keeps the handler it was
+  // given once, so a stable forwarder is set here and reads the ref; without a host handler the
+  // tag is painted and a click does nothing.
+  const hasTagClick = onTagClick !== undefined;
+  useEffect(() => {
+    if (!page || editor === null || editor.isDestroyed) return;
+    setTagClickHandler(
+      editor,
+      hasTagClick ? (tag, click) => onTagClickRef.current?.(tag, click) : undefined,
+    );
+  }, [editor, page, hasTagClick]);
+
+  // Names painted on mentions follow the directory the host holds now (a rename, a removal, the
+  // replica finishing). A repaint only: no document change, no history step, nothing to save.
+  const paintedDirectory = useRef<{
+    editor: Editor;
+    directory: MentionDirectory | undefined;
+  } | null>(null);
+  useEffect(() => {
+    if (!page || editor === null || editor.isDestroyed) return;
+    const last = paintedDirectory.current;
+    if (last?.editor === editor && last.directory === mentionDirectory) return;
+    paintedDirectory.current = { editor, directory: mentionDirectory };
+    setMentionViewDirectory(editor, mentionDirectory);
+  }, [editor, page, mentionDirectory]);
 
   // An open menu ends with the document it was opened for and with the right to write: a switch
   // of source doc or a lost write access dismisses it, so a stale row can never be committed.
@@ -1112,6 +1206,9 @@ export function DescriptionEditorView({
     onNotify("Your edits were discarded.", "info");
   };
 
+  // The gutter the block controls reserve before the text; the hint and the cue move with it.
+  const gutter = page && blockMovePlanner !== undefined ? BLOCK_GUTTER : 0;
+
   return (
     <section {...stylex.props(styles.section)}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
@@ -1136,9 +1233,23 @@ export function DescriptionEditorView({
           (event.target as HTMLElement).blur();
         }}
       >
-        <EditorContent editor={editor} />
+        {page && blockMovePlanner !== undefined ? (
+          // Mounted for as long as the host gives a planner (it is created once per editor), so the
+          // editor's DOM never moves when the page turns read-only: the controls draw nothing for a
+          // read-only editor. A host with no planner gets no controls at all (fail closed).
+          <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+            <EditorContent editor={editor} />
+          </BlockControls>
+        ) : (
+          <EditorContent editor={editor} />
+        )}
         {hintVisible ? (
-          <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
+          <p
+            id={hintId}
+            data-testid="empty-page-hint"
+            style={{ left: gutter }}
+            {...stylex.props(styles.hint)}
+          >
             Type / for commands
           </p>
         ) : null}
@@ -1147,7 +1258,11 @@ export function DescriptionEditorView({
             aria-hidden="true"
             data-testid="active-block-cue"
             {...stylex.props(styles.cue)}
-            style={{ height: cue.height - 4, top: cue.top + 2 }}
+            style={{
+              height: cue.height - 4,
+              left: gutter - CUE_OFFSET,
+              top: cue.top + 2,
+            }}
           />
         ) : null}
       </div>
