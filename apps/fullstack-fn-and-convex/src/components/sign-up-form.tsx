@@ -9,6 +9,7 @@ import { authClient } from "@/lib/auth/auth-client";
 import { safeRedirect } from "@/lib/redirect";
 import { controlStyles } from "@/components/auth-shell";
 import { CheckEmail } from "@/components/auth/check-email";
+import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
@@ -36,7 +37,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
             toast.success("Check your email for a verification link");
           },
           onError: (error) => {
-            toast.error(error.error.message || error.error.statusText);
+            toast.error(authErrorMessage(error.error));
           },
         },
       );

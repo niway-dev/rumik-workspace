@@ -7,6 +7,7 @@ import { Button } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { env } from "@/env/client";
+import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { authClient } from "@/lib/auth/auth-client";
 import { safeRedirect } from "@/lib/redirect";
 
@@ -118,7 +119,7 @@ export function GoogleAuthButton({ redirect }: { redirect?: string }) {
         errorCallbackURL,
       });
       if (result?.error) {
-        toast.error(result.error.message || result.error.statusText || "Google sign-in failed");
+        toast.error(authErrorMessage(result.error, "Google sign-in failed"));
         setPending(false);
       }
     } catch (error) {
