@@ -32,7 +32,7 @@ export async function deliverResetPasswordEmail(
     const result = await createEmailService(config, fetchImpl).sendEmail(
       EMAIL_TEMPLATE_VALUES.RESET_PASSWORD,
       input.email,
-      { url: input.url },
+      { url: input.url, siteUrl: env.SITE_URL },
     );
     if (result.id) {
       logger.log(`[auth] sent password reset email via ${config.provider} (id=${result.id})`);

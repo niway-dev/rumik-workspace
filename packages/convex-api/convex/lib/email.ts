@@ -435,42 +435,106 @@ const escapeHtml = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-function htmlPage(heading: string, paragraphs: string[], url?: string, action?: string): string {
-  const body = paragraphs
-    .map((line) => `<p style="margin:0 0 12px;color:#334155">${escapeHtml(line)}</p>`)
+/** Rendered as the mark in every email header; the PNG is served from the web app's `public/brand`. */
+const EMAIL_LOGO_PATH = "/brand/rumik-mark-email.png";
+
+const FONT_STACK = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+
+/**
+ * Branded HTML shell for transactional mail: a logo header, one card, and a footer. Table-based
+ * with inline styles, since mail clients ignore stylesheets. `siteUrl` is the web origin that
+ * serves the logo; without it (or blank) the header shows the wordmark alone, because a relative or
+ * unknown image would be a broken box. `url` and `action` add the call-to-action button and the
+ * raw link beneath it.
+ */
+function htmlPage(input: {
+  heading: string;
+  paragraphs: string[];
+  siteUrl?: string;
+  url?: string;
+  action?: string;
+}): string {
+  const origin = input.siteUrl?.trim().replace(/\/+$/, "") ?? "";
+  const logo = origin
+    ? `<td style="width:28px;padding:0 10px 0 0;vertical-align:middle"><img src="${escapeHtml(`${origin}${EMAIL_LOGO_PATH}`)}" width="28" height="28" alt="Rumik" style="display:block;border:0;width:28px;height:28px"></td>`
+    : "";
+  const header =
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>` +
+    `${logo}<td style="vertical-align:middle"><span style="font-size:16px;font-weight:600;color:#181816;letter-spacing:-0.01em">Rumik</span></td>` +
+    `</tr></table>` +
+    `<div style="height:0;border-top:1px solid #ecebe6;margin:24px 0;font-size:0;line-height:0">&nbsp;</div>`;
+  const heading = `<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;font-weight:600;color:#181816">${escapeHtml(input.heading)}</h1>`;
+  const body = input.paragraphs
+    .map(
+      (line) =>
+        `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#3d3d39">${escapeHtml(line)}</p>`,
+    )
     .join("");
   const cta =
-    url && action
-      ? `<p style="margin:20px 0"><a href="${escapeHtml(url)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">${escapeHtml(action)}</a></p>` +
-        `<p style="margin:0 0 12px;font-size:12px;color:#64748b;word-break:break-all">${escapeHtml(url)}</p>`
+    input.url && input.action
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:20px 0 24px"><tr>` +
+        `<td bgcolor="#181816" style="background:#181816;border-radius:8px"><a href="${escapeHtml(input.url)}" style="display:inline-block;padding:12px 20px;background:#181816;color:#ffffff;text-decoration:none;border-radius:8px;font-size:15px;font-weight:600">${escapeHtml(input.action)}</a></td>` +
+        `</tr></table>` +
+        `<p style="margin:0 0 6px;font-size:13px;line-height:1.6;color:#3d3d39">Or paste this link into your browser:</p>` +
+        `<p style="margin:0 0 12px;font-size:12px;line-height:1.5;color:#77756e;word-break:break-all">${escapeHtml(input.url)}</p>`
       : "";
+  const card =
+    `<table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px;border-collapse:separate">` +
+    `<tr><td style="background:#ffffff;border:1px solid #e7e5df;border-radius:12px;padding:32px;font-family:${FONT_STACK};color:#3d3d39">` +
+    `${header}${heading}${body}${cta}` +
+    `</td></tr></table>`;
+  const footer =
+    `<table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px;border-collapse:collapse">` +
+    `<tr><td align="center" style="padding:16px 8px 0;font-family:${FONT_STACK};font-size:12px;line-height:1.6;color:#8a877e">` +
+    `Rumik · Local-first workspace for docs, specs and issues<br>` +
+    `You received this because someone used this address on Rumik.` +
+    `</td></tr></table>`;
   return (
-    `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:15px;line-height:1.55;max-width:520px;margin:0 auto;padding:24px;color:#0f172a">` +
-    `<h1 style="margin:0 0 14px;font-size:20px;font-weight:600;letter-spacing:-0.02em">${escapeHtml(heading)}</h1>` +
-    `${body}${cta}` +
-    `</div>`
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background:#f4f4f2">` +
+    `<tr><td align="center" style="padding:32px 16px;background:#f4f4f2">${card}${footer}</td></tr>` +
+    `</table>`
   );
 }
 
-export function buildVerificationEmail(input: { email: string; url: string }): EmailMessage {
+export function buildVerificationEmail(input: {
+  email: string;
+  url: string;
+  siteUrl?: string;
+}): EmailMessage {
   const intro = "Confirm your email address to finish creating your Rumik account.";
   const note = "If you did not create a Rumik account, you can safely ignore this message.";
   return {
     to: input.email,
     subject: "Verify your email for Rumik",
     text: `${intro}\n\n${input.url}\n\n${note}`,
-    html: htmlPage("Verify your email", [intro, note], input.url, "Verify email"),
+    html: htmlPage({
+      heading: "Verify your email",
+      paragraphs: [intro, note],
+      siteUrl: input.siteUrl,
+      url: input.url,
+      action: "Verify email",
+    }),
   };
 }
 
-export function buildPasswordResetEmail(input: { email: string; url: string }): EmailMessage {
+export function buildPasswordResetEmail(input: {
+  email: string;
+  url: string;
+  siteUrl?: string;
+}): EmailMessage {
   const intro = "We received a request to reset the password for your Rumik account.";
   const note = "If you did not request a password reset, you can safely ignore this message.";
   return {
     to: input.email,
     subject: "Reset your Rumik password",
     text: `${intro}\n\nReset password:\n${input.url}\n\n${note}`,
-    html: htmlPage("Reset your password", [intro, note], input.url, "Reset password"),
+    html: htmlPage({
+      heading: "Reset your password",
+      paragraphs: [intro, note],
+      siteUrl: input.siteUrl,
+      url: input.url,
+      action: "Reset password",
+    }),
   };
 }
 
@@ -501,6 +565,7 @@ export function buildInvitationEmail(input: {
   role: string;
   inviteUrl: string;
   recipientEmail: string;
+  siteUrl?: string;
 }): EmailMessage {
   const inviterName = oneLine(input.inviterName);
   const workspaceName = oneLine(input.workspaceName);
@@ -511,35 +576,46 @@ export function buildInvitationEmail(input: {
     to: input.recipientEmail,
     subject: `${inviter} invited you to ${workspaceName} on Rumik`,
     text: `${headline}\n\nAccept the invitation:\n${input.inviteUrl}\n\n${note}`,
-    html: htmlPage(
-      `Join ${input.workspaceName}`,
-      [headline, note],
-      input.inviteUrl,
-      "Accept invitation",
-    ),
+    html: htmlPage({
+      heading: `Join ${input.workspaceName}`,
+      paragraphs: [headline, note],
+      siteUrl: input.siteUrl,
+      url: input.inviteUrl,
+      action: "Accept invitation",
+    }),
   };
 }
 
-export function buildTestEmail(input: { to: string; provider: EmailProvider }): EmailMessage {
+export function buildTestEmail(input: {
+  to: string;
+  provider: EmailProvider;
+  siteUrl?: string;
+}): EmailMessage {
   const line = `This is a test email from your Rumik server (${input.provider}). Email delivery is configured.`;
   return {
     to: input.to,
     subject: "Rumik test email",
     text: line,
-    html: htmlPage("Rumik email is working", [line]),
+    html: htmlPage({
+      heading: "Rumik email is working",
+      paragraphs: [line],
+      siteUrl: input.siteUrl,
+    }),
   };
 }
 
 export type TemplateDataMap = {
-  [EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL]: { url: string };
-  [EMAIL_TEMPLATE_VALUES.RESET_PASSWORD]: { url: string };
+  /** `siteUrl` (the web origin) is optional: without it the email shows the wordmark, not the logo. */
+  [EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL]: { url: string; siteUrl?: string };
+  [EMAIL_TEMPLATE_VALUES.RESET_PASSWORD]: { url: string; siteUrl?: string };
   [EMAIL_TEMPLATE_VALUES.INVITATION]: {
     workspaceName: string;
     inviterName: string;
     role: string;
     inviteUrl: string;
+    siteUrl?: string;
   };
-  [EMAIL_TEMPLATE_VALUES.TEST_EMAIL]: { provider: EmailProvider };
+  [EMAIL_TEMPLATE_VALUES.TEST_EMAIL]: { provider: EmailProvider; siteUrl?: string };
 };
 
 export class EmailService {
@@ -572,12 +648,12 @@ export class EmailService {
     switch (template) {
       case EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL: {
         const d = data as TemplateDataMap[typeof EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL];
-        message = buildVerificationEmail({ email: to, url: d.url });
+        message = buildVerificationEmail({ email: to, url: d.url, siteUrl: d.siteUrl });
         break;
       }
       case EMAIL_TEMPLATE_VALUES.RESET_PASSWORD: {
         const d = data as TemplateDataMap[typeof EMAIL_TEMPLATE_VALUES.RESET_PASSWORD];
-        message = buildPasswordResetEmail({ email: to, url: d.url });
+        message = buildPasswordResetEmail({ email: to, url: d.url, siteUrl: d.siteUrl });
         break;
       }
       case EMAIL_TEMPLATE_VALUES.INVITATION: {
@@ -588,12 +664,13 @@ export class EmailService {
           inviterName: d.inviterName,
           role: d.role,
           inviteUrl: d.inviteUrl,
+          siteUrl: d.siteUrl,
         });
         break;
       }
       case EMAIL_TEMPLATE_VALUES.TEST_EMAIL: {
         const d = data as TemplateDataMap[typeof EMAIL_TEMPLATE_VALUES.TEST_EMAIL];
-        message = buildTestEmail({ to, provider: d.provider });
+        message = buildTestEmail({ to, provider: d.provider, siteUrl: d.siteUrl });
         break;
       }
     }

@@ -85,7 +85,7 @@ export const createAuth = (
           const result = await createEmailService(config).sendEmail(
             EMAIL_TEMPLATE_VALUES.VERIFY_EMAIL,
             user.email,
-            { url },
+            { url, siteUrl },
           );
           if (result.id) {
             console.log(`[auth] sent verification email via ${config.provider} (id=${result.id})`);
