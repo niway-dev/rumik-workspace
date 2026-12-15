@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DescriptionEditorView,
+  type DescriptionEditorPort,
   type DescriptionEditorMenus,
   type DescriptionEditorViewProps,
 } from "./description-editor-view";
@@ -75,9 +76,21 @@ const savedBlocks = (onSave: { mock: { calls: unknown[][] } }): string[] => {
   return (saved?.content.content ?? []).map((node) => node.type);
 };
 
-/** Ctrl+Shift+V, then the paste event the browser fires for it. */
-async function pasteAsMarkdown(user: ReturnType<typeof userEvent.setup>, markdown: string) {
-  await user.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
+type User = ReturnType<typeof userEvent.setup>;
+
+/** The `/` command: type it, choose Paste as Markdown, and wait for the paste target to take focus. */
+async function openPasteTarget(user: User, query = "paste") {
+  await user.keyboard(`/${query}`);
+  await screen.findByRole("option", { name: /Paste as Markdown/ });
+  await user.keyboard("{Enter}");
+  const target = await screen.findByRole("textbox", { name: "Markdown to paste" });
+  await waitFor(() => expect(target).toHaveFocus());
+  return target;
+}
+
+/** Choose Paste as Markdown from `/`, then paste into its target the way the browser does. */
+async function pasteAsMarkdown(user: User, markdown: string) {
+  await openPasteTarget(user);
   await user.paste(markdown);
 }
 
@@ -86,8 +99,7 @@ describe("the empty-page hint", () => {
     setup();
     const root = await editor();
     const hint = await screen.findByTestId("empty-page-hint");
-    expect(hint).toHaveTextContent(/Type \/ for commands/);
-    expect(hint).toHaveTextContent(/paste Markdown/);
+    expect(hint).toHaveTextContent(/^Type \/ for commands$/);
     expect(root).toHaveAttribute("aria-describedby", hint.id);
     expect(root.contains(hint)).toBe(false);
     expect(root.textContent).toBe("");
@@ -276,7 +288,37 @@ describe("Markdown typing on the Docs page", () => {
 describe("Paste as Markdown on the Docs page", () => {
   const markdown = "# Plan\n\nSome **bold** text.\n\n- one\n- two\n";
 
-  it("inserts blocks in one undo step and tells the outline, with Ctrl+Shift+V", async () => {
+  it("offers Paste as Markdown in the `/` menu, found by paste, markdown or clipboard", async () => {
+    const { user } = setup();
+    const root = await editor();
+    await user.click(root);
+    await user.keyboard("/");
+    await screen.findByRole("option", { name: /Paste as Markdown/ });
+    await user.keyboard("{Backspace}/clip");
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}md");
+    await screen.findByRole("option", { name: /Paste as Markdown/ });
+    await user.keyboard("{Backspace}{Backspace}head");
+    await waitFor(() =>
+      expect(screen.queryByRole("option", { name: /Paste as Markdown/ })).toBeNull(),
+    );
+  });
+
+  it("opens an accessible paste target, with the typed `/query` removed and no hint left", async () => {
+    const { user } = setup();
+    const root = await editor();
+    await user.click(root);
+    const target = await openPasteTarget(user);
+    expect(root.textContent).toBe("");
+    expect(screen.getByRole("group", { name: "Paste as Markdown" })).toBeInTheDocument();
+    expect(target).toHaveAccessibleDescription(/press (Ctrl\+V|⌘V) here\. Esc cancels/i);
+    // Typing into it does not write anywhere.
+    await user.keyboard("abc");
+    expect(target).toHaveValue("");
+    expect(root.textContent).toBe("");
+  });
+
+  it("inserts blocks in one undo step and tells the outline", async () => {
     const { user, onOutlineChange, onSave } = setup();
     const root = await editor();
     await user.click(root);
@@ -285,6 +327,9 @@ describe("Paste as Markdown on the Docs page", () => {
     expect(root.querySelector("strong")).toHaveTextContent("bold");
     expect(root.querySelectorAll("ul li").length).toBe(2);
     expect(screen.queryByTestId("empty-page-hint")).toBeNull();
+    // The target is gone and the caret is back in the page.
+    expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
+    await waitFor(() => expect(root).toHaveFocus());
     await waitFor(() =>
       expect(onOutlineChange).toHaveBeenLastCalledWith([
         expect.objectContaining({ text: "Plan", level: 1 }),
@@ -296,46 +341,120 @@ describe("Paste as Markdown on the Docs page", () => {
     expect(savedBlocks(onSave)).toEqual(expect.arrayContaining(["heading", "bulletList"]));
   });
 
-  it("undoes a Markdown paste in one step", async () => {
+  it("undoes a Markdown paste", async () => {
     const { user } = setup();
     const root = await editor();
     await user.click(root);
     await pasteAsMarkdown(user, markdown);
     await waitFor(() => expect(root.querySelector("h1")).not.toBeNull());
+    await waitFor(() => expect(root).toHaveFocus());
     await user.keyboard("{Control>}z{/Control}");
     await waitFor(() => expect(root.querySelector("h1")).toBeNull());
+    expect(root.querySelector("ul")).toBeNull();
     expect(root.textContent).toBe("");
   });
 
-  it("keeps an ordinary paste ordinary: the text is not parsed as Markdown", async () => {
+  it("leaves Ctrl+Shift+V and an ordinary paste to the browser: the text is not parsed", async () => {
     const { user } = setup();
     const root = await editor();
     await user.click(root);
+    await user.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
     await user.paste("# Not a heading");
     await waitFor(() => expect(root.textContent).toContain("# Not a heading"));
     expect(root.querySelector("h1")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
+    await user.paste("\n# Plain too");
+    await waitFor(() => expect(root.textContent).toContain("# Plain too"));
+    expect(root.querySelector("h1")).toBeNull();
   });
 
-  it("applies one Ctrl+Shift+V to one paste only", async () => {
+  it("cancels with Escape: the page keeps what it had and takes the caret back", async () => {
+    const { user } = setup({ body: { rev: 1, content: body(paragraph("Keep me")) } });
+    const root = await editor();
+    await user.click(root);
+    await openPasteTarget(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull(),
+    );
+    await waitFor(() => expect(root).toHaveFocus());
+    expect(root.textContent).toBe("Keep me");
+    // Nothing is waiting: a later paste is an ordinary one.
+    await user.paste("# Later");
+    await waitFor(() => expect(root.textContent).toContain("# Later"));
+    expect(root.querySelector("h1")).toBeNull();
+  });
+
+  it("cancels with the Cancel button", async () => {
     const { user } = setup();
     const root = await editor();
     await user.click(root);
-    await pasteAsMarkdown(user, "# First");
-    await waitFor(() => expect(root.querySelector("h1")).not.toBeNull());
-    await user.paste("# Second");
-    await waitFor(() => expect(root.textContent).toContain("# Second"));
-    expect(root.querySelectorAll("h1").length).toBe(1);
+    await openPasteTarget(user);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
+    await waitFor(() => expect(root).toHaveFocus());
+  });
+
+  it("cancels when the document changes under it, and a late paste does nothing", async () => {
+    const onCollabPort = vi.fn();
+    const { user } = setup({ onCollabPort });
+    const root = await editor();
+    await waitFor(() => expect(onCollabPort).toHaveBeenCalledTimes(1));
+    const port = onCollabPort.mock.calls[0]?.[0] as DescriptionEditorPort;
+    await user.click(root);
+    await openPasteTarget(user);
+    // Another member's step lands while the target is open.
+    act(() => port.dispatch(port.getState().tr.insertText("remote", 1)));
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull(),
+    );
+    expect(root.textContent).toBe("remote");
+    expect(root.querySelector("h1")).toBeNull();
+  });
+
+  it("cancels when the caret goes back to the page", async () => {
+    const { user } = setup();
+    const root = await editor();
+    await user.click(root);
+    await openPasteTarget(user);
+    await user.click(root);
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull(),
+    );
+  });
+
+  it("cancels when the page turns read-only", async () => {
+    const { user, rerender } = setup();
+    const root = await editor();
+    await user.click(root);
+    await openPasteTarget(user);
+    rerender({ readOnly: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull(),
+    );
+    expect(root.textContent).toBe("");
+  });
+
+  it("stays open and says so when the clipboard has no text", async () => {
+    const { user } = setup();
+    const root = await editor();
+    await user.click(root);
+    const target = await openPasteTarget(user);
+    fireEvent.paste(target, { clipboardData: { getData: () => "" } });
+    expect(await screen.findByRole("status")).toHaveTextContent(/no text to paste/);
+    await user.paste("# Now");
+    await waitFor(() => expect(root.querySelector("h1")).toHaveTextContent("Now"));
   });
 
   it("changes nothing on unsupported Markdown and offers the text as it is", async () => {
     const { user, onSave } = setup({ body: { rev: 1, content: body(paragraph("Keep me")) } });
     const root = await editor();
     await user.click(root);
-    const before = root.innerHTML;
     await pasteAsMarkdown(user, "# Title\n\n<div>raw html</div>\n");
     const notice = await screen.findByRole("alert");
     expect(notice).toHaveTextContent(/Nothing was pasted/);
-    expect(root.innerHTML).toBe(before);
+    expect(root.textContent).toBe("Keep me");
+    expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
     root.blur();
     expect(onSave).not.toHaveBeenCalled();
 
@@ -354,26 +473,6 @@ describe("Paste as Markdown on the Docs page", () => {
     await user.click(await screen.findByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(root.textContent).toBe("Keep me");
-  });
-
-  it("keeps the selection when the Markdown is unsupported", async () => {
-    const { user } = setup({ body: { rev: 1, content: body(paragraph("Replace this")) } });
-    const root = await editor();
-    await user.click(root);
-    await user.keyboard("{Control>}a{/Control}");
-    await pasteAsMarkdown(user, "<div>raw</div>");
-    await screen.findByRole("alert");
-    expect(root.textContent).toBe("Replace this");
-  });
-
-  it("replaces the selection when the Markdown is valid", async () => {
-    const { user } = setup({ body: { rev: 1, content: body(paragraph("Replace this")) } });
-    const root = await editor();
-    await user.click(root);
-    await user.keyboard("{Control>}a{/Control}");
-    await pasteAsMarkdown(user, "# New");
-    await waitFor(() => expect(root.querySelector("h1")).toHaveTextContent("New"));
-    expect(root.textContent).toBe("New");
   });
 
   it("never applies pasted front matter, and says so", async () => {
@@ -398,13 +497,15 @@ describe("Paste as Markdown on the Docs page", () => {
       expect(onNotify).toHaveBeenCalledWith(expect.stringMatching(/too large/), "error"),
     );
     expect(root.textContent).toBe("");
+    expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
   });
 
-  it("does nothing for a reader and never arms on the issue field", async () => {
+  it("is not offered to a reader, and the issue field has no `/` menu at all", async () => {
     const reader = setup({ readOnly: true });
     const readRoot = await readerEditor();
     await reader.user.click(readRoot);
-    await pasteAsMarkdown(reader.user, "# Nope");
+    await reader.user.keyboard("/paste");
+    expect(screen.queryByRole("option", { name: /Paste as Markdown/ })).toBeNull();
     expect(readRoot.textContent).toBe("");
     reader.unmount();
 
@@ -415,10 +516,13 @@ describe("Paste as Markdown on the Docs page", () => {
     });
     const root = await editor("Description");
     await field.user.click(root);
-    await pasteAsMarkdown(field.user, "# Plain");
+    await field.user.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
+    await field.user.paste("# Plain");
     await waitFor(() => expect(root.textContent).toContain("# Plain"));
     expect(root.querySelector("h1")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+    await field.user.keyboard("/paste");
+    expect(screen.queryByRole("option", { name: /Paste as Markdown/ })).toBeNull();
   });
 });
 

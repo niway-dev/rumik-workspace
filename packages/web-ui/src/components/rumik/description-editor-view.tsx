@@ -18,10 +18,15 @@ import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-co
 import { DocsInteractions, getSuggestionController } from "./docs/editor-interactions";
 import { pasteLiteral, pasteMarkdown } from "./docs/editor-markdown-paste";
 import {
+  MarkdownPasteTarget,
+  withPasteMarkdownCommand,
+} from "./docs/editor-paste-markdown-command";
+import {
   createCommandProvider,
   EditorSuggestionPopup,
   useEditorSuggestions,
   type SuggestionProvider,
+  type SuggestionSelection,
 } from "./docs/editor-suggestions";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 
@@ -104,13 +109,10 @@ const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 /** The `/` menu: the only one the Docs page opens until a host supplies more (`editorMenus`). */
 const COMMAND_TRIGGER = defaultTriggers().filter((trigger) => trigger.id === "command");
 
-/** How long a Paste as Markdown shortcut stays armed for the paste event that follows it. */
-const MARKDOWN_PASTE_WINDOW_MS = 1500;
-
-/** The shortcut that pastes the clipboard as Markdown, in the words of this platform. */
-function markdownPasteShortcut(): string {
+/** The paste key in the words of this platform, for the Paste as Markdown target. */
+function pasteShortcut(): string {
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform ?? "");
-  return mac ? "⌘⇧V" : "Ctrl+Shift+V";
+  return mac ? "⌘V" : "Ctrl+V";
 }
 
 /**
@@ -303,11 +305,9 @@ export function DescriptionEditorView({
   onDirtyChangeRef.current = onDirtyChange;
   // `useEditor` keeps the callbacks of its first render, so it calls through this ref.
   const updated = useRef<() => void>(() => {});
-  // Same reason: the paste handler is read once, so it calls through this ref.
-  const pasted = useRef<(event: ClipboardEvent) => boolean>(() => false);
-  // When Paste as Markdown was last asked for (`0`: not asked): the paste that follows is Markdown.
-  const markdownAskedAt = useRef(0);
   const [pasteIssue, setPasteIssue] = useState<PasteIssue | null>(null);
+  // The paste target of `/` Paste as Markdown: null while closed, else what it last had to say.
+  const [pasteTarget, setPasteTarget] = useState<{ message: string | null } | null>(null);
 
   const editor = useEditor({
     // The issue description stays the stock schema. Only the Docs page gets the typing rules,
@@ -330,7 +330,6 @@ export function DescriptionEditorView({
         "aria-label": ariaLabel,
         ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
       },
-      handlePaste: (_view, event) => pasted.current(event),
     },
     onUpdate: () => updated.current(),
   });
@@ -398,6 +397,7 @@ export function DescriptionEditorView({
     // A replaced document ends any open menu and any paste offer that belonged to the old one.
     getSuggestionController(editor)?.reset();
     setPasteIssue(null);
+    setPasteTarget(null);
     editor
       .chain()
       .setMeta("addToHistory", false)
@@ -682,9 +682,14 @@ export function DescriptionEditorView({
   const commandActions = editorMenus?.commandActions;
   const commandLabels = editorMenus?.commandLabels;
   const extraProviders = editorMenus?.providers;
+  // `/` Paste as Markdown opens the paste target; the ref keeps the provider list stable.
+  const choosePaste = useRef<(selection: SuggestionSelection) => void>(() => {});
   const providers = useMemo(
     () => [
-      createCommandProvider({ actions: commandActions, labels: commandLabels }),
+      withPasteMarkdownCommand(
+        createCommandProvider({ actions: commandActions, labels: commandLabels }),
+        (selection) => choosePaste.current(selection),
+      ),
       ...(extraProviders ?? []),
     ],
     [commandActions, commandLabels, extraProviders],
@@ -723,51 +728,69 @@ export function DescriptionEditorView({
     return () => dom.removeAttribute("aria-describedby");
   }, [editor, hintVisible, hintId]);
 
-  // Paste as Markdown is explicit: Ctrl+Shift+V (⌘⇧V on a Mac) arms it for the paste that follows.
-  // An ordinary paste keeps the browser and Tiptap behavior. The whole fragment is parsed before
-  // the selection is touched, so an unsupported construct changes nothing and offers the text as is.
-  const askMarkdownPaste = (
-    event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "key">,
-  ) => {
-    if (!page || readOnlyRef.current) return;
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v") {
-      markdownAskedAt.current = Date.now();
-    }
+  // Paste as Markdown is an explicit `/` command. Ordinary paste and Ctrl/Cmd+Shift+V stay the
+  // browser's and Tiptap's. The command removes the typed `/query`, then opens a paste target that
+  // takes a real paste event (no clipboard permission). The whole fragment is parsed before the
+  // selection is touched, so an unsupported construct changes nothing and offers the text as is.
+  const closePasteTarget = (refocus: boolean) => {
+    setPasteTarget(null);
+    if (refocus && editor !== null && !editor.isDestroyed) editor.commands.focus();
   };
-  pasted.current = (event) => {
-    const asked = Date.now() - markdownAskedAt.current < MARKDOWN_PASTE_WINDOW_MS;
-    markdownAskedAt.current = 0;
-    if (!page || !asked || editor === null || !editor.isEditable) return false;
-    const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (text === "") return false;
+  choosePaste.current = ({ editor: target, range }) => {
+    if (!target.isEditable || readOnlyRef.current) return;
+    // The trigger text goes first, so the target arms on a settled document.
+    target.chain().deleteRange(range).run();
+    setPasteTarget({ message: null });
+  };
+  const pasteIntoTarget = (text: string) => {
+    if (editor === null || !editor.isEditable) return closePasteTarget(false);
     const result = pasteMarkdown(editor, text);
     switch (result.status) {
       case "inserted":
         setPasteIssue(null);
+        closePasteTarget(false);
         if (result.ignoredFrontmatter) {
           onNotify(
             `The front matter was not applied: it never changes the ${noun}'s title, tags or access.`,
             "info",
           );
         }
-        return true;
+        return;
       case "unsupported":
         setPasteIssue({
           text,
           reason: `This Markdown uses ${result.construct} (line ${result.line}), which the editor cannot show.`,
         });
-        return true;
+        return closePasteTarget(true);
       case "rejected":
         setPasteIssue({ text, reason: "The editor could not take this Markdown." });
-        return true;
+        return closePasteTarget(true);
       case "too-large":
         onNotify("That is too large to paste as Markdown (512 KiB at most).", "error");
-        return true;
+        return closePasteTarget(true);
+      case "read-only":
+        return closePasteTarget(false);
       default:
-        // Nothing to paste: leave the browser's own paste alone.
-        return false;
+        // Nothing usable on the clipboard: stay, so the writer can copy again.
+        setPasteTarget({ message: "The clipboard has no text to paste." });
     }
   };
+  // The target ends with the document it was opened for: an edit, another document, the caret
+  // returning to the page, or the page turning read-only.
+  const pasteOpen = pasteTarget !== null;
+  useEffect(() => {
+    if (editor === null || !pasteOpen) return;
+    const end = () => setPasteTarget(null);
+    editor.on("update", end);
+    editor.on("focus", end);
+    return () => {
+      editor.off("update", end);
+      editor.off("focus", end);
+    };
+  }, [editor, pasteOpen]);
+  useEffect(() => {
+    if (readOnly) setPasteTarget(null);
+  }, [readOnly]);
   const pasteAsText = () => {
     if (editor === null || pasteIssue === null) return;
     if (pasteLiteral(editor, pasteIssue.text)) setPasteIssue(null);
@@ -811,7 +834,6 @@ export function DescriptionEditorView({
           onPageClick(event);
         }}
         onKeyDown={(event) => {
-          askMarkdownPaste(event);
           // An open menu used the Escape itself (the editor already prevented it): the field stays.
           if (event.defaultPrevented) return;
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
@@ -823,7 +845,7 @@ export function DescriptionEditorView({
         <EditorContent editor={editor} />
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
-            Type / for commands, or paste Markdown with {markdownPasteShortcut()}
+            Type / for commands
           </p>
         ) : null}
         {page && cue !== null ? (
@@ -836,6 +858,14 @@ export function DescriptionEditorView({
         ) : null}
       </div>
       {page ? <EditorSuggestionPopup menu={menu} /> : null}
+      {page && pasteTarget !== null ? (
+        <MarkdownPasteTarget
+          shortcut={pasteShortcut()}
+          message={pasteTarget.message}
+          onPaste={pasteIntoTarget}
+          onCancel={() => closePasteTarget(true)}
+        />
+      ) : null}
       {pasteIssue !== null ? (
         <p role="alert" {...stylex.props(styles.notice)}>
           {pasteIssue.reason} Nothing was pasted.
