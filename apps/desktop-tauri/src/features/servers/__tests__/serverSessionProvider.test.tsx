@@ -307,7 +307,7 @@ describe("browser sign-in failure", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("google-failure")).toHaveTextContent(
-        "personal: This email already has an account",
+        "personal: Google sign-in didn't finish",
       ),
     );
     expect(ctx.fetchImpl).not.toHaveBeenCalled();

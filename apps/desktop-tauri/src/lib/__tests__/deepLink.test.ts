@@ -394,6 +394,21 @@ describe("startGoogleSignIn", () => {
     expect(buildAuthCallbackUrl("personal", state)).toBe(input.callbackURL);
   });
 
+  it("returns the authorization URL it opened, so the screen can offer it as a copyable link", async () => {
+    const url = "https://accounts.google.com/o/oauth2/v2/auth?x=2";
+    const returned = await startGoogleSignIn({
+      profile: { id: "personal" },
+      authClient: {
+        signIn: {
+          social: async () => ({ data: { url }, error: null }),
+        },
+      },
+      pending: createPendingOAuthStore(),
+      openExternal: async () => undefined,
+    });
+    expect(returned).toBe(url);
+  });
+
   it("fails without opening the browser when the server gives no URL", async () => {
     const openExternal = vi.fn(async (_url: string) => undefined);
     await expect(

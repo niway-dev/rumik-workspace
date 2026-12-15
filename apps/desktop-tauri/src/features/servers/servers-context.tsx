@@ -16,8 +16,8 @@ export interface ServersApi {
   readonly profiles: readonly ServerProfile[];
   readonly activeServerId: string | null;
   openSwitcher(): void;
-  /** Starts the system-browser Google sign-in for the active server. */
-  startGoogleSignIn(): Promise<void>;
+  /** Starts the system-browser Google sign-in for the active server; returns the sign-in URL. */
+  startGoogleSignIn(): Promise<string>;
   /** Increments whenever a browser sign-in finished and its session was stored. */
   readonly signInSignal: number;
   /** The last browser Google sign-in that failed, for the sign-in screen of that server. */

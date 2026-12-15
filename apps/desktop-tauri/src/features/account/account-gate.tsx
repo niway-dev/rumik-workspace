@@ -83,7 +83,7 @@ export function AccountGate({
   openStore?: OpenStore;
   webUrl?: string;
   /** Starts the system-browser Google sign-in; the sign-in screen shows its button when given. */
-  onGoogleSignIn?: () => Promise<void>;
+  onGoogleSignIn?: () => Promise<string | void>;
   /** Changes whenever a sign-in finished outside the form (the browser callback stored a session). */
   externalSignInSignal?: number;
   /** The active server and its switcher, shown on the sign-in screen. */

@@ -11,16 +11,21 @@ export type OAuthNotice = { title: string; body: string };
 /** Better Auth's `?error=` codes are lowercase words and underscores; anything else is dropped. */
 export const OAUTH_ERROR_CODE_PATTERN = /^[a-z0-9_]{1,64}$/i;
 
+/**
+ * `code` comes from the redirect's `error=` query value and is shown in the default case, so it
+ * must already match `OAUTH_ERROR_CODE_PATTERN` (the deep-link parser enforces that). The
+ * `error_description` the server may append is never shown: it is text an attacker can shape.
+ */
 export function oauthErrorNotice(code: string): OAuthNotice {
   switch (code.toLowerCase()) {
     case "account_not_linked":
       return {
-        title: "This email already has an account",
-        body: "It was created with a password and isn't linked to Google. Sign in with that password, or use “Forgot password?” on the web to set a new one.",
+        title: "Google sign-in didn't finish",
+        body: "This email already has a Rumik account with a password, and it isn't linked to Google yet. Sign in with that password, or use Forgot password to set a new one.",
       };
     case "access_denied":
       return {
-        title: "Google sign-in was cancelled",
+        title: "Google sign-in was cancelled.",
         body: "Nothing changed. Try again, or use your email and password.",
       };
     case "state_mismatch":
@@ -39,8 +44,8 @@ export function oauthErrorNotice(code: string): OAuthNotice {
       };
     default:
       return {
-        title: "Google sign-in failed",
-        body: "Try again, or use your email and password.",
+        title: `Google sign-in didn't finish (${code}).`,
+        body: "Try again.",
       };
   }
 }
