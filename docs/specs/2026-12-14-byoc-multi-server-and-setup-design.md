@@ -33,9 +33,9 @@ owner: Cristian Sotomayor
 - **Capped "Try Rumik" sandbox:** Keep a low-friction trial on Rumik's managed deployment with hard
   quotas so visitors can evaluate the product without turning Rumik's cloud into a free hosting tier,
   with a clear export/migration path to BYOC.
-- **Pluggable server providers configured without coding:** Email delivery defaults to **Cloudflare
-  Email Service**, with **Resend** next (and an optional no-email mode using OAuth + copyable
-  links). Auth and tool providers (Google OAuth, Passkeys/FIDO2, GitHub, SAML/OIDC SSO, connected
+- **Pluggable server providers configured without coding:** When `EMAIL_PROVIDER` is unset the
+  server sends no mail (`none`, with OAuth + copyable links); the BYOC setup wizard recommends
+  **Cloudflare Email Service** as the real provider, with **Resend** next. Auth and tool providers (Google OAuth, Passkeys/FIDO2, GitHub, SAML/OIDC SSO, connected
   tools) follow the same env-var management pattern inside the customer's Convex deployment.
 - **Opt-in cross-device profile sync only:** Moving a local list of saved servers to a second device
   starts as manual URL entry or an encrypted local export file; any cloud sync of the server list
@@ -253,10 +253,12 @@ proxy and zero secret transit through Niway):
 - **`SITE_URL`:** Set to the deployment's `convexSiteUrl` (for Desktop-only/crossDomain) or the
   customer's custom web domain (`https://rumik.acme.com`).
 - **Email Provider selector (stored as Convex env vars):**
-  - **Cloudflare Email Service (Default):** `EMAIL_PROVIDER=cloudflare`, `CF_ACCOUNT_ID`,
+  - **Cloudflare Email Service (the wizard's recommended provider; the default choice it
+    pre-selects):** `EMAIL_PROVIDER=cloudflare`, `CF_ACCOUNT_ID`,
     `CF_EMAIL_API_TOKEN` (scoped to Email Sending only), `MAIL_FROM`.
   - **Resend:** `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `MAIL_FROM`.
-  - **None (OAuth + copyable invite links):** `EMAIL_PROVIDER=none` (zero email provider required;
+  - **None (the runtime default when `EMAIL_PROVIDER` is unset; OAuth + copyable invite links):**
+    `EMAIL_PROVIDER=none` (zero email provider required;
     verification links continue logging to Convex for emergency fallback).
 - **"Send test email" button:** Calls a guarded admin action on the customer's Convex deployment to
   verify delivery to the Master email before finishing.
@@ -305,12 +307,12 @@ export interface EmailSender {
 
 Adapters selected by `EMAIL_PROVIDER` (Convex env var):
 
-1. **`cloudflare` (default when configured):** Calls Cloudflare Email Service REST API directly via
+1. **`cloudflare` (the recommended real provider, not the runtime default):** Calls Cloudflare Email Service REST API directly via
    `fetch()` with `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN`, and `MAIL_FROM`. Requires zero Cloudflare
    Worker code on the customer's side and never moves auth/DB out of Convex.
 2. **`resend`:** Calls `https://api.resend.com/emails` via `fetch()` with `RESEND_API_KEY` and
    `MAIL_FROM` (or `@convex-dev/resend` for durable retries when needed).
-3. **`none` (default on unconfigured dev/self-host):** Logs verification URLs to Convex logs (exact
+3. **`none` (the runtime default: it is used whenever `EMAIL_PROVIDER` is unset or blank):** Logs verification URLs to Convex logs (exact
    current behavior in `packages/convex-api/convex/auth.ts`) and relies on Google OAuth + copyable
    invitation links.
 

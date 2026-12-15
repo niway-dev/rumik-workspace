@@ -1,0 +1,84 @@
+// First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
+// module-scoped declaration.
+declare const process: { env: Record<string, string | undefined> };
+
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalAction } from "./_generated/server";
+import {
+  buildInvitationEmail,
+  buildInviteUrl,
+  createEmailSender,
+  readEmailConfig,
+  type EmailMessage,
+} from "./lib/email";
+import { guardedMutation } from "./lib/guard";
+import { requireTestEmailRecipient } from "./model/emailTest";
+
+/**
+ * Sends one invitation email. Scheduled by `createInvitation` only when `EMAIL_PROVIDER` sends
+ * real mail; the invite link the admin copies never depends on it. `token` is the single-use
+ * invite token, so this function is internal and its arguments appear only in the scheduler (see
+ * `createInvitation` for why that is acceptable). Before it sends, it re-checks `invitationId`: a
+ * job that waited past a revoke, a re-invite of the same email, an acceptance or the expiry skips
+ * the send quietly, so a dead link is never mailed.
+ */
+export const sendInvitationEmail = internalAction({
+  args: {
+    recipientEmail: v.string(),
+    workspaceName: v.string(),
+    inviterName: v.string(),
+    role: v.string(),
+    invitationId: v.string(),
+    token: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const config = readEmailConfig(process.env);
+    const siteUrl = process.env.SITE_URL?.trim();
+    if (!siteUrl) {
+      throw new Error(
+        "SITE_URL is not set on this Convex deployment; an invitation email needs it to build the link.",
+      );
+    }
+    const deliverable = await ctx.runQuery(internal.invitations.isInvitationDeliverable, {
+      invitationId: args.invitationId,
+    });
+    if (!deliverable) return;
+    // Until the multi-server `/join` page exists, every invitation is the web app's own page.
+    const message = buildInvitationEmail({
+      workspaceName: args.workspaceName,
+      inviterName: args.inviterName,
+      role: args.role,
+      recipientEmail: args.recipientEmail,
+      inviteUrl: buildInviteUrl({ siteUrl, token: args.token }),
+    });
+    await createEmailSender(config).send(message);
+  },
+});
+
+/** Sends one prebuilt message with the deployment's configured provider (the test email). */
+export const sendMessage = internalAction({
+  args: { to: v.string(), subject: v.string(), text: v.string() },
+  handler: async (_ctx, args) => {
+    const message: EmailMessage = { to: args.to, subject: args.subject, text: args.text };
+    await createEmailSender(readEmailConfig(process.env)).send(message);
+  },
+});
+
+/**
+ * Owner only: sends a test email to the owner's own address, to check the provider variables.
+ * It is a guarded mutation that schedules the action, so the workspace guard and the owner check
+ * run before anything leaves the deployment, and an agent can never call it.
+ */
+export const sendTestEmail = guardedMutation({
+  args: {},
+  handler: async (ctx) => {
+    const to = requireTestEmailRecipient(ctx, ctx.access, {});
+    await ctx.scheduler.runAfter(0, internal.emailActions.sendMessage, {
+      to,
+      subject: "Rumik test email",
+      text: "This is a test email from your Rumik server. Email delivery is configured.",
+    });
+    return { to };
+  },
+});

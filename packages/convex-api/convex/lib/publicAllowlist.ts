@@ -6,6 +6,8 @@
  */
 export const PUBLIC_ALLOWLIST: Record<string, string> = {
   "auth:getCurrentUser": "returns the caller's own auth user; no workspace data",
+  "auth:getAuthProviders":
+    "tells the login/signup screen whether Google OAuth is enabled on this deployment; returns only booleans, no secrets or PII",
   "invitations:previewInvitation":
     "called by a user who is not yet a member, so it cannot use the workspace guard; the token holder sees the workspace name, the role, the inviter's display name, an email hint and an expired flag, never the full email or any id",
   "invitations:acceptInvitation":
