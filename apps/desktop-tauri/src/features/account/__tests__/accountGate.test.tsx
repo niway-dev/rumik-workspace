@@ -6,7 +6,8 @@ import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { AccountMenu } from "../account-menu";
-import { AccountGate, type GateSessionStore } from "../account-gate";
+import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
+import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
 import {
   createAuthSessionStore,
   createMemoryAuthSessionPersistence,
@@ -52,6 +53,7 @@ function setup(options: {
   onClearSession?: () => Promise<void>;
   onGoogleSignIn?: () => Promise<void>;
   externalSignInSignal?: number;
+  onRetry?: () => void;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -70,6 +72,7 @@ function setup(options: {
         webUrl="https://web.example"
         onGoogleSignIn={options.onGoogleSignIn}
         externalSignInSignal={options.externalSignInSignal}
+        onRetry={options.onRetry}
       >
         <WorkspaceArea />
       </AccountGate>
@@ -106,6 +109,18 @@ describe("account gate routes each state", () => {
     expect(screen.getByText("https://web.example")).toBeInTheDocument();
   });
 
+  it("shows who is signed in, with Sign out, when the account has no workspace", async () => {
+    const { auth } = setup({
+      convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
+    });
+    expect(await screen.findByText(/not in a workspace yet/i)).toBeInTheDocument();
+    expect(screen.getByText("a@x.io")).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("opens the only workspace without a click, with the current user's _id as the profile hash input", async () => {
     const { openStore } = setup({});
     expect(await screen.findByText("workspace area")).toBeInTheDocument();
@@ -115,6 +130,95 @@ describe("account gate routes each state", () => {
       ...PROFILE,
     });
     expect(JSON.parse(localStorage.getItem("rumik.lastProfile") ?? "null")).toEqual(PROFILE);
+  });
+
+  describe("a launch that cannot open the account", () => {
+    it("stops saying Loading after a bounded wait and offers Retry and Sign out", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const onRetry = vi.fn();
+      // A stored session whose Convex token exchange never succeeds.
+      const { auth } = setup({ authenticated: false, onRetry });
+
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS - 100);
+      });
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(screen.getByText("Signing in is taking too long")).toBeInTheDocument();
+      expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+      expect(screen.getByText("a@x.io")).toBeInTheDocument();
+
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
+
+    it("clears the stored session on Sign out so the sign-in screen appears", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const onClearSession = vi.fn(async () => {});
+      setup({ authenticated: false, onClearSession });
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(onClearSession).toHaveBeenCalledTimes(1));
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
+
+    it("clears the stored session even when the sign-out request never answers", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const onClearSession = vi.fn(async () => {});
+      const { auth } = setup({ authenticated: false, onClearSession });
+      vi.mocked(auth.client.signOut).mockImplementation(() => new Promise(() => {}));
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole("button", { name: "Sign out" }));
+      expect(onClearSession).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(SIGN_OUT_REQUEST_TIMEOUT_MS + 100);
+      });
+      await waitFor(() => expect(onClearSession).toHaveBeenCalledTimes(1));
+    });
+
+    it("does not time out an account that opens in time", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      setup({});
+      expect(await screen.findByText("workspace area")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+      expect(screen.queryByText("Signing in is taking too long")).not.toBeInTheDocument();
+      expect(screen.getByText("workspace area")).toBeInTheDocument();
+    });
+
+    it("says at once that the server has no account for a signed-in session", async () => {
+      const { auth } = setup({
+        convex: createFakeConvex({ workspaces: [], currentUser: null }),
+      });
+
+      expect(await screen.findByText("Could not open your account")).toBeInTheDocument();
+      expect(screen.getByText("a@x.io")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
   });
 
   it("opens the cached replica after 3 s offline, whatever the session says", async () => {

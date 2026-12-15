@@ -26,12 +26,20 @@ import {
   type CachedProfile,
 } from "./account-storage";
 import { AccountActionsContext, signOutServerSession } from "./account-actions";
+import { sessionEmail } from "./account-identity";
+import { GateProblem } from "./gate-problem";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
 import styles from "./account.module.css";
 
 /** How long a launch waits for a connection before it trusts the cached profile. */
 const OFFLINE_WAIT_MS = 3000;
+
+/**
+ * How long a launch with a stored session waits for the account to open (session, token exchange,
+ * workspaces) before it stops saying "Loading…" and offers Retry and Sign out.
+ */
+export const ACCOUNT_LOAD_TIMEOUT_MS = 10_000;
 
 /** The part of the Better Auth client the gate uses. The session hook is the real one's shape. */
 export type GateAuthClient = SignInClient & {
@@ -72,6 +80,7 @@ export function AccountGate({
   onGoogleSignIn,
   externalSignInSignal = 0,
   serverLabel,
+  onRetry = () => window.location.reload(),
   children,
 }: {
   authClient: GateAuthClient;
@@ -88,6 +97,8 @@ export function AccountGate({
   externalSignInSignal?: number;
   /** The active server and its switcher, shown on the sign-in screen. */
   serverLabel?: ReactNode;
+  /** Retries a launch that stopped waiting; defaults to reloading the window, which restarts the sign-in. */
+  onRetry?: () => void;
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
@@ -106,6 +117,7 @@ export function AccountGate({
   const [waited, setWaited] = useState(false);
   const [clearSessionError, setClearSessionError] = useState<string | null>(null);
   const [retryingKeychain, setRetryingKeychain] = useState(false);
+  const [stalled, setStalled] = useState(false);
 
   // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
   const lastSignal = useRef(externalSignInSignal);
@@ -138,6 +150,22 @@ export function AccountGate({
   const query = signedIn && isAuthenticated && profile === null && !expired ? {} : "skip";
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
+
+  // A stored session that never turns into an open account (a revoked session, a failed token
+  // exchange) must not leave "Loading…" up for good: after a bounded wait the gate shows the way out.
+  const waiting =
+    profile === null &&
+    !expired &&
+    (session.isPending ||
+      (signedIn && (!isAuthenticated || workspaces === undefined || currentUser === undefined)));
+  useEffect(() => {
+    if (!waiting) {
+      setStalled(false);
+      return;
+    }
+    const id = setTimeout(() => setStalled(true), ACCOUNT_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [waiting]);
 
   const effectiveClearSession = useCallback(async (): Promise<void> => {
     if (onClearSession) {
@@ -280,6 +308,17 @@ export function AccountGate({
       />
     );
   }
+  const noAccount = signedIn && isAuthenticated && currentUser === null;
+  if (noAccount || (waiting && stalled)) {
+    return (
+      <GateProblem
+        kind={noAccount ? "no-account" : "timeout"}
+        email={sessionEmail(session.data)}
+        onRetry={onRetry}
+        onSignOut={() => void endSession()}
+      />
+    );
+  }
   if (
     session.isPending ||
     !isAuthenticated ||
@@ -294,6 +333,8 @@ export function AccountGate({
       workspaces={workspaces}
       webUrl={web}
       serverProfileId={serverProfileId}
+      email={sessionEmail(session.data)}
+      onSignOut={() => void endSession()}
       onSelect={(workspaceId) => {
         const next = { userId: currentUser._id, workspaceId };
         writeLastProfile(next, serverProfileId);

@@ -23,6 +23,7 @@ import { createServerProfile, type ServerProfile } from "@/lib/server-profile";
 import type { ServerRegistry } from "@/lib/server-registry";
 import type { ServerRuntime, ServerRuntimeManager } from "@/lib/server-runtime";
 import { Button } from "@/ui/button";
+import { Card } from "@/ui/card";
 import styles from "./servers.module.css";
 import { AddServerPanel } from "./add-server-panel";
 import { HostTrustCard, type JoinRequest, type TrustedServer } from "./host-trust-card";
@@ -102,6 +103,9 @@ export function ServerSessionProvider({
   const [googleFailure, setGoogleFailure] = useState<GoogleFailure | null>(null);
   const failureCount = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // The active server could not be opened: say so with a way out, instead of "Loading…" for good.
+  const [openFailure, setOpenFailure] = useState<string | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
 
   // Acquire the active server's runtime; release the previous one only once the new one is ready,
   // so the old Convex client closes exactly once and never under a re-acquire.
@@ -113,6 +117,7 @@ export function ServerSessionProvider({
     const profile = registry.get(activeServerId);
     if (profile === null) return;
     let cancelled = false;
+    setOpenFailure(null);
     manager.acquire(profile).then(
       (next) => {
         if (cancelled) return;
@@ -122,13 +127,13 @@ export function ServerSessionProvider({
         if (previous !== null && previous !== next.profile.id) void manager.release(previous);
       },
       (error: unknown) => {
-        if (!cancelled) setNotice(`Could not open this server: ${formatErrorMessage(error)}`);
+        if (!cancelled) setOpenFailure(formatErrorMessage(error));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [activeServerId, manager, registry]);
+  }, [activeServerId, manager, registry, openAttempt]);
 
   const current = runtime !== null && runtime.profile.id === activeServerId ? runtime : null;
 
@@ -284,6 +289,25 @@ export function ServerSessionProvider({
     body = (
       <div className={styles.entry}>
         <AddServerPanel uniqueId={registry.uniqueId} onJoin={setJoinRequest} onAdd={addServer} />
+      </div>
+    );
+  } else if (current === null && openFailure !== null) {
+    const failed = registry.get(activeServerId);
+    body = (
+      <div className={styles.entry}>
+        <Card title="Could not open this server">
+          <p role="alert">
+            {failed === null ? "This server" : failed.label} did not open: {openFailure}
+          </p>
+          <div className={styles.stack}>
+            <Button type="button" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>
+              Retry
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setSwitcherOpen(true)}>
+              Switch server
+            </Button>
+          </div>
+        </Card>
       </div>
     );
   } else if (current === null) {

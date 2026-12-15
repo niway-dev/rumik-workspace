@@ -37,11 +37,28 @@ const ERROR_COPY: Record<ErrorCode, string> = {
 };
 
 /**
- * The copy a member reads for an error: the code's copy wins, the server `message` only for an
- * unknown code. Shared by the web and the desktop, which read the same codes.
+ * Copy for a code that names the field that failed (`appError(code, message, { field })`), so the
+ * form can say which input to change. A field with no entry here reads the code's copy.
  */
-export function errorCopy(code: string, message: string): string {
-  return (ERROR_COPY as Record<string, string | undefined>)[code] ?? (message || FALLBACK_COPY);
+const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
+  CONFLICT: {
+    slug: "This URL is already in use.",
+    key: "That team key is already in use.",
+  },
+};
+
+/**
+ * The copy a member reads for an error: the code's copy (the field's, when it has one) wins, the
+ * server `message` only for an unknown code. Shared by the web and the desktop, which read the
+ * same codes.
+ */
+export function errorCopy(code: string, message: string, field?: string): string {
+  const byField = field === undefined ? undefined : FIELD_COPY[code as ErrorCode]?.[field];
+  return (
+    byField ??
+    (ERROR_COPY as Record<string, string | undefined>)[code] ??
+    (message || FALLBACK_COPY)
+  );
 }
 
 export type AppErrorData = { code: ErrorCode; message: string } & Record<string, Value>;
@@ -55,7 +72,14 @@ export function appError(
   return new ConvexError({ ...extra, code, message });
 }
 
-export type ErrorData = { code: ErrorCode; message: string; opSeq?: number; reason?: string };
+export type ErrorData = {
+  code: ErrorCode;
+  message: string;
+  opSeq?: number;
+  reason?: string;
+  /** The input that failed, for a code that names one (a taken `slug`, a taken team `key`). */
+  field?: string;
+};
 
 /**
  * Convex marks its errors with this symbol: `instanceof` fails across the several installed copies
@@ -73,13 +97,14 @@ export function errorData(error: unknown): ErrorData | null {
     return null;
   const data: unknown = (error as { data?: unknown }).data;
   if (typeof data !== "object" || data === null) return null;
-  const { code, message, opSeq, reason } = data as Record<string, unknown>;
+  const { code, message, opSeq, reason, field } = data as Record<string, unknown>;
   if (typeof code !== "string" || typeof message !== "string") return null;
   return {
     code: code as ErrorCode,
     message,
     ...(typeof opSeq === "number" ? { opSeq } : {}),
     ...(typeof reason === "string" ? { reason } : {}),
+    ...(typeof field === "string" ? { field } : {}),
   };
 }
 
@@ -87,5 +112,5 @@ export function errorData(error: unknown): ErrorData | null {
 export function errorMessage(error: unknown): string {
   const data = errorData(error);
   if (data === null) return FALLBACK_COPY;
-  return errorCopy(data.code, data.message);
+  return errorCopy(data.code, data.message, data.field);
 }
