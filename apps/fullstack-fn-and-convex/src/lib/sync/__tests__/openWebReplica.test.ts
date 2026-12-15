@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { liftRetiredMarker, openWebReplica, type WebReplica } from "../open-web-replica";
 import { readWorkspaceHint, rememberWorkspaces } from "../workspace-hint";
 import { wipePendingKeyOf, type OpfsDirectoryLike } from "../web-sqlite-sign-out";
-import { PROFILE, StubTransport, World, settle, warmSqlite } from "./webSqliteWorld";
+import { PROFILE, StubTransport, World, advanceUntil, settle, warmSqlite } from "./webSqliteWorld";
 
 class FakeDirectory implements OpfsDirectoryLike {
   readonly children = new Map<string, FakeDirectory>();
@@ -242,7 +242,7 @@ describe("openWebReplica", () => {
     async function finish<T>(work: Promise<T>): Promise<T> {
       let done = false;
       const tracked = work.finally(() => (done = true));
-      for (let i = 0; i < 400 && !done; i += 1) await vi.advanceTimersByTimeAsync(25);
+      await advanceUntil(() => done);
       return tracked;
     }
 

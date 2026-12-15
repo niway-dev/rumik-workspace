@@ -43,6 +43,30 @@ async function openCore(): Promise<SqliteReplicaCore> {
   return SqliteReplicaCore.open(new sqlite3.oo1.DB(":memory:", "c"));
 }
 
+// Captured when this module loads, before any test installs fake timers, so they stay real.
+const realSetTimeout = globalThis.setTimeout;
+const realNow = performance.now.bind(performance);
+
+/**
+ * Advances the fake clock in `stepMs` steps until `isDone()`, waiting one real millisecond after
+ * each step. Some work under test is really asynchronous (`crypto.subtle` hashes, fake-indexeddb's
+ * `setImmediate`) and must schedule its fake timer before the clock passes it. A fixed number of
+ * steps with only microtask yields ran out in a few milliseconds on a starved CI runner, before
+ * that work had scheduled anything, and the awaited promise never settled. The fake clock now
+ * runs about `stepMs` times faster than real time, and the loop is bounded by real time instead.
+ */
+export async function advanceUntil(
+  isDone: () => boolean,
+  { stepMs = 25, realLimitMs = 10_000 }: { stepMs?: number; realLimitMs?: number } = {},
+): Promise<void> {
+  const deadline = realNow() + realLimitMs;
+  while (!isDone()) {
+    if (realNow() > deadline) throw new Error(`still pending after ${realLimitMs} ms of real time`);
+    await vi.advanceTimersByTimeAsync(stepMs);
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
+  }
+}
+
 /** Lets queued microtasks, and the messages they post, run. */
 export async function settle(rounds = 12): Promise<void> {
   for (let i = 0; i < rounds; i += 1) await vi.advanceTimersByTimeAsync(0);

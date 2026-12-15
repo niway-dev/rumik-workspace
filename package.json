@@ -10,7 +10,7 @@
       "packages/*"
     ],
     "catalog": {
-      "zod": "4.3.6",
+      "zod": "4.6.7",
       "effect": "4.2.1",
       "@types/bun": "^1.3.4",
       "better-auth": "1.7.29",
@@ -19,7 +19,7 @@
       "@stylexjs/postcss-plugin": "0.19.1",
       "@vitejs/plugin-react": "5.1.2",
       "tsdown": "0.18.4",
-      "vite": "7.3.0",
+      "vite": "7.3.1",
       "typescript": "5.9.3",
       "convex": "1.51.0",
       "@convex-dev/react-query": "0.1.0",
@@ -30,7 +30,24 @@
       "jsdom": "^26.1.0",
       "@testing-library/react": "^16.3.0",
       "@testing-library/jest-dom": "^6.6.4",
-      "@testing-library/user-event": "^14.6.1"
+      "@testing-library/user-event": "^14.6.1",
+      "react": "19.2.3",
+      "react-dom": "19.2.3",
+      "@types/react": "19.2.7",
+      "@types/react-dom": "19.2.3",
+      "convex-helpers": "0.1.139",
+      "@convex-dev/better-auth": "0.13.1",
+      "@convex-dev/presence": "0.4.1",
+      "@convex-dev/prosemirror-sync": "0.3.0",
+      "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+      "@tiptap/core": "3.35.2",
+      "@tiptap/pm": "3.35.2",
+      "@tiptap/react": "3.35.2",
+      "@tiptap/starter-kit": "3.35.2",
+      "@tiptap/extension-image": "3.35.2",
+      "@tiptap/extension-list": "3.35.2",
+      "@tiptap/extension-table": "3.35.2",
+      "use-intl": "4.13.2"
     }
   },
   "type": "module",
@@ -46,7 +63,7 @@
     "build:no-cache": "turbo run build --force",
     "check-types": "turbo run check-types",
     "test": "turbo run test && bun run test:scripts",
-    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts",
+    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts",
     "bench:docs-ot-gates": "bun packages/sync-react/scripts/bench-docs-ot-gates.ts",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
     "test:web": "turbo run test --filter=@rumik/web-ui",
@@ -58,6 +75,7 @@
     "dev:convex:setup": "bun run --cwd packages/convex-api dev:setup",
     "env:pull": "bun scripts/env-pull.ts",
     "env:check": "bun scripts/env-check.ts",
+    "deps:check": "bun scripts/check-dependency-singletons.ts",
     "env:sync-convex": "bun scripts/env-sync-convex.ts",
     "env:sync-convex:prod": "bun scripts/env-sync-convex-prod.ts",
     "setup": "bun scripts/setup.ts"
@@ -75,5 +93,11 @@
     "typescript": "catalog:",
     "varlock": "catalog:"
   },
-  "packageManager": "bun@1.3.4"
+  "overrides": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "packageManager": "bun@1.4.5"
 }
