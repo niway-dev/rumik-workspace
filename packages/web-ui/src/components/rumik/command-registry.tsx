@@ -9,9 +9,10 @@ export type CommandRegistry = {
    * `false` and remembers the request: the next handler that registers for `id` runs it once, so
    * the caller can navigate to a screen that owns the command and the command still happens. A
    * request older than `PENDING_MS` is dropped, so a screen mounted much later never opens a
-   * dialog nobody asked for.
+   * dialog nobody asked for. With `wait: false` (the caller will not navigate anywhere) it
+   * remembers nothing.
    */
-  request(id: CommandId): boolean;
+  request(id: CommandId, options?: { wait?: boolean }): boolean;
   /** Adds a handler; the returned function removes it. */
   register(id: CommandId, handler: () => void): () => void;
 };
@@ -26,11 +27,11 @@ export function createCommandRegistry(now: () => number = Date.now): CommandRegi
   const handlers = new Map<CommandId, (() => void)[]>();
   const pending = new Map<CommandId, number>();
   return {
-    request(id) {
+    request(id, { wait = true } = {}) {
       const stack = handlers.get(id);
       const handler = stack?.[stack.length - 1];
       if (handler === undefined) {
-        pending.set(id, now());
+        if (wait) pending.set(id, now());
         return false;
       }
       pending.delete(id);
@@ -75,4 +76,24 @@ export function useCommandHandler(id: CommandId, handler: () => void, enabled = 
     if (registry === null || !enabled) return;
     return registry.register(id, () => latest.current());
   }, [registry, id, enabled]);
+}
+
+/**
+ * The New issue key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one has
+ * handled, pressed outside a field, an editor and a menu, while no dialog is open. Both apps'
+ * shells listen for it; a screen with its own `C` handler claims the event first.
+ */
+export function isNewIssueKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.repeat) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (event.key.toLowerCase() !== "c") return false;
+  const target = event.target;
+  if (target instanceof Element) {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return false;
+    if (target.closest('[contenteditable]:not([contenteditable="false"])') !== null) return false;
+    if (target.closest('[role="menu"], [role="listbox"]') !== null) return false;
+  }
+  return (
+    document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]') === null
+  );
 }

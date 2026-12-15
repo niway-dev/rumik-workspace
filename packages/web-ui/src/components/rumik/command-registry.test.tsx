@@ -4,12 +4,21 @@ import {
   CommandRegistryProvider,
   PENDING_MS,
   createCommandRegistry,
+  isNewIssueKey,
   useCommandHandler,
   useCommandRegistry,
   type CommandRegistry,
 } from "./command-registry";
 
 describe("createCommandRegistry", () => {
+  it("does not keep a request that waits for nothing", () => {
+    const registry = createCommandRegistry();
+    expect(registry.request("new-issue", { wait: false })).toBe(false);
+    const handler = vi.fn();
+    registry.register("new-issue", handler);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("runs the newest handler and falls back when it unregisters", () => {
     const registry = createCommandRegistry();
     const older = vi.fn();
@@ -103,5 +112,55 @@ describe("useCommandHandler", () => {
     };
     render(<Capture />);
     expect(registry).toBeNull();
+  });
+});
+
+describe("isNewIssueKey", () => {
+  const press = (init: KeyboardEventInit, target: Element = document.body) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    let result = false;
+    target.addEventListener("keydown", (e) => (result = isNewIssueKey(e as KeyboardEvent)), {
+      once: true,
+    });
+    target.dispatchEvent(event);
+    return result;
+  };
+  const mount = (html: string) => {
+    document.body.innerHTML = html;
+    return document.body.firstElementChild!;
+  };
+
+  it("is a plain C outside fields, menus and dialogs", () => {
+    document.body.innerHTML = "";
+    expect(press({ key: "c" })).toBe(true);
+    expect(press({ key: "C", shiftKey: true })).toBe(true);
+  });
+
+  it("is not a chord, a held key's repeat or another key", () => {
+    document.body.innerHTML = "";
+    expect(press({ key: "c", metaKey: true })).toBe(false);
+    expect(press({ key: "c", ctrlKey: true })).toBe(false);
+    expect(press({ key: "c", altKey: true })).toBe(false);
+    expect(press({ key: "c", repeat: true })).toBe(false);
+    expect(press({ key: "x" })).toBe(false);
+  });
+
+  it("is not a letter typed in a field or an editor", () => {
+    expect(press({ key: "c" }, mount("<input />"))).toBe(false);
+    expect(press({ key: "c" }, mount("<textarea></textarea>"))).toBe(false);
+    expect(
+      press({ key: "c" }, mount('<div contenteditable="true"><p>x</p></div>').firstElementChild!),
+    ).toBe(false);
+  });
+
+  it("is not a key pressed in a menu or while a dialog is open", () => {
+    expect(
+      press({ key: "c" }, mount('<div role="menu"><button>x</button></div>').firstElementChild!),
+    ).toBe(false);
+    mount('<div role="dialog"></div>');
+    expect(press({ key: "c" })).toBe(false);
+    mount('<div role="alertdialog"></div>');
+    expect(press({ key: "c" })).toBe(false);
+    document.body.innerHTML = "";
   });
 });

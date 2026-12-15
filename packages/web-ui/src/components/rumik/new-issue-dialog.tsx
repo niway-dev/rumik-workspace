@@ -375,7 +375,7 @@ function NewIssueContent({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={expanded ? "Collapse" : "Expand"}
+            aria-label="Expand"
             aria-pressed={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
@@ -413,7 +413,7 @@ function NewIssueContent({
             {...stylex.props(styles.descriptionSlot, expanded && styles.expandedSlot)}
           >
             {descriptionSlot ?? (
-              <p aria-disabled {...stylex.props(styles.descriptionPlaceholder)}>
+              <p {...stylex.props(styles.descriptionPlaceholder)}>
                 Add description…<span {...stylex.props(styles.soon)}>Soon</span>
               </p>
             )}

@@ -77,6 +77,7 @@ export type { CommandMenuProps, MenuCommand, MenuShortcut } from "./components/r
 export {
   CommandRegistryProvider,
   createCommandRegistry,
+  isNewIssueKey,
   useCommandHandler,
   useCommandRegistry,
 } from "./components/rumik/command-registry";

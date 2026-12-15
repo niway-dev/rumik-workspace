@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
@@ -9,6 +9,7 @@ import {
   RumikSidebar,
   SyncFooter,
   TeamMark,
+  isNewIssueKey,
   useCommandRegistry,
   type MenuShortcut,
   type SidebarSection,
@@ -55,15 +56,19 @@ function desktopShortcuts(): MenuShortcut[] {
   return [
     { label: "Command menu", keys: [mod, "K"] },
     { label: "New issue", keys: [mod, "N"] },
-    { label: "New issue (on a team's issues)", keys: ["C"] },
+    { label: "New issue (outside fields)", keys: ["C"] },
     { label: "New tab", keys: [mod, "T"] },
     { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
     { label: "Close the tab", keys: [mod, "W"] },
     { label: "Switch to tab 1 to 8", keys: [mod, "1-8"] },
     { label: "Switch to the last tab", keys: [mod, "9"] },
+    { label: "Next tab", keys: ["Ctrl", "Tab"] },
+    { label: "Previous tab", keys: ["Ctrl", "⇧", "Tab"] },
     { label: "Back", keys: [mod, "["] },
     { label: "Forward", keys: [mod, "]"] },
     { label: "Settings", keys: [mod, ","] },
+    { label: "Board layout (on a team's issues)", keys: ["B"] },
+    { label: "List layout (on a team's issues)", keys: ["L"] },
     { label: "Submit the new issue", keys: [mod, "↵"] },
     { label: "Close", keys: ["Esc"] },
   ];
@@ -156,14 +161,16 @@ function DesktopShellBody() {
   // first warm team. The screen registers its handler on mount and runs the pending request.
   const newIssueTeamId = currentId ?? warmTeams[0]?.id ?? null;
   const openNewIssue = useCallback(() => {
-    if (registry?.request("new-issue") === true) return;
+    if (registry?.request("new-issue", { wait: newIssueTeamId !== null }) === true) return;
     if (newIssueTeamId === null) return;
+    // Already on that team's issues (still loading): the request runs when its handler mounts.
+    if (currentId !== null) return;
     dispatch({
       type: "go",
       location: { kind: "team-issues", teamId: newIssueTeamId, layout: "list", peekIssueId: null },
       id: createTabId(),
     });
-  }, [registry, newIssueTeamId, dispatch]);
+  }, [registry, newIssueTeamId, currentId, dispatch]);
   const searchDocs = useCallback(() => {
     if (registry?.request("search-docs") === true) return;
     dispatch({
@@ -174,6 +181,18 @@ function DesktopShellBody() {
   }, [registry, dispatch]);
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
+  // `C` from any screen; the team issues screen claims it first with its own handler.
+  const openNewIssueRef = useRef(openNewIssue);
+  openNewIssueRef.current = openNewIssue;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!isNewIssueKey(event)) return;
+      event.preventDefault();
+      openNewIssueRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",

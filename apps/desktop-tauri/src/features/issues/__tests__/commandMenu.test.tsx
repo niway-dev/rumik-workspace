@@ -37,6 +37,19 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
+  it("opens the New issue dialog with C from a screen that is not a team's issues", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
+    );
+
+    await user.keyboard("c");
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
   it("does not open the command menu over another dialog", async () => {
     const user = userEvent.setup();
     await renderShell();
