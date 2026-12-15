@@ -324,6 +324,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agentDocs:updateDocForAgent": "content",
   "model/docBodies:recordDocRevision": "content",
   "model/docBodies:rebuildDocLinks": "content",
+  "model/docBodies:nextInlineTags": "content",
   "model/leases:validateTtlMinutes": "content",
   "model/leases:validateRunUrl": "content",
   "model/leases:toLeaseView": "content",

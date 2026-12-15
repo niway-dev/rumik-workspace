@@ -23,7 +23,13 @@ export type DocRow = {
   icon?: string;
   status: DocStatus | string;
   ownerMemberId: string;
+  /** The manual tags: what a person set on the doc. Nothing derived from the body is written here. */
   tags: string[];
+  /**
+   * The `#tags` of the saved body, as the server projected them (comparison keys). Absent on a row
+   * from before the projection or from an older server: read it as none. Never merged into `tags`.
+   */
+  inlineTags?: string[];
   updatedAt?: number;
   publishedAt?: number;
   archivedAt?: number;

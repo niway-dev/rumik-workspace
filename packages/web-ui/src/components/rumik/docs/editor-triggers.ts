@@ -5,7 +5,11 @@
  * A trigger never opens inside code, a link, an email, a URL, escaped text or an IME composition;
  * the context checks (code, link, composition, read-only) live in the controller because they need
  * the document, and everything about the text itself lives here so it can be tested without one.
+ * What counts as a tag is `@rumik/markdown/tags`, shared with the server.
  */
+import { LETTER_OR_DIGIT, TAG_CHAR, isEligibleTag } from "@rumik/markdown/tags";
+
+export { isEligibleTag };
 
 /** One trigger the editor can open a picker for. */
 export type TriggerDefinition = {
@@ -42,25 +46,6 @@ export type TriggerMatch = {
 const DEFAULT_MAX_QUERY = 40;
 /** Stands in for an inline atom (an image, a wiki link) in the text before the caret. */
 export const ATOM_CHAR = "￼";
-
-const LETTER_OR_DIGIT = /^[\p{L}\p{N}]/u;
-const TAG_CHAR = /^[\p{L}\p{N}_-]$/u;
-
-/**
- * Tag rules from the spec: Unicode letters, numbers, hyphens and underscores, starting with a
- * letter or a digit. `#ff00aa` (a color) and `#123` (an issue-like number) are not tags unless the
- * host opts in; an all-letter word that happens to be hex, like `#facade`, stays a tag.
- */
-export function isEligibleTag(
-  query: string,
-  options: { allowNumericOnly?: boolean } = {},
-): boolean {
-  if (query === "" || !LETTER_OR_DIGIT.test(query)) return false;
-  for (const char of query) if (!TAG_CHAR.test(char)) return false;
-  if (!options.allowNumericOnly && /^\p{N}+$/u.test(query)) return false;
-  if (/^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(query) && /\d/.test(query)) return false;
-  return true;
-}
 
 export type DefaultTriggerOptions = {
   /** Allow a tag made only of digits (`#2026`). Off by default: it reads as an issue number. */

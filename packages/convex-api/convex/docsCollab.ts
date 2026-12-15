@@ -626,6 +626,8 @@ export async function flushOtSession(
         contentJson,
         content: json,
         source: "ot_snapshot",
+        // The move or publish that called this writes the doc row from its own copy, with the tags.
+        projectInlineTags: false,
         ...(options.forPublish === true ? { recordRevision: false, rebuildLinks: false } : {}),
       },
     );

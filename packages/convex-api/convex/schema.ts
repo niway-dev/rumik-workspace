@@ -222,6 +222,13 @@ export default defineSchema({
     status: docStatusValidator,
     ownerMemberId: v.string(),
     tags: v.array(v.string()),
+    /**
+     * The `#tags` of the saved body (comparison keys, first appearance first), projected by every
+     * body save and OT materialization so a document that is not open can still be filtered by
+     * them. Separate from the manual `tags`, which nothing here writes. Absent on a row never
+     * saved since the projection existed: read it as no inline tags.
+     */
+    inlineTags: v.optional(v.array(v.string())),
     publishedAt: v.optional(v.number()),
     /** Bumped on `Publish` or an OT reset; the OT component key is `${id}:${otEpoch}`. */
     otEpoch: v.number(),

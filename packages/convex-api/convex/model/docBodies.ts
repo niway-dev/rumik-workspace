@@ -1,5 +1,6 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { extractWikiLinks } from "@rumik/markdown/links";
+import { inlineTagKeys } from "@rumik/markdown/tags";
 import type { Doc } from "../_generated/dataModel";
 import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
 import type { WriteCtx } from "./shared";
@@ -69,6 +70,22 @@ export async function recordDocRevision(
     for (const body of bodies) await ctx.db.delete(body._id);
     await ctx.db.delete(stale._id);
   }
+}
+
+/**
+ * The `inlineTags` a doc row should now hold for `content`, or `null` when the stored value already
+ * says the same (an absent value reads as no tags, so a legacy row with no tag in its body is never
+ * rewritten). The manual `tags` are not an input and never change.
+ */
+export function nextInlineTags(
+  stored: readonly string[] | undefined,
+  content: unknown,
+): string[] | null {
+  const next = inlineTagKeys(content);
+  const before = stored ?? [];
+  return next.length === before.length && next.every((tag, index) => tag === before[index])
+    ? null
+    : next;
 }
 
 /**

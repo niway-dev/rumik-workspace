@@ -6,6 +6,7 @@ export default defineConfig({
     schema: "src/schema.ts",
     links: "src/links.ts",
     mentions: "src/mentions.ts",
+    tags: "src/tags.ts",
   },
 
   exports: {

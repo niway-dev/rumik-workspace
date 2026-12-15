@@ -376,11 +376,12 @@ describe("AC20: no Markdown conversion in the Convex package", () => {
 
   // The server may import the pure editor schema (`@rumik/markdown/schema`, Tiptap only, layer 7.0,
   // to materialize OT documents) and the dependency-free link extractor (`@rumik/markdown/links`,
-  // layer 7.1, to rebuild `docLinks`). Any other subpath, the package root included, is the
+  // layer 7.1, to rebuild `docLinks`) and the dependency-free tag grammar (`@rumik/markdown/tags`,
+  // to project `docs.inlineTags`). Any other subpath, the package root included, is the
   // Markdown conversion and stays out.
-  const allowedImport = /@rumik\/markdown\/(?:schema|links)(?=["'])/g;
+  const allowedImport = /@rumik\/markdown\/(?:schema|links|tags)(?=["'])/g;
 
-  it("imports only the schema entry and the links entry of @rumik/markdown from sources under convex/", () => {
+  it("imports only the schema, links and tags entries of @rumik/markdown from sources under convex/", () => {
     const offenders = Object.entries(sources)
       .filter(([, source]) => source.replace(allowedImport, "").includes("@rumik/markdown"))
       .map(([file]) => file);

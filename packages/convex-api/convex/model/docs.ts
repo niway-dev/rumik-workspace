@@ -7,7 +7,7 @@ import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadFolder, requireDocScope } from "./docFolders";
-import { rebuildDocLinks, recordDocRevision } from "./docBodies";
+import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 import { requireTrialDocQuota } from "../lib/trialQuotas";
@@ -352,7 +352,22 @@ async function moveDocScope(
   const fromScope = doc.scopeKey as ScopeKey;
   const rev = doc.rev + 1;
   const now = Date.now();
-  const set: Record<string, unknown> = { ...options.set, scopeKey: toScope, rev, updatedAt: now };
+  // A flush right before this write saved the body without projecting its tags (see `commitBody`).
+  const stored = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  const inlineTags =
+    stored === null
+      ? null
+      : nextInlineTags(doc.inlineTags, JSON.parse(stored.contentJson) as unknown);
+  const set: Record<string, unknown> = {
+    ...options.set,
+    ...(inlineTags === null ? {} : { inlineTags }),
+    scopeKey: toScope,
+    rev,
+    updatedAt: now,
+  };
   for (const field of options.cleared) set[field] = undefined;
   await ctx.db.patch(doc._id, set);
 
