@@ -12,7 +12,6 @@ vi.mock("convex/browser", () => ({
 }));
 
 import {
-  GOOGLE_PROBE_MIN_GAP_MS,
   GOOGLE_PROBE_RETRY_MS,
   GOOGLE_PROBE_TIMEOUT_MS,
   useGoogleEnabled,
@@ -63,27 +62,42 @@ describe("useGoogleEnabled", () => {
     expect(result.current).toBe(true);
   });
 
-  it("probes again when the network comes back, but not more often than the minimum gap", async () => {
+  it("probes again on a network event once the automatic retries are used up, at most once per gap", async () => {
     vi.useFakeTimers();
-    convex.query.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ google: true });
+    convex.query.mockRejectedValue(new Error("offline"));
     const { result } = renderHook(() => useGoogleEnabled("https://a.convex.cloud"));
+    // Let every automatic retry fail, so only an event can start the next probe.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
     });
+    const afterRetries = 1 + GOOGLE_PROBE_RETRY_MS.length;
+    expect(convex.query).toHaveBeenCalledTimes(afterRetries);
     expect(result.current).toBe(false);
+
+    // The server is back. An event within the gap of the last attempt is ignored; here the last
+    // attempt was ten minutes ago, so this one probes, answers, and settles the hook.
+    convex.query.mockResolvedValue({ google: true });
     await act(async () => {
       window.dispatchEvent(new Event("online"));
       await vi.advanceTimersByTimeAsync(0);
     });
-    // Too soon after the first attempt: ignored.
+    expect(convex.query).toHaveBeenCalledTimes(afterRetries + 1);
+    expect(result.current).toBe(true);
+  });
+
+  it("ignores a network event that follows the last attempt too closely", async () => {
+    vi.useFakeTimers();
+    convex.query.mockRejectedValue(new Error("offline"));
+    renderHook(() => useGoogleEnabled("https://a.convex.cloud"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(convex.query).toHaveBeenCalledTimes(1);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(GOOGLE_PROBE_MIN_GAP_MS);
-      window.dispatchEvent(new Event("online"));
-      await vi.advanceTimersByTimeAsync(0);
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(GOOGLE_PROBE_RETRY_MS[0] - 1);
     });
-    expect(result.current).toBe(true);
-    expect(convex.query.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(convex.query).toHaveBeenCalledTimes(1);
   });
 
   it("gives up the automatic retries for a server that keeps failing", async () => {
