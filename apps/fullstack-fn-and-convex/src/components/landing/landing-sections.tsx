@@ -1043,12 +1043,17 @@ owner: cris
               </div>
               <h3 {...stylex.props(styles.deployTitle)}>Your cloud, your bill</h3>
               <p {...stylex.props(styles.bodyCopy)}>
-                Deploy directly into your own Convex account for full data residency and zero vendor
-                lock-in, with optional managed onboarding and support.
+                Fork and deploy the MIT repository directly into your own Convex account for full
+                data residency and zero vendor lock-in.
               </p>
-              <Link to="/auth/signup" {...stylex.props(styles.deployCta)}>
-                Start with BYOC
-              </Link>
+              <a
+                href={`${GITHUB_URL}/blob/main/docs/features/production-deploy.md`}
+                target="_blank"
+                rel="noopener noreferrer"
+                {...stylex.props(styles.deployCta)}
+              >
+                Self-host &amp; deploy docs <ArrowUpRight size={14} aria-hidden />
+              </a>
             </div>
 
             <div {...stylex.props(styles.deployCard, styles.deployCardFeatured)}>

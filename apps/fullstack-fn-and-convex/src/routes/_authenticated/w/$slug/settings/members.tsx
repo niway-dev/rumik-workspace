@@ -173,7 +173,7 @@ function Members({ workspaceId, role }: { workspaceId: string; role: Role }) {
   );
 }
 
-function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: boolean }) {
+export function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: boolean }) {
   const invitations = useQuery(convexQuery(api.invitations.listInvitations, { workspaceId }));
   const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const create = useMutation(api.invitations.createInvitation);
@@ -182,7 +182,8 @@ function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: b
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
   const [teamIds, setTeamIds] = useState<string[]>([]);
-  const [link, setLink] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [createdInvite, setCreatedInvite] = useState<{ email: string; link: string } | null>(null);
 
   const toggleTeam = (teamId: string) =>
     setTeamIds((current) =>
@@ -192,14 +193,30 @@ function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: b
   return (
     <Section title="Invitations">
       <FormRow
-        onSubmit={() =>
-          run(async () => {
-            const { token } = await create({ workspaceId, email, role: inviteRole, teamIds });
-            setLink(`${window.location.origin}/invite/${token}`);
-            setEmail("");
-            setTeamIds([]);
-          })
-        }
+        onSubmit={() => {
+          const targetEmail = email.trim();
+          if (sending || targetEmail === "") return;
+          setSending(true);
+          void run(async () => {
+            try {
+              const { token } = await create({
+                workspaceId,
+                email: targetEmail,
+                role: inviteRole,
+                teamIds,
+              });
+              const inviteLink = `${window.location.origin}/invite/${token}`;
+              setCreatedInvite({ email: targetEmail, link: inviteLink });
+              setEmail("");
+              setTeamIds([]);
+              toast.success(
+                `Invitation sent to ${targetEmail} — you can also copy the invite link below.`,
+              );
+            } finally {
+              setSending(false);
+            }
+          });
+        }}
       >
         <Field>
           <FieldLabel htmlFor="invite-email">Email</FieldLabel>
@@ -219,8 +236,8 @@ function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: b
           <option value="member">Member</option>
           {isOwner ? <option value="admin">Admin</option> : null}
         </NativeSelect>
-        <Button type="submit" size="sm">
-          Create invite link
+        <Button type="submit" size="sm" disabled={sending}>
+          {sending ? "Sending..." : "Send invite"}
         </Button>
       </FormRow>
 
@@ -240,23 +257,34 @@ function Invitations({ workspaceId, isOwner }: { workspaceId: string; isOwner: b
         </Actions>
       ) : null}
 
-      {link !== null ? (
-        <FormRow
-          onSubmit={() =>
-            run(async () => {
-              await navigator.clipboard.writeText(link);
-              toast.success("Link copied");
-            })
-          }
-        >
-          <Field>
-            <FieldLabel htmlFor="invite-link">Invite link</FieldLabel>
-            <Input id="invite-link" readOnly value={link} onFocus={(e) => e.target.select()} />
-          </Field>
-          <Button type="submit" variant="outline" size="sm">
-            Copy
-          </Button>
-        </FormRow>
+      {createdInvite !== null ? (
+        <>
+          <Muted>
+            Invitation email dispatched to {createdInvite.email} (when email delivery is enabled on
+            this deployment). You can also copy and share the link directly:
+          </Muted>
+          <FormRow
+            onSubmit={() =>
+              run(async () => {
+                await navigator.clipboard.writeText(createdInvite.link);
+                toast.success("Link copied");
+              })
+            }
+          >
+            <Field>
+              <FieldLabel htmlFor="invite-link">Invite link</FieldLabel>
+              <Input
+                id="invite-link"
+                readOnly
+                value={createdInvite.link}
+                onFocus={(e) => e.target.select()}
+              />
+            </Field>
+            <Button type="submit" variant="outline" size="sm">
+              Copy
+            </Button>
+          </FormRow>
+        </>
       ) : null}
 
       <List>

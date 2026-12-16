@@ -39,6 +39,12 @@ describe("LandingPage", () => {
       "href",
       "/terms",
     );
+    const selfHostCta = screen.getByRole("link", { name: /Self-host & deploy docs/i });
+    expect(selfHostCta).toHaveAttribute(
+      "href",
+      "https://github.com/niway-dev/rumik-workspace/blob/main/docs/features/production-deploy.md",
+    );
+    expect(screen.queryByRole("link", { name: /Start with BYOC/i })).not.toBeInTheDocument();
   });
 
   it("does not remount the stone SVG when switching preview tabs or clicking cards", () => {
