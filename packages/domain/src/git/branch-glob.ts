@@ -25,7 +25,11 @@ export function validateBranchGlob(pattern: string): string | null {
  */
 export function matchBranchGlob(pattern: string, branch: string): boolean {
   // Collapse `**` runs into one token so `***` is not a quadratic pattern.
-  type Token = { kind: "star" | "globstar" | "any" } | { kind: "char"; char: string };
+  type Token =
+    | { kind: "star" }
+    | { kind: "globstar" }
+    | { kind: "any" }
+    | { kind: "char"; char: string };
   const tokens: Token[] = [];
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern[i]!;
