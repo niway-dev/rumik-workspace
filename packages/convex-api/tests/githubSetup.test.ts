@@ -98,7 +98,7 @@ describe("buildManifest", () => {
       callback_urls: ["https://x.convex.site/integrations/github/oauth/callback"],
       request_oauth_on_install: true,
       public: true,
-      default_permissions: { pull_requests: "read", metadata: "read" },
+      default_permissions: { pull_requests: "read", metadata: "read", members: "read" },
       default_events: ["pull_request", "pull_request_review"],
     });
     expect(formActionUrl).toBe("https://github.com/settings/apps/new?state=STATE");

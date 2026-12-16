@@ -71,14 +71,15 @@ export type GitHubManifest = {
   callback_urls: string[];
   request_oauth_on_install: true;
   public: boolean;
-  default_permissions: { pull_requests: "read"; metadata: "read" };
+  default_permissions: { pull_requests: "read"; metadata: "read"; members: "read" };
   default_events: string[];
 };
 
 /**
  * The manifest the setup page posts to GitHub, and the GitHub page it posts it to. A personal
  * registration defaults to a public App (so an organization can install it); an organization
- * registration defaults to private. Read-only: pull requests and metadata.
+ * registration defaults to private. Read-only: pull requests, metadata and organization members
+ * (needed so `GET /user/memberships/orgs/{org}` can verify org-admin role on install).
  */
 export function buildManifest(input: {
   siteUrl: string;
@@ -102,7 +103,7 @@ export function buildManifest(input: {
       callback_urls: [`${api}/integrations/github/oauth/callback`],
       request_oauth_on_install: true,
       public: input.orgLogin === undefined ? (input.isPublic ?? true) : Boolean(input.isPublic),
-      default_permissions: { pull_requests: "read", metadata: "read" },
+      default_permissions: { pull_requests: "read", metadata: "read", members: "read" },
       default_events: ["pull_request", "pull_request_review"],
     },
   };

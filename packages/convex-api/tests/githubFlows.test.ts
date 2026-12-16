@@ -372,13 +372,25 @@ const ownerInstall = async (h: Awaited<ReturnType<typeof seed>>, who = h.olivia)
   return new URL(installUrl).searchParams.get("state")!;
 };
 
-const installRoutes = (installationId = 1001, login = "acme") => [
+const installRoutes = (
+  installationId = 1001,
+  login = "acme",
+  accountType: "Organization" | "User" = "Organization",
+  membership: { state: string; role: string } | null = { state: "active", role: "admin" },
+) => [
   when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
   when("GET", "/user/installations", { installations: [{ id: installationId }] }),
   when("GET", `/app/installations/${installationId}`, {
     id: installationId,
-    account: { login, type: "Organization" },
+    account: { login, type: accountType },
   }),
+  ...(accountType === "Organization"
+    ? [
+        membership === null
+          ? when("GET", `/user/memberships/orgs/${login}`, { message: "Forbidden" }, 403)
+          : when("GET", `/user/memberships/orgs/${login}`, membership),
+      ]
+    : []),
   when("POST", `/app/installations/${installationId}/access_tokens`, {
     token: "ghs_inst",
     expires_at: new Date(Date.now() + 3600_000).toISOString(),
@@ -450,6 +462,37 @@ describe("AC6: install callback and confirmFlow", () => {
         h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
       ),
     ).toBe("NOT_FOUND");
+  });
+
+  it("requires an active org admin for an Organization installation, and allows a personal User installation", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+
+    for (const membership of [
+      { state: "active", role: "member" },
+      { state: "pending", role: "admin" },
+      null,
+    ]) {
+      const state = await ownerInstall(h);
+      stubGitHub(...installRoutes(1001, "acme", "Organization", membership));
+      const response = await rawCallback(h.t, state);
+      expect(response.status).toBe(302);
+      expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+        "org_admin_required",
+      );
+    }
+
+    const userState = await ownerInstall(h);
+    stubGitHub(...installRoutes(1002, "octocat", "User"));
+    const confirmed = await callback(h.t, userState, "installation_id=1002&setup_action=install");
+    expect(calls.some((call) => call.includes("/user/memberships/orgs/"))).toBe(false);
+    expect(
+      await h.olivia.mutation(api.github.confirmFlow, {
+        workspaceId: h.workspaceId,
+        state: confirmed,
+      }),
+    ).toEqual({ kind: "install", installationId: "1002", accountLogin: "octocat" });
   });
 
   it("refuses an unsupported setup_action and a malformed installation id", async () => {

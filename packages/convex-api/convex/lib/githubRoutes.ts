@@ -108,6 +108,7 @@ type CallbackError =
   | "encryption_unavailable"
   | "oauth_exchange_failed"
   | "installation_not_accessible"
+  | "org_admin_required"
   | "installation_unavailable"
   | "setup_action_unsupported"
   | "github_unavailable";
@@ -273,6 +274,17 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
         (accountType !== "Organization" && accountType !== "User")
       ) {
         return callbackOutcome(open, { github_error: "installation_unavailable" });
+      }
+      // For an organization installation, reaching a repo is not enough: a non-admin member must
+      // not be able to bind the organization to their own workspace before an org admin does.
+      if (accountType === "Organization") {
+        const role = await runtime.client.getUserOrgMembershipRole(
+          userToken,
+          installation.account.login,
+        );
+        if (role !== "admin") {
+          return callbackOutcome(open, { github_error: "org_admin_required" });
+        }
       }
       pendingResult = {
         installationId,

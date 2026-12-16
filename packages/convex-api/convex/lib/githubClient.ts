@@ -246,6 +246,32 @@ export function createGitHubClient(config: GitHubClientConfig) {
     return (await response.json()) as { id: number; login: string };
   }
 
+  /**
+   * `GET /user/memberships/orgs/{org}` with a user token: returns the user's role only when the
+   * membership is active, or `null` when GitHub answers 403/404 or the membership is pending.
+   * Requires the read-only `members: read` organization permission on the App.
+   */
+  async function getUserOrgMembershipRole(
+    userToken: string,
+    org: string,
+  ): Promise<"admin" | "member" | null> {
+    try {
+      const response = await request(
+        "GET",
+        `/user/memberships/orgs/${encodeURIComponent(org)}`,
+        userToken,
+      );
+      const body = (await response.json()) as { state?: unknown; role?: unknown };
+      if (body.state !== "active") return null;
+      return body.role === "admin" || body.role === "member" ? body.role : null;
+    } catch (error) {
+      if (error instanceof GitHubApiError && (error.status === 403 || error.status === 404)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   return {
     appJwt,
     installationToken,
@@ -253,6 +279,7 @@ export function createGitHubClient(config: GitHubClientConfig) {
     listInstallationRepositories,
     listUserInstallationIds,
     getAuthenticatedUser,
+    getUserOrgMembershipRole,
   };
 }
 
