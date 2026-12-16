@@ -18,9 +18,25 @@ export type CoercedEnvSchema = {
    */
   VITE_CONVEX_SITE_URL: string;
   
+  /**
+   * **METERING_API_URL** 🔐 _sensitive_  
+   * Base URL of the metering API (`ee/metering-worker`), for Settings -> Usage & Quotas. Optional:  
+   * a BYOC or self-hosted deployment leaves it unset, and the Usage screen and its menu entry hide.  
+   * Set it together with METERING_USAGE_READ_TOKEN.  
+   */
+  METERING_API_URL?: string;
+  
+  /**
+   * **METERING_USAGE_READ_TOKEN** 🔐 _sensitive_  
+   * The read-only bearer token of that API (`METERING_USAGE_READ_TOKEN` of the metering Worker). It  
+   * reaches one route, `GET /v1/workspaces/:wsId/usage`, and never leaves the server. Optional, like  
+   * METERING_API_URL.  
+   */
+  METERING_USAGE_READ_TOKEN?: string;
+  
 };
 
-type _CoercedEnvSchema_4f1733cc = CoercedEnvSchema;
+type _CoercedEnvSchema_622c110d = CoercedEnvSchema;
 
 export type EnvSchemaAsStrings = {
   [Property in keyof CoercedEnvSchema]:
@@ -28,7 +44,7 @@ export type EnvSchemaAsStrings = {
       : (NonNullable<CoercedEnvSchema[Property]> extends boolean ? ('true' | 'false') : string)
 };
 
-type _EnvSchemaAsStrings_4f1733cc = EnvSchemaAsStrings;
+type _EnvSchemaAsStrings_622c110d = EnvSchemaAsStrings;
 
 export type PublicCoercedEnvSchema = Readonly<Pick<CoercedEnvSchema, 'VITE_CONVEX_URL' | 'VITE_CONVEX_SITE_URL'>>;
 

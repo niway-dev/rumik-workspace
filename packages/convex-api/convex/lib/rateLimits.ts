@@ -7,6 +7,8 @@ const HOUR = 60 * MINUTE;
  * Named limits for `convex-helpers/server/rateLimit`; the `rateLimits` table is `serverOnly`.
  * `agentKeyWrites`: one token bucket per agent key (pass the key's logical id as `key`), 60 writes
  * a minute with a capacity of 60. Reads are not limited.
+ * `agentKeyWritesSoftCap`: a separate bucket per key (its own row, full when a workspace first reaches the soft cap), 10 a minute for a workspace at its
+ * usage soft cap (`lib/usagePolicy.ts`); used only while the deployment enforces degradation.
  * `invitationCreates`: one token bucket per workspace (pass the workspace id as `key`), a burst of 20
  * invitations that refills 30 an hour, so a compromised admin cannot use the deployment's outbound
  * email quota as a spam relay.
@@ -15,6 +17,7 @@ const HOUR = 60 * MINUTE;
  */
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
+  agentKeyWritesSoftCap: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 10 },
   invitationCreates: { kind: "token bucket", rate: 30, period: HOUR, capacity: 20 },
   githubRepoRefresh: { kind: "token bucket", rate: 10, period: HOUR, capacity: 5 },
 });

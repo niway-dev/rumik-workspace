@@ -202,6 +202,7 @@ describe("statusForCode and errorResponse", () => {
     ALREADY_MEMBER: 409,
     TRIAL_LIMIT_REACHED: 403,
     RATE_LIMITED: 429,
+    QUOTA_EXCEEDED: 403,
     INTERNAL: 500,
   };
 

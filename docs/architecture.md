@@ -103,6 +103,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log
   Streams plus a compact correlation tag, reconciled against the provider invoice, never from a
-  counter write per read. _Not built yet:_ no layer of the design covers it; the plan is in
-  [usage metering](09-usage-metering.md). _Rejected:_ a counter row per query. _Reopen when:_ Convex
+  counter write per read. _Built:_ correlation tags and the ingestion, reconciliation and read API of
+  `ee/metering-worker`, plus the opt-in degradation ladder ([usage and quotas](features/usage-and-quotas.md));
+  no live Convex Pro spike result is recorded in the repository. The plan is in [usage metering](09-usage-metering.md). _Rejected:_ a counter row per query. _Reopen when:_ Convex
   ships native per-tenant attribution, or Log Stream egress exceeds 2% of a tenant's Convex spend.

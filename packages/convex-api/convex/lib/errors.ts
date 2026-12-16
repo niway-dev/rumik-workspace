@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   "ALREADY_MEMBER",
   "TRIAL_LIMIT_REACHED",
   "RATE_LIMITED",
+  "QUOTA_EXCEEDED",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -34,6 +35,8 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   TRIAL_LIMIT_REACHED:
     "This trial sandbox reached its limit. Set up your own Rumik server to keep going.",
   RATE_LIMITED: "Too many requests. Wait a moment and try again.",
+  QUOTA_EXCEEDED:
+    "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume.",
 };
 
 /**

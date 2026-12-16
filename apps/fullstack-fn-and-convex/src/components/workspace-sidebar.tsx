@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   Bot,
   CalendarDays,
+  Gauge,
   ChevronsUpDown,
   BookText,
   CircleDot,
@@ -18,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { getUsageAvailability } from "@/lib/usage/usage-fns";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -90,6 +92,13 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
+  // Usage & Quotas exists only where a metering API is set up; the answer holds no secret.
+  const { data: usage } = useQuery({
+    queryKey: ["usage-availability"],
+    queryFn: () => getUsageAvailability(),
+    enabled: isAdmin,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   // The private draft comes from the replica, so a reload lists it before Convex answers.
   const { changeset } = useOpenChangeset();
   const replicaTeams = useReplicaRows("teams");
@@ -103,6 +112,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       | "/w/$slug/settings/members"
       | "/w/$slug/settings/agents"
       | "/w/$slug/settings/integrations"
+      | "/w/$slug/settings/usage"
       | "/w/$slug/today"
       | "/w/$slug/this-week"
       | "/w/$slug/preferences",
@@ -232,6 +242,16 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         `${base}/settings/members`,
       ),
     );
+    if (usage?.configured === true) {
+      workspaceItems.push(
+        link(
+          "Usage & Quotas",
+          "/w/$slug/settings/usage",
+          <Gauge size={14} />,
+          `${base}/settings/usage`,
+        ),
+      );
+    }
   }
   sections.push({ label: "Workspace", items: workspaceItems });
 

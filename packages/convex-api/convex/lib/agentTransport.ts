@@ -166,6 +166,7 @@ export function statusForCode(code: ErrorCode): number {
     case "FORBIDDEN":
     case "ACCESS_LOST":
     case "TRIAL_LIMIT_REACHED":
+    case "QUOTA_EXCEEDED":
       return 403;
     case "NOT_FOUND":
       return 404;
@@ -231,11 +232,21 @@ export function errorResponse(error: unknown): Response {
   return failure(500, "INTERNAL", INTERNAL_MESSAGE);
 }
 
-export function rateLimitedResponse(retryAfterMs: number): Response {
+/** `reason: "quota"` marks the tightened bucket of a workspace at its soft cap (the usage ladder). */
+export function rateLimitedResponse(retryAfterMs: number, reason?: "quota"): Response {
   const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
   return json(
     429,
-    { error: { code: "RATE_LIMITED", message: "Too many writes. Retry later." } },
+    {
+      error: {
+        code: "RATE_LIMITED",
+        message:
+          reason === "quota"
+            ? "This workspace is at its usage soft cap, so agent writes are slowed. Retry later."
+            : "Too many writes. Retry later.",
+        ...(reason === undefined ? {} : { data: { reason } }),
+      },
+    },
     { "retry-after": String(seconds) },
   );
 }
