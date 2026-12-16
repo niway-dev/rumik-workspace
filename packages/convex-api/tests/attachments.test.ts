@@ -721,7 +721,7 @@ describe("review fixes", () => {
     const x = await setup();
     const content = {
       type: "doc",
-      content: [{ type: "paragraph", content: new Array(200_000).fill(0) }],
+      content: [{ type: "paragraph", content: Array.from({ length: 200_000 }, () => 0) }],
     };
     await expect(x.create(JSON.stringify(content))).resolves.toBeDefined();
   });
