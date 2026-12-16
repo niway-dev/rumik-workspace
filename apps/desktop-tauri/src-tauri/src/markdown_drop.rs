@@ -188,7 +188,11 @@ mod tests {
     #[test]
     fn cuts_a_huge_file_and_replaces_invalid_utf8() {
         let dir = temp_dir();
-        fs::write(dir.join("big.md"), vec![b'a'; (MAX_READ_BYTES as usize) + 10]).unwrap();
+        fs::write(
+            dir.join("big.md"),
+            vec![b'a'; (MAX_READ_BYTES as usize) + 10],
+        )
+        .unwrap();
         fs::write(dir.join("bin.md"), [b'a', 0xff, b'b']).unwrap();
         let big = read_dropped(&dir.join("big.md")).unwrap();
         assert_eq!(big.text.len() as u64, MAX_READ_BYTES);

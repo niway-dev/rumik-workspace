@@ -86,15 +86,13 @@ pub fn run() {
         })
         // Closing the window hides it: the tray stays alive, which is what makes
         // this a background-capable desktop app. Quit lives in the tray menu.
-        .on_window_event(|window, event| {
-            match event {
-                WindowEvent::CloseRequested { api, .. } => {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-                WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
-                _ => {}
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
             }
+            WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building the tauri application");
