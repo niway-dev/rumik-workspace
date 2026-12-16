@@ -14,9 +14,25 @@ export type CoercedEnvSchema = {
    */
   METERING_LOG_STREAM_SECRETS: string;
   
+  /**
+   * **METERING_OPERATOR_TOKEN** 🔐 _sensitive_  
+   * Bearer token for the operator routes of the `/v1` API: `GET /v1/operator/summary`,  
+   * `POST /v1/invoices` and `POST /v1/census`. It also reads any workspace's usage. At least 32  
+   * characters, for example `openssl rand -hex 32`; it must differ from the read token.  
+   */
+  METERING_OPERATOR_TOKEN: string;
+  
+  /**
+   * **METERING_USAGE_READ_TOKEN** 🔐 _sensitive_  
+   * Bearer token for the read-only route `GET /v1/workspaces/:wsId/usage`, held by the product backend  
+   * that renders a workspace's Usage screen. At least 32 characters; it must differ from the operator  
+   * token.  
+   */
+  METERING_USAGE_READ_TOKEN: string;
+  
 };
 
-type _CoercedEnvSchema_eb8f9061 = CoercedEnvSchema;
+type _CoercedEnvSchema_1c3f6a0b = CoercedEnvSchema;
 
 export type EnvSchemaAsStrings = {
   [Property in keyof CoercedEnvSchema]:
@@ -24,7 +40,7 @@ export type EnvSchemaAsStrings = {
       : (NonNullable<CoercedEnvSchema[Property]> extends boolean ? ('true' | 'false') : string)
 };
 
-type _EnvSchemaAsStrings_eb8f9061 = EnvSchemaAsStrings;
+type _EnvSchemaAsStrings_1c3f6a0b = EnvSchemaAsStrings;
 
 export type PublicCoercedEnvSchema = Readonly<Record<string, never>>;
 

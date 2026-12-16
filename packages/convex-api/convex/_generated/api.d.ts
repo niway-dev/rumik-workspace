@@ -62,6 +62,7 @@ import type * as lib_validators from "../lib/validators.js";
 import type * as linearImport from "../linearImport.js";
 import type * as memberPrefs from "../memberPrefs.js";
 import type * as members from "../members.js";
+import type * as meteringCensus from "../meteringCensus.js";
 import type * as model_access from "../model/access.js";
 import type * as model_agentDocs from "../model/agentDocs.js";
 import type * as model_agentIssues from "../model/agentIssues.js";
@@ -162,6 +163,7 @@ declare const fullApi: ApiFromModules<{
   linearImport: typeof linearImport;
   memberPrefs: typeof memberPrefs;
   members: typeof members;
+  meteringCensus: typeof meteringCensus;
   "model/access": typeof model_access;
   "model/agentDocs": typeof model_agentDocs;
   "model/agentIssues": typeof model_agentIssues;
