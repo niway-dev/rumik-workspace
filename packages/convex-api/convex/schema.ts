@@ -481,6 +481,35 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_root_created", ["rootId", "createdAt"]),
 
+  // An image of an issue's description (policy `asyncRule`, see `lib/policy.ts`). A row has no
+  // scope of its own: a `pending` row is its uploader's alone, an `attached` or `orphaned` row reads
+  // and writes with its root, so a move between teams rewrites nothing. The bytes live in Convex
+  // file storage and are served only through the signed route `/files/v1/<id>`.
+  attachments: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: rootKindValidator,
+    rootId: v.string(),
+    storageId: v.id("_storage"),
+    /** The type detected from the stored bytes (PNG, JPEG, GIF or WebP), never the client's header. */
+    contentType: v.string(),
+    size: v.number(),
+    /** Base64 SHA-256 of the bytes, as Convex stores it in `_storage`. */
+    sha256: v.string(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    uploadedBy: actorValidator,
+    state: v.union(v.literal("pending"), v.literal("attached"), v.literal("orphaned")),
+    createdAt: v.number(),
+    attachedAt: v.optional(v.number()),
+    orphanedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_root", ["rootId"])
+    .index("by_state_created", ["state", "createdAt"])
+    .index("by_state_orphaned", ["state", "orphanedAt"])
+    .index("by_storage_id", ["storageId"]),
+
   externalIdentities: defineTable({
     ...rootFields,
     memberId: v.string(),

@@ -4,6 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWrite, requireWrite } from "../lib/policy";
+import { claimAttachments, orphanUnreferenced } from "./attachments";
 import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
@@ -335,6 +336,8 @@ export async function saveBody(
     throw appError("CONFLICT", "The description changed", { currentRev });
   }
 
+  // Claim before committing: a refused image leaves the body and the attachment rows untouched.
+  const referenced = await claimAttachments(ctx, access, input, input.content);
   const { rev } = await commitBody(
     ctx,
     { workspaceId: access.workspaceId, actor: access.actor },
@@ -348,6 +351,7 @@ export async function saveBody(
       source: access.actor.kind === "agent" ? "agent" : "save",
     },
   );
+  if (input.rootKind === "issue") await orphanUnreferenced(ctx, input.rootId, referenced);
   return { rev };
 }
 

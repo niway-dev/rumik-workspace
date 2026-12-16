@@ -150,9 +150,21 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "sync:syncPull": "content",
   "sync:bootstrapScope": "content",
   "sync:fetchRoot": "content",
+  "attachments:generateUploadUrl": "content",
+  "attachments:finalize": "content",
+  "attachments:resolveUrls": "content",
 
   // ---- model/*: governance operations, each `(ctx, access, input)` starting with
   // `requireMemberActor(access)`.
+  "model/attachments:requireUploadAccess": "content",
+  "model/attachments:generateUploadUrl": "content",
+  "model/attachments:checkUpload": "content",
+  "model/attachments:rejectUpload": "content",
+  "model/attachments:commitUpload": "content",
+  "model/attachments:resolveUrls": "content",
+  "model/attachments:collectImageSources": "content",
+  "model/attachments:claimAttachments": "content",
+  "model/attachments:orphanUnreferenced": "content",
   "model/agents:createAgent": "governance",
   "model/agents:listAgents": "governance",
   "model/agents:archiveAgent": "governance",

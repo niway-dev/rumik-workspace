@@ -17,6 +17,7 @@ import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
 import { requireTrialIssueQuota } from "../lib/trialQuotas";
+import { claimAttachments } from "./attachments";
 import { commitBody, parseDescriptionJson } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
@@ -361,6 +362,13 @@ export async function applyIssueCreate(
   if (descriptionJson !== undefined) {
     const root = await ctx.db.get(insertedId);
     if (root === null) throw appError("INTERNAL", "The issue was not written");
+    // Every image the description names is claimed by this issue, so a failure rolls the create back.
+    await claimAttachments(
+      ctx,
+      access,
+      { rootKind: "issue", rootId: input.issueId },
+      JSON.parse(descriptionJson),
+    );
     // The body rides under a derived operation id (the create already holds `meta.operationId`),
     // with the create's source and delegator, so its `pointer` follows the `create` in this scope.
     await commitBody(ctx, { workspaceId: access.workspaceId, actor: meta.actor }, "issue", root, {
