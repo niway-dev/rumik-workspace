@@ -55,6 +55,19 @@ export async function insertDefaultRules(
   return rules.length;
 }
 
+/** Has the team ever had an automation rule? An archived one counts: switching them all off is kept. */
+export async function teamHasHadRules(
+  db: GenericDatabaseWriter<DataModel>,
+  workspaceId: string,
+  teamId: string,
+): Promise<boolean> {
+  const row = await db
+    .query("automationRules")
+    .withIndex("by_ws_team", (q) => q.eq("workspaceId", workspaceId).eq("teamId", teamId))
+    .first();
+  return row !== null;
+}
+
 /** Does the team have any live automation rule? */
 export async function teamHasRules(
   db: GenericDatabaseWriter<DataModel>,

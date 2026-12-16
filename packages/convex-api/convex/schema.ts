@@ -671,7 +671,8 @@ export default defineSchema({
     evaluatedAt: v.number(),
   })
     .index("by_ws_issue_rule", ["workspaceId", "issueId", "ruleId"])
-    .index("by_ws_issue", ["workspaceId", "issueId"]),
+    .index("by_ws_issue", ["workspaceId", "issueId"])
+    .index("by_ws_rule", ["workspaceId", "ruleId"]),
 
   /** Server-only webhook inbox, deduplicated by delivery id. Skipped events are never inserted. */
   externalEvents: defineTable({

@@ -10,6 +10,8 @@ import { loadIssue } from "./issues";
 import type { ReadCtx } from "./shared";
 
 type RuleWriteCtx = { db: GenericDatabaseWriter<DataModel> };
+/** Edits and archives also reach the server-owned edge memory, which only `ctx.sys.db` can touch. */
+type RuleEditCtx = RuleWriteCtx & { sys: { db: GenericDatabaseWriter<DataModel> } };
 type Rule = Doc<"automationRules">;
 type Action = Rule["action"];
 
@@ -236,9 +238,21 @@ export async function createRule(
   return { ruleId: id };
 }
 
+/**
+ * Forgets what a rule last decided for every issue, so an edited, re-enabled or archived rule is
+ * judged afresh instead of being held back by a target it computed under its old definition.
+ */
+async function resetRuleState(ctx: RuleEditCtx, access: Access, ruleId: string): Promise<void> {
+  const rows = await ctx.sys.db
+    .query("ruleEvaluationState")
+    .withIndex("by_ws_rule", (q) => q.eq("workspaceId", access.workspaceId).eq("ruleId", ruleId))
+    .collect();
+  for (const row of rows) await ctx.sys.db.delete(row._id);
+}
+
 /** Admin or the team's lead: edits a rule. `null` clears the repository or the branch filter. */
 export async function updateRule(
-  ctx: RuleWriteCtx,
+  ctx: RuleEditCtx,
   access: Access,
   input: { ruleId?: string; patch?: RuleInput },
 ): Promise<null> {
@@ -256,18 +270,20 @@ export async function updateRule(
     ...(patch.position !== undefined && { position: validatePosition(patch.position) }),
     updatedAt: Date.now(),
   });
+  await resetRuleState(ctx, access, rule.id);
   return null;
 }
 
 /** Admin or the team's lead: retires a rule. */
 export async function archiveRule(
-  ctx: RuleWriteCtx,
+  ctx: RuleEditCtx,
   access: Access,
   input: { ruleId?: string },
 ): Promise<null> {
   requireMemberActor(access);
   const rule = await loadRule(ctx, access, input?.ruleId);
   await ctx.db.patch(rule._id, { archivedAt: Date.now(), updatedAt: Date.now() });
+  await resetRuleState(ctx, access, rule.id);
   return null;
 }
 

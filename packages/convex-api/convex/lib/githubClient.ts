@@ -19,7 +19,9 @@ export const GITHUB_API_BASE = "https://api.github.com";
 /** A cached installation token is dropped this long before GitHub expires it. */
 export const TOKEN_EXPIRY_BUFFER_MS = 5 * 60_000;
 const MAX_REPO_PAGES = 10;
-const MAX_REVIEW_PAGES = 5;
+/** Reviews are read oldest first; the newest `REVIEW_WINDOW` decide the state, so the rest is dropped. */
+const REVIEW_WINDOW = 500;
+const MAX_REVIEW_PAGES = 30;
 const MAX_USER_INSTALLATION_PAGES = 5;
 const GITHUB_WEB_BASE = "https://github.com";
 
@@ -342,7 +344,8 @@ export function createGitHubClient(config: GitHubClientConfig) {
         reviews.push(...((await response.json()) as GitHubReview[]));
         next = nextLink(response.headers.get("link"));
       }
-      return reviews;
+      // GitHub lists oldest first: when there are more than the window, it is the oldest that go.
+      return reviews.slice(-REVIEW_WINDOW);
     });
   }
 

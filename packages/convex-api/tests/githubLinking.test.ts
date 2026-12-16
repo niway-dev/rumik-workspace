@@ -756,16 +756,138 @@ describe("AC11: the default rules move an issue forward and never back", () => {
   });
 });
 
+describe("rule edits and opt-outs", () => {
+  it("a rule that was disabled and enabled again is judged afresh", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const title = `${a.key} work`;
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+    const rules = await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA });
+    const anyOpen = rules.find((rule) => rule.trigger === "any_open")!;
+    await h.olivia.mutation(api.github.updateRule, {
+      ...h.w,
+      ruleId: anyOpen.id,
+      patch: { enabled: false },
+    });
+    await h.olivia.mutation(api.github.updateRule, {
+      ...h.w,
+      ruleId: anyOpen.id,
+      patch: { enabled: true },
+    });
+    await h.olivia.mutation(api.issues.updateIssue, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueId: a.issueId,
+      patch: { statusId: h.byName("Todo") },
+    });
+    putPr(makePr(7, { title }));
+    await process(h, 7, "pull_request", "edited");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+  });
+
+  it("linking another repository does not bring back rules a manager archived", async () => {
+    const h = await seed();
+    const rules = await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA });
+    for (const rule of rules) {
+      await h.olivia.mutation(api.github.archiveRule, { ...h.w, ruleId: rule.id });
+    }
+    await h.t.run((ctx) =>
+      ctx.db.insert("installationRepos", {
+        workspaceId: h.s.workspaceId,
+        installationLogicalId: h.installationLogicalId,
+        repoExternalId: "4343",
+        repoFullName: "acme/other",
+        defaultBranch: "main",
+        isPrivate: true,
+        syncedAt: Date.now(),
+      }),
+    );
+    await h.olivia.mutation(api.github.linkRepo, {
+      ...h.w,
+      teamId: h.s.teamA,
+      repoExternalId: "4343",
+    });
+    expect(await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA })).toEqual([]);
+  });
+
+  it("a move is not recorded on behalf of an author who cannot read the issue's team", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    await h.t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query("teamMembers")
+        .withIndex("by_ws_member", (q) =>
+          q.eq("workspaceId", h.s.workspaceId).eq("memberId", h.s.alice.memberId),
+        )
+        .collect();
+      for (const row of rows.filter((r) => r.teamId === h.s.teamA)) {
+        await ctx.db.patch(row._id, { archivedAt: Date.now() });
+      }
+    });
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    const move = (await h.t.run((ctx) => ctx.db.query("operations").collect())).find(
+      (op) => op.source === "integration",
+    );
+    expect(move).toBeDefined();
+    expect(move?.onBehalfOf).toBeUndefined();
+  });
+
+  it("reads past five pages of reviews, so the newest verdict counts", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const page = (n: number) =>
+      n < 6
+        ? Array.from({ length: 100 }, (_, i) => ({
+            id: n * 1000 + i,
+            user: { id: 70 + n, login: `r${n}` },
+            state: "COMMENTED",
+            submitted_at: new Date(Date.UTC(2026, 0, 1, 0, n, i)).toISOString(),
+          }))
+        : [
+            {
+              id: 99_999,
+              user: { id: 90, login: "late" },
+              state: "CHANGES_REQUESTED",
+              submitted_at: new Date(Date.UTC(2026, 0, 1, 1)).toISOString(),
+            },
+          ];
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (url.pathname === `/repositories/${REPO_ID}/pulls/7/reviews`) {
+          const n = Number(url.searchParams.get("page") ?? "1");
+          const next = `https://api.github.com/repositories/${REPO_ID}/pulls/7/reviews?per_page=100&page=${n + 1}`;
+          return json(page(n), 200, n < 6 ? { link: `<${next}>; rel="next"` } : {});
+        }
+        return real(input, init);
+      }),
+    );
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    expect((await activeLinks(h))[0]?.reviewState).toBe("changes_requested");
+  });
+});
+
 // ---- AC12: scope and trust ----------------------------------------------------------------------
 
 describe("AC12: only linked repositories and trusted authors fire rules", () => {
   it("a repository the team did not link fires nothing", async () => {
     const h = await seed();
+    // Team B has the default rules but never linked the repository.
+    await h.olivia.mutation(api.github.seedDefaultRules, { ...h.w, teamId: h.s.teamB });
+    expect(
+      (await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamB })).length,
+    ).toBeGreaterThan(0);
     const b = await createIssue(h, "In B", h.s.teamB);
     const backlog = await statusOf(h, b.issueId);
     putPr(makePr(7, { title: `${b.key} work` }));
     await process(h, 7);
-    // The link exists, but team B has no repository link or rules.
+    expect(await activeLinks(h)).toHaveLength(1);
     expect(await statusOf(h, b.issueId)).toBe(backlog);
   });
 

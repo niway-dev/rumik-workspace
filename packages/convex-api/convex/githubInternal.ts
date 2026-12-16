@@ -511,7 +511,7 @@ export const applyInstallationState = internalMutation({
 /**
  * Hands every `processing` row whose lease expired back to `pending` and schedules it, 20 at a time
  * (the cron runs again in 10 minutes). The crashed run was counted by `claimEvent`, so a row that
- * has used its five attempts is `failed` for good instead of looping.
+ * has used its six attempts is `failed` for good instead of looping.
  */
 export const sweepStuckEvents = internalMutation({
   args: {},

@@ -3,7 +3,7 @@ import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import { insertDefaultRules, teamHasRules } from "../lib/githubDefaultRules";
+import { insertDefaultRules, teamHasHadRules } from "../lib/githubDefaultRules";
 import { currentInstallation } from "../lib/githubInstallations";
 import { rateLimit } from "../lib/rateLimits";
 import type { Access, Sys } from "../lib/guard";
@@ -166,8 +166,9 @@ export async function linkRepo(
     createdAt: now,
     updatedAt: now,
   });
-  // A team's first repository starts it with the default rules, so linking is enough to get status automation.
-  if (!(await teamHasRules(ctx.db, access.workspaceId, team.id))) {
+  // A team's first repository starts it with the default rules, so linking is enough to get status
+  // automation. A team that archived its rules on purpose does not get them back.
+  if (!(await teamHasHadRules(ctx.db, access.workspaceId, team.id))) {
     await insertDefaultRules(ctx.db, {
       workspaceId: access.workspaceId,
       teamId: team.id,

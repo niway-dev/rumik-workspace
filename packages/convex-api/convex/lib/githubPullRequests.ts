@@ -164,7 +164,7 @@ async function upsertRuleState(
 
 /**
  * Re-evaluates the automation rules of one issue and applies the move, if any. Returns whether the
- * issue moved. `authorMemberId` is the delegating person recorded on the operation.
+ * issue moved. `authorMemberId` is the delegating person recorded on the operation, when they can read the issue's team.
  */
 async function evaluateIssue(
   db: Db,
@@ -257,13 +257,20 @@ async function evaluateIssue(
     patch.canceledAt = canceledAt ?? null;
   }
   await db.patch(issue._id, { ...set, rev, updatedAt: now });
+  // The delegator is recorded only when that person can read the issue's team: a pull request in a
+  // repository the team linked can name an issue of a team its author does not belong to.
+  const onBehalfOf =
+    authorMemberId !== null &&
+    (await isActiveTeamMember(db, workspaceId, authorMemberId, issue.teamId))
+      ? authorMemberId
+      : null;
   await appendOperationWith(
     db,
     workspaceId,
     { kind: "integration", id: "github" },
     {
       source: "integration",
-      ...(authorMemberId === null ? {} : { onBehalfOf: { kind: "member", id: authorMemberId } }),
+      ...(onBehalfOf === null ? {} : { onBehalfOf: { kind: "member", id: onBehalfOf } }),
       ruleId: result.winningRuleId,
       kind: "update",
       scopeKey: issue.scopeKey as ScopeKey,
