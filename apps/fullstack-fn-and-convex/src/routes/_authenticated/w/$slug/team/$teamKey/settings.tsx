@@ -19,6 +19,7 @@ import {
   Row,
   Section,
 } from "@/components/page";
+import { TeamGitHubSection } from "@/components/github/team-github-section";
 import { LabelsSection } from "@/components/team-settings/labels-section";
 import { ProjectsSection } from "@/components/team-settings/projects-section";
 import { StatusesSection } from "@/components/team-settings/statuses-section";
@@ -272,6 +273,12 @@ function TeamSettings({
           teamId={teamId}
           // Team projects need team membership: an admin outside the team reads them only.
           canManage={canManage && isMember}
+          canRead={canRead}
+        />
+        <TeamGitHubSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
           canRead={canRead}
         />
       </PageBody>

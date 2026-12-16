@@ -32,6 +32,7 @@ import {
 } from "@rumik/web-ui";
 
 import { CommentList } from "./comment-list";
+import { PullRequestsSection } from "./pull-requests-section";
 import { DescriptionEditor } from "./description-editor";
 import {
   memberName,
@@ -502,6 +503,11 @@ function PeekBody({
         issueId={issue.id}
         warm={warm}
         readOnly={readOnly}
+      />
+      <PullRequestsSection
+        workspaceId={workspaceId}
+        issueId={issue.id}
+        skip={issue.unsynced === true}
       />
       <CommentList
         workspaceId={workspaceId}

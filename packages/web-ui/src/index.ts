@@ -93,6 +93,18 @@ export type {
 } from "./components/rumik/day-view";
 export { IssueDateFields } from "./components/rumik/issue-date-fields";
 export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
+export {
+  PullRequestLinksSection,
+  isSafePullRequestUrl,
+} from "./components/rumik/pull-request-links-section";
+export type {
+  PullRequestLinkItem,
+  PullRequestLinksLabelOverrides,
+  PullRequestLinksLabels,
+  PullRequestLinksSectionProps,
+  PullRequestReviewState,
+  PullRequestState,
+} from "./components/rumik/pull-request-links-section";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
 export { ViewSwitcher } from "./components/rumik/view-switcher";

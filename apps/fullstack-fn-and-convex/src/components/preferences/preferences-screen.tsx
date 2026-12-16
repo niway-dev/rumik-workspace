@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { deviceTimeZone, useAutoStartOnBranchCopy, useMemberPrefs } from "@rumik/sync-react";
 import { PageHeader, PreferencesForm } from "@rumik/web-ui";
@@ -5,7 +6,7 @@ import { PageHeader, PreferencesForm } from "@rumik/web-ui";
 import { PageBody } from "@/components/page";
 
 /** The preferences screen every member can open (unlike Settings, which is for admins). */
-export function PreferencesScreen() {
+export function PreferencesScreen({ children }: { children?: ReactNode }) {
   const prefs = useMemberPrefs();
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   return (
@@ -34,6 +35,7 @@ export function PreferencesScreen() {
           }}
           onAutoStartChange={setAutoStart}
         />
+        {children}
       </PageBody>
     </>
   );
