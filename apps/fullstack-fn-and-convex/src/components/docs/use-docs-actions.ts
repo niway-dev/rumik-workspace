@@ -23,6 +23,7 @@ export type DocPatch = {
  */
 export function useDocsActions(workspaceId: string) {
   const createDoc = useMutation(api.docs.createDoc);
+  const createDocWithBody = useMutation(api.docs.createDocWithBody);
   const updateDoc = useMutation(api.docs.updateDoc);
   const publishDoc = useMutation(api.docs.publishDoc);
   const createFolder = useMutation(api.docFolders.createDocFolder);
@@ -71,6 +72,23 @@ export function useDocsActions(workspaceId: string) {
       },
       /** The doc an intent created, once its response arrived (the recovery link of a failed insertion). */
       createdForIntent: (intentId: string) => ledger.current!.created(intentId),
+      /**
+       * One imported `.md` file: the document and its body in one mutation. The three ids come from
+       * the caller so a retry of the same file replays instead of duplicating.
+       */
+      async importDoc(input: {
+        ids: { docId: string; operationId: string; bodyOperationId: string };
+        scopeKey: string;
+        folderId?: string;
+        title: string;
+        status?: DocPatch["status"];
+        tags?: string[];
+        content: unknown;
+      }) {
+        const { ids, ...fields } = input;
+        await createDocWithBody({ workspaceId, ...ids, ...fields });
+        return ids.docId;
+      },
       async createFolder(input: { scopeKey: string; parentFolderId?: string; name: string }) {
         await createFolder({
           workspaceId,
@@ -99,6 +117,15 @@ export function useDocsActions(workspaceId: string) {
         await revokeDocGrant({ workspaceId, ...input });
       },
     }),
-    [workspaceId, createDoc, updateDoc, publishDoc, createFolder, grantToTeam, revokeDocGrant],
+    [
+      workspaceId,
+      createDoc,
+      createDocWithBody,
+      updateDoc,
+      publishDoc,
+      createFolder,
+      grantToTeam,
+      revokeDocGrant,
+    ],
   );
 }

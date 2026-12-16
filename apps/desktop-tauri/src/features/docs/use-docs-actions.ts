@@ -65,6 +65,23 @@ export function useDocsActions(workspaceId: string) {
       },
       /** The doc an intent created, once its response arrived (the recovery link of a failed insertion). */
       createdForIntent: (intentId: string) => ledger.current!.created(intentId),
+      /**
+       * One imported `.md` file: the document and its body in one mutation. The caller supplies the
+       * ids so a retry of the same file replays instead of duplicating.
+       */
+      async importDoc(input: {
+        ids: { docId: string; operationId: string; bodyOperationId: string };
+        scopeKey: string;
+        folderId?: string;
+        title: string;
+        status?: DocPatch["status"];
+        tags?: string[];
+        content: unknown;
+      }) {
+        const { ids, ...fields } = input;
+        await client.mutation(api.docs.createDocWithBody, { workspaceId, ...ids, ...fields });
+        return ids.docId;
+      },
       async createFolder(input: { scopeKey: string; parentFolderId?: string; name: string }) {
         await client.mutation(api.docFolders.createDocFolder, {
           workspaceId,

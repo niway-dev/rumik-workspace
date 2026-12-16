@@ -20,6 +20,23 @@ export const createDoc = guardedMutation({
   handler: (ctx, args) => model.createDoc(ctx, ctx.access, args),
 });
 
+/** The `.md` import: one call creates the document and writes its first body, or neither. */
+export const createDocWithBody = guardedMutation({
+  args: {
+    operationId: v.string(),
+    bodyOperationId: v.string(),
+    docId: v.string(),
+    scopeKey: v.string(),
+    folderId: v.optional(v.string()),
+    title: v.string(),
+    icon: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    status: v.optional(docStatusValidator),
+    content: v.any(),
+  },
+  handler: (ctx, args) => model.createDocWithBody(ctx, ctx.access, args),
+});
+
 export const updateDoc = guardedMutation({
   args: {
     operationId: v.string(),

@@ -161,6 +161,8 @@ export const commands = {
    *  button does too; the renderer calls it when the last tab is closed.
    */
   hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+  /**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
+  markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
   /**
    *  Drain the `rumik://` URLs received before the renderer was listening (a cold launch from a
    *  browser redirect). Each URL is returned once.
@@ -177,6 +179,7 @@ export const commands = {
 export const events = {
   closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
   deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+  markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
   settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
@@ -233,6 +236,20 @@ export type DeepLinkReceived = {
   url: string;
 };
 
+export type DropPhase = 
+/**  Files entered the window. */
+"hover" | 
+/**  They left without dropping. */
+"leave" | 
+/**  They were dropped; `files` and the position are set. */
+"drop";
+
+/**  One dropped file. A file that is not Markdown has an empty `text` and was never opened. */
+export type DroppedFile = {
+	name: string,
+	text: string,
+};
+
 /**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */
 export type LocalBatchDto = {
   upserts?: LocalRowDto[];
@@ -258,6 +275,18 @@ export type LocalRowDto = {
  *  agree, so adding a locale there without adding it here fails `check-types`.
  */
 export type Locale = "en" | "es";
+
+/**
+ *  Emitted for every drag over the main window. `x` and `y` are physical pixels from the window's
+ *  top left, as the OS reports them; the renderer converts them to CSS pixels to hit-test its
+ *  dropzone.
+ */
+export type MarkdownDrop = {
+	phase: DropPhase,
+	files: DroppedFile[],
+	x: number | null,
+	y: number | null,
+};
 
 export type MirrorConfigDto = {
   /**  The canonical mirror folder, or `null` when the mirror is off. */

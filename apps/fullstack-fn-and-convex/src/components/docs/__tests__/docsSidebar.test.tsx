@@ -11,7 +11,7 @@ import {
 } from "../../issues/__tests__/replicaFixtures";
 
 const navigate = vi.fn();
-const createDoc = vi.fn(async () => ({}));
+const createDoc = vi.fn(async (_args?: unknown) => ({}));
 let search: Record<string, unknown> = {};
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
@@ -105,5 +105,26 @@ describe("Docs Explorer sidebar (AC9)", () => {
     fireEvent.change(await screen.findByLabelText("Filter docs"), { target: { value: "onboard" } });
     expect(await screen.findByRole("button", { name: /Onboarding/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Team runbook/ })).not.toBeInTheDocument();
+  });
+
+  it("imports a .md file as a private draft with its body in one call", async () => {
+    createDoc.mockClear();
+    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+    const input = await screen.findByLabelText("Choose Markdown files");
+    const file = new File(["---\ntitle: Imported spec\n---\n\nHello"], "spec.md");
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Import 1 to drafts" }));
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
+    const [args] = createDoc.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(args).toMatchObject({
+      workspaceId: "w1",
+      scopeKey: "user:m1",
+      title: "Imported spec",
+      content: { type: "doc" },
+    });
+    expect(typeof args.bodyOperationId).toBe("string");
+    expect(args.bodyOperationId).not.toBe(args.operationId);
   });
 });
