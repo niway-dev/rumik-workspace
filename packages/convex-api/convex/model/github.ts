@@ -343,12 +343,14 @@ const text = (record: Record<string, unknown>, key: string): string => {
 
 /**
  * The second step of every setup flow: the signed-in member, on the Settings page the callback
- * redirected to, hands back the `state` and GitHub's verified result is committed. It commits only
- * for the very user, member and workspace the state was minted for, so a forged link that makes a
- * teammate's browser finish an attacker's flow commits nothing: the teammate's session is refused
- * and the state is left for its rightful owner (a thrown error rolls back, so a "burn on mismatch"
- * would not survive anyway). The state is single-use: success stamps `consumedAt` and wipes the
- * parked result.
+ * redirected to, hands back the confirmation token and GitHub's verified result is committed. The
+ * token is not the `state` that started the flow (whoever started it knows that one, and may have
+ * handed the GitHub URL to someone else): the callback replaced it with a fresh one that only the
+ * browser it redirected learns. So a link forged to make a victim finish an attacker's flow leaves
+ * the attacker with nothing to confirm, and the victim's own session is refused (`FORBIDDEN`) since
+ * it is not the user the flow was minted for. A refusal leaves the token intact (a thrown error
+ * rolls back, so "burn on mismatch" would not survive anyway). Single use: success stamps
+ * `consumedAt` and wipes the parked result.
  */
 export async function confirmFlow(
   ctx: GitHubWriteCtx,

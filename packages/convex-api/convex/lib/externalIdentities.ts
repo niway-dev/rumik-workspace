@@ -85,6 +85,8 @@ export async function upsertExternalIdentity(
         field: "githubAccount",
       });
     }
+    // A removed member's row must not shadow the new holder: free the account before it is taken.
+    await archiveRow(db, sysDb, access, holder);
   }
 
   const mine = await liveIdentities(db, access);

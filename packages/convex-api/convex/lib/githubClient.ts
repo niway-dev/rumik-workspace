@@ -314,7 +314,8 @@ export type ManifestConversion = {
 };
 
 /** The code GitHub puts on the manifest redirect: it is placed in a URL path, so only its alphabet passes. */
-export const isManifestCode = (code: string): boolean => /^[A-Za-z0-9_.-]{1,200}$/.test(code);
+export const isManifestCode = (code: string): boolean =>
+  /^[A-Za-z0-9_.-]{1,200}$/.test(code) && code !== "." && code !== "..";
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value !== "";

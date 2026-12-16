@@ -22,6 +22,8 @@ export function validateReturnPath(path: unknown): path is string {
   if (typeof path !== "string" || path.length > MAX_RETURN_PATH_LENGTH) return false;
   if (!path.startsWith("/w/")) return false;
   if (path.includes("//") || path.includes("\\")) return false;
+  // `/w/../x` resolves out of `/w/`: judge the path as a URL would resolve it.
+  if (!new URL(path, "https://site.invalid").pathname.startsWith("/w/")) return false;
   // oxlint-disable-next-line no-control-regex -- the control characters are what this rejects
   return !/[\s\u0000-\u001f\u007f]/.test(path);
 }
@@ -124,6 +126,10 @@ export function buildConfirmRedirect(
   const site = new URL(trimSlashes(siteUrl));
   const target = new URL(returnPath, site);
   if (target.origin !== site.origin) throw new Error("returnPath leaves the site origin");
+  if (!target.pathname.startsWith("/w/")) throw new Error("returnPath leaves /w/");
+  // A stored path that already carries one of the two outcome parameters must not keep it.
+  target.searchParams.delete("github_confirm");
+  target.searchParams.delete("github_error");
   for (const [name, value] of Object.entries(params)) target.searchParams.set(name, value);
   return target.toString();
 }

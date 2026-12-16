@@ -11,7 +11,12 @@ import {
 } from "./githubCrypto";
 import { deploymentEnv } from "./githubEnv";
 import { loadGitHubRuntime } from "./githubRuntime";
-import { buildConfirmRedirect, isOAuthStateShape, oauthCallbackUrl } from "./githubSetup";
+import {
+  buildConfirmRedirect,
+  isOAuthStateShape,
+  mintOAuthState,
+  oauthCallbackUrl,
+} from "./githubSetup";
 import { MAX_WEBHOOK_BODY_BYTES, classifyWebhook } from "./githubWebhook";
 import { hashToken } from "./tokens";
 
@@ -180,13 +185,15 @@ export const manifestCallbackHandler = httpAction(async (ctx, request) => {
   } catch {
     return callbackOutcome(open, { github_error: "encryption_unavailable" });
   }
+  const confirm = await mintOAuthState();
   const completed = await ctx.runMutation(internal.githubInternal.completeOAuthCallback, {
     stateHash,
+    confirmHash: confirm.hash,
     kinds,
     pendingResult,
   });
   if (!completed) return invalidRequest();
-  return callbackOutcome(open, { github_confirm: state });
+  return callbackOutcome(open, { github_confirm: confirm.token });
 });
 
 /**
@@ -199,9 +206,8 @@ export const manifestCallbackHandler = httpAction(async (ctx, request) => {
  */
 export const oauthCallbackHandler = httpAction(async (ctx, request) => {
   const url = new URL(request.url);
-  const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  if (code === null || !isOAuthStateShape(state)) return invalidRequest();
+  if (!isOAuthStateShape(state)) return invalidRequest();
   const stateHash = await hashToken(state);
   const kinds = ["install" as const, "user_oauth" as const];
   const open = await ctx.runQuery(internal.githubInternal.getOAuthStateForCallback, {
@@ -209,6 +215,29 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
     kinds,
   });
   if (open === null) return invalidRequest();
+
+  // A cancelled authorization (`error=access_denied`) or a request to an org owner
+  // (`setup_action=request`) arrives without a code: send the browser back with a reason.
+  const code = url.searchParams.get("code");
+  if (code === null || url.searchParams.has("error")) {
+    return callbackOutcome(open, {
+      github_error:
+        url.searchParams.get("setup_action") === "request"
+          ? "setup_action_unsupported"
+          : "oauth_exchange_failed",
+    });
+  }
+  // The installation parameters are checked before the one-time code is spent.
+  const installationId = url.searchParams.get("installation_id") ?? "";
+  if (open.kind === "install") {
+    const setupAction = url.searchParams.get("setup_action") ?? "";
+    if (!/^\d{1,20}$/.test(installationId)) {
+      return callbackOutcome(open, { github_error: "installation_unavailable" });
+    }
+    if (setupAction !== "install" && setupAction !== "update") {
+      return callbackOutcome(open, { github_error: "setup_action_unsupported" });
+    }
+  }
 
   const runtime = await loadGitHubRuntime(ctx);
   if (runtime.status !== "ok") return callbackOutcome(open, { github_error: "not_configured" });
@@ -228,14 +257,7 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
   let pendingResult: Record<string, string>;
   try {
     if (open.kind === "install") {
-      const installationId = url.searchParams.get("installation_id") ?? "";
       const setupAction = url.searchParams.get("setup_action") ?? "";
-      if (!/^\d{1,20}$/.test(installationId)) {
-        return callbackOutcome(open, { github_error: "installation_unavailable" });
-      }
-      if (setupAction !== "install" && setupAction !== "update") {
-        return callbackOutcome(open, { github_error: "setup_action_unsupported" });
-      }
       // The user must reach this installation themselves: a forged `installation_id` in the URL
       // proves nothing, the user token does.
       const reachable = await runtime.client.listUserInstallationIds(userToken);
@@ -246,6 +268,8 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
       const accountType = installation.account?.type;
       if (
         typeof installation.account?.login !== "string" ||
+        installation.account.login === "" ||
+        typeof installation.suspended_at === "string" ||
         (accountType !== "Organization" && accountType !== "User")
       ) {
         return callbackOutcome(open, { github_error: "installation_unavailable" });
@@ -267,13 +291,15 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
     return callbackOutcome(open, { github_error: "github_unavailable" });
   }
 
+  const confirm = await mintOAuthState();
   const completed = await ctx.runMutation(internal.githubInternal.completeOAuthCallback, {
     stateHash,
+    confirmHash: confirm.hash,
     kinds,
     pendingResult,
   });
   if (!completed) return invalidRequest();
-  return callbackOutcome(open, { github_confirm: state });
+  return callbackOutcome(open, { github_confirm: confirm.token });
 });
 
 const HANDLERS: Record<string, ReturnType<typeof httpAction>> = {

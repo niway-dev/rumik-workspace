@@ -232,10 +232,20 @@ export const getOAuthStateForCallback = internalQuery({
  * Stamps the callback's GitHub-verified result on the state and marks the callback done, once. The
  * result holds ids and logins (and, for a Manifest App, encrypted secrets), never a user token.
  * `false` when the state is no longer open: two concurrent callbacks cannot both complete it.
+ *
+ * The row is re-keyed to `confirmHash`: the `state` that started the flow is known to whoever
+ * started it (it sits in the GitHub URL they may have handed to someone else), so it can never be
+ * the credential that commits the result. Only the browser the callback redirects to learns the
+ * confirmation token, and `state` itself is dead from here on.
  */
 export const completeOAuthCallback = internalMutation({
-  args: { stateHash: v.string(), kinds: v.array(oauthKind), pendingResult: v.any() },
-  handler: async (ctx, { stateHash, kinds, pendingResult }): Promise<boolean> => {
+  args: {
+    stateHash: v.string(),
+    confirmHash: v.string(),
+    kinds: v.array(oauthKind),
+    pendingResult: v.any(),
+  },
+  handler: async (ctx, { stateHash, confirmHash, kinds, pendingResult }): Promise<boolean> => {
     const row = await ctx.db
       .query("githubOAuthStates")
       .withIndex("by_state_hash", (q) => q.eq("stateHash", stateHash))
@@ -250,7 +260,11 @@ export const completeOAuthCallback = internalMutation({
     ) {
       return false;
     }
-    await ctx.db.patch(row._id, { pendingResult, callbackCompletedAt: now });
+    await ctx.db.patch(row._id, {
+      stateHash: confirmHash,
+      pendingResult,
+      callbackCompletedAt: now,
+    });
     return true;
   },
 });
@@ -282,7 +296,7 @@ export const getInstallationForSync = internalQuery({
       .query("githubInstallations")
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
       .first();
-    if (row === null || row.status === "removed") return null;
+    if (row === null || row.status === "removed" || row.status === "suspended") return null;
     return { installationId: row.installationId, workspaceId: row.workspaceId };
   },
 });
@@ -355,7 +369,7 @@ export const markInstallationDegraded = internalMutation({
       .query("githubInstallations")
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
       .first();
-    if (row === null || row.status === "removed") return;
+    if (row === null || row.status === "removed" || row.status === "suspended") return;
     await ctx.db.patch(row._id, {
       status: "degraded",
       statusMessage: message.slice(0, 200),

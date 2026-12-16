@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isManifestCode } from "../convex/lib/githubClient";
 import {
   GitHubApiError,
   RETRY_BACKOFF_MS,
@@ -360,5 +361,14 @@ describe("failure classification", () => {
     expect(nextLink(null)).toBeNull();
     expect(nextLink('<https://a/1>; rel="prev", <https://a/3>; rel="next"')).toBe("https://a/3");
     expect(nextLink('<https://a/1>; rel="prev"')).toBeNull();
+  });
+});
+
+describe("isManifestCode", () => {
+  it("accepts a code alphabet and refuses dot segments that would climb the URL path", () => {
+    expect(isManifestCode("a1B2_c-d.e")).toBe(true);
+    for (const code of ["", ".", "..", "a/b", "a b", "x".repeat(201)]) {
+      expect(isManifestCode(code)).toBe(false);
+    }
   });
 });

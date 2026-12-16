@@ -132,6 +132,27 @@ describe("buildManifest", () => {
   });
 });
 
+describe("returnPath hardening", () => {
+  it("refuses a path that resolves out of /w/", () => {
+    expect(validateReturnPath("/w/../api/auth/sign-out")).toBe(false);
+    expect(validateReturnPath("/w/%2e%2e/x")).toBe(false);
+    expect(validateReturnPath("/w/a/../../b")).toBe(false);
+    expect(validateReturnPath("/w/a/../b")).toBe(true); // still inside /w/
+  });
+
+  it("drops an outcome parameter the stored path already carries", () => {
+    const url = buildConfirmRedirect(
+      "https://app.example.com",
+      "/w/rumik/settings?github_error=x&github_confirm=old&tab=github",
+      { github_confirm: "fresh" },
+    );
+    const params = new URL(url).searchParams;
+    expect(params.getAll("github_confirm")).toEqual(["fresh"]);
+    expect(params.has("github_error")).toBe(false);
+    expect(params.get("tab")).toBe("github");
+  });
+});
+
 describe("buildConfirmRedirect", () => {
   it("lands on the return path of the site with the state as github_confirm", () => {
     const url = buildConfirmRedirect("https://app.example.com", "/w/rumik/settings?tab=github", {

@@ -13,8 +13,8 @@ authComponent.registerRoutes(http, createAuth, { cors: true });
 // platform auth: the bearer is an `rmk_` key, resolved by the internal handler.
 for (const route of AGENT_ROUTES) agentRoute(http, route);
 
-// The GitHub integration: `POST /webhooks/github` (HMAC-authenticated; the Manifest Flow and OAuth
-// callbacks join in Layer 9b.2). No CORS, no platform auth.
+// The GitHub integration: `POST /webhooks/github` (HMAC-authenticated) and the two setup callbacks
+// (authenticated by a single-use state). No CORS, no platform auth.
 for (const route of GITHUB_ROUTES) githubRoute(http, route);
 
 export default http;

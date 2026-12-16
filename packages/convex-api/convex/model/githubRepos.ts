@@ -113,13 +113,15 @@ export async function linkRepo(
   const installation = await currentInstallation(ctx.db, access.workspaceId);
   if (installation === null)
     throw appError("NOT_FOUND", "No GitHub installation in this workspace");
-  const cached = await ctx.sys.db
-    .query("installationRepos")
-    .withIndex("by_ws_repo", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("repoExternalId", input.repoExternalId!),
-    )
-    .first();
-  if (cached === null || cached.installationLogicalId !== installation.id) {
+  const cached = (
+    await ctx.sys.db
+      .query("installationRepos")
+      .withIndex("by_ws_repo", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("repoExternalId", input.repoExternalId!),
+      )
+      .collect()
+  ).find((row) => row.installationLogicalId === installation.id);
+  if (cached === undefined) {
     throw appError("VALIDATION", "This repository is not available to the GitHub installation", {
       field: "repoExternalId",
     });
