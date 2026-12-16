@@ -187,6 +187,8 @@ export type DocsExplorerSidebarProps = {
   onNewDoc(target: { scopeKey: string; folderId?: string }): void;
   /** `+ Folder` in a section or inside a folder. */
   onNewFolder(target: { scopeKey: string; parentFolderId?: string }): void;
+  /** Opens the `.md` import. Optional: without it the `Import` button is not drawn. */
+  onImport?(): void;
   /** Extra rows above the trees (the host's own). */
   children?: ReactNode;
 };
@@ -292,6 +294,7 @@ export function DocsExplorerSidebar({
   onSelectDoc,
   onNewDoc,
   onNewFolder,
+  onImport,
   children,
 }: DocsExplorerSidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -393,6 +396,11 @@ export function DocsExplorerSidebar({
         >
           + Doc
         </Button>
+        {onImport === undefined ? null : (
+          <Button size="xs" variant="outline" onClick={onImport}>
+            Import
+          </Button>
+        )}
       </div>
       {children}
       <div {...stylex.props(styles.body)}>

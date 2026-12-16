@@ -78,6 +78,17 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onCompactChange).toHaveBeenCalledWith(true);
   });
 
+  it("draws the Import button only when the host handles it", () => {
+    const props = sidebar();
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    cleanup();
+    const onImport = vi.fn();
+    sidebar({ onImport });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(props.onNewDoc).not.toHaveBeenCalled();
+  });
+
   it("opens a doc, collapses a folder and creates in a section", () => {
     const props = sidebar();
     fireEvent.click(screen.getByRole("button", { name: /Onboarding/ }));
