@@ -3,6 +3,8 @@
   "name": "rumik-metering-worker",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-11",
+  // Varlock's runtime imports node:crypto.
+  "compatibility_flags": ["nodejs_compat"],
   // No `vars` block and no `.dev.vars` file, ever: Varlock reads the schema and delivers the
   // values (docs/features/env-config.md). Deploy with `varlock-wrangler deploy`.
   "workers_dev": false,
