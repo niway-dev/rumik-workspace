@@ -5,13 +5,18 @@ const HOUR = 60 * MINUTE;
 
 /**
  * Named limits for `convex-helpers/server/rateLimit`; the `rateLimits` table is `serverOnly`.
- * `agentKeyWrites`: one token bucket per agent key (pass the key's logical id as `key`), 60 writes
- * a minute with a capacity of 60. Reads are not limited.
- * `invitationCreates`: one token bucket per workspace (pass the workspace id as `key`), a burst of 20
- * invitations that refills 30 an hour, so a compromised admin cannot use the deployment's outbound
- * email quota as a spam relay.
+ * - `agentKeyWrites`: per agent key (`agentKey.id`), 60 writes/min, capacity 60. Reads are not limited.
+ * - `invitationCreates`: per workspace (`workspaceId`), burst 20, refills 30/hour, protecting outbound email.
+ * - `workspaceCreates`: per user (`identity.tokenIdentifier`), burst 5, refills 5/hour.
+ * - `bodySaves`: per actor in a workspace (`${workspaceId}:${actor.id}`), burst 60, refills 60/min.
+ * - `commentCreates`: per actor in a workspace (`${workspaceId}:${actor.id}`), burst 20, refills 30/min.
+ * - `testEmailSends`: per workspace (`workspaceId`), burst 3, refills 5/hour, protecting outbound email.
  */
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   invitationCreates: { kind: "token bucket", rate: 30, period: HOUR, capacity: 20 },
+  workspaceCreates: { kind: "token bucket", rate: 5, period: HOUR, capacity: 5 },
+  bodySaves: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
+  commentCreates: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 20 },
+  testEmailSends: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
 });

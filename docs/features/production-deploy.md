@@ -41,6 +41,23 @@ Scope is the root product only (web app and Convex). The desktop app is released
 
 Every variable and secret the deploy reads, with its Infisical folder and tag, its dev and production value or where it is set, and how to rotate it, is listed once in the [env-config inventory](env-config.md#inventory). The deploy reads none of them from Infisical: production values live in the GitHub environment `production`, the repository variables and the Convex production deployment.
 
+## Abuse protection & Cloudflare WAF rate limiting
+
+Authenticated Convex mutations enforce token-bucket limits in `packages/convex-api/convex/lib/rateLimits.ts` (`workspaceCreates` 5/hr per user, `invitationCreates` 30/hr burst 20 per workspace, `testEmailSends` 5/hr burst 3 per workspace, `bodySaves` 60/min per actor, `commentCreates` 30/min burst 20 per actor, and `agentKeyWrites` 60/min per agent key).
+
+Unauthenticated auth endpoints on `rumik.dev/api/auth/*` must be rate-limited at the Cloudflare edge (Zone `rumik.dev` → Security → WAF → Rate limiting rules) so automated sign-ups, verification-email bombing, password-reset floods, and credential stuffing are blocked before invoking the Worker or Convex / outbound email quota.
+
+Apply these four rules (characteristic: **IP**, action: **Block** with HTTP `429`):
+
+| Rule name                      | Cloudflare filter expression                                                                                                    | Threshold   | Period     | Mitigation timeout |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- | ------------------ |
+| `auth-sign-up`                 | `(http.host eq "rumik.dev" and http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/auth/sign-up"))`      | 5 requests  | 10 minutes | 10 minutes         |
+| `auth-send-verification-email` | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/send-verification-email")` | 3 requests  | 10 minutes | 10 minutes         |
+| `auth-request-password-reset`  | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/request-password-reset")`  | 3 requests  | 10 minutes | 10 minutes         |
+| `auth-sign-in`                 | `(http.host eq "rumik.dev" and http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/auth/sign-in"))`      | 10 requests | 5 minutes  | 5 minutes          |
+
+> **Cloudflare Free plan note:** Cloudflare Free zones allow 1 WAF Rate Limiting rule with a fixed 10-second period and 10-second mitigation timeout. If `rumik.dev` is on the Free plan, create one consolidated rule `auth-endpoints-burst` matching `(http.host eq "rumik.dev" and http.request.method eq "POST" and (starts_with(http.request.uri.path, "/api/auth/sign-up") or http.request.uri.path eq "/api/auth/send-verification-email" or http.request.uri.path eq "/api/auth/request-password-reset" or starts_with(http.request.uri.path, "/api/auth/sign-in")))` at **5 requests / 10 seconds** per IP (action: **Block**) until upgrading to Pro for the four dedicated rules above.
+
 ## Gotchas
 
 - A release pull request merged without marking it "Ready for review" was never verified on a clean install: the deploy's own `verify` is then the first check, and it runs after the tag exists. A failed deploy leaves the tag and release in place; fix forward with a `fix:` commit, which makes release-please prepare the next patch.
