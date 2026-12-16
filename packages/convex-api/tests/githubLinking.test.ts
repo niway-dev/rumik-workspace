@@ -1,0 +1,971 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { newLogicalId } from "@rumik/domain/scope";
+import { api, internal } from "../convex/_generated/api";
+import { bytesToBase64 } from "../convex/lib/githubCrypto";
+import { MAX_ACTIVE_LINKS_PER_ISSUE } from "../convex/lib/githubPullRequests";
+import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+
+// Layer 9b.3: pull requests re-read from GitHub, linked to issues, and fed to the rule engine
+// (AC8 to AC14). GitHub is a stubbed `fetch` over a small mutable world.
+
+const SITE = "https://app.example.com";
+const REPO_ID = 42;
+const REPO_NAME = "acme/app";
+const INSTALLATION = "1001";
+
+type FakeReview = {
+  id: number;
+  user: { id: number; login: string } | null;
+  state: string;
+  submitted_at: string;
+};
+type FakePr = {
+  id: number;
+  number: number;
+  html_url: string;
+  title: string;
+  body: string | null;
+  state: "open" | "closed";
+  draft: boolean;
+  merged: boolean;
+  merged_at: string | null;
+  updated_at: string;
+  user: { id: number; login: string } | null;
+  head: { ref: string; repo: { id: number } | null };
+  base: { ref: string; repo: { id: number; full_name: string } };
+  requested_reviewers: unknown[];
+  requested_teams: unknown[];
+};
+
+type World = {
+  prs: Map<number, FakePr>;
+  reviews: Map<number, FakeReview[]>;
+  /** A status to answer with for one path, instead of the world. */
+  failing: Map<string, { status: number; headers?: Record<string, string> }>;
+  installation: { status: number; suspendedAt: string | null };
+  deliveries: { id: number; guid: string; status_code: number; delivered_at: string }[];
+  redelivered: number[];
+};
+
+let pem: string;
+let world: World;
+const requests: string[] = [];
+
+async function privateKeyPem(): Promise<string> {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign"],
+  );
+  const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  return `-----BEGIN PRIVATE KEY-----\n${bytesToBase64(der)}\n-----END PRIVATE KEY-----`;
+}
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+function stubGitHub() {
+  requests.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const method = init?.method ?? "GET";
+      requests.push(`${method} ${url.pathname}`);
+      const failure = world.failing.get(url.pathname);
+      if (failure !== undefined) return json({ message: "no" }, failure.status, failure.headers);
+      if (
+        method === "POST" &&
+        url.pathname === `/app/installations/${INSTALLATION}/access_tokens`
+      ) {
+        return json({
+          token: "ghs_token",
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      if (url.pathname === `/app/installations/${INSTALLATION}`) {
+        return world.installation.status === 200
+          ? json({ id: Number(INSTALLATION), suspended_at: world.installation.suspendedAt })
+          : json({}, world.installation.status);
+      }
+      if (url.pathname === "/app/hook/deliveries") return json(world.deliveries);
+      const redeliver = /^\/app\/hook\/deliveries\/(\d+)\/attempts$/.exec(url.pathname);
+      if (method === "POST" && redeliver !== null) {
+        world.redelivered.push(Number(redeliver[1]));
+        return json({}, 202);
+      }
+      const review = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)/reviews$`).exec(
+        url.pathname,
+      );
+      if (review !== null) return json(world.reviews.get(Number(review[1])) ?? []);
+      const pull = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)$`).exec(url.pathname);
+      if (pull !== null) {
+        const found = world.prs.get(Number(pull[1]));
+        return found === undefined ? json({}, 404) : json(found);
+      }
+      return json({}, 404);
+    }),
+  );
+}
+
+function configureEnv() {
+  vi.stubEnv("SITE_URL", SITE);
+  vi.stubEnv("CONVEX_SITE_URL", "https://x.convex.site");
+  vi.stubEnv("BETTER_AUTH_SECRET", "test-auth-secret-0123456789abcdef");
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_SLUG", "rumik-test");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", pem.replace(/\n/g, "\\n"));
+  vi.stubEnv("GITHUB_APP_WEBHOOK_SECRET", "whsec");
+  vi.stubEnv("GITHUB_APP_CLIENT_ID", "Iv1.test");
+  vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "client-secret");
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+  pem ??= await privateKeyPem();
+  world = {
+    prs: new Map(),
+    reviews: new Map(),
+    failing: new Map(),
+    installation: { status: 200, suspendedAt: null },
+    deliveries: [],
+    redelivered: [],
+  };
+  configureEnv();
+  stubGitHub();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+// ---- the world ----------------------------------------------------------------------------------
+
+const AUTHOR = { id: 501, login: "alice-gh" };
+const STRANGER = { id: 999, login: "stranger" };
+
+function makePr(number: number, over: Partial<FakePr> = {}): FakePr {
+  return {
+    id: 9000 + number,
+    number,
+    html_url: `https://github.com/${REPO_NAME}/pull/${number}`,
+    title: "Some work",
+    body: "",
+    state: "open",
+    draft: false,
+    merged: false,
+    merged_at: null,
+    updated_at: new Date(Date.now()).toISOString(),
+    user: AUTHOR,
+    head: { ref: "feature/work", repo: { id: REPO_ID } },
+    base: { ref: "main", repo: { id: REPO_ID, full_name: REPO_NAME } },
+    requested_reviewers: [],
+    requested_teams: [],
+    ...over,
+  };
+}
+
+const putPr = (pr: FakePr) => {
+  world.prs.set(pr.number, pr);
+  return pr;
+};
+
+async function seed() {
+  const t = newTest();
+  const s = await seedWorkspace(t);
+  const olivia = t.withIdentity(s.olivia.identity);
+  const alice = t.withIdentity(s.alice.identity);
+  const installationLogicalId = newLogicalId();
+  await t.run(async (ctx) => {
+    const now = Date.now();
+    await ctx.db.insert("githubInstallations", {
+      id: installationLogicalId,
+      workspaceId: s.workspaceId,
+      provider: "github",
+      installationId: INSTALLATION,
+      accountLogin: "acme",
+      accountType: "Organization",
+      status: "active",
+      installedByMemberId: s.olivia.memberId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.insert("installationRepos", {
+      workspaceId: s.workspaceId,
+      installationLogicalId,
+      repoExternalId: String(REPO_ID),
+      repoFullName: REPO_NAME,
+      defaultBranch: "main",
+      isPrivate: true,
+      syncedAt: now,
+    });
+    // Alice's verified GitHub account.
+    await ctx.db.insert("externalIdentities", {
+      id: newLogicalId(),
+      workspaceId: s.workspaceId,
+      scopeKey: "ws",
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { kind: "system", id: "system" },
+      memberId: s.alice.memberId,
+      provider: "github",
+      externalUserId: String(AUTHOR.id),
+      login: AUTHOR.login,
+    });
+  });
+  const w = { workspaceId: s.workspaceId };
+  const { repoLinkId } = await olivia.mutation(api.github.linkRepo, {
+    ...w,
+    teamId: s.teamA,
+    repoExternalId: String(REPO_ID),
+  });
+  const statuses = await olivia.query(api.statuses.listStatuses, { ...w, teamId: s.teamA });
+  const byName = (name: string) => statuses.find((status) => status.name === name)!.id;
+  const h = { t, s, w, olivia, alice, installationLogicalId, repoLinkId, byName };
+  return h;
+}
+type Harness = Awaited<ReturnType<typeof seed>>;
+
+async function createIssue(h: Harness, title = "An issue", teamId = h.s.teamA) {
+  return await h.olivia.mutation(api.issues.createIssue, {
+    ...h.w,
+    operationId: newLogicalId(),
+    issueId: newLogicalId(),
+    teamId,
+    title,
+  });
+}
+
+const issueRow = (h: Harness, issueId: string) =>
+  h.t.run(
+    async (ctx) =>
+      (await ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", issueId))
+        .first())!,
+  );
+const statusOf = async (h: Harness, issueId: string) => (await issueRow(h, issueId)).statusId;
+const linksOf = (h: Harness) => h.t.run((ctx) => ctx.db.query("pullRequestLinks").collect());
+const activeLinks = async (h: Harness) =>
+  (await linksOf(h)).filter((link) => link.unlinkedAt === undefined);
+const events = (t: TestConvex) => t.run((ctx) => ctx.db.query("externalEvents").collect());
+
+let deliverySeq = 0;
+/** Records an inbox event for the pull request and runs its handler, like a webhook delivery does. */
+async function process(h: Harness, number: number, event = "pull_request", action = "opened") {
+  vi.advanceTimersByTime(1000);
+  const eventId = await h.t.run((ctx) =>
+    ctx.db.insert("externalEvents", {
+      provider: "github",
+      deliveryId: `delivery-${++deliverySeq}`,
+      event,
+      action,
+      installationId: INSTALLATION,
+      repoExternalId: String(REPO_ID),
+      prNumber: number,
+      status: "pending",
+      attempts: 0,
+      receivedAt: Date.now(),
+    }),
+  );
+  await h.t.action(internal.githubActions.processEvent, { eventId });
+  return (await events(h.t)).find((row) => row._id === eventId)!;
+}
+
+// ---- AC8: out-of-order deliveries converge ------------------------------------------------------
+
+describe("AC8: a pull request is re-read from GitHub, so delivery order does not matter", () => {
+  it("any order of opened, review requested and merged ends on the same links and status", async () => {
+    const finals: string[] = [];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    for (const order of orders) {
+      world.prs.clear();
+      world.reviews.clear();
+      const h = await seed();
+      const issue = await createIssue(h, "Wire it up");
+      // GitHub already holds the final truth when the first delivery is handled.
+      putPr(
+        makePr(7, {
+          title: `${issue.key}: wire it up`,
+          state: "closed",
+          merged: true,
+          merged_at: new Date(Date.now()).toISOString(),
+        }),
+      );
+      const actions = ["opened", "review_requested", "closed"];
+      for (const index of order) await process(h, 7, "pull_request", actions[index]!);
+      const links = await activeLinks(h);
+      finals.push(
+        JSON.stringify({
+          links: links.map((link) => [link.number, link.state, link.reviewState, link.isClosing]),
+          done: (await statusOf(h, issue.issueId)) === h.byName("Done"),
+        }),
+      );
+    }
+    expect(new Set(finals).size).toBe(1);
+    expect(JSON.parse(finals[0]!)).toEqual({ links: [[7, "merged", "none", true]], done: true });
+  });
+
+  it("a stale fetch that commits last is refused and the newer facts stay", async () => {
+    const h = await seed();
+    const issue = await createIssue(h, "Wire it up");
+    const base = {
+      workspaceId: h.s.workspaceId,
+      installationLogicalId: h.installationLogicalId,
+      repoExternalId: String(REPO_ID),
+      repoFullName: REPO_NAME,
+      reviewState: "none" as const,
+    };
+    const snapshot = (state: "open" | "merged", externalUpdatedAt: number) => ({
+      externalId: "9007",
+      number: 7,
+      url: "https://github.com/acme/app/pull/7",
+      title: `${issue.key}: wire it up`,
+      body: "",
+      headRef: "feature/work",
+      baseRef: "main",
+      state,
+      headRepoId: String(REPO_ID),
+      baseRepoId: String(REPO_ID),
+      authorExternalId: String(AUTHOR.id),
+      authorLogin: AUTHOR.login,
+      externalUpdatedAt,
+    });
+    // Fetch 1 started at t=100 and saw "open"; fetch 2 started at t=200 and saw "merged".
+    const merged = await h.t.mutation(internal.githubInternal.applyPullRequestSnapshot, {
+      ...base,
+      pr: snapshot("merged", 200),
+      fetchStartedAt: 200,
+    });
+    const open = await h.t.mutation(internal.githubInternal.applyPullRequestSnapshot, {
+      ...base,
+      pr: snapshot("open", 100),
+      fetchStartedAt: 100,
+    });
+    expect(merged.stale).toBe(false);
+    expect(open.stale).toBe(true);
+    const [link] = await activeLinks(h);
+    expect(link?.state).toBe("merged");
+    expect(await statusOf(h, issue.issueId)).toBe(h.byName("Done"));
+  });
+});
+
+// ---- AC9: errors from GitHub --------------------------------------------------------------------
+
+describe("AC9: refusals and missing pull requests", () => {
+  it("a pull request that no longer exists ends the event as terminal", async () => {
+    const h = await seed();
+    const row = await process(h, 404);
+    expect(row.status).toBe("handled_terminal");
+    expect(await linksOf(h)).toEqual([]);
+  });
+
+  it("a refused App degrades the installation, and the next success restores it", async () => {
+    const h = await seed();
+    const issue = await createIssue(h);
+    putPr(makePr(7, { title: `${issue.key} work` }));
+    world.failing.set(`/repositories/${REPO_ID}/pulls/7`, { status: 401 });
+    const refused = await process(h, 7);
+    expect(refused.status).toBe("handled_terminal");
+    const degraded = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(degraded?.status).toBe("degraded");
+
+    world.failing.clear();
+    const ok = await process(h, 7);
+    expect(ok.status).toBe("processed");
+    const restored = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(restored?.status).toBe("active");
+  });
+
+  it("a 403 that is a rate limit retries later instead of degrading", async () => {
+    const h = await seed();
+    putPr(makePr(7));
+    world.failing.set(`/repositories/${REPO_ID}/pulls/7`, {
+      status: 403,
+      headers: {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 600),
+      },
+    });
+    const row = await process(h, 7);
+    expect(row.status).toBe("failed");
+    expect(row.nextRetryAt).toBeGreaterThan(Date.now());
+    const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(installation?.status).toBe("active");
+  });
+
+  it("an event for an unknown installation is terminal", async () => {
+    const h = await seed();
+    await h.t.run(async (ctx) => {
+      const row = (await ctx.db.query("githubInstallations").first())!;
+      await ctx.db.patch(row._id, { installationId: "2002" });
+    });
+    putPr(makePr(7));
+    const row = await process(h, 7);
+    expect(row.status).toBe("handled_terminal");
+    expect(row.lastError).toContain("No workspace holds this GitHub installation");
+  });
+
+  it("an installation event re-reads the installation: 404 removes it, a suspension pauses it", async () => {
+    const h = await seed();
+    world.installation = { status: 200, suspendedAt: "2026-12-16T11:00:00Z" };
+    expect((await process(h, 0, "installation", "suspend")).status).toBe("processed");
+    expect((await h.t.run((ctx) => ctx.db.query("githubInstallations").first()))?.status).toBe(
+      "suspended",
+    );
+    world.installation = { status: 200, suspendedAt: null };
+    expect((await process(h, 0, "installation", "unsuspend")).status).toBe("processed");
+    expect((await h.t.run((ctx) => ctx.db.query("githubInstallations").first()))?.status).toBe(
+      "active",
+    );
+    world.installation = { status: 404, suspendedAt: null };
+    expect((await process(h, 0, "installation", "deleted")).status).toBe("processed");
+    expect((await h.t.run((ctx) => ctx.db.query("githubInstallations").first()))?.status).toBe(
+      "removed",
+    );
+  });
+});
+
+// ---- AC10: references --------------------------------------------------------------------------
+
+describe("AC10: issue references in the branch, title and body", () => {
+  it("links by branch, title and body, and records the closing keyword", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const b = await createIssue(h, "B");
+    const c = await createIssue(h, "C");
+    putPr(
+      makePr(7, {
+        head: { ref: `feature/${a.key.toLowerCase()}-thing`, repo: { id: REPO_ID } },
+        title: `${b.key} the second`,
+        body: `Refs ${c.key}`,
+      }),
+    );
+    await process(h, 7);
+    const links = await activeLinks(h);
+    const closing = Object.fromEntries(links.map((link) => [link.rootId, link.isClosing]));
+    expect(closing).toEqual({
+      [a.issueId]: true,
+      [b.issueId]: true,
+      [c.issueId]: false,
+    });
+    expect(links.every((link) => link.repoFullName === REPO_NAME)).toBe(true);
+  });
+
+  it("unlinks an issue the pull request stopped naming, and `skip` removes a key", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const b = await createIssue(h, "B");
+    putPr(makePr(7, { title: `${a.key} and ${b.key}` }));
+    await process(h, 7);
+    expect(await activeLinks(h)).toHaveLength(2);
+
+    putPr(makePr(7, { title: `${a.key} and skip ${b.key}` }));
+    await process(h, 7, "pull_request", "edited");
+    const after = await linksOf(h);
+    expect(
+      after.filter((link) => link.unlinkedAt === undefined).map((link) => link.rootId),
+    ).toEqual([a.issueId]);
+    expect(after.find((link) => link.rootId === b.issueId)?.unlinkedAt).toBeDefined();
+  });
+
+  it("refreshes the repository name every link shows after a rename", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        base: { ref: "main", repo: { id: REPO_ID, full_name: "acme/renamed" } },
+      }),
+    );
+    await process(h, 7, "pull_request", "edited");
+    expect((await activeLinks(h)).map((link) => link.repoFullName)).toEqual(["acme/renamed"]);
+    const repoLinks = await h.t.run((ctx) => ctx.db.query("repoLinks").collect());
+    expect(repoLinks.map((link) => link.repoFullName)).toEqual(["acme/renamed"]);
+  });
+
+  it("caps the active links one issue keeps", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const total = MAX_ACTIVE_LINKS_PER_ISSUE + 2;
+    for (let n = 1; n <= total; n++) {
+      putPr(makePr(n, { title: `${a.key} part ${n}`, user: STRANGER }));
+      await process(h, n);
+    }
+    const active = await activeLinks(h);
+    expect(active.length).toBeLessThanOrEqual(MAX_ACTIVE_LINKS_PER_ISSUE);
+    expect(active.length).toBe(MAX_ACTIVE_LINKS_PER_ISSUE);
+  });
+
+  it("lists the active links of an issue for those who can read it", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    const listed = await h.alice.query(api.github.listIssuePullRequests, {
+      ...h.w,
+      issueId: a.issueId,
+    });
+    expect(listed).toEqual([
+      expect.objectContaining({
+        number: 7,
+        state: "open",
+        reviewState: "none",
+        trusted: true,
+        isFork: false,
+      }),
+    ]);
+  });
+});
+
+// ---- AC11: default rules ------------------------------------------------------------------------
+
+describe("AC11: the default rules move an issue forward and never back", () => {
+  it("linking the first repository seeds five rules, and seeding again adds none", async () => {
+    const h = await seed();
+    const rules = await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA });
+    expect(rules.map((rule) => [rule.trigger, rule.position])).toEqual([
+      ["all_draft", 10],
+      ["any_open", 20],
+      ["any_in_review", 30],
+      ["all_closing_merged", 40],
+      ["all_closed_unmerged", 50],
+    ]);
+    expect(
+      await h.olivia.mutation(api.github.seedDefaultRules, { ...h.w, teamId: h.s.teamA }),
+    ).toEqual({ created: 0 });
+  });
+
+  it("draft keeps the issue, open starts it, review moves it on, merge completes it", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const title = `${a.key} work`;
+    const backlog = await statusOf(h, a.issueId);
+
+    putPr(makePr(7, { title, draft: true }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(backlog);
+
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+
+    putPr(makePr(7, { title, requested_reviewers: [{ id: 1 }] }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Review"));
+
+    // A comment-only review does not clear the request, so the issue stays in review.
+    world.reviews.set(7, [
+      {
+        id: 1,
+        user: { id: 77, login: "rev" },
+        state: "COMMENTED",
+        submitted_at: new Date(Date.now()).toISOString(),
+      },
+    ]);
+    putPr(makePr(7, { title, requested_reviewers: [{ id: 1 }] }));
+    await process(h, 7, "pull_request_review", "submitted");
+    expect((await activeLinks(h))[0]?.reviewState).toBe("requested");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Review"));
+
+    putPr(
+      makePr(7, {
+        title,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+
+  it("never moves an issue back: a closed unmerged pull request and a later draft change nothing", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const title = `${a.key} work`;
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+
+    putPr(makePr(7, { title, state: "closed" }));
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+
+    putPr(makePr(7, { title, draft: true }));
+    await process(h, 7, "pull_request", "converted_to_draft");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+  });
+
+  it("a status someone set by hand sticks: only a rule firing again can move it", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const title = `${a.key} work`;
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    // A person puts the issue in Done by hand; the same facts must not drag it back.
+    await h.olivia.mutation(api.issues.updateIssue, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueId: a.issueId,
+      patch: { statusId: h.byName("Done") },
+    });
+    putPr(makePr(7, { title }));
+    await process(h, 7, "pull_request", "edited");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+});
+
+// ---- AC12: scope and trust ----------------------------------------------------------------------
+
+describe("AC12: only linked repositories and trusted authors fire rules", () => {
+  it("a repository the team did not link fires nothing", async () => {
+    const h = await seed();
+    const b = await createIssue(h, "In B", h.s.teamB);
+    const backlog = await statusOf(h, b.issueId);
+    putPr(makePr(7, { title: `${b.key} work` }));
+    await process(h, 7);
+    // The link exists, but team B has no repository link or rules.
+    expect(await statusOf(h, b.issueId)).toBe(backlog);
+  });
+
+  it("an untrusted fork fires nothing until it merges", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const backlog = await statusOf(h, a.issueId);
+    const fork = { ref: "feature/work", repo: { id: 4242 } };
+    putPr(makePr(7, { title: `${a.key} work`, user: STRANGER, head: fork }));
+    await process(h, 7);
+    expect(await statusOf(h, a.issueId)).toBe(backlog);
+    expect((await activeLinks(h))[0]).toMatchObject({ isFork: true, trusted: false });
+
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        user: STRANGER,
+        head: fork,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+
+  it("a fork by a verified member of the issue's team is trusted", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        head: { ref: "feature/work", repo: { id: 4242 } },
+      }),
+    );
+    await process(h, 7);
+    expect((await activeLinks(h))[0]).toMatchObject({ isFork: true, trusted: true });
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+  });
+
+  it("a moved issue keeps its links and is judged by its new team", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    await h.olivia.mutation(api.issues.moveIssue, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueId: a.issueId,
+      toTeamId: h.s.teamB,
+    });
+    expect(await activeLinks(h)).toHaveLength(1);
+    const linksBefore = await linksOf(h);
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7, "pull_request", "edited");
+    expect(await linksOf(h)).toHaveLength(linksBefore.length);
+  });
+});
+
+// ---- AC13: how a rule writes -------------------------------------------------------------------
+
+describe("AC13: a rule move is an integration operation", () => {
+  it("records the integration source, the github actor, the author and the rule", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    const operations = await h.t.run((ctx) => ctx.db.query("operations").collect());
+    const move = operations.find((op) => op.source === "integration");
+    expect(move).toBeDefined();
+    expect(move).toMatchObject({
+      source: "integration",
+      actor: { kind: "integration", id: "github" },
+      onBehalfOf: { kind: "member", id: h.s.alice.memberId },
+      rootId: a.issueId,
+    });
+    expect(typeof move?.ruleId).toBe("string");
+    const rule = await h.t.run((ctx) =>
+      ctx.db
+        .query("automationRules")
+        .withIndex("by_logical_id", (q) => q.eq("id", move!.ruleId!))
+        .first(),
+    );
+    expect(rule?.trigger).toBe("any_open");
+  });
+
+  it("leaves a private draft of the issue untouched", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    const before = await h.t.run((ctx) => ctx.db.query("changesets").collect());
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    expect(await h.t.run((ctx) => ctx.db.query("changesets").collect())).toEqual(before);
+  });
+});
+
+// ---- AC14: recovery ----------------------------------------------------------------------------
+
+describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
+  it("a failing event backs off and the next attempt waits longer", async () => {
+    const h = await seed();
+    putPr(makePr(7));
+    world.failing.set(`/repositories/${REPO_ID}/pulls/7`, { status: 502 });
+    const first = await process(h, 7);
+    expect(first.status).toBe("failed");
+    const firstWait = first.nextRetryAt! - Date.now();
+    expect(firstWait).toBeGreaterThan(0);
+    expect(firstWait).toBeLessThanOrEqual(60_000);
+
+    // The event is not claimed before its retry time.
+    vi.advanceTimersByTime(firstWait + 1000);
+    await h.t.action(internal.githubActions.processEvent, { eventId: first._id });
+    const second = (await events(h.t)).find((row) => row._id === first._id)!;
+    expect(second.attempts).toBe(2);
+    expect(second.nextRetryAt! - Date.now()).toBeGreaterThan(firstWait);
+  });
+
+  it("the sweeper returns an event whose lease expired to pending", async () => {
+    const h = await seed();
+    const eventId = await h.t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "stuck",
+        event: "pull_request",
+        installationId: INSTALLATION,
+        repoExternalId: String(REPO_ID),
+        prNumber: 7,
+        status: "processing",
+        attempts: 1,
+        processingStartedAt: Date.now() - 10 * 60_000,
+        receivedAt: Date.now() - 10 * 60_000,
+      }),
+    );
+    await h.t.mutation(internal.githubInternal.sweepStuckEvents, {});
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const row = (await events(h.t)).find((event) => event._id === eventId)!;
+    expect(row.status).not.toBe("processing");
+  });
+
+  it("redelivers a failed delivery once and never a 4xx one", async () => {
+    const h = await seed();
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    world.deliveries = [
+      { id: 1, guid: "g-1", status_code: 502, delivered_at: recent },
+      { id: 2, guid: "g-2", status_code: 0, delivered_at: recent },
+      { id: 3, guid: "g-3", status_code: 422, delivered_at: recent },
+      { id: 4, guid: "g-4", status_code: 200, delivered_at: recent },
+    ];
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redelivered.sort()).toEqual([1, 2]);
+    world.redelivered = [];
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redelivered).toEqual([]);
+  });
+
+  it("the daily refresh re-reads the open pull requests it knows", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    // GitHub merged it while no webhook arrived.
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    vi.advanceTimersByTime(60_000);
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+
+  it("prunes finished events and old cursors but keeps the ones in flight", async () => {
+    const h = await seed();
+    const old = Date.now() - 40 * 24 * 3_600_000;
+    await h.t.run(async (ctx) => {
+      const row = (status: "processed" | "pending", id: string) => ({
+        provider: "github" as const,
+        deliveryId: id,
+        event: "pull_request",
+        status,
+        attempts: 1,
+        receivedAt: old,
+        ...(status === "processed" ? { processedAt: old } : {}),
+      });
+      await ctx.db.insert("externalEvents", row("processed", "old-done"));
+      await ctx.db.insert("externalEvents", row("pending", "old-pending"));
+    });
+    await h.t.mutation(internal.githubInternal.pruneOldRecords, {});
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const left = (await events(h.t)).map((event) => event.deliveryId);
+    expect(left).toEqual(["old-pending"]);
+  });
+
+  it("refreshing the repository cache is throttled", async () => {
+    const h = await seed();
+    const codes: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      try {
+        await h.olivia.mutation(api.github.refreshInstallationRepos, h.w);
+        codes.push("OK");
+      } catch (error) {
+        codes.push((error as { data?: { code?: string } }).data?.code ?? "ERR");
+      }
+    }
+    expect(codes.slice(0, 5)).toEqual(Array(5).fill("OK"));
+    expect(codes.at(-1)).toBe("RATE_LIMITED");
+  });
+
+  it("the webhook endpoint hands a delivery to the handler end to end", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    const body = JSON.stringify({
+      action: "opened",
+      installation: { id: Number(INSTALLATION) },
+      repository: { id: REPO_ID },
+      pull_request: { number: 7 },
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode("whsec"),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)),
+    );
+    const signature = `sha256=${[...mac].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    const response = await h.t.fetch("/webhooks/github", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-github-event": "pull_request",
+        "x-github-delivery": "wire-1",
+        "x-hub-signature-256": signature,
+      },
+      body,
+    });
+    expect(response.status).toBe(200);
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await events(h.t))[0]?.status).toBe("processed");
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+  });
+});
+
+// ---- rule CRUD ----------------------------------------------------------------------------------
+
+describe("rule administration", () => {
+  it("an admin or a team lead edits rules; a plain member cannot", async () => {
+    const h = await seed();
+    const args = {
+      ...h.w,
+      teamId: h.s.teamA,
+      trigger: "any_open" as const,
+      action: { kind: "no_action" as const },
+    };
+    await expect(h.alice.mutation(api.github.createRule, args)).rejects.toThrow();
+    const { ruleId } = await h.olivia.mutation(api.github.createRule, {
+      ...args,
+      targetBranchGlob: "release/*",
+    });
+    await h.olivia.mutation(api.github.updateRule, {
+      ...h.w,
+      ruleId,
+      patch: { targetBranchGlob: null, enabled: false },
+    });
+    const listed = await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA });
+    expect(listed.find((rule) => rule.id === ruleId)).toMatchObject({
+      targetBranchGlob: null,
+      enabled: false,
+    });
+    await h.olivia.mutation(api.github.archiveRule, { ...h.w, ruleId });
+    expect(
+      (await h.olivia.query(api.github.listRules, { ...h.w, teamId: h.s.teamA })).some(
+        (rule) => rule.id === ruleId,
+      ),
+    ).toBe(false);
+  });
+
+  it("rejects an invalid glob, a status of another team and a repository the team did not link", async () => {
+    const h = await seed();
+    const code = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return "OK";
+      } catch (error) {
+        return (error as { data?: { code?: string } }).data?.code ?? "ERR";
+      }
+    };
+    const base = {
+      ...h.w,
+      teamId: h.s.teamA,
+      trigger: "any_open" as const,
+      action: { kind: "no_action" as const },
+    };
+    expect(
+      await code(
+        h.olivia.mutation(api.github.createRule, { ...base, targetBranchGlob: "a".repeat(200) }),
+      ),
+    ).toBe("VALIDATION");
+    expect(
+      await code(h.olivia.mutation(api.github.createRule, { ...base, repoLinkId: newLogicalId() })),
+    ).toBe("VALIDATION");
+    const teamBStatuses = await h.olivia.query(api.statuses.listStatuses, {
+      ...h.w,
+      teamId: h.s.teamB,
+    });
+    expect(
+      await code(
+        h.olivia.mutation(api.github.createRule, {
+          ...base,
+          action: { kind: "set_status" as const, statusId: teamBStatuses[0]!.id },
+        }),
+      ),
+    ).toBe("VALIDATION");
+  });
+});
