@@ -147,6 +147,29 @@ describe("Docs Explorer sidebar (AC9)", () => {
     expect(consumeNewDocFocus(docId)).toBe(true);
   });
 
+  it("creates one doc for two new-doc requests made while the first is in flight", async () => {
+    createDoc.mockClear();
+    navigate.mockClear();
+    const seen: { registry: CommandRegistry | null } = { registry: null };
+    function Grab() {
+      seen.registry = useCommandRegistry();
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Grab />
+        <DocsSidebar {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    await screen.findByRole("region", { name: "CORE" });
+
+    seen.registry?.request("new-doc", { wait: false });
+    seen.registry?.request("new-doc", { wait: false });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(createDoc).toHaveBeenCalledTimes(1);
+  });
+
   it("filters the trees by title and key", async () => {
     renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
 

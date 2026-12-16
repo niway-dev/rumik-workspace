@@ -21,6 +21,8 @@ export function exportDocMarkdown(fields: ExportedDocFields, content: unknown): 
       : { type: "doc", content: [{ type: "paragraph" }] };
   const clean: DocFrontmatterFields = {};
   for (const [key, value] of Object.entries(fields)) {
+    // An untitled doc has `title: ""`; the parser rejects an empty title, so the key is left out.
+    if (value === "") continue;
     if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
       (clean as Record<string, unknown>)[key] = value;
     }

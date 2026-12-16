@@ -226,13 +226,22 @@ export function DesktopDocsScreen({
 
   // A new doc is created where the user works (the team on a team's docs, else Drafts), the filter
   // is cleared so it is not hidden, and the editor focuses its title on arrival.
-  const createDocAt = (target: { scopeKey: string; folderId?: string }) =>
+  // A second press (or click) while the first create is in flight is ignored: one press, one doc.
+  const creatingDoc = useRef(false);
+  const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
+    if (creatingDoc.current) return;
+    creatingDoc.current = true;
     void run(async () => {
-      setFilter("");
-      const id = await actions.createDoc(target);
-      markNewDocFocus(id);
-      onNavigate({ docId: id, tab: "editor" });
+      try {
+        setFilter("");
+        const id = await actions.createDoc(target);
+        markNewDocFocus(id);
+        onNavigate({ docId: id, tab: "editor" });
+      } finally {
+        creatingDoc.current = false;
+      }
     });
+  };
   const newDocSection =
     explorer.state === "ready"
       ? defaultNewDocSection(explorer.sections, { inTeam: teamId !== undefined })

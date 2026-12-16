@@ -74,7 +74,7 @@ export function DocumentChoiceDialog({
                       width: "100%",
                     }}
                   >
-                    {entry.title} <small>{where(entry)}</small>
+                    {entry.title === "" ? "Untitled" : entry.title} <small>{where(entry)}</small>
                   </button>
                 </li>
               ))}
@@ -190,7 +190,7 @@ function CreateForm({
                     textDecoration: "underline",
                   }}
                 >
-                  Link existing: {entry.title} ({where(entry)})
+                  Link existing: {entry.title === "" ? "Untitled" : entry.title} ({where(entry)})
                 </button>
               </li>
             ))}

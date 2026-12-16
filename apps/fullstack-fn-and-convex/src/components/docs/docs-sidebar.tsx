@@ -82,15 +82,26 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
 
   // A new doc is created where the user works (the team on a team's docs, else Drafts), the
   // filter is cleared so the doc is not hidden, and the editor focuses its title on arrival.
-  const createDocAt = (target: { scopeKey: string; folderId?: string }) =>
+  // A second press (or click) while the first create is in flight is ignored: one press, one doc.
+  const creatingDoc = useRef(false);
+  const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
+    if (creatingDoc.current) return;
+    creatingDoc.current = true;
     void run(async () => {
-      setFilter("");
-      const docId = await actions.createDoc(target);
-      markNewDocFocus(docId);
-      await goDocs({ doc: docId, tab: "editor" });
+      try {
+        setFilter("");
+        const docId = await actions.createDoc(target);
+        markNewDocFocus(docId);
+        await goDocs({ doc: docId, tab: "editor" });
+      } finally {
+        creatingDoc.current = false;
+      }
     });
+  };
+  // On a team's docs the explorer lists every team until the open one resolves; a section is only
+  // picked once it is filtered to that team, so a doc never lands in another team by accident.
   const newDocSection =
-    explorer.state === "ready"
+    explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
       ? defaultNewDocSection(explorer.sections, { inTeam: teamKey !== undefined })
       : undefined;
   // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.

@@ -71,7 +71,7 @@ export type DocsHeaderBarProps = {
   publishLabel?: string;
   onPublish?(): void;
   publishDisabled?: boolean;
-  /** `New doc` with its key hint; absent while the explorer has nowhere the member may write. */
+  /** `New doc` with its key hint; the docs screens always pass it (the command does the rest). */
   onNewDoc?(): void;
   inspectorOpen: boolean;
   onToggleInspector(): void;
