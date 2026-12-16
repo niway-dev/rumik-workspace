@@ -12,7 +12,8 @@
  *   ctaInk -> --primary-foreground, --sidebar-primary-foreground
  *   danger -> --destructive             line -> --border, --sidebar-border
  *   line2 -> --input                    acc -> --ring, --sidebar-ring
- *   side -> --sidebar                   radius 6px -> --radius (v5 README:134)
+ *   side -> --sidebar                   radius 8px -> --radius (the v7 control radius,
+ *   `radii.control` in ../stylex/radii.stylex.ts; a test keeps them equal)
  *
  * Dark mode is the `.dark` class, as the registry expects. Change a value here
  * and every component follows, because the components only read these variables.
@@ -36,7 +37,7 @@
   --border: rgba(24, 24, 22, 0.1);
   --input: rgba(24, 24, 22, 0.2);
   --ring: #3b5fc0;
-  --radius: 6px;
+  --radius: 8px;
   --sidebar: #f2f1ed;
   --sidebar-foreground: #5c5c55;
   --sidebar-primary: #181816;
@@ -66,7 +67,7 @@
   --border: rgba(255, 255, 250, 0.08);
   --input: rgba(255, 255, 250, 0.16);
   --ring: #6c8eef;
-  --radius: 6px;
+  --radius: 8px;
   --sidebar: #050505;
   --sidebar-foreground: #a1a19a;
   --sidebar-primary: #e6e6e3;

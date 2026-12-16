@@ -91,6 +91,7 @@ export function IssueList({ groups, leases, selectedKey, onOpen, emptyText }: Pr
                 draft={item.draft}
                 edited={item.edited}
                 unsynced={item.unsynced}
+                createdAt={item.createdAt}
                 selected={isSelected(item, selectedKey)}
                 lease={leaseChipOf(leases.get(item.id))}
                 onOpen={() => {

@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { MouseEvent } from "react";
+import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
@@ -33,6 +35,11 @@ export type IssueItemProps = {
    * roving tab stop and opens it with Enter, so the inner button must not be a second one.
    */
   focusable?: boolean;
+  /**
+   * When the issue was created, in epoch milliseconds. A card that mounts within three seconds of
+   * it fades in once; one that mounts later (a list that first renders old issues) never animates.
+   */
+  createdAt?: number | null;
   /** The agent that holds this issue's lease, from the replica's `issueLease` row; absent when none. */
   lease?: LeaseChipProps | null;
   /** Gets the click, so a caller can tell a plain open from a mod-click. Zero-argument callers keep working. */
@@ -48,7 +55,7 @@ const styles = stylex.create({
   card: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -124,10 +131,12 @@ export function IssueCard({
   selected = false,
   queued = false,
   focusable = true,
+  createdAt,
   lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
+  const entering = useEnterOnMount(createdAt);
   return (
     <div
       onAuxClick={onAuxClick}
@@ -136,6 +145,7 @@ export function IssueCard({
         selected && styles.selected,
         draft && styles.draft,
         edited && !draft && styles.edited,
+        entering && itemEnterStyle,
       )}
     >
       {draft || edited ? (

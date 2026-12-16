@@ -8,34 +8,23 @@ import * as React from "react";
 
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
-
-const isHidden = (status: string | undefined) => status === "starting" || status === "ending";
+import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
   content: {
     backgroundColor: colors.popover,
-    borderRadius: radius.md,
+    borderRadius: radius.xl,
     boxShadow: `0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1), 0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
     color: colors.popoverForeground,
     isolation: "isolate",
     maxHeight: "var(--available-height)",
     minWidth: "9rem",
-    opacity: 1,
     outline: "none",
     overflowX: "hidden",
     overflowY: "auto",
     position: "relative",
-    transform: "scale(1)",
-    transformOrigin: "var(--transform-origin)",
-    transitionDuration: "100ms",
-    transitionProperty: "opacity, transform",
-    transitionTimingFunction: "cubic-bezier(0, 0, 0.2, 1)",
     width: "var(--anchor-width)",
     zIndex: 50,
-  },
-  contentHidden: {
-    opacity: 0,
-    transform: "scale(0.95)",
   },
   group: {
     scrollMarginBlock: "0.25rem",
@@ -162,7 +151,7 @@ const styles = stylex.create({
       ":focus-visible": colors.ring,
       default: colors.input,
     },
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: {
@@ -215,7 +204,7 @@ const styles = stylex.create({
     width: "1rem",
   },
   triggerSm: {
-    borderRadius: `min(${radius.md}, 10px)`,
+    borderRadius: `min(${radius.lg}, 10px)`,
     height: "1.75rem",
   },
   value: {
@@ -368,7 +357,9 @@ const SelectContent = ({
         className={(state) =>
           stylex.props(
             styles.content,
-            !alignItemWithTrigger && isHidden(state.transitionStatus) && styles.contentHidden,
+            // Aligned with the trigger, Base UI measures the popup and owns its transform origin,
+            // so it only fades; unaligned it scales from the trigger like every other menu.
+            ...overlayMotion(alignItemWithTrigger ? "menu-fade" : "menu", state.transitionStatus),
             customClassName(className),
             style,
           ).className

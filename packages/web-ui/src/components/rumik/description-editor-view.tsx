@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import {
   useEffect,
@@ -73,7 +74,7 @@ const styles = stylex.create({
   },
   editor: {
     borderColor: { ":focus-within": v5.line2, default: v5.line },
-    borderRadius: "6px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",

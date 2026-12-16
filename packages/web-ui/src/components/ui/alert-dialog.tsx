@@ -8,33 +8,12 @@ import * as React from "react";
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Button } from "@/components/ui/button";
-
-const fadeIn = stylex.keyframes({
-  "0%": { opacity: 0 },
-  "100%": { opacity: 1 },
-});
-
-const fadeOut = stylex.keyframes({
-  "0%": { opacity: 1 },
-  "100%": { opacity: 0 },
-});
-
-const zoomIn95 = stylex.keyframes({
-  "0%": { opacity: 0, transform: "translate(-50%, -50%) scale(0.95)" },
-  "100%": { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
-});
-
-const zoomOut95 = stylex.keyframes({
-  "0%": { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
-  "100%": { opacity: 0, transform: "translate(-50%, -50%) scale(0.95)" },
-});
+import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
   content: {
-    animationDuration: "100ms",
-    animationFillMode: "forwards",
     backgroundColor: colors.popover,
-    borderRadius: radius.md,
+    borderRadius: radius["2xl"],
     boxShadow: `0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
     color: colors.popoverForeground,
     display: "grid",
@@ -44,15 +23,8 @@ const styles = stylex.create({
     padding: "1rem",
     position: "fixed",
     top: "50%",
-    transform: "translate(-50%, -50%)",
     width: "100%",
     zIndex: 50,
-  },
-  contentClosed: {
-    animationName: zoomOut95,
-  },
-  contentOpen: {
-    animationName: zoomIn95,
   },
   contentSizeDefault: {
     maxWidth: {
@@ -88,8 +60,8 @@ const styles = stylex.create({
   },
   footer: {
     backgroundColor: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-    borderBottomLeftRadius: radius.md,
-    borderBottomRightRadius: radius.md,
+    borderBottomLeftRadius: radius["2xl"],
+    borderBottomRightRadius: radius["2xl"],
     borderTopColor: colors.border,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
@@ -180,20 +152,12 @@ const styles = stylex.create({
   },
   overlay: {
     WebkitBackdropFilter: "blur(4px)",
-    animationDuration: "100ms",
-    animationFillMode: "forwards",
     backdropFilter: "blur(4px)",
     backgroundColor: "color-mix(in oklab, black 10%, transparent)",
     inset: 0,
     isolation: "isolate",
     position: "fixed",
     zIndex: 50,
-  },
-  overlayClosed: {
-    animationName: fadeOut,
-  },
-  overlayOpen: {
-    animationName: fadeIn,
   },
   title: {
     fontFamily: "inherit",
@@ -243,7 +207,7 @@ const AlertDialogOverlay = ({ className, style, ...props }: AlertDialogOverlayPr
     className={(state) =>
       stylex.props(
         styles.overlay,
-        state.open ? styles.overlayOpen : styles.overlayClosed,
+        ...overlayMotion("backdrop", state.transitionStatus),
         customClassName(className),
         style,
       ).className
@@ -282,7 +246,7 @@ const AlertDialogContent = ({
         stylex.props(
           styles.content,
           size === "sm" ? styles.contentSizeSm : styles.contentSizeDefault,
-          state.open ? styles.contentOpen : styles.contentClosed,
+          ...overlayMotion("dialog", state.transitionStatus),
           customClassName(className),
           style,
         ).className

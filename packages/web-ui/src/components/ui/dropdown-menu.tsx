@@ -7,6 +7,7 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
+import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
   icon: {
@@ -73,25 +74,17 @@ const styles = stylex.create({
   popup: {
     backgroundColor: colors.popover,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.xl,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
     color: colors.popoverForeground,
     minWidth: "8rem",
-    opacity: 1,
     outline: "none",
     overflowX: "hidden",
     overflowY: "auto",
     padding: "0.25rem",
-    transform: "scale(1)",
-    transformOrigin: "var(--transform-origin)",
-    transition: "opacity 0.15s ease-in-out, transform 0.15s ease-in-out",
     zIndex: 50,
-  },
-  popupHidden: {
-    opacity: 0,
-    transform: "scale(0.95)",
   },
   radioDot: {
     fill: "currentColor",
@@ -113,8 +106,6 @@ const styles = stylex.create({
     opacity: 0.6,
   },
 });
-
-const hidden = (s: string | undefined) => s === "starting" || s === "ending";
 
 const DropdownMenu = (props: React.ComponentProps<typeof MenuPrimitive.Root>) => (
   <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
@@ -171,7 +162,7 @@ const DropdownMenuContent = ({
         className={(state) =>
           stylex.props(
             styles.popup,
-            hidden(state.transitionStatus) && styles.popupHidden,
+            ...overlayMotion("menu", state.transitionStatus),
             customClassName(className),
           ).className
         }
@@ -374,7 +365,7 @@ const DropdownMenuSubContent = ({
         className={(state) =>
           stylex.props(
             styles.popup,
-            hidden(state.transitionStatus) && styles.popupHidden,
+            ...overlayMotion("menu", state.transitionStatus),
             customClassName(className),
           ).className
         }

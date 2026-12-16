@@ -82,6 +82,7 @@ type CardItem = Pick<
   | "assigneeName"
   | "specReview"
   | "unsynced"
+  | "createdAt"
 > & { draft?: boolean; edited?: boolean };
 
 /** A drafted edit that cannot be queued, with copy the member can read. */
@@ -757,6 +758,7 @@ export function TeamIssuesScreen({
     assigneeName: item.assigneeName,
     specReview: item.specReview,
     unsynced: item.unsynced,
+    createdAt: item.createdAt,
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,

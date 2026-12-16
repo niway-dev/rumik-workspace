@@ -23,6 +23,8 @@
     "./stylex": "./stylex/tokens.stylex.ts",
     "./tokens.stylex": "./stylex/tokens.stylex.ts",
     "./v5.stylex": "./stylex/v5.stylex.ts",
+    "./motion.stylex": "./stylex/motion.stylex.ts",
+    "./radii.stylex": "./stylex/radii.stylex.ts",
     "./css/theme.css": "./css/theme.css"
   },
   "publishConfig": {
@@ -34,6 +36,8 @@
       "./stylex": "./stylex/tokens.stylex.ts",
       "./tokens.stylex": "./stylex/tokens.stylex.ts",
       "./v5.stylex": "./stylex/v5.stylex.ts",
+      "./motion.stylex": "./stylex/motion.stylex.ts",
+      "./radii.stylex": "./stylex/radii.stylex.ts",
       "./css/theme.css": "./css/theme.css"
     }
   },

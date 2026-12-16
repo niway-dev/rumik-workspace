@@ -245,3 +245,29 @@
     white-space: pre !important;
   }
 }
+
+/* The toaster (Sonner). Sonner injects its own unlayered stylesheet at runtime, so a plain layered
+   rule would lose to it; `!important` inside a layer beats Sonner's unlayered rules, including its
+   own `!important` reduced-motion block. The curve and durations repeat `motion.stylex.ts`
+   (`easeEnter`, `sheetEnter`, `reducedEnter`); `src/components/__tests__/motion.test.tsx` fails
+   when they drift. */
+@layer reset {
+  /* A swiped toast follows the pointer, so it must not ease: Sonner sets `data-swiping` for it. */
+  [data-sonner-toast]:not([data-swiping="true"]) {
+    transition:
+      transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      height 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 200ms !important;
+  }
+
+  /* Reduced motion: opacity only, at most 100 ms. Sonner still moves a toast by changing its
+     transform (that is how it stacks them); the change just no longer animates. */
+  @media (prefers-reduced-motion: reduce) {
+    [data-sonner-toast],
+    [data-sonner-toast] > * {
+      animation: none !important;
+      transition: opacity 100ms linear !important;
+    }
+  }
+}

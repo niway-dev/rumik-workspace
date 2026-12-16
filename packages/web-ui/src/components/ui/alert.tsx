@@ -17,7 +17,7 @@ const styles = stylex.create({
     // Icon sizing is not set here: StyleX has no descendant selectors, so size the
     // icon at the call site (for example lucide's `size={16}`).
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.xl,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "grid",
