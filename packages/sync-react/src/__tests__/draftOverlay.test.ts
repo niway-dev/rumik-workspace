@@ -132,6 +132,36 @@ describe("buildBoard", () => {
     expect(board[3]!.items[0]!.statusName).toBe("In Progress");
   });
 
+  it("reorders an edited card by its drafted sortKey, inside the target column", () => {
+    const board = buildBoard(
+      base({
+        issues: [
+          view({ id: "i-1", key: "RMK-1", statusId: "s-backlog", sortKey: "a0" }),
+          view({ id: "i-2", key: "RMK-2", sortKey: "a1" }),
+          view({ id: "i-3", key: "RMK-3", sortKey: "a3" }),
+        ] as never,
+        ops: [op(1, { patch: { statusId: "s-todo", sortKey: "a2" } })],
+      }),
+    );
+    expect(board[0]!.items).toEqual([]);
+    expect(board[1]!.items.map((item) => item.id)).toEqual(["i-2", "i-1", "i-3"]);
+    expect(board[1]!.items[1]).toMatchObject({ edited: true, sortKey: "a2" });
+  });
+
+  it("lets a later sortKey patch win and keeps the id tie-break for equal keys", () => {
+    const board = buildBoard(
+      base({
+        issues: [
+          view({ id: "i-1", sortKey: "a5" }),
+          view({ id: "i-2", key: "RMK-2", sortKey: "a1" }),
+        ] as never,
+        ops: [op(1, { patch: { sortKey: "a9" } }), op(2, { patch: { sortKey: "a1" } })],
+      }),
+    );
+    // i-1 now ties with i-2 on "a1": the id breaks the tie.
+    expect(board[1]!.items.map((item) => item.id)).toEqual(["i-1", "i-2"]);
+  });
+
   it("ignores ops of another team and updates of an issue that is not on the board", () => {
     const board = buildBoard(
       base({
