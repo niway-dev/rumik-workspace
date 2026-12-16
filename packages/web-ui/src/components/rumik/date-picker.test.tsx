@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatePicker } from "./date-picker";
 
 // A Wednesday, so "Next week" lands on a Wednesday too.
@@ -22,6 +22,8 @@ const setup = (props: Partial<Parameters<typeof DatePicker>[0]> = {}) => {
 };
 const trigger = () => screen.getByRole("button", { name: "Due date" });
 const open = () => fireEvent.click(trigger());
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const focusedDay = () => document.activeElement?.textContent;
 
 describe("DatePicker", () => {
   it("shows the placeholder while empty and the chosen day on the trigger", () => {
@@ -98,6 +100,106 @@ describe("DatePicker", () => {
     await user.keyboard("{ArrowRight}{ArrowDown}{Enter}");
     // 20 → 21 → 28
     expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-12-28");
+  });
+
+  it("keeps the keyboard on the grid after Base UI's focus pass, one frame later", async () => {
+    const user = userEvent.setup();
+    const onChange = setup({ value: "2026-12-20" });
+    open();
+    await frame();
+    await frame();
+    // Focus stays on the chosen day, not on the first preset.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /December 20th, 2026/ }),
+    );
+    await user.keyboard("{ArrowRight}{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-12-21");
+  });
+
+  it("reopens on the chosen month with the keyboard working after paging away", async () => {
+    const user = userEvent.setup();
+    const onChange = setup({ value: "2026-12-20" });
+    open();
+    await frame();
+    fireEvent.click(screen.getByRole("button", { name: /next month/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next month/i }));
+    expect(screen.getByText("February 2027")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("grid")).toBeNull();
+    open();
+    await frame();
+    expect(screen.getByText("December 2026")).toBeInTheDocument();
+    expect(focusedDay()).toBe("20");
+    await user.keyboard("{ArrowRight}");
+    expect(focusedDay()).toBe("21");
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-12-21");
+  });
+
+  it("does not snap the month back when the parent passes a new Date for the same day", () => {
+    const { rerender } = render(
+      <DatePicker
+        label="Due date"
+        value={null}
+        onChange={vi.fn()}
+        locale="en-US"
+        today={new Date(2026, 11, 16)}
+      />,
+    );
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /next month/i }));
+    expect(screen.getByText("January 2027")).toBeInTheDocument();
+    rerender(
+      <DatePicker
+        label="Due date"
+        value={null}
+        onChange={vi.fn()}
+        locale="en-US"
+        today={new Date(2026, 11, 16, 9)}
+      />,
+    );
+    expect(screen.getByText("January 2027")).toBeInTheDocument();
+  });
+
+  it("confirms the chosen day when it is pressed again: closes and keeps the value", async () => {
+    const user = userEvent.setup();
+    const onChange = setup({ value: "2026-12-20" });
+    open();
+    await frame();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /December 20th, 2026/ }));
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe("without a `today` prop", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("reads the clock again when the popup opens, so Today is not stale past midnight", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 16, 23, 59));
+      const onChange = vi.fn();
+      render(<DatePicker label="Due date" value={null} onChange={onChange} locale="en-US" />);
+      vi.setSystemTime(new Date(2026, 11, 17, 0, 1));
+      open();
+      expect(screen.getByText("December 2026")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-12-17");
+    });
+
+    it("reads the clock again when a preset is pressed", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 16, 23, 59));
+      const onChange = vi.fn();
+      render(<DatePicker label="Due date" value={null} onChange={onChange} locale="en-US" />);
+      open();
+      vi.setSystemTime(new Date(2026, 11, 17, 0, 1));
+      fireEvent.click(screen.getByRole("button", { name: "Tomorrow" }));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-12-18");
+    });
   });
 
   it("closes on Escape without changing anything", async () => {

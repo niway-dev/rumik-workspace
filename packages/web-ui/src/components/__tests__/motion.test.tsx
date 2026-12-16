@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "@babel/core";
+import { render } from "@testing-library/react";
 import { motion } from "@rumik/tokens/motion.stylex";
 import { describe, expect, it } from "vitest";
 import { overlayMotion } from "../ui/motion";
+import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 
 const require = createRequire(import.meta.url);
 const { stylexOptions } = require("../../../stylex.options.cjs") as {
@@ -89,8 +91,56 @@ describe("overlayMotion", () => {
   });
 });
 
+describe("sheet shape", () => {
+  // Decision 2: a sheet rounds only the two corners on its inner edge, by the dialog radius.
+  const rules = rulesOf(fileOf("../ui/sheet.tsx"));
+  const cornerClass = new Map<string, string>();
+  for (const css of rules) {
+    const m = /^\.([\w-]+)\{border-(top|bottom)-(left|right)-radius:/.exec(css);
+    if (m !== null) cornerClass.set(`${m[2]}-${m[3]}`, m[1]!);
+  }
+  const INNER = {
+    right: ["top-left", "bottom-left"],
+    left: ["top-right", "bottom-right"],
+    top: ["bottom-left", "bottom-right"],
+    bottom: ["top-left", "top-right"],
+  } as const;
+
+  it("has a rule for each of the four corners", () => {
+    expect([...cornerClass.keys()].sort()).toEqual([
+      "bottom-left",
+      "bottom-right",
+      "top-left",
+      "top-right",
+    ]);
+  });
+
+  it.each(Object.entries(INNER))("a %s sheet rounds its inner corners only", (side, inner) => {
+    const view = render(
+      <Sheet open>
+        <SheetContent side={side as keyof typeof INNER}>
+          <SheetTitle>Peek</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    const classes = (
+      document.querySelector('[data-slot="sheet-content"]') as HTMLElement
+    ).className.split(" ");
+    for (const [corner, name] of cornerClass) {
+      expect(classes.includes(name), `${side} sheet, ${corner}`).toBe(
+        (inner as readonly string[]).includes(corner),
+      );
+    }
+    view.unmount();
+  });
+});
+
 describe("toaster motion", () => {
   const css = readFileSync(fileOf("../../styles.css"), "utf8");
+
+  it("leaves a toast that is being swiped to follow the pointer", () => {
+    expect(css).toContain('[data-sonner-toast]:not([data-swiping="true"])');
+  });
 
   it("repeats the token curve and the reduced-motion cap in styles.css", () => {
     expect(css).toContain(motion.easeEnter);

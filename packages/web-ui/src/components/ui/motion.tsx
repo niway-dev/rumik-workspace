@@ -54,6 +54,16 @@ const styles = stylex.create({
     transitionTimingFunction: motion.easeExit,
   },
 
+  // A select that aligns its popup over the trigger: Base UI measures the popup and sets its own
+  // `--transform-origin`, so only opacity moves (a scale would skew its measurements).
+  menuFade: {
+    opacity: 1,
+    transitionDuration: { default: motion.menuEnter, [reduced]: motion.reducedEnter },
+    transitionProperty: "opacity",
+    transitionTimingFunction: motion.easeEnter,
+  },
+  menuFadeFrom: { opacity: 0 },
+
   // Dialogs and alert dialogs: centered with a translate, so the transform keeps it.
   dialog: {
     opacity: 1,
@@ -127,6 +137,7 @@ const styles = stylex.create({
 
 export type OverlayKind =
   | "menu"
+  | "menu-fade"
   | "dialog"
   | "backdrop"
   | "sheet-left"
@@ -141,6 +152,7 @@ type Layers = { rest: StyleXStyles; from: StyleXStyles; exit: StyleXStyles };
 
 const LAYERS: Record<OverlayKind, Layers> = {
   menu: { rest: styles.menu, from: styles.menuFrom, exit: styles.menuExit },
+  "menu-fade": { rest: styles.menuFade, from: styles.menuFadeFrom, exit: styles.menuExit },
   dialog: { rest: styles.dialog, from: styles.dialogFrom, exit: styles.dialogExit },
   backdrop: { rest: styles.backdrop, from: styles.backdropFrom, exit: styles.backdropExit },
   "sheet-left": { rest: styles.sheet, from: styles.sheetFromLeft, exit: styles.sheetExit },

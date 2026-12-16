@@ -357,7 +357,9 @@ const SelectContent = ({
         className={(state) =>
           stylex.props(
             styles.content,
-            ...(alignItemWithTrigger ? [] : overlayMotion("menu", state.transitionStatus)),
+            // Aligned with the trigger, Base UI measures the popup and owns its transform origin,
+            // so it only fades; unaligned it scales from the trigger like every other menu.
+            ...overlayMotion(alignItemWithTrigger ? "menu-fade" : "menu", state.transitionStatus),
             customClassName(className),
             style,
           ).className

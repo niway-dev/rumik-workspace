@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { DayPicker, type DayButtonProps } from "react-day-picker";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -206,29 +206,39 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
   const tag = locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
   const selected = parseIsoDay(value) ?? undefined;
-  const base = useMemo(() => {
-    const now = today ?? new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  }, [today]);
+  // "Today" is a day, not a `Date`: the prop is keyed by its ISO text, so a fresh `new Date()` on
+  // every render does not look like a change. Without the prop the clock is read when the popup
+  // opens and again when a preset is pressed, so a picker left mounted past midnight is not stale.
+  const todayProp = today === undefined ? null : toIsoDay(today);
+  const [clockDay, setClockDay] = useState(() => toIsoDay(new Date()));
+  const dayOf = (iso: string) => parseIsoDay(iso) ?? new Date();
+  const base = dayOf(todayProp ?? clockDay);
   const minDay = parseIsoDay(min);
   const maxDay = parseIsoDay(max);
   const [month, setMonth] = useState<Date>(selected ?? base);
-
-  // Every opening starts on the chosen day's month, or today's.
-  useEffect(() => {
-    if (open) setMonth(parseIsoDay(value) ?? base);
-  }, [open, value, base]);
 
   const outOfRange = (day: Date) =>
     (minDay !== null && day < minDay) || (maxDay !== null && day > maxDay);
 
   const setOpenState = (next: boolean) => {
+    if (next) {
+      // Every opening starts on the chosen day's month, or today's. It is set here, in the same
+      // update that mounts the grid, so the grid never mounts on the month last paged to.
+      const now = todayProp ?? toIsoDay(new Date());
+      setClockDay(now);
+      setMonth(parseIsoDay(value) ?? dayOf(now));
+    }
     setOpen(next);
     onOpenChange?.(next);
   };
   const pick = (next: string | null) => {
     onChange(next);
     setOpenState(false);
+  };
+  const pickPreset = (days: number) => {
+    const fresh = dayOf(todayProp ?? toIsoDay(new Date()));
+    setClockDay(toIsoDay(fresh));
+    pick(toIsoDay(addDays(fresh, days)));
   };
 
   const formatTrigger = (day: Date) =>
@@ -260,7 +270,10 @@ export function DatePicker({
           {selected === undefined ? placeholder : formatTrigger(selected)}
         </span>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label={label}>
+      {/* Focus goes to the chosen day (`DayPicker autoFocus`), not Base UI's first tabbable, which
+          would take it one frame later and leave the arrow keys on a preset. It still returns to
+          the trigger on close. */}
+      <PopoverContent align="start" aria-label={label} initialFocus={false}>
         <div {...stylex.props(styles.panel)}>
           <div role="group" aria-label="Quick picks" {...stylex.props(styles.presets)}>
             {PRESETS.map((preset) => {
@@ -270,7 +283,7 @@ export function DatePicker({
                   key={preset.key}
                   type="button"
                   disabled={outOfRange(day)}
-                  onClick={() => pick(toIsoDay(day))}
+                  onClick={() => pickPreset(preset.days)}
                   {...stylex.props(styles.preset)}
                 >
                   {preset.label}
@@ -292,7 +305,10 @@ export function DatePicker({
             autoFocus
             selected={selected}
             onSelect={(day) => {
-              if (day !== undefined) pick(toIsoDay(day));
+              // Pressing the chosen day again hands back `undefined` (the grid would deselect);
+              // here it confirms the value and closes, as a native date field would.
+              if (day === undefined) setOpenState(false);
+              else pick(toIsoDay(day));
             }}
             month={month}
             onMonthChange={setMonth}

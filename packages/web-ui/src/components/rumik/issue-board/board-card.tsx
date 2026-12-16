@@ -107,11 +107,14 @@ function CardFace({
   selected,
   onOpen,
   onAuxClick,
+  enters = true,
 }: {
   item: BoardCardItem;
   selected: boolean;
   onOpen(event?: MouseEvent<HTMLElement>): void;
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
+  /** Whether a just-created card plays its entrance. The drag ghost never does: it is a copy, not a new card. */
+  enters?: boolean;
 }) {
   return (
     <IssueCard
@@ -127,7 +130,7 @@ function CardFace({
       edited={item.edited}
       unsynced={item.unsynced}
       queued={item.queued}
-      createdAt={item.createdAt}
+      createdAt={enters ? item.createdAt : undefined}
       selected={selected}
       lease={item.lease}
       focusable={false}
@@ -156,7 +159,7 @@ export function BoardGhost({
       style={{ left: x, top: y, width }}
       {...stylex.props(styles.ghost)}
     >
-      <CardFace item={item} selected={false} onOpen={() => undefined} />
+      <CardFace item={item} selected={false} onOpen={() => undefined} enters={false} />
     </div>
   );
 }

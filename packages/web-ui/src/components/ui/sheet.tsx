@@ -6,7 +6,7 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { XIcon } from "lucide-react";
 import * as React from "react";
 
-import { colors } from "@/lib/tokens.stylex";
+import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { overlayMotion } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,8 @@ const styles = stylex.create({
     zIndex: 50,
   },
   sideBottom: {
+    borderTopLeftRadius: radius["2xl"],
+    borderTopRightRadius: radius["2xl"],
     borderTopColor: colors.border,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
@@ -68,6 +70,8 @@ const styles = stylex.create({
     right: 0,
   },
   sideLeft: {
+    borderBottomRightRadius: radius["2xl"],
+    borderTopRightRadius: radius["2xl"],
     borderRightColor: colors.border,
     borderRightStyle: "solid",
     borderRightWidth: "1px",
@@ -82,6 +86,8 @@ const styles = stylex.create({
     width: "75%",
   },
   sideRight: {
+    borderBottomLeftRadius: radius["2xl"],
+    borderTopLeftRadius: radius["2xl"],
     borderLeftColor: colors.border,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
@@ -96,6 +102,8 @@ const styles = stylex.create({
     width: "75%",
   },
   sideTop: {
+    borderBottomLeftRadius: radius["2xl"],
+    borderBottomRightRadius: radius["2xl"],
     borderBottomColor: colors.border,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",

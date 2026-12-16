@@ -1,6 +1,7 @@
 import { render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_ITEM_WINDOW_MS, useEnterOnMount } from "../ui/motion";
+import { BoardGhost } from "./issue-board/board-card";
 import { IssueCard } from "./issue-card";
 import { IssueRow } from "./issue-row";
 
@@ -69,5 +70,29 @@ describe.each([
     expect(classesOf(undefined)).toBe(resting);
     expect(classesOf(null)).toBe(resting);
     expect(classesOf(NOW - 200)).not.toBe(resting);
+  });
+});
+
+describe("BoardGhost", () => {
+  it("never replays the entrance of a card that was just created", () => {
+    const sorted = (el: Element) => el.className.split(" ").sort().join(" ");
+    const resting = render(<IssueCard {...props} createdAt={NOW - 60_000} />);
+    const restingClasses = sorted(resting.container.firstElementChild!);
+    resting.unmount();
+    const fresh = render(<IssueCard {...props} createdAt={NOW - 200} />);
+    const freshClasses = sorted(fresh.container.firstElementChild!);
+    fresh.unmount();
+    expect(freshClasses).not.toBe(restingClasses);
+
+    const ghost = render(
+      <BoardGhost
+        item={{ ...props, id: "i1", statusId: "s1", sortKey: "a", createdAt: NOW - 200 }}
+        x={0}
+        y={0}
+        width={240}
+      />,
+    );
+    const card = ghost.container.querySelector("[data-board-ghost]")!.firstElementChild!;
+    expect(sorted(card)).toBe(restingClasses);
   });
 });

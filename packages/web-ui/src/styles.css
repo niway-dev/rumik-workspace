@@ -252,7 +252,8 @@
    (`easeEnter`, `sheetEnter`, `reducedEnter`); `src/components/__tests__/motion.test.tsx` fails
    when they drift. */
 @layer reset {
-  [data-sonner-toast] {
+  /* A swiped toast follows the pointer, so it must not ease: Sonner sets `data-swiping` for it. */
+  [data-sonner-toast]:not([data-swiping="true"]) {
     transition:
       transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
       opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
