@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { FileSearch, SquarePen } from "lucide-react";
+import { FilePlus, FileSearch, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CommandMenu, isNewIssueKey, useCommandRegistry, type MenuShortcut } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -14,7 +14,7 @@ const mod =
 /** Every shortcut the web app handles, for the command menu's list. */
 export const WEB_SHORTCUTS: MenuShortcut[] = [
   { label: "Command menu", keys: [mod, "K"] },
-  { label: "New issue", keys: ["C"] },
+  { label: "New issue (on docs: New doc)", keys: ["C"] },
   { label: "Search issues (on a team's issues)", keys: ["/"] },
   { label: "Submit the new issue", keys: [mod, "↵"] },
   { label: "Copy the branch name (in an issue peek)", keys: [mod, "⇧", "."] },
@@ -76,10 +76,14 @@ export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; work
 
   const openNewIssueRef = useRef(openNewIssue);
   openNewIssueRef.current = openNewIssue;
+  const registryRef = useRef(registry);
+  registryRef.current = registry;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isNewIssueKey(event)) {
         event.preventDefault();
+        // On a docs screen `C` means New doc: the explorer registered a handler for it.
+        if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
         openNewIssueRef.current();
         return;
       }
@@ -102,6 +106,17 @@ export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; work
     });
   };
 
+  // Off the docs screens nothing handles `new-doc`: go to the docs, where the explorer takes the
+  // request as soon as it mounts.
+  const createDoc = () => {
+    if (registry?.request("new-doc") === true) return;
+    void navigate({
+      to: "/w/$slug/docs",
+      params: { slug },
+      search: { doc: undefined, tab: "editor" },
+    });
+  };
+
   return (
     <CommandMenu
       open={open}
@@ -114,6 +129,12 @@ export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; work
           icon: <SquarePen size={14} />,
           keys: ["C"],
           run: openNewIssue,
+        },
+        {
+          id: "new-doc",
+          label: "Create new doc",
+          icon: <FilePlus size={14} />,
+          run: createDoc,
         },
         {
           id: "search-docs",

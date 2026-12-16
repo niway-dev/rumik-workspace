@@ -122,6 +122,8 @@ export type DocCreateInput = {
   scopeKey: string;
   folderId?: string;
   title: string;
+  /** Only the interactive create sets it: the title is stored empty and the UI shows a placeholder. */
+  untitled?: boolean;
   icon?: string;
   tags?: string[];
   status?: string;
@@ -189,7 +191,7 @@ export async function applyDocCreate(
 ): Promise<{ docId: string; number: number; key: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   await requireTrialDocQuota(ctx.sys.db, access.workspaceId);
-  const title = validateDocTitle(input.title);
+  const title = input.untitled === true ? "" : validateDocTitle(input.title);
   const icon = input.icon === undefined ? undefined : validateDocIcon(input.icon);
   const tags = validateDocTags(input.tags ?? []);
   const status = requireStatus(input.status ?? "draft");

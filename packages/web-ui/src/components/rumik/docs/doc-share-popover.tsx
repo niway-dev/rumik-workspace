@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
-import { NativeSelect } from "../native-select";
+import { ChoiceMenu } from "../choice-menu";
 
 const styles = stylex.create({
   panel: {
@@ -121,25 +121,21 @@ export function DocSharePopover({
           )}
           {candidates.length === 0 ? null : (
             <div {...stylex.props(styles.add)}>
-              <NativeSelect
-                aria-label="Team"
+              <ChoiceMenu
+                label="Team"
                 value={selected}
-                onChange={(event) => setTeamId(event.target.value)}
-              >
-                {candidates.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </NativeSelect>
-              <NativeSelect
-                aria-label="Access"
+                options={candidates.map((entry) => ({ value: entry.id, label: entry.name }))}
+                onChange={setTeamId}
+              />
+              <ChoiceMenu
+                label="Access"
                 value={role}
-                onChange={(event) => setRole(event.target.value === "edit" ? "edit" : "view")}
-              >
-                <option value="view">View</option>
-                <option value="edit">Edit</option>
-              </NativeSelect>
+                options={[
+                  { value: "view", label: "View" },
+                  { value: "edit", label: "Edit" },
+                ]}
+                onChange={(next) => setRole(next === "edit" ? "edit" : "view")}
+              />
               <Button
                 size="sm"
                 disabled={busy || selected === ""}

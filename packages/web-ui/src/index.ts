@@ -71,6 +71,9 @@ export type {
   DescriptionSaveResult,
 } from "./components/rumik/description-editor-view";
 export { NativeSelect } from "./components/rumik/native-select";
+export { ChoiceMenu } from "./components/rumik/choice-menu";
+export type { ChoiceMenuProps, ChoiceOption } from "./components/rumik/choice-menu";
+export { consumeNewDocFocus, markNewDocFocus } from "./components/rumik/docs/new-doc-focus";
 export { ChipPicker } from "./components/rumik/chip-picker";
 export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";
 export { CommandMenu, Keys } from "./components/rumik/command-menu";

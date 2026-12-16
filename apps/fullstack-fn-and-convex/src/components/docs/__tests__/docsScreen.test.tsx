@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
@@ -444,10 +444,9 @@ describe("DocsScreen: sharing and permissions", () => {
     const dialog = await screen.findByRole("dialog", { name: "Share doc" });
     expect(dialog).toHaveTextContent("Not shared with any other team.");
     // The source team is not a candidate; the other one is preselected.
-    expect(screen.getByRole("combobox", { name: "Team" })).toHaveDisplayValue("Ops");
-    fireEvent.change(screen.getByRole("combobox", { name: "Access" }), {
-      target: { value: "edit" },
-    });
+    expect(screen.getByRole("button", { name: "Team: Ops" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Access:/ }));
+    await userEvent.setup().click(await screen.findByRole("menuitemradio", { name: /Edit/ }));
     await userEvent.setup().click(screen.getByRole("button", { name: "Grant" }));
 
     await waitFor(() => expect(grant).toHaveBeenCalledTimes(1));

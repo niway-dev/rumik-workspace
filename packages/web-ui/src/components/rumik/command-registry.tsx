@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
 /** Commands a mounted screen can perform for the command menu and the global shortcuts. */
-export type CommandId = "new-issue" | "search-docs";
+export type CommandId = "new-issue" | "new-doc" | "search-docs";
 
 export type CommandRegistry = {
   /**
@@ -79,9 +79,10 @@ export function useCommandHandler(id: CommandId, handler: () => void, enabled = 
 }
 
 /**
- * The New issue key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one has
+ * The `C` key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one has
  * handled, pressed outside a field, an editor and a menu, while no dialog is open. Both apps'
- * shells listen for it; a screen with its own `C` handler claims the event first.
+ * shells listen for it. It means New issue, except on a docs screen, which registers `new-doc` and
+ * so claims it; a screen with its own `C` handler claims the event first.
  */
 export function isNewIssueKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.repeat) return false;

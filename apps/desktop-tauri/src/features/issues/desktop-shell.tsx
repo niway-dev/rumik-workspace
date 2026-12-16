@@ -57,7 +57,7 @@ function desktopShortcuts(): MenuShortcut[] {
   return [
     { label: "Command menu", keys: [mod, "K"] },
     { label: "New issue", keys: [mod, "N"] },
-    { label: "New issue (outside fields)", keys: ["C"] },
+    { label: "New issue (outside fields; on docs: New doc)", keys: ["C"] },
     { label: "New tab", keys: [mod, "T"] },
     { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
     { label: "Close the tab", keys: [mod, "W"] },
@@ -180,15 +180,28 @@ function DesktopShellBody() {
       id: createTabId(),
     });
   }, [registry, dispatch]);
+  // "Create new doc" from anywhere: the docs explorer takes the request once it is mounted.
+  const createDoc = useCallback(() => {
+    if (registry?.request("new-doc") === true) return;
+    dispatch({
+      type: "go",
+      location: { kind: "docs", docId: null, tab: "editor" },
+      id: createTabId(),
+    });
+  }, [registry, dispatch]);
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
   // `C` from any screen; the team issues screen claims it first with its own handler.
   const openNewIssueRef = useRef(openNewIssue);
   openNewIssueRef.current = openNewIssue;
+  const registryRef = useRef(registry);
+  registryRef.current = registry;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!isNewIssueKey(event)) return;
       event.preventDefault();
+      // On a docs screen `C` means New doc: the explorer registered a handler for it.
+      if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
       openNewIssueRef.current();
     };
     window.addEventListener("keydown", onKey);
@@ -302,6 +315,7 @@ function DesktopShellBody() {
           onOpenChange={setMenuOpen}
           commands={[
             { id: "new-issue", label: "Create new issue", keys: ["C"], run: openNewIssue },
+            { id: "new-doc", label: "Create new doc", run: createDoc },
             { id: "search-docs", label: "Search documents", run: searchDocs },
           ]}
           shortcuts={desktopShortcuts()}

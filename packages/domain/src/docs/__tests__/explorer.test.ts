@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildExplorerSections,
   compactTree,
+  defaultNewDocSection,
   docKey,
   extractOutline,
   filterTree,
@@ -253,5 +254,38 @@ describe("specDocCandidates", () => {
       ["o2", "shared"],
     ]);
     expect(out[0]).toMatchObject({ key: "DOC-1", title: "Workspace spec" });
+  });
+});
+
+describe("defaultNewDocSection", () => {
+  const section = (kind: "workspace" | "team" | "shared" | "drafts") => ({
+    kind,
+    title: kind,
+    scopeKey: kind,
+    nodes: [],
+  });
+
+  it("on a team's Docs prefers the team, then the member's drafts, then the workspace", () => {
+    const all = [section("workspace"), section("team"), section("shared"), section("drafts")];
+    const inTeam = { inTeam: true };
+    expect(defaultNewDocSection(all, inTeam)?.kind).toBe("team");
+    expect(
+      defaultNewDocSection(
+        all.filter((entry) => entry.kind !== "team"),
+        inTeam,
+      )?.kind,
+    ).toBe("drafts");
+    expect(defaultNewDocSection([section("workspace"), section("shared")], inTeam)?.kind).toBe(
+      "workspace",
+    );
+  });
+
+  it("on Workspace Docs files into the member's drafts even when teams are listed", () => {
+    const all = [section("workspace"), section("team"), section("drafts")];
+    expect(defaultNewDocSection(all, { inTeam: false })?.kind).toBe("drafts");
+  });
+
+  it("never picks a shared section", () => {
+    expect(defaultNewDocSection([section("shared")], { inTeam: true })).toBeUndefined();
   });
 });

@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { Keys } from "../command-menu";
 
 const styles = stylex.create({
   bar: {
@@ -70,13 +71,15 @@ export type DocsHeaderBarProps = {
   publishLabel?: string;
   onPublish?(): void;
   publishDisabled?: boolean;
+  /** `New doc` with its key hint; absent while the explorer has nowhere the member may write. */
+  onNewDoc?(): void;
   inspectorOpen: boolean;
   onToggleInspector(): void;
   /** Rendered next to the Share button: the share popover's panel anchors here. */
   sharePanel?: ReactNode;
 };
 
-/** Breadcrumb, view tabs, mode pill and the doc actions (`Share`, `Publish`, `Inspector`). */
+/** Breadcrumb, view tabs, mode pill and the doc actions (`New doc`, `Share`, `Publish`, `Inspector`). */
 export function DocsHeaderBar({
   breadcrumb,
   tab,
@@ -88,6 +91,7 @@ export function DocsHeaderBar({
   publishLabel = "Publish",
   onPublish,
   publishDisabled = false,
+  onNewDoc,
   inspectorOpen,
   onToggleInspector,
   sharePanel,
@@ -132,6 +136,12 @@ export function DocsHeaderBar({
         ))}
       </div>
       <div {...stylex.props(styles.actions)}>
+        {onNewDoc === undefined ? null : (
+          <Button size="sm" onClick={onNewDoc} aria-keyshortcuts="C">
+            New doc
+            <Keys keys={["C"]} />
+          </Button>
+        )}
         {modePill === undefined ? null : <span {...stylex.props(styles.pill)}>{modePill}</span>}
         {onShare === undefined ? null : (
           <Button size="sm" variant="outline" disabled={shareDisabled} onClick={onShare}>

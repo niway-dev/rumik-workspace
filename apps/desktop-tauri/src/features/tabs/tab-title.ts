@@ -50,7 +50,9 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
     if (location.tab === "table") return shown("Knowledge bank");
     const doc = (rows.docs ?? []).find((row) => row.id === location.docId);
     const title = doc?.data.title;
-    return shown(typeof title === "string" && title !== "" ? title : "Docs");
+    if (doc !== undefined && typeof title === "string")
+      return shown(title === "" ? "Untitled" : title);
+    return shown("Docs");
   }
   const team = rows.teams.find((row) => row.id === location.teamId);
   if (team === undefined || !isWarm(rows, `team:${location.teamId}`)) return lost;

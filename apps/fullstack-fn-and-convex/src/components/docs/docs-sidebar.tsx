@@ -1,10 +1,20 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { buildImportDestinations, compactTree, filterTree } from "@rumik/domain/docs";
+import {
+  buildImportDestinations,
+  compactTree,
+  defaultNewDocSection,
+  filterTree,
+} from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
-import { DocsExplorerSidebar, MarkdownImportDialog, useCommandHandler } from "@rumik/web-ui";
+import {
+  DocsExplorerSidebar,
+  MarkdownImportDialog,
+  markNewDocFocus,
+  useCommandHandler,
+} from "@rumik/web-ui";
 import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
 
 import { DocSearchDialog } from "@/components/docs/doc-search-dialog";
@@ -62,6 +72,42 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
   // ⌘K belongs to the global command menu; its "Search documents" lands here.
   useCommandHandler("search-docs", () => setSearching(true));
 
+  const run = async (action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  // A new doc is created where the user works (the team on a team's docs, else Drafts), the
+  // filter is cleared so the doc is not hidden, and the editor focuses its title on arrival.
+  const createDocAt = (target: { scopeKey: string; folderId?: string }) =>
+    void run(async () => {
+      setFilter("");
+      const docId = await actions.createDoc(target);
+      markNewDocFocus(docId);
+      await goDocs({ doc: docId, tab: "editor" });
+    });
+  const newDocSection =
+    explorer.state === "ready"
+      ? defaultNewDocSection(explorer.sections, { inTeam: teamKey !== undefined })
+      : undefined;
+  // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
+  const waitingForNewDoc = useRef(false);
+  useCommandHandler("new-doc", () => {
+    if (newDocSection === undefined) {
+      waitingForNewDoc.current = true;
+      return;
+    }
+    createDocAt({ scopeKey: newDocSection.scopeKey });
+  });
+  useEffect(() => {
+    if (!waitingForNewDoc.current || newDocSection === undefined) return;
+    waitingForNewDoc.current = false;
+    createDocAt({ scopeKey: newDocSection.scopeKey });
+  }, [newDocSection?.scopeKey]);
+
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
     return explorer.sections.map((section: ExplorerSection) => {
@@ -86,14 +132,6 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     return typeof holder?.expiresAt === "number" && holder.expiresAt > now;
   }).length;
 
-  const run = async (action: () => Promise<void>) => {
-    try {
-      await action();
-    } catch (error) {
-      toast.error(errorMessage(error));
-    }
-  };
-
   if (hidden) return null;
   return (
     <>
@@ -115,12 +153,8 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
         onOpenAgents={() => void navigate({ to: "/w/$slug/settings/agents", params: { slug } })}
         onOpenSearch={() => setSearching(true)}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
-        onNewDoc={(target) =>
-          void run(async () => {
-            const docId = await actions.createDoc(target);
-            await goDocs({ doc: docId, tab: "editor" });
-          })
-        }
+        {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
+        onNewDoc={createDocAt}
         onNewFolder={(target) => {
           const name = window.prompt("Folder name")?.trim();
           if (name === undefined || name === "") return;

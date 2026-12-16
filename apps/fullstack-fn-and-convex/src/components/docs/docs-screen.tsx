@@ -19,16 +19,18 @@ import {
   DocSharePopover,
   DocsHeaderBar,
   KnowledgeBankTable,
-  NativeSelect,
+  ChoiceMenu,
   OfflineConflictView,
   OrphanedDraftsNotice,
   type KnowledgeBankRow,
   type DocumentLinkInput,
   type TagFilter,
+  consumeNewDocFocus,
   docsInScopes,
   mergeDocTags,
   tagFilterDocIds,
   tagFilterLabel,
+  useCommandRegistry,
   useDocsEditorMenus,
   useDocumentLinks,
 } from "@rumik/web-ui";
@@ -138,6 +140,7 @@ type Props = {
 /** The Docs workspace page: header, then the Editor or the Knowledge bank table. */
 export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props) {
   const goDocs = useDocsNavigate(slug, teamKey);
+  const commands = useCommandRegistry();
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -274,6 +277,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     <div {...stylex.props(styles.page)}>
       <DocsHeaderBar
         breadcrumb={crumb}
+        onNewDoc={() => void commands?.request("new-doc", { wait: false })}
         tab={showConflicts ? "conflicts" : search.tab}
         conflictCount={merge.conflictCount}
         onTabChange={(tab) => {
@@ -333,7 +337,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       ) : search.doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one with + Doc.
+          Select a doc in the explorer, or create one with New doc (C).
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -647,6 +651,12 @@ function DocEditor({
     setTitle(doc.title);
   }
   const [target, setTarget] = useState("ws");
+  // A doc just created from New doc opens with the caret in its (empty) title.
+  const titleRef = useRef<HTMLInputElement>(null);
+  const docId = doc.id;
+  useEffect(() => {
+    if (consumeNewDocFocus(docId)) titleRef.current?.focus();
+  }, [docId]);
 
   const draft = useOfflineDraft(doc.id);
   const draftActions = useOfflineDraftActions();
@@ -873,6 +883,7 @@ function DocEditor({
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
           <input
+            ref={titleRef}
             aria-label="Doc title"
             placeholder="Untitled"
             value={title}
@@ -912,18 +923,18 @@ function DocEditor({
           {isDraft && canWrite ? (
             <div {...stylex.props(styles.publishRow)}>
               <span>Publish to</span>
-              <NativeSelect
-                aria-label="Publish to"
+              <ChoiceMenu
+                label="Publish to"
                 value={target}
-                onChange={(event) => setTarget(event.target.value)}
-              >
-                <option value="ws">Workspace</option>
-                {(explorer.state === "ready" ? explorer.teams : []).map((team) => (
-                  <option key={team.id} value={`team:${team.id}`}>
-                    {team.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[
+                  { value: "ws", label: "Workspace" },
+                  ...(explorer.state === "ready" ? explorer.teams : []).map((team) => ({
+                    value: `team:${team.id}`,
+                    label: team.name,
+                  })),
+                ]}
+                onChange={setTarget}
+              />
               <button
                 type="button"
                 onClick={() =>

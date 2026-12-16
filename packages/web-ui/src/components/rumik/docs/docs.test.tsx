@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { DocInspectorDrawer } from "./doc-inspector-drawer";
 import { DocPropertiesStrip } from "./doc-properties-strip";
 import { DocSharePopover } from "./doc-share-popover";
-import { DocsExplorerSidebar, type DocsExplorerSectionView } from "./docs-explorer-sidebar";
+import {
+  DocsExplorerSidebar,
+  folderIdsAbove,
+  type DocsExplorerSectionView,
+} from "./docs-explorer-sidebar";
+import { consumeNewDocFocus, markNewDocFocus } from "./new-doc-focus";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { IssueSpecDocPicker } from "./issue-spec-doc-picker";
 import { KnowledgeBankTable } from "./knowledge-bank-table";
@@ -67,7 +72,88 @@ function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> =
   return props;
 }
 
+describe("new doc focus", () => {
+  it("is taken once, by the doc it was marked for", () => {
+    markNewDocFocus("d-new");
+    expect(consumeNewDocFocus("other")).toBe(false);
+    expect(consumeNewDocFocus("d-new")).toBe(true);
+    expect(consumeNewDocFocus("d-new")).toBe(false);
+  });
+});
+
+describe("folderIdsAbove", () => {
+  it("lists the folders that hold a doc, outermost first", () => {
+    const nodes: DocsExplorerSectionView["nodes"] = [
+      {
+        kind: "folder",
+        id: "outer",
+        label: "Outer",
+        children: [
+          {
+            kind: "folder",
+            id: "inner",
+            label: "Inner",
+            children: [{ kind: "doc", id: "d", label: "D", key: "DOC-1", status: "draft" }],
+          },
+        ],
+      },
+      { kind: "doc", id: "root", label: "Root", key: "DOC-2", status: "draft" },
+    ];
+    expect(folderIdsAbove(nodes, "d")).toEqual(["outer", "inner"]);
+    expect(folderIdsAbove(nodes, "root")).toEqual([]);
+    expect(folderIdsAbove(nodes, "missing")).toEqual([]);
+  });
+});
+
 describe("DocsExplorerSidebar", () => {
+  it("labels a doc with no title as a muted Untitled", () => {
+    sidebar({
+      sections: [
+        {
+          kind: "drafts",
+          title: "MY DRAFTS",
+          scopeKey: "user:m1",
+          nodes: [{ kind: "doc", id: "e", label: "", key: "DOC-3", status: "draft" }],
+        },
+      ],
+    });
+    expect(screen.getByRole("button", { name: /Untitled/ })).toBeInTheDocument();
+  });
+
+  it("opens a collapsed folder when the selected doc is inside it", () => {
+    const view = render(
+      <DocsExplorerSidebar
+        sections={sections}
+        filter=""
+        onFilterChange={vi.fn()}
+        compact={false}
+        onCompactChange={vi.fn()}
+        backHref="/w/acme"
+        onSelectDoc={vi.fn()}
+        onNewDoc={vi.fn()}
+        onNewFolder={vi.fn()}
+        selectedDocId={null}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Handbook" }));
+    expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
+    view.rerender(
+      <DocsExplorerSidebar
+        sections={sections}
+        filter=""
+        onFilterChange={vi.fn()}
+        compact={false}
+        onCompactChange={vi.fn()}
+        backHref="/w/acme"
+        onSelectDoc={vi.fn()}
+        onNewDoc={vi.fn()}
+        onNewFolder={vi.fn()}
+        selectedDocId="d1"
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Onboarding/ })).toBeInTheDocument();
+  });
+
   it("shows the four sections, ← Workspace, Search docs and the a/b toggle", () => {
     const props = sidebar();
     expect(screen.getByRole("link", { name: "← Workspace" })).toHaveAttribute("href", "/w/acme");
@@ -160,6 +246,24 @@ describe("DocsHeaderBar", () => {
     expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("shows a New doc button with its C hint, only when the screen can create docs", () => {
+    const onNewDoc = vi.fn();
+    const base = {
+      breadcrumb: ["Workspace"],
+      tab: "editor" as const,
+      onTabChange: vi.fn(),
+      inspectorOpen: false,
+      onToggleInspector: vi.fn(),
+    };
+    const view = render(<DocsHeaderBar {...base} />);
+    expect(screen.queryByRole("button", { name: /^New doc/ })).not.toBeInTheDocument();
+    view.rerender(<DocsHeaderBar {...base} onNewDoc={onNewDoc} />);
+    const button = screen.getByRole("button", { name: /^New doc/ });
+    expect(button).toHaveTextContent("C");
+    fireEvent.click(button);
+    expect(onNewDoc).toHaveBeenCalledTimes(1);
+  });
+
   it("wires Share, Publish and the Inspector toggle", () => {
     const onShare = vi.fn();
     const onPublish = vi.fn();
@@ -200,9 +304,12 @@ describe("DocPropertiesStrip", () => {
     return props;
   };
 
-  it("edits status and normalizes tags on blur", () => {
+  it("edits status through a menu and normalizes tags on blur", async () => {
     const props = strip();
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "in_review" } });
+    // A web-ui menu, not a native select.
+    expect(document.querySelector("select")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Status:/ }));
+    await userEvent.setup().click(await screen.findByRole("menuitemradio", { name: /review/i }));
     expect(props.onStatusChange).toHaveBeenCalledWith("in_review");
     const tags = screen.getByLabelText("Tags");
     fireEvent.change(tags, { target: { value: "hr, onboarding, hr, " } });
@@ -219,7 +326,7 @@ describe("DocPropertiesStrip", () => {
 
   it("is read-only for a viewer", () => {
     strip({ readOnly: true });
-    expect(screen.getByLabelText("Status")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Status:/ })).toBeDisabled();
     expect(screen.getByLabelText("Tags")).toHaveAttribute("readonly");
   });
 
@@ -261,7 +368,7 @@ describe("DocInspectorDrawer", () => {
     expect(screen.getByText("Goals")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
     expect(screen.getByText("Synced")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Status:/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "RMK-7 · Spec me" }));
     expect(onOpenIssue).toHaveBeenCalledWith("i1");
   });
@@ -323,10 +430,12 @@ describe("DocSharePopover", () => {
     return props;
   };
 
-  it("lists grants, grants a role and revokes", () => {
+  it("lists grants, grants a role and revokes", async () => {
     const props = popover();
     expect(screen.getByText("Api · view")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Access"), { target: { value: "edit" } });
+    expect(document.querySelector("select")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Access:/ }));
+    await userEvent.setup().click(await screen.findByRole("menuitemradio", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Grant" }));
     expect(props.onGrant).toHaveBeenCalledWith({ teamId: "X", role: "edit" });
     fireEvent.click(screen.getByRole("button", { name: "Revoke Api" }));
