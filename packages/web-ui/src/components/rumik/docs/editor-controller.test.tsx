@@ -1,12 +1,17 @@
-import type { Editor } from "@tiptap/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSuggestionController } from "./editor-interactions";
-import { createEditor, mockLayout, paragraph, press, text, typeText } from "./editor-test-helpers";
+import {
+  createEditor,
+  destroyEditors,
+  mockLayout,
+  paragraph,
+  press,
+  text,
+  typeText,
+} from "./editor-test-helpers";
 
 beforeAll(mockLayout);
 afterEach(() => vi.useRealTimers());
-
-let lastEditor: Editor | undefined;
 
 function setup(content = [paragraph()], options = {}, editable = true) {
   const editor = createEditor(content, options, editable);
@@ -199,6 +204,26 @@ describe("SuggestionController", () => {
     expect(controller.getSession()).toMatchObject({ query: "he" });
   });
 
+  it("stays closed on a transaction while blurred, even with the caret in a trigger", () => {
+    const { editor, controller } = setup();
+    typeText(editor, "/he");
+    editor.emit("blur", {
+      editor,
+      event: new FocusEvent("blur"),
+      transaction: editor.state.tr,
+    } as never);
+    expect(controller.getSession()).toBeNull();
+    // A step that is no focus change (a remote edit elsewhere in the document).
+    editor.view.dispatch(editor.state.tr.setMeta("remote", true));
+    expect(controller.getSession()).toBeNull();
+    editor.emit("focus", {
+      editor,
+      event: new FocusEvent("focus"),
+      transaction: editor.state.tr,
+    } as never);
+    expect(controller.getSession()).toMatchObject({ query: "he" });
+  });
+
   it("reset forgets a dismissal (a document switch)", () => {
     const { editor, controller } = setup();
     typeText(editor, "/he");
@@ -230,15 +255,12 @@ describe("SuggestionController", () => {
 });
 
 describe("editor test teardown", () => {
-  it("mounts an editor with a focus scheduled", () => {
+  it("destroys every editor createEditor made and removes its mount", () => {
     const editor = createEditor();
     expect(document.querySelectorAll(".ProseMirror")).toHaveLength(1);
     expect(editor.isDestroyed).toBe(false);
-    lastEditor = editor;
-  });
-
-  it("destroys the editor and removes its mount after the test", () => {
-    expect(lastEditor?.isDestroyed).toBe(true);
+    destroyEditors();
+    expect(editor.isDestroyed).toBe(true);
     expect(document.querySelectorAll(".ProseMirror")).toHaveLength(0);
     expect(document.body.children).toHaveLength(0);
   });

@@ -74,6 +74,8 @@ export class SuggestionController {
   private session: SuggestionSession | null = null;
   private revision = 0;
   private composing = false;
+  /** Set by `blur`, cleared by `focus`: while true no transaction may reopen the menu. */
+  private blurred = false;
   private dismissedKey: string | null = null;
   private forcedOpen: { triggerId: string; from: number } | null = null;
   private keyHandler: SuggestionKeyHandler | null = null;
@@ -85,16 +87,23 @@ export class SuggestionController {
     private triggers: readonly TriggerDefinition[],
   ) {
     const recompute = () => this.recompute();
-    const close = () => this.setSession(null);
+    const close = () => {
+      this.blurred = true;
+      this.setSession(null);
+    };
+    const refocus = () => {
+      this.blurred = false;
+      this.recompute();
+    };
     editor.on("transaction", recompute);
     // `setEditable` reports itself as an update, not as a transaction.
     editor.on("update", recompute);
-    editor.on("focus", recompute);
+    editor.on("focus", refocus);
     editor.on("blur", close);
     this.cleanup.push(
       () => editor.off("transaction", recompute),
       () => editor.off("update", recompute),
-      () => editor.off("focus", recompute),
+      () => editor.off("focus", refocus),
       () => editor.off("blur", close),
     );
     const dom = editor.view.dom;
@@ -188,7 +197,9 @@ export class SuggestionController {
 
   private recompute(): void {
     const { editor } = this;
-    if (!editor.isEditable || this.composing || editor.view.composing) {
+    // A blurred editor never shows the menu: a transaction that is no focus change (a remote step)
+    // must not reopen what `blur` closed, because the keys that drive the menu would not reach it.
+    if (!editor.isEditable || this.blurred || this.composing || editor.view.composing) {
       this.setSession(null);
       return;
     }
@@ -286,7 +297,7 @@ export function getSuggestionController(
 }
 
 /** A thematic break the way Markdown writes it: three or more of the same mark, alone in its line. */
-const DIVIDER_LINE = /^(?:-{3,}|\*{3,}|_{3,})$/;
+const DIVIDER_LINE = /^(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const FENCE_LINE = /^(?:`{3}|~{3})([A-Za-z0-9_+#.-]{0,32})$/;
 /** `[text](url)` closed by its last parenthesis; not escaped (`\[`) and not an image (`![`). */
 const LINK_RULE = /(?<![\\!])\[([^[\]\n]+)\]\(([^\s()]+)\)$/;
@@ -372,10 +383,11 @@ export const DocsInteractions = Extension.create<DocsInteractionsOptions, Storag
           return undefined;
         },
       }),
-      // A divider is `---` and then Enter. The stock rule fires on the third dash; this rule
-      // matches first, rewrites the same text and so keeps it a paragraph until Enter.
+      // A divider is `---` (or `*** `, `___ `) and then Enter. The stock rule fires on the third
+      // mark; this rule matches first, rewrites the same text and so keeps it a paragraph until
+      // Enter, the same pattern the Enter handler accepts as a divider line.
       new InputRule({
-        find: /^(?:---|—-)$/,
+        find: /^(?:---|—-|\*\*\*\s|___\s)$/,
         undoable: false,
         handler: ({ state, range, match }) => {
           state.tr.insertText(match[0], range.from, range.to);

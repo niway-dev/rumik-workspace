@@ -159,6 +159,14 @@ describe("Markdown typing", () => {
     expect(text(editor)).not.toContain("---");
   });
 
+  it.each(["*** ", "___ "])("makes a divider from %j and Enter, not before", (line) => {
+    const editor = createEditor();
+    typeText(editor, line);
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(press(editor, "Enter")).toBe(true);
+    expect(types(editor)).toContain("horizontalRule");
+  });
+
   it("does not turn --- into a divider when the line holds other text", () => {
     const editor = createEditor();
     typeText(editor, "a---");
