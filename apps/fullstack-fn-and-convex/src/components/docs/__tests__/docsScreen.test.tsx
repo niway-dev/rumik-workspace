@@ -33,9 +33,6 @@ const h = vi.hoisted(() => ({
       otSessionKnown?: boolean;
     },
   },
-  // The Convex socket, steered apart from `navigator.onLine`: it can drop while the browser says
-  // online. `confirmed` is the connection a heartbeat last vouched for (see the collab mock).
-  socket: { connected: true, count: 1, confirmed: 1 as number | null },
   // The props the screen hands the Docs editor, as of its last render.
   editor: {
     props: null as null | import("@rumik/web-ui").DocsPageEditorProps,
@@ -82,7 +79,7 @@ vi.mock("@tanstack/react-query", () => ({
 // collab layer and the planner as the real socket.
 const convexClient = vi.hoisted(() => ({
   query: async (_ref: never, _args: unknown): Promise<unknown> => undefined,
-  connectionState: () => ({ isWebSocketConnected: false, connectionCount: 0 }),
+  connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
 }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
@@ -108,13 +105,11 @@ vi.mock("@rumik/sync-react", async (importOriginal) => ({
       // The documented contract of `useDocCollab.canMoveSolo` (6ad53d1), read from the options the
       // screen passed: an enabled editor, a known answer and no live session. The collab suite
       // covers the real hook; this proves the screen feeds it the right facts.
-      // With a `connection` it also needs the real socket open and a heartbeat that resolved on
-      // this very connection (`h.socket.confirmed`); `use-doc-collab.test.tsx` covers the real hook.
+      // The socket rules (a dropped or reconnected Convex socket) live in the real hook:
+      // `use-doc-collab.test.tsx` and `socket-freshness.test.ts` cover them.
       canMoveSolo: () =>
         h.collab.solo &&
         h.collab.options?.connection === convexClient &&
-        h.socket.connected &&
-        h.socket.confirmed === h.socket.count &&
         h.collab.options?.enabled === true &&
         h.collab.options.otSessionKnown === true &&
         h.collab.options.otSessionEpoch === undefined,
@@ -127,10 +122,6 @@ import { DocsScreen } from "../docs-screen";
 // The client's own methods read the hoisted test state.
 convexClient.query = async (ref: never, args: unknown) =>
   h.convexQueries[getFunctionName(ref)]?.(args);
-convexClient.connectionState = () => ({
-  isWebSocketConnected: h.socket.connected,
-  connectionCount: h.socket.count,
-});
 import { toast } from "sonner";
 
 beforeAll(() => {
@@ -225,9 +216,6 @@ beforeEach(() => {
   h.collab.presence = undefined;
   h.collab.solo = true;
   h.collab.options = null;
-  h.socket.connected = true;
-  h.socket.count = 1;
-  h.socket.confirmed = 1;
   h.editor.props = null;
   saveBody.mockImplementation(async () => ({ rev: 5 }));
   createDoc.mockImplementation(async () => ({ docId: "d9", number: 9, key: "DOC-9", rev: 1 }));
@@ -663,39 +651,6 @@ describe("DocsScreen: solo block moves and editor wiring", () => {
     await editableBody();
 
     expect(h.collab.options?.connection).toBe(convexClient);
-  });
-
-  describe("with only the Convex socket dropping", () => {
-    it("refuses at once while the browser still says online, without a render", async () => {
-      renderScreen(await seeded());
-      const gate = await readyPlanner();
-
-      h.socket.connected = false;
-
-      expect(navigator.onLine).toBe(true);
-      expect(gate.availability().enabled).toBe(false);
-
-      h.socket.connected = true;
-      expect(gate.availability()).toEqual({ enabled: true });
-    });
-
-    it("refuses the cached session answer after a reconnect until the server confirms the new connection", async () => {
-      renderScreen(await seeded());
-      const gate = await readyPlanner();
-
-      // The socket dropped and came back: the live doc still says "no session", but that answer
-      // predates the reconnect and nothing refreshed it yet.
-      h.socket.connected = false;
-      expect(gate.availability().enabled).toBe(false);
-      h.socket.connected = true;
-      h.socket.count += 1;
-      expect(h.collab.options).toMatchObject({ otSessionKnown: true, otSessionEpoch: undefined });
-      expect(gate.availability()).toEqual(refusal("collaboration-unproven"));
-
-      // A heartbeat resolved on the new connection, and the doc is still solo: the gate reopens.
-      h.socket.confirmed = h.socket.count;
-      expect(gate.availability()).toEqual({ enabled: true });
-    });
   });
 
   it("opens only for a solo, online writer, and asks again at every gesture", async () => {

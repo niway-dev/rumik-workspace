@@ -4,13 +4,13 @@
 
 ## Summary (one minute)
 
-A new document should feel like a page from the first keystroke. Align the title, properties and body. Remove both rectangles around the text. Keep the cursor, a quiet keyboard focus cue and contextual controls. Type `## Plan` for a heading, `#launch` for a tag, `@Plan` for a document or person, and `/` to discover actions. Create a separate document without leaving the sentence. Reorder whole blocks once moving them is safe under simultaneous editing. Keep the shared Tiptap editor, ProseMirror JSON, Convex authority and Markdown mirror.
+A new document should feel like a page from the first keystroke. Align the title, properties and body. Remove both rectangles around the text. Keep the cursor and contextual controls, with no accent bar around the active block. Type `## Plan` for a heading, `#launch` for a tag, `@Plan` for a document or person, and `/` to discover actions. Create a separate document without leaving the sentence. Reorder whole blocks once moving them is safe under simultaneous editing. Keep the shared Tiptap editor, ProseMirror JSON, Convex authority and Markdown mirror.
 
-**Owner direction** comes from the eight supplied screenshots and the writing session. The interaction details, release order and defaults below are proposals. No implementation or deployment is implied.
+**Owner direction** comes from the eight supplied screenshots and the writing session. The sections below keep the design as it was proposed; the status line above and the acceptance section say what shipped. The live two-user and native desktop walkthroughs are still pending, and nothing here is deployed.
 
 ## What changes
 
-| Area       | Current evidence                                                                                                   | Proposed result                                                                                               |
+| Area       | Current evidence                                                                                                   | Result                                                                                                        |
 | ---------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Page       | The first three captures show a short bordered field, a second blue rectangle on focus and an inset first line.    | Continuous writing surface through the remaining viewport.                                                    |
 | Markdown   | A large heading and literal `#dadwd` coexist. The inspector still says “No headings yet”.                          | Explicit rules for typing and paste. Outline follows local headings immediately.                              |
@@ -31,7 +31,7 @@ A new document should feel like a page from the first keystroke. Align the title
 Use the current theme and typography tokens. Keep the explorer, header, inspector and one properties strip. Preserve status, owner, linked ticket, scope and tags. Let properties wrap or collapse before squeezing the text. Avoid a second Properties section. The pink rectangles in the references are annotations.
 
 - Start with a centered 72–80 character measure, 16 px body, 1.6 line height, 8 px between paragraphs, 24 px before sections and 8 px after. Try 32 px title and 28/23/19/17 px H1–H4. Keep H5–H6 distinguishable by weight and spacing. Verify at narrow widths and 200% zoom. Scroll wide code and tables locally.
-- Give Docs a dedicated presentation option. Remove frame, radius, inset and focus shadow only on the Docs body wrapper and editable root. Keep other controls and issue descriptions unchanged. Show a visible caret and a short accent line in the active block margin on keyboard focus, with a system-color fallback in forced colors. Keep selection, spellcheck and collaborator cursors visible.
+- Give Docs a dedicated presentation option. Remove frame, radius, inset and focus shadow only on the Docs body wrapper and editable root. Keep other controls and issue descriptions unchanged. Show a visible caret and the block controls on hover or focus, with no accent bar; only forced colors draws a system-color `Highlight` cue. Keep selection, spellcheck and collaborator cursors visible.
 - Clicking blank space below the last line places the caret at the end. Allow a paragraph after a terminal table or rule. Focusing alone must never save an empty revision. On an empty editable page show “Type / for commands” once. Hide it on input, composition or read-only state. Tab from title through properties into the body and back out without a trap.
 - Derive the writer’s outline from the current editor document, including undo and remote steps. Update on document changes, skip selection-only changes and avoid a second save. Selecting an entry scrolls to its current heading, even with duplicate names. Clear local state on document switch.
 
@@ -76,7 +76,7 @@ Open `/` at the start of a block. Filter by localized name, aliases and syntax. 
 
 Enter in ordinary prose creates another paragraph with its own handle. A line wrapped by screen width or separated by Shift+Enter stays inside its paragraph. Resizing the window must never change what moves. A list item belongs to its list in the first release. Moving a single item within a list needs separate nesting and numbering tests.
 
-## Should blocks move?
+## Block moves
 
 **Yes, starting with whole top-level blocks.** A writer can move a checklist above a paragraph without losing checks, links or indentation. The existing JSON already expresses this order. Separate database rows would add ordering, permission, merge and mirror work without improving that operation.
 
@@ -84,7 +84,7 @@ Hang the controls in a 68px margin before the column, so the title, properties, 
 
 A move can be encoded as deletion and insertion. A concurrent edit inside the removed range can disappear even when both clients converge. Validate against current content before commit, map selection and pending anchors, and use one undoable transaction. Cancel on changed source or invalid destination. If the existing OT protocol cannot preserve both edits, disable moves during collaboration and test a second writer joining mid-drag. Start with keyboard moves to validate semantics before adding pointer gestures.
 
-## Decisions under review
+## Decisions
 
 | Proposal                              | Reason                                                                          | Reopen when                                                                | Owner doc                              |
 | ------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------- |
@@ -111,7 +111,7 @@ Start with a regression baseline and a two-client experiment before building any
 | 4     | Tags and member mentions                 | AC7–8    | High   | 2 and approved identity format |
 | 5     | Move menu, then drag                     | AC9–10   | High   | 1 and concurrency proof        |
 
-- [x] **AC1** Page presentation, focus cue, empty hint (IME + blank-paragraph guarded), desktop text selection (`data-selectable`), and issue-field isolation verified in `description-editor-page.test.tsx` and dark Chromium captures at 380/520/1280 px. _(Manual check remaining: native desktop & light-mode walkthrough.)_
+- [x] **AC1** Page presentation, no accent bar outside forced colors (the `Highlight` cue only under `forced-colors`), empty hint (IME + blank-paragraph guarded), desktop text selection (`data-selectable`), and issue-field isolation verified in `description-editor-page.test.tsx` and dark Chromium captures at 380/520/1280 px. _(Manual check remaining: native desktop & light-mode walkthrough.)_
 - [x] **AC2** Duplicate headings, live outline, heading reveal and undo-after-load verified in `description-editor-page.test.tsx` and `description-editor-undo.test.tsx`.
 - [x] **AC3** Shortcuts, `/` commands (1-step undo, side example when space permits), `/link` + `Mod+K` on selected text, and Paste as Markdown (with unsupported fallback & URL/mention sanitization) verified in `editor-typing.test.tsx`, `editor-commands.test.tsx`, `editor-url-link.test.tsx`, `editor-paste.test.tsx`, and `description-editor-interactions.test.tsx`.
 - [x] **AC4** Keyboard/pointer completion, dismissal (including save conflict), viewport edge clamping, `/tag` immediate trigger, and literal preservation (code, email, URL, IME, escapes) verified in `editor-triggers.test.tsx`, `editor-controller.test.tsx`, and `editor-suggestions.test.tsx`.
