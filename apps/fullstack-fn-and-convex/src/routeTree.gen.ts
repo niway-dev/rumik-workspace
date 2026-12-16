@@ -30,6 +30,7 @@ import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authentic
 import { Route as AuthenticatedWSlugPreferencesRouteImport } from './routes/_authenticated/w/$slug/preferences'
 import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
 import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
+import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
 import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
 import { Route as AuthenticatedWSlugTeamTeamKeySettingsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings'
 import { Route as AuthenticatedWSlugTeamTeamKeyIssuesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/issues'
@@ -142,6 +143,12 @@ const AuthenticatedWSlugSettingsMembersRoute =
     path: '/settings/members',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsGeneralRoute =
+  AuthenticatedWSlugSettingsGeneralRouteImport.update({
+    id: '/settings/general',
+    path: '/settings/general',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsAgentsRoute =
   AuthenticatedWSlugSettingsAgentsRouteImport.update({
     id: '/settings/agents',
@@ -188,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
   '/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
@@ -213,6 +221,7 @@ export interface FileRoutesByTo {
   '/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
   '/w/$slug': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
@@ -241,6 +250,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
   '/_authenticated/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/_authenticated/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/_authenticated/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/_authenticated/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/_authenticated/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/_authenticated/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
@@ -269,6 +279,7 @@ export interface FileRouteTypes {
     | '/w/$slug/today'
     | '/w/$slug/'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/general'
     | '/w/$slug/settings/members'
     | '/w/$slug/team/$teamKey/docs'
     | '/w/$slug/team/$teamKey/issues'
@@ -294,6 +305,7 @@ export interface FileRouteTypes {
     | '/w/$slug/today'
     | '/w/$slug'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/general'
     | '/w/$slug/settings/members'
     | '/w/$slug/team/$teamKey/docs'
     | '/w/$slug/team/$teamKey/issues'
@@ -321,6 +333,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/today'
     | '/_authenticated/w/$slug/'
     | '/_authenticated/w/$slug/settings/agents'
+    | '/_authenticated/w/$slug/settings/general'
     | '/_authenticated/w/$slug/settings/members'
     | '/_authenticated/w/$slug/team/$teamKey/docs'
     | '/_authenticated/w/$slug/team/$teamKey/issues'
@@ -491,6 +504,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugSettingsMembersRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/settings/general': {
+      id: '/_authenticated/w/$slug/settings/general'
+      path: '/settings/general'
+      fullPath: '/w/$slug/settings/general'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsGeneralRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/agents': {
       id: '/_authenticated/w/$slug/settings/agents'
       path: '/settings/agents'
@@ -530,6 +550,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugTodayRoute: typeof AuthenticatedWSlugTodayRoute
   AuthenticatedWSlugIndexRoute: typeof AuthenticatedWSlugIndexRoute
   AuthenticatedWSlugSettingsAgentsRoute: typeof AuthenticatedWSlugSettingsAgentsRoute
+  AuthenticatedWSlugSettingsGeneralRoute: typeof AuthenticatedWSlugSettingsGeneralRoute
   AuthenticatedWSlugSettingsMembersRoute: typeof AuthenticatedWSlugSettingsMembersRoute
   AuthenticatedWSlugTeamTeamKeyDocsRoute: typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   AuthenticatedWSlugTeamTeamKeyIssuesRoute: typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
@@ -544,6 +565,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugTodayRoute: AuthenticatedWSlugTodayRoute,
   AuthenticatedWSlugIndexRoute: AuthenticatedWSlugIndexRoute,
   AuthenticatedWSlugSettingsAgentsRoute: AuthenticatedWSlugSettingsAgentsRoute,
+  AuthenticatedWSlugSettingsGeneralRoute:
+    AuthenticatedWSlugSettingsGeneralRoute,
   AuthenticatedWSlugSettingsMembersRoute:
     AuthenticatedWSlugSettingsMembersRoute,
   AuthenticatedWSlugTeamTeamKeyDocsRoute:

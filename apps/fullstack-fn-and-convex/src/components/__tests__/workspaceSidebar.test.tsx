@@ -28,7 +28,9 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children }: { children?: ReactNode }) => <a href="/x">{children}</a>,
+  Link: ({ children, to }: { children?: ReactNode; to?: string }) => (
+    <a href={to ?? "/x"}>{children}</a>
+  ),
   useLocation: () => ({ pathname: "/w/acme" }),
   useNavigate: () => vi.fn(),
 }));
@@ -112,5 +114,24 @@ describe("workspace sidebar docs entries (AC9)", () => {
     expect(await screen.findByText("Workspace Docs")).toBeInTheDocument();
     expect(screen.getAllByText("Docs")).toHaveLength(1);
     expect(screen.getAllByText("Workspace Docs")).toHaveLength(1);
+  });
+});
+
+describe("workspace sidebar settings entries", () => {
+  it("shows General and Members settings links for admins", async () => {
+    renderInSync(<WorkspaceSidebar {...props} isAdmin />, await seed([]));
+
+    const general = await screen.findByRole("link", { name: "General" });
+    expect(general).toHaveAttribute("href", "/w/$slug/settings/general");
+    const members = screen.getByRole("link", { name: "Members" });
+    expect(members).toHaveAttribute("href", "/w/$slug/settings/members");
+  });
+
+  it("hides General and Members settings links for non-admin members", async () => {
+    renderInSync(<WorkspaceSidebar {...props} isAdmin={false} />, await seed([]));
+
+    await screen.findByText("Core");
+    expect(screen.queryByRole("link", { name: "General" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Members" })).not.toBeInTheDocument();
   });
 });

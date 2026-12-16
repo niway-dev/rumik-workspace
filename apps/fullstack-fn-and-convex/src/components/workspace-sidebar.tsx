@@ -15,6 +15,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sun,
+  Users,
 } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
@@ -99,6 +100,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     to:
       | "/w/$slug"
       | "/w/$slug/teams"
+      | "/w/$slug/settings/general"
       | "/w/$slug/settings/members"
       | "/w/$slug/settings/agents"
       | "/w/$slug/today"
@@ -215,11 +217,12 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
   if (isAdmin) {
     workspaceItems.unshift(
       link(
-        "Settings",
-        "/w/$slug/settings/members",
+        "General",
+        "/w/$slug/settings/general",
         <Settings size={14} />,
-        `${base}/settings/members`,
+        `${base}/settings/general`,
       ),
+      link("Members", "/w/$slug/settings/members", <Users size={14} />, `${base}/settings/members`),
     );
   }
   sections.push({ label: "Workspace", items: workspaceItems });
