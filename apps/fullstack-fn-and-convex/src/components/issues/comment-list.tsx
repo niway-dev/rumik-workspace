@@ -20,6 +20,8 @@ type Props = {
   readOnly?: boolean;
   /** The documents `[[` offers: the ones the issue's whole team can read. */
   documents?: { id: string; title: string }[];
+  /** The signed-in member: Edit and Delete show on their comments. `null` until it is known. */
+  memberId?: string | null;
 };
 
 /** A member by display name; an agent, the integration or the system by what it is. */
@@ -40,11 +42,14 @@ export function CommentList({
   labels = [],
   readOnly = false,
   documents = [],
+  memberId = null,
 }: Props) {
   const comments = useQuery(
     convexQuery(api.comments.listComments, { workspaceId, rootKind: "issue", rootId: issueId }),
   );
   const addComment = useMutation(api.comments.addComment);
+  const editComment = useMutation(api.comments.editComment);
+  const deleteComment = useMutation(api.comments.deleteComment);
 
   const now = Date.now();
   return (
@@ -56,6 +61,8 @@ export function CommentList({
         edited: comment.editedAt !== undefined,
         deleted: comment.deletedAt !== undefined,
         body: comment.body,
+        mine:
+          memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
       }))}
       readOnly={readOnly}
       people={members
@@ -64,6 +71,22 @@ export function CommentList({
       documents={documents.map((doc) => ({ id: doc.id, label: doc.title }))}
       tags={labels.map((label) => ({ id: label.id, label: label.name }))}
       newId={newLogicalId}
+      onEdit={async (commentId, body, operationId) => {
+        try {
+          await editComment({ workspaceId, operationId, commentId, body });
+        } catch (error) {
+          toast.error(errorMessage(error));
+          throw error;
+        }
+      }}
+      onDelete={async (commentId, operationId) => {
+        try {
+          await deleteComment({ workspaceId, operationId, commentId });
+        } catch (error) {
+          toast.error(errorMessage(error));
+          throw error;
+        }
+      }}
       onSend={async (body, operationId) => {
         try {
           await addComment({

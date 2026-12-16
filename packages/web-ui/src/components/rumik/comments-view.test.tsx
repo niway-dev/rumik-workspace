@@ -243,4 +243,141 @@ describe("CommentsView", () => {
       expect(container.textContent).toContain("<script>x()</script>");
     });
   });
+
+  describe("editing and deleting your own comments", () => {
+    function setupOwn(props: Partial<CommentsViewProps> = {}) {
+      let n = 0;
+      const onEdit = vi.fn<NonNullable<CommentsViewProps["onEdit"]>>(async () => {});
+      const onDelete = vi.fn<NonNullable<CommentsViewProps["onDelete"]>>(async () => {});
+      render(
+        <CommentsView
+          comments={[
+            comment({ id: "mine", body: "my words", mine: true }),
+            comment({ id: "theirs", authorName: "Bo", body: "their words" }),
+          ]}
+          onSend={async () => {}}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          newId={() => `op-${++n}`}
+          {...props}
+        />,
+      );
+      return { onEdit, onDelete };
+    }
+
+    it("offers Edit and Delete only on your own comment", () => {
+      setupOwn();
+      expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    });
+
+    it("offers neither on a deleted comment, when read only, or without the handlers", () => {
+      const { unmount } = render(
+        <CommentsView
+          comments={[comment({ mine: true, deleted: true })]}
+          onSend={async () => {}}
+          onEdit={async () => {}}
+          onDelete={async () => {}}
+          newId={() => "op"}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      unmount();
+      const second = render(
+        <CommentsView
+          comments={[comment({ mine: true })]}
+          onSend={async () => {}}
+          newId={() => "op"}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      second.unmount();
+      render(
+        <CommentsView
+          comments={[comment({ mine: true })]}
+          readOnly
+          onSend={async () => {}}
+          onEdit={async () => {}}
+          onDelete={async () => {}}
+          newId={() => "op"}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    });
+
+    it("saves an edit with Ctrl+Enter and closes the editor", async () => {
+      const user = userEvent.setup();
+      const { onEdit } = setupOwn();
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const box = screen.getByLabelText("Edit comment");
+      expect(box).toHaveValue("my words");
+      expect(box).toHaveFocus();
+      await user.clear(box);
+      await user.type(box, "better words");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(onEdit).toHaveBeenCalledWith("mine", "better words", "op-1");
+      await waitFor(() => expect(screen.queryByLabelText("Edit comment")).toBeNull());
+      expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    });
+
+    it("cancels an edit with Esc and sends nothing", async () => {
+      const user = userEvent.setup();
+      const { onEdit } = setupOwn();
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.type(screen.getByLabelText("Edit comment"), " extra");
+      await user.keyboard("{Escape}");
+      expect(onEdit).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Edit comment")).toBeNull();
+      expect(screen.getByText("my words")).toBeInTheDocument();
+    });
+
+    it("closes without a write when the text did not change", async () => {
+      const user = userEvent.setup();
+      const { onEdit } = setupOwn();
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(onEdit).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Edit comment")).toBeNull();
+    });
+
+    it("keeps the editor and the operation id when a save fails", async () => {
+      const user = userEvent.setup();
+      const { onEdit } = setupOwn();
+      onEdit.mockRejectedValueOnce(new Error("nope"));
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.type(screen.getByLabelText("Edit comment"), "!");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+      expect(screen.getByLabelText("Edit comment")).toHaveValue("my words!");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(2));
+      expect(onEdit).toHaveBeenLastCalledWith("mine", "my words!", "op-1");
+    });
+
+    it("asks inline before deleting and deletes on confirm", async () => {
+      const user = userEvent.setup();
+      const { onDelete } = setupOwn();
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(screen.getByText("Delete this comment?")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      expect(onDelete).toHaveBeenCalledWith("mine", "op-1");
+    });
+
+    it("keeps the comment when the delete is cancelled", async () => {
+      const user = userEvent.setup();
+      const { onDelete } = setupOwn();
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(screen.queryByText("Delete this comment?")).toBeNull();
+      expect(screen.getByText("my words")).toBeInTheDocument();
+    });
+
+    it("disables Edit and Delete while the composer is disabled (offline)", () => {
+      setupOwn({ disabledReason: "You are offline" });
+      expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    });
+  });
 });

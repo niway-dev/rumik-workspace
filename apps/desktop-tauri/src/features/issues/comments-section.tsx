@@ -28,6 +28,7 @@ export function CommentsSection({
   members,
   labels,
   documents,
+  memberId,
 }: {
   workspaceId: string | null;
   issueId: string;
@@ -36,6 +37,8 @@ export function CommentsSection({
   labels: { id: string; name: string }[];
   /** The documents `[[` offers: the ones the issue's whole team can read. */
   documents: { id: string; title: string }[];
+  /** The signed-in member: Edit and Delete show on their comments. `null` until the replica knows it. */
+  memberId: string | null;
 }) {
   const t = useTranslations("comments");
   const format = useFormatter();
@@ -67,6 +70,18 @@ export function CommentsSection({
     return format.dateTime(createdAt, { dateStyle: "medium" });
   };
 
+  // One live write: clear the last error, run it, and on failure show the error and rethrow so the
+  // view keeps the text, the editor or the confirm for a retry.
+  const live = async (write: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await write();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      throw failure;
+    }
+  };
+
   return (
     <>
       <CommentsView
@@ -77,6 +92,8 @@ export function CommentsSection({
           edited: comment.editedAt !== undefined,
           deleted: comment.deletedAt !== undefined,
           body: comment.body,
+          mine:
+            memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
         }))}
         newId={newLogicalId}
         people={members.map((member) => ({ id: member.memberId, label: member.displayName }))}
@@ -90,22 +107,42 @@ export function CommentsSection({
           send: t("send"),
           deleted: t("deleted"),
           edited: t("edited"),
+          edit: t("edit"),
+          editPlaceholder: t("editPlaceholder"),
+          editHint: t("editHint"),
+          save: t("save"),
+          cancel: t("cancel"),
+          delete: t("delete"),
+          deleteConfirm: t("deleteConfirm"),
+        }}
+        onEdit={async (commentId, body, operationId) => {
+          if (workspaceId === null) throw new Error(t("noWorkspace"));
+          await live(() =>
+            client.mutation(api.comments.editComment, {
+              workspaceId,
+              operationId,
+              commentId,
+              body,
+            }),
+          );
+        }}
+        onDelete={async (commentId, operationId) => {
+          if (workspaceId === null) throw new Error(t("noWorkspace"));
+          await live(() =>
+            client.mutation(api.comments.deleteComment, { workspaceId, operationId, commentId }),
+          );
         }}
         onSend={async (body, operationId) => {
           if (workspaceId === null) throw new Error(t("noWorkspace"));
-          setError(null);
-          try {
-            await client.mutation(api.comments.addComment, {
+          await live(() =>
+            client.mutation(api.comments.addComment, {
               workspaceId,
               operationId,
               rootKind: "issue",
               rootId: issueId,
               body,
-            });
-          } catch (failure) {
-            setError(errorMessage(failure));
-            throw failure;
-          }
+            }),
+          );
         }}
       />
       {error === null ? null : (

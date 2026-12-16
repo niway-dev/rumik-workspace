@@ -547,6 +547,7 @@ export function IssuePeek({
               members={members}
               labels={labels}
               documents={specCandidates}
+              memberId={docs.state === "ready" ? docs.memberId : null}
             />
           </>
         )}
