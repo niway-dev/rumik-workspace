@@ -60,4 +60,19 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await user.keyboard("{Control>}k{/Control}");
     expect(document.querySelector("[data-command-menu]")).toBeNull();
   });
+
+  it("finds an issue by a word and opens its peek on Enter", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Command" });
+    await user.keyboard("redirect");
+    const result = await screen.findByRole("option", { name: /Fix login redirect/ });
+    expect(result).toHaveTextContent("RUM-7");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(document.querySelector("[data-command-menu]")).toBeNull());
+    expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeVisible();
+  });
 });

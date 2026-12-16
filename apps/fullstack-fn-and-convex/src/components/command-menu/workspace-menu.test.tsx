@@ -1,0 +1,97 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  issueRow,
+  renderInSync,
+  row,
+  seedWarmTeam,
+} from "../issues/__tests__/replicaFixtures";
+
+const navigate = vi.fn();
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => navigate,
+  useLocation: () => ({ pathname: "/w/niway/team/CORE/issues" }),
+  useParams: () => ({ slug: "niway" }),
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: undefined, error: null, isFetching: false }),
+}));
+
+import { WorkspaceCommandMenu } from "./workspace-commands";
+
+beforeEach(() => vi.clearAllMocks());
+
+async function warmStore() {
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, [
+    issueRow("i1", 1, { title: "Sync engine retries", updatedAt: 20 }),
+    issueRow("i2", 2, { title: "Board column ordering", updatedAt: 10 }),
+  ]);
+  await store.applyBatch({
+    upserts: [
+      row("teams", TEAM_ID, "ws", { name: "Core", key: "CORE" }),
+      row("docs", "d1", "ws", {
+        number: 11,
+        title: "Tiered sync",
+        status: "published",
+        ownerMemberId: "M",
+        tags: [],
+      }),
+    ],
+    deletes: [],
+    cursor: { scopeKey: TEAM_SCOPE, seq: 2 },
+  });
+  return store;
+}
+
+async function openMenu() {
+  renderInSync(<WorkspaceCommandMenu slug="niway" workspaceId="w1" />, await warmStore());
+  const user = userEvent.setup();
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("combobox", { name: "Command" });
+  return user;
+}
+
+describe("the workspace command menu", () => {
+  it("opens an issue result's peek on Enter", async () => {
+    const user = await openMenu();
+    await user.keyboard("sync");
+    const issue = await screen.findByRole("option", { name: /Sync engine retries/ });
+    expect(issue).toHaveTextContent("NIW-1");
+    await user.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug: "niway", teamKey: "CORE" },
+      search: { layout: "board", peek: "NIW-1" },
+    });
+    await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+  });
+
+  it("opens a doc result in the docs screen on Enter after an arrow", async () => {
+    const user = await openMenu();
+    await user.keyboard("sync");
+    await screen.findByRole("option", { name: /Tiered sync/ });
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/docs",
+      params: { slug: "niway" },
+      search: { doc: "d1", tab: "editor" },
+    });
+  });
+
+  it("lists the actions and shortcuts for an empty search and runs the second action", async () => {
+    const user = await openMenu();
+    expect(screen.getByRole("region", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Issues" })).not.toBeInTheDocument();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/docs",
+      params: { slug: "niway" },
+      search: { doc: undefined, tab: "editor" },
+    });
+  });
+});

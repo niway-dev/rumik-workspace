@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CommandMenu, isNewIssueKey, useCommandRegistry, type MenuShortcut } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { useMenuResults } from "./use-menu-results";
+
 const mod =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
@@ -104,6 +106,7 @@ export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; work
     <CommandMenu
       open={open}
       onOpenChange={setOpen}
+      useResults={useMenuResults}
       commands={[
         {
           id: "new-issue",
