@@ -130,7 +130,8 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
     if (!running || api === null) return;
     let stopped = false;
     let token: string | undefined;
-    let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+    // Every beat that resolved before the cleanup keeps its own timer, so all of them are cleared.
+    const confirmTimers = new Set<ReturnType<typeof setTimeout>>();
     const beat = () => {
       const mark = freshness?.mark() ?? 0;
       api.heartbeat(sessionId).then(
@@ -141,7 +142,11 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
             // One macrotask later: a host that delivers query results through a scheduler
             // (react-query) has rendered the answer this round trip vouches for by then.
             if (freshness !== null) {
-              confirmTimer = setTimeout(() => freshness.confirm(mark), 0);
+              const timer = setTimeout(() => {
+                confirmTimers.delete(timer);
+                freshness.confirm(mark);
+              }, 0);
+              confirmTimers.add(timer);
             }
           }
         },
@@ -164,7 +169,8 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
     return () => {
       stopped = true;
       clearInterval(timer);
-      clearTimeout(confirmTimer);
+      for (const pending of confirmTimers) clearTimeout(pending);
+      confirmTimers.clear();
       stopConnection?.();
       stopWatching();
       if (token !== undefined) void api.leave(token).catch(() => {});

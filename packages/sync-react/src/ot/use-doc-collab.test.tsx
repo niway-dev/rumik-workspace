@@ -288,7 +288,7 @@ describe("useDocCollab", () => {
       expect(result.current.canMoveSolo()).toBe(true);
     });
 
-    it("latches a failure reported by a live session and a late failed attach", async () => {
+    it("latches a failure reported by a live session", async () => {
       const { api } = fakeApi();
       const live = session();
       attach.mockResolvedValue(live);
@@ -415,6 +415,30 @@ describe("useDocCollab", () => {
         await settle();
 
         expect(result.current.canMoveSolo()).toBe(false);
+      });
+
+      it("cancels every pending confirmation on unmount, not only the latest", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api } = fakeApi();
+        const settleBeat: Array<() => void> = [];
+        vi.mocked(api.heartbeat).mockImplementation(
+          () => new Promise((resolve) => settleBeat.push(() => resolve({ sessionToken: "tok" }))),
+        );
+        const { unmount } = mount(api, { connection });
+        await drop();
+        await reconnect();
+        expect(settleBeat).toHaveLength(2);
+
+        // Both beats resolve before their confirm timers run, then the editor goes away.
+        settleBeat.forEach((resolve) => resolve());
+        await Promise.resolve();
+        await Promise.resolve();
+        unmount();
+        const reads = vi.spyOn(connection, "connectionState");
+        await settle();
+
+        // A timer that survived the cleanup would read the socket to confirm.
+        expect(reads).not.toHaveBeenCalled();
       });
 
       it("does not trust a heartbeat that was queued before the reconnect", async () => {
