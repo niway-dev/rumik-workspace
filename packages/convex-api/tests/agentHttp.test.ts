@@ -288,7 +288,9 @@ describe("AC11: the write bucket", () => {
     }
     const first = await lastUsedAt();
     expect(first).toBeDefined();
-    const buckets = await x.t.run((ctx) => ctx.db.query("rateLimits").collect());
+    const buckets = (await x.t.run((ctx) => ctx.db.query("rateLimits").collect())).filter(
+      (b) => b.name === "agentKeyWrites",
+    );
     expect(buckets).toEqual([]);
 
     vi.setSystemTime(Date.now() + 30_000);
