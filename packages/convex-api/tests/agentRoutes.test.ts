@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { authComponent, createAuth } from "../convex/auth";
 import http from "../convex/http";
 import { AGENT_ROUTES, type AgentRouteDef } from "../convex/lib/agentRoutes";
+import { DESKTOP_AUTH_ROUTES } from "../convex/lib/desktopRoutes";
 import { FILE_ROUTES, type FileRouteDef } from "../convex/lib/fileRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
 import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
@@ -43,6 +44,7 @@ const TRANSPORT_FILES = [
   "lib/agentGuard.ts",
   "lib/githubRoutes.ts",
   "lib/fileRoutes.ts",
+  "lib/desktopRoutes.ts",
 ];
 
 describe("AC6: no auth context in the agent transport", () => {
@@ -97,11 +99,13 @@ export function unregisteredRoutes(
   table: readonly Pick<AgentRouteDef, "name">[],
   githubTable: readonly { method: string; path: string }[] = [],
   files: readonly Pick<FileRouteDef, "method" | "pathPrefix">[] = [],
+  desktopTable: readonly { method: string; path: string }[] = [],
 ): string[] {
   const known = new Set([
     ...table.map((route) => `POST /agent/v1/${route.name}`),
     ...githubTable.map((route) => `${route.method} ${route.path}`),
     ...files.map((route) => `${route.method} ${route.pathPrefix}*`),
+    ...desktopTable.map((route) => `${route.method} ${route.path}`),
   ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
@@ -139,13 +143,25 @@ describe("AC7: the route table", () => {
   ) as Record<string, Record<string, unknown>>;
   const mods = Object.fromEntries(Object.entries(loaded).map(([k, v]) => [moduleOf(k), v]));
 
-  it("registers only Better Auth routes, AGENT_ROUTES and FILE_ROUTES entries", () => {
+  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES and DESKTOP_AUTH_ROUTES entries", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
     const routes = http.getRoutes();
-    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES)).toEqual(
-      [],
-    );
+    expect(
+      unregisteredRoutes(
+        routes,
+        baseline,
+        AGENT_ROUTES,
+        GITHUB_ROUTES,
+        FILE_ROUTES,
+        DESKTOP_AUTH_ROUTES,
+      ),
+    ).toEqual([]);
+    for (const route of DESKTOP_AUTH_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.path}`,
+      );
+    }
     for (const route of FILE_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
         `${route.method} ${route.pathPrefix}*`,
