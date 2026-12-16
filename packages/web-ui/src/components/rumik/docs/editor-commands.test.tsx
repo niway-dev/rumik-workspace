@@ -53,14 +53,27 @@ describe("menu commands equal their typed shortcuts", () => {
 
   it("to-do list equals - [ ] ", () => {
     const { editor, range } = withTrigger("todo");
-    runEditorCommand(editor, "todo-list", range);
+    expect(runEditorCommand(editor, "todo-list", range)).toBe(true);
     expect(normalized(editor)).toEqual(normalized(typed("- [ ] ")));
   });
 
-  it("code block equals a fence plus Enter", () => {
+  it("code block equals a typed fence", () => {
     const { editor, range } = withTrigger("code");
-    runEditorCommand(editor, "code-block", range);
+    expect(runEditorCommand(editor, "code-block", range)).toBe(true);
     expect(types(editor)).toEqual(["codeBlock"]);
+    expect(normalized(editor)).toEqual(normalized(typed("``` ")));
+  });
+
+  it("leaves the typed text alone when the conversion is refused", () => {
+    const editor = createEditor();
+    typeText(editor, "x");
+    editor.commands.insertTable({ rows: 2, cols: 2, withHeaderRow: false });
+    typeText(editor, "/lst");
+    const to = editor.state.selection.from;
+    const before = JSON.stringify(editor.getJSON());
+    // A list cannot be made inside a table cell here, so the whole command is refused.
+    expect(runEditorCommand(editor, "bulleted-list", { from: to - 4, to })).toBe(false);
+    expect(JSON.stringify(editor.getJSON())).toBe(before);
   });
 
   it("divider inserts a rule and leaves a paragraph to keep writing in", () => {

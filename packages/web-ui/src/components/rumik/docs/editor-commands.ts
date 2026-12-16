@@ -395,9 +395,19 @@ export function runEditorCommand(
     return ok;
   }
 
-  const chain = editor
-    .chain()
-    .focus()
+  // `chain().run()` dispatches its transaction even when one command in it refused, which would
+  // leave the typed `/query` deleted and nothing converted. A dry run on `can()` (no dispatch)
+  // proves the whole chain first, so a refused conversion leaves the text as it was.
+  const dryRun = convert(editor.can().chain().focus(), id, range);
+  if (dryRun === null || !dryRun.run()) return false;
+  return convert(editor.chain().focus(), id, range)?.run() ?? false;
+}
+
+type EditorChain = ReturnType<Editor["chain"]>;
+
+/** The chain that deletes the trigger and converts the block for `id`, or null for an unknown id. */
+function convert(start: EditorChain, id: EditorCommandId, range: DocRange): EditorChain | null {
+  const chain = start
     .command(({ tr }) => {
       tr.setMeta("closeHistory$", true);
       return true;
@@ -405,31 +415,31 @@ export function runEditorCommand(
     .deleteRange(range);
   switch (id) {
     case "text":
-      return chain.clearNodes().run();
+      return chain.clearNodes();
     case "heading-1":
     case "heading-2":
     case "heading-3":
     case "heading-4":
     case "heading-5":
     case "heading-6":
-      return chain.setNode("heading", { level: Number(id.slice(-1)) }).run();
+      return chain.setNode("heading", { level: Number(id.slice(-1)) });
     case "bulleted-list":
-      return chain.toggleBulletList().run();
+      return chain.toggleBulletList();
     case "numbered-list":
-      return chain.toggleOrderedList().run();
+      return chain.toggleOrderedList();
     case "todo-list":
-      return chain.toggleTaskList().run();
+      return chain.toggleTaskList();
     case "quote":
-      return chain.toggleBlockquote().run();
+      return chain.toggleBlockquote();
     case "divider":
-      return chain.setHorizontalRule().run();
+      return chain.setHorizontalRule();
     case "code-block":
-      return chain.setCodeBlock().run();
+      return chain.setCodeBlock();
     case "table":
-      return chain.insertTable(TABLE_OPTIONS).run();
+      return chain.insertTable(TABLE_OPTIONS);
     case "callout":
-      return chain.wrapIn("callout", { kind: "note" }).run();
+      return chain.wrapIn("callout", { kind: "note" });
     default:
-      return false;
+      return null;
   }
 }
