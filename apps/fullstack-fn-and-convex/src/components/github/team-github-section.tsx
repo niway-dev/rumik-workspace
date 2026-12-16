@@ -125,7 +125,11 @@ function TeamGitHub({ workspaceId, teamId, canManage }: Omit<Props, "canRead">) 
               onChange={(event) => setCandidate(event.target.value)}
             >
               <option value="">
-                {choices.length === 0 ? "No repository to link" : "Select a repository"}
+                {available.data === undefined
+                  ? "Loading…"
+                  : choices.length === 0
+                    ? "No repository to link"
+                    : "Select a repository"}
               </option>
               {choices.map((repo) => (
                 <option key={repo.repoExternalId} value={repo.repoExternalId}>
@@ -153,12 +157,14 @@ function TeamGitHub({ workspaceId, teamId, canManage }: Omit<Props, "canRead">) 
           </FormRow>
         ) : null}
       </Section>
-      <RulesSection
-        workspaceId={workspaceId}
-        teamId={teamId}
-        canManage={canManage}
-        links={linked}
-      />
+      {links.data === undefined ? null : (
+        <RulesSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          links={linked}
+        />
+      )}
     </>
   );
 }

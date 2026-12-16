@@ -32,6 +32,14 @@ describe("useGitHubConfirmation (AC15)", () => {
     expect(navigate).toHaveBeenCalledWith({ to: ".", search: {}, replace: true });
   });
 
+  it("does not confirm again when the component remounts while the address still has the token", async () => {
+    const first = renderHook(() => useGitHubConfirmation("w1", { github_confirm: "tok-remount" }));
+    first.unmount();
+    renderHook(() => useGitHubConfirmation("w1", { github_confirm: "tok-remount" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
   it("says which account or App each kind connected", async () => {
     confirm.mockResolvedValueOnce({ kind: "user_oauth", login: "octocat" });
     renderHook(() => useGitHubConfirmation("w1", { github_confirm: "a" }));
@@ -49,7 +57,7 @@ describe("useGitHubConfirmation (AC15)", () => {
 
   it("toasts a refused confirmation (another user, an expired token) and still clears the address", async () => {
     confirm.mockRejectedValueOnce(new Error("forbidden"));
-    renderHook(() => useGitHubConfirmation("w1", { github_confirm: "tok" }));
+    renderHook(() => useGitHubConfirmation("w1", { github_confirm: "tok-refused" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(navigate).toHaveBeenCalledWith({ to: ".", search: {}, replace: true });
   });

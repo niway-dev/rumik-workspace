@@ -136,7 +136,7 @@ export type PullRequestLinksSectionProps = {
   links: PullRequestLinkItem[] | undefined;
   /** The device is offline: show the reason instead of a list that may be stale. */
   offline?: boolean;
-  /** Hide the section when there is nothing to show (the web hides it; the peek keeps a heading). */
+  /** Hide the section when there is nothing to show (both peeks do; offline they keep the heading and the reason). */
   hideWhenEmpty?: boolean;
   labels?: PullRequestLinksLabelOverrides;
 };
