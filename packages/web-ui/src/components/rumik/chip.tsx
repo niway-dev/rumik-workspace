@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
@@ -7,7 +8,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -51,7 +52,7 @@ const styles = stylex.create({
   teamKey: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,

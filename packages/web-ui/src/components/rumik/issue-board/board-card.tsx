@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import type { MouseEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { IssueCard } from "../issue-card";
@@ -6,7 +7,7 @@ import { labelOf, type BoardCardItem } from "./board-model";
 
 const styles = stylex.create({
   wrap: {
-    borderRadius: "8px",
+    borderRadius: radii.card,
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
     outlineStyle: { ":focus-visible": "solid", default: "none" },
@@ -17,7 +18,7 @@ const styles = stylex.create({
   flash: { boxShadow: `0 0 0 2px ${v5Accent.acc}` },
   placeholder: {
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -126,6 +127,7 @@ function CardFace({
       edited={item.edited}
       unsynced={item.unsynced}
       queued={item.queued}
+      createdAt={item.createdAt}
       selected={selected}
       lease={item.lease}
       focusable={false}

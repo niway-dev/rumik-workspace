@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
@@ -56,15 +57,17 @@ export function IssueRow({
   edited = false,
   unsynced = false,
   selected = false,
+  createdAt,
   lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
+  const entering = useEnterOnMount(createdAt);
   return (
     <div
       onClick={onOpen}
       onAuxClick={onAuxClick}
-      {...stylex.props(styles.row, selected && styles.selected)}
+      {...stylex.props(styles.row, selected && styles.selected, entering && itemEnterStyle)}
     >
       <PriorityIcon priority={priority} />
       <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>

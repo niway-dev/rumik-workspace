@@ -14,6 +14,7 @@ export * from "./components/ui/empty";
 export * from "./components/ui/field";
 export * from "./components/ui/input";
 export * from "./components/ui/label";
+export * from "./components/ui/popover";
 export * from "./components/ui/select";
 export * from "./components/ui/separator";
 export * from "./components/ui/sheet";
@@ -136,6 +137,10 @@ export type {
   DayViewProps,
   DayViewSource,
 } from "./components/rumik/day-view";
+export { DatePicker } from "./components/rumik/date-picker";
+export type { DatePickerProps } from "./components/rumik/date-picker";
+export { addDays, parseIsoDay, toIsoDay, weekStartOf } from "./lib/date-iso";
+export type { WeekDay } from "./lib/date-iso";
 export { IssueDateFields } from "./components/rumik/issue-date-fields";
 export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
 export {
