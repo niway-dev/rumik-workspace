@@ -13,7 +13,7 @@ const MAX_SUGGESTIONS = 6;
 /**
  * The trigger the caret is inside, or `null`. `[[` opens a document search and runs to the caret;
  * `@` (after a space or at the start, never inside an email) opens people; `#` followed by a letter
- * opens tags (a bare `#` is a heading, `#1` a number, `a#b` an anchor).
+ * opens tags (any Unicode letter, so `#Diseño` works; a bare `#` is a heading, `#1` a number, `a#b` an anchor).
  */
 export function findTrigger(value: string, caret: number): SuggestTrigger | null {
   const before = value.slice(0, caret);
@@ -27,7 +27,7 @@ export function findTrigger(value: string, caret: number): SuggestTrigger | null
       query: person[2] ?? "",
     };
   }
-  const tag = /(^|\s)#([A-Za-z][\w-]*)$/.exec(before);
+  const tag = /(^|\s)#(\p{L}[\p{L}\p{N}_-]*)$/u.exec(before);
   if (tag !== null) {
     return { kind: "tag", start: tag.index + (tag[1]?.length ?? 0), query: tag[2] ?? "" };
   }

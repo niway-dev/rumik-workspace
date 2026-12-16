@@ -217,6 +217,30 @@ describe("CommentsView", () => {
       expect(box).toHaveFocus();
     });
 
+    it("reopens after Esc when the trigger is typed again, and after a send", async () => {
+      const user = userEvent.setup();
+      setup({ people });
+      const box = screen.getByLabelText("Add a comment");
+      await user.type(box, "@An");
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      await user.keyboard("{Backspace}n");
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
+      await user.keyboard("{Escape}{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(box).toHaveValue(""));
+      await user.type(box, "@An");
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
+    });
+
+    it("offers a tag with an accent", async () => {
+      const user = userEvent.setup();
+      setup({ tags: [{ id: "t2", label: "Diseño" }] });
+      const box = screen.getByLabelText("Add a comment");
+      await user.type(box, "#Dise");
+      await user.keyboard("{Enter}");
+      expect(box).toHaveValue("#Diseño ");
+    });
+
     it("does not offer anything when no list has a match", async () => {
       const user = userEvent.setup();
       setup({ people });
@@ -372,6 +396,42 @@ describe("CommentsView", () => {
       expect(onDelete).not.toHaveBeenCalled();
       expect(screen.queryByText("Delete this comment?")).toBeNull();
       expect(screen.getByText("my words")).toBeInTheDocument();
+    });
+
+    it("puts the focus back on Edit after a save or a cancel", async () => {
+      const user = userEvent.setup();
+      setupOwn();
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.type(screen.getByLabelText("Edit comment"), "!");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus());
+    });
+
+    it("moves the focus into the delete confirm and back to Delete on cancel", async () => {
+      const user = userEvent.setup();
+      setupOwn();
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+    });
+
+    it("shows why Save is off when the connection drops during an edit", async () => {
+      const user = userEvent.setup();
+      const props = {
+        comments: [comment({ mine: true })],
+        onSend: async () => {},
+        onEdit: async () => {},
+        newId: () => "op",
+      };
+      const { rerender } = render(<CommentsView {...props} />);
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      rerender(<CommentsView {...props} disabledReason="You are offline" />);
+      expect(screen.getAllByText("You are offline").length).toBeGreaterThan(0);
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
 
     it("disables Edit and Delete while the composer is disabled (offline)", () => {

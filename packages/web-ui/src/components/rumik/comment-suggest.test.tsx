@@ -23,6 +23,11 @@ describe("findTrigger", () => {
     expect(findTrigger("a#b", 3)).toBeNull();
   });
 
+  it("takes accented and non-Latin letters in a tag", () => {
+    expect(findTrigger("tag #Diseño", 11)).toEqual({ kind: "tag", start: 4, query: "Diseño" });
+    expect(findTrigger("#Ñandú", 6)).toEqual({ kind: "tag", start: 0, query: "Ñandú" });
+  });
+
   it("only looks before the caret", () => {
     expect(findTrigger("@An and more", 3)).toEqual({ kind: "person", start: 0, query: "An" });
   });

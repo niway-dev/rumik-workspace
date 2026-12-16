@@ -67,4 +67,9 @@ describe("CommentMarkdown", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("Big");
   });
+
+  it("renders an accented tag as one chip", () => {
+    const { container } = render(<CommentMarkdown body="needs #Diseño-final now" />);
+    expect(container.querySelector('[data-mention="tag"]')).toHaveTextContent("#Diseño-final");
+  });
 });

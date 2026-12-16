@@ -177,7 +177,7 @@ function wrap(value: string, start: number, end: number, mark: string): Edit {
 
 /** Prefixes every line the selection touches with a list marker. */
 function list(value: string, start: number, end: number): Edit {
-  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1;
   const block = value.slice(lineStart, end);
   const next = block
     .split("\n")
@@ -222,6 +222,16 @@ export function CommentComposer({
   // The selection to restore after a toolbar edit re-renders the controlled box.
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
 
+  // `field-sizing: content` grows the box where the engine has it; elsewhere (older WebKit) grow it
+  // by hand so the box still follows its text up to the style's max height.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    if (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content")) return;
+    element.style.height = "auto";
+    if (element.scrollHeight > 0) element.style.height = `${element.scrollHeight}px`;
+  }, [value]);
+
   useLayoutEffect(() => {
     const selection = pendingSelection.current;
     if (selection === null || box.current === null) return;
@@ -261,6 +271,8 @@ export function CommentComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // An IME or dead key confirming a character must not pick a suggestion or submit.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       if (!submitDisabled) onSubmit();
@@ -348,6 +360,8 @@ export function CommentComposer({
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
             setCaret(event.target.selectionStart);
             setActive(0);
+            // Typing again reopens a popover that Esc closed.
+            setDismissed(null);
             onChange(event.target.value);
           }}
           onSelect={track}

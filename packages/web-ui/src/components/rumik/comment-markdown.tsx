@@ -16,6 +16,8 @@ const styles = stylex.create({
     fontFamily: v5.fontMono,
     fontSize: "12px",
     padding: "1px 4px",
+    // A fenced block has no `<pre>` here; keep its line breaks.
+    whiteSpace: "pre-wrap",
   },
   link: { color: v5.ink, textDecorationLine: "underline", textUnderlineOffset: "2px" },
   mention: {
@@ -29,12 +31,13 @@ const styles = stylex.create({
 });
 
 /** Only these elements render. Raw HTML never reaches this list: it is escaped to text first. */
-const ALLOWED = ["p", "strong", "em", "del", "code", "a", "ul", "ol", "li", "br"];
+const ALLOWED = ["p", "strong", "em", "code", "a", "ul", "ol", "li", "br"];
 
 type Node = { type: string; value?: string; url?: string; children?: Node[] };
 
 // `[[Title]]` and `#tag` in plain text. A `#` must follow a space or the start, then a letter.
-const INLINE = /\[\[([^[\]\n]{1,200})\]\]|(^|[^\w&/])#([A-Za-z][\w-]{0,49})(?![\w-])/g;
+const INLINE =
+  /\[\[([^[\]\n]{1,200})\]\]|(^|[^\p{L}\p{N}_&/])#(\p{L}[\p{L}\p{N}_-]{0,49})(?![\p{L}\p{N}_-])/gu;
 
 function splitText(value: string): Node[] | null {
   const out: Node[] = [];
@@ -104,7 +107,7 @@ export type CommentMarkdownProps = {
 };
 
 /**
- * A comment body as safe Markdown: bold, italic, strike, inline code, links (opened with
+ * A comment body as safe Markdown: bold, italic, inline code, links (opened with
  * `rel="noopener noreferrer"`) and lists. Raw HTML is shown as text, headings and images are not
  * rendered, and `@` / `[[` / `#` mentions render as chips.
  */

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { CommentComposer, type CommentSuggestions } from "./comment-composer";
@@ -28,6 +28,7 @@ const styles = stylex.create({
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
   text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
+  row: { outlineStyle: "none" },
   rowActions: { alignItems: "center", display: "flex", gap: "4px", marginTop: "2px" },
   confirm: { color: v5.ink2, fontSize: "11.5px", marginRight: "4px" },
   readOnlyNote: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
@@ -109,6 +110,8 @@ type RowProps = {
   suggestions: CommentSuggestions;
   /** Edit and Delete are off (offline). */
   disabled: boolean;
+  /** Why they are off; shown under an open editor. */
+  reason: string | null;
   newId(): string;
   onEdit?: CommentsViewProps["onEdit"];
   onDelete?: CommentsViewProps["onDelete"];
@@ -121,6 +124,7 @@ function CommentRow({
   people,
   suggestions,
   disabled,
+  reason,
   newId,
   onEdit,
   onDelete,
@@ -129,8 +133,26 @@ function CommentRow({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const row = useRef<HTMLLIElement | null>(null);
+  // Where the focus goes when the editor or the confirm closes: the button that opened it.
+  const returnTo = useRef<"edit" | "delete" | null>(null);
   // One operation id per attempt, kept across retries so a resend of the same change is a replay.
   const attempt = useRef<{ key: string; operationId: string } | null>(null);
+
+  // The focused editor or confirm unmounts on every exit; without this the focus falls to the page.
+  useEffect(() => {
+    const element = row.current;
+    if (element === null) return;
+    if (mode === "confirm") {
+      element.querySelector<HTMLElement>('[data-action="cancel-delete"]')?.focus();
+    } else if (mode === "view" && returnTo.current !== null) {
+      const target = element.querySelector<HTMLElement>(`[data-action="${returnTo.current}"]`);
+      // The comment may be gone (deleted): the row itself takes the focus then.
+      (target ?? element).focus();
+      returnTo.current = null;
+    }
+  }, [mode]);
+
   const operation = (key: string) => {
     if (attempt.current?.key !== key) attempt.current = { key, operationId: newId() };
     return attempt.current.operationId;
@@ -143,6 +165,7 @@ function CommentRow({
     try {
       await work();
       attempt.current = null;
+      returnTo.current = mode === "edit" ? "edit" : "delete";
       setMode("view");
     } catch {
       // The caller already showed the error; the editor or the confirm stays for a retry.
@@ -156,6 +179,7 @@ function CommentRow({
     const body = draft.trim();
     if (body === "" || onEdit === undefined || disabled) return;
     if (body === comment.body.trim()) {
+      returnTo.current = "edit";
       setMode("view");
       return;
     }
@@ -167,7 +191,7 @@ function CommentRow({
   const canDelete = own && onDelete !== undefined;
 
   return (
-    <li>
+    <li ref={row} tabIndex={-1} {...stylex.props(styles.row)}>
       <p {...stylex.props(styles.meta)}>
         <span {...stylex.props(styles.author)}>{comment.authorName}</span>
         {comment.createdLabel}
@@ -182,13 +206,14 @@ function CommentRow({
           onSubmit={save}
           onCancel={() => {
             attempt.current = null;
+            returnTo.current = "edit";
             setMode("view");
           }}
           ariaLabel={text.editPlaceholder}
           hint={text.editHint}
           submitLabel={text.save}
           submitDisabled={disabled || draft.trim() === "" || busy}
-          reason={null}
+          reason={disabled ? reason : null}
           autoFocus
           suggestions={suggestions}
           labels={{ cancel: text.cancel }}
@@ -204,6 +229,7 @@ function CommentRow({
             <Button
               size="xs"
               variant="ghost"
+              data-action="edit"
               disabled={disabled}
               onClick={() => {
                 setDraft(comment.body);
@@ -217,6 +243,7 @@ function CommentRow({
             <Button
               size="xs"
               variant="ghost"
+              data-action="delete"
               disabled={disabled}
               onClick={() => setMode("confirm")}
             >
@@ -226,7 +253,18 @@ function CommentRow({
         </div>
       ) : null}
       {mode === "confirm" && onDelete !== undefined ? (
-        <div role="group" aria-label={text.deleteConfirm} {...stylex.props(styles.rowActions)}>
+        <div
+          role="group"
+          aria-label={text.deleteConfirm}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Esc backs out of the confirm, not out of the peek.
+            event.preventDefault();
+            returnTo.current = "delete";
+            setMode("view");
+          }}
+          {...stylex.props(styles.rowActions)}
+        >
           <span {...stylex.props(styles.confirm)}>{text.deleteConfirm}</span>
           <Button
             size="xs"
@@ -236,7 +274,15 @@ function CommentRow({
           >
             {text.delete}
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => setMode("view")}>
+          <Button
+            size="xs"
+            variant="ghost"
+            data-action="cancel-delete"
+            onClick={() => {
+              returnTo.current = "delete";
+              setMode("view");
+            }}
+          >
             {text.cancel}
           </Button>
         </div>
@@ -303,6 +349,7 @@ export function CommentsView({
             people={people}
             suggestions={suggestions}
             disabled={disabled}
+            reason={disabledReason ?? null}
             newId={newId}
             onEdit={readOnly ? undefined : onEdit}
             onDelete={readOnly ? undefined : onDelete}
