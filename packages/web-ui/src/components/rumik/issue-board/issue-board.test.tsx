@@ -430,3 +430,136 @@ describe("IssueBoard review fixes", () => {
     await waitFor(() => expect(document.activeElement).toBe(cardEl("a")));
   });
 });
+
+describe("IssueBoard finished drop", () => {
+  // The replica applies a write a moment after the drop, so the board holds the move itself.
+  const columnOf = (id: string) =>
+    document.querySelectorAll(`[data-board-card="${id}"]`).length === 1
+      ? cardEl(id).closest<HTMLElement>("[data-board-column]")!.dataset.boardColumn
+      : `${document.querySelectorAll(`[data-board-card="${id}"]`).length} cards`;
+  const idsIn = (status: string) =>
+    [...document.querySelectorAll(`[data-board-column="${status}"] [data-board-card]`)].map(
+      (el) => (el as HTMLElement).dataset.boardCard,
+    );
+  const view = (columns: BoardColumnData[], onMove: IssueBoardProps["onMove"]) => (
+    <IssueBoard columns={columns} ordering="manual" onMove={onMove} onOpen={vi.fn()} />
+  );
+
+  it("keeps the card in the target column while the write is still in flight", async () => {
+    const user = userEvent.setup();
+    const onMove = vi.fn(() => new Promise<void>(() => undefined));
+    render(view(makeColumns(), onMove));
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(columnOf("a")).toBe("todo");
+    expect(idsIn("todo")).toEqual(["a", "b", "c"]);
+    expect(idsIn("backlog")).toEqual([]);
+  });
+
+  it("places the card at the slot it was dropped in", async () => {
+    const user = userEvent.setup();
+    render(
+      view(
+        makeColumns(),
+        vi.fn(() => new Promise<void>(() => undefined)),
+      ),
+    );
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight}{ArrowDown} ");
+    expect(idsIn("todo")).toEqual(["b", "a", "c"]);
+  });
+
+  it("shows a pointer drop at once too, and lets the next drag start from it", async () => {
+    const user = userEvent.setup();
+    render(
+      view(
+        makeColumns(),
+        vi.fn(() => new Promise<void>(() => undefined)),
+      ),
+    );
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 240, 100);
+    pointer("pointerMove", 240, 95);
+    pointer("pointerUp", 240, 95);
+    expect(idsIn("todo")).toEqual(["b", "a", "c"]);
+    expect(columnOf("a")).toBe("todo");
+    cardEl("a").focus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("status")).toHaveTextContent(/Picked up A\. Todo, position 2 of 3/);
+  });
+
+  it("does not double the card when the rows later show the move", async () => {
+    const user = userEvent.setup();
+    const onMove = vi.fn(() => new Promise<void>(() => undefined));
+    const { rerender } = render(view(makeColumns(), onMove));
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    const { sortKey } = (onMove.mock.calls[0] as unknown as [BoardMove])[0];
+    rerender(
+      view(
+        makeColumns({
+          backlog: [],
+          todo: [
+            card("a", "todo", sortKey!),
+            card("b", "todo", "a0"),
+            card("c", "todo", "a1"),
+          ].sort((x, y) => (x.sortKey < y.sortKey ? -1 : 1)),
+        }),
+        onMove,
+      ),
+    );
+    expect(document.querySelectorAll('[data-board-card="a"]')).toHaveLength(1);
+    expect(columnOf("a")).toBe("todo");
+    // The rows are the truth now: a later change of them is not held back by the finished move.
+    rerender(view(makeColumns({ backlog: [card("a", "backlog", "a0")] }), onMove));
+    expect(columnOf("a")).toBe("backlog");
+  });
+
+  it("puts the card back when the write fails", async () => {
+    const user = userEvent.setup();
+    const onMove = vi.fn(() => Promise.reject(new Error("offline")));
+    render(view(makeColumns(), onMove));
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    await waitFor(() => expect(columnOf("a")).toBe("backlog"));
+    expect(idsIn("todo")).toEqual(["b", "c"]);
+  });
+
+  it("lets a failed older write leave a newer move of the same card alone", async () => {
+    const user = userEvent.setup();
+    const writes: Array<(error: Error) => void> = [];
+    const onMove = vi.fn(() => new Promise<void>((_, reject) => writes.push(reject)));
+    render(view(makeColumns(), onMove));
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    expect(columnOf("a")).toBe("done");
+    await act(async () => writes[0]!(new Error("first failed")));
+    expect(columnOf("a")).toBe("done");
+    await act(async () => writes[1]!(new Error("second failed")));
+    await waitFor(() => expect(columnOf("a")).toBe("backlog"));
+  });
+
+  it("gives up on a write that never lands, so the card cannot stay pinned", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        view(
+          makeColumns(),
+          vi.fn(() => new Promise<void>(() => undefined)),
+        ),
+      );
+      pointer("pointerDown", 20, 60, cardEl("a"));
+      pointer("pointerMove", 240, 100);
+      pointer("pointerMove", 240, 95);
+      pointer("pointerUp", 240, 95);
+      expect(columnOf("a")).toBe("todo");
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(columnOf("a")).toBe("backlog");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

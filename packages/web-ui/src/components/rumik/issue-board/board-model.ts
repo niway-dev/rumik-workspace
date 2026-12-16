@@ -145,6 +145,71 @@ export function resolveMove(
   };
 }
 
+/**
+ * Whether `columns` (the host's rows) already show the move: the card sits in the target column
+ * and, in manual order, with the rank the move gave it.
+ */
+export function isMoveSettled(
+  columns: readonly BoardColumnData[],
+  move: BoardMove,
+  manual: boolean,
+): boolean {
+  for (const column of columns) {
+    const item = column.items.find((candidate) => candidate.id === move.item.id);
+    if (item === undefined) continue;
+    if (column.status.id !== move.statusId) return false;
+    return !manual || move.sortKey === undefined || item.sortKey === move.sortKey;
+  }
+  return false;
+}
+
+/**
+ * The columns with every not-yet-settled pending move applied: each card leaves the column it is
+ * in and lands in `move.statusId`, so the board shows a finished drop before the store catches up.
+ *
+ * In manual order the card goes before the first ranked card whose key is greater than the move's
+ * (draft creates have no rank and stay on top). A sorted view places cards by a field the board
+ * cannot read, so the card goes to the move's 1-based `position` instead, clamped to the column.
+ * A move whose card or target column is gone from `columns` is ignored. The same `columns` array
+ * comes back when nothing applies, so a memo on it stays stable.
+ */
+export function applyPendingMoves(
+  columns: BoardColumnData[],
+  pending: ReadonlyMap<string, BoardMove>,
+  manual: boolean,
+): BoardColumnData[] {
+  let result = columns;
+  for (const move of pending.values()) {
+    if (isMoveSettled(result, move, manual)) continue;
+    const source = result.findIndex((column) =>
+      column.items.some((item) => item.id === move.item.id),
+    );
+    const target = result.findIndex((column) => column.status.id === move.statusId);
+    if (source < 0 || target < 0) continue;
+    const current = result[source]!.items.find((item) => item.id === move.item.id)!;
+    const moved: BoardCardItem = {
+      ...current,
+      statusId: move.statusId,
+      sortKey: move.sortKey ?? current.sortKey,
+    };
+    const others = withoutCard(result[target]!.items, move.item.id);
+    let index: number;
+    if (manual && move.sortKey !== undefined) {
+      const after = others.findIndex((item) => item.sortKey !== "" && item.sortKey > move.sortKey!);
+      index = after < 0 ? others.length : after;
+    } else {
+      index = Math.max(0, Math.min(move.position - 1, others.length));
+    }
+    result = result.map((column, c) => {
+      if (c === target)
+        return { ...column, items: [...others.slice(0, index), moved, ...others.slice(index)] };
+      if (c === source) return { ...column, items: withoutCard(column.items, move.item.id) };
+      return column;
+    });
+  }
+  return result;
+}
+
 /** `[statusId, patch]` of a move as the one `updateIssue` patch the spec names. */
 export function patchOf(move: BoardMove): { statusId?: string; sortKey?: string } {
   const patch: { statusId?: string; sortKey?: string } = {};
