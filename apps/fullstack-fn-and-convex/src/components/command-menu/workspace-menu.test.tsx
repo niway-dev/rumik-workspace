@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useLocation: () => ({ pathname: "/w/niway/team/CORE/issues" }),
   useParams: () => ({ slug: "niway" }),
+  useSearch: () => ({ layout: "list" }),
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: undefined, error: null, isFetching: false }),
@@ -66,7 +67,7 @@ describe("the workspace command menu", () => {
     expect(navigate).toHaveBeenCalledWith({
       to: "/w/$slug/team/$teamKey/issues",
       params: { slug: "niway", teamKey: "CORE" },
-      search: { layout: "board", peek: "NIW-1" },
+      search: { layout: "list", peek: "NIW-1" },
     });
     await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
   });

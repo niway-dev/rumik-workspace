@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { useMemo } from "react";
 import { useDocSearch } from "@rumik/sync-react";
@@ -17,6 +17,9 @@ export const MENU_GROUP_LIMIT = 6;
 export function useMenuResults(query: string): MenuResultGroup[] {
   const { slug } = useParams({ from: "/_authenticated/w/$slug" });
   const navigate = useNavigate();
+  // Opening an issue keeps the layout the member is on (a list stays a list).
+  const { layout: current } = useSearch({ strict: false }) as { layout?: "board" | "list" };
+  const layout = current === "list" ? "list" : "board";
   const issues = useIssueSearch(query);
   const docs = useDocSearch(query);
 
@@ -39,7 +42,7 @@ export function useMenuResults(query: string): MenuResultGroup[] {
             void navigate({
               to: "/w/$slug/team/$teamKey/issues",
               params: { slug, teamKey: issue.teamKey },
-              search: { layout: "board", peek: issue.token },
+              search: { layout, peek: issue.token },
             }),
         })),
       },
@@ -60,6 +63,6 @@ export function useMenuResults(query: string): MenuResultGroup[] {
         })),
       },
     ],
-    [issues, docs, navigate, slug],
+    [issues, docs, navigate, slug, layout],
   );
 }
