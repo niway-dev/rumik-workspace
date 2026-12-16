@@ -402,7 +402,7 @@ kind, payload_json, expires_at)` (120 s TTL). When the partner event arrives, jo
    --          egress_bytes, exec_time_ms, action_gb_seconds, updated_at
    ```
 
-   - Deduplicate retried webhook batches via `ingested_batches (batch_hash PRIMARY KEY, received_at)`
+   - Deduplicate retried webhook batches via `ingested_batches (deployment, batch_hash, received_at)` keyed on `(deployment, batch_hash)`
      so Convex retries never double-count usage.
 
 **Monthly Convex Invoice Reconciliation:**

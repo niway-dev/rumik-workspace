@@ -55,6 +55,7 @@ describe("parseSecrets", () => {
     ["an empty map", "{}"],
     ["an empty secret", '{"dep":""}'],
     ["a non-string secret", '{"dep":1}'],
+    ["one secret shared by two deployments", '{"dep-a":"same","dep-b":"same"}'],
   ])("throws on %s without echoing the value", (_name, raw) => {
     expect(() => parseSecrets(raw)).toThrow(/METERING_LOG_STREAM_SECRETS/);
   });

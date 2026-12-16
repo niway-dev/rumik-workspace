@@ -52,7 +52,12 @@ export const USAGE_KEYS = [
 ] as const satisfies readonly (keyof FunctionExecution)[];
 
 const UNKNOWN_DEPLOYMENT = "unknown";
-const BYTES_PER_GB_MB = 1024;
+const MB_PER_GB = 1024;
+/** Unix seconds below this, unix ms above (10^10 s is the year 2286; 10^10 ms is 1970-04). */
+const SECONDS_CEILING = 10_000_000_000;
+/** 2001-01-01 and 2100-01-01 in ms: an event time outside this window is a bad field, not a time. */
+const MIN_EVENT_MS = 978_307_200_000;
+const MAX_EVENT_MS = 4_102_444_800_000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -95,11 +100,37 @@ function readRequestId(obj: Record<string, unknown>): string | undefined {
   return asString(asRecord(obj.function)?.request_id) ?? asString(obj.request_id);
 }
 
+const MAX_TAG_BYTES = 99;
+const TAG_KEYS = new Set(["_m", "ws", "act", "op"]);
+const ACTORS = new Set(["member", "agent", "system"]);
+const OPS = new Set(["read", "write", "http", "rate_limit", "key_touch", "job"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const encoder = new TextEncoder();
+
+/**
+ * Enforces the M1 tag contract on a parsed object: the closed key set, a UUID workspace id and the
+ * closed `act` / `op` vocabularies. Anything else is not a meter tag, so a stray console line that
+ * happens to start with `{"_m":1,` can never put free text, PII or a new dimension into D1.
+ */
+export function validateTag(
+  tag: Record<string, unknown>,
+): { ws: string; act: string; op: string } | null {
+  if (tag._m !== 1) return null;
+  for (const key of Object.keys(tag)) if (!TAG_KEYS.has(key)) return null;
+  const { ws, act, op } = tag;
+  if (typeof ws !== "string" || !UUID_RE.test(ws)) return null;
+  if (typeof act !== "string" || !ACTORS.has(act)) return null;
+  if (typeof op !== "string" || !OPS.has(op)) return null;
+  return { ws, act, op };
+}
+
 /** Parses a `console` message into a meter tag; any other message yields `null`. */
 export function parseMeterMessage(
   message: unknown,
 ): { ws: string; act: string; op: string } | null {
   if (typeof message !== "string" || !message.startsWith('{"_m":1,')) return null;
+  // The M1 emitter keeps the line within 99 bytes, so a longer line is not ours.
+  if (encoder.encode(message).byteLength > MAX_TAG_BYTES) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(message);
@@ -107,11 +138,15 @@ export function parseMeterMessage(
     return null;
   }
   const tag = asRecord(parsed);
-  if (tag === null || tag._m !== 1) return null;
-  const ws = asString(tag.ws);
-  const act = asString(tag.act);
-  const op = asString(tag.op);
-  return ws === undefined || act === undefined || op === undefined ? null : { ws, act, op };
+  return tag === null ? null : validateTag(tag);
+}
+
+/** An event time in unix ms: seconds are scaled up, values outside 2001..2100 are dropped. */
+function readTimestampMs(value: unknown): number | undefined {
+  const raw = asCount(value);
+  if (raw === undefined || raw <= 0) return undefined;
+  const ms = raw < SECONDS_CEILING ? raw * 1000 : raw;
+  return ms >= MIN_EVENT_MS && ms <= MAX_EVENT_MS ? ms : undefined;
 }
 
 /** Normalizes one raw Log Stream event; other topics, untagged consoles and bad rows yield `null`. */
@@ -133,14 +168,15 @@ export function normalizeEvent(raw: unknown): NormalizedEvent | null {
 
   const fn = asRecord(obj.function);
   const usage = asRecord(obj.usage);
-  const timestamp = asCount(obj.timestamp);
+  const timestampMs = readTimestampMs(obj.timestamp);
   const execTimeMs = counter(usage, obj, ["execution_time_ms"]);
-  const memoryMb = counter(usage, obj, ["action_memory_used_mb"]);
+  const memoryMb = counter(usage, obj, ["action_memory_used_mb", "memory_used_mb"]);
+  const gbSeconds = (memoryMb / MB_PER_GB) * (execTimeMs / 1000);
   return {
     kind: "function_execution",
     deployment,
     requestId,
-    ...(timestamp !== undefined && timestamp > 0 ? { timestampMs: timestamp } : {}),
+    ...(timestampMs !== undefined ? { timestampMs } : {}),
     cached: fn?.cached === true || obj.cached === true,
     failed: asString(obj.status) === "failure",
     dbReadBytes: counter(usage, obj, ["database_read_bytes", "database_io_read_bytes"]),
@@ -155,6 +191,6 @@ export function normalizeEvent(raw: unknown): NormalizedEvent | null {
       "function_egress_bytes",
     ]),
     execTimeMs,
-    actionGbSeconds: (memoryMb / BYTES_PER_GB_MB) * (execTimeMs / 1000),
+    actionGbSeconds: Number.isFinite(gbSeconds) ? gbSeconds : 0,
   };
 }

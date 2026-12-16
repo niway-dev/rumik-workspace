@@ -11,7 +11,7 @@ the owner's decision, so the package is `UNLICENSED` and private.
 | Piece                             | Behavior                                                                                                                                                                          |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /ingest/convex-logs`        | Verifies `x-webhook-signature` (`sha256=<hex>`, HMAC-SHA256 over the bytes as sent, constant time). The secret that matches also decides which deployment the batch is billed to. |
-| `ingested_batches`                | `batch_hash` (SHA-256 of the raw body) makes Convex retries harmless.                                                                                                             |
+| `ingested_batches`                | `(deployment, batch_hash)` (SHA-256 of the raw body) makes Convex retries harmless, per deployment.                                                                               |
 | Archive                           | `ctx.waitUntil` writes gzipped NDJSON to R2 at `logs/<deployment>/YYYY/MM/DD/HH/<batchHash>.ndjson.gz` after the `200`.                                                           |
 | Join                              | `console` meter tags and `function_execution` events join by `request_id`: in the batch first, then through `pending_correlations` (120 s TTL).                                   |
 | `usage_buckets_hourly` / `_daily` | One D1 transaction per POST upserts the counters.                                                                                                                                 |
@@ -34,9 +34,20 @@ A pending row holds counters and flags, never the function path or any console t
 
 - Egress and file counters accept several candidate wire keys; the exact keys are confirmed in Spike
   S1 (`scripts/bench-metering-egress.ts` is the matching probe).
-- Several `function_execution` events sharing one `request_id` count as one call (first wins), as
-  in the benchmark. Reopen if S1 shows action sub-calls reuse the request id.
+- Several `function_execution` events sharing one `request_id` count as one call (first wins) when
+  they arrive in the same batch or while one is still pending, as in the benchmark. Once a call
+  has been joined and counted, a later event with the same `request_id` in another batch starts a
+  new wait and is counted again. Reopen if S1 shows action sub-calls reuse the request id.
+- A meter tag is accepted only in the M1 shape: at most 99 bytes, exactly `_m`, `ws` (a UUID),
+  `act` (`member`, `agent`, `system`) and `op` (`read`, `write`, `http`, `rate_limit`, `key_touch`,
+  `job`). Any other console line is ignored, so free text never reaches D1.
+- Two webhooks that carry the halves of one call at the same moment can each miss the other's
+  pending row. The Cron pairs such rows (before or after they expire) instead of booking them to
+  `__unattributed__`.
+- Bodies are capped at 2 MiB as sent and 8 MiB after gunzip (`413`), enforced while streaming, and
+  a request without a well-formed `x-webhook-signature` is rejected before its body is read.
 - A pending row is claimed (`DELETE ... RETURNING`) before its usage is written, so a webhook and
-  the Cron can never count it twice. When the write fails, the row is put back; a Worker that is
+  the Cron can never count it twice. When the write fails, the row is put back with its original
+  expiry (unless the write turns out to have committed); a Worker that is
   killed between the claim and the write loses that row's usage. The live numbers are estimates,
   reconciled against the Convex invoice at month end (spec 4.4).

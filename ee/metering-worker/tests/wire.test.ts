@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { normalizeEvent, parseMeterMessage } from "../src/wire";
-import { DEPLOYMENT, functionExecution, meterConsole, WS_A } from "./helpers/fixtures";
+import { DEPLOYMENT, functionExecution, meterConsole, NOW, WS_A } from "./helpers/fixtures";
 
 describe("parseMeterMessage", () => {
   test("parses a meter tag", () => {
@@ -18,6 +18,18 @@ describe("parseMeterMessage", () => {
     ["a truncated tag", '{"_m":1,"ws":"x"'],
     ["a tag missing a field", '{"_m":1,"ws":"x","act":"member"}'],
     ["a non-string message", 42],
+    [
+      "a workspace id that is not a UUID",
+      `{"_m":1,"ws":"alice@example.com","act":"member","op":"read"}`,
+    ],
+    [
+      "the unattributed sentinel as a workspace",
+      `{"_m":1,"ws":"__unattributed__","act":"member","op":"read"}`,
+    ],
+    ["an unknown actor", `{"_m":1,"ws":"${WS_A}","act":"root","op":"read"}`],
+    ["an unknown operation", `{"_m":1,"ws":"${WS_A}","act":"member","op":"export"}`],
+    ["an extra key", `{"_m":1,"ws":"${WS_A}","act":"member","op":"read","u":"x"}`],
+    ["a line over 99 bytes", `{"_m":1,"ws":"${WS_A}","act":"member","op":"read"}${" ".repeat(60)}`],
   ])("ignores %s", (_name, message) => {
     expect(parseMeterMessage(message)).toBeNull();
   });
@@ -116,5 +128,38 @@ describe("normalizeEvent", () => {
   test("never carries the function path or any console text into the event", () => {
     const event = normalizeEvent(functionExecution("req-6"));
     expect(JSON.stringify(event)).not.toContain("syncPull");
+  });
+});
+
+describe("normalizeEvent field tolerance", () => {
+  test("accepts memory_used_mb as the action memory key", () => {
+    const raw = functionExecution("r1", {
+      execution_time_ms: 2000,
+      usage: { memory_used_mb: 512 },
+    });
+    expect(normalizeEvent(raw)).toMatchObject({ actionGbSeconds: 1 });
+  });
+
+  test("reads a timestamp in unix seconds as milliseconds", () => {
+    const seconds = Math.floor(NOW / 1000);
+    expect(normalizeEvent(functionExecution("r1", { timestamp: seconds }))).toMatchObject({
+      timestampMs: seconds * 1000,
+    });
+  });
+
+  test.each([5, 1e15, -1, "x"])("ignores the implausible timestamp %s", (timestamp) => {
+    expect(normalizeEvent(functionExecution("r1", { timestamp }))).not.toHaveProperty(
+      "timestampMs",
+    );
+  });
+
+  test("never lets an overflowing counter product reach D1 as Infinity", () => {
+    const raw = functionExecution("r1", {
+      execution_time_ms: 1e308,
+      usage: { action_memory_used_mb: 1e308 },
+    });
+    expect(
+      Number.isFinite((normalizeEvent(raw) as { actionGbSeconds: number }).actionGbSeconds),
+    ).toBe(true);
   });
 });

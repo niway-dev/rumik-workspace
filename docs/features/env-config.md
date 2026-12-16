@@ -21,7 +21,7 @@ paths:
 
 ## What it does
 
-Every variable a Cloudflare app reads is declared once, in a committed `.env.schema`: its type, whether it is required, and whether it is sensitive or public. Code reads typed values through a generated `ENV` object, sensitive values are redacted from logs and kept out of client bundles, and the same declaration drives delivery to the Worker in dev and on deploy. Today one app has a schema, `apps/fullstack-fn-and-convex`.
+Every variable a Cloudflare app reads is declared once, in a committed `.env.schema`: its type, whether it is required, and whether it is sensitive or public. Code reads typed values through a generated `ENV` object, sensitive values are redacted from logs and kept out of client bundles, and the same declaration drives delivery to the Worker in dev and on deploy. Today two have one: `apps/fullstack-fn-and-convex` and the commercial metering Worker `ee/metering-worker`.
 
 Every value, dev and prod, is kept in the Infisical project `rumik-workspace` (its id is in `.infisical.json`). Infisical `dev` feeds local development: `bun run setup` on a new machine writes each app's `.env` and copies the Convex server values to your dev deployment. Production values are not read from Infisical by any workflow; they were set by hand in the GitHub environment `production`, the repository variables and the Convex production deployment, and Infisical keeps the copy of record.
 

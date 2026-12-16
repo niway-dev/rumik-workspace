@@ -3,8 +3,10 @@
 
 -- One row per Log Stream webhook batch already aggregated; Convex retries never double count.
 CREATE TABLE IF NOT EXISTS ingested_batches (
-  batch_hash TEXT PRIMARY KEY,
-  received_at INTEGER NOT NULL
+  deployment TEXT NOT NULL,
+  batch_hash TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY (deployment, batch_hash)
 );
 
 CREATE INDEX IF NOT EXISTS ingested_batches_received_at ON ingested_batches (received_at);
@@ -20,7 +22,7 @@ CREATE TABLE IF NOT EXISTS pending_correlations (
   PRIMARY KEY (deployment, request_id, kind)
 );
 
-CREATE INDEX IF NOT EXISTS pending_correlations_expires_at ON pending_correlations (expires_at);
+CREATE INDEX IF NOT EXISTS pending_correlations_kind_expires_at ON pending_correlations (kind, expires_at);
 
 -- Live telemetry per hour. Displayed as "Estimated usage (live telemetry)"; never billed directly.
 CREATE TABLE IF NOT EXISTS usage_buckets_hourly (

@@ -140,6 +140,7 @@
         "varlock": "catalog:",
       },
       "devDependencies": {
+        "@cloudflare/workers-types": "^4.20251213.0",
         "@rumik/config": "workspace:*",
         "@types/node": "^22.14.1",
         "typescript": "catalog:",

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
+import { flushPending } from "../src/cron";
 import { signBody } from "../src/signature";
 import {
   createWorld,
@@ -103,7 +104,8 @@ describe("idempotency when stragglers were claimed", () => {
     await world.post([functionExecution("r1")]);
     const tag = [meterConsole("r1", WS_B, "agent", "write")];
 
-    world.db.failNextBatch(new Error("D1 unavailable"));
+    // Batch 1 is the claim, batch 2 the write: fail the write after the claim took the call.
+    world.db.failNextBatch(new Error("D1 unavailable"), 1);
     expect((await world.post(tag)).status).toBe(500);
     expect(rows(world.db, "SELECT kind FROM pending_correlations")).toEqual([
       { kind: "function_execution" },
@@ -112,6 +114,79 @@ describe("idempotency when stragglers were claimed", () => {
     expect((await world.post(tag)).status).toBe(200);
     expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 1]]);
     expect(count(world, "pending_correlations")).toBe(0);
+  });
+});
+
+describe("deployment isolation of the idempotency record", () => {
+  test("two deployments sending the identical body are both counted", async () => {
+    const world = await createWorld({ [DEPLOYMENT]: "s-a", "other-dep": "s-b" });
+    const body = JSON.stringify([functionExecution("r1"), meterConsole("r1")]);
+    expect((await world.post(body, { secret: "s-a" })).status).toBe(200);
+    const second = await world.post(body, { secret: "s-b" });
+    expect(await second.json()).toMatchObject({ status: "ok" });
+    expect(hourly(world).map((r) => [r.deployment, r.calls])).toEqual([
+      [DEPLOYMENT, 1],
+      ["other-dep", 1],
+    ]);
+    expect(count(world, "ingested_batches")).toBe(2);
+  });
+});
+
+describe("claiming stragglers", () => {
+  test("claims every chunk in one transaction, so a failure takes nothing", async () => {
+    const world = await createWorld();
+    const ids = Array.from({ length: 200 }, (_, i) => `req-${i}`);
+    await world.post(ids.map((id) => functionExecution(id)));
+    const before = world.db.batchCalls;
+    world.db.failNextBatch(new Error("D1 unavailable"));
+    expect((await world.post(ids.map((id) => meterConsole(id)))).status).toBe(500);
+    // The claim is the only batch that ran, and it rolled back whole: all 200 calls still wait.
+    expect(world.db.batchCalls - before).toBeLessThanOrEqual(2);
+    expect(count(world, "pending_correlations")).toBe(200);
+  });
+
+  test("a write whose response was lost is not counted a second time", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r1")]);
+    // Batch 1 is the claim, batch 2 the write: the write commits, then the response is lost.
+    world.db.loseNextBatchResponse(1);
+    const response = await world.post([meterConsole("r1", WS_B)]);
+    expect(response.status).toBe(200);
+    expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 1]]);
+    expect(count(world, "pending_correlations")).toBe(0);
+  });
+
+  test("rows put back keep the expiry they had", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r1")]);
+    const original = rows<{ expires_at: number }>(
+      world.db,
+      "SELECT expires_at FROM pending_correlations",
+    );
+    world.setNow(NOW + 60_000);
+    world.db.failNextBatch(new Error("D1 unavailable"), 1);
+    await world.post([meterConsole("r1")]);
+    expect(rows(world.db, "SELECT expires_at FROM pending_correlations")).toEqual(original);
+  });
+
+  test("concurrent webhooks carrying the two halves of a call are counted once, in the right workspace", async () => {
+    const world = await createWorld();
+    const [a, b] = await Promise.all([
+      world.post([functionExecution("r1")]),
+      world.post([meterConsole("r1", WS_B)]),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    await flushPending(world.db, NOW + 1000);
+    expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 1]]);
+    expect(count(world, "pending_correlations")).toBe(0);
+  });
+
+  test("two concurrent copies of one batch are counted once", async () => {
+    const world = await createWorld();
+    const events = [functionExecution("r1"), meterConsole("r1")];
+    const [a, b] = await Promise.all([world.post(events), world.post(events)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(hourly(world).map((r) => r.calls)).toEqual([1]);
   });
 });
 
@@ -322,11 +397,79 @@ describe("payload handling and privacy (AC15)", () => {
 
   test("rejects an oversized body with 413 before reading it", async () => {
     const world = await createWorld();
-    const response = await world.postRaw("[]", { "content-length": String(64 * 1024 * 1024) });
+    const response = await world.postRaw("[]", {
+      "content-length": String(64 * 1024 * 1024),
+      "x-webhook-signature": await signBody("[]", SECRET),
+    });
     expect(response.status).toBe(413);
   });
 
-  test("persists no PII: no console text, function path, request id or user data reaches D1", async () => {
+  test("an unsigned request is rejected without its body ever being read", async () => {
+    const world = await createWorld();
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled = true;
+          controller.enqueue(new Uint8Array(1024));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await world.postRaw(body, { "x-webhook-signature": "sha256=nothex" });
+    expect(response.status).toBe(401);
+    expect(pulled).toBe(false);
+  });
+
+  test("a body past the cap is cut off while streaming, with no content-length to trust", async () => {
+    const world = await createWorld();
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 256 * 1024;
+        controller.enqueue(new Uint8Array(256 * 1024));
+        if (sent > 64 * 1024 * 1024) controller.close();
+      },
+    });
+    const response = await world.postRaw(body, {
+      "x-webhook-signature": `sha256=${"0".repeat(64)}`,
+      "content-length": "not-a-number",
+    });
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  test("a gzip bomb is a 413, not a 400", async () => {
+    const world = await createWorld();
+    const bomb = gzipSync(Buffer.alloc(9 * 1024 * 1024, 0x20));
+    const response = await world.postRaw(bomb, {
+      "content-encoding": "gzip",
+      "x-webhook-signature": await signBody(bomb, SECRET),
+    });
+    expect(response.status).toBe(413);
+  });
+
+  test("a console line that merely starts like a tag never reaches D1", async () => {
+    const world = await createWorld();
+    const lines = [
+      JSON.stringify({ _m: 1, ws: "alice@example.com", act: "member", op: "read" }),
+      JSON.stringify({ _m: 1, ws: "__unattributed__", act: "member", op: "read" }),
+      JSON.stringify({ _m: 1, ws: WS_A, act: "root", op: "read" }),
+      JSON.stringify({ _m: 1, ws: WS_A, act: "member", op: "payroll-export" }),
+      JSON.stringify({ _m: 1, ws: WS_A, act: "member", op: "read", note: "x".repeat(200) }),
+    ];
+    const events = [
+      functionExecution("r1"),
+      ...lines.map((message) => ({ ...meterConsole("r1"), message })),
+    ];
+    await world.post(events);
+    expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([]);
+    expect(rows(world.db, "SELECT kind FROM pending_correlations")).toEqual([
+      { kind: "function_execution" },
+    ]);
+  });
+
+  test("persists no PII: no console text, function path or user data reaches D1 (a request id waits only while pending)", async () => {
     const world = await createWorld();
     const secretText = "alice@example.com opened /docs/payroll-2026.md";
     await world.post([

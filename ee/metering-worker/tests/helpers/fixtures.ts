@@ -72,7 +72,13 @@ export async function createWorld(
 
   const send = (body: BodyInit, headers: Record<string, string>) =>
     handleIngest(
-      new Request("https://metering.test/ingest/convex-logs", { method: "POST", headers, body }),
+      new Request("https://metering.test/ingest/convex-logs", {
+        method: "POST",
+        headers,
+        body,
+        // Node requires this to send a stream body; Workers streams without it.
+        ...(typeof body === "object" && "getReader" in body ? { duplex: "half" } : {}),
+      } as RequestInit),
       deps,
       ctx,
     );

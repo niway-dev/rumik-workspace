@@ -6,9 +6,11 @@
  * with commercial services outside it"). This scans every source file under `packages/` and `apps/`
  * for an import, export-from, dynamic import or require whose specifier reaches `ee/` (by relative
  * path, by a bare `ee/...` specifier, or by an ee workspace's package name), and every
- * `package.json` there for a dependency on an ee workspace. Static analysis only: it needs no build.
+ * `package.json` there for a dependency on an ee workspace (by name, or by a `file:` / `link:` /
+ * `portal:` / `npm:` value), every `tsconfig*.json` path that reaches `ee/`, and every symlink
+ * that resolves into it. Static analysis only: it needs no build.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 const MIT_ROOTS = ["packages", "apps"] as const;
@@ -26,9 +28,19 @@ const SKIP_DIRS = new Set([
   ".git",
   "_generated",
 ]);
-const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-/** `import "x"`, `from "x"`, `import("x")`, `require("x")`. */
-const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]+)\1/g;
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|astro|mdx|vue|svelte)$/;
+const TSCONFIG_FILE = /(?:^|[\\/])tsconfig[^\\/]*\.json$/;
+/**
+ * `import "x"`, `from "x"`, `import("x")`, `require("x")`, `require.resolve("x")` and
+ * `import.meta.resolve("x")`, allowing block comments before the specifier
+ * (`import(/* @vite-ignore *\/ "x")`).
+ */
+const SPECIFIER =
+  /\b(?:from|import(?:\.meta\.resolve)?|require(?:\.resolve)?)\s*\(?\s*(?:\/\*[\s\S]*?\*\/\s*)*(["'`])([^"'`\n]+)\1/g;
+/** `/// <reference path="x" />`. */
+const REFERENCE = /^\s*\/\/\/\s*<reference\s+path=(["'])([^"'\n]+)\1/gm;
+/** A quoted string in a tsconfig that is a path or specifier (`paths`, `extends`, `references`). */
+const QUOTED = /"((?:\.{1,2}\/|ee\/|@rumik\/ee-)[^"\n]*)"/g;
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
 /** Package names of the ee workspaces, plus the `@rumik/ee-` convention for ones not yet created. */
@@ -46,9 +58,12 @@ function eePackageNames(repoRoot: string): string[] {
   return names;
 }
 
+/** Yields files; a symlink is yielded as-is (never followed) so the caller can check its target. */
 function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
+    if (entry.isSymbolicLink()) {
+      yield join(dir, entry.name);
+    } else if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) yield* walk(join(dir, entry.name));
     } else if (entry.isFile()) {
       yield join(dir, entry.name);
@@ -75,6 +90,28 @@ function reachesEe(
   );
 }
 
+/** `file:../ee/x`, `link:`, `portal:`, `workspace:` paths and `npm:@rumik/ee-x@1` aliases. */
+function depValueReachesEe(
+  repoRoot: string,
+  packageJson: string,
+  value: string,
+  names: readonly string[],
+): boolean {
+  const alias = /^npm:(@?[^@]+(?:\/[^@]+)?)/.exec(value);
+  if (alias !== null) return isEePackage(alias[1] as string, names);
+  const path = /^(?:file|link|portal|workspace):(.*)$/.exec(value)?.[1] ?? value;
+  if (!path.startsWith(".") && !path.startsWith("ee/")) return false;
+  return reachesEe(repoRoot, packageJson, path, names);
+}
+
+const safeRealpath = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path; // a dangling link reaches nothing
+  }
+};
+
 /** Returns one message per violation; empty when the boundary holds. */
 export function findBoundaryViolations(repoRoot: string): string[] {
   const names = eePackageNames(repoRoot);
@@ -84,19 +121,33 @@ export function findBoundaryViolations(repoRoot: string): string[] {
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     for (const file of walk(dir)) {
       const shown = relative(repoRoot, file);
-      if (file.endsWith(`${sep}package.json`)) {
+      if (lstatSync(file).isSymbolicLink()) {
+        const target = relative(repoRoot, safeRealpath(file));
+        if (target === EE_ROOT || target.startsWith(`${EE_ROOT}${sep}`))
+          violations.push(`${shown}: is a symlink into ee/ (${target})`);
+      } else if (file.endsWith(`${sep}package.json`)) {
         const pkg = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
         for (const field of DEP_FIELDS) {
           const deps = pkg[field];
           if (typeof deps !== "object" || deps === null) continue;
-          for (const dep of Object.keys(deps)) {
+          for (const [dep, value] of Object.entries(deps)) {
             if (isEePackage(dep, names))
               violations.push(`${shown}: ${field} lists the ee package ${dep}`);
+            else if (typeof value === "string" && depValueReachesEe(repoRoot, file, value, names))
+              violations.push(`${shown}: ${field}.${dep} points at ee code (${value})`);
           }
+        }
+      } else if (TSCONFIG_FILE.test(file)) {
+        for (const match of readFileSync(file, "utf8").matchAll(QUOTED)) {
+          const specifier = match[1] as string;
+          if (reachesEe(repoRoot, file, specifier, names))
+            violations.push(
+              `${shown}: references "${specifier}", which is commercial code under ee/`,
+            );
         }
       } else if (SOURCE_FILE.test(file)) {
         const text = readFileSync(file, "utf8");
-        for (const match of text.matchAll(SPECIFIER)) {
+        for (const match of [...text.matchAll(SPECIFIER), ...text.matchAll(REFERENCE)]) {
           const specifier = match[2] as string;
           if (reachesEe(repoRoot, file, specifier, names)) {
             violations.push(`${shown}: imports "${specifier}", which is commercial code under ee/`);

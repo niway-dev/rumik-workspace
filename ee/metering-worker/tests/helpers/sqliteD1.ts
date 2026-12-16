@@ -34,8 +34,13 @@ export type MockD1 = D1Database & {
   readonly batchCalls: number;
   /** Runs a read-only query directly against the underlying SQLite. */
   query<T = Record<string, unknown>>(sql: string, ...params: unknown[]): T[];
-  /** Makes the next `batch()` throw this error once, after rolling back. */
-  failNextBatch(error: Error): void;
+  /**
+   * Makes a later `batch()` throw this error once, after rolling back: the next call, or the one
+   * after `skip` successful calls.
+   */
+  failNextBatch(error: Error, skip?: number): void;
+  /** Makes the `batch()` after `skip` calls commit, then throw: a write whose response was lost. */
+  loseNextBatchResponse(skip?: number): void;
 };
 
 /**
@@ -51,7 +56,18 @@ export async function createMockD1(): Promise<MockD1> {
 
   const log: string[] = [];
   let batchCalls = 0;
-  let pendingFailure: Error | null = null;
+  let pendingFailure: { error: Error; skip: number } | null = null;
+  let lostResponse: { skip: number } | null = null;
+
+  /** D1 rejects these at runtime; the mock does too, so a test cannot pass on what D1 would refuse. */
+  const D1_MAX_PARAMS = 100;
+  const D1_MAX_SQL_BYTES = 100_000;
+  const assertD1Limits = (sql: string, params: unknown[]): void => {
+    if (params.length > D1_MAX_PARAMS)
+      throw new Error(`D1_ERROR: too many SQL variables (${params.length} > ${D1_MAX_PARAMS})`);
+    if (sql.length > D1_MAX_SQL_BYTES) throw new Error("D1_ERROR: statement too long");
+    if (params.includes(undefined)) throw new Error("D1_ERROR: undefined bound value");
+  };
 
   const makeStatement = (sql: string, params: unknown[]): D1PreparedStatement => {
     const stmt: Record<string, unknown> = {
@@ -59,15 +75,18 @@ export async function createMockD1(): Promise<MockD1> {
       __params: params,
       bind: (...next: unknown[]) => makeStatement(sql, next),
       run: async () => {
+        assertD1Limits(sql, params);
         log.push(sql);
         const info = sqlite.prepare(sql).run(...params) as { changes?: number | bigint };
         return { success: true, meta: { changes: Number(info?.changes ?? 0) }, results: [] };
       },
       all: async () => {
+        assertD1Limits(sql, params);
         log.push(sql);
         return { success: true, meta: {}, results: sqlite.prepare(sql).all(...params) };
       },
       first: async () => {
+        assertD1Limits(sql, params);
         log.push(sql);
         return sqlite.prepare(sql).all(...params)[0] ?? null;
       },
@@ -83,12 +102,17 @@ export async function createMockD1(): Promise<MockD1> {
     prepare: (sql: string) => makeStatement(sql, []),
     batch: async (statements: D1PreparedStatement[]) => {
       batchCalls += 1;
+      if (statements.length === 0) throw new Error("D1_ERROR: batch needs at least one statement");
       sqlite.exec("BEGIN");
+      let committed = false;
       try {
         if (pendingFailure !== null) {
-          const error = pendingFailure;
-          pendingFailure = null;
-          throw error;
+          if (pendingFailure.skip === 0) {
+            const { error } = pendingFailure;
+            pendingFailure = null;
+            throw error;
+          }
+          pendingFailure.skip -= 1;
         }
         const out: unknown[] = [];
         for (const statement of statements) {
@@ -96,6 +120,7 @@ export async function createMockD1(): Promise<MockD1> {
             __sql: string;
             __params: unknown[];
           };
+          assertD1Limits(__sql, __params);
           log.push(__sql);
           const stmt = sqlite.prepare(__sql);
           if (/^\s*(select|with)\b/i.test(__sql) || /\breturning\b/i.test(__sql)) {
@@ -106,15 +131,26 @@ export async function createMockD1(): Promise<MockD1> {
           }
         }
         sqlite.exec("COMMIT");
+        committed = true;
+        if (lostResponse !== null) {
+          if (lostResponse.skip === 0) {
+            lostResponse = null;
+            throw new Error("D1_ERROR: network connection lost");
+          }
+          lostResponse.skip -= 1;
+        }
         return out;
       } catch (error) {
-        sqlite.exec("ROLLBACK");
+        if (!committed) sqlite.exec("ROLLBACK");
         throw error;
       }
     },
     query: <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).all(...params) as T[],
-    failNextBatch: (error: Error) => {
-      pendingFailure = error;
+    loseNextBatchResponse: (skip = 0) => {
+      lostResponse = { skip };
+    },
+    failNextBatch: (error: Error, skip = 0) => {
+      pendingFailure = { error, skip };
     },
   };
   return db as unknown as MockD1;

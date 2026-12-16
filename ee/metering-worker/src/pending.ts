@@ -1,5 +1,5 @@
 import { IN_CHUNK, INSERT_CHUNK } from "./constants";
-import { USAGE_KEYS, type FunctionExecution, type MeterTagEvent } from "./wire";
+import { USAGE_KEYS, validateTag, type FunctionExecution, type MeterTagEvent } from "./wire";
 
 export type PendingKind = "function_execution" | "meter";
 
@@ -60,38 +60,59 @@ export function parseCallPayload(
 
 export function parseTagPayload(payload: string): { ws: string; act: string; op: string } | null {
   try {
-    const p = JSON.parse(payload) as Record<string, unknown>;
-    const { ws, act, op } = p;
-    return typeof ws === "string" && typeof act === "string" && typeof op === "string"
-      ? { ws, act, op }
-      : null;
+    const p: unknown = JSON.parse(payload);
+    if (typeof p !== "object" || p === null || Array.isArray(p)) return null;
+    // Stored tags were validated on the way in; check again so a bad row cannot reach a bucket.
+    return validateTag({ _m: 1, ...(p as Record<string, unknown>) });
   } catch {
     return null;
   }
 }
 
+export type ClaimedPending = { payload: string; expiresAt: number };
+export type ClaimRequest = { kind: PendingKind; requestIds: readonly string[] };
+
 /**
- * Atomically takes (reads and deletes) the pending rows of one kind for these request ids. Whoever
- * deletes a row owns it, so the Cron flush and a concurrent webhook can never both count it.
+ * Takes (reads and deletes) the pending rows of the given kinds for these request ids in ONE
+ * `db.batch`: a D1 transaction, so a failure claims nothing and a success claims every chunk.
+ * Whoever deletes a row owns it, so the Cron flush and a concurrent webhook never both count it.
+ * Returns one map per request, in the same order.
  */
 export async function claimPending(
   db: D1Database,
   deployment: string,
-  kind: PendingKind,
-  requestIds: readonly string[],
-): Promise<Map<string, string>> {
-  const claimed = new Map<string, string>();
-  for (let i = 0; i < requestIds.length; i += IN_CHUNK) {
-    const chunk = requestIds.slice(i, i + IN_CHUNK);
-    const result = await db
-      .prepare(
-        `DELETE FROM pending_correlations WHERE deployment = ? AND kind = ? ` +
-          `AND request_id IN (${chunk.map(() => "?").join(", ")}) RETURNING request_id, payload_json`,
-      )
-      .bind(deployment, kind, ...chunk)
-      .all<{ request_id: string; payload_json: string }>();
-    for (const row of result.results) claimed.set(row.request_id, row.payload_json);
-  }
+  requests: readonly ClaimRequest[],
+): Promise<Map<string, ClaimedPending>[]> {
+  const statements: D1PreparedStatement[] = [];
+  const owners: number[] = [];
+  requests.forEach((request, index) => {
+    for (let i = 0; i < request.requestIds.length; i += IN_CHUNK) {
+      const chunk = request.requestIds.slice(i, i + IN_CHUNK);
+      statements.push(
+        db
+          .prepare(
+            `DELETE FROM pending_correlations WHERE deployment = ? AND kind = ? ` +
+              `AND request_id IN (${chunk.map(() => "?").join(", ")}) ` +
+              `RETURNING request_id, payload_json, expires_at`,
+          )
+          .bind(deployment, request.kind, ...chunk),
+      );
+      owners.push(index);
+    }
+  });
+  const claimed = requests.map(() => new Map<string, ClaimedPending>());
+  if (statements.length === 0) return claimed;
+  const results = await db.batch<{ request_id: string; payload_json: string; expires_at: number }>(
+    statements,
+  );
+  results.forEach((result, i) => {
+    for (const row of result.results) {
+      claimed[owners[i] as number]?.set(row.request_id, {
+        payload: row.payload_json,
+        expiresAt: row.expires_at,
+      });
+    }
+  });
   return claimed;
 }
 

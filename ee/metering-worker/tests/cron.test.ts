@@ -2,10 +2,12 @@ import { describe, expect, test } from "vitest";
 import { flushPending } from "../src/cron";
 import {
   createWorld,
+  DEPLOYMENT,
   functionExecution,
   meterConsole,
   NOW,
   rows,
+  WS_B,
   type TestWorld,
 } from "./helpers/fixtures";
 
@@ -86,11 +88,69 @@ describe("flushPending (AC14)", () => {
     const world = await createWorld();
     await world.post([functionExecution("r1")]);
     await world.db
-      .prepare("INSERT INTO ingested_batches (batch_hash, received_at) VALUES ('old', ?)")
+      .prepare(
+        "INSERT INTO ingested_batches (deployment, batch_hash, received_at) VALUES ('d', 'old', ?)",
+      )
       .bind(NOW - 8 * 86_400_000)
       .run();
     const result = await flushPending(world.db, NOW + 1000);
     expect(result.purgedBatches).toBe(1);
     expect(rows(world.db, "SELECT batch_hash FROM ingested_batches")).toHaveLength(1);
+  });
+
+  test("pairs a call and a tag that both stayed pending, before and after they expire", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r-fresh"), functionExecution("r-old")]);
+    // The halves of a call that raced each other: the tags were inserted next to the calls.
+    for (const id of ["r-fresh", "r-old"]) {
+      await world.db
+        .prepare(
+          "INSERT INTO pending_correlations (deployment, request_id, kind, payload_json, expires_at) VALUES (?, ?, 'meter', ?, ?)",
+        )
+        .bind(
+          DEPLOYMENT,
+          id,
+          JSON.stringify({ ws: WS_B, act: "agent", op: "write" }),
+          NOW + 120_000,
+        )
+        .run();
+    }
+    const early = await flushPending(world.db, NOW + 1000);
+    expect(early).toMatchObject({ joined: 2, flushed: 0 });
+    expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 2]]);
+    expect(pending(world)).toEqual([]);
+  });
+
+  test("a failed write puts the call and its tag back, with their expiry", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r1")]);
+    await world.db
+      .prepare(
+        "INSERT INTO pending_correlations (deployment, request_id, kind, payload_json, expires_at) VALUES (?, 'r1', 'meter', ?, ?)",
+      )
+      .bind(DEPLOYMENT, JSON.stringify({ ws: WS_B, act: "agent", op: "write" }), NOW + 120_000)
+      .run();
+    // Batch 1 claims the tags, batch 2 writes the buckets.
+    world.db.failNextBatch(new Error("D1 unavailable"), 1);
+    await expect(flushPending(world.db, NOW + 1000)).rejects.toThrow("D1 unavailable");
+    expect(pending(world)).toEqual([
+      { kind: "function_execution", request_id: "r1" },
+      { kind: "meter", request_id: "r1" },
+    ]);
+    expect(hourly(world)).toEqual([]);
+  });
+
+  test("purges more expired tags than one chunk", async () => {
+    const world = await createWorld();
+    await world.db
+      .prepare(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1300) " +
+          "INSERT INTO pending_correlations (deployment, request_id, kind, payload_json, expires_at) " +
+          "SELECT 'd', 'r' || i, 'meter', '{}', 1 FROM n",
+      )
+      .run();
+    const result = await flushPending(world.db, NOW);
+    expect(result.purgedTags).toBe(1300);
+    expect(pending(world)).toEqual([]);
   });
 });

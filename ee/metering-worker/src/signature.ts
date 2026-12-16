@@ -19,6 +19,10 @@ const importKey = (secret: string, usage: "sign" | "verify") =>
     usage,
   ]);
 
+/** True when the header has the `sha256=<64 hex>` shape; says nothing about whether it is valid. */
+export const hasSignatureShape = (header: string | null | undefined): header is string =>
+  typeof header === "string" && SIGNATURE_RE.test(header.trim());
+
 /** `sha256=<lowercase hex>` of HMAC-SHA256(secret, body). Used by tests and local tooling. */
 export async function signBody(body: string | Uint8Array, secret: string): Promise<string> {
   const data = typeof body === "string" ? encoder.encode(body) : body;
@@ -49,7 +53,7 @@ export async function verifySignature(
 
 /**
  * Returns the deployment whose secret signed `body`, or `null`. Every secret is checked (no early
- * exit), so the time taken does not reveal which deployment matched or how many exist.
+ * exit), so the time taken does not reveal which deployment matched (the number of secrets is not hidden).
  */
 export async function findDeployment(
   body: Uint8Array,

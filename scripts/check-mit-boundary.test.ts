@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -86,6 +86,77 @@ describe("findBoundaryViolations", () => {
     const violations = findBoundaryViolations(root);
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain("packages/domain/package.json");
+  });
+
+  test.each([
+    [
+      "a comment before a dynamic import specifier",
+      "packages/domain/src/a.ts",
+      'await import(/* @vite-ignore */ "../../../ee/metering-worker/src/index");',
+    ],
+    [
+      "require.resolve",
+      "packages/domain/src/a.cjs",
+      'const p = require.resolve("../../../ee/metering-worker/src/index");',
+    ],
+    [
+      "import.meta.resolve",
+      "packages/domain/src/a.ts",
+      'const p = import.meta.resolve("../../../ee/metering-worker/src/index");',
+    ],
+    [
+      "a triple-slash reference",
+      "packages/domain/src/a.ts",
+      '/// <reference path="../../../ee/metering-worker/src/index.ts" />',
+    ],
+    [
+      "an import in an .astro file",
+      "apps/docs/src/pages/a.astro",
+      '---\nimport X from "../../../../ee/metering-worker/src/index";\n---\n',
+    ],
+    [
+      "an import in an .mdx file",
+      "apps/docs/src/a.mdx",
+      'import X from "../../../ee/metering-worker/src/index";\n',
+    ],
+    [
+      "a tsconfig path alias",
+      "packages/domain/tsconfig.json",
+      '{"compilerOptions":{"paths":{"@x/*":["../../ee/metering-worker/src/*"]}}}',
+    ],
+    [
+      "a tsconfig project reference",
+      "apps/web/tsconfig.json",
+      '{"references":[{"path":"../../ee/metering-worker"}]}',
+    ],
+  ])("flags %s", (_name, path, content) => {
+    write(path, content);
+    expect(findBoundaryViolations(root)).toHaveLength(1);
+  });
+
+  test.each([
+    "file:../../ee/metering-worker",
+    "link:../../ee/metering-worker",
+    "npm:@rumik/ee-metering-worker@1.0.0",
+  ])("flags a dependency whose value is %s", (value) => {
+    write("packages/domain/package.json", JSON.stringify({ dependencies: { metering: value } }));
+    expect(findBoundaryViolations(root)).toHaveLength(1);
+  });
+
+  test("flags a symlink that resolves into ee/", () => {
+    mkdirSync(join(root, "packages/domain"), { recursive: true });
+    symlinkSync(join(root, "ee/metering-worker"), join(root, "packages/domain/ee-link"));
+    expect(findBoundaryViolations(root)).toHaveLength(1);
+  });
+
+  test("ignores a symlink to MIT code and a dependency on a sibling package", () => {
+    write("packages/other/src/a.ts", "export const a = 1;\n");
+    symlinkSync(join(root, "packages/other"), join(root, "packages/domain-link"));
+    write(
+      "apps/web/package.json",
+      JSON.stringify({ dependencies: { d: "file:../../packages/other" } }),
+    );
+    expect(findBoundaryViolations(root)).toEqual([]);
   });
 
   test("ignores a sibling folder that merely starts with ee", () => {
