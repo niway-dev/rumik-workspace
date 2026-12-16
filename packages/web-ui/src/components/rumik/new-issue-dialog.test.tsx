@@ -1,7 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CREATE_MORE_KEY, NewIssueDialog, type NewIssueDialogProps } from "./new-issue-dialog";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CREATE_MORE_KEY,
+  NewIssueDialog,
+  type NewIssueDialogProps,
+  type NewIssueImageUploads,
+} from "./new-issue-dialog";
 
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
@@ -16,7 +21,7 @@ function setup(props: Partial<NewIssueDialogProps> = {}) {
   let n = 0;
   const onSubmit = vi.fn<NewIssueDialogProps["onSubmit"]>(async () => {});
   const onOpenChange = vi.fn();
-  render(
+  const element = (extra: Partial<NewIssueDialogProps> = {}) => (
     <NewIssueDialog
       open
       onOpenChange={onOpenChange}
@@ -32,9 +37,17 @@ function setup(props: Partial<NewIssueDialogProps> = {}) {
       newId={() => `id-${++n}`}
       onSubmit={onSubmit}
       {...props}
-    />,
+      {...extra}
+    />
   );
-  return { onSubmit, onOpenChange, user: userEvent.setup() };
+  const view = render(element());
+  return {
+    onSubmit,
+    onOpenChange,
+    user: userEvent.setup(),
+    // Re-render the same dialog with new props, as the app does when it goes offline.
+    update: (extra: Partial<NewIssueDialogProps>) => view.rerender(element(extra)),
+  };
 }
 
 const chip = (name: string) => screen.getByRole("combobox", { name: new RegExp(`^${name}:`) });
@@ -61,9 +74,9 @@ describe("NewIssueDialog layout", () => {
     expect(document.querySelector("[data-drag-handle]")).toBeNull();
   });
 
-  it("keeps the attach button disabled until images exist", () => {
+  it("has no attach button where the app has no uploads", () => {
     setup();
-    expect(screen.getByRole("button", { name: "Attach images" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
   });
 });
 
@@ -342,5 +355,124 @@ describe("NewIssueDialog description", () => {
     expect(screen.queryByText(/too long for a private draft/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create issue" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("NewIssueDialog images (AC16, AC17)", () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  const png = (name = "shot.png") => new File([new Uint8Array(8)], name, { type: "image/png" });
+  const pasteImage = (editor: HTMLElement) =>
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [png()],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+  const uploads = (over: Partial<NewIssueImageUploads> = {}): NewIssueImageUploads => ({
+    upload: vi.fn(async () => "att-1"),
+    offline: false,
+    ...over,
+  });
+
+  async function withImage(props: Partial<NewIssueDialogProps> = {}) {
+    const imageUploads = uploads();
+    const ctx = setup({ imageUploads, ...props });
+    const editor = await description();
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pasteImage(editor);
+    await waitFor(() => expect(editor.querySelector(".rumik-md-image img")).not.toBeNull());
+    return { ...ctx, editor, imageUploads };
+  }
+
+  it("uploads against the issue id the dialog minted and sends the image in the description", async () => {
+    const { user, onSubmit, imageUploads } = await withImage();
+    expect(imageUploads.upload).toHaveBeenCalledWith(expect.any(File), "id-2");
+    await user.type(screen.getByLabelText("Title"), "With a screenshot");
+    await user.click(screen.getByRole("button", { name: /Create issue/ }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [values] = onSubmit.mock.calls[0]!;
+    expect(values.issueId).toBe("id-2");
+    expect(values.descriptionJson).toContain('"src":"attachment:att-1"');
+    expect(values.descriptionJson).not.toContain("blob:");
+  });
+
+  it("opens the file picker from the attach button", async () => {
+    const { imageUploads } = await withImage();
+    const input = screen.getByTestId("image-file-input") as HTMLInputElement;
+    expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/webp");
+    expect(input.multiple).toBe(true);
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [png("picked.png")] } });
+    });
+    await waitFor(() => expect(imageUploads.upload).toHaveBeenCalledTimes(2));
+  });
+
+  it("refuses an image offline with a notice and keeps typing working", async () => {
+    const imageUploads = uploads({ offline: true });
+    const { user } = setup({ imageUploads });
+    const editor = await description();
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pasteImage(editor);
+    expect(
+      await screen.findByText("You're offline. Images need a connection."),
+    ).toBeInTheDocument();
+    expect(imageUploads.upload).not.toHaveBeenCalled();
+    await user.click(editor);
+    await user.keyboard("still typing");
+    expect(editor).toHaveTextContent("still typing");
+    // The attach button gives the same answer instead of opening a picker.
+    await user.click(screen.getByRole("button", { name: "Attach images" }));
+    expect(imageUploads.upload).not.toHaveBeenCalled();
+  });
+
+  it("refuses an image while Save to private draft is on", async () => {
+    const imageUploads = uploads();
+    setup({ imageUploads, draftMode: true });
+    const editor = await description();
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pasteImage(editor);
+    expect(await screen.findByText(/can't be added to a private draft/)).toBeInTheDocument();
+    expect(imageUploads.upload).not.toHaveBeenCalled();
+  });
+
+  it("disables the draft switch while the description holds an image", async () => {
+    await withImage({ draftMode: false });
+    expect(screen.getByRole("switch", { name: "Save to private draft" })).toBeDisabled();
+  });
+
+  it("refuses an offline submit of a description that holds an image", async () => {
+    const { user, onSubmit, update } = await withImage();
+    await user.type(screen.getByLabelText("Title"), "Offline later");
+    // The app re-renders the dialog with `offline: true` after the paste.
+    update({ imageUploads: uploads({ offline: true }) });
+    await user.click(screen.getByRole("button", { name: /Create issue/ }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("You're offline. Reconnect to create an issue with images."),
+    ).toBeInTheDocument();
+  });
+
+  it("holds the submit while an upload is running", async () => {
+    let finish: (id: string) => void = () => {};
+    const imageUploads = uploads({
+      upload: vi.fn(() => new Promise<string>((resolve) => (finish = resolve))),
+    });
+    const { user, onSubmit } = setup({ imageUploads, draftMode: false });
+    const editor = await description();
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.type(screen.getByLabelText("Title"), "Wait for it");
+    pasteImage(editor);
+    await screen.findByText("Uploading shot.png…");
+    expect(screen.getByRole("button", { name: /Create issue/ })).toBeDisabled();
+    // Turning the draft on now would strand the image that is about to land.
+    expect(screen.getByRole("switch", { name: "Save to private draft" })).toBeDisabled();
+    await act(async () => finish("att-2"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Create issue/ })).toBeEnabled());
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

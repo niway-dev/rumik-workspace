@@ -14,6 +14,7 @@ import {
   type IssueCreateInput,
   type IssuePatch,
 } from "./issues";
+import { collectImageSources } from "./attachments";
 import { MAX_BODY_BYTES, MAX_DRAFT_DESCRIPTION_BYTES, parseDescriptionJson } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
@@ -26,6 +27,7 @@ const MAX_NAME = 120;
 const MAX_OPS = 100;
 const SOURCES = ["app", "cli", "mcp", "file"] as const;
 const STATUSES: readonly Status[] = ["open", "published", "discarded"];
+const ATTACHMENT_SRC = /^attachment:/i;
 const OP_TYPES = ["create", "update", "archive"] as const;
 
 export type ChangesetOpInput = {
@@ -257,11 +259,18 @@ function checkOpShape(op: ChangesetOpInput): Pick<
     }
     checkFields(patch, CREATE_PATCH_FIELDS);
     if (typeof patch.descriptionJson === "string") {
-      parseDescriptionJson(
+      const text = parseDescriptionJson(
         patch.descriptionJson,
         "patch.descriptionJson",
         MAX_DRAFT_DESCRIPTION_BYTES,
       );
+      // An uploaded image is a pending row that expires in a day, while a draft can sit for
+      // weeks: a draft holds text only. Publish still claims what a body names (defense in depth).
+      if (collectImageSources(JSON.parse(text)).some((src) => ATTACHMENT_SRC.test(src))) {
+        throw appError("VALIDATION", "A private draft cannot hold an uploaded image", {
+          field: "patch.descriptionJson",
+        });
+      }
     }
     if (patch.issueId !== op.targetId) {
       throw appError("VALIDATION", "patch.issueId must equal targetId", { field: "patch" });

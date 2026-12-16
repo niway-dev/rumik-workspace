@@ -655,8 +655,19 @@ describe("AC11: publishChangeset claims too", () => {
         targetKind: "issue",
         targetId,
         targetScopeKey: `team:${x.s.teamA}`,
-        patch: { issueId: targetId, teamId: x.s.teamA, title: "Drafted", descriptionJson },
+        patch: { issueId: targetId, teamId: x.s.teamA, title: "Drafted" },
       } as never,
+    });
+    // `appendChangesetOp` refuses an `attachment:` image (AC17), so the stored op is written
+    // directly: publish checks the claim again, and that is what this section covers.
+    await x.t.run(async (ctx) => {
+      const op = await ctx.db
+        .query("changesetOps")
+        .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))
+        .first();
+      await ctx.db.patch(op!._id, {
+        patch: { issueId: targetId, teamId: x.s.teamA, title: "Drafted", descriptionJson },
+      });
     });
     return () =>
       x.alice.mutation(api.changesets.publishChangeset, {
@@ -751,5 +762,72 @@ describe("review fixes", () => {
       throw new Error("expected a refusal");
     };
     expect(await ask(issueId)).toEqual(await ask(newLogicalId()));
+  });
+});
+
+describe("AC17: a draft refuses an image", () => {
+  env();
+
+  const append = (x: Awaited<ReturnType<typeof setup>>, descriptionJson: string) =>
+    (async () => {
+      const changesetId = newLogicalId();
+      await x.alice.mutation(api.changesets.createChangeset, {
+        ...x.w,
+        operationId: newLogicalId(),
+        changesetId,
+        name: "A draft",
+      });
+      return await x.alice.mutation(api.changesets.appendChangesetOp, {
+        ...x.w,
+        operationId: newLogicalId(),
+        changesetId,
+        op: {
+          opType: "create",
+          targetKind: "issue",
+          targetId: x.issueId,
+          targetScopeKey: `team:${x.s.teamA}`,
+          patch: { issueId: x.issueId, teamId: x.s.teamA, title: "Drafted", descriptionJson },
+        } as never,
+      });
+    })();
+
+  it("rejects a create op whose description names an attachment", async () => {
+    const x = await setup();
+    const up = await x.upload();
+    await expect(append(x, docOf(`attachment:${up.attachmentId}`))).rejects.toMatchObject(
+      code("VALIDATION", { field: "patch.descriptionJson" }),
+    );
+  });
+
+  it("rejects an attachment node even for an id that does not exist", async () => {
+    const x = await setup();
+    await expect(append(x, docOf("attachment:nope"))).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("still takes a text description and a remote image link", async () => {
+    const x = await setup();
+    await expect(append(x, docOf("https://example.com/a.png"))).resolves.toBeDefined();
+  });
+});
+
+describe("AC18: an image follows its issue to another team", () => {
+  env();
+
+  it("shows the image to readers of the new team and to nobody who lost access", async () => {
+    const x = await setup();
+    const id = await attachedImage(x);
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    await olivia.mutation(api.issues.moveIssue, {
+      ...x.w,
+      operationId: newLogicalId(),
+      issueId: x.issueId,
+      toTeamId: x.s.teamB,
+    });
+    // Alice is on team A only: she lost the issue and gets no URL.
+    expect((await resolve(x, x.alice)).urls).toEqual({});
+    // Bob and Olivia are on team B: the same attachment resolves for them without any rewrite.
+    expect(Object.keys((await resolve(x, x.bob)).urls)).toEqual([id]);
+    expect(Object.keys((await resolve(x, olivia as typeof x.alice)).urls)).toEqual([id]);
+    expect((await x.rows())[0]).toMatchObject({ id, state: "attached", rootId: x.issueId });
   });
 });

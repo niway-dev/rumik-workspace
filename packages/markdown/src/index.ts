@@ -3,6 +3,12 @@ export { markdownToProsemirror, type MarkdownDocument } from "./from-markdown";
 export { prosemirrorToMarkdown } from "./to-markdown";
 export { blocksToMarkdown, markdownToBlocks } from "./blocks";
 export { editorExtensions, editorSchema, createEditorExtensions } from "./schema";
+export {
+  ATTACHMENT_SCHEME,
+  attachmentIdOf,
+  attachmentSrc,
+  containsAttachmentImage,
+} from "./attachments";
 export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
   classifyMirrorScan,

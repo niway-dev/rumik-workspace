@@ -539,6 +539,7 @@ export function IssuePeek({
               key={item.id}
               workspaceId={workspaceId}
               issueId={item.id}
+              teamId={item.teamId}
               onLeave={onDescriptionLeave}
             />
             <PullRequestsSection workspaceId={workspaceId} issueId={item.id} />

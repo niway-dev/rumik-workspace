@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { ChevronRight, Ellipsis, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
@@ -13,7 +13,11 @@ import {
 import { Avatar } from "./avatar";
 import { ChipPicker, type ChipOption } from "./chip-picker";
 import { Keys } from "./command-menu";
-import { ComposerDescriptionEditor } from "./composer-description-editor";
+import {
+  ComposerDescriptionEditor,
+  type ComposerDescriptionHandle,
+} from "./composer-description-editor";
+import { ImageFileButton, type DescriptionImages } from "./description-images";
 import { PriorityIcon, priorityName, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -169,6 +173,14 @@ export type NewIssueValues = {
  */
 export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
 
+/** What the dialog needs of an app that can upload images. */
+export type NewIssueImageUploads = {
+  /** Uploads one image against the issue id the dialog minted; resolves to the attachment id. */
+  upload(file: File, issueId: string): Promise<string>;
+  /** There is no connection: images cannot be added, and a description holding one is not sent. */
+  offline: boolean;
+};
+
 export type NewIssueDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -192,6 +204,11 @@ export type NewIssueDialogProps = {
    * Create more on (once for the operation, once for the issue); both stay the same across retries.
    */
   newId(): string;
+  /**
+   * Turns on images in the description (paste, drop and the attach button). Leave it out where
+   * there are no uploads: the attach button is then hidden.
+   */
+  imageUploads?: NewIssueImageUploads;
   /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
   error?: string | null;
   /** Resolves when the issue (or the draft op) was saved; the dialog closes or resets then. */
@@ -239,6 +256,7 @@ function NewIssueContent({
   members,
   projects,
   draftMode,
+  imageUploads,
   error,
   newId,
   onSubmit,
@@ -254,7 +272,12 @@ function NewIssueContent({
   const [createMore, setCreateMore] = useState(readCreateMore);
   const [expanded, setExpanded] = useState(false);
   const [description, setDescription] = useState<string | null>(null);
+  // The description names an uploaded image, and an upload is still running.
+  const [hasImage, setHasImage] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const descriptionRef = useRef<ComposerDescriptionHandle>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   // State lags a render: two submits in the same tick would both read `busy` as false.
   const submitting = useRef(false);
@@ -264,8 +287,37 @@ function NewIssueContent({
     description !== null &&
     new TextEncoder().encode(description).length > MAX_DRAFT_DESCRIPTION_BYTES;
 
+  const offline = imageUploads?.offline === true;
+  // Images need a connection and a live create (a draft would outlive the upload's 24 hours).
+  const imagesUnavailable = offline
+    ? "You're offline. Images need a connection."
+    : asDraft
+      ? "Images can't be added to a private draft. Turn off Save to private draft first."
+      : null;
+  const images: DescriptionImages | undefined =
+    imageUploads === undefined
+      ? undefined
+      : {
+          unavailable: imagesUnavailable,
+          upload: (file) => imageUploads.upload(file, ids.issueId),
+          urls: undefined,
+          notify: setImageNotice,
+        };
+  // A notice about a state that no longer holds (back online, the draft switch off) goes away.
+  useEffect(() => {
+    if (imagesUnavailable === null) setImageNotice(null);
+  }, [imagesUnavailable]);
+
   const submit = async () => {
-    if (title.trim() === "" || draftTooLong || submitting.current) return;
+    if (title.trim() === "" || draftTooLong || submitting.current || uploading) return;
+    if (hasImage && imagesUnavailable !== null) {
+      setImageNotice(
+        offline
+          ? "You're offline. Reconnect to create an issue with images."
+          : "A description with images can't go to a private draft.",
+      );
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     let saved = false;
@@ -299,6 +351,9 @@ function NewIssueContent({
     setIds({ operationId: newId(), issueId: newId() });
     setTitle("");
     setDescription(null);
+    setHasImage(false);
+    setUploading(false);
+    setImageNotice(null);
     titleRef.current?.focus();
   };
 
@@ -413,9 +468,13 @@ function NewIssueContent({
             {/* A new key per issue: Create more starts the next one with an empty editor. */}
             <ComposerDescriptionEditor
               key={ids.issueId}
-              onChange={(content) =>
-                setDescription(content === null ? null : JSON.stringify(content))
-              }
+              handleRef={descriptionRef}
+              {...(images === undefined ? {} : { images })}
+              onUploadingChange={setUploading}
+              onChange={(content, withImage) => {
+                setDescription(content === null ? null : JSON.stringify(content));
+                setHasImage(withImage);
+              }}
             />
           </div>
         </div>
@@ -491,6 +550,11 @@ function NewIssueContent({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {imageNotice !== null ? (
+          <p role="status" {...stylex.props(styles.error)}>
+            {imageNotice}
+          </p>
+        ) : null}
         {draftTooLong ? (
           <p role="alert" {...stylex.props(styles.error)}>
             This description is too long for a private draft (64 KB). Shorten it, or turn off Save
@@ -503,22 +567,23 @@ function NewIssueContent({
         ) : null}
         <div {...stylex.props(styles.footer)}>
           <div {...stylex.props(styles.footerStart)}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled
-              aria-label="Attach images"
-              title="Images are coming soon"
-            >
-              <Paperclip size={15} />
-            </Button>
+            {imageUploads === undefined ? null : (
+              <ImageFileButton
+                refusal={imagesUnavailable}
+                onRefused={setImageNotice}
+                onFiles={(files) => descriptionRef.current?.attach(files)}
+              />
+            )}
             {draftMode === undefined ? null : (
               <label {...stylex.props(styles.toggle)}>
                 <input
                   type="checkbox"
                   role="switch"
                   checked={asDraft}
+                  disabled={hasImage || uploading}
+                  title={
+                    hasImage ? "A description with images can't go to a private draft." : undefined
+                  }
                   onChange={(event) => setAsDraft(event.target.checked)}
                   {...stylex.props(styles.switchInput)}
                 />
@@ -539,7 +604,7 @@ function NewIssueContent({
             />
             Create more
           </label>
-          <Button type="submit" disabled={busy || title.trim() === "" || draftTooLong}>
+          <Button type="submit" disabled={busy || uploading || title.trim() === "" || draftTooLong}>
             {asDraft ? "Add to draft" : "Create issue"}
             <span aria-hidden {...stylex.props(styles.submitKeys)}>
               <Keys keys={[isMac() ? "⌘" : "Ctrl", "↵"]} />

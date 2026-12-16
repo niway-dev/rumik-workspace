@@ -157,6 +157,42 @@
     height: 0;
     pointer-events: none;
   }
+  .rumik-md-image {
+    border-radius: 6px;
+    cursor: grab;
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: bottom;
+  }
+  .rumik-md-image img {
+    border-radius: 6px;
+    display: block;
+    height: auto;
+    max-height: 420px;
+    max-width: 100%;
+  }
+  .rumik-md-image--selected {
+    outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: 2px;
+  }
+  .rumik-md-image--missing > span,
+  .rumik-md-image--remote > span,
+  .rumik-md-image--remote > a {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
+    border-radius: 6px;
+    display: inline-block;
+    font-size: 0.9em;
+    padding: 2px 8px;
+  }
+  .rumik-md-upload {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border-radius: 6px;
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    display: inline-block;
+    font-size: 0.9em;
+    padding: 2px 8px;
+  }
   .rumik-md-code {
     background: color-mix(in srgb, currentColor 6%, transparent);
     border: 1px solid color-mix(in srgb, currentColor 12%, transparent);

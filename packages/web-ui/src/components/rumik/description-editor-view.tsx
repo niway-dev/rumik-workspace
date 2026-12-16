@@ -14,7 +14,7 @@ import {
 } from "react";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
-import { editorExtensions } from "@rumik/markdown";
+import { createEditorExtensions, editorExtensions } from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -50,6 +50,16 @@ import {
 } from "./docs/editor-tag-decorations";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
+import {
+  attachmentImageView,
+  createImageUploadExtension,
+  ImageFileButton,
+  ImageUrlsProvider,
+  uploadImages,
+  useDescriptionImages,
+  type DescriptionImages,
+  type ImageController,
+} from "./description-images";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -130,6 +140,7 @@ const styles = stylex.create({
     margin: 0,
   },
   saving: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  tools: { alignItems: "center", display: "flex", gap: "4px", marginTop: "-4px" },
 });
 
 /**
@@ -347,7 +358,19 @@ export type DescriptionEditorViewProps = {
    * are off (fail closed); duplicate, delete and `+` stay. Read at every gesture.
    */
   blockMovePlanner?: BlockMovePlanner;
+  /**
+   * Optional, for an issue description (`field` only). Turns on images: paste, drop and an attach
+   * button upload through it, and `attachment:` images show from its URLs. Without it the editor is
+   * as before. Fixed for the editor's life, like the extensions.
+   */
+  images?: DescriptionImages;
 };
+
+/**
+ * Without image support an `attachment:` image still shows its placeholder and an `https:` one a
+ * link, so a document's `<img>` never makes the webview fetch a third-party host.
+ */
+const linkImageExtensions = createEditorExtensions({ imageView: attachmentImageView });
 
 /**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
@@ -378,6 +401,7 @@ export function DescriptionEditorView({
   onTagClick,
   mentionDirectory,
   blockMovePlanner,
+  images,
 }: DescriptionEditorViewProps) {
   const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
@@ -453,6 +477,30 @@ export function DescriptionEditorView({
     return merged;
   }, [editorMenus?.triggers, reference]);
 
+  // A saved image changes the body: the host's save runs once it is in (the attach button's file
+  // picker took the focus, so there may be no blur coming). `save` is set below.
+  const saveSoon = useRef<() => void>(() => {});
+  const { controller, resolver } = useDescriptionImages(images, {
+    onInserted: () => saveSoon.current(),
+  });
+  const controllerRef = useRef<ImageController | null>(null);
+  controllerRef.current = images === undefined ? null : controller;
+  // The issue description's schema: with images, `attachment:` images upload and show; without,
+  // the stock schema. The Docs page keeps its own list below.
+  const fieldExtensions = useMemo(
+    () =>
+      images === undefined
+        ? [...linkImageExtensions, CodeBlockSnippet]
+        : [
+            ...createEditorExtensions({ imageView: attachmentImageView }),
+            CodeBlockSnippet,
+            createImageUploadExtension(() => controllerRef.current),
+          ],
+    // `useEditor` keeps the extensions of its first render, so later changes could not apply.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const editor = useEditor({
     // The issue description stays the stock schema (plus the code block header, a view of the
     // node). Only the Docs page gets the typing rules, keyboard menu and trigger detection.
@@ -472,7 +520,7 @@ export function DescriptionEditorView({
               onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
           }),
         ]
-      : [...editorExtensions, CodeBlockSnippet],
+      : fieldExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
     content: EMPTY_DOC,
@@ -656,6 +704,8 @@ export function DescriptionEditorView({
       if (!failed) await save();
     }
   };
+
+  saveSoon.current = () => void save();
 
   const flush = async (): Promise<DescriptionFlushResult> => {
     if (collabRef.current?.active) return await collabRef.current.flush();
@@ -1357,7 +1407,9 @@ export function DescriptionEditorView({
             <EditorContent editor={editor} />
           </BlockControls>
         ) : (
-          <EditorContent editor={editor} />
+          <ImageUrlsProvider value={resolver}>
+            <EditorContent editor={editor} />
+          </ImageUrlsProvider>
         )}
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
@@ -1377,6 +1429,19 @@ export function DescriptionEditorView({
           />
         ) : null}
       </div>
+      {images === undefined || readOnly ? null : (
+        <div {...stylex.props(styles.tools)}>
+          <ImageFileButton
+            disabled={!ready}
+            refusal={images.unavailable}
+            onRefused={images.notify}
+            onFiles={(files) => {
+              if (editor === null) return;
+              void uploadImages(editor, controller, files, editor.state.selection.to);
+            }}
+          />
+        </div>
+      )}
       {page ? <EditorSuggestionPopup menu={menu} /> : null}
       {page && pasteTarget !== null ? (
         <MarkdownPasteTarget

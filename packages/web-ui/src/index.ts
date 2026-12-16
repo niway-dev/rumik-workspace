@@ -90,12 +90,22 @@ export {
   type ComposerDescriptionHandle,
 } from "./components/rumik/composer-description-editor";
 export {
+  IMAGE_ACCEPT,
+  MAX_IMAGE_BYTES,
+  ImageUploadError,
+  checkImageFile,
+  uploadImageFile,
+  useHourWindow,
+  type DescriptionImages,
+} from "./components/rumik/description-images";
+export {
   CREATE_MORE_KEY,
   MAX_DRAFT_DESCRIPTION_BYTES,
   NewIssueDialog,
 } from "./components/rumik/new-issue-dialog";
 export type {
   NewIssueDialogProps,
+  NewIssueImageUploads,
   NewIssueLabel,
   NewIssueMember,
   NewIssueProject,

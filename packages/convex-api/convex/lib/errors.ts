@@ -123,3 +123,21 @@ export function errorMessage(error: unknown): string {
   if (data === null) return FALLBACK_COPY;
   return errorCopy(data.code, data.message, data.field);
 }
+
+/**
+ * The copy for a failed image upload. An upload refusal (`attachments.finalize`: too large, not an
+ * image, a full issue) is a `VALIDATION` error carrying a `reason`, and its own message says which;
+ * an `ImageUploadError` (the client's own check, a failed POST) already has copy fit to show.
+ * Any other error (a network failure, a server fault) is shown as the generic copy, never raw.
+ */
+export function uploadErrorMessage(error: unknown): string {
+  const data = errorData(error);
+  if (data === null) {
+    return error instanceof Error && error.name === "ImageUploadError"
+      ? error.message
+      : FALLBACK_COPY;
+  }
+  return data.code === "VALIDATION" && data.reason !== undefined
+    ? data.message
+    : errorCopy(data.code, data.message);
+}

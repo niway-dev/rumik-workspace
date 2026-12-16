@@ -50,6 +50,8 @@ import { SearchResults, useIssueSearch, type SearchResult } from "@/components/i
 import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
+import { useImageUpload } from "@/hooks/use-issue-images";
+import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
 import { issueActionsDisabledReason, moveTargetsOf } from "@/lib/issue-actions";
 import {
@@ -651,6 +653,13 @@ function TeamIssuesView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [peek, peekKey]);
 
+  const online = useCanReachServer();
+  const uploadImage = useImageUpload(workspaceId, team.teamId);
+  const imageUploads = useMemo(
+    () => ({ upload: uploadImage, offline: !online }),
+    [uploadImage, online],
+  );
+
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     try {
       if (asDraft) {
@@ -908,6 +917,7 @@ function TeamIssuesView({
         projects={data.projects}
         draftMode={draftMode}
         newId={newLogicalId}
+        imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
 
