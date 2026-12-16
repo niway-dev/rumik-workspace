@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
+import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
 import { authComponent, createAuth } from "./auth";
 
 const http = httpRouter();
@@ -11,5 +12,9 @@ authComponent.registerRoutes(http, createAuth, { cors: true });
 // The agent API: `POST /agent/v1/<name>`, one entry per route in `AGENT_ROUTES`. No CORS, and no
 // platform auth: the bearer is an `rmk_` key, resolved by the internal handler.
 for (const route of AGENT_ROUTES) agentRoute(http, route);
+
+// The GitHub integration: `POST /webhooks/github` (HMAC-authenticated; the Manifest Flow and OAuth
+// callbacks join in Layer 9b.2). No CORS, no platform auth.
+for (const route of GITHUB_ROUTES) githubRoute(http, route);
 
 export default http;

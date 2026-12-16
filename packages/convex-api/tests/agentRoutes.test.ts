@@ -6,6 +6,7 @@ import { authComponent, createAuth } from "../convex/auth";
 import http from "../convex/http";
 import { AGENT_ROUTES, type AgentRouteDef } from "../convex/lib/agentRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
+import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace } from "./helpers";
 
@@ -39,6 +40,7 @@ const TRANSPORT_FILES = [
   "lib/agentTransport.ts",
   "lib/agentRoutes.ts",
   "lib/agentGuard.ts",
+  "lib/githubRoutes.ts",
 ];
 
 describe("AC6: no auth context in the agent transport", () => {
@@ -83,16 +85,23 @@ function betterAuthRoutes(): Set<string> {
   return new Set(router.getRoutes().map(([path, method]) => `${method} ${path}`));
 }
 
-/** Routes that are neither Better Auth's nor `POST /agent/v1/<name>` of a table entry. */
+/**
+ * Routes that are neither Better Auth's, nor `POST /agent/v1/<name>` of a table entry, nor a
+ * `GITHUB_ROUTES` entry (GitHub calls those, authenticated by its own signature, never by a key).
+ */
 export function unregisteredRoutes(
   routes: readonly (readonly [string, string])[],
   baseline: ReadonlySet<string>,
   table: readonly Pick<AgentRouteDef, "name">[],
+  githubTable: readonly { method: string; path: string }[] = [],
 ): string[] {
-  const agentPaths = new Set(table.map((route) => `POST /agent/v1/${route.name}`));
+  const known = new Set([
+    ...table.map((route) => `POST /agent/v1/${route.name}`),
+    ...githubTable.map((route) => `${route.method} ${route.path}`),
+  ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
-    .filter((route) => !baseline.has(route) && !agentPaths.has(route));
+    .filter((route) => !baseline.has(route) && !known.has(route));
 }
 
 /** `module:export` of every function stamped `__rumikGuard: "agent"` that no table entry names. */
@@ -130,12 +139,32 @@ describe("AC7: the route table", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
     const routes = http.getRoutes();
-    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES)).toEqual([]);
+    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES, GITHUB_ROUTES)).toEqual([]);
+    for (const route of GITHUB_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.path}`,
+      );
+    }
     for (const route of AGENT_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
         `POST /agent/v1/${route.name}`,
       );
     }
+  });
+
+  it("keeps GITHUB_ROUTES out of the agent namespace, and flags a GitHub route that is not listed", () => {
+    for (const route of GITHUB_ROUTES) expect(route.path.startsWith("/agent/")).toBe(false);
+    expect(
+      unregisteredRoutes(
+        [
+          ["/webhooks/github", "POST"],
+          ["/webhooks/other", "POST"],
+        ],
+        new Set(),
+        [],
+        [{ method: "POST", path: "/webhooks/github" }],
+      ),
+    ).toEqual(["POST /webhooks/other"]);
   });
 
   it("the checker flags a stray route", () => {

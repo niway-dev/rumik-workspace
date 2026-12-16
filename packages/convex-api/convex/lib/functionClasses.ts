@@ -65,6 +65,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "views:archiveView": "governance",
   "views:moveView": "governance",
   "memberPrefs:updateMemberPrefs": "governance",
+  // GitHub setup state: what the Settings screen shows, never a secret; an agent is refused first.
+  "github:getSetupStatus": "governance",
 
   // ---- Public functions: content. Plain reads and writes of the work itself (issues, projects,
   // bodies, comments, changesets) and of the data an agent needs to read it (sync, workspace and
@@ -140,6 +142,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/views:archiveView": "governance",
   "model/views:moveView": "governance",
   "model/memberPrefs:updateMemberPrefs": "governance",
+  "model/github:getSetupStatus": "governance",
   "model/members:listMembers": "governance",
   "model/members:updateMemberRole": "governance",
   "model/members:suspendMember": "governance",

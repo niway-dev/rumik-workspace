@@ -211,3 +211,34 @@ export function createGitHubClient(config: GitHubClientConfig) {
 }
 
 export type GitHubClient = ReturnType<typeof createGitHubClient>;
+
+/** What `githubInternal:markEventResult` records for an event run. */
+export type EventResult =
+  | { kind: "processed" }
+  | { kind: "terminal"; error: string }
+  /** `retryAtMs: null` once the five attempts are spent: the event stays `failed`. */
+  | { kind: "failed"; error: string; retryAtMs: number | null };
+
+/**
+ * Pure. The result of a run that threw `error` on its `attempts`-th try: 404 and a refused App end
+ * the event, a rate limit waits for the reset, anything else backs off (spec section 4). The
+ * installation's own `degraded` status is applied by the Layer 9b.3 handlers.
+ */
+export function eventResultFromError(error: unknown, attempts: number, nowMs: number): EventResult {
+  const failure = classifyGitHubError(error, nowMs);
+  switch (failure.kind) {
+    case "terminal":
+    case "degraded":
+      return { kind: "terminal", error: failure.reason };
+    case "rate_limited":
+      return { kind: "failed", error: "GitHub rate limit", retryAtMs: failure.retryAtMs };
+    case "retryable": {
+      const delay = retryDelayMs(attempts);
+      return {
+        kind: "failed",
+        error: failure.reason,
+        retryAtMs: delay === null ? null : nowMs + delay,
+      };
+    }
+  }
+}
