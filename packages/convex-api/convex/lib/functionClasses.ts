@@ -80,6 +80,13 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "github:linkRepo": "governance",
   "github:unlinkRepo": "governance",
   "github:listRepoLinks": "governance",
+  "github:listRules": "governance",
+  "github:createRule": "governance",
+  "github:updateRule": "governance",
+  "github:archiveRule": "governance",
+  "github:seedDefaultRules": "governance",
+  // Linked pull requests read with their issue, so an agent that can read the issue can read them.
+  "github:listIssuePullRequests": "content",
 
   // ---- Public functions: content. Plain reads and writes of the work itself (issues, projects,
   // bodies, comments, changesets) and of the data an agent needs to read it (sync, workspace and
@@ -167,6 +174,12 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/githubRepos:linkRepo": "governance",
   "model/githubRepos:unlinkRepo": "governance",
   "model/githubRepos:listRepoLinks": "governance",
+  "model/githubRules:listRules": "governance",
+  "model/githubRules:createRule": "governance",
+  "model/githubRules:updateRule": "governance",
+  "model/githubRules:archiveRule": "governance",
+  "model/githubRules:seedDefaultRules": "governance",
+  "model/githubRules:listIssuePullRequests": "content",
   "model/members:listMembers": "governance",
   "model/members:updateMemberRole": "governance",
   "model/members:suspendMember": "governance",

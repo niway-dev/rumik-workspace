@@ -3,7 +3,8 @@
  * (`lib/githubCrypto.ts`), mints and caches installation access tokens, and reads the installation
  * and its repositories. Every effect is an argument: `fetchImpl` (a test stubs it), the clock, and
  * the token store (the action backs it with `githubInstallationTokens`), so the file touches no
- * `process.env` and no database. The pull request endpoints join it in Layer 9b.3.
+ * `process.env` and no database. It also reads pull requests and their reviews by the repository's
+ * numeric id (which survives a rename) and the App's webhook deliveries.
  */
 import {
   decryptField,
@@ -18,6 +19,9 @@ export const GITHUB_API_BASE = "https://api.github.com";
 /** A cached installation token is dropped this long before GitHub expires it. */
 export const TOKEN_EXPIRY_BUFFER_MS = 5 * 60_000;
 const MAX_REPO_PAGES = 10;
+/** Reviews are read oldest first; the newest `REVIEW_WINDOW` decide the state, so the rest is dropped. */
+const REVIEW_WINDOW = 500;
+const MAX_REVIEW_PAGES = 30;
 const MAX_USER_INSTALLATION_PAGES = 5;
 const GITHUB_WEB_BASE = "https://github.com";
 
@@ -61,6 +65,43 @@ export type GitHubRepository = {
   full_name: string;
   default_branch: string;
   private: boolean;
+};
+
+/** The fields of a pull request the linking and the rules read. */
+export type GitHubPullRequest = {
+  id: number;
+  number: number;
+  html_url: string;
+  title: string;
+  body: string | null;
+  state: "open" | "closed";
+  draft?: boolean;
+  merged?: boolean;
+  merged_at?: string | null;
+  updated_at: string;
+  head: { ref: string; repo: { id: number } | null };
+  base: { ref: string; repo: { id: number; full_name: string } };
+  user: { id: number; login: string } | null;
+  requested_reviewers?: unknown[];
+  requested_teams?: unknown[];
+};
+
+export type GitHubReview = {
+  id: number;
+  user: { id: number } | null;
+  state: string;
+  submitted_at: string | null;
+};
+
+/** One row of `GET /app/hook/deliveries`: what GitHub recorded about sending a webhook. */
+export type GitHubHookDelivery = {
+  id: number;
+  guid: string;
+  delivered_at: string;
+  redelivery: boolean;
+  /** `0` when GitHub got no answer at all (a timeout). */
+  status_code: number;
+  event: string;
 };
 
 /** The `rel="next"` URL of a `Link` header, or `null`. */
@@ -125,6 +166,13 @@ function isGitHubApiUrl(url: string): boolean {
   }
 }
 
+/** A GitHub numeric id (installation, repository, delivery) is a decimal integer; anything else never reaches a path. */
+function assertNumericId(id: string | number, what: string): string {
+  const text = String(id);
+  if (!/^\d{1,20}$/.test(text)) throw new Error(`Invalid GitHub ${what}.`);
+  return text;
+}
+
 /** A GitHub installation id is a decimal integer; anything else (`..`, `1/../..`) never reaches a path. */
 function assertInstallationId(installationId: string): void {
   if (!/^\d{1,20}$/.test(installationId)) throw new Error("Invalid GitHub installation id.");
@@ -134,6 +182,8 @@ export function createGitHubClient(config: GitHubClientConfig) {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
   let privateKey: Promise<CryptoKey> | undefined;
+  /** `x-ratelimit-remaining` of the last answer that carried it. */
+  let rateLimitRemaining: number | null = null;
 
   const headers = (bearer: string): Record<string, string> => ({
     accept: "application/vnd.github+json",
@@ -151,6 +201,10 @@ export function createGitHubClient(config: GitHubClientConfig) {
     // A `Link` header names the next page; never send a token to a host other than GitHub's API.
     if (!isGitHubApiUrl(url)) throw new Error("Refusing a non-GitHub API URL.");
     const response = await fetchImpl(url, { method, headers: headers(bearer) });
+    const remaining = response.headers.get("x-ratelimit-remaining");
+    if (remaining !== null && remaining !== "" && Number.isFinite(Number(remaining))) {
+      rateLimitRemaining = Number(remaining);
+    }
     if (response.ok) return response;
     const reset = Number(response.headers.get("x-ratelimit-reset"));
     const retryAfter = Number(response.headers.get("retry-after"));
@@ -178,12 +232,25 @@ export function createGitHubClient(config: GitHubClientConfig) {
    * `POST /app/installations/{id}/access_tokens`, stored encrypted until five minutes before
    * GitHub expires it. A cached value that no longer decrypts is a miss, not an error.
    */
-  async function installationToken(installationId: string): Promise<string> {
+  async function installationToken(
+    installationId: string,
+    options: { fresh?: boolean } = {},
+  ): Promise<string> {
+    return (await resolveInstallationToken(installationId, options)).token;
+  }
+
+  async function resolveInstallationToken(
+    installationId: string,
+    options: { fresh?: boolean } = {},
+  ): Promise<{ token: string; fromCache: boolean }> {
     assertInstallationId(installationId);
-    const cached = await config.tokenStore.get(installationId);
+    const cached = options.fresh === true ? null : await config.tokenStore.get(installationId);
     if (cached !== null && cached.expiresAt > now()) {
       try {
-        return await decryptField(config.secrets, "installToken", cached.encryptedToken);
+        return {
+          token: await decryptField(config.secrets, "installToken", cached.encryptedToken),
+          fromCache: true,
+        };
       } catch {
         // A key rotated since it was cached: mint a new token below.
       }
@@ -199,7 +266,27 @@ export function createGitHubClient(config: GitHubClientConfig) {
       encryptedToken: await encryptField(config.secrets, "installToken", body.token),
       expiresAt: Number.isFinite(expiresAt) ? expiresAt : now(),
     });
-    return body.token;
+    return { token: body.token, fromCache: false };
+  }
+
+  /**
+   * Runs a call with the installation's token. GitHub can revoke a token before the cache expires
+   * it, which looks like a 401; one retry with a newly minted token tells that apart from an App
+   * that is really refused. Only a cached token is retried.
+   */
+  async function withInstallationToken<T>(
+    installationId: string,
+    run: (token: string) => Promise<T>,
+  ): Promise<T> {
+    // Minting is outside the `try`: a 401 from `/access_tokens` is an App that is refused, not a
+    // stale cache, and a token minted a moment ago is not retried either.
+    const { token, fromCache } = await resolveInstallationToken(installationId);
+    try {
+      return await run(token);
+    } catch (error) {
+      if (!fromCache || !(error instanceof GitHubApiError) || error.status !== 401) throw error;
+      return await run(await installationToken(installationId, { fresh: true }));
+    }
   }
 
   /** `GET /app/installations/{id}` with the App JWT: the status GitHub holds, not the webhook's claim. */
@@ -211,16 +298,76 @@ export function createGitHubClient(config: GitHubClientConfig) {
 
   /** `GET /installation/repositories`, following `Link: rel="next"` up to 10 pages of 100. */
   async function listInstallationRepositories(installationId: string): Promise<GitHubRepository[]> {
-    const token = await installationToken(installationId);
-    const repositories: GitHubRepository[] = [];
-    let next: string | null = "/installation/repositories?per_page=100";
-    for (let page = 0; next !== null && page < MAX_REPO_PAGES; page++) {
-      const response = await request("GET", next, token);
-      const body = (await response.json()) as { repositories: GitHubRepository[] };
-      repositories.push(...body.repositories);
-      next = nextLink(response.headers.get("link"));
-    }
-    return repositories;
+    return await withInstallationToken(installationId, async (token) => {
+      const repositories: GitHubRepository[] = [];
+      let next: string | null = "/installation/repositories?per_page=100";
+      for (let page = 0; next !== null && page < MAX_REPO_PAGES; page++) {
+        const response = await request("GET", next, token);
+        const body = (await response.json()) as { repositories: GitHubRepository[] };
+        repositories.push(...body.repositories);
+        next = nextLink(response.headers.get("link"));
+      }
+      return repositories;
+    });
+  }
+
+  /**
+   * `GET /repositories/{id}/pulls/{number}`: the pull request as GitHub holds it now. The numeric
+   * repository id (not `owner/name`) keeps the path valid after a rename.
+   */
+  async function getPullRequest(
+    installationId: string,
+    repoExternalId: string,
+    prNumber: number,
+  ): Promise<GitHubPullRequest> {
+    const repo = assertNumericId(repoExternalId, "repository id");
+    const number = assertNumericId(prNumber, "pull request number");
+    return await withInstallationToken(installationId, async (token) => {
+      const response = await request("GET", `/repositories/${repo}/pulls/${number}`, token);
+      return (await response.json()) as GitHubPullRequest;
+    });
+  }
+
+  /** `GET /repositories/{id}/pulls/{number}/reviews`, following `Link: rel="next"` up to 5 pages of 100. */
+  async function listPullRequestReviews(
+    installationId: string,
+    repoExternalId: string,
+    prNumber: number,
+  ): Promise<GitHubReview[]> {
+    const repo = assertNumericId(repoExternalId, "repository id");
+    const number = assertNumericId(prNumber, "pull request number");
+    return await withInstallationToken(installationId, async (token) => {
+      const reviews: GitHubReview[] = [];
+      let next: string | null = `/repositories/${repo}/pulls/${number}/reviews?per_page=100`;
+      for (let page = 0; next !== null && page < MAX_REVIEW_PAGES; page++) {
+        const response = await request("GET", next, token);
+        reviews.push(...((await response.json()) as GitHubReview[]));
+        next = nextLink(response.headers.get("link"));
+      }
+      // GitHub lists oldest first: when there are more than the window, it is the oldest that go.
+      return reviews.slice(-REVIEW_WINDOW);
+    });
+  }
+
+  /** `GET /app/hook/deliveries` (newest first) with the App JWT; `cursor` is the `rel="next"` URL of a page. */
+  async function listHookDeliveries(
+    cursor?: string,
+  ): Promise<{ deliveries: GitHubHookDelivery[]; next: string | null }> {
+    const response = await request(
+      "GET",
+      cursor ?? "/app/hook/deliveries?per_page=50",
+      await appJwt(),
+    );
+    return {
+      deliveries: (await response.json()) as GitHubHookDelivery[],
+      next: nextLink(response.headers.get("link")),
+    };
+  }
+
+  /** `POST /app/hook/deliveries/{id}/attempts`: asks GitHub to send that delivery again. */
+  async function redeliverHookDelivery(deliveryId: number): Promise<void> {
+    const id = assertNumericId(deliveryId, "delivery id");
+    await request("POST", `/app/hook/deliveries/${id}/attempts`, await appJwt());
   }
 
   /**
@@ -277,6 +424,12 @@ export function createGitHubClient(config: GitHubClientConfig) {
     installationToken,
     getInstallation,
     listInstallationRepositories,
+    getPullRequest,
+    listPullRequestReviews,
+    listHookDeliveries,
+    redeliverHookDelivery,
+    /** The calls GitHub says are left in the current window, from the last answer, or `null` before any. */
+    rateLimitRemaining: (): number | null => rateLimitRemaining,
     listUserInstallationIds,
     getAuthenticatedUser,
     getUserOrgMembershipRole,

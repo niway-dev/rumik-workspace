@@ -1,7 +1,17 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { leaseHeld } from "./lib/githubWebhook";
+import { RETRY_BACKOFF_MS } from "./lib/githubClient";
+import { deploymentEnv } from "./lib/githubEnv";
+import { applyPullRequestSnapshot as applySnapshot } from "./lib/githubPullRequests";
+import { leaseHeld, PROCESSING_LEASE_MS } from "./lib/githubWebhook";
+
+/** One run plus every backoff retry; a run that dies on the last one has nothing left to try. */
+const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
+/** A scheduled retry fires this much after its backoff ends, so clock skew cannot make it early. */
+const RETRY_SCHEDULE_CUSHION_MS = 1_000;
+const DAY_MS = 24 * 60 * 60_000;
+const PRUNE_BATCH = 200;
 
 // Internal GitHub functions: the webhook inbox and the installation token cache. Nothing here is
 // public, and none of it is reachable by an agent: the HTTP route and the scheduler are the only
@@ -159,7 +169,7 @@ export const markEventResult = internalMutation({
     });
     if (result.retryAtMs !== null) {
       await ctx.scheduler.runAfter(
-        Math.max(0, result.retryAtMs - now),
+        Math.max(0, result.retryAtMs - now) + RETRY_SCHEDULE_CUSHION_MS,
         internal.githubActions.processEvent,
         { eventId },
       );
@@ -375,5 +385,338 @@ export const markInstallationDegraded = internalMutation({
       statusMessage: message.slice(0, 200),
       updatedAt: Date.now(),
     });
+  },
+});
+
+// ---- pull requests, installations and recovery (Layer 9b.3) -------------------------------------
+
+/**
+ * The workspace's installation for a GitHub installation id: the one row that is not `removed`
+ * (the id is bound to a single workspace deployment-wide). `null` when no workspace holds it.
+ */
+export const getEventInstallation = internalQuery({
+  args: { installationId: v.string() },
+  handler: async (ctx, { installationId }) => {
+    const row = (
+      await ctx.db
+        .query("githubInstallations")
+        .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
+        .collect()
+    ).find((installation) => installation.status !== "removed");
+    if (row === undefined) return null;
+    return {
+      installationLogicalId: row.id,
+      workspaceId: row.workspaceId,
+      status: row.status,
+    };
+  },
+});
+
+const reviewState = v.union(
+  v.literal("none"),
+  v.literal("requested"),
+  v.literal("changes_requested"),
+  v.literal("approved"),
+);
+
+/** The mutation behind every pull request re-read: see `lib/githubPullRequests.ts`. */
+export const applyPullRequestSnapshot = internalMutation({
+  args: {
+    workspaceId: v.string(),
+    installationLogicalId: v.string(),
+    repoExternalId: v.string(),
+    repoFullName: v.string(),
+    pr: v.object({
+      externalId: v.string(),
+      number: v.number(),
+      url: v.string(),
+      title: v.string(),
+      body: v.string(),
+      headRef: v.string(),
+      baseRef: v.string(),
+      state: v.union(
+        v.literal("draft"),
+        v.literal("open"),
+        v.literal("merged"),
+        v.literal("closed"),
+      ),
+      headRepoId: v.union(v.string(), v.null()),
+      baseRepoId: v.string(),
+      authorExternalId: v.string(),
+      authorLogin: v.string(),
+      externalUpdatedAt: v.number(),
+    }),
+    reviewState,
+    fetchStartedAt: v.number(),
+  },
+  handler: async (ctx, args) =>
+    await applySnapshot(ctx.db, {
+      ...args,
+      siteUrl: deploymentEnv().SITE_URL?.trim() || undefined,
+    }),
+});
+
+/**
+ * Sets an installation's status to what GitHub itself reports (the webhook is only a hint): `removed`
+ * frees the installation id for another workspace, `suspended` pauses it, and `active` also restores
+ * a `suspended` or `degraded` one. Returns the logical id when the installation is still in use.
+ */
+export const applyInstallationState = internalMutation({
+  args: {
+    installationId: v.string(),
+    state: v.union(v.literal("active"), v.literal("suspended"), v.literal("removed")),
+  },
+  handler: async (ctx, { installationId, state }): Promise<string | null> => {
+    const row = (
+      await ctx.db
+        .query("githubInstallations")
+        .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
+        .collect()
+    ).find((installation) => installation.status !== "removed");
+    if (row === undefined) return null;
+    const now = Date.now();
+    if (state === "removed") {
+      await ctx.db.patch(row._id, {
+        status: "removed",
+        statusMessage: undefined,
+        archivedAt: now,
+        updatedAt: now,
+      });
+      // The same cleanup `disconnectInstallation` does: a reinstall starts from no stale links.
+      const cached = await ctx.db
+        .query("installationRepos")
+        .withIndex("by_ws_installation", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("installationLogicalId", row.id),
+        )
+        .collect();
+      for (const repo of cached) await ctx.db.delete(repo._id);
+      const links = await ctx.db
+        .query("repoLinks")
+        .withIndex("by_ws_team", (q) => q.eq("workspaceId", row.workspaceId))
+        .collect();
+      for (const link of links) {
+        if (link.installationLogicalId === row.id && link.archivedAt === undefined) {
+          await ctx.db.patch(link._id, { archivedAt: now, updatedAt: now });
+        }
+      }
+      return null;
+    }
+    if (row.status !== state) {
+      await ctx.db.patch(row._id, { status: state, statusMessage: undefined, updatedAt: now });
+    }
+    return row.id;
+  },
+});
+
+/**
+ * Hands every `processing` row whose lease expired back to `pending` and schedules it, 20 at a time
+ * (the cron runs again in 10 minutes). The crashed run was counted by `claimEvent`, so a row that
+ * has used its six attempts is `failed` for good instead of looping.
+ */
+export const sweepStuckEvents = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ recovered: number; failed: number }> => {
+    const now = Date.now();
+    const stuck = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_status_processing", (q) =>
+        q.eq("status", "processing").lt("processingStartedAt", now - PROCESSING_LEASE_MS),
+      )
+      .take(20);
+    let recovered = 0;
+    let failed = 0;
+    for (const row of stuck) {
+      if (row.attempts >= MAX_EVENT_ATTEMPTS) {
+        await ctx.db.patch(row._id, {
+          status: "failed",
+          processingStartedAt: undefined,
+          nextRetryAt: undefined,
+          lastError: "The run stopped without an answer and the attempts are spent",
+        });
+        failed++;
+        continue;
+      }
+      await ctx.db.patch(row._id, {
+        status: "pending",
+        processingStartedAt: undefined,
+        nextRetryAt: undefined,
+      });
+      await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, { eventId: row._id });
+      recovered++;
+    }
+    return { recovered, failed };
+  },
+});
+
+/** The redelivery watermark, or `null` before the first run. */
+export const getDeliveryCursor = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db
+      .query("webhookDeliveryCursors")
+      .withIndex("by_provider_singleton", (q) =>
+        q.eq("provider", "github").eq("singletonKey", "default"),
+      )
+      .first();
+    return row === null
+      ? null
+      : { lastCheckedAt: row.lastCheckedAt, lastDeliveryId: row.lastDeliveryId ?? null };
+  },
+});
+
+export const advanceDeliveryCursor = internalMutation({
+  args: { lastCheckedAt: v.number(), lastDeliveryId: v.union(v.number(), v.null()) },
+  handler: async (ctx, { lastCheckedAt, lastDeliveryId }) => {
+    const row = await ctx.db
+      .query("webhookDeliveryCursors")
+      .withIndex("by_provider_singleton", (q) =>
+        q.eq("provider", "github").eq("singletonKey", "default"),
+      )
+      .first();
+    const next = {
+      lastCheckedAt,
+      ...(lastDeliveryId === null ? {} : { lastDeliveryId }),
+    };
+    if (row === null) {
+      await ctx.db.insert("webhookDeliveryCursors", {
+        provider: "github",
+        singletonKey: "default",
+        ...next,
+      });
+    } else {
+      await ctx.db.patch(row._id, {
+        ...next,
+        lastDeliveryId: lastDeliveryId ?? row.lastDeliveryId,
+      });
+    }
+  },
+});
+
+/**
+ * Reserves the one redelivery a failed delivery may get. `true` when the caller may ask GitHub to
+ * redeliver `guid`: the inbox has no row for it (so we never answered it) and it was never
+ * redelivered before. The reservation is written first, so a crash after it never causes a second
+ * attempt: at most one redelivery per `guid`, ever.
+ */
+export const reserveRedelivery = internalMutation({
+  args: { deliveryGuid: v.string() },
+  handler: async (ctx, { deliveryGuid }): Promise<boolean> => {
+    const inbox = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_provider_delivery", (q) =>
+        q.eq("provider", "github").eq("deliveryId", deliveryGuid),
+      )
+      .first();
+    if (inbox !== null) return false;
+    const done = await ctx.db
+      .query("webhookRedeliveries")
+      .withIndex("by_provider_guid", (q) =>
+        q.eq("provider", "github").eq("deliveryGuid", deliveryGuid),
+      )
+      .first();
+    if (done !== null) return false;
+    await ctx.db.insert("webhookRedeliveries", {
+      provider: "github",
+      deliveryGuid,
+      redeliveredAt: Date.now(),
+    });
+    return true;
+  },
+});
+
+/** Gives back a reservation GitHub never accepted, so that delivery may be asked for again. */
+export const releaseRedelivery = internalMutation({
+  args: { deliveryGuid: v.string() },
+  handler: async (ctx, { deliveryGuid }) => {
+    const row = await ctx.db
+      .query("webhookRedeliveries")
+      .withIndex("by_provider_guid", (q) =>
+        q.eq("provider", "github").eq("deliveryGuid", deliveryGuid),
+      )
+      .first();
+    if (row !== null) await ctx.db.delete(row._id);
+  },
+});
+
+/** Installations whose pull requests are still worth re-reading (not removed, suspended or degraded). */
+export const listActiveInstallations = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("githubInstallations").collect();
+    return rows
+      .filter((row) => row.status === "active")
+      .map((row) => ({ workspaceId: row.workspaceId, installationId: row.installationId }));
+  },
+});
+
+/** One page of an installation's open and draft pull requests (one entry per repository and number). */
+export const listOpenPullRequestTargets = internalQuery({
+  args: {
+    workspaceId: v.string(),
+    state: v.union(v.literal("open"), v.literal("draft")),
+    cursor: v.union(v.string(), v.null()),
+    limit: v.number(),
+  },
+  handler: async (ctx, { workspaceId, state, cursor, limit }) => {
+    const page = await ctx.db
+      .query("pullRequestLinks")
+      .withIndex("by_ws_state", (q) => q.eq("workspaceId", workspaceId).eq("state", state))
+      .paginate({ cursor, numItems: limit });
+    const seen = new Set<string>();
+    const targets: { repoExternalId: string; number: number }[] = [];
+    for (const row of page.page) {
+      const key = `${row.repoExternalId}#${row.number}`;
+      if (row.unlinkedAt !== undefined || seen.has(key)) continue;
+      seen.add(key);
+      targets.push({ repoExternalId: row.repoExternalId, number: row.number });
+    }
+    return { targets, next: page.isDone ? null : page.continueCursor };
+  },
+});
+
+/**
+ * The daily cleanup: expired confirmation states (older than a day), finished or failed inbox rows
+ * and redelivery records (older than 30 days). Each table is cut in batches; a full batch schedules
+ * another run, so a large backlog drains without one long mutation.
+ */
+export const pruneOldRecords = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ deleted: number }> => {
+    const now = Date.now();
+    let deleted = 0;
+    let more = false;
+    const states = await ctx.db
+      .query("githubOAuthStates")
+      .withIndex("by_expires", (q) => q.lt("expiresAt", now - DAY_MS))
+      .take(PRUNE_BATCH);
+    for (const row of states) await ctx.db.delete(row._id);
+    deleted += states.length;
+    more ||= states.length === PRUNE_BATCH;
+
+    const events = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_received", (q) => q.lt("receivedAt", now - 30 * DAY_MS))
+      .take(PRUNE_BATCH);
+    // `failed` rows are old enough to have spent every retry: leaving them would also hide the
+    // newer rows behind them in the oldest-first batch.
+    let finished = 0;
+    for (const row of events) {
+      if (row.status === "pending" || row.status === "processing") continue;
+      await ctx.db.delete(row._id);
+      finished++;
+    }
+    deleted += finished;
+    more ||= events.length === PRUNE_BATCH && finished > 0;
+
+    const redeliveries = await ctx.db
+      .query("webhookRedeliveries")
+      .withIndex("by_redelivered", (q) => q.lt("redeliveredAt", now - 30 * DAY_MS))
+      .take(PRUNE_BATCH);
+    for (const row of redeliveries) await ctx.db.delete(row._id);
+    deleted += redeliveries.length;
+    more ||= redeliveries.length === PRUNE_BATCH;
+
+    if (more) await ctx.scheduler.runAfter(0, internal.githubInternal.pruneOldRecords, {});
+    return { deleted };
   },
 });

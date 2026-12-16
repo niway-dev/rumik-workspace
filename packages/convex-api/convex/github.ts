@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import * as model from "./model/github";
 import * as repos from "./model/githubRepos";
+import * as rules from "./model/githubRules";
 
 // Every public GitHub function is guarded: a signed-in active member of the workspace, never an
 // agent (governance) and never an addition to `PUBLIC_ALLOWLIST`. The HTTP callbacks and the
@@ -75,4 +76,66 @@ export const unlinkRepo = guardedMutation({
 export const listRepoLinks = guardedQuery({
   args: { teamId: v.string() },
   handler: (ctx, args) => repos.listRepoLinks(ctx, ctx.access, args),
+});
+
+/** The team's automation rules, in the order they apply. */
+export const listRules = guardedQuery({
+  args: { teamId: v.string() },
+  handler: (ctx, args) => rules.listRules(ctx, ctx.access, args),
+});
+
+const ruleTrigger = v.union(
+  v.literal("all_draft"),
+  v.literal("any_open"),
+  v.literal("any_in_review"),
+  v.literal("all_closing_merged"),
+  v.literal("all_closed_unmerged"),
+);
+const ruleAction = v.union(
+  v.object({ kind: v.literal("set_status"), statusId: v.string() }),
+  v.object({ kind: v.literal("no_action") }),
+);
+
+export const createRule = guardedMutation({
+  args: {
+    teamId: v.string(),
+    trigger: ruleTrigger,
+    action: ruleAction,
+    repoLinkId: v.optional(v.string()),
+    targetBranchGlob: v.optional(v.string()),
+    position: v.optional(v.number()),
+    enabled: v.optional(v.boolean()),
+  },
+  handler: (ctx, args) => rules.createRule(ctx, ctx.access, args),
+});
+
+export const updateRule = guardedMutation({
+  args: {
+    ruleId: v.string(),
+    patch: v.object({
+      trigger: v.optional(ruleTrigger),
+      action: v.optional(ruleAction),
+      repoLinkId: v.optional(v.union(v.string(), v.null())),
+      targetBranchGlob: v.optional(v.union(v.string(), v.null())),
+      position: v.optional(v.number()),
+      enabled: v.optional(v.boolean()),
+    }),
+  },
+  handler: (ctx, args) => rules.updateRule(ctx, ctx.access, args),
+});
+
+export const archiveRule = guardedMutation({
+  args: { ruleId: v.string() },
+  handler: (ctx, args) => rules.archiveRule(ctx, ctx.access, args),
+});
+
+export const seedDefaultRules = guardedMutation({
+  args: { teamId: v.string() },
+  handler: (ctx, args) => rules.seedDefaultRules(ctx, ctx.access, args),
+});
+
+/** The pull requests linked to an issue the caller can read. */
+export const listIssuePullRequests = guardedQuery({
+  args: { issueId: v.string() },
+  handler: (ctx, args) => rules.listIssuePullRequests(ctx, ctx.access, args),
 });
