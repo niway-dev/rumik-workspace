@@ -79,7 +79,7 @@ Owner direction and proposals are separate tables. Nothing in the second table i
 
 | File            | sha256                                                             |
 | --------------- | ------------------------------------------------------------------ |
-| `artifact.html` | `9c3b4801b802e81cb9f6336deb7dc53048ad6ac134c69c5b8ee73aa73848ad35` |
+| `artifact.html` | `c657221a3f26aca8952132260dd75995b890cbb24a9e7668256ff90e4da61873` |
 
 ### Screenshots
 
