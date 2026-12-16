@@ -3,15 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -64,6 +56,7 @@ import {
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import type { DocsSearch } from "@/lib/docs/docs-nav";
+import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
 
 const styles = stylex.create({
@@ -132,21 +125,6 @@ const styles = stylex.create({
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
-
-const subscribeOnline = (notify: () => void) => {
-  window.addEventListener("online", notify);
-  window.addEventListener("offline", notify);
-  return () => {
-    window.removeEventListener("online", notify);
-    window.removeEventListener("offline", notify);
-  };
-};
-const useOnline = () =>
-  useSyncExternalStore(
-    subscribeOnline,
-    () => navigator.onLine,
-    () => true,
-  );
 
 type Props = {
   slug: string;

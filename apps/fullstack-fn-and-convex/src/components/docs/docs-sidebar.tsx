@@ -1,15 +1,17 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { compactTree, filterTree } from "@rumik/domain/docs";
+import { buildImportDestinations, compactTree, filterTree } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
-import { DocsExplorerSidebar } from "@rumik/web-ui";
+import { newLogicalId } from "@rumik/domain/scope";
+import { DocsExplorerSidebar, MarkdownImportDialog } from "@rumik/web-ui";
 import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
 
 import { DocSearchDialog } from "@/components/docs/doc-search-dialog";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
 import { parseDocsSearch } from "@/lib/docs/docs-nav";
+import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
 import { useTeamByKey } from "@/hooks/use-workspace";
 
@@ -38,6 +40,12 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
   );
   const [searching, setSearching] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const online = useOnline();
+  // The ids of an import row live as long as the sidebar, so retrying a failed file replays it.
+  const importIds = useRef(
+    new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -62,6 +70,12 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
       return { ...section, nodes: compact ? compactTree(filtered) : filtered };
     });
   }, [explorer, filter, compact]);
+
+  const importDestinations = useMemo(
+    () =>
+      explorer.state === "ready" ? buildImportDestinations(explorer.sections, explorer.teams) : [],
+    [explorer],
+  );
 
   const inboxCount =
     explorer.state === "ready"
@@ -112,6 +126,46 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
           const name = window.prompt("Folder name")?.trim();
           if (name === undefined || name === "") return;
           void run(() => actions.createFolder({ ...target, name }));
+        }}
+        onImport={() => setImporting(true)}
+      />
+      <MarkdownImportDialog
+        open={importing}
+        onOpenChange={setImporting}
+        destinations={importDestinations}
+        online={online}
+        onImportFile={async (item) => {
+          let ids = importIds.current.get(item.entryId);
+          if (ids === undefined) {
+            ids = {
+              docId: newLogicalId(),
+              operationId: newLogicalId(),
+              bodyOperationId: newLogicalId(),
+            };
+            importIds.current.set(item.entryId, ids);
+          }
+          try {
+            await actions.importDoc({
+              ids,
+              scopeKey: item.scopeKey,
+              ...(item.folderId === undefined ? {} : { folderId: item.folderId }),
+              title: item.fields.title,
+              ...(item.fields.status === undefined
+                ? {}
+                : {
+                    status: item.fields.status as
+                      | "draft"
+                      | "in_review"
+                      | "published"
+                      | "deprecated",
+                  }),
+              ...(item.fields.tags === undefined ? {} : { tags: item.fields.tags }),
+              content: item.content,
+            });
+          } catch (error) {
+            // The dialog shows the row's reason; keep the ids so a retry replays the same call.
+            throw new Error(errorMessage(error));
+          }
         }}
       />
       <DocSearchDialog
