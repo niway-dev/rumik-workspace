@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -71,6 +71,27 @@ describe("Home", () => {
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
     expect(await screen.findByLabelText("Assigned to me (loading)")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing assigned/)).toBeNull();
+  });
+
+  it("moves the relative times every minute, with no replica change", async () => {
+    // Timers are faked too, so the minute tick can be advanced without waiting a real minute.
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+    const store = new MemoryLocalStore();
+    await seed(store, { extra: [issue("a", 1)] });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    for (let round = 0; round < 5; round += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    }
+    expect(screen.getAllByText("6m").length).toBeGreaterThan(0);
+    for (let minute = 0; minute < 3; minute += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+    }
+    expect(screen.getAllByText("9m").length).toBeGreaterThan(0);
   });
 
   it("explains every empty block and hides the leases and docs blocks", async () => {

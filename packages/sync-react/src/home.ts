@@ -88,8 +88,8 @@ const HOME_TABLES = [
 ] as const;
 
 /**
- * Reads everything Home needs in one pass. It says `syncing` until the `ws` and `user:` scopes
- * have a cursor: before that, an empty block cannot be told from one not downloaded yet.
+ * Reads everything Home needs in one pass. It says `syncing` until the `ws`, `user:` and every
+ * team scope have a cursor: before that, an empty block cannot be told from one not downloaded yet.
  */
 export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot> {
   const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
@@ -97,6 +97,9 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
   const userScope = access.scopes.find((scope) => scope.startsWith("user:"));
   const isReady = (scope: string) => access.scopes.includes(scope) && cursors[scope] !== undefined;
   if (userScope === undefined || !isReady(userScope) || !isReady("ws")) return { state: "syncing" };
+  // A team whose issues are still downloading would draw as an empty block: wait for it as well.
+  const teamScopes = access.scopes.filter((scope) => scope.startsWith("team:"));
+  if (!teamScopes.every(isReady)) return { state: "syncing" };
   const memberId = userScope.slice("user:".length);
 
   const [workspaces, teamRows, memberRows, wsLabels, prefs, wsDocs, userDocs] = await Promise.all([

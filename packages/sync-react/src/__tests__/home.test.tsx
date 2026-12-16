@@ -129,6 +129,14 @@ describe("useHome readiness", () => {
     await act(async () => {});
     expect(result.current.state).toBe("syncing");
   });
+
+  it("says syncing while a team scope has no cursor, so no team reads as empty", async () => {
+    const { wrapper, seedStore } = harness({ ready: ["ws", "user:M"] });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await act(async () => {});
+    expect(result.current.state).toBe("syncing");
+  });
 });
 
 describe("useHome blocks", () => {

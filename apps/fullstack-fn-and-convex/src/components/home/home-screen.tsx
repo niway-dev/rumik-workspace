@@ -111,10 +111,11 @@ export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: s
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const title = details.data?.name ?? slug;
 
-  // The relative times ("6m") move with the clock even when no row changes.
-  const [, setTick] = useState(0);
+  // The relative times ("6m") and the greeting move with this minute clock: the replica does not
+  // re-read when only the time passes, so `home.nowMs` would stay frozen.
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setTick((value) => value + 1), 60_000);
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -156,11 +157,11 @@ export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: s
         <div {...stylex.props(styles.intro)}>
           <span {...stylex.props(styles.cap)}>
             {title}
-            {home.state === "ready" ? ` · ${longDate(home.nowMs, home.zone)}` : ""}
+            {home.state === "ready" ? ` · ${longDate(nowMs, home.zone)}` : ""}
           </span>
           <h1 {...stylex.props(styles.greeting)}>
             {home.state === "ready"
-              ? `${greetingFor(home.nowMs, home.zone)}${firstName(home.memberName)}`
+              ? `${greetingFor(nowMs, home.zone)}${firstName(home.memberName)}`
               : "Welcome back"}
           </h1>
           <p {...stylex.props(styles.summary)}>
@@ -200,8 +201,8 @@ export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: s
             <AssignedBlock home={home} slug={slug} onOpen={openIssue} />
           </div>
           <div {...stylex.props(styles.column)}>
-            <RecentBlock home={home} onOpen={openIssue} />
-            <LeasesBlock home={home} slug={slug} onOpen={openIssue} />
+            <RecentBlock home={home} nowMs={nowMs} onOpen={openIssue} />
+            <LeasesBlock home={home} nowMs={nowMs} slug={slug} onOpen={openIssue} />
             <DocsBlock home={home} slug={slug} onOpen={openDoc} />
             <TeamsBlock home={home} slug={slug} onOpen={openTeam} />
           </div>
@@ -261,7 +262,15 @@ function AssignedBlock({
   );
 }
 
-function RecentBlock({ home, onOpen }: { home: Home; onOpen: (issue: HomeIssue) => void }) {
+function RecentBlock({
+  home,
+  nowMs,
+  onOpen,
+}: {
+  home: Home;
+  nowMs: number;
+  onOpen: (issue: HomeIssue) => void;
+}) {
   if (home.state === "syncing")
     return <SkeletonBlock title="Recently updated in my teams" rows={5} />;
   return (
@@ -274,12 +283,7 @@ function RecentBlock({ home, onOpen }: { home: Home; onOpen: (issue: HomeIssue) 
       ) : (
         <Panel>
           {home.recent.map((issue) => (
-            <RecentRow
-              key={issue.id}
-              issue={issue}
-              nowMs={home.nowMs}
-              onOpen={() => onOpen(issue)}
-            />
+            <RecentRow key={issue.id} issue={issue} nowMs={nowMs} onOpen={() => onOpen(issue)} />
           ))}
         </Panel>
       )}
@@ -289,10 +293,12 @@ function RecentBlock({ home, onOpen }: { home: Home; onOpen: (issue: HomeIssue) 
 
 function LeasesBlock({
   home,
+  nowMs,
   slug,
   onOpen,
 }: {
   home: Home;
+  nowMs: number;
   slug: string;
   onOpen: (issue: HomeIssue) => void;
 }) {
@@ -310,7 +316,7 @@ function LeasesBlock({
     >
       <Panel>
         {home.leases.map((issue) => (
-          <LeaseRow key={issue.id} issue={issue} nowMs={home.nowMs} onOpen={() => onOpen(issue)} />
+          <LeaseRow key={issue.id} issue={issue} nowMs={nowMs} onOpen={() => onOpen(issue)} />
         ))}
       </Panel>
     </HomeBlock>
