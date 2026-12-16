@@ -65,6 +65,8 @@ export type {
 } from "./draft-overlay";
 export { useClock } from "./use-clock";
 export type { Clock } from "./use-clock";
+export { HOME_RECENT_DOCS, HOME_RECENT_ISSUES, formatAgo, readHomeSnapshot, useHome } from "./home";
+export type { Home, HomeDoc, HomeIssue, HomeStatusGroup } from "./home";
 export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
 export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
