@@ -69,9 +69,10 @@ export function ComposerDescriptionEditor({
 }: ComposerDescriptionEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const { controller, resolver } = useDescriptionImages(images, {
-    ...(onUploadingChange === undefined ? {} : { onBusyChange: onUploadingChange }),
-  });
+  const { controller, resolver } = useDescriptionImages(
+    images,
+    onUploadingChange === undefined ? {} : { onBusyChange: onUploadingChange },
+  );
   const controllerRef = useRef<ImageController | null>(null);
   controllerRef.current = images === undefined ? null : controller;
   // One set of extensions per editor: the upload extension reads the controller through a ref.

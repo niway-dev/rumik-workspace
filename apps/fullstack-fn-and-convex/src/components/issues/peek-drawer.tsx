@@ -509,6 +509,7 @@ function PeekBody({
         <DescriptionEditor
           workspaceId={workspaceId}
           issueId={issue.id}
+          teamId={issue.teamId}
           warm={warm}
           readOnly={readOnly}
         />

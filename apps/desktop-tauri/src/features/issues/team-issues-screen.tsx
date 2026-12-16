@@ -47,6 +47,7 @@ import {
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useImageUpload } from "./use-issue-images";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
 import { UnavailablePeek } from "./unavailable-peek";
@@ -250,6 +251,11 @@ export function TeamIssuesScreen({
   const found = useIssueSearch(text);
   const online = useSyncStatus().state !== "offline";
   const draft = useDesktopDraft(workspace?.id ?? null);
+  const uploadImage = useImageUpload(workspace?.id ?? null, teamId);
+  const imageUploads = useMemo(
+    () => ({ upload: uploadImage, offline: !online }),
+    [uploadImage, online],
+  );
   const draftAvailable = workspace !== null && draft.userScope !== null;
   const ops = draft.changeset?.ops ?? [];
   const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
@@ -914,6 +920,7 @@ export function TeamIssuesScreen({
         projects={dialogProjects}
         error={newIssue.error}
         newId={newLogicalId}
+        imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
       {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (

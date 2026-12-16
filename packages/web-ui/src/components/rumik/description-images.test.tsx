@@ -227,6 +227,20 @@ describe("the image node view", () => {
     );
   });
 
+  it("makes the image draggable as a node, so it can move within the text (AC16)", async () => {
+    view(
+      "attachment:a1",
+      makeImages({ urls: { a1: "https://site.test/files/v1/a1?exp=1&sig=s" } }),
+    );
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(pictureIn(editor)).not.toBeNull());
+    expect(
+      editor.querySelector("[draggable='true']")?.querySelector(".rumik-md-image"),
+    ).not.toBeNull();
+    // The picture itself never starts a browser image drag: the node's wrapper does.
+    expect(pictureIn(editor)).toHaveAttribute("draggable", "false");
+  });
+
   it("shows the alt text while there is no URL (loading, or offline)", async () => {
     view("attachment:a1", makeImages({ urls: undefined }));
     const editor = await screen.findByRole("textbox", { name: "Description" });

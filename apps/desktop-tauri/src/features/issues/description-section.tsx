@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -12,6 +12,7 @@ import {
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
+import { useImageUpload, useIssueImageUrls } from "./use-issue-images";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
@@ -75,10 +76,13 @@ const NO_WORKSPACE_NOTICE =
 export function DescriptionSection({
   workspaceId,
   issueId,
+  teamId,
   onLeave,
 }: {
   workspaceId: string | null;
   issueId: string;
+  /** The issue's team: an upload is checked against it. */
+  teamId: string;
   /**
    * Called as the section unmounts with the unsaved typed text, or `null` when the editor was
    * clean. It never saves: the host decides whether the text can still be shown to the member.
@@ -90,6 +94,18 @@ export function DescriptionSection({
   const online = useSyncStatus().state !== "offline";
   const { body, stale } = useIssueBody(issueId, online);
   const [message, setMessage] = useState<{ text: string; kind: "info" | "error" } | null>(null);
+  const uploadImage = useImageUpload(workspaceId, teamId);
+  const urls = useIssueImageUrls(workspaceId, issueId, !online);
+  // Images need the connection (an upload, a signed URL): offline the node view shows the alt text.
+  const images = useMemo(
+    () => ({
+      unavailable: online ? null : "You're offline. Images need a connection.",
+      upload: (file: File) => uploadImage(file, issueId),
+      urls,
+      notify: (text: string) => setMessage({ text, kind: "error" }),
+    }),
+    [online, uploadImage, issueId, urls],
+  );
   // The tabs ask this editor before they unmount it: a switch, a close or a history step must not
   // drop typed text. It reports clean until the editor itself is mounted (the body is loading).
   const registry = useTabDirtyRegistry();
@@ -128,6 +144,7 @@ export function DescriptionSection({
         editorHandleRef={handle}
         onDirtyChange={() => registry?.notify()}
         body={body}
+        images={images}
         // Without the workspace row there is nothing to save to, and unmounting the editor would
         // drop typed text unasked: it stays, read-only, and reports dirty so a tab change asks.
         readOnly={!online || workspaceId === null || stale}
