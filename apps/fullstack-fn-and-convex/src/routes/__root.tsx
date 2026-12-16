@@ -36,8 +36,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
     ],
     links: [
-      // Safari does not reliably render SVG favicons, so the PNG and ICO links
-      // are the fallbacks it can use; the SVG stays first for browsers that do.
+      // Favicon set and its order: docs/brand/README.md.
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon-32.png", type: "image/png", sizes: "32x32" },
       { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
