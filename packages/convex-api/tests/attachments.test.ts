@@ -1,8 +1,9 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import { signAttachment } from "../convex/lib/attachmentFiles";
 import type { Id } from "../convex/_generated/dataModel";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { newTest, seedWorkspace } from "./helpers";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0];
@@ -373,6 +374,7 @@ describe("AC11: claiming on create and on save", () => {
 });
 
 const HOUR = 3_600_000;
+const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const DAY = 24 * HOUR;
 
 type X = Awaited<ReturnType<typeof setup>>;
@@ -487,11 +489,23 @@ describe("AC12: resolving and serving", () => {
     expect((await x.t.fetch(`${base}?exp=${exp}`)).status).toBe(404); // no signature
     expect((await x.t.fetch(`${base}?sig=${sig}`)).status).toBe(404); // no exp
     expect((await x.t.fetch(`${base}?exp=${exp + HOUR}&sig=${sig}`)).status).toBe(404); // altered exp
-    expect((await x.t.fetch(`${base}?exp=${exp}&sig=${sig.slice(0, -2)}AA`)).status).toBe(404);
+    const flipped = (sig[0] === "A" ? "B" : "A") + sig.slice(1);
+    expect((await x.t.fetch(`${base}?exp=${exp}&sig=${flipped}`)).status).toBe(404);
+    // Other spellings of the same tag or the same exp are not the URL this server wrote.
+    const lastIndex = BASE64URL.indexOf(sig.at(-1)!);
+    const sibling = BASE64URL[lastIndex ^ 1]!; // same top four bits, other unused trailing bits
+    expect((await x.t.fetch(`${base}?exp=${exp}&sig=${sig.slice(0, -1)}${sibling}`)).status).toBe(
+      404,
+    );
+    expect((await x.t.fetch(`${base}?exp=0${exp}&sig=${sig}`)).status).toBe(404);
+    expect((await x.t.fetch(`${base}?exp=${exp}.0&sig=${sig}`)).status).toBe(404);
+    expect((await x.t.fetch(`/files/v1/%ZZ?exp=${exp}&sig=${sig}`)).status).toBe(404);
     expect((await x.t.fetch(`/files/v1/${newLogicalId()}?exp=${exp}&sig=${sig}`)).status).toBe(404);
     expect((await x.t.fetch(`/files/v1/not-an-id?exp=${exp}&sig=${sig}`)).status).toBe(404);
-    // A signature minted for a window beyond 2 hours is not one this server issues.
-    expect((await x.t.fetch(`${base}?exp=${Date.now() + 3 * HOUR}&sig=${sig}`)).status).toBe(404);
+    // A correctly signed URL further than 2 hours ahead is not one this server issues.
+    const far = Date.now() + 3 * HOUR;
+    const farSig = await signAttachment("test-secret-for-attachments", id, far);
+    expect((await x.t.fetch(`${base}?exp=${far}&sig=${farSig}`)).status).toBe(404);
 
     expect((await x.t.fetch(path)).status).toBe(200);
     vi.setSystemTime(exp + 1);
@@ -608,16 +622,16 @@ describe("AC14: garbage collection", () => {
 
   it("deletes a stale file that no row references, and spares a young one", async () => {
     const x = await setup();
-    const young = await x.store(bytesOf([...PNG, 1], 16));
+    const stale = await x.store(bytesOf([...PNG, 1], 16));
     const held = await x.store(bytesOf([...PNG, 2], 16));
     await insertRow(x, "attached", 1 * HOUR, held);
     vi.setSystemTime(Date.now() + 25 * HOUR);
-    const old = await x.store(bytesOf([...PNG, 3], 16)); // created at the shifted clock: young
+    const fresh = await x.store(bytesOf([...PNG, 3], 16)); // created at the shifted clock
     const result = await collect(x);
-    expect(result.files).toBe(1); // `young` was 25 h old and unheld
+    expect(result.files).toBe(1); // `stale` was 25 h old and unheld
     const left = (await x.files()).map((file) => file._id).sort();
-    expect(left).toEqual([held, old].sort());
-    expect(left).not.toContain(young);
+    expect(left).toEqual([held, fresh].sort());
+    expect(left).not.toContain(stale);
   });
 });
 
@@ -667,5 +681,75 @@ describe("AC11: publishChangeset claims too", () => {
     await expect(publish()).rejects.toMatchObject(code("VALIDATION"));
     expect(await x.t.run((ctx) => ctx.db.query("issues").collect())).toHaveLength(0);
     expect((await x.rows())[0]).toMatchObject({ state: "pending" });
+  });
+});
+
+describe("review fixes", () => {
+  env();
+
+  it("replaces an image on a full issue and re-attaches an orphan at the cap", async () => {
+    const x = await setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      ids.push((await x.upload(x.alice, bytesOf([...PNG, i], 16))).attachmentId);
+    }
+    await x.create(docOf(...ids.map((id) => `attachment:${id}`)));
+    // Drop the first image, then bring it back in place of the second: 25 images each time.
+    const save = (srcs: string[], baseRev: number) =>
+      x.alice.mutation(api.bodies.saveBody, {
+        ...x.w,
+        operationId: newLogicalId(),
+        rootKind: "issue",
+        rootId: x.issueId,
+        baseRev,
+        content: JSON.parse(docOf(...srcs.map((id) => `attachment:${id}`))),
+      });
+    await save(ids.slice(1), 1);
+    await save([ids[0]!, ...ids.slice(2)], 2);
+    const states = Object.fromEntries((await x.rows()).map((row) => [row.id, row.state]));
+    expect(states[ids[0]!]).toBe("attached");
+    expect(states[ids[1]!]).toBe("orphaned");
+  });
+
+  it("refuses a body that names more than 25 images", async () => {
+    const x = await setup();
+    const srcs = Array.from({ length: 26 }, () => `attachment:${newLogicalId()}`);
+    await expect(x.create(docOf(...srcs))).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("reads a body with a very large flat content array without a RangeError", async () => {
+    const x = await setup();
+    const content = {
+      type: "doc",
+      content: [{ type: "paragraph", content: new Array(200_000).fill(0) }],
+    };
+    await expect(x.create(JSON.stringify(content))).resolves.toBeDefined();
+  });
+
+  it("answers an upload against an issue of another team the same as against a missing one", async () => {
+    const x = await setup();
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    const issueId = newLogicalId();
+    await olivia.mutation(api.issues.createIssue, {
+      ...x.w,
+      operationId: newLogicalId(),
+      issueId,
+      teamId: x.s.teamB,
+      title: "Team B",
+    });
+    const ask = async (rootId: string) => {
+      try {
+        await x.alice.mutation(api.attachments.generateUploadUrl, {
+          ...x.w,
+          teamId: x.s.teamB,
+          rootKind: "issue",
+          rootId,
+        });
+      } catch (error) {
+        return (error as { data: unknown }).data;
+      }
+      throw new Error("expected a refusal");
+    };
+    expect(await ask(issueId)).toEqual(await ask(newLogicalId()));
   });
 });

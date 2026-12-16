@@ -428,13 +428,12 @@ export const policy: Policy = {
       return true;
     },
     modify: async (a, row, rawDb) => {
-      if (row.state === "pending") {
-        return allow(
-          isUploader(a, row.uploadedBy),
-          "Only the uploader may change a pending upload",
-        );
-      }
       const root = await loadChildRoot(rawDb, row);
+      if (row.state === "pending") {
+        allow(isUploader(a, row.uploadedBy), "Only the uploader may change a pending upload");
+        if (root !== null) await requireWrite(a, root);
+        return true;
+      }
       if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
       return await requireWrite(a, root);
     },

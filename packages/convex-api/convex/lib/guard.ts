@@ -255,8 +255,15 @@ export type AppendOperationInput = Omit<
  * another team look absent (and let any member upload against it) or a held `storageId` look free.
  */
 export type RawLookups = {
-  /** The issue with this logical id, in any workspace, or `null`. */
-  issueRoot(rootId: string): Promise<{ id: string; workspaceId: string; scopeKey: string } | null>;
+  /**
+   * Where the issue with this logical id lives, as seen from `workspaceId`: `absent` when no issue
+   * has the id, `foreign` when it belongs to another workspace (nothing else about it leaves here),
+   * else its scope.
+   */
+  issueScope(
+    rootId: string,
+    workspaceId: string,
+  ): Promise<{ kind: "absent" } | { kind: "foreign" } | { kind: "own"; scopeKey: string }>;
   /** Convex's own record of an uploaded file (`_storage`), or `null` when there is none. */
   storageFile(
     storageId: Id<"_storage">,
@@ -402,14 +409,15 @@ export async function buildAgentCtx(
 /** The raw-database lookups of `RawLookups`, over the call's unwrapped reader. */
 function rawLookups(db: DatabaseReader): RawLookups {
   return {
-    issueRoot: async (rootId) => {
+    issueScope: async (rootId, workspaceId) => {
       const row = await db
         .query("issues")
         .withIndex("by_logical_id", (q) => q.eq("id", rootId))
         .first();
-      return row === null
-        ? null
-        : { id: row.id, workspaceId: row.workspaceId, scopeKey: row.scopeKey };
+      if (row === null) return { kind: "absent" };
+      return row.workspaceId === workspaceId
+        ? { kind: "own", scopeKey: row.scopeKey }
+        : { kind: "foreign" };
     },
     storageFile: async (storageId) => {
       const file = await db.system.get(storageId);
@@ -797,7 +805,9 @@ const rawGuardedInternalMutation = customMutation(internalMutation, {
 /**
  * An action has no database: it checks that the caller is signed in with a verified email and hands
  * `workspaceId` on, and every check of who may do what runs in the guarded internal query or
- * mutation it calls (membership is resolved there, never here).
+ * mutation it calls (membership is resolved there, never here). Because the wrapper itself checks
+ * no membership, it is stamped `"identity"`: each public action must be reviewed in
+ * `PUBLIC_ALLOWLIST`, which names the guarded internal function that does check.
  */
 const rawGuardedAction = customAction(action, {
   ...forWs,
@@ -825,7 +835,7 @@ export const markGuard = <F extends (...a: any[]) => object>(
   raw: F,
   kind: "workspace" | "identity" | "agent",
 ): F => ((...a: Parameters<F>) => Object.assign(raw(...a), { __rumikGuard: kind })) as F;
-/** ctx `{ access, db (wrapped reader), sys: { db } }` */
+/** ctx `{ access, db (wrapped reader), sys: RawLookups & { db } }` */
 export const guardedQuery = markGuard(rawGuardedQuery, "workspace");
 /** ctx `{ access, db (wrapped writer), sys: Sys }` */
 export const guardedMutation = markGuard(rawGuardedMutation, "workspace");
@@ -833,7 +843,7 @@ export const guardedMutation = markGuard(rawGuardedMutation, "workspace");
 export const guardedInternalQuery = markGuard(rawGuardedInternalQuery, "workspace");
 export const guardedInternalMutation = markGuard(rawGuardedInternalMutation, "workspace");
 /** ctx `{ identity: VerifiedIdentity, workspaceId }`, plus the `workspaceId` client arg; no `db`. */
-export const guardedAction = markGuard(rawGuardedAction, "workspace");
+export const guardedAction = markGuard(rawGuardedAction, "identity");
 /** ctx `{ identity: VerifiedIdentity, db (raw) }`; must be allowlisted (issue 07b) */
 export const identityQuery = markGuard(rawIdentityQuery, "identity");
 export const identityMutation = markGuard(rawIdentityMutation, "identity");

@@ -323,7 +323,7 @@ describe("buildGuardedCtx", () => {
       dbHasInsert: false,
       sysHasInsert: false,
       teamMemberIds: [TEAM_MEMBER_ID],
-      sysKeys: ["db", "issueRoot", "storageFile", "storageReferenced"],
+      sysKeys: ["db", "issueScope", "storageFile", "storageReferenced"],
     });
   });
 });
@@ -1054,7 +1054,7 @@ describe("wrappers at runtime", () => {
       // A real query ctx has a reader without `insert`, and `ctx.sys` is just `{ db }`.
       dbHasInsert: false,
       ctxKeys: expect.arrayContaining(["access", "db", "sys"]),
-      sysKeys: ["db", "issueRoot", "storageFile", "storageReferenced"],
+      sysKeys: ["db", "issueScope", "storageFile", "storageReferenced"],
     });
 
     const mutation = await asMember.mutation(fixture.wsMutation, args);
@@ -1073,7 +1073,7 @@ describe("wrappers at runtime", () => {
         "docGrantRows",
         "docIdUsed",
         "githubInstallationBindings",
-        "issueRoot",
+        "issueScope",
         "patchDocOt",
         "refreshDocGrantSnapshots",
         "reviveDocGrant",

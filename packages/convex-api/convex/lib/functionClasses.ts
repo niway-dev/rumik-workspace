@@ -154,8 +154,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "attachments:finalize": "content",
   "attachments:resolveUrls": "content",
 
-  // ---- model/*: governance operations, each `(ctx, access, input)` starting with
-  // `requireMemberActor(access)`.
+  // ---- model/attachments: content operations, each `(ctx, access, input)`.
   "model/attachments:requireUploadAccess": "content",
   "model/attachments:generateUploadUrl": "content",
   "model/attachments:checkUpload": "content",
@@ -165,6 +164,9 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/attachments:collectImageSources": "content",
   "model/attachments:claimAttachments": "content",
   "model/attachments:orphanUnreferenced": "content",
+
+  // ---- model/*: governance operations, each `(ctx, access, input)` starting with
+  // `requireMemberActor(access)`.
   "model/agents:createAgent": "governance",
   "model/agents:listAgents": "governance",
   "model/agents:archiveAgent": "governance",

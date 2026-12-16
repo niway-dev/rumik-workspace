@@ -124,7 +124,9 @@ export async function verifyAttachmentSignature(
   signature: string,
 ): Promise<boolean> {
   const bytes = fromBase64Url(signature);
-  if (bytes === null) return false;
+  // Only the one canonical spelling of a 32-byte tag: `atob` ignores the unused trailing bits of the
+  // last character, so another spelling of the same bytes would otherwise verify.
+  if (bytes === null || bytes.length !== 32 || toBase64Url(bytes) !== signature) return false;
   return await crypto.subtle.verify(
     "HMAC",
     await signingKey(secret),

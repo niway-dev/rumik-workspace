@@ -8,8 +8,6 @@ export type FileRouteDef = {
   /** The router's `pathPrefix`; the test reads it back as `GET <prefix>*`. */
   pathPrefix: string;
   method: "GET";
-  /** `<module>:<export>` of the internal query the route reads, which may touch `attachments` only. */
-  lookupName: string;
 };
 
 /**
@@ -19,11 +17,14 @@ export type FileRouteDef = {
  * `http.getRoutes()`.
  */
 export const FILE_ROUTES: readonly FileRouteDef[] = [
-  { pathPrefix: FILE_PATH_PREFIX, method: "GET", lookupName: "attachments:fileForServing" },
+  { pathPrefix: FILE_PATH_PREFIX, method: "GET" },
 ];
 
-/** A URL signed up to 2 hours ahead; a longer `exp` is not one this server minted. */
-const MAX_EXPIRY_AHEAD_MS = 2 * 3_600_000;
+/**
+ * A URL is signed up to 2 hours ahead; a longer `exp` is not one this server minted. The minute of
+ * slack covers a host whose clock runs behind the one that signed.
+ */
+const MAX_EXPIRY_AHEAD_MS = 2 * 3_600_000 + 60_000;
 
 /** Every failure is the same empty 404, so a response never says which attachment ids exist. */
 const notFound = () =>
@@ -41,10 +42,12 @@ export function fileRoute(http: HttpRouter, def: FileRouteDef): void {
     method: def.method,
     handler: httpAction(async (ctx, request) => {
       const url = new URL(request.url);
-      const attachmentId = decodeURIComponent(url.pathname.slice(def.pathPrefix.length));
+      // No percent-decoding: a logical id is `[0-9a-f-]` and a malformed escape must not throw.
+      const attachmentId = url.pathname.slice(def.pathPrefix.length);
       const expText = url.searchParams.get("exp");
       const signature = url.searchParams.get("sig");
       if (!isLogicalId(attachmentId) || expText === null || signature === null) return notFound();
+      if (!/^[1-9]\d{0,15}$/.test(expText)) return notFound(); // the one spelling `signedPath` writes
       const exp = Number(expText);
       const now = Date.now();
       if (!Number.isSafeInteger(exp) || exp <= now || exp > now + MAX_EXPIRY_AHEAD_MS) {

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { collectAttachmentGarbage } from "./lib/attachmentGc";
-import { SNIFF_BYTES, detectImageType, type ImageType } from "./lib/attachmentFiles";
+import { SNIFF_BYTES, detectImageType } from "./lib/attachmentFiles";
 import { appError } from "./lib/errors";
 import {
   guardedAction,
@@ -16,6 +16,12 @@ import * as model from "./model/attachments";
 
 const target = { teamId: v.string(), rootKind: rootKindValidator, rootId: v.string() };
 const upload = { ...target, storageId: v.id("_storage") };
+const imageTypeValidator = v.union(
+  v.literal("image/png"),
+  v.literal("image/jpeg"),
+  v.literal("image/gif"),
+  v.literal("image/webp"),
+);
 
 /**
  * Step 1 of an upload: a one-time URL to POST the bytes to. `rootId` is the issue's id, minted when
@@ -40,9 +46,8 @@ export const rejectUpload = guardedInternalMutation({
   handler: (ctx, args) => model.rejectUpload(ctx, ctx.access, args),
 });
 export const commitUpload = guardedInternalMutation({
-  args: { ...upload, contentType: v.string() },
-  handler: (ctx, args) =>
-    model.commitUpload(ctx, ctx.access, { ...args, contentType: args.contentType as ImageType }),
+  args: { ...upload, contentType: imageTypeValidator },
+  handler: (ctx, args) => model.commitUpload(ctx, ctx.access, args),
 });
 
 export type FinalizeResult = { attachmentId: string; contentType: string; size: number };

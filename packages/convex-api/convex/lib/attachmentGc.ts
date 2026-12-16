@@ -35,7 +35,9 @@ export async function collectAttachmentGarbage(
   const deleteRow = async (row: Doc<"attachments">) => {
     await ctx.db.delete(row._id);
     // The row is gone, so any row left for this file is another holder: keep the bytes then.
-    if (!(await holds(row.storageId))) await ctx.storage.delete(row.storageId);
+    if (!(await holds(row.storageId)) && (await ctx.db.system.get(row.storageId)) !== null) {
+      await ctx.storage.delete(row.storageId);
+    }
   };
 
   const pending = await ctx.db

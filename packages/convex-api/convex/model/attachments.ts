@@ -36,8 +36,8 @@ export type UploadTarget = { teamId: string; rootKind: "issue" | "doc"; rootId: 
 /**
  * Who may upload against a root. An existing issue needs write access to it; an absent one (the
  * composer has not created it yet) needs write access to `teamId`. Existence is read through the
- * raw database: through the guarded one an unreadable issue of another team looks absent, which
- * would let any member upload against it. Agents never upload (layer 8b).
+ * raw database (`issueScope`): through the guarded one an unreadable issue of another team looks
+ * absent, which would let any member upload against it. Agents never upload (layer 8b).
  */
 export async function requireUploadAccess(
   ctx: { sys: RawLookups },
@@ -50,16 +50,13 @@ export async function requireUploadAccess(
   }
   requireLogicalId(input.rootId, "rootId");
   requireLogicalId(input.teamId, "teamId");
-  const root = await ctx.sys.issueRoot(input.rootId);
-  if (root !== null) {
-    if (root.workspaceId !== access.workspaceId || !canWrite(access, root.scopeKey)) {
-      throw appError("FORBIDDEN", "No write access to this issue");
-    }
-    return;
-  }
-  if (!canWrite(access, scopeKey.team(input.teamId))) {
-    throw appError("FORBIDDEN", "No write access to this team");
-  }
+  const root = await ctx.sys.issueScope(input.rootId, access.workspaceId);
+  // One message for every refusal, so it does not tell an issue of another team or workspace from
+  // an id nobody holds.
+  const forbidden = () => appError("FORBIDDEN", "No write access to this target");
+  if (root.kind === "foreign") throw forbidden();
+  const scope = root.kind === "own" ? root.scopeKey : scopeKey.team(input.teamId);
+  if (!canWrite(access, scope)) throw forbidden();
 }
 
 /** A one-time URL the client POSTs the bytes to; `finalize` then checks the stored file. */
@@ -229,7 +226,7 @@ export function collectImageSources(content: unknown): string[] {
       content?: unknown;
     };
     if (type === "image") found.push(typeof attrs?.src === "string" ? attrs.src.trim() : "");
-    if (Array.isArray(children)) stack.push(...children);
+    if (Array.isArray(children)) for (const child of children) stack.push(child);
   }
   return found;
 }
@@ -269,6 +266,13 @@ export async function claimAttachments(
   if (ref.rootKind !== "issue") {
     throw appError("VALIDATION", "Documents do not take attachments yet", { field: "content" });
   }
+  // The body is the whole truth: once the caller drops the images it no longer names, exactly these
+  // stay attached, so the cap is on the body, not on the rows that happen to be attached right now.
+  if (ids.size > MAX_ATTACHMENTS_PER_ROOT) {
+    throw appError("VALIDATION", `An issue holds at most ${MAX_ATTACHMENTS_PER_ROOT} images`, {
+      field: "content",
+    });
+  }
   const now = Date.now();
   for (const id of ids) {
     const row: Doc<"attachments"> | null = await ctx.db
@@ -291,15 +295,6 @@ export async function claimAttachments(
     if (row.state !== "attached") {
       await ctx.db.patch(row._id, { state: "attached", attachedAt: now, orphanedAt: undefined });
     }
-  }
-  const attached = await ctx.db
-    .query("attachments")
-    .withIndex("by_root", (q) => q.eq("rootId", ref.rootId))
-    .collect();
-  if (attached.filter((row) => row.state === "attached").length > MAX_ATTACHMENTS_PER_ROOT) {
-    throw appError("VALIDATION", `An issue holds at most ${MAX_ATTACHMENTS_PER_ROOT} images`, {
-      field: "content",
-    });
   }
   return ids;
 }
