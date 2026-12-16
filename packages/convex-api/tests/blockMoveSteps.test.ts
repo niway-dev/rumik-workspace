@@ -1,11 +1,11 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { editorSchema, prosemirrorToMarkdown } from "@rumik/markdown";
+import { planBlockMove } from "@rumik/sync-react/block-move";
 import { Node } from "@tiptap/pm/model";
 import { ReplaceAroundStep, Step, Transform } from "@tiptap/pm/transform";
 import presenceTest from "@convex-dev/presence/test";
 import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { planBlockMove } from "../../sync-react/src/ot/block-move";
 import { api } from "../convex/_generated/api";
 import { newTest, seedWorkspace } from "./helpers";
 

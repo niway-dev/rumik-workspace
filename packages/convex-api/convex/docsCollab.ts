@@ -609,7 +609,9 @@ export async function flushOtSession(
     });
   }
   if (state.version > session.materializedVersion) {
-    const json = state.doc.toJSON() as unknown;
+    // Steps are not rewritten on submit, so the state can hold a snapshot name a client typed:
+    // neutralize it here exactly as `materializeOt` does.
+    const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
     const contentJson = JSON.stringify(json);
     if (new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT) {
       throw appError("VALIDATION", "The live document is over the size limit", {

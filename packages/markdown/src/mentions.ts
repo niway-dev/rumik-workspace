@@ -136,12 +136,20 @@ type JsonNode = {
   content?: JsonNode[];
 };
 
-/** The mention href of a text node, or `null`. Code spans are literal text, never mentions. */
+/**
+ * The mention href of a text node, or `null`. Code spans are literal text, never mentions. Tolerant
+ * of a malformed body (`content` is untyped where a body is saved): a child that is not an object,
+ * or marks that are not a list of objects, are no mention.
+ */
 function mentionHrefOf(node: JsonNode): string | null {
+  if (typeof node !== "object" || node === null) return null;
   if (node.type !== "text" || typeof node.text !== "string" || node.text === "") return null;
-  if (node.marks?.some((mark) => mark.type === "code")) return null;
-  const link = node.marks?.find((mark) => mark.type === "link");
-  const href = link?.attrs?.href;
+  const marks = Array.isArray(node.marks) ? node.marks : [];
+  const typed = marks.filter(
+    (mark): mark is NonNullable<typeof mark> => typeof mark === "object" && mark !== null,
+  );
+  if (typed.some((mark) => mark.type === "code")) return null;
+  const href = typed.find((mark) => mark.type === "link")?.attrs?.href;
   return typeof href === "string" && isMentionHref(href) ? href : null;
 }
 

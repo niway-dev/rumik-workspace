@@ -185,6 +185,14 @@ describe("bodiesOffFeed", () => {
     await expect(save(bob, { type: "doc", n: 1n }, 0)).rejects.toMatchObject(code("VALIDATION"));
   });
 
+  it("bodiesOffFeed a malformed child is handled as before, never an internal error", async () => {
+    const { bob, save } = await setup();
+    // `content` is untyped: the mention clean-up must not throw on a null child or odd marks.
+    const odd = { type: "doc", content: [null, { type: "text", text: "x", marks: "link" }] };
+    expect(await save(bob, odd, 0)).toEqual({ rev: 1 });
+    await expect(save(bob, [null], 1)).rejects.toMatchObject(code("VALIDATION"));
+  });
+
   it("bodiesOffFeed outsiders cannot write or read", async () => {
     const { s, w, as, alice, save, get } = await setup();
     const bobInB = as(s.bob);

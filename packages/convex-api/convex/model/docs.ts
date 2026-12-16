@@ -352,13 +352,15 @@ async function moveDocScope(
   const fromScope = doc.scopeKey as ScopeKey;
   const rev = doc.rev + 1;
   const now = Date.now();
-  // A flush right before this write saved the body without projecting its tags (see `commitBody`).
+  // The one read of the body row: the pointer below reuses it. A live session was flushed right
+  // before this write, and that flush saved the body without projecting its tags (see
+  // `commitBody`), so only then is the body parsed; any other body was projected when it was saved.
   const stored = await ctx.db
     .query("bodies")
     .withIndex("by_root", (q) => q.eq("rootId", doc.id))
     .first();
   const inlineTags =
-    stored === null
+    stored === null || doc.otSession === undefined
       ? null
       : nextInlineTags(doc.inlineTags, JSON.parse(stored.contentJson) as unknown);
   const set: Record<string, unknown> = {
@@ -405,11 +407,7 @@ async function moveDocScope(
     entityId: doc.id,
     patch: enterPatch,
   });
-  const body = await ctx.db
-    .query("bodies")
-    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
-    .first();
-  if (body !== null) {
+  if (stored !== null) {
     const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       source: meta.source,
       onBehalfOf: meta.onBehalfOf,
@@ -422,7 +420,7 @@ async function moveDocScope(
       entityId: doc.id,
       patch: { child: "body" },
     });
-    await ctx.db.patch(body._id, {
+    await ctx.db.patch(stored._id, {
       headRev: seq,
       ...(options.bodyRev === undefined ? {} : { rev: options.bodyRev }),
     });

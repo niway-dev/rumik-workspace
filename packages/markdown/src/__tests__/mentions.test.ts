@@ -292,6 +292,21 @@ describe("the stored form is neutral", () => {
     expect(neutralizeMentionLabels(body)).toEqual(body);
   });
 
+  it("passes a malformed body through instead of throwing", () => {
+    const body = {
+      type: "doc",
+      content: [
+        null,
+        7,
+        { type: "text", text: "x", marks: "link" },
+        { type: "text", text: "y", marks: [null, { type: "link" }] },
+        { type: "paragraph", content: [null, { type: "text", text: "z", marks: {} }] },
+      ],
+    };
+    expect(() => neutralizeMentionLabels(body)).not.toThrow();
+    expect(neutralizeMentionLabels(body)).toEqual(body);
+  });
+
   it("does not mutate its input", () => {
     const old = fromMarkdown(`[@Private Person](${mentionHref(ANA_1)})\n`);
     const before = structuredClone(old);
