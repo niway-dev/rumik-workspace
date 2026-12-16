@@ -486,6 +486,240 @@ export default defineSchema({
     .index("by_provider_external", ["provider", "externalUserId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  // ---- GitHub integration (Layer 9b). Every table below is unsynced: `serverOnly` tables are
+  // reachable through `ctx.sys.db` only, `rule` and `child` tables read live (see `lib/policy.ts`).
+
+  /** Server-only deployment singleton: the encrypted App credentials of the Manifest Flow (9b.2). */
+  githubAppConfig: defineTable({
+    singletonKey: v.literal("default"),
+    appId: v.string(),
+    slug: v.string(),
+    htmlUrl: v.string(),
+    clientId: v.string(),
+    /** `v1:<keySource>:<iv_b64>:<ct_b64>`, AAD `"pem"`. */
+    encryptedPem: v.string(),
+    encryptedWebhookSecret: v.string(),
+    encryptedClientSecret: v.string(),
+    createdByUserId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_singleton", ["singletonKey"]),
+
+  /** Server-only short-lived (15 minute) two-step confirmation tokens of the OAuth and install callbacks (9b.2). */
+  githubOAuthStates: defineTable({
+    /** SHA-256 hex of the 32-byte random token. */
+    stateHash: v.string(),
+    kind: v.union(v.literal("manifest"), v.literal("install"), v.literal("user_oauth")),
+    workspaceId: v.string(),
+    memberId: v.string(),
+    userId: v.string(),
+    returnPath: v.string(),
+    /** GitHub-verified metadata saved by the HTTP callback; never a user OAuth token. */
+    pendingResult: v.optional(v.any()),
+    callbackCompletedAt: v.optional(v.number()),
+    expiresAt: v.number(),
+    consumedAt: v.optional(v.number()),
+  })
+    .index("by_state_hash", ["stateHash"])
+    .index("by_expires", ["expiresAt"]),
+
+  /** Server-only cache of installation access tokens, encrypted at rest (AAD `"installToken"`). */
+  githubInstallationTokens: defineTable({
+    installationId: v.string(),
+    encryptedToken: v.string(),
+    /** GitHub's expiry minus a 5 minute safety buffer. */
+    expiresAt: v.number(),
+  }).index("by_installation_id", ["installationId"]),
+
+  /** Unsynced `rule` table: which GitHub installation a workspace bound (owner-written). */
+  githubInstallations: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    provider: v.literal("github"),
+    installationId: v.string(),
+    accountLogin: v.string(),
+    accountType: v.union(v.literal("Organization"), v.literal("User")),
+    status: v.union(
+      v.literal("active"),
+      v.literal("suspended"),
+      v.literal("degraded"),
+      v.literal("removed"),
+    ),
+    statusMessage: v.optional(v.string()),
+    installedByMemberId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    archivedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws", ["workspaceId"])
+    .index("by_installation_id", ["installationId"]),
+
+  /** Server-only cache of the repositories a workspace's installation can reach. */
+  installationRepos: defineTable({
+    workspaceId: v.string(),
+    installationLogicalId: v.string(),
+    repoExternalId: v.string(),
+    repoFullName: v.string(),
+    defaultBranch: v.string(),
+    isPrivate: v.boolean(),
+    syncedAt: v.number(),
+  })
+    .index("by_ws_installation", ["workspaceId", "installationLogicalId"])
+    .index("by_ws_repo", ["workspaceId", "repoExternalId"]),
+
+  /** Unsynced `rule` table: a repository linked to a team (a team lead or an admin writes it). */
+  repoLinks: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    teamId: v.string(),
+    installationLogicalId: v.string(),
+    provider: v.literal("github"),
+    repoExternalId: v.string(),
+    repoFullName: v.string(),
+    defaultBranch: v.string(),
+    createdBy: actorValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    archivedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_team", ["workspaceId", "teamId"])
+    .index("by_ws_repo", ["workspaceId", "repoExternalId"]),
+
+  /** `child` table of an issue (like `bodies` and `comments`): no scope of its own, so a team move writes nothing here. */
+  pullRequestLinks: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    rootKind: v.literal("issue"),
+    rootId: v.string(),
+    provider: v.literal("github"),
+    externalId: v.string(),
+    repoExternalId: v.string(),
+    repoFullName: v.string(),
+    number: v.number(),
+    url: v.string(),
+    title: v.string(),
+    state: v.union(v.literal("draft"), v.literal("open"), v.literal("merged"), v.literal("closed")),
+    reviewState: v.union(
+      v.literal("none"),
+      v.literal("requested"),
+      v.literal("changes_requested"),
+      v.literal("approved"),
+    ),
+    targetBranch: v.string(),
+    isClosing: v.boolean(),
+    isFork: v.boolean(),
+    authorExternalId: v.string(),
+    authorLogin: v.string(),
+    /** A display snapshot; rule evaluation always recomputes trust dynamically. */
+    trusted: v.boolean(),
+    externalUpdatedAt: v.number(),
+    unlinkedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_root", ["rootId"])
+    .index("by_ws_repo_number", ["workspaceId", "repoExternalId", "number"])
+    .index("by_ws_state", ["workspaceId", "state"]),
+
+  /** Server-only monotonic fetch watermark: a snapshot fetched before the latest applied one is stale. */
+  pullRequestSyncCursors: defineTable({
+    workspaceId: v.string(),
+    repoExternalId: v.string(),
+    number: v.number(),
+    lastFetchStartedAt: v.number(),
+  }).index("by_ws_repo_number", ["workspaceId", "repoExternalId", "number"]),
+
+  /** Unsynced `rule` table: per-team glob rules that move linked issues (a team lead or an admin writes it). */
+  automationRules: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    teamId: v.string(),
+    provider: v.literal("github"),
+    trigger: v.union(
+      v.literal("all_draft"),
+      v.literal("any_open"),
+      v.literal("any_in_review"),
+      v.literal("all_closing_merged"),
+      v.literal("all_closed_unmerged"),
+    ),
+    repoLinkId: v.optional(v.string()),
+    /** At most 128 characters. */
+    targetBranchGlob: v.optional(v.string()),
+    action: v.union(
+      v.object({ kind: v.literal("set_status"), statusId: v.string() }),
+      v.object({ kind: v.literal("no_action") }),
+    ),
+    position: v.number(),
+    enabled: v.boolean(),
+    createdBy: actorValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    archivedAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_team", ["workspaceId", "teamId"]),
+
+  /** Server-only edge-trigger memory per `(issueId, ruleId)`. */
+  ruleEvaluationState: defineTable({
+    workspaceId: v.string(),
+    issueId: v.string(),
+    ruleId: v.string(),
+    lastTargetStatusId: v.optional(v.string()),
+    evaluatedAt: v.number(),
+  })
+    .index("by_ws_issue_rule", ["workspaceId", "issueId", "ruleId"])
+    .index("by_ws_issue", ["workspaceId", "issueId"]),
+
+  /** Server-only webhook inbox, deduplicated by delivery id. Skipped events are never inserted. */
+  externalEvents: defineTable({
+    provider: v.literal("github"),
+    /** `X-GitHub-Delivery`. */
+    deliveryId: v.string(),
+    /** `X-GitHub-Event`. */
+    event: v.string(),
+    action: v.optional(v.string()),
+    installationId: v.optional(v.string()),
+    repoExternalId: v.optional(v.string()),
+    prNumber: v.optional(v.number()),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("processing"),
+      v.literal("processed"),
+      v.literal("failed"),
+      v.literal("handled_terminal"),
+    ),
+    attempts: v.number(),
+    /** The start of the 5 minute processing lease; an older lease is recoverable. */
+    processingStartedAt: v.optional(v.number()),
+    nextRetryAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    receivedAt: v.number(),
+    processedAt: v.optional(v.number()),
+  })
+    .index("by_provider_delivery", ["provider", "deliveryId"])
+    .index("by_status_processing", ["status", "processingStartedAt"])
+    .index("by_received", ["receivedAt"]),
+
+  /** Server-only recovery watermark over GitHub's `/app/hook/deliveries`. */
+  webhookDeliveryCursors: defineTable({
+    provider: v.literal("github"),
+    singletonKey: v.literal("default"),
+    lastCheckedAt: v.number(),
+    lastDeliveryId: v.optional(v.number()),
+  }).index("by_provider_singleton", ["provider", "singletonKey"]),
+
+  /** Server-only: at most one redelivery per failed `delivery.guid`. */
+  webhookRedeliveries: defineTable({
+    provider: v.literal("github"),
+    deliveryGuid: v.string(),
+    redeliveredAt: v.number(),
+  })
+    .index("by_provider_guid", ["provider", "deliveryGuid"])
+    .index("by_redelivered", ["redeliveredAt"]),
+
   operations: defineTable({
     workspaceId: v.string(),
     operationId: v.string(),

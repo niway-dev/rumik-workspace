@@ -748,7 +748,7 @@ describe("write rules", () => {
     await insertTeamMember(t, { id: testId(31), memberId: testId(30) });
   }
 
-  it("a plain member may only patch their own teamMembers row", async () => {
+  it("a plain member may only patch their own teamMembers row, and no externalIdentities row", async () => {
     const t = newTest();
     await seed(t);
 
@@ -790,7 +790,8 @@ describe("write rules", () => {
     expect(result.member).toEqual(FORBIDDEN);
     expect(result.ownMember).toEqual(FORBIDDEN);
     expect(result.theirExternal).toEqual(FORBIDDEN);
-    expect(result.ownExternal).toBeNull();
+    // Layer 9b.1: even the member's own GitHub login is written by verified OAuth only.
+    expect(result.ownExternal).toEqual(FORBIDDEN);
     expect(result.otherTeamMember).toEqual(FORBIDDEN);
     expect(result.ownTeamMember).toBeNull();
   });
