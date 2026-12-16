@@ -14,7 +14,7 @@ import {
   type IssueCreateInput,
   type IssuePatch,
 } from "./issues";
-import { MAX_BODY_BYTES } from "./children";
+import { MAX_BODY_BYTES, MAX_DRAFT_DESCRIPTION_BYTES, parseDescriptionJson } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 
@@ -102,6 +102,8 @@ const CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
   issueId: { type: "string", nullable: false },
   teamId: { type: "string", nullable: false },
   ...CREATE_FIELDS,
+  // The description as ProseMirror JSON text, at most `MAX_DRAFT_DESCRIPTION_BYTES`; publish writes the body.
+  descriptionJson: { type: "string", nullable: false },
 };
 const UPDATE_FIELDS: Record<string, FieldSpec> = {
   ...CREATE_FIELDS,
@@ -254,6 +256,13 @@ function checkOpShape(op: ChangesetOpInput): Pick<
       }
     }
     checkFields(patch, CREATE_PATCH_FIELDS);
+    if (typeof patch.descriptionJson === "string") {
+      parseDescriptionJson(
+        patch.descriptionJson,
+        "patch.descriptionJson",
+        MAX_DRAFT_DESCRIPTION_BYTES,
+      );
+    }
     if (patch.issueId !== op.targetId) {
       throw appError("VALIDATION", "patch.issueId must equal targetId", { field: "patch" });
     }

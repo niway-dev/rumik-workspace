@@ -17,6 +17,7 @@ import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
 import { requireTrialIssueQuota } from "../lib/trialQuotas";
+import { commitBody, parseDescriptionJson } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
 type Issue = Doc<"issues">;
@@ -238,6 +239,8 @@ export type IssueCreateInput = {
   sortKey?: string;
   /** The document that specifies this issue; every member of the issue's team must be able to read it. */
   specDocId?: string;
+  /** The description as ProseMirror JSON text; written as the issue's body in the same mutation. */
+  descriptionJson?: string;
 };
 
 /**
@@ -284,6 +287,10 @@ export async function applyIssueCreate(
     await validateParent(ctx, access, input.parentIssueId, input.issueId);
   }
   if (input.specDocId !== undefined) await validateSpecDocId(ctx, input.specDocId, team.id);
+  const descriptionJson =
+    input.descriptionJson === undefined
+      ? undefined
+      : parseDescriptionJson(input.descriptionJson, "descriptionJson");
   const sortKey =
     input.sortKey === undefined
       ? await nextSortKey(ctx, access, team.id)
@@ -337,7 +344,7 @@ export async function applyIssueCreate(
     createdBy: meta.actor,
     ...fields,
   };
-  await ctx.db.insert("issues", row);
+  const insertedId = await ctx.db.insert("issues", row);
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -351,6 +358,20 @@ export async function applyIssueCreate(
     entityId: input.issueId,
     patch: row,
   });
+  if (descriptionJson !== undefined) {
+    const root = await ctx.db.get(insertedId);
+    if (root === null) throw appError("INTERNAL", "The issue was not written");
+    // The body rides under a derived operation id (the create already holds `meta.operationId`),
+    // with the create's source and delegator, so its `pointer` follows the `create` in this scope.
+    await commitBody(ctx, { workspaceId: access.workspaceId, actor: meta.actor }, "issue", root, {
+      operationId: `${meta.operationId}:body`,
+      existing: null,
+      contentJson: descriptionJson,
+      content: JSON.parse(descriptionJson) as unknown,
+      source: meta.actor.kind === "agent" ? "agent" : "save",
+      envelope: { source: meta.source, onBehalfOf: meta.onBehalfOf },
+    });
+  }
   return {
     issueId: input.issueId,
     number,

@@ -24,6 +24,8 @@ export const createIssue = guardedMutation({
     dueDate: v.optional(v.string()),
     sortKey: v.optional(v.string()),
     specDocId: v.optional(v.string()),
+    /** The description as ProseMirror JSON text; written with the issue, in the same mutation. */
+    descriptionJson: v.optional(v.string()),
   },
   handler: (ctx, args) => model.createIssue(ctx, ctx.access, args),
 });
