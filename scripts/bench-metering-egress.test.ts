@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 
 import {
   DOCS_08_PROFILES,
@@ -30,6 +30,7 @@ import {
   worstVerdict,
   type Batch,
   type CliIo,
+  run,
 } from "./bench-metering-egress";
 
 // Every value below is fake.
@@ -78,7 +79,7 @@ function consoleEvent(requestId: string, message: string, deployment = DEPLOY) {
 
 function batch(events: unknown[]): Batch {
   const body = JSON.stringify(events);
-  return { ...measureBatchBytes(body), events };
+  return { ...measureBatchBytes(body), events, bytesSource: "wire" };
 }
 
 describe("verifyWebhookSignature", () => {
@@ -147,10 +148,11 @@ describe("handleWebhook and byte accounting", () => {
   });
 
   test("accountBytes sums batches and divides by unique calls", () => {
-    const a: Batch = { rawBytes: 1000, gzipBytes: 300, events: [] };
-    const b: Batch = { rawBytes: 3000, gzipBytes: 700, events: [] };
+    const a: Batch = { rawBytes: 1000, gzipBytes: 300, events: [], bytesSource: "wire" };
+    const b: Batch = { rawBytes: 3000, gzipBytes: 700, events: [], bytesSource: "estimated" };
     expect(accountBytes([a, b], 4)).toEqual({
       batches: 2,
+      estimatedBatches: 1,
       rawBytes: 4000,
       gzipBytes: 1000,
       gzipRatio: 0.25,
@@ -191,9 +193,11 @@ describe("collector over HTTP", () => {
       expect(collector.rejected()).toBe(2);
 
       const parsed = parseLogStreamText(readFileSync(outPath, "utf8"));
+      expect(parsed.skippedLines).toBe(0);
       expect(parsed.batches).toHaveLength(1);
       expect(parsed.batches[0]?.rawBytes).toBe(Buffer.byteLength(body));
-      expect(gunzipSync(gzipSync(body)).toString()).toBe(body);
+      expect(parsed.batches[0]?.gzipBytes).toBe(gzipSync(Buffer.from(body)).byteLength);
+      expect(parsed.batches[0]?.bytesSource).toBe("wire");
       expect(correlate(parsed.batches).all).toEqual({
         calls: 1,
         sameBatch: 1,
@@ -202,6 +206,60 @@ describe("collector over HTTP", () => {
       });
     } finally {
       collector.stop();
+    }
+  });
+});
+
+describe("gzip-encoded POSTs", () => {
+  const text = JSON.stringify([execEvent("g1"), consoleEvent("g1", TAG())]);
+  const wire = new Uint8Array(gzipSync(Buffer.from(text)));
+
+  test("the HMAC covers the wire bytes; wire size is the gzip figure and decoded size the raw one", () => {
+    const result = handleWebhook("POST", signBody(wire, SECRET), wire, SECRET, "gzip");
+    expect(result.status).toBe(200);
+    expect(result.batch).toMatchObject({
+      rawBytes: Buffer.byteLength(text),
+      gzipBytes: wire.byteLength,
+      bytesSource: "wire",
+    });
+    expect(result.batch?.events).toHaveLength(2);
+  });
+
+  test("a corrupt gzip body or an unknown encoding is a 400, an unsigned one a 401", () => {
+    const junk = new TextEncoder().encode("not gzip");
+    expect(handleWebhook("POST", signBody(junk, SECRET), junk, SECRET, "gzip").status).toBe(400);
+    expect(handleWebhook("POST", signBody(wire, SECRET), wire, SECRET, "br").status).toBe(400);
+    expect(handleWebhook("POST", null, wire, SECRET, "gzip").status).toBe(401);
+  });
+
+  test("the collector accepts a gzipped POST over HTTP and counts a bad body as rejected", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "metering-"));
+    try {
+      const outPath = join(dir, "out.jsonl");
+      const collector = startCollector({ port: 0, outPath, secret: SECRET });
+      try {
+        const url = `http://127.0.0.1:${collector.port}/`;
+        const good = await fetch(url, {
+          method: "POST",
+          body: wire,
+          headers: { [SIGNATURE_HEADER]: signBody(wire, SECRET), "content-encoding": "gzip" },
+        });
+        const junk = new TextEncoder().encode("{broken");
+        const bad = await fetch(url, {
+          method: "POST",
+          body: junk,
+          headers: { [SIGNATURE_HEADER]: signBody(junk, SECRET) },
+        });
+        expect([good.status, bad.status]).toEqual([200, 400]);
+        expect(collector.accepted()).toBe(1);
+        expect(collector.rejected()).toBe(1);
+        const [recorded] = parseLogStreamText(readFileSync(outPath, "utf8")).batches;
+        expect(recorded).toMatchObject({ gzipBytes: wire.byteLength, bytesSource: "wire" });
+      } finally {
+        collector.stop();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -260,6 +318,10 @@ describe("normalizeEvent", () => {
     expect(normalizeEvent(consoleEvent("a", '{"_m":1,"ws":"w"}'))).toBeNull();
     expect(parseMeterMessage('{"_m":1,"ws":')).toBeNull();
     expect(parseMeterMessage(42)).toBeNull();
+  });
+
+  test("a topic-less row with a message is a console line, not a call", () => {
+    expect(normalizeEvent({ function: { request_id: "r" }, message: "hello" })).toBeNull();
   });
 
   test("ignores other topics and events without a request id", () => {
@@ -360,7 +422,11 @@ describe("parseLogStreamText", () => {
 
   test("uses the recorded bytes of a collector envelope", () => {
     const line = JSON.stringify({ rawBytes: 1234, gzipBytes: 321, events });
-    expect(parseLogStreamText(line).batches[0]).toMatchObject({ rawBytes: 1234, gzipBytes: 321 });
+    expect(parseLogStreamText(line).batches[0]).toMatchObject({
+      rawBytes: 1234,
+      gzipBytes: 321,
+      bytesSource: "wire",
+    });
   });
 
   test("groups bare event lines into one batch and flags the missing boundaries", () => {
@@ -368,11 +434,16 @@ describe("parseLogStreamText", () => {
     const parsed = parseLogStreamText(text);
     expect(parsed.batches).toHaveLength(1);
     expect(parsed.batchBoundariesKnown).toBe(false);
+    expect(parsed.batches[0]?.bytesSource).toBe("estimated");
+    expect(renderMarkdown(analyzeLogStream(parsed))).toContain("estimated from re-serialized JSON");
   });
 
-  test("skips blank and corrupt lines", () => {
+  test("skips blank and corrupt lines and counts the corrupt ones", () => {
     const text = `\n{broken\n${JSON.stringify([events[0]])}\n`;
     expect(parseLogStreamText(text).batches).toHaveLength(1);
+    expect(parseLogStreamText(text).skippedLines).toBe(1);
+    const report = analyzeLogStream(parseLogStreamText(text));
+    expect(renderMarkdown(report)).toContain("Skipped 1 non-JSON line(s)");
     expect(parseLogStreamText("  ").batches).toEqual([]);
   });
 });
@@ -473,7 +544,7 @@ describe("analyzeLogStream and the report", () => {
   });
 
   test("an empty capture has no verdict and exits 1", () => {
-    const report = analyzeLogStream({ batches: [], batchBoundariesKnown: true });
+    const report = analyzeLogStream({ batches: [], skippedLines: 0, batchBoundariesKnown: true });
     expect(report.gate).toBeNull();
     expect(renderMarkdown(report)).toContain("NO DATA");
     expect(exitCodeFor(report)).toBe(1);
@@ -542,6 +613,20 @@ describe("CLI", () => {
   test("--model needs no files and exits MARGINAL", () => {
     const { harness } = io();
     expect(runOffline(parseArgs(["--model"]), harness)).toBe(1);
+  });
+
+  test("run reports an unreadable file as a runtime failure (66) and a missing secret as usage (64)", async () => {
+    const missing = io();
+    expect(await run(["--analyze", "nope.jsonl"], missing.harness)).toBe(66);
+    expect(missing.err.join("\n")).toContain("no such file");
+    const noSecret = io();
+    expect(await run(["--serve", "0"], noSecret.harness)).toBe(64);
+    expect(noSecret.err.join("\n")).toContain("METERING_LOG_STREAM_SECRET");
+  });
+
+  test("--out only applies to --serve", () => {
+    expect(parseArgs(["--model", "--out", "x.jsonl"]).mode).toBe("error");
+    expect(parseArgs(["--serve", "1", "--out", "x.jsonl"])).toMatchObject({ out: "x.jsonl" });
   });
 
   test("a usage error exits 64 and a missing file is reported", () => {

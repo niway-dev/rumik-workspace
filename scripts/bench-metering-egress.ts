@@ -23,12 +23,12 @@
  *   bun run bench:metering-egress --model
  *
  * The secret is read only from the environment, never from an argument. Exit code: 0 `PASS`,
- * 1 `MARGINAL`, 2 `REOPEN`, 64 on a usage error.
+ * 1 `MARGINAL`, 2 `REOPEN`, 64 on a usage error, 66 on a runtime failure (such as an unreadable file).
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 export const SIGNATURE_HEADER = "x-webhook-signature";
 export const SECRET_ENV = "METERING_LOG_STREAM_SECRET";
@@ -247,6 +247,8 @@ export function normalizeEvent(raw: unknown): NormalizedEvent | null {
     return tag === null ? null : { kind: "meter", deployment, requestId, ...tag };
   }
   if (topic !== undefined && topic !== "function_execution") return null;
+  // A topic-less row with a message is a console line, never a call.
+  if (topic === undefined && obj.message !== undefined) return null;
 
   const fn = asRecord(obj.function);
   const usage = asRecord(obj.usage);
@@ -270,9 +272,13 @@ export function normalizeEvent(raw: unknown): NormalizedEvent | null {
 // ---------------------------------------------------------------------------------------------
 
 export type Batch = {
+  /** Uncompressed JSON bytes of the batch. */
   rawBytes: number;
+  /** Gzip bytes: what the wire carried when Convex gzipped the POST, else our own gzip of the body. */
   gzipBytes: number;
   events: unknown[];
+  /** `wire` when the collector measured a real POST; `estimated` when re-serialized from events. */
+  bytesSource: "wire" | "estimated";
 };
 
 export function measureBatchBytes(body: string | Uint8Array): {
@@ -283,12 +289,14 @@ export function measureBatchBytes(body: string | Uint8Array): {
   return { rawBytes: bytes.byteLength, gzipBytes: gzipSync(bytes).byteLength };
 }
 
-function computedBatch(events: unknown[]): Batch {
-  return { ...measureBatchBytes(JSON.stringify(events)), events };
+function estimatedBatch(events: unknown[]): Batch {
+  return { ...measureBatchBytes(JSON.stringify(events)), events, bytesSource: "estimated" };
 }
 
 export type ParsedLogStream = {
   batches: Batch[];
+  /** Non-empty lines that were not valid JSON and were skipped. */
+  skippedLines: number;
   /** False when bare per-event lines had no batch boundaries and were grouped into one batch. */
   batchBoundariesKnown: boolean;
 };
@@ -300,12 +308,12 @@ export type ParsedLogStream = {
  */
 export function parseLogStreamText(text: string): ParsedLogStream {
   const trimmed = text.trim();
-  if (trimmed.length === 0) return { batches: [], batchBoundariesKnown: true };
+  if (trimmed.length === 0) return { batches: [], skippedLines: 0, batchBoundariesKnown: true };
   if (trimmed.startsWith("[")) {
     try {
       const whole: unknown = JSON.parse(trimmed);
       if (Array.isArray(whole)) {
-        return { batches: [computedBatch(whole)], batchBoundariesKnown: true };
+        return { batches: [estimatedBatch(whole)], skippedLines: 0, batchBoundariesKnown: true };
       }
     } catch {
       // A JSONL file whose lines are arrays: fall through to line parsing.
@@ -313,6 +321,7 @@ export function parseLogStreamText(text: string): ParsedLogStream {
   }
   const batches: Batch[] = [];
   const bare: unknown[] = [];
+  let skippedLines = 0;
   for (const line of trimmed.split(/\r?\n/)) {
     const clean = line.trim();
     if (clean.length === 0) continue;
@@ -320,10 +329,11 @@ export function parseLogStreamText(text: string): ParsedLogStream {
     try {
       parsed = JSON.parse(clean);
     } catch {
+      skippedLines += 1;
       continue;
     }
     if (Array.isArray(parsed)) {
-      batches.push(computedBatch(parsed));
+      batches.push(estimatedBatch(parsed));
       continue;
     }
     const record = asRecord(parsed);
@@ -333,15 +343,15 @@ export function parseLogStreamText(text: string): ParsedLogStream {
       const gzipBytes = asNumber(record.gzipBytes);
       batches.push(
         rawBytes !== undefined && gzipBytes !== undefined
-          ? { rawBytes, gzipBytes, events }
-          : computedBatch(events),
+          ? { rawBytes, gzipBytes, events, bytesSource: "wire" }
+          : estimatedBatch(events),
       );
     } else if (record !== null) {
       bare.push(record);
     }
   }
-  if (bare.length > 0) batches.push(computedBatch(bare));
-  return { batches, batchBoundariesKnown: bare.length === 0 };
+  if (bare.length > 0) batches.push(estimatedBatch(bare));
+  return { batches, skippedLines, batchBoundariesKnown: bare.length === 0 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -368,7 +378,7 @@ export type CorrelationReport = {
   joinRate: number | null;
   /** Unmatched calls / all calls: the share that would be booked to `__unattributed__`. */
   unattributedRatio: number | null;
-  /** Same figures for non-cached calls only (cached re-reads may not emit tags). */
+  /** Calls matched / calls, for non-cached calls only (cached re-reads may not emit tags). */
   nonCachedJoinRate: number | null;
   duplicates: { functionExecutions: number; tags: number };
 };
@@ -431,6 +441,8 @@ export function correlate(batches: readonly Batch[]): CorrelationReport {
 
 export type ByteAccounting = {
   batches: number;
+  /** Batches whose bytes were re-serialized from events instead of measured on the wire. */
+  estimatedBatches: number;
   rawBytes: number;
   gzipBytes: number;
   /** gzip / raw. `null` with no bytes. */
@@ -445,6 +457,7 @@ export function accountBytes(batches: readonly Batch[], calls: number): ByteAcco
   const gzipBytes = batches.reduce((sum, b) => sum + b.gzipBytes, 0);
   return {
     batches: batches.length,
+    estimatedBatches: batches.filter((b) => b.bytesSource === "estimated").length,
     rawBytes,
     gzipBytes,
     gzipRatio: ratio(gzipBytes, rawBytes),
@@ -564,6 +577,8 @@ export function evaluateEgressGate(
 export type MeteringReport = {
   source: "analysis" | "model";
   batchBoundariesKnown: boolean;
+  /** Non-JSON lines skipped while reading the input; they lower the join rate and bytes per call. */
+  skippedLines: number;
   bytes: ByteAccounting | null;
   correlation: CorrelationReport | null;
   /** `null` when no calls were seen, so there are no bytes per call to price. */
@@ -580,6 +595,7 @@ export function analyzeLogStream(parsed: ParsedLogStream): MeteringReport {
   return {
     source: "analysis",
     batchBoundariesKnown: parsed.batchBoundariesKnown,
+    skippedLines: parsed.skippedLines,
     bytes,
     correlation,
     gate,
@@ -590,6 +606,7 @@ export function modelReport(): MeteringReport {
   return {
     source: "model",
     batchBoundariesKnown: true,
+    skippedLines: 0,
     bytes: null,
     correlation: null,
     gate: evaluateEgressGate({
@@ -621,7 +638,16 @@ export function renderMarkdown(report: MeteringReport): string {
     lines.push(
       "## Bytes",
       "",
-      `- Batches: ${b.batches}`,
+      `- Batches: ${b.batches}` +
+        (b.estimatedBatches > 0
+          ? ` (${b.estimatedBatches} estimated from re-serialized JSON, not measured on the wire; ` +
+            "bare events gzip better as one batch than as real POSTs, so treat the gzip figure as optimistic)"
+          : ""),
+      ...(report.skippedLines > 0
+        ? [
+            `- Skipped ${report.skippedLines} non-JSON line(s); they are missing from every figure below.`,
+          ]
+        : []),
       `- Raw: ${b.rawBytes} B, gzip: ${b.gzipBytes} B (ratio ${num(b.gzipRatio, 3)})`,
       `- Per call: ${num(b.rawBytesPerCall, 1)} B raw, ${num(b.gzipBytesPerCall, 1)} B gzip`,
       "",
@@ -692,25 +718,44 @@ export function renderMarkdown(report: MeteringReport): string {
 
 export type WebhookResult = { status: 200 | 400 | 401 | 405; body: string; batch?: Batch };
 
+/**
+ * Whether Convex gzips the POST is Spike S1's open question, so both cases are handled. The HMAC is
+ * checked over the bytes as sent. With `Content-Encoding: gzip` the wire size is the gzip figure and
+ * the decoded size the raw one; otherwise the body is plain JSON and we gzip it ourselves.
+ */
+
 /** Verifies and parses one webhook request body. Pure, so it is testable without a socket. */
 export function handleWebhook(
   method: string,
   signature: string | null,
   rawBody: Uint8Array,
   secret: string,
+  contentEncoding?: string | null,
 ): WebhookResult {
   if (method !== "POST") return { status: 405, body: "method not allowed" };
   if (!verifyWebhookSignature(rawBody, signature, secret)) {
     return { status: 401, body: "invalid signature" };
   }
+  const encoding = contentEncoding?.trim().toLowerCase() ?? "";
+  if (encoding !== "" && encoding !== "identity" && encoding !== "gzip") {
+    return { status: 400, body: `unsupported content-encoding: ${encoding}` };
+  }
   let parsed: unknown;
+  let bytes: { rawBytes: number; gzipBytes: number };
   try {
-    parsed = JSON.parse(Buffer.from(rawBody).toString("utf8"));
+    if (encoding === "gzip") {
+      const decoded = gunzipSync(rawBody);
+      parsed = JSON.parse(decoded.toString("utf8"));
+      bytes = { rawBytes: decoded.byteLength, gzipBytes: rawBody.byteLength };
+    } else {
+      parsed = JSON.parse(Buffer.from(rawBody).toString("utf8"));
+      bytes = measureBatchBytes(rawBody);
+    }
   } catch {
     return { status: 400, body: "invalid json" };
   }
   const events = Array.isArray(parsed) ? parsed : [parsed];
-  return { status: 200, body: "ok", batch: { ...measureBatchBytes(rawBody), events } };
+  return { status: 200, body: "ok", batch: { ...bytes, events, bytesSource: "wire" } };
 }
 
 export type Collector = {
@@ -737,15 +782,16 @@ export function startCollector(options: {
         req.headers.get(SIGNATURE_HEADER),
         body,
         options.secret,
+        req.headers.get("content-encoding"),
       );
       if (result.batch === undefined) {
-        if (result.status === 401) rejected += 1;
+        if (req.method === "POST") rejected += 1;
         return new Response(result.body, { status: result.status });
       }
       accepted += 1;
       appendFileSync(
         options.outPath,
-        `${JSON.stringify({ receivedAtMs: Date.now(), ...result.batch })}\n`,
+        `${JSON.stringify({ receivedAtMs: Date.now(), contentEncoding: req.headers.get("content-encoding"), ...result.batch })}\n`,
         "utf8",
       );
       return new Response(result.body, { status: 200 });
@@ -782,6 +828,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   const inputs: string[] = [];
   let port: number | undefined;
   let out = DEFAULT_COLLECTOR_OUT;
+  let outGiven = false;
   let reportJson: string | undefined;
   let reportMd: string | undefined;
 
@@ -819,6 +866,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
         const path = value();
         if (path === undefined) return { mode: "error", message: "--out needs a file path" };
         out = path;
+        outGiven = true;
         break;
       }
       case "--report-json": {
@@ -845,6 +893,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   if (conflict) {
     return { mode: "error", message: "pick only one of --model, --analyze and --serve" };
   }
+  if (outGiven && mode !== "serve") {
+    return { mode: "error", message: "--out only applies to --serve" };
+  }
   if (mode === "model") return { mode, ...reports };
   if (mode === "analyze") return { mode, inputs, ...reports };
   return { mode, port: port as number, out, ...reports };
@@ -855,8 +906,10 @@ export const USAGE = `usage:
   bun scripts/bench-metering-egress.ts --analyze <file.jsonl> [--analyze <more>]
   bun scripts/bench-metering-egress.ts --model
   common: [--report-json <path>] [--report-md <path>]
-exit: 0 PASS, 1 MARGINAL, 2 REOPEN, 64 usage error`;
+exit: 0 PASS, 1 MARGINAL, 2 REOPEN, 64 usage error, 66 runtime failure`;
 
+export const EXIT_USAGE = 64;
+export const EXIT_FAILURE = 66;
 const EXIT_CODES: Record<Verdict, number> = { PASS: 0, MARGINAL: 1, REOPEN: 2 };
 
 export function exitCodeFor(report: MeteringReport): number {
@@ -899,10 +952,11 @@ export function runOffline(args: CliArgs, io: CliIo): number {
   }
   if (args.mode === "model") return emitReport(modelReport(), args, io);
   if (args.mode === "analyze") {
-    const parsed: ParsedLogStream = { batches: [], batchBoundariesKnown: true };
+    const parsed: ParsedLogStream = { batches: [], skippedLines: 0, batchBoundariesKnown: true };
     for (const path of args.inputs) {
       const one = parseLogStreamText(io.readFile(path));
       parsed.batches.push(...one.batches);
+      parsed.skippedLines += one.skippedLines;
       parsed.batchBoundariesKnown &&= one.batchBoundariesKnown;
     }
     return emitReport(analyzeLogStream(parsed), args, io);
@@ -917,6 +971,8 @@ async function serve(args: Extract<CliArgs, { mode: "serve" }>, io: CliIo): Prom
     io.error(`error: set ${SECRET_ENV} in the environment (it is never read from an argument)`);
     return 64;
   }
+  // Start from an empty capture so an earlier run's batches never leak into this verdict.
+  io.writeFile(args.out, "");
   const collector = startCollector({ port: args.port, outPath: args.out, secret });
   io.log(`Log Stream collector on http://127.0.0.1:${collector.port} -> ${args.out}`);
   io.log("Ctrl-C stops it and prints the gate report.");
@@ -925,7 +981,9 @@ async function serve(args: Extract<CliArgs, { mode: "serve" }>, io: CliIo): Prom
     process.once("SIGTERM", () => resolve());
   });
   collector.stop();
-  io.log(`accepted ${collector.accepted()} batches, rejected ${collector.rejected()} (401)`);
+  io.log(
+    `accepted ${collector.accepted()} batches, rejected ${collector.rejected()} (bad signature or body)`,
+  );
   let captured = "";
   try {
     captured = io.readFile(args.out);
@@ -941,7 +999,7 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
     return args.mode === "serve" ? await serve(args, io) : runOffline(args, io);
   } catch (error) {
     io.error(`error: ${error instanceof Error ? error.message : "unexpected failure"}`);
-    return 64;
+    return EXIT_FAILURE;
   }
 }
 
