@@ -264,6 +264,25 @@ describe("gzip-encoded POSTs", () => {
   });
 });
 
+describe("collector persistence", () => {
+  test("a batch that cannot be written is a 500 and is not counted as accepted", async () => {
+    const outPath = join(tmpdir(), "metering-missing-dir", "out.jsonl");
+    const collector = startCollector({ port: 0, outPath, secret: SECRET });
+    try {
+      const body = JSON.stringify([execEvent("r1")]);
+      const response = await fetch(`http://127.0.0.1:${collector.port}/`, {
+        method: "POST",
+        body,
+        headers: { [SIGNATURE_HEADER]: signBody(body, SECRET) },
+      });
+      expect(response.status).toBe(500);
+      expect(collector.accepted()).toBe(0);
+    } finally {
+      collector.stop();
+    }
+  });
+});
+
 describe("normalizeEvent", () => {
   test("normalizes both database read aliases and both write aliases", () => {
     const a = normalizeEvent(
@@ -622,6 +641,24 @@ describe("CLI", () => {
     const noSecret = io();
     expect(await run(["--serve", "0"], noSecret.harness)).toBe(64);
     expect(noSecret.err.join("\n")).toContain("METERING_LOG_STREAM_SECRET");
+  });
+
+  test("--serve on a busy port exits 66 and leaves the previous capture untouched", async () => {
+    const holder = startCollector({
+      port: 0,
+      outPath: join(tmpdir(), "unused.jsonl"),
+      secret: SECRET,
+    });
+    try {
+      const busy = io({ "keep.jsonl": "previous capture" });
+      busy.harness.env = { METERING_LOG_STREAM_SECRET: SECRET };
+      expect(await run(["--serve", String(holder.port), "--out", "keep.jsonl"], busy.harness)).toBe(
+        66,
+      );
+      expect(busy.written).toEqual({});
+    } finally {
+      holder.stop();
+    }
   });
 
   test("--out only applies to --serve", () => {

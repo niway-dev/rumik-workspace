@@ -719,12 +719,12 @@ export function renderMarkdown(report: MeteringReport): string {
 export type WebhookResult = { status: 200 | 400 | 401 | 405; body: string; batch?: Batch };
 
 /**
+ * Verifies and parses one webhook request body. Pure, so it is testable without a socket.
+ *
  * Whether Convex gzips the POST is Spike S1's open question, so both cases are handled. The HMAC is
  * checked over the bytes as sent. With `Content-Encoding: gzip` the wire size is the gzip figure and
  * the decoded size the raw one; otherwise the body is plain JSON and we gzip it ourselves.
  */
-
-/** Verifies and parses one webhook request body. Pure, so it is testable without a socket. */
 export function handleWebhook(
   method: string,
   signature: string | null,
@@ -775,6 +775,7 @@ export function startCollector(options: {
   let rejected = 0;
   const server = Bun.serve({
     port: options.port,
+    hostname: "127.0.0.1",
     async fetch(req) {
       const body = new Uint8Array(await req.arrayBuffer());
       const result = handleWebhook(
@@ -788,12 +789,18 @@ export function startCollector(options: {
         if (req.method === "POST") rejected += 1;
         return new Response(result.body, { status: result.status });
       }
+      const envelope = {
+        receivedAtMs: Date.now(),
+        contentEncoding: req.headers.get("content-encoding"),
+        ...result.batch,
+      };
+      try {
+        appendFileSync(options.outPath, `${JSON.stringify(envelope)}\n`, "utf8");
+      } catch {
+        // Not recorded, so not counted; the 500 makes Convex retry the batch.
+        return new Response("could not record batch", { status: 500 });
+      }
       accepted += 1;
-      appendFileSync(
-        options.outPath,
-        `${JSON.stringify({ receivedAtMs: Date.now(), contentEncoding: req.headers.get("content-encoding"), ...result.batch })}\n`,
-        "utf8",
-      );
       return new Response(result.body, { status: 200 });
     },
   });
@@ -902,7 +909,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
 }
 
 export const USAGE = `usage:
-  ${SECRET_ENV}=<secret> bun scripts/bench-metering-egress.ts --serve <port> [--out file.jsonl]
+  ${SECRET_ENV}=<secret> bun scripts/bench-metering-egress.ts --serve <port> [--out file.jsonl]   (empties --out at start)
   bun scripts/bench-metering-egress.ts --analyze <file.jsonl> [--analyze <more>]
   bun scripts/bench-metering-egress.ts --model
   common: [--report-json <path>] [--report-md <path>]
@@ -971,9 +978,14 @@ async function serve(args: Extract<CliArgs, { mode: "serve" }>, io: CliIo): Prom
     io.error(`error: set ${SECRET_ENV} in the environment (it is never read from an argument)`);
     return 64;
   }
-  // Start from an empty capture so an earlier run's batches never leak into this verdict.
-  io.writeFile(args.out, "");
+  // Bind first: a busy port must fail before the previous capture is emptied.
   const collector = startCollector({ port: args.port, outPath: args.out, secret });
+  try {
+    io.writeFile(args.out, "");
+  } catch (error) {
+    collector.stop();
+    throw error;
+  }
   io.log(`Log Stream collector on http://127.0.0.1:${collector.port} -> ${args.out}`);
   io.log("Ctrl-C stops it and prints the gate report.");
   await new Promise<void>((resolve) => {
@@ -984,13 +996,7 @@ async function serve(args: Extract<CliArgs, { mode: "serve" }>, io: CliIo): Prom
   io.log(
     `accepted ${collector.accepted()} batches, rejected ${collector.rejected()} (bad signature or body)`,
   );
-  let captured = "";
-  try {
-    captured = io.readFile(args.out);
-  } catch {
-    // Nothing was accepted, so the collector never created the file.
-  }
-  return emitReport(analyzeLogStream(parseLogStreamText(captured)), args, io);
+  return emitReport(analyzeLogStream(parseLogStreamText(io.readFile(args.out))), args, io);
 }
 
 export async function run(argv: readonly string[], io: CliIo): Promise<number> {
