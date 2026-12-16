@@ -3,15 +3,17 @@ import type { GenericDatabaseWriter, Scheduler } from "convex/server";
 import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import { insertDefaultRules, teamHasRules } from "../lib/githubDefaultRules";
 import { currentInstallation } from "../lib/githubInstallations";
-import type { Access } from "../lib/guard";
+import { rateLimit } from "../lib/rateLimits";
+import type { Access, Sys } from "../lib/guard";
 import { requireMemberActor, requireTeamManager } from "./access";
 import type { ReadCtx } from "./shared";
 
 type RepoWriteCtx = {
   db: GenericDatabaseWriter<DataModel>;
   scheduler: Scheduler;
-  sys: { db: GenericDatabaseWriter<DataModel> };
+  sys: Pick<Sys, "db">;
 };
 
 export type AvailableRepo = {
@@ -52,6 +54,18 @@ export async function refreshInstallationRepos(
   const installation = await currentInstallation(ctx.db, access.workspaceId);
   if (installation === null)
     throw appError("NOT_FOUND", "No GitHub installation in this workspace");
+  // Each re-read is a call against the App's GitHub quota: a burst of 5, then 10 an hour.
+  const now = Date.now();
+  const limit = await rateLimit(ctx.sys, {
+    name: "githubRepoRefresh",
+    key: installation.id,
+    throws: false,
+  });
+  if (!limit.ok) {
+    throw appError("RATE_LIMITED", "The repository list was refreshed too often; try again later", {
+      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+    });
+  }
   await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {
     installationLogicalId: installation.id,
   });
@@ -152,6 +166,14 @@ export async function linkRepo(
     createdAt: now,
     updatedAt: now,
   });
+  // A team's first repository starts it with the default rules, so linking is enough to get status automation.
+  if (!(await teamHasRules(ctx.db, access.workspaceId, team.id))) {
+    await insertDefaultRules(ctx.db, {
+      workspaceId: access.workspaceId,
+      teamId: team.id,
+      actor: access.actor,
+    });
+  }
   return { repoLinkId: id };
 }
 

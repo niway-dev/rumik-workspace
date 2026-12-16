@@ -229,6 +229,8 @@ export type AppendOperationInput = Omit<
   onBehalfOf?: Actor;
   /** The root's `rev` after the write; every writer sets it (a static test enforces that). */
   rootRev: number;
+  /** The automation rule that caused the write (`source: "integration"` only). */
+  ruleId?: string;
 };
 
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
