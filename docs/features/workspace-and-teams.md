@@ -48,13 +48,25 @@ A member asks to join a team they are not in (`joinRequests.ts`, `model/joinRequ
 
 ## Web screens
 
-The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (four stone steps: you, workspace, first team, time zone, with a live preview of what will be created; the last step creates the workspace and its first team; every step shows "Signed in as <email>" with Sign out, and a person who already has a workspace sees the title "New workspace" and a link back to their workspaces; a taken slug or team key (`CONFLICT` with a `field`) returns to the step that owns the field and says so under it, any other error is a toast), `/w/$slug` (layout with the v5 sidebar, plus the home page), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
+The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (four stone steps: you, workspace, first team, time zone, with a live preview of what will be created; the last step creates the workspace and its first team; every step shows "Signed in as <email>" with Sign out, and a person who already has a workspace sees the title "New workspace" and a link back to their workspaces; a taken slug or team key (`CONFLICT` with a `field`) returns to the step that owns the field and says so under it, any other error is a toast), `/w/$slug` (layout with the v5 sidebar, plus the Home dashboard below), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
 
 - `useWorkspaceBySlug` and `useTeamByKey` (`hooks/use-workspace.ts`) resolve the URL against the live `listMyWorkspaces` and `listTeams` queries, so a role, team or access change shows without a reload.
 - The layout sends the user to `/` when `listTeams` or `getWorkspace` throws `MEMBER_REVOKED`, or when a workspace it already showed leaves `listMyWorkspaces`.
 - Mutations use `useMutation` from `convex/react` and report failures with `errorMessage` (`lib/convex-errors.ts`), which maps each `ErrorCode` to English copy.
 - Sign-in and sign-up accept `?redirect=`; `safeRedirect` (`lib/redirect.ts`) keeps only a same-origin path, so `//host` and `/\host` are dropped.
 - The invitation preview is one HTTP call (`ConvexHttpClient`), not a live query: see the `expectAuth` gotcha in `auth.md`.
+
+## Home (`/w/$slug`)
+
+The workspace Home is a "My work" dashboard, read entirely from the local replica (`useHome` in `packages/sync-react/src/home.ts`); it adds no Convex query and no server index. Top to bottom: a greeting with a one-line summary, the quick actions (New issue `C`, New doc, Search `⌘K`), then two columns.
+
+- **Assigned to me:** the viewer's open issues across every warm team, grouped by status (started, review, unstarted, backlog), as `IssueRow`s; a row opens the peek. A link goes to My day.
+- **Recently updated in my teams:** the 10 newest issues by `updatedAt`, with the assignee avatar and a relative time.
+- **Agent leases:** issues with a live lease (cyan chip, agent name, minutes left). Hidden when there is none; an expired lease drops out through the clock.
+- **Recent docs:** the 5 newest live docs across workspace, team and private scopes. Hidden when there is none.
+- **Your teams:** the teams the viewer belongs to, with their open-issue count.
+
+Every block has an empty state that names the next step, and the screen shows skeletons until the `ws` and `user:` scopes have a cursor.
 
 ## Decisions
 
@@ -68,3 +80,4 @@ The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `
 - **Cancelling a join request deletes the row**: the table is never synced, so no history is lost, and the schema keeps three statuses. _Rejected:_ a `canceled` status. _Reopen when:_ requests need an audit trail.
 - **Suspending or removing a member revokes their agents' keys, and reactivation brings none back**: suspension is the incident switch, so keys minted before it must not return silently. _Rejected:_ relying on the member-status check at call time (the keys would work again on reactivation). _Reopen when:_ admins need to suspend without revoking (a short leave).
 - **Invitations are shared by link, not emailed**: the admin copies the link, so no email service is required. _Rejected:_ sending the invitation from Convex. _Reopen when:_ the product wires an email provider.
+- **Home reads the replica and keeps only bounded slices:** the dashboard reuses the data every screen already syncs, and `readHomeSnapshot` keeps the viewer's open issues, the 10 newest issues, leased issues and the 5 newest docs, so a large workspace does not grow the screen's memory. _Rejected:_ a `getHome` Convex query or a server index (a second source of truth that would not work offline and would need its own access tests). _Reopen when:_ a block needs data the replica does not carry (for example notifications once an inbox ships).
