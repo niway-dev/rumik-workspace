@@ -66,6 +66,8 @@ export function parseExternalUrl(input: string): ParsedUrl {
   }
   if (url.username !== "" || url.password !== "") return { ok: false, issue: "credentials" };
   if (url.hostname === "") return { ok: false, issue: "invalid" };
+  // The reserved mention host is how a member mention is stored: a typed address must never forge one.
+  if (isMentionHref(candidate)) return { ok: false, issue: "unsupported" };
   return { ok: true, href: candidate };
 }
 
@@ -152,6 +154,28 @@ export function openUrlLinkSession(
   return session;
 }
 
+/** True when every node between `from` and `to` is text without a mention link or inline code. */
+function isPlainTextRange(doc: Editor["state"]["doc"], from: number, to: number): boolean {
+  let plain = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (!plain || !node.isInline) return plain;
+    if (
+      !node.isText ||
+      node.marks.some(
+        (mark) =>
+          mark.type.name === "code" ||
+          (mark.type.name === "link" &&
+            typeof mark.attrs.href === "string" &&
+            isMentionHref(mark.attrs.href)),
+      )
+    ) {
+      plain = false;
+    }
+    return plain;
+  });
+  return plain;
+}
+
 /**
  * Opens a web-link session for the current text selection or the enclosing web link at the caret
  * (for `Mod+K`). Returns `null` when there is neither selected text nor an editable web link, or
@@ -179,6 +203,11 @@ export function openUrlLinkSessionForSelection(editor: Editor): UrlLinkSession |
   const existingHref = typeof activeLink?.attrs.href === "string" ? activeLink.attrs.href : "";
 
   if (!selection.empty) {
+    // One textblock of plain text only: a range across blocks, or holding an image, a mention or
+    // code, would be flattened into a single text node by the replacement.
+    if (!selection.$to.sameParent($from) || !isPlainTextRange(doc, selection.from, selection.to)) {
+      return null;
+    }
     const selectedText = doc.textBetween(selection.from, selection.to, " ", " ");
     return openUrlLinkSession(
       editor,

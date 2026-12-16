@@ -83,6 +83,9 @@ describe("parseExternalUrl", () => {
     ["mailto:nobody", "invalid"],
     ["https://user:pass@example.com", "credentials"],
     ["https://user@example.com", "credentials"],
+    // The reserved mention host: a typed address must never forge a member mention.
+    ["https://mention.rumik.invalid/v1/member/m_1", "unsupported"],
+    ["mention.rumik.invalid/v1/member/m_1", "unsupported"],
     [`https://example.com/${"a".repeat(2100)}`, "invalid"],
   ])("refuses %j", (input, issue) => {
     expect(parseExternalUrl(input)).toEqual({ ok: false, issue });
@@ -404,5 +407,37 @@ describe("useEditorUrlLink", () => {
     ]);
     withMention.commands.setTextSelection(3);
     expect(openUrlLinkSessionForSelection(withMention)).toBeNull();
+  });
+
+  it("refuses Mod+K over a selection across blocks or holding a mention, an image or code", () => {
+    const across = createEditor([paragraph("First paragraph"), paragraph("Second paragraph")]);
+    across.commands.setTextSelection({ from: 5, to: 25 });
+    expect(openUrlLinkSessionForSelection(across)).toBeNull();
+
+    const mixed = createEditor([
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "See " },
+          {
+            type: "text",
+            text: "@member",
+            marks: [
+              { type: "link", attrs: { href: "https://mention.rumik.invalid/v1/member/m_1" } },
+            ],
+          },
+          { type: "text", text: " and " },
+          { type: "text", text: "code", marks: [{ type: "code" }] },
+        ],
+      },
+    ]);
+    mixed.commands.setTextSelection({ from: 2, to: 12 });
+    expect(openUrlLinkSessionForSelection(mixed)).toBeNull();
+    mixed.commands.setTextSelection({ from: 14, to: 20 });
+    expect(openUrlLinkSessionForSelection(mixed)).toBeNull();
+
+    const plain = createEditor([paragraph("Read the guide now")]);
+    plain.commands.setTextSelection({ from: 3, to: 12 });
+    expect(openUrlLinkSessionForSelection(plain)?.initialText).toBe("ad the gu");
   });
 });
