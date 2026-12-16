@@ -772,6 +772,61 @@ describe("DocsScreen: tag filter over unopened docs (AC7)", () => {
   });
 });
 
+describe("DocsScreen: images", () => {
+  const imageProps = () => h.editor.props!.images!;
+
+  it("hands the editor the doc's signed URLs and no refusal while online", async () => {
+    h.queries["attachments:resolveUrls"] = { expiresAt: 1, urls: { a1: "https://f.test/a1" } };
+    renderScreen(await seeded());
+    await editableBody();
+    expect(imageProps().urls).toEqual({ a1: "https://f.test/a1" });
+    expect(imageProps().unavailable).toBeNull();
+  });
+
+  it("refuses an image offline with the reason", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+    await setOnline(false);
+    await waitFor(() =>
+      expect(imageProps().unavailable).toBe("You're offline. Images need a connection."),
+    );
+  });
+
+  it("uploads against the doc itself: its id as the root and no team", async () => {
+    const generate = vi.fn(async () => ({ uploadUrl: "https://up.test/u" }));
+    h.mutations["attachments:generateUploadUrl"] = generate;
+    const action = vi.fn(async (..._args: unknown[]) => ({
+      attachmentId: "att-7",
+      contentType: "image/png",
+      size: 4,
+    }));
+    Object.assign(convexClient, { action });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ storageId: "s1" }), { status: 200 })),
+    );
+    try {
+      renderScreen(await seeded());
+      await editableBody();
+      const file = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
+      await expect(imageProps().upload(file)).resolves.toBe("att-7");
+      const target = { workspaceId: "w1", rootKind: "doc", rootId: "d1" };
+      expect(generate).toHaveBeenCalledWith(target);
+      expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("gives a view-only reader a read-only body: no attach button", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    h.convexQueries["docs:getDoc"] = () => docView("view");
+    renderScreen(await seeded());
+    await body();
+    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+  });
+});
+
 // The dialog of another test may still hold the page inert: look the editor up by its label.
 function await_editor() {
   return document.querySelector<HTMLElement>('[aria-label="Doc body"]')!;

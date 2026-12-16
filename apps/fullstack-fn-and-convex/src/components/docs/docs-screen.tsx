@@ -56,6 +56,7 @@ import {
 } from "@rumik/sync-react";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
+import { useDocImageUpload, useDocImageUrls } from "@/hooks/use-doc-images";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import type { DocsSearch } from "@/lib/docs/docs-nav";
 import { useOnline } from "@/lib/docs/use-online";
@@ -685,6 +686,18 @@ function DocEditor({
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
+  // Images are a live call (an upload, a signed URL): offline the page says so and shows alt text.
+  const uploadImage = useDocImageUpload(workspaceId);
+  const imageUrls = useDocImageUrls(workspaceId, doc.id, !online);
+  const images = useMemo(
+    () => ({
+      unavailable: online ? null : "You're offline. Images need a connection.",
+      upload: (file: File) => uploadImage(file, docId),
+      urls: imageUrls,
+      notify: (message: string) => toast.error(message),
+    }),
+    [online, uploadImage, docId, imageUrls],
+  );
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
@@ -993,6 +1006,7 @@ function DocEditor({
             menus={menus}
             members={members}
             blockMovePlanner={movePlanner}
+            images={images}
             body={bodyData}
             readOnly={readOnlyBody}
             onResolveGhostLink={

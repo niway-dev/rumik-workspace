@@ -406,16 +406,19 @@ export const policy: Policy = {
         "No write access to the source scope",
       ),
   },
-  // An image of an issue body. A `pending` row (uploaded, not yet named by a saved body) is its
-  // uploader's alone; an `attached` or `orphaned` row follows its root like a child. It is not mode
-  // `child` because a pending row may name an issue the modal has not created yet, and `child`
-  // denies every row whose root is missing.
+  // An image of an issue or a doc body. A `pending` row (uploaded, not yet named by a saved body)
+  // is its uploader's alone; an `attached` or `orphaned` row follows its root: an issue like a
+  // child, a doc through the doc rules (scope, grants, `user:` owner). It is not mode `child`
+  // because a pending row may name an issue the modal has not created yet, and `child` denies every
+  // row whose root is missing. A doc root must exist: a doc is created before its first image.
   attachments: {
     mode: "asyncRule",
     read: async (a, row, rawDb) => {
       if (row.state === "pending") return isUploader(a, row.uploadedBy);
       const root = await loadChildRoot(rawDb, row);
-      return root !== null && root.workspaceId === a.workspaceId && canRead(a, root.scopeKey);
+      if (root === null || root.workspaceId !== a.workspaceId) return false;
+      if (row.rootKind === "doc") return await docReadable(rawDb, a, root as Doc<"docs">);
+      return canRead(a, root.scopeKey);
     },
     insert: async (a, row, rawDb) => {
       allow(
@@ -424,6 +427,10 @@ export const policy: Policy = {
       );
       // The model checked the team when the issue does not exist yet; an existing root decides here.
       const root = await loadChildRoot(rawDb, row);
+      if (row.rootKind === "doc") {
+        if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+        return await docWritable(rawDb, a, root as Doc<"docs">);
+      }
       if (root !== null) await requireWrite(a, root);
       return true;
     },
@@ -431,10 +438,15 @@ export const policy: Policy = {
       const root = await loadChildRoot(rawDb, row);
       if (row.state === "pending") {
         allow(isUploader(a, row.uploadedBy), "Only the uploader may change a pending upload");
+        if (row.rootKind === "doc") {
+          if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+          return await docWritable(rawDb, a, root as Doc<"docs">);
+        }
         if (root !== null) await requireWrite(a, root);
         return true;
       }
       if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+      if (row.rootKind === "doc") return await docWritable(rawDb, a, root as Doc<"docs">);
       return await requireWrite(a, root);
     },
   },

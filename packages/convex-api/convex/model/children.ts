@@ -351,7 +351,11 @@ export async function saveBody(
       source: access.actor.kind === "agent" ? "agent" : "save",
     },
   );
-  if (input.rootKind === "issue") await orphanUnreferenced(ctx, input.rootId, referenced);
+  await orphanUnreferenced(
+    ctx,
+    { workspaceId: access.workspaceId, rootKind: input.rootKind, rootId: input.rootId },
+    referenced,
+  );
   return { rev };
 }
 
