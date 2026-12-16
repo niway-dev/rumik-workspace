@@ -21,6 +21,8 @@ export {
   useReplicaDraft,
 } from "./replica-draft";
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
+export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
+export type { MoveGuardItem } from "./board-moves";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
 export type { IssueLeaseView } from "./issue-lease";
