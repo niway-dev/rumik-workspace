@@ -441,6 +441,29 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** Every floating surface that owns the keyboard while it is open: menus, pickers and modal dialogs. */
+const OVERLAY_SELECTOR = [
+  "dropdown-menu-content",
+  "dropdown-menu-sub-content",
+  "popover-content",
+  "combobox-content",
+  "select-content",
+  "dialog-content",
+  "alert-dialog-content",
+]
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join(", ");
+
+/** The ops of a private draft that edit an existing issue. */
+function updateOpsOf<T extends { opType: string }>(ops: T[]): T[] {
+  return ops.filter((op) => op.opType === "update");
+}
+
+/** True while a menu, picker, popover, dialog or alert dialog is open: global shortcuts stay out of its way. */
+function isOverlayOpen(): boolean {
+  return document.querySelector(OVERLAY_SELECTOR) !== null;
+}
+
 function TeamIssuesView({
   workspaceId,
   team,
@@ -581,6 +604,8 @@ function TeamIssuesView({
     peekIssue == null
       ? []
       : data.issues
+          // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
+          .map((issue) => ({ ...issue, ...mergeOps(updateOpsOf(ops), issue.id) }) as IssueLike)
           .filter((issue) => issue.parentIssueId === peekIssue.id)
           .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
           .map((issue) => {
@@ -695,28 +720,23 @@ function TeamIssuesView({
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
+    const blocked = dialog.open || isOverlayOpen();
+    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       openNewIssue();
-    } else if (event.key === "/" && !isTyping(event.target) && !dialog.open) {
+    } else if (event.key === "/" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
     } else if (
       (event.key.toLowerCase() === "j" || event.key.toLowerCase() === "k") &&
       peek !== undefined &&
       !isTyping(event.target) &&
-      !dialog.open
+      !blocked
     ) {
       event.preventDefault();
       stepPeek(event.key.toLowerCase() === "j" ? 1 : -1);
-    } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
-      // A menu or a picker that is open owns this Escape: it closes itself, not the peek.
-      if (
-        document.querySelector(
-          '[data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="combobox-content"]',
-        ) !== null
-      )
-        return;
+    } else if (event.key === "Escape" && peek !== undefined && !blocked) {
+      // A menu, picker, popover or dialog that is open owns this Escape: it closes itself, not the peek.
       setSearch({ peek: undefined });
     }
   };
@@ -852,7 +872,7 @@ function TeamIssuesView({
   }
 
   const summary = ops.length > 0 ? draftSummary(ops) : null;
-  const updateOps = ops.filter((op) => op.opType === "update");
+  const updateOps = updateOpsOf(ops);
   const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
   const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
 
@@ -902,7 +922,9 @@ function TeamIssuesView({
           onAutoStartChange: setAutoStart,
           onClose: () => setSearch({ peek: undefined }),
         };
-  if (peekProps !== null) lastPeekRef.current = peekProps;
+  // Only an issue that resolved is worth keeping for the exit slide: an archived or unknown one
+  // would flash "Issue not found" while the drawer leaves.
+  if (peekProps !== null && peekProps.issue != null) lastPeekRef.current = peekProps;
   const peekToShow = peekProps ?? lastPeekRef.current;
 
   return (

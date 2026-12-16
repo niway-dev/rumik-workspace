@@ -195,7 +195,9 @@ export function PeekDrawer(props: Props) {
   return (
     <aside
       aria-label="Issue peek"
-      aria-hidden={leaving ? true : undefined}
+      // While it leaves the drawer is inert: it takes no focus and no pointer, and a screen reader
+      // does not land in a panel that is going away (`aria-hidden` over a focused button is invalid).
+      inert={leaving}
       onTransitionEnd={props.onTransitionEnd}
       {...stylex.props(styles.drawer, ...motion, leaving && styles.leaving)}
     >
@@ -216,6 +218,7 @@ export function PeekDrawer(props: Props) {
             onCopyBranch={onCopyBranch}
             // A draft issue has no number yet, so no branch name.
             copyBranchDisabled={issue.key === null}
+            copyIdDisabled={issue.key === null}
             disabled={props.actionsDisabledReason !== null}
             disabledReason={props.actionsDisabledReason}
           />
@@ -283,6 +286,17 @@ function PeekBody({
         label: member.displayName,
         icon: <Avatar name={member.displayName} />,
       })),
+    // An assignee the member list no longer has would render a blank chip.
+    ...(view.assigneeMemberId == null ||
+    members.some((member) => member.memberId === view.assigneeMemberId)
+      ? []
+      : [
+          {
+            value: view.assigneeMemberId,
+            label: "Former member",
+            icon: <Avatar name={null} />,
+          },
+        ]),
   ];
   const labelOptions: ChipOption[] = labels.map((label) => ({
     value: label.id,
@@ -298,10 +312,14 @@ function PeekBody({
   const projectOptions: ChipOption[] = [
     { value: "", label: "No project" },
     ...projects.map((row) => ({ value: row.id, label: row.name })),
+    // An archived project is not listed any more: keep naming it rather than a blank chip.
+    ...(view.projectId == null || projects.some((row) => row.id === view.projectId)
+      ? []
+      : [{ value: view.projectId, label: "Archived project" }]),
   ];
   const estimateOptions: ChipOption[] = [
     { value: "", label: "No estimate" },
-    ...[...new Set([...ESTIMATES, ...(view.estimate === undefined ? [] : [view.estimate])])]
+    ...[...new Set([...ESTIMATES, ...(view.estimate == null ? [] : [view.estimate])])]
       .sort((a, b) => a - b)
       .map((points) => ({ value: String(points), label: `${points} pt` })),
   ];
@@ -481,9 +499,7 @@ function PeekBody({
             label="Estimate"
             searchPlaceholder="Set estimate…"
             options={estimateOptions}
-            value={
-              view.estimate === undefined || view.estimate === null ? "" : String(view.estimate)
-            }
+            value={view.estimate == null ? "" : String(view.estimate)}
             disabled={readOnly}
             onChange={(next) => save({ estimate: next === "" ? null : Number(next) })}
           />
