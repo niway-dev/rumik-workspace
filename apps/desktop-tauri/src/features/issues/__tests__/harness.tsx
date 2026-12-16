@@ -1,6 +1,6 @@
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { ConvexProvider } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { vi } from "vitest";
@@ -356,4 +356,16 @@ export async function renderShell(
 function ChromeShortcuts() {
   useChromeShortcuts();
   return null;
+}
+
+/**
+ * The page header's "New issue" button. The sidebar's compose icon has the same accessible name,
+ * so this picks the one that shows the text.
+ */
+export function headerNewIssueButton(): HTMLElement {
+  const match = screen
+    .getAllByRole("button", { name: "New issue" })
+    .find((button) => button.textContent === "New issue");
+  if (match === undefined) throw new Error("the header New issue button is not rendered");
+  return match;
 }

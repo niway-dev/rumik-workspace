@@ -1,15 +1,28 @@
 import { useEffect, useRef } from "react";
 import { useDesktopTabs, type DesktopTabsApi } from "./desktop-tabs-provider";
 import { hideMainWindow, isMac, onCloseTabRequested } from "./native-window";
-import { isModalOpen, shortcutFor, type Shortcut } from "./shortcuts";
+import {
+  isCommandMenuOpen,
+  isModalOpen,
+  otherDialogOpen,
+  shortcutFor,
+  type Shortcut,
+} from "./shortcuts";
 import { isAtTabCap } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
 import { useNewTabTeam } from "./use-tab-helpers";
 import { useWindowChrome } from "./window-chrome";
 
+/** What the shell does for the shortcuts that are not about tabs. */
+export type ShellShortcutActions = {
+  openNewIssue: () => void;
+  toggleCommandMenu: () => void;
+};
+
 type Context = {
   tabs: DesktopTabsApi;
   newTabTeam: string | null;
+  actions: ShellShortcutActions | null;
 };
 
 /** Hides the window to the tray, once the dirty guard lets go of the description being edited. */
@@ -47,7 +60,7 @@ function closeActiveTab(context: Context) {
 }
 
 function perform(shortcut: Shortcut, context: Context) {
-  const { tabs, newTabTeam } = context;
+  const { tabs, newTabTeam, actions } = context;
   const { state, active, dispatch } = tabs;
   if (state === null || active === null) return;
   const go = (tabId: string | undefined) => {
@@ -93,6 +106,12 @@ function perform(shortcut: Shortcut, context: Context) {
     case "settings":
       dispatch({ type: "go", location: { kind: "settings" }, id: createTabId() });
       return;
+    case "new-issue":
+      actions?.openNewIssue();
+      return;
+    case "command-menu":
+      actions?.toggleCommandMenu();
+      return;
   }
 }
 
@@ -116,11 +135,11 @@ let chromeListeners = 0;
  * visible, focused window); the webview binds `Ctrl+W` only off macOS, so a press never closes two
  * tabs.
  */
-export function useDesktopShortcuts() {
+export function useDesktopShortcuts(actions: ShellShortcutActions | null = null) {
   const tabs = useDesktopTabs();
   const newTabTeam = useNewTabTeam();
-  const latest = useRef<Context>({ tabs, newTabTeam });
-  latest.current = { tabs, newTabTeam };
+  const latest = useRef<Context>({ tabs, newTabTeam, actions });
+  latest.current = { tabs, newTabTeam, actions };
 
   useEffect(() => {
     // True when a shell took the press: it has tab state to act on and no dialog is open.
@@ -137,7 +156,14 @@ export function useDesktopShortcuts() {
       // Claimed even while a dialog is open, and on a held key's repeats: the webview's own
       // Alt+arrow history must not run.
       event.preventDefault();
-      if (!event.repeat && !isModalOpen(document)) perform(shortcut, latest.current);
+      if (event.repeat) return;
+      // The command menu is itself a dialog: it toggles shut, and only another dialog blocks it.
+      if (shortcut.type === "command-menu") {
+        if (!otherDialogOpen(document) || isCommandMenuOpen(document))
+          perform(shortcut, latest.current);
+        return;
+      }
+      if (!isModalOpen(document)) perform(shortcut, latest.current);
     };
     // The capture phase: a dialog's own key handling stops some arrows from bubbling, and the
     // webview's history would then run under it.

@@ -12,7 +12,7 @@ type Props = {
 };
 
 /**
- * `⌘K`: the title search dialog. The host owns the query and the hits (the replica's `doc_search`
+ * The title search dialog (the command menu's "Search documents"). The host owns the query and the hits (the replica's `doc_search`
  * index, prefix match, works offline); this only renders them and reports the chosen doc.
  */
 export function DocSearchDialog({ open, onOpenChange, text, onTextChange, hits, onSelect }: Props) {

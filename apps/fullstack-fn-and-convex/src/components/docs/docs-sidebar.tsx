@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { buildImportDestinations, compactTree, filterTree } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
-import { DocsExplorerSidebar, MarkdownImportDialog } from "@rumik/web-ui";
+import { DocsExplorerSidebar, MarkdownImportDialog, useCommandHandler } from "@rumik/web-ui";
 import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
 
 import { DocSearchDialog } from "@/components/docs/doc-search-dialog";
@@ -21,8 +21,8 @@ type Props = { slug: string; workspaceId: string; teamKey?: string };
 
 /**
  * The Docs Explorer: the one contextual sidebar Docs swaps in for the workspace sidebar. Inbox is
- * the number of docs waiting in review; Agents is the number of live issue leases. `⌘K` searches
- * titles, `⌘\` hides the sidebar.
+ * the number of docs waiting in review; Agents is the number of live issue leases. "Search documents"
+ * in the command menu searches titles, `⌘\` hides the sidebar.
  */
 export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
   const navigate = useNavigate();
@@ -51,10 +51,7 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (!(event.metaKey || event.ctrlKey)) return;
-      if (event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSearching(true);
-      } else if (event.key === "\\") {
+      if (event.key === "\\") {
         event.preventDefault();
         setHidden((current) => !current);
       }
@@ -62,6 +59,8 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // ⌘K belongs to the global command menu; its "Search documents" lands here.
+  useCommandHandler("search-docs", () => setSearching(true));
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];

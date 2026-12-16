@@ -1,0 +1,63 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { headerNewIssueButton, renderShell } from "./harness";
+
+// jsdom reports no platform, so the shortcuts read as the non-macOS (Ctrl) ones.
+describe("the command menu and the new issue shortcuts (desktop)", () => {
+  it("opens the command menu with Ctrl+K and closes it with the same chord", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const menu = await screen.findByRole("dialog");
+    expect(menu).toHaveAttribute("data-command-menu");
+    expect(screen.getByText("Create new issue")).toBeVisible();
+    expect(screen.getByText("Search documents")).toBeVisible();
+
+    await user.keyboard("{Control>}k{/Control}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("opens the New issue dialog with Ctrl+N, and the compose button does the same", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}n{/Control}");
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const compose = screen
+      .getAllByRole("button", { name: "New issue" })
+      .find((button) => button !== headerNewIssueButton());
+    await user.click(compose!);
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
+  it("opens the New issue dialog with C from a screen that is not a team's issues", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
+    );
+
+    await user.keyboard("c");
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
+  it("does not open the command menu over another dialog", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.click(headerNewIssueButton());
+    await screen.findByRole("dialog", { name: /New issue/ });
+
+    await user.keyboard("{Control>}k{/Control}");
+    expect(document.querySelector("[data-command-menu]")).toBeNull();
+  });
+});

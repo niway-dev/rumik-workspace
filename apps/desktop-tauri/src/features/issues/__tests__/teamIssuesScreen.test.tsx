@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
+import { ROWS, WORKSPACE_ID, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 
 // jsdom lacks two pointer APIs the menu primitive calls when it opens.
@@ -218,12 +218,13 @@ describe("the sidebar and the team", () => {
   it("shows the team as degraded, with creating disabled, until the workspace row syncs", async () => {
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "workspaces") });
     const { refresh } = await renderShell({ store });
-    const create = await screen.findByRole("button", { name: "New issue" });
+    await screen.findByRole("heading", { name: "Engineering" });
+    const create = headerNewIssueButton();
     expect(create).toBeDisabled();
 
     await store.applyBatch({ upserts: ROWS.filter((r) => r.table === "workspaces"), deletes: [] });
     await refresh();
-    await waitFor(() => expect(screen.getByRole("button", { name: "New issue" })).toBeEnabled());
+    await waitFor(() => expect(headerNewIssueButton()).toBeEnabled());
   });
 
   it("tells a member who is in no team", async () => {

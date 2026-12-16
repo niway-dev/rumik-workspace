@@ -64,7 +64,6 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  kbd: { fontFamily: v5.fontMono, fontSize: "10.5px" },
   filter: {
     backgroundColor: "transparent",
     borderColor: v5.line,
@@ -180,7 +179,7 @@ export type DocsExplorerSidebarProps = {
   agentsCount?: number;
   onOpenInbox?(): void;
   onOpenAgents?(): void;
-  /** `⌘K`: the host opens its command palette. */
+  /** The Search docs button: the host opens its doc search. ⌘K belongs to the command menu. */
   onOpenSearch?(): void;
   onSelectDoc(docId: string): void;
   /** `+ Doc` in a section (`folderId` absent) or on a folder row. */
@@ -273,7 +272,7 @@ function Tree(props: TreeProps) {
 
 /**
  * The single 256 px Docs Explorer that replaces the global sidebar inside Docs: `← Workspace`,
- * Inbox and Agents badges, `⌘K`, a filter, the `a/b` toggle, `+ Folder`, `+ Doc` and the four
+ * Inbox and Agents badges, Search docs, a filter, the `a/b` toggle, `+ Folder`, `+ Doc` and the four
  * trees (`WORKSPACE`, one per team, `SHARED WITH <TEAM>`, `MY DRAFTS`). It does no I/O: the host
  * passes the trees and handles every action.
  */
@@ -357,7 +356,6 @@ export function DocsExplorerSidebar({
         onClick={onOpenSearch}
       >
         <span>Search docs</span>
-        <span {...stylex.props(styles.kbd)}>⌘K</span>
       </button>
       <div {...stylex.props(styles.tools)}>
         <input

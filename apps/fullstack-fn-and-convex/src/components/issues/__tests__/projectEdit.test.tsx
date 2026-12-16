@@ -144,7 +144,8 @@ describe("project in the new issue dialog", () => {
 
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     await user.type(await screen.findByLabelText("Title"), "With a project");
-    await user.selectOptions(await screen.findByLabelText("Project"), "p1");
+    await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
     await user.click(screen.getByRole("button", { name: "Create issue" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
@@ -184,7 +185,8 @@ describe("project in the new issue dialog", () => {
     await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     await user.type(await screen.findByLabelText("Title"), "Drafted");
-    await user.selectOptions(await screen.findByLabelText("Project"), "p1");
+    await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
     await user.click(screen.getByRole("button", { name: /add to draft/i }));
 
     await waitFor(() =>

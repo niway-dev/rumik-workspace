@@ -8,7 +8,7 @@ type Props = {
   onSelect(docId: string): void;
 };
 
-/** `⌘K`: title search over the replica's `doc_search` index (works offline, prefix match). */
+/** "Search documents" in the command menu: title search over the replica's `doc_search` index (works offline, prefix match). */
 export function DocSearchDialog({ open, onOpenChange, onSelect }: Props) {
   const [text, setText] = useState("");
   const hits = useDocSearch(text);

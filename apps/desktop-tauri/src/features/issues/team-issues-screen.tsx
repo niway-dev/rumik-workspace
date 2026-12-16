@@ -36,6 +36,7 @@ import {
   IssueBoard,
   IssueRow,
   NewIssueDialog,
+  useCommandHandler,
   PageHeader,
   Skeleton,
   ViewSwitcher,
@@ -561,6 +562,7 @@ export function TeamIssuesScreen({
     if (canCreate) setNewIssue({ open: true, error: null });
   };
   openNewIssueRef.current = openNewIssue;
+  useCommandHandler("new-issue", openNewIssue, canCreate);
   const defaultStatusId = teamDefaultStatusId;
   const initialStatusId =
     newIssueStatuses.find((status) => status.id === defaultStatusId)?.id ??
@@ -902,6 +904,7 @@ export function TeamIssuesScreen({
         open={newIssue.open}
         onOpenChange={(open) => setNewIssue({ open, error: null })}
         teamName={teamName}
+        {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
         initialStatusId={initialStatusId}
         labels={dialogLabels}

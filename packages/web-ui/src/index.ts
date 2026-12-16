@@ -70,7 +70,19 @@ export type {
   DescriptionSaveResult,
 } from "./components/rumik/description-editor-view";
 export { NativeSelect } from "./components/rumik/native-select";
-export { NewIssueDialog } from "./components/rumik/new-issue-dialog";
+export { ChipPicker } from "./components/rumik/chip-picker";
+export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";
+export { CommandMenu, Keys } from "./components/rumik/command-menu";
+export type { CommandMenuProps, MenuCommand, MenuShortcut } from "./components/rumik/command-menu";
+export {
+  CommandRegistryProvider,
+  createCommandRegistry,
+  isNewIssueKey,
+  useCommandHandler,
+  useCommandRegistry,
+} from "./components/rumik/command-registry";
+export type { CommandId, CommandRegistry } from "./components/rumik/command-registry";
+export { CREATE_MORE_KEY, NewIssueDialog } from "./components/rumik/new-issue-dialog";
 export type {
   NewIssueDialogProps,
   NewIssueLabel,
