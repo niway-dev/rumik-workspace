@@ -169,10 +169,10 @@ describe("AC2: POST /webhooks/github", () => {
       attempts: 0,
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    // Layer 9b.3 registers the handlers; until then a run ends terminal and says why.
+    // No workspace holds installation 1001, so the handler ends terminal and says why.
     const [done] = await events(t);
     expect(done?.status).toBe("handled_terminal");
-    expect(done?.lastError).toContain("Layer 9b.3");
+    expect(done?.lastError).toContain("No workspace holds this GitHub installation");
     expect(done?.processingStartedAt).toBeUndefined();
   });
 
