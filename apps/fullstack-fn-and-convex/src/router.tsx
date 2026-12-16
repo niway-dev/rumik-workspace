@@ -3,6 +3,7 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router";
 import { routerWithQueryClient } from "@tanstack/react-router-with-query";
 
 import Loader from "./components/loader";
+import { ErrorFallback, NotFoundFallback } from "./components/route-fallbacks";
 import { env } from "./env/client";
 import { createQueryClient } from "./lib/query-client";
 import { routeTree } from "./routeTree.gen";
@@ -24,7 +25,8 @@ export const getRouter = () => {
         userId: null,
       },
       defaultPendingComponent: () => <Loader />,
-      defaultNotFoundComponent: () => <div>Not Found</div>,
+      defaultNotFoundComponent: NotFoundFallback,
+      defaultErrorComponent: ErrorFallback,
     }),
     queryClient,
   );
