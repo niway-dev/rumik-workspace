@@ -36,7 +36,7 @@ const ERROR_COPY: Record<ErrorCode, string> = {
     "This trial sandbox reached its limit. Set up your own Rumik server to keep going.",
   RATE_LIMITED: "Too many requests. Wait a moment and try again.",
   QUOTA_EXCEEDED:
-    "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. Raise the budget in Settings → Usage & Quotas to resume.",
+    "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume.",
 };
 
 /**

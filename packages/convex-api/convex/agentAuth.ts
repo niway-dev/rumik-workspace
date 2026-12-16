@@ -2,7 +2,6 @@ import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { computeAgentAccess, shouldTouchAgentKey } from "./lib/guard";
 import { emitMeterTag } from "./lib/metering";
-import { appError } from "./lib/errors";
 import { rateLimit } from "./lib/rateLimits";
 import { quotaTierFor } from "./lib/usagePolicy";
 
@@ -37,16 +36,18 @@ export const debitWrite = internalMutation({
     { keyHash },
   ): Promise<
     | { ok: true; workspaceId: string }
-    | { ok: false; retryAfterMs: number; workspaceId: string; reason?: "quota" }
+    | { ok: false; retryAfterMs: number; workspaceId: string; reason?: "quota"; hardCap?: true }
   > => {
     const now = Date.now();
     const access = await computeAgentAccess(ctx.db, keyHash, now);
     emitMeterTag({ ws: access.workspaceId, act: "agent", op: "rate_limit" });
     // No database read and no tier unless the deployment enforces degradation (`usagePolicy`). At
-    // the hard cap the write is refused before it takes a token; the debit would be wasted.
+    // the hard cap the write is refused before it takes a token (the debit would be wasted). It is
+    // returned, not thrown, so the route still tags the call with its workspace before refusing.
     const tier = await quotaTierFor(ctx.db, access.workspaceId);
-    if (tier === "hard_cap")
-      throw appError("QUOTA_EXCEEDED", "Agent writes are paused at the usage cap");
+    if (tier === "hard_cap") {
+      return { ok: false, retryAfterMs: 0, workspaceId: access.workspaceId, hardCap: true };
+    }
     const result = await rateLimit(ctx, {
       name: tier === "soft_cap" ? "agentKeyWritesSoftCap" : "agentKeyWrites",
       key: access.agentKey!.id,

@@ -52,6 +52,23 @@ describe("loadWorkspaceUsage", () => {
     }
   });
 
+  it("keeps a path prefix on the base URL", async () => {
+    const d = deps({ config: { ...config, baseUrl: "https://example.com/metering" } });
+    await loadWorkspaceUsage(d.all, WS);
+    const [url] = d.fetchImpl.mock.calls[0] as unknown as [string];
+    expect(url).toBe(`https://example.com/metering/v1/workspaces/${WS}/usage`);
+  });
+
+  it("turns a failing role lookup (an expired session) into error, never a thrown 500", async () => {
+    const d = deps({
+      findRole: async () => {
+        throw new Error("UNAUTHENTICATED");
+      },
+    });
+    expect(await loadWorkspaceUsage(d.all, WS)).toEqual({ status: "error" });
+    expect(d.fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("rejects a workspace id that is not a UUID before any call", async () => {
     const d = deps();
     expect(await loadWorkspaceUsage(d.all, "../operator/summary")).toEqual({ status: "forbidden" });

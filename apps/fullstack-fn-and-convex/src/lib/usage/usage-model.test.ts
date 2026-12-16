@@ -112,7 +112,6 @@ describe("buildUsageView", () => {
   it("groups reconciled rows by billing month, newest first, human versus agent", () => {
     expect(view.reconciled.months.map((m) => m.month)).toEqual(["2026-11", "2026-10"]);
     expect(view.reconciled.months[0]).toMatchObject({
-      invoiceId: "inv_1",
       human: { calls: 1_000, dbIoBytes: 50_000 },
       agent: { calls: 400, dbIoBytes: 20_000 },
     });
@@ -150,6 +149,10 @@ describe("quotaBanner", () => {
       tone: "warning",
       level: 90,
     });
+    // 100% reached but the tier has not been pushed yet: warn, never claim agents are slowed.
+    const pending = quotaBanner({ enforced: true, tier: "normal", alertLevel: 100 });
+    expect(pending).toMatchObject({ level: 100, tone: "warning" });
+    expect(pending?.body).not.toMatch(/10 writes/);
     const soft = quotaBanner({ enforced: true, tier: "soft_cap", alertLevel: 100 });
     expect(soft).toMatchObject({ tone: "danger", level: 100 });
     expect(soft!.body).toMatch(/10 writes a minute/);

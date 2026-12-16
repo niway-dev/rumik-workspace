@@ -32,10 +32,13 @@ export async function loadWorkspaceUsage(
 ): Promise<UsageResult> {
   if (deps.config === null) return { status: "unconfigured" };
   if (!UUID.test(workspaceId)) return { status: "forbidden" };
-  const role = await deps.findRole(workspaceId);
-  if (role !== "owner" && role !== "admin") return { status: "forbidden" };
   try {
-    const url = new URL(`/v1/workspaces/${workspaceId}/usage`, deps.config.baseUrl);
+    const role = await deps.findRole(workspaceId);
+    if (role !== "owner" && role !== "admin") return { status: "forbidden" };
+    const base = deps.config.baseUrl.endsWith("/")
+      ? deps.config.baseUrl
+      : `${deps.config.baseUrl}/`;
+    const url = new URL(`v1/workspaces/${workspaceId}/usage`, base);
     const response = await deps.fetchImpl(url.toString(), {
       method: "GET",
       headers: { authorization: `Bearer ${deps.config.token}`, accept: "application/json" },

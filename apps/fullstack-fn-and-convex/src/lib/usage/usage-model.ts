@@ -79,8 +79,6 @@ export type UsageView = {
     label: string;
     months: {
       month: string;
-      invoiceId: string;
-      deployment: string;
       human: MonthlyActorTotals;
       agent: MonthlyActorTotals;
       system: MonthlyActorTotals;
@@ -134,8 +132,6 @@ export function buildUsageView(response: MeteringUsageResponse): UsageView {
   for (const row of response.reconciled.series) {
     const entry = months.get(row.billing_month) ?? {
       month: row.billing_month,
-      invoiceId: row.invoice_id,
-      deployment: row.deployment,
       human: emptyMonthly(),
       agent: emptyMonthly(),
       system: emptyMonthly(),
@@ -189,7 +185,7 @@ export function quotaBanner(quota: QuotaSummary): QuotaBanner | null {
       level: 75,
       tone: "info",
       title: "75% of the usage budget used",
-      body: "Everything runs at full speed. Review the usage below or raise the budget before it runs out.",
+      body: "Everything runs at full speed. Review the usage below, or ask the deployment operator to raise the budget before it runs out.",
     };
   }
   if (quota.alertLevel === 90) {
@@ -197,7 +193,15 @@ export function quotaBanner(quota: QuotaSummary): QuotaBanner | null {
       level: 90,
       tone: "warning",
       title: "90% of the usage budget used",
-      body: "Everything still runs at full speed, but the budget runs out soon. Raise it to avoid slowing your agents.",
+      body: "Everything still runs at full speed, but the budget runs out soon. Ask the deployment operator to raise it to avoid slowing your agents.",
+    };
+  }
+  if (quota.tier === "normal") {
+    return {
+      level: 100,
+      tone: "warning",
+      title: "100% of the usage budget used",
+      body: "Everything still runs at full speed, but the budget is used up. Ask the deployment operator to raise it to avoid limits on your agents.",
     };
   }
   if (quota.tier === "hard_cap") {
@@ -205,7 +209,7 @@ export function quotaBanner(quota: QuotaSummary): QuotaBanner | null {
       level: 100,
       tone: "danger",
       title: "Usage budget reached: agent writes are paused",
-      body: "Agent writes are paused. You, your team, reads, exports and the replica on your devices keep working, and you can still revoke agent keys. Raise the budget or move to your own deployment to resume.",
+      body: "Agent writes are paused. You, your team, reads, exports and the replica on your devices keep working, and you can still revoke agent keys. Ask the deployment operator to raise the budget, or move to your own deployment, to resume.",
     };
   }
   return {

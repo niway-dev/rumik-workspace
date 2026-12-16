@@ -212,7 +212,9 @@ describe("AC23: the agent write ladder", () => {
       const result = await call(x.t, name, x.agent.key, body);
       expect(result.status, name).toBe(403);
       expect(result.json.error.code, name).toBe("QUOTA_EXCEEDED");
-      expect(result.json.error.message, name).toMatch(/raise|budget|usage/i);
+      expect(result.json.error.message, name).toMatch(
+        /Reading, exporting and managing agent keys still work/,
+      );
     }
     expect((await x.release()).json.error.code).toBe("QUOTA_EXCEEDED");
   });
@@ -294,6 +296,47 @@ describe("AC24: always-open invariant at hard_cap", () => {
     expect(await olivia.query(api.workspaceQuotas.getWorkspaceQuota, w)).toMatchObject({
       tier: "normal",
     });
+  });
+
+  it("states the whole row: recovering to normal clears a stale percentage, a capped tier is level 100", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const olivia = t.withIdentity(s.olivia.identity);
+    const w = { workspaceId: s.workspaceId };
+    vi.stubEnv("USAGE_DEGRADATION_ENFORCED", "true");
+    const set = (args: { tier: "normal" | "soft_cap" | "hard_cap"; budgetUsedPct?: number }) =>
+      t.mutation(internal.workspaceQuotas.setWorkspaceQuota, {
+        workspaceId: s.workspaceId,
+        ...args,
+      });
+    await set({ tier: "hard_cap", budgetUsedPct: 140 });
+    await set({ tier: "normal" });
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceQuota, w)).toMatchObject({
+      tier: "normal",
+      budgetUsedPct: null,
+      alertLevel: 0,
+    });
+    // A capped tier set without a figure still explains itself on the screen.
+    await set({ tier: "soft_cap" });
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceQuota, w)).toMatchObject({
+      tier: "soft_cap",
+      alertLevel: 100,
+    });
+  });
+
+  it("refuses a percentage or thresholds the alert levels cannot express", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    const set = (args: { budgetUsedPct?: number; alertThresholds?: number[] }) =>
+      t.mutation(internal.workspaceQuotas.setWorkspaceQuota, {
+        workspaceId: s.workspaceId,
+        tier: "normal",
+        ...args,
+      });
+    await expect(set({ budgetUsedPct: -5 })).rejects.toThrow();
+    await expect(set({ budgetUsedPct: Number.NaN })).rejects.toThrow();
+    await expect(set({ alertThresholds: [50, 80, 100] })).rejects.toThrow();
+    await expect(set({ alertThresholds: [75, 90, 100] })).resolves.toBeNull();
   });
 
   it("is structural: only the agent write gate and the quota module import usagePolicy", () => {

@@ -1,7 +1,7 @@
 import type { FunctionReference, HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
-import { appError } from "./errors";
+import { appError, errorCopy } from "./errors";
 import { requireKeyScope } from "../model/access";
 import type { AgentReadEnvelope } from "./agentGuard";
 import { shouldTouchAgentKey, type Access } from "./guard";
@@ -292,7 +292,10 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
         if (def.kind === "write") {
           const debit = await ctx.runMutation(internal.agentAuth.debitWrite, { keyHash });
           emitMeterTag({ ws: debit.workspaceId, act: "agent", op: "http" });
-          if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs, debit.reason);
+          if (!debit.ok) {
+            if (debit.hardCap) throw appError("QUOTA_EXCEEDED", errorCopy("QUOTA_EXCEEDED", ""));
+            return rateLimitedResponse(debit.retryAfterMs, debit.reason);
+          }
           return okResponse(await ctx.runMutation(def.handler, args));
         }
         const result = await ctx.runQuery(def.handler, args);

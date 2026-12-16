@@ -25,7 +25,9 @@ export const getUsageAvailability = createServerFn({ method: "GET" }).handler(
  * API's URL or token; the caller must be an owner or admin of `workspaceId`.
  */
 export const getWorkspaceUsage = createServerFn({ method: "GET" })
-  .inputValidator((input: { workspaceId: string }) => ({ workspaceId: String(input.workspaceId) }))
+  .inputValidator((input: { workspaceId: string }) => ({
+    workspaceId: String(input?.workspaceId ?? ""),
+  }))
   .handler(
     ({ data }): Promise<UsageResult> =>
       loadWorkspaceUsage(

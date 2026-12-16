@@ -118,6 +118,7 @@ export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
                   [
                     ["Humans", month.human],
                     ["Agents", month.agent],
+                    ["System", month.system],
                   ] as [string, MonthlyActorTotals][]
                 ).map(([label, totals]) => (
                   <TableRow key={`${month.month}-${label}`}>

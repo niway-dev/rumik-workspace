@@ -37,8 +37,6 @@ const usage: UsageView = {
     months: [
       {
         month: "2026-11",
-        invoiceId: "inv_1",
-        deployment: "d",
         human: monthly(9000),
         agent: monthly(1234),
         system: monthly(0),
@@ -75,6 +73,8 @@ describe("UsageScreen (AC25)", () => {
     expect(
       within(reconciled).getByRole("row", { name: /2026-11.*Agents.*1,234/ }),
     ).toBeInTheDocument();
+    // Resting storage is reconciled under the system actor; it must not vanish from the table.
+    expect(within(reconciled).getByRole("row", { name: /2026-11.*System/ })).toBeInTheDocument();
   });
 
   it("shows no banner below 75%, and one banner per level above", () => {

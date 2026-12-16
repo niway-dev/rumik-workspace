@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
+import { appError } from "./lib/errors";
 import { guardedQuery } from "./lib/guard";
 import {
   QUOTA_ALERT_THRESHOLDS,
@@ -24,6 +25,13 @@ export const setWorkspaceQuota = internalMutation({
     alertThresholds: v.optional(v.array(v.number())),
   },
   handler: async (ctx, args): Promise<null> => {
+    const pct = args.budgetUsedPct;
+    if (pct !== undefined && (!Number.isFinite(pct) || pct < 0)) {
+      throw appError("VALIDATION", "budgetUsedPct must be a finite number of at least 0");
+    }
+    if (args.alertThresholds?.some((limit) => !QUOTA_ALERT_THRESHOLDS.includes(limit))) {
+      throw appError("VALIDATION", "alertThresholds may only hold 75, 90 and 100");
+    }
     const existing = await ctx.db
       .query("workspaceQuotas")
       .withIndex("by_ws", (q) => q.eq("workspaceId", args.workspaceId))
@@ -33,12 +41,14 @@ export const setWorkspaceQuota = internalMutation({
       alertThresholds: args.alertThresholds ??
         existing?.alertThresholds ?? [...QUOTA_ALERT_THRESHOLDS],
       updatedAt: Date.now(),
-      ...(args.budgetUsedPct === undefined ? {} : { budgetUsedPct: args.budgetUsedPct }),
+      ...(pct === undefined ? {} : { budgetUsedPct: pct }),
     };
+    // The setter states the whole row: an omitted `budgetUsedPct` clears the old one, so recovering
+    // to `normal` without a figure cannot leave a stale 140% behind.
     if (existing === null) {
       await ctx.db.insert("workspaceQuotas", { workspaceId: args.workspaceId, ...fields });
     } else {
-      await ctx.db.patch(existing._id, fields);
+      await ctx.db.replace(existing._id, { workspaceId: args.workspaceId, ...fields });
     }
     return null;
   },
@@ -78,7 +88,10 @@ export const getWorkspaceQuota = guardedQuery({
       tier: row.tier,
       budgetUsedPct: row.budgetUsedPct ?? null,
       alertThresholds: row.alertThresholds,
-      alertLevel: alertLevelFor(row.budgetUsedPct, row.alertThresholds),
+      // A capped tier is a 100% state whatever the stored percentage says, so the screen always
+      // explains why agents are slowed or paused.
+      alertLevel:
+        row.tier === "normal" ? alertLevelFor(row.budgetUsedPct, row.alertThresholds) : 100,
     };
   },
 });

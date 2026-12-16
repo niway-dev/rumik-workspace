@@ -6,7 +6,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
 
 /**
- * The graceful degradation ladder (`docs/features/metering.md`). It exists ONLY on a deployment
+ * The graceful degradation ladder (`docs/features/usage-and-quotas.md`). It exists ONLY on a deployment
  * whose `USAGE_DEGRADATION_ENFORCED` variable is exactly `"true"` (Rumik's managed deployment). A
  * BYOC, self-hosted or local deployment leaves it unset: every check below returns at once with no
  * database read or write, and a `workspaceQuotas` row is ignored.

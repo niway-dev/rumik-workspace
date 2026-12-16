@@ -34,9 +34,12 @@ read, no menu entry.
 - `workspaceQuotas` (`serverOnly`, one row per workspace: `tier`, `alertThresholds` 75/90/100,
   `budgetUsedPct`) is written only by the internal `workspaceQuotas:setWorkspaceQuota` (an operator or
   a sync from the metering API runs it). Nothing on a read path writes it.
-- `agentAuth:debitWrite`, the first step of every agent write route, reads the tier: hard cap throws
-  `QUOTA_EXCEEDED` before taking a token, soft cap debits the `agentKeyWritesSoftCap` bucket instead
-  of `agentKeyWrites`.
+- `agentAuth:debitWrite`, the first step of every agent write route, reads the tier: hard cap makes the
+  route answer `QUOTA_EXCEEDED` before taking a token (after tagging the call with its workspace), soft
+  cap debits the `agentKeyWritesSoftCap` bucket instead of `agentKeyWrites`. The two buckets are
+  separate rows, so a workspace entering the soft cap gets one fresh burst of 10 writes.
+- `setWorkspaceQuota` states the whole row (an omitted `budgetUsedPct` clears the old figure) and
+  accepts only the 75/90/100 thresholds; a capped tier always reads as alert level 100.
 - `workspaceQuotas:getWorkspaceQuota` is the live query behind the banner (member access, read-only).
 - The web app reads usage on the server (`lib/usage/usage-fns.ts`): it checks that the caller is an
   owner or admin of the workspace, then calls `GET /v1/workspaces/:wsId/usage` of the metering API with
