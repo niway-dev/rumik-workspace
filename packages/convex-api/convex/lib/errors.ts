@@ -44,6 +44,12 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   CONFLICT: {
     slug: "This URL is already in use.",
     key: "That team key is already in use.",
+    githubApp: "A GitHub App is already set up on this deployment.",
+    githubInstallation: "This GitHub installation is already connected to another workspace.",
+    githubWorkspaceInstallation:
+      "This workspace already has a GitHub installation. Disconnect it first.",
+    githubAccount: "This GitHub account is already linked to another member.",
+    githubRepo: "This repository is already linked to the team.",
   },
 };
 

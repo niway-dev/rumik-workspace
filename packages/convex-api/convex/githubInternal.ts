@@ -198,3 +198,182 @@ export const putInstallationToken = internalMutation({
     }
   },
 });
+
+// ---- setup: confirmation states, the App config and the repository cache (Layer 9b.2) -----------
+
+const oauthKind = v.union(v.literal("manifest"), v.literal("install"), v.literal("user_oauth"));
+
+/**
+ * The state a callback may act on: the hash matches, it is unexpired, its callback has not run and
+ * it is not consumed, and its kind is one the calling route handles. `null` for anything else, so a
+ * replayed, expired or foreign callback learns nothing. Returns only what the callback needs.
+ */
+export const getOAuthStateForCallback = internalQuery({
+  args: { stateHash: v.string(), kinds: v.array(oauthKind) },
+  handler: async (ctx, { stateHash, kinds }) => {
+    const row = await ctx.db
+      .query("githubOAuthStates")
+      .withIndex("by_state_hash", (q) => q.eq("stateHash", stateHash))
+      .first();
+    if (
+      row === null ||
+      !kinds.includes(row.kind) ||
+      row.callbackCompletedAt !== undefined ||
+      row.consumedAt !== undefined ||
+      row.expiresAt <= Date.now()
+    ) {
+      return null;
+    }
+    return { kind: row.kind, returnPath: row.returnPath };
+  },
+});
+
+/**
+ * Stamps the callback's GitHub-verified result on the state and marks the callback done, once. The
+ * result holds ids and logins (and, for a Manifest App, encrypted secrets), never a user token.
+ * `false` when the state is no longer open: two concurrent callbacks cannot both complete it.
+ *
+ * The row is re-keyed to `confirmHash`: the `state` that started the flow is known to whoever
+ * started it (it sits in the GitHub URL they may have handed to someone else), so it can never be
+ * the credential that commits the result. Only the browser the callback redirects to learns the
+ * confirmation token, and `state` itself is dead from here on.
+ */
+export const completeOAuthCallback = internalMutation({
+  args: {
+    stateHash: v.string(),
+    confirmHash: v.string(),
+    kinds: v.array(oauthKind),
+    pendingResult: v.any(),
+  },
+  handler: async (ctx, { stateHash, confirmHash, kinds, pendingResult }): Promise<boolean> => {
+    const row = await ctx.db
+      .query("githubOAuthStates")
+      .withIndex("by_state_hash", (q) => q.eq("stateHash", stateHash))
+      .first();
+    const now = Date.now();
+    if (
+      row === null ||
+      !kinds.includes(row.kind) ||
+      row.callbackCompletedAt !== undefined ||
+      row.consumedAt !== undefined ||
+      row.expiresAt <= now
+    ) {
+      return false;
+    }
+    await ctx.db.patch(row._id, {
+      stateHash: confirmHash,
+      pendingResult,
+      callbackCompletedAt: now,
+    });
+    return true;
+  },
+});
+
+/**
+ * Deletes the stored App config and the cached installation tokens (encrypted under the old key).
+ * Internal only: an operator runs it from the dashboard or CLI to rotate or replace the App. No
+ * public function and no member can clear the deployment-wide App.
+ */
+export const clearStoredAppConfig = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ cleared: boolean }> => {
+    const config = await ctx.db
+      .query("githubAppConfig")
+      .withIndex("by_singleton", (q) => q.eq("singletonKey", "default"))
+      .first();
+    if (config !== null) await ctx.db.delete(config._id);
+    const tokens = await ctx.db.query("githubInstallationTokens").take(500);
+    for (const token of tokens) await ctx.db.delete(token._id);
+    return { cleared: config !== null };
+  },
+});
+
+/** The installation a repository sync reads: its GitHub id and workspace, or `null` when gone. */
+export const getInstallationForSync = internalQuery({
+  args: { installationLogicalId: v.string() },
+  handler: async (ctx, { installationLogicalId }) => {
+    const row = await ctx.db
+      .query("githubInstallations")
+      .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
+      .first();
+    if (row === null || row.status === "removed" || row.status === "suspended") return null;
+    return { installationId: row.installationId, workspaceId: row.workspaceId };
+  },
+});
+
+const repositoryInput = v.object({
+  repoExternalId: v.string(),
+  repoFullName: v.string(),
+  defaultBranch: v.string(),
+  isPrivate: v.boolean(),
+});
+
+/**
+ * Makes `installationRepos` for the installation equal to `repos`: new rows inserted, changed rows
+ * patched (a rename updates the cached full name), rows GitHub no longer lists deleted. A success
+ * also restores a `degraded` installation to `active` (GitHub accepted the App again).
+ */
+export const replaceInstallationRepos = internalMutation({
+  args: { installationLogicalId: v.string(), repos: v.array(repositoryInput) },
+  handler: async (ctx, { installationLogicalId, repos }): Promise<{ count: number }> => {
+    const installation = await ctx.db
+      .query("githubInstallations")
+      .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
+      .first();
+    if (installation === null || installation.status === "removed") return { count: 0 };
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("installationRepos")
+      .withIndex("by_ws_installation", (q) =>
+        q
+          .eq("workspaceId", installation.workspaceId)
+          .eq("installationLogicalId", installationLogicalId),
+      )
+      .collect();
+    const byRepo = new Map(existing.map((row) => [row.repoExternalId, row]));
+    const seen = new Set<string>();
+    for (const repo of repos) {
+      if (seen.has(repo.repoExternalId)) continue;
+      seen.add(repo.repoExternalId);
+      const row = byRepo.get(repo.repoExternalId);
+      if (row === undefined) {
+        await ctx.db.insert("installationRepos", {
+          workspaceId: installation.workspaceId,
+          installationLogicalId,
+          ...repo,
+          syncedAt: now,
+        });
+      } else {
+        await ctx.db.patch(row._id, { ...repo, syncedAt: now });
+      }
+    }
+    for (const row of existing) {
+      if (!seen.has(row.repoExternalId)) await ctx.db.delete(row._id);
+    }
+    if (installation.status === "degraded") {
+      await ctx.db.patch(installation._id, {
+        status: "active",
+        statusMessage: undefined,
+        updatedAt: now,
+      });
+    }
+    return { count: seen.size };
+  },
+});
+
+/** GitHub refused the App for this installation: show it as `degraded` (a later success restores it). */
+export const markInstallationDegraded = internalMutation({
+  args: { installationLogicalId: v.string(), message: v.string() },
+  handler: async (ctx, { installationLogicalId, message }) => {
+    const row = await ctx.db
+      .query("githubInstallations")
+      .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
+      .first();
+    if (row === null || row.status === "removed" || row.status === "suspended") return;
+    await ctx.db.patch(row._id, {
+      status: "degraded",
+      statusMessage: message.slice(0, 200),
+      updatedAt: Date.now(),
+    });
+  },
+});

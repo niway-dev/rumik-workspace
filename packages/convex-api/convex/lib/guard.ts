@@ -18,6 +18,11 @@ import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { refreshGrantSnapshots, revokeGrants } from "./docGrants";
+import {
+  archiveOwnExternalIdentity,
+  installationBindings,
+  upsertExternalIdentity,
+} from "./externalIdentities";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 
@@ -288,6 +293,21 @@ export type Sys = {
    * status) and returns how many it revoked. The raw db: `agents` reads are delegator-only.
    */
   revokeAgentKeysOfMember(memberId: string): Promise<number>;
+  /**
+   * Links the caller's member to a GitHub account the OAuth callback verified (raw db: the policy
+   * denies every client write to `externalIdentities`). Appends a `ws` operation. `CONFLICT` when
+   * another active member of the workspace holds that account.
+   */
+  upsertExternalIdentity(input: {
+    externalUserId: string;
+    login: string;
+  }): Promise<{ id: string; created: boolean }>;
+  /** Archives the caller's own GitHub identity (never another member's); `true` when one was linked. */
+  archiveOwnExternalIdentity(): Promise<boolean>;
+  /** Every workspace's `githubInstallations` row for a GitHub installation id (raw db). */
+  githubInstallationBindings(
+    installationId: string,
+  ): Promise<{ id: string; workspaceId: string; status: Doc<"githubInstallations">["status"] }[]>;
 };
 
 const deny = { defaultPolicy: "deny" } as const;
@@ -449,6 +469,18 @@ function wrapCtx(
         revokeAgentKeysOfMember: (memberId) => {
           requireMemberSys(access);
           return revokeAgentKeysOfMember(db, access.workspaceId, memberId);
+        },
+        upsertExternalIdentity: (input) => {
+          requireMemberSys(access);
+          return upsertExternalIdentity(db, sysDb, access, input);
+        },
+        archiveOwnExternalIdentity: () => {
+          requireMemberSys(access);
+          return archiveOwnExternalIdentity(db, sysDb, access);
+        },
+        githubInstallationBindings: (installationId) => {
+          requireMemberSys(access);
+          return installationBindings(db, installationId);
         },
       } satisfies Sys,
     };

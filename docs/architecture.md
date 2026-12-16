@@ -67,7 +67,11 @@ Rules that hold on this branch today.
   governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`
   entry is a Better Auth route, an `AGENT_ROUTES` entry that calls only `content` functions, or a
   `GITHUB_ROUTES` entry: the webhook GitHub calls, authenticated by its HMAC signature and never by
-  a key, so it carries no `Access` and writes only the `externalEvents` inbox).
+  a key, so it carries no `Access` and writes only the `externalEvents` inbox, and the two setup
+  callbacks (`/integrations/github/manifest/callback` and `/integrations/github/oauth/callback`),
+  authenticated by a single-use 15-minute `state` that only holds a hash, which verify GitHub's
+  answer and park it on that state: only the guarded, member-only `github:confirmFlow` of the user
+  the state was minted for commits anything).
   _Not built yet:_ layer 8b (the CLI and MCP server) and the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
