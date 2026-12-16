@@ -27,7 +27,7 @@ const input: DocumentLinkInput = {
     ({ ws: "Workspace", "team:core": "Core", "team:web": "Web" })[scopeKey] ?? "Team",
 };
 
-function setup(overrides: { canWrite?: boolean; fail?: boolean } = {}) {
+function setup(overrides: { canWrite?: boolean; fail?: boolean; hold?: Promise<void> } = {}) {
   let next = 0;
   const newId = () => `id${++next}`;
   const ledger = new DocumentCreationLedger(newId);
@@ -47,6 +47,7 @@ function setup(overrides: { canWrite?: boolean; fail?: boolean } = {}) {
       createLinkedDoc: (request) =>
         ledger.run(request, async (ids, req): Promise<DocumentCreateResult> => {
           sent.push(req);
+          await overrides.hold;
           if (failures-- > 0) throw new Error("network");
           return { docId: ids.docId, key: "DOC-40", title: req.title, scopeKey: req.scopeKey };
         }),
@@ -105,6 +106,29 @@ describe("useDocumentLinks", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     await expect(answer).resolves.toBeNull();
     expect(sent).toHaveLength(0);
+  });
+
+  it("ignores Escape while a confirmed creation is in flight, then links the created doc", async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { host, sent } = setup({ hold });
+    let answer: Promise<string | null> | undefined;
+    act(() => {
+      answer = host.current!.resolveGhostLink("Brand new");
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Create and link" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByText("Create a new doc")).toBeTruthy();
+    await act(async () => {
+      release();
+    });
+    await expect(answer).resolves.toBe("DOC-40");
+    expect(host.current!.viewProps.documentCreation.takeCreated("DOC-40")).toMatchObject({
+      docId: expect.any(String),
+    });
   });
 
   it("offers recovery to the created doc when the insertion fails", async () => {

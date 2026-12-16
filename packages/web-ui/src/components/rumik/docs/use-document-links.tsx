@@ -232,7 +232,12 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
   const dialog = (
     <DocumentChoiceDialog
       request={pending?.request ?? null}
-      onCancel={() => closeDialog(null)}
+      // Escape and an overlay click also reach here, while only the Cancel button is disabled
+      // during a creation. A confirmed creation may already be written: dismissing now would
+      // leave a doc nothing points to, so the dialog waits for the answer.
+      onCancel={() => {
+        if (!creatingRef.current) closeDialog(null);
+      }}
       onChoose={(entry) => closeDialog({ key: entry.key, chosen: entry })}
       findExisting={(title) => portRef.current.planCreation(title)?.existing ?? []}
       onCreate={async (request) => {
