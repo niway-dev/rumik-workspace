@@ -541,7 +541,14 @@ export function IssuePeek({
               onLeave={onDescriptionLeave}
             />
             <PullRequestsSection workspaceId={workspaceId} issueId={item.id} />
-            <CommentsSection workspaceId={workspaceId} issueId={item.id} members={members} />
+            <CommentsSection
+              workspaceId={workspaceId}
+              issueId={item.id}
+              members={members}
+              labels={labels}
+              documents={specCandidates}
+              memberId={docs.state === "ready" ? docs.memberId : null}
+            />
           </>
         )}
       </div>

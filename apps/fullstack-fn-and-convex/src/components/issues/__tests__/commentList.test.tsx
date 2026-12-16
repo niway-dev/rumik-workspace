@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addComment, toastError } = vi.hoisted(() => ({
+const { addComment, editComment, deleteComment, toastError } = vi.hoisted(() => ({
   addComment: vi.fn(),
+  editComment: vi.fn(),
+  deleteComment: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -18,7 +20,14 @@ vi.mock("@tanstack/react-query", () => ({
     error: null,
   }),
 }));
-vi.mock("convex/react", () => ({ useMutation: () => addComment }));
+vi.mock("convex/react", () => ({
+  useMutation: (ref: never) =>
+    ({
+      "comments:addComment": addComment,
+      "comments:editComment": editComment,
+      "comments:deleteComment": deleteComment,
+    })[getFunctionName(ref) as string],
+}));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 import { CommentList } from "../comment-list";
@@ -27,9 +36,11 @@ const members = [{ memberId: "m1", displayName: "Ada", status: "active" }];
 const NOW = Date.UTC(2026, 11, 12, 12);
 
 beforeEach(() => {
-  addComment.mockReset();
+  for (const mutation of [addComment, editComment, deleteComment]) {
+    mutation.mockReset();
+    mutation.mockResolvedValue(undefined);
+  }
   toastError.mockReset();
-  addComment.mockResolvedValue(undefined);
   comments = [
     {
       id: "c1",
@@ -54,8 +65,16 @@ beforeEach(() => {
   ];
 });
 
-const renderList = (readOnly = false) =>
-  render(<CommentList workspaceId="w1" issueId="i1" members={members} readOnly={readOnly} />);
+const renderList = (readOnly = false, memberId: string | null = null) =>
+  render(
+    <CommentList
+      workspaceId="w1"
+      issueId="i1"
+      members={members}
+      readOnly={readOnly}
+      memberId={memberId}
+    />,
+  );
 
 describe("CommentList", () => {
   it("shows each comment with its author, an edited mark and a deleted placeholder", () => {
@@ -111,5 +130,55 @@ describe("CommentList", () => {
 
     expect(screen.queryByLabelText("Add a comment")).toBeNull();
     expect(screen.getByText("First comment")).toBeInTheDocument();
+  });
+
+  it("offers Edit and Delete only on the signed-in member's comments", () => {
+    renderList(false, "m1");
+
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+  });
+
+  it("offers neither before the member is known or to a read-only viewer", () => {
+    const { unmount } = renderList(false, null);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    unmount();
+    renderList(true, "m1");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  it("saves an edit through editComment", async () => {
+    renderList(false, "m1");
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Edit comment"), " (fixed)");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+
+    await waitFor(() => expect(editComment).toHaveBeenCalledTimes(1));
+    expect(editComment).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      operationId: expect.any(String),
+      commentId: "c1",
+      body: "First comment (fixed)",
+    });
+  });
+
+  it("deletes through deleteComment after the inline confirm, and toasts a failure", async () => {
+    deleteComment.mockRejectedValueOnce(new Error("nope"));
+    renderList(false, "m1");
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(deleteComment).toHaveBeenCalledTimes(1));
+    expect(deleteComment).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      operationId: expect.any(String),
+      commentId: "c1",
+    });
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Delete this comment?")).toBeInTheDocument();
   });
 });

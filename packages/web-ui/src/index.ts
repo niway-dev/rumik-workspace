@@ -80,6 +80,8 @@ export type {
   NewIssueValues,
 } from "./components/rumik/new-issue-dialog";
 export { CommentsView } from "./components/rumik/comments-view";
+export { CommentMarkdown } from "./components/rumik/comment-markdown";
+export type { CommentSuggestion } from "./components/rumik/comment-suggest";
 export type {
   CommentsViewLabels,
   CommentsViewProps,

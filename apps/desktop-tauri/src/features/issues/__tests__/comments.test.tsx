@@ -4,7 +4,7 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { renderShell, WORKSPACE_ID, type FakeComment } from "./harness";
+import { renderShell, seedStore, WORKSPACE_ID, type FakeComment } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -13,6 +13,8 @@ beforeAll(() => {
 beforeEach(() => localStorage.clear());
 
 const ADD_COMMENT = getFunctionName(api.comments.addComment);
+const EDIT_COMMENT = getFunctionName(api.comments.editComment);
+const DELETE_COMMENT = getFunctionName(api.comments.deleteComment);
 const HOUR = 3_600_000;
 
 const comment = (id: string, patch: Partial<FakeComment> = {}): FakeComment => ({
@@ -117,14 +119,15 @@ describe("comments in the peek (desktop)", () => {
     expect(within(peek).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("disables the composer with a reason while offline", async () => {
+  it("keeps the box editable but disables Send with a reason while offline", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
     await renderShell({ status: { state: "offline" }, mutation, comments: [comment("c1")] });
     const peek = await openPeek(user);
 
     const box = await within(peek).findByRole("textbox", { name: "Add a comment" });
-    expect(box).toBeDisabled();
+    // The box stays editable so the typed text is not lost; only Send is off.
+    expect(box).toBeEnabled();
     expect(within(peek).getByText("You're offline. Comments need a connection.")).toBeVisible();
     expect(within(peek).getByRole("button", { name: "Comment" })).toBeDisabled();
     expect(mutation).not.toHaveBeenCalled();
@@ -156,5 +159,68 @@ describe("comments in the peek (desktop)", () => {
     expect(within(peek).getAllByText(/hace 3 horas/)).toHaveLength(3);
     expect(within(peek).getByText("Agente")).toBeInTheDocument();
     expect(within(peek).getByText("Este comentario fue eliminado.")).toBeInTheDocument();
+  });
+
+  describe("editing and deleting your own comments", () => {
+    // The `user:` scope tells the replica who the signed-in member is (`m1`, Ada).
+    const signedIn = () => seedStore({ scopes: ["ws", "user:m1", "team:t1", "team:t2"] });
+
+    it("offers Edit and Delete on the member's own comment only", async () => {
+      const user = userEvent.setup();
+      await renderShell({
+        store: await signedIn(),
+        comments: [comment("c1"), comment("c2", { author: { kind: "agent", id: "a1" } })],
+      });
+      const peek = await openPeek(user);
+
+      await within(peek).findByText("Body of c1");
+      await waitFor(() =>
+        expect(within(peek).getAllByRole("button", { name: "Edit" })).toHaveLength(1),
+      );
+      expect(within(peek).getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    });
+
+    it("saves an edit through comments:editComment", async () => {
+      const user = userEvent.setup();
+      const mutation = vi.fn(async () => ({}));
+      await renderShell({ store: await signedIn(), mutation, comments: [comment("c1")] });
+      const peek = await openPeek(user);
+
+      await user.click(await within(peek).findByRole("button", { name: "Edit" }));
+      const box = within(peek).getByRole("textbox", { name: "Edit comment" });
+      await user.clear(box);
+      await user.type(box, "Reworded");
+      await user.keyboard("{Control>}{Enter}{/Control}");
+
+      await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+      const [ref, args] = mutation.mock.calls[0] as unknown as [never, Record<string, unknown>];
+      expect(getFunctionName(ref)).toBe(EDIT_COMMENT);
+      expect(args).toEqual({
+        workspaceId: WORKSPACE_ID,
+        operationId: expect.any(String),
+        commentId: "c1",
+        body: "Reworded",
+      });
+    });
+
+    it("deletes through comments:deleteComment after the inline confirm", async () => {
+      const user = userEvent.setup();
+      const mutation = vi.fn(async () => ({}));
+      await renderShell({ store: await signedIn(), mutation, comments: [comment("c1")] });
+      const peek = await openPeek(user);
+
+      await user.click(await within(peek).findByRole("button", { name: "Delete" }));
+      expect(mutation).not.toHaveBeenCalled();
+      await user.click(within(peek).getByRole("button", { name: "Delete" }));
+
+      await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+      const [ref, args] = mutation.mock.calls[0] as unknown as [never, Record<string, unknown>];
+      expect(getFunctionName(ref)).toBe(DELETE_COMMENT);
+      expect(args).toEqual({
+        workspaceId: WORKSPACE_ID,
+        operationId: expect.any(String),
+        commentId: "c1",
+      });
+    });
   });
 });
