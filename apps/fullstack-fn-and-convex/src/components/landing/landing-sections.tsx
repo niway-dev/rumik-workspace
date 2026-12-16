@@ -661,7 +661,7 @@ const styles = stylex.create({
     display: "grid",
     gap: "32px",
     gridTemplateColumns: {
-      default: "1.4fr repeat(3, minmax(0, 1fr))",
+      default: "1.4fr repeat(4, minmax(0, 1fr))",
       "@media (max-width: 780px)": "1fr",
     },
     marginInline: "auto",
@@ -1201,6 +1201,17 @@ owner: cris
               >
                 MIT License
               </a>
+            </div>
+          </div>
+          <div>
+            <span {...stylex.props(styles.footerColTitle)}>Legal</span>
+            <div {...stylex.props(styles.footerLinks)}>
+              <Link to="/privacy" {...stylex.props(styles.footerLink)}>
+                Privacy Policy
+              </Link>
+              <Link to="/terms" {...stylex.props(styles.footerLink)}>
+                Terms of Service
+              </Link>
             </div>
           </div>
         </div>

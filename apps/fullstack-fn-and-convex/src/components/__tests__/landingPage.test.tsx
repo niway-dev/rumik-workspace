@@ -31,6 +31,14 @@ describe("LandingPage", () => {
       screen.getByText(/Your projects\. Your data\. Your infrastructure\./i),
     ).toBeInTheDocument();
     expect(screen.getByText(/10 humans \+ 40 AI agents = 0 seat fees/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
+      "href",
+      "/terms",
+    );
   });
 
   it("does not remount the stone SVG when switching preview tabs or clicking cards", () => {
