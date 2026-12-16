@@ -115,7 +115,6 @@
       "menu": "Acciones de la incidencia",
       "archive": "Archivar incidencia",
       "moveTo": "Mover a {name} ({key})",
-      "noTeams": "No hay otro equipo al que mover",
       "draftMode": "Archivar y mover son cambios en vivo. Desactiva primero el modo borrador.",
       "unsynced": "Esta incidencia aún se está sincronizando.",
       "noWorkspace": "El espacio de trabajo no está disponible ahora.",

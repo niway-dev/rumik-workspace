@@ -115,7 +115,6 @@
       "menu": "Issue actions",
       "archive": "Archive issue",
       "moveTo": "Move to {name} ({key})",
-      "noTeams": "No other team to move to",
       "draftMode": "Archive and move are live changes. Turn Draft mode off first.",
       "unsynced": "This issue is still syncing.",
       "noWorkspace": "The workspace is not available right now.",

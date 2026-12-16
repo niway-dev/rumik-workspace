@@ -30,6 +30,8 @@ export type IssueLike = {
   projectId?: string;
   /** The doc that specifies the issue (`docs` row id), if any. */
   specDocId?: string;
+  /** The issue this one is a sub-issue of (`issues` logical id), if any. */
+  parentIssueId?: string;
   estimate?: number;
   startDate?: string;
   dueDate?: string;

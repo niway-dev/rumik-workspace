@@ -552,3 +552,39 @@ describe("DescriptionEditorView ghost links", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 });
+
+describe("DescriptionEditorView, peek look", () => {
+  const tasks = {
+    type: "doc",
+    content: [
+      {
+        type: "taskList",
+        content: [
+          {
+            type: "taskItem",
+            attrs: { checked: true },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Ship it" }] }],
+          },
+          {
+            type: "taskItem",
+            attrs: { checked: false },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Test it" }] }],
+          },
+        ],
+      },
+    ],
+  };
+
+  it("renders a task list with a checkbox in front of each item's text, under the Markdown styles", async () => {
+    setup({ body: { rev: 1, content: tasks } });
+    const editor = await editable();
+    expect(editor).toHaveClass("rumik-md");
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[1]).not.toBeChecked();
+    // The box and its text share one list item: no bullet column of its own.
+    const item = boxes[0]!.closest("li")!;
+    expect(item).toHaveTextContent("Ship it");
+  });
+});

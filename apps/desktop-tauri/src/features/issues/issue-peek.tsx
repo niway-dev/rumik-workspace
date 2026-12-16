@@ -271,7 +271,6 @@ export function IssuePeek({
               menu: t("actions.menu"),
               archive: t("actions.archive"),
               moveTo: (name, key) => t("actions.moveTo", { name, key }),
-              noTeams: t("actions.noTeams"),
             }}
           />
           <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>

@@ -282,17 +282,17 @@ describe("the spec doc picker in the desktop peek (AC10)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    const picker = await within(peek).findByRole("combobox", { name: "Spec doc" });
+    await user.click(await within(peek).findByRole("combobox", { name: /^Spec doc:/ }));
 
-    const options = within(picker)
-      .getAllByRole("option")
-      .map((option) => option.textContent ?? "");
+    const options = (await screen.findAllByRole("option")).map(
+      (option) => option.textContent ?? "",
+    );
     expect(options.some((text) => text.includes("Onboarding"))).toBe(true);
     expect(options.some((text) => text.includes("Engineering runbook"))).toBe(true);
     // A draft of the member is not a spec: the whole team could not read it.
     expect(options.some((text) => text.includes("Private notes"))).toBe(false);
 
-    await user.selectOptions(picker, "d1");
+    await user.click(screen.getByRole("option", { name: /Onboarding/ }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalled());
     const call = (engine.write as unknown as { mock: { calls: [Record<string, unknown>][] } }).mock

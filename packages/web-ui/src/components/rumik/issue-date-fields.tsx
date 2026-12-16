@@ -6,8 +6,14 @@ import { DatePicker } from "./date-picker";
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "6px" },
   field: { alignItems: "center", display: "flex", gap: "8px" },
+  // The peek's one-line form: "Start Dec 14" "Due Dec 22" as borderless chips.
+  chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "2px 6px" },
+  chipField: { alignItems: "center", display: "inline-flex", gap: "2px" },
+  chipLabel: { color: v5.ink3, fontSize: "12.5px" },
+  pulled: { marginInlineStart: "-8px" },
   label: { color: v5.ink3, fontSize: "12px", width: "70px" },
   error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  errorRow: { flexBasis: "100%", marginInlineStart: "8px" },
 });
 
 export type DatePatch = { startDate?: string | null; dueDate?: string | null };
@@ -16,6 +22,11 @@ export type IssueDateFieldsProps = {
   startDate: string | null;
   dueDate: string | null;
   disabled?: boolean;
+  /**
+   * `field` (default) stacks two labeled, bordered triggers; `chip` puts them on one line as
+   * borderless property buttons, the peek's look.
+   */
+  variant?: "field" | "chip";
   /** A valid change only; an out-of-order pair never reaches it. */
   onChange(patch: DatePatch): void;
 };
@@ -33,6 +44,7 @@ export function IssueDateFields({
   startDate,
   dueDate,
   disabled = false,
+  variant = "field",
   onChange,
 }: IssueDateFieldsProps) {
   // The rejected value stays visible next to its error until the member fixes it.
@@ -57,13 +69,16 @@ export function IssueDateFields({
   const shown = (field: Field, stored: string | null) =>
     rejected?.field === field ? rejected.value : stored;
 
-  const row = (field: Field, label: string, stored: string | null) => (
-    <div {...stylex.props(styles.field)}>
-      <span aria-hidden="true" {...stylex.props(styles.label)}>
-        {label}
+  const chip = variant === "chip";
+  const row = (field: Field, label: string, short: string, stored: string | null) => (
+    <div {...stylex.props(chip ? styles.chipField : styles.field)}>
+      <span aria-hidden="true" {...stylex.props(chip ? styles.chipLabel : styles.label)}>
+        {chip ? short : label}
       </span>
       <DatePicker
         label={label}
+        variant={chip ? "chip" : "field"}
+        placeholder={chip ? "None" : undefined}
         value={shown(field, stored)}
         disabled={disabled}
         onChange={(next) => commit(field, next)}
@@ -72,11 +87,11 @@ export function IssueDateFields({
   );
 
   return (
-    <div {...stylex.props(styles.root)}>
-      {row("startDate", "Start date", startDate)}
-      {row("dueDate", "Due date", dueDate)}
+    <div {...stylex.props(chip ? styles.chips : styles.root, chip && styles.pulled)}>
+      {row("startDate", "Start date", "Start", startDate)}
+      {row("dueDate", "Due date", "Due", dueDate)}
       {rejected ? (
-        <p role="alert" {...stylex.props(styles.error)}>
+        <p role="alert" {...stylex.props(styles.error, chip && styles.errorRow)}>
           {ERROR}
         </p>
       ) : null}

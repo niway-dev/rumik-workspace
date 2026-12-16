@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { NativeSelect } from "../native-select";
+import { ChipPicker, type ChipOption } from "../chip-picker";
 
 const styles = stylex.create({
   field: { alignItems: "center", display: "flex", gap: "8px" },
@@ -18,7 +18,10 @@ export type IssueSpecDocPickerProps = {
   unknownLabel?: string;
 };
 
-/** The `Spec` field of an issue: pick the doc that specifies it, or clear it. */
+/**
+ * The `Spec` field of an issue: a property button that opens a searchable list of the docs the
+ * team can read, with "No spec" to unlink.
+ */
 export function IssueSpecDocPicker({
   value,
   candidates,
@@ -27,22 +30,25 @@ export function IssueSpecDocPicker({
   unknownLabel = "A doc you cannot read here",
 }: IssueSpecDocPickerProps) {
   const known = value === null || candidates.some((entry) => entry.id === value);
+  const options: ChipOption[] = [
+    { value: "", label: "No spec" },
+    ...(known ? [] : [{ value: value ?? "", label: unknownLabel }]),
+    ...candidates.map((entry) => ({
+      value: entry.id,
+      label: `${entry.key} · ${entry.title === "" ? "Untitled" : entry.title}`,
+    })),
+  ];
   return (
     <div {...stylex.props(styles.field)}>
-      <NativeSelect
-        aria-label="Spec doc"
+      <ChipPicker
+        variant="property"
+        label="Spec doc"
+        searchPlaceholder="Link a spec…"
+        options={options}
         value={value ?? ""}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}
-      >
-        <option value="">No spec</option>
-        {known ? null : <option value={value ?? ""}>{unknownLabel}</option>}
-        {candidates.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.key} · {entry.title === "" ? "Untitled" : entry.title}
-          </option>
-        ))}
-      </NativeSelect>
+        onChange={(next) => onChange(next === "" ? null : next)}
+      />
     </div>
   );
 }

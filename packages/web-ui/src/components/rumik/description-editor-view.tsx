@@ -72,16 +72,17 @@ const styles = stylex.create({
     margin: 0,
     textTransform: "uppercase",
   },
+  // The issue description: no frame and no focus ring, only the caret. A hover tint says "this is
+  // editable" and fades once the writer is inside.
   editor: {
-    borderColor: { ":focus-within": v5.line2, default: v5.line },
+    backgroundColor: { ":focus-within": "transparent", ":hover": v5.hov, default: "transparent" },
     borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     fontSize: "13.5px",
-    minHeight: "96px",
-    padding: "8px 10px",
+    marginInline: "-8px",
+    minHeight: "64px",
+    padding: "6px 8px",
     userSelect: "text",
   },
   // The Docs page: the text is the page, so no frame, radius, inset or focus shadow. The wrapper
@@ -530,7 +531,9 @@ export function DescriptionEditorView({
     editorProps: {
       attributes: {
         "aria-label": ariaLabel,
-        ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
+        // The field shares the composer's document styles (`.rumik-md`): a task item draws its
+        // checkbox inline with its text and no bullet.
+        class: page ? (stylex.props(styles.pageRoot).className ?? "") : "rumik-md",
       },
       // A mention's stored address is reserved and not real: no click may follow it, editable or
       // not. Other links are left to the browser.
