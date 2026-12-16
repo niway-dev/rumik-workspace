@@ -82,7 +82,18 @@ export {
   useCommandRegistry,
 } from "./components/rumik/command-registry";
 export type { CommandId, CommandRegistry } from "./components/rumik/command-registry";
-export { CREATE_MORE_KEY, NewIssueDialog } from "./components/rumik/new-issue-dialog";
+export {
+  COMPOSER_DESCRIPTION_PLACEHOLDER,
+  ComposerDescriptionEditor,
+  isBlankDoc,
+  type ComposerDescriptionEditorProps,
+  type ComposerDescriptionHandle,
+} from "./components/rumik/composer-description-editor";
+export {
+  CREATE_MORE_KEY,
+  MAX_DRAFT_DESCRIPTION_BYTES,
+  NewIssueDialog,
+} from "./components/rumik/new-issue-dialog";
 export type {
   NewIssueDialogProps,
   NewIssueLabel,

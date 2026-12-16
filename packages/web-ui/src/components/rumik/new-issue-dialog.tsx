@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
@@ -13,6 +13,7 @@ import {
 import { Avatar } from "./avatar";
 import { ChipPicker, type ChipOption } from "./chip-picker";
 import { Keys } from "./command-menu";
+import { ComposerDescriptionEditor } from "./composer-description-editor";
 import { PriorityIcon, priorityName, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -79,29 +80,8 @@ const styles = stylex.create({
     width: "100%",
     "::placeholder": { color: v5.ink3 },
   },
-  descriptionSlot: { minHeight: "120px" },
+  descriptionSlot: { color: v5.ink, minHeight: "120px" },
   expandedSlot: { minHeight: "320px" },
-  descriptionPlaceholder: {
-    alignItems: "baseline",
-    color: v5.ink3,
-    display: "flex",
-    fontSize: "14px",
-    gap: "8px",
-    lineHeight: "22px",
-    margin: 0,
-  },
-  soon: {
-    borderColor: v5.line,
-    borderRadius: "4px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    fontFamily: v5.fontMono,
-    fontSize: "10px",
-    letterSpacing: "0.06em",
-    lineHeight: "16px",
-    paddingInline: "5px",
-    textTransform: "uppercase",
-  },
   chips: {
     display: "flex",
     flexWrap: "wrap",
@@ -171,7 +151,18 @@ export type NewIssueValues = {
   labelIds: string[];
   /** The chosen project; null when none (always present, also when no project chip is shown). */
   projectId: string | null;
+  /**
+   * The description as ProseMirror JSON text, the form `createIssue` and a draft op take; null
+   * while it is blank (always present).
+   */
+  descriptionJson: string | null;
 };
+
+/**
+ * What a private draft carries of a description (`appendChangesetOp` refuses more). A longer one
+ * needs a live create; the dialog says so instead of letting the draft fail.
+ */
+export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
 
 export type NewIssueDialogProps = {
   open: boolean;
@@ -198,11 +189,6 @@ export type NewIssueDialogProps = {
   newId(): string;
   /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
   error?: string | null;
-  /**
-   * The description editor, once issue descriptions can be written at create time (the
-   * issue-composer spec, Layer 2). Until then the dialog shows a placeholder and sends nothing.
-   */
-  descriptionSlot?: ReactNode;
   /** Resolves when the issue (or the draft op) was saved; the dialog closes or resets then. */
   onSubmit(values: NewIssueValues, asDraft: boolean): Promise<void>;
 };
@@ -250,7 +236,6 @@ function NewIssueContent({
   draftMode,
   error,
   newId,
-  descriptionSlot,
   onSubmit,
 }: NewIssueDialogProps) {
   const [ids, setIds] = useState(() => ({ operationId: newId(), issueId: newId() }));
@@ -263,13 +248,19 @@ function NewIssueContent({
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [createMore, setCreateMore] = useState(readCreateMore);
   const [expanded, setExpanded] = useState(false);
+  const [description, setDescription] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   // State lags a render: two submits in the same tick would both read `busy` as false.
   const submitting = useRef(false);
 
+  const draftTooLong =
+    asDraft &&
+    description !== null &&
+    new TextEncoder().encode(description).length > MAX_DRAFT_DESCRIPTION_BYTES;
+
   const submit = async () => {
-    if (title.trim() === "" || submitting.current) return;
+    if (title.trim() === "" || draftTooLong || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     let saved = false;
@@ -283,6 +274,7 @@ function NewIssueContent({
           assigneeMemberId: assignee === "" ? null : assignee,
           labelIds,
           projectId: projectId === "" ? null : projectId,
+          descriptionJson: description,
         },
         asDraft,
       );
@@ -301,6 +293,7 @@ function NewIssueContent({
     // A new issue needs new ids: reusing them would replay the create that just succeeded.
     setIds({ operationId: newId(), issueId: newId() });
     setTitle("");
+    setDescription(null);
     titleRef.current?.focus();
   };
 
@@ -412,11 +405,13 @@ function NewIssueContent({
             data-slot="new-issue-description"
             {...stylex.props(styles.descriptionSlot, expanded && styles.expandedSlot)}
           >
-            {descriptionSlot ?? (
-              <p {...stylex.props(styles.descriptionPlaceholder)}>
-                Add description…<span {...stylex.props(styles.soon)}>Soon</span>
-              </p>
-            )}
+            {/* A new key per issue: Create more starts the next one with an empty editor. */}
+            <ComposerDescriptionEditor
+              key={ids.issueId}
+              onChange={(content) =>
+                setDescription(content === null ? null : JSON.stringify(content))
+              }
+            />
           </div>
         </div>
         <div role="group" aria-label="Issue properties" {...stylex.props(styles.chips)}>
@@ -495,6 +490,11 @@ function NewIssueContent({
           <p role="alert" {...stylex.props(styles.error)}>
             {error}
           </p>
+        ) : draftTooLong ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            This description is too long for a private draft (64 KB). Shorten it, or turn off Save
+            to private draft to create the issue now.
+          </p>
         ) : null}
         <div {...stylex.props(styles.footer)}>
           <div {...stylex.props(styles.footerStart)}>
@@ -504,7 +504,7 @@ function NewIssueContent({
               size="icon-sm"
               disabled
               aria-label="Attach images"
-              title="Images arrive with issue descriptions"
+              title="Images are coming soon"
             >
               <Paperclip size={15} />
             </Button>
@@ -534,7 +534,7 @@ function NewIssueContent({
             />
             Create more
           </label>
-          <Button type="submit" disabled={busy || title.trim() === ""}>
+          <Button type="submit" disabled={busy || title.trim() === "" || draftTooLong}>
             {asDraft ? "Add to draft" : "Create issue"}
             <span aria-hidden {...stylex.props(styles.submitKeys)}>
               <Keys keys={[isMac() ? "⌘" : "Ctrl", "↵"]} />
