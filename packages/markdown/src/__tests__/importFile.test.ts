@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { importFields, inspectMarkdownFile, MAX_IMPORT_BYTES } from "../import-file";
+import {
+  importFields,
+  inspectMarkdownFile,
+  MAX_IMPORT_BYTES,
+  tooLargeInspection,
+} from "../import-file";
 
 const raw = (lines: string[]) => lines.join("\n");
 
@@ -140,5 +145,29 @@ describe("importFields", () => {
       status: "published",
       tags: ["one", "two"],
     });
+  });
+});
+
+describe("unreadable and oversized files", () => {
+  it("blocks text with a replacement character, the trace of invalid UTF-8", () => {
+    expect(inspectMarkdownFile("latin1.md", "caf\u{fffd} au lait")).toMatchObject({
+      status: "blocked",
+      construct: "invalidUtf8",
+    });
+  });
+
+  it("describes a file known to be too large without its text", () => {
+    expect(tooLargeInspection("huge.md", MAX_IMPORT_BYTES * 4)).toMatchObject({
+      status: "blocked",
+      construct: "tooLarge",
+      fileName: "huge.md",
+      sizeBytes: MAX_IMPORT_BYTES * 4,
+    });
+  });
+
+  it("keeps a title the server accepts: at most 200 UTF-16 units", () => {
+    const result = inspectMarkdownFile("t.md", `# ${"😀".repeat(150)}\n`);
+    if (result.status !== "ready") throw new Error("expected ready");
+    expect(result.title.length).toBeLessThanOrEqual(200);
   });
 });

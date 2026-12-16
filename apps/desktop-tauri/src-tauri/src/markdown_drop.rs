@@ -9,6 +9,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -17,11 +18,26 @@ use tauri_specta::Event;
 
 use crate::window::MAIN_WINDOW;
 
-/// A file larger than this is cut here. The renderer's import limit is 512 KiB, so a cut file is
-/// still reported as too large rather than read whole.
-pub const MAX_READ_BYTES: u64 = 1_048_576;
-/// More files than this in one drop are ignored; the dialog says so for its own limit.
-pub const MAX_FILES: usize = 50;
+/// The renderer's import limit (`MAX_IMPORT_BYTES` of `@rumik/markdown`). A bigger file is never
+/// read whole: it reaches the renderer as a string just over the limit, which it reports as too
+/// large, so a drop of 21 files is at most about 10 MiB of IPC payload.
+pub const IMPORT_LIMIT_BYTES: usize = 512 * 1024;
+/// Markdown files read from one drop: one more than the dialog accepts (20), so the dialog can name
+/// the one it skips. Further files are ignored.
+pub const MAX_FILES: usize = 21;
+/// Paths looked at in one drop, so a huge selection of non-Markdown files stays cheap.
+pub const MAX_PATHS: usize = 200;
+
+/// Whether the dialog is open and wants the drop. The renderer arms it while the import dialog is
+/// open, so a file dropped anywhere else in the window is never read.
+static ARMED: AtomicBool = AtomicBool::new(false);
+
+/// Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted.
+#[tauri::command]
+#[specta::specta]
+pub fn markdown_drop_arm(armed: bool) {
+    ARMED.store(armed, Ordering::Relaxed);
+}
 
 /// One dropped file. A file that is not Markdown has an empty `text` and was never opened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -65,12 +81,15 @@ pub fn is_markdown_path(path: &Path) -> bool {
         })
 }
 
-/// Reads a dropped path. A directory or an unreadable file is skipped (`None`); a file that is not
-/// Markdown is named but never opened. Invalid UTF-8 is replaced, so a binary file renamed to `.md`
-/// reaches the renderer as text its parser then rejects.
+/// Reads a dropped path. A directory, a symlink or an unreadable file is skipped (`None`; a symlink
+/// is never followed, so a link named `x.md` cannot expose another file); a file that is not
+/// Markdown is named but never opened. Text that is not valid UTF-8 reaches the renderer as one
+/// replacement character, which it reports as unreadable, and a file over the import limit as a
+/// string just over it (see [`IMPORT_LIMIT_BYTES`]).
 pub fn read_dropped(path: &Path) -> Option<DroppedFile> {
     let name = path.file_name()?.to_string_lossy().into_owned();
-    if !path.is_file() {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() {
         return None;
     }
     if !is_markdown_path(path) {
@@ -82,27 +101,40 @@ pub fn read_dropped(path: &Path) -> Option<DroppedFile> {
     let mut bytes = Vec::new();
     File::open(path)
         .ok()?
-        .take(MAX_READ_BYTES)
+        .take(IMPORT_LIMIT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    Some(DroppedFile {
-        name,
-        text: String::from_utf8_lossy(&bytes).into_owned(),
-    })
+    let text = if bytes.len() > IMPORT_LIMIT_BYTES {
+        " ".repeat(IMPORT_LIMIT_BYTES + 1)
+    } else {
+        String::from_utf8(bytes).unwrap_or_else(|_| "\u{fffd}".to_string())
+    };
+    Some(DroppedFile { name, text })
 }
 
-/// The files of one drop, at most [`MAX_FILES`].
+/// The files of one drop: at most [`MAX_FILES`] Markdown files (other files are only named) out of
+/// the first [`MAX_PATHS`] paths.
 pub fn read_drop<P: AsRef<Path>>(paths: &[P]) -> Vec<DroppedFile> {
-    paths
-        .iter()
-        .filter_map(|path| read_dropped(path.as_ref()))
-        .take(MAX_FILES)
-        .collect()
+    let mut markdown = 0;
+    let mut files = Vec::new();
+    for path in paths.iter().take(MAX_PATHS) {
+        let path = path.as_ref();
+        if is_markdown_path(path) {
+            if markdown == MAX_FILES {
+                continue;
+            }
+            markdown += 1;
+        }
+        if let Some(file) = read_dropped(path) {
+            files.push(file);
+        }
+    }
+    files
 }
 
 /// Window-event hook: turns the OS drag-drop events of the main window into [`MarkdownDrop`].
 pub fn on_drag_drop(window: &Window, event: &DragDropEvent) {
-    if window.label() != MAIN_WINDOW {
+    if window.label() != MAIN_WINDOW || !ARMED.load(Ordering::Relaxed) {
         return;
     }
     let app = window.app_handle().clone();
@@ -186,32 +218,52 @@ mod tests {
     }
 
     #[test]
-    fn cuts_a_huge_file_and_replaces_invalid_utf8() {
+    fn reports_a_huge_file_as_just_over_the_limit_and_invalid_utf8_as_one_replacement() {
         let dir = temp_dir();
-        fs::write(
-            dir.join("big.md"),
-            vec![b'a'; (MAX_READ_BYTES as usize) + 10],
-        )
-        .unwrap();
+        fs::write(dir.join("big.md"), vec![b'a'; IMPORT_LIMIT_BYTES * 3]).unwrap();
+        fs::write(dir.join("edge.md"), vec![b'a'; IMPORT_LIMIT_BYTES]).unwrap();
         fs::write(dir.join("bin.md"), [b'a', 0xff, b'b']).unwrap();
         let big = read_dropped(&dir.join("big.md")).unwrap();
-        assert_eq!(big.text.len() as u64, MAX_READ_BYTES);
+        assert_eq!(big.text.len(), IMPORT_LIMIT_BYTES + 1);
+        let edge = read_dropped(&dir.join("edge.md")).unwrap();
+        assert_eq!(edge.text.len(), IMPORT_LIMIT_BYTES);
         let bin = read_dropped(&dir.join("bin.md")).unwrap();
-        assert_eq!(bin.text, "a\u{fffd}b");
+        assert_eq!(bin.text, "\u{fffd}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_follows_a_symlink() {
+        let dir = temp_dir();
+        fs::write(dir.join("secret.txt"), "do not read").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("note.md")).unwrap();
+        assert!(read_drop(&[dir.join("note.md")]).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn caps_the_files_of_one_drop() {
+    fn caps_the_markdown_files_of_one_drop_and_does_not_count_other_files() {
         let dir = temp_dir();
-        let paths: Vec<PathBuf> = (0..MAX_FILES + 5)
+        let mut paths: Vec<PathBuf> = (0..MAX_FILES + 5)
             .map(|index| {
                 let path = dir.join(format!("{index}.md"));
                 fs::write(&path, "x").unwrap();
                 path
             })
             .collect();
-        assert_eq!(read_drop(&paths).len(), MAX_FILES);
+        for index in 0..30 {
+            let path = dir.join(format!("{index}.txt"));
+            fs::write(&path, "x").unwrap();
+            paths.insert(0, path);
+        }
+        let files = read_drop(&paths);
+        let markdown = files
+            .iter()
+            .filter(|file| file.name.ends_with(".md"))
+            .count();
+        assert_eq!(markdown, MAX_FILES);
+        assert_eq!(files.len(), MAX_FILES + 30);
         fs::remove_dir_all(dir).unwrap();
     }
 }

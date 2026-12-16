@@ -1,6 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { importFields, inspectMarkdownFile, type MarkdownImportInspection } from "@rumik/markdown";
+import {
+  importFields,
+  inspectMarkdownFile,
+  MAX_IMPORT_BYTES,
+  tooLargeInspection,
+  type MarkdownImportInspection,
+} from "@rumik/markdown";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import {
@@ -12,8 +18,8 @@ import {
 } from "../../ui/dialog";
 import { NativeSelect } from "../native-select";
 
-/** The most files one drop or pick adds; the rest are named and skipped. */
-const MAX_FILES = 50;
+/** The most files the list holds; the rest are named and skipped. */
+const MAX_FILES = 20;
 const MARKDOWN_NAME = /\.(md|markdown|mdown|mkd)$/i;
 
 export type ImportDestinationKind = "drafts" | "team" | "workspace";
@@ -65,6 +71,8 @@ export type MarkdownImportDialogProps = {
    */
   subscribeNativeDrop?(handler: (event: NativeDropEvent) => void): () => void;
 };
+
+type PickedFile = PickedMarkdown | { name: string; sizeBytes: number };
 
 type Entry = {
   entryId: string;
@@ -231,18 +239,39 @@ export function MarkdownImportDialog({
   const [busy, setBusy] = useState(false);
 
   const destination = destinations.find((item) => item.scopeKey === scopeKey) ?? destinations[0];
+  // A folder of another scope, or one that is gone, is never sent: the select shows "No folder".
+  const folder = destination?.folders.some((item) => item.id === folderId) ? folderId : "";
 
-  const addInspected = useCallback((picked: PickedMarkdown[], skipped: string[]) => {
+  // A closed dialog forgets its files and its choices, so it reopens on private drafts.
+  useEffect(() => {
+    if (open) return;
+    setEntries([]);
+    setNotes([]);
+    setOver(false);
+    setScopeKey(destinations[0]?.scopeKey ?? "");
+    setFolderId("");
+    setApplyMeta(false);
+  }, [open, destinations]);
+
+  const entryCount = useRef(0);
+  entryCount.current = entries.length;
+  const busyNow = useRef(false);
+  busyNow.current = busy;
+
+  const addInspected = useCallback((picked: PickedFile[], skipped: string[]) => {
     const notes = [...skipped];
-    const accepted = picked.slice(0, MAX_FILES);
-    for (const extra of picked.slice(MAX_FILES))
-      notes.push(`Skipped ${extra.name}: too many files`);
+    const room = Math.max(0, MAX_FILES - entryCount.current);
+    const accepted = picked.slice(0, room);
+    for (const extra of picked.slice(room)) notes.push(`Skipped ${extra.name}: too many files`);
     setEntries((current) => [
       ...current,
       ...accepted.map(
         (file): Entry => ({
           entryId: nextEntryId(),
-          inspection: inspectMarkdownFile(file.name, file.text),
+          inspection:
+            "text" in file
+              ? inspectMarkdownFile(file.name, file.text)
+              : tooLargeInspection(file.name, file.sizeBytes),
           clash: "skip",
           state: "idle",
         }),
@@ -259,8 +288,12 @@ export function MarkdownImportDialog({
         if (MARKDOWN_NAME.test(file.name)) markdown.push(file);
         else skipped.push(`Skipped ${file.name}: only .md files can be imported`);
       }
-      const picked: PickedMarkdown[] = [];
-      for (const file of markdown) picked.push({ name: file.name, text: await readText(file) });
+      const picked: PickedFile[] = [];
+      for (const file of markdown) {
+        // A file over the limit is never read into memory.
+        if (file.size > MAX_IMPORT_BYTES) picked.push({ name: file.name, sizeBytes: file.size });
+        else picked.push({ name: file.name, text: await readText(file) });
+      }
       addInspected(picked, skipped);
     },
     [addInspected],
@@ -272,6 +305,7 @@ export function MarkdownImportDialog({
       if (event.type === "hover") return setOver(true);
       if (event.type === "leave") return setOver(false);
       setOver(false);
+      if (busyNow.current) return;
       const rect = zone.current?.getBoundingClientRect();
       if (event.position !== undefined && rect !== undefined && rect.width > 0) {
         const ratio = window.devicePixelRatio || 1;
@@ -324,7 +358,7 @@ export function MarkdownImportDialog({
         await onImportFile({
           entryId: entry.entryId,
           scopeKey: destination.scopeKey,
-          ...(folderId === "" ? {} : { folderId }),
+          ...(folder === "" ? {} : { folderId: folder }),
           fileName: file.fileName,
           content: file.content,
           fields: importFields(file, { applyStatusAndTags: applyMeta }),
@@ -380,6 +414,7 @@ export function MarkdownImportDialog({
         <button
           ref={zone}
           type="button"
+          disabled={busy}
           {...stylex.props(styles.zone, over && styles.zoneOver, !online && styles.zoneOff)}
           onClick={() => input.current?.click()}
           onDragOver={(event) => {
@@ -390,6 +425,7 @@ export function MarkdownImportDialog({
           onDrop={(event) => {
             event.preventDefault();
             setOver(false);
+            if (busy) return;
             void addFiles(Array.from(event.dataTransfer?.files ?? []));
           }}
         >
@@ -450,6 +486,7 @@ export function MarkdownImportDialog({
                         <label>
                           <input
                             type="radio"
+                            disabled={busy}
                             name={`clash-${entry.entryId}`}
                             checked={entry.clash === "new"}
                             onChange={() =>
@@ -465,6 +502,7 @@ export function MarkdownImportDialog({
                         <label>
                           <input
                             type="radio"
+                            disabled={busy}
                             name={`clash-${entry.entryId}`}
                             checked={entry.clash === "skip"}
                             onChange={() =>
@@ -529,6 +567,7 @@ export function MarkdownImportDialog({
                 <NativeSelect
                   aria-label="Destination"
                   value={destination.scopeKey}
+                  disabled={busy}
                   onChange={(event) => {
                     setScopeKey(event.target.value);
                     setFolderId("");
@@ -546,7 +585,8 @@ export function MarkdownImportDialog({
                   <span {...stylex.props(styles.label)}>Folder</span>
                   <NativeSelect
                     aria-label="Folder"
-                    value={folderId}
+                    value={folder}
+                    disabled={busy}
                     onChange={(event) => setFolderId(event.target.value)}
                   >
                     <option value="">No folder</option>
@@ -567,6 +607,7 @@ export function MarkdownImportDialog({
             <input
               type="checkbox"
               checked={applyMeta}
+              disabled={busy}
               onChange={(event) => setApplyMeta(event.target.checked)}
             />{" "}
             Apply status and tags from the frontmatter (the title always applies; id and key never

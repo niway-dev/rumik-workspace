@@ -95,4 +95,30 @@ describe("docs:createDocWithBody (the .md import write)", () => {
     expect(again.docId).toBe(first.docId);
     expect(again.bodyRev).toBe(1);
   });
+
+  it("creates in the workspace scope as an ordinary member", async () => {
+    const x = await setup();
+    const created = await x.create(x.bob, "ws");
+    const got = await x.alice.query(api.docs.getDoc, { ...x.w, docId: created.docId });
+    expect(got).toMatchObject({ title: "Imported" });
+  });
+
+  it("refuses another member's private draft and leaves no document", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    await expect(x.create(x.bob, x.draft, {}, docId)).rejects.toMatchObject(code("FORBIDDEN"));
+    expect(await x.alice.query(api.docs.getDoc, { ...x.w, docId })).toBeNull();
+  });
+
+  it("refuses a folder that belongs to another scope", async () => {
+    const x = await setup();
+    const folderId = newLogicalId();
+    await x.alice.mutation(api.docFolders.createDocFolder, {
+      ...x.op(),
+      folderId,
+      scopeKey: x.draft,
+      name: "Mine",
+    });
+    await expect(x.create(x.alice, x.team, { folderId })).rejects.toMatchObject(code("VALIDATION"));
+  });
 });

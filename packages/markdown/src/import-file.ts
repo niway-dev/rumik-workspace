@@ -62,6 +62,7 @@ const CONSTRUCT_LABEL: Record<string, string> = {
   emptyLink: "a link with no text",
   tooLarge: "a file over the size limit",
   binary: "binary content",
+  invalidUtf8: "text that is not valid UTF-8",
 };
 
 function describeConstruct(construct: string): string {
@@ -118,6 +119,21 @@ function stem(fileName: string): string {
   return name === "" ? "Untitled" : name;
 }
 
+/** At most `MAX_TITLE_LENGTH` UTF-16 units, as the server counts, never splitting a character. */
+function truncateTitle(title: string): string {
+  let out = "";
+  for (const character of title) {
+    if (out.length + character.length > MAX_TITLE_LENGTH) break;
+    out += character;
+  }
+  return out.trim();
+}
+
+/** A file whose size is known to pass the limit, so its text is never read. */
+export function tooLargeInspection(fileName: string, sizeBytes: number): MarkdownImportBlocked {
+  return blocked(fileName, sizeBytes, "", "tooLarge", 1);
+}
+
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
 /**
@@ -130,6 +146,8 @@ export function inspectMarkdownFile(fileName: string, text: string): MarkdownImp
   const sizeBytes = byteLength(text);
   if (sizeBytes > MAX_IMPORT_BYTES) return blocked(fileName, sizeBytes, "", "tooLarge", 1);
   if (text.includes("\u0000")) return blocked(fileName, sizeBytes, text, "binary", 1);
+  // A reader replaces bytes that are not UTF-8 with U+FFFD, so one means the file was not text.
+  if (text.includes("\u{fffd}")) return blocked(fileName, sizeBytes, text, "invalidUtf8", 1);
   try {
     const { frontmatter: rawFrontmatter, content } = markdownToProsemirror(text);
     const { fields, extra } = parseDocFrontmatter(rawFrontmatter);
@@ -147,7 +165,7 @@ export function inspectMarkdownFile(fileName: string, text: string): MarkdownImp
       title = stem(fileName);
       titleSource = "fileName";
     }
-    title = Array.from(title).slice(0, MAX_TITLE_LENGTH).join("").trim();
+    title = truncateTitle(title);
     if (byteLength(JSON.stringify(content)) > MAX_IMPORT_BYTES) {
       return blocked(fileName, sizeBytes, "", "tooLarge", 1);
     }

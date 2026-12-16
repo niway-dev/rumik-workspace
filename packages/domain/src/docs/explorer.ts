@@ -316,7 +316,7 @@ export function specDocCandidates(input: {
 /** One place a `.md` import can write: the structural shape of the web-ui `ImportDestination`. */
 export type ImportDestinationView = {
   scopeKey: string;
-  kind: "drafts" | "team";
+  kind: "drafts" | "workspace" | "team";
   label: string;
   folders: { id: string; label: string }[];
   existingTitles: string[];
@@ -340,8 +340,8 @@ function collect(
 
 /**
  * Where a `.md` import may write, from the explorer sections: the member's private drafts first (the
- * default), then each team they belong to (named by `teams`, else by the section title). `WORKSPACE` is left out (writing `ws` is a governance
- * call the explorer cannot see) and so are shared sections (read-only shells). Each destination
+ * default), then the workspace (any active member writes `ws` docs), then each team they belong to (named by
+ * `teams`, else by the section title). Shared sections are left out (read-only shells). Each destination
  * carries its folders (by path) and the titles already there, for the same-title choice.
  */
 export function buildImportDestinations(
@@ -350,7 +350,7 @@ export function buildImportDestinations(
 ): ImportDestinationView[] {
   const make = (
     section: ExplorerSection,
-    kind: "drafts" | "team",
+    kind: "drafts" | "workspace" | "team",
     label: string,
   ): ImportDestinationView => {
     const out = { folders: [] as { id: string; label: string }[], titles: [] as string[] };
@@ -364,9 +364,11 @@ export function buildImportDestinations(
     };
   };
   const drafts = sections.filter((section) => section.kind === "drafts");
+  const workspace = sections.filter((section) => section.kind === "workspace");
   const teamSections = sections.filter((section) => section.kind === "team");
   return [
     ...drafts.map((section) => make(section, "drafts", "Drafts")),
+    ...workspace.map((section) => make(section, "workspace", "Workspace")),
     ...teamSections.map((section) =>
       make(
         section,

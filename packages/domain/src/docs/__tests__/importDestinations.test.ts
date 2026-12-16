@@ -49,21 +49,22 @@ const sections: ExplorerSection[] = [
 ];
 
 describe("buildImportDestinations", () => {
-  it("puts private drafts first, then each team; never the workspace or shared sections", () => {
+  it("puts private drafts first, then the workspace and each team; never shared sections", () => {
     const result = buildImportDestinations(sections);
     expect(result.map((item) => [item.scopeKey, item.kind, item.label])).toEqual([
       ["user:me", "drafts", "Drafts"],
+      ["ws", "workspace", "Workspace"],
       ["team:dev", "team", "DEV"],
     ]);
   });
 
   it("names a team by its name when the teams are given", () => {
     const named = buildImportDestinations(sections, [{ id: "dev", name: "Dev" }]);
-    expect(named[1]!.label).toBe("Dev");
+    expect(named[2]!.label).toBe("Dev");
   });
 
   it("lists a team's folders by path and its document titles at any depth", () => {
-    const team = buildImportDestinations(sections)[1]!;
+    const team = buildImportDestinations(sections)[2]!;
     expect(team.folders).toEqual([
       { id: "f1", label: "Specs" },
       { id: "f2", label: "Specs / Draft" },

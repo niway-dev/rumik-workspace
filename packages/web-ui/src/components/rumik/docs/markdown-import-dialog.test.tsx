@@ -190,4 +190,74 @@ describe("MarkdownImportDialog", () => {
     unmount();
     expect(unsubscribe).toHaveBeenCalled();
   });
+
+  it("reopens on private drafts with an empty list", async () => {
+    const x = setup();
+    await x.pick(good("One"));
+    fireEvent.change(await screen.findByLabelText("Destination"), {
+      target: { value: "team:dev" },
+    });
+    x.rerender(
+      <MarkdownImportDialog
+        open={false}
+        onOpenChange={() => undefined}
+        destinations={destinations}
+        online
+        onImportFile={x.onImportFile}
+      />,
+    );
+    x.rerender(
+      <MarkdownImportDialog
+        open
+        onOpenChange={() => undefined}
+        destinations={destinations}
+        online
+        onImportFile={x.onImportFile}
+      />,
+    );
+    expect(screen.queryByRole("listitem")).toBeNull();
+    expect((screen.getByLabelText("Destination") as HTMLSelectElement).value).toBe("user:me");
+  });
+
+  it("never sends a folder that the destination no longer has", async () => {
+    const x = setup();
+    await x.pick(good("One"));
+    fireEvent.change(await screen.findByLabelText("Destination"), {
+      target: { value: "team:dev" },
+    });
+    fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "f1" } });
+    const withoutFolder: ImportDestination[] = [{ ...destinations[1]!, folders: [] }];
+    x.rerender(
+      <MarkdownImportDialog
+        open
+        onOpenChange={() => undefined}
+        destinations={withoutFolder}
+        online
+        onImportFile={x.onImportFile}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Publish 1 to Dev" }));
+    await waitFor(() => expect(x.onImportFile).toHaveBeenCalledTimes(1));
+    expect(x.onImportFile.mock.calls[0]?.[0]).not.toHaveProperty("folderId");
+  });
+
+  it("blocks a file over the limit without reading it", async () => {
+    const x = setup();
+    const huge = good("Huge");
+    Object.defineProperty(huge, "size", { value: 600 * 1024 });
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    await x.pick(huge);
+    const row = await screen.findByRole("listitem", { name: /Huge\.md/ });
+    expect(within(row).getByText(/tooLarge/)).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("holds at most 20 files in total across picks", async () => {
+    const x = setup();
+    await x.pick(...Array.from({ length: 15 }, (_, index) => good(`A${index}`)));
+    await screen.findAllByRole("listitem");
+    await x.pick(...Array.from({ length: 10 }, (_, index) => good(`B${index}`)));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(20));
+    expect(screen.getAllByText(/too many files/)).toHaveLength(5);
+  });
 });

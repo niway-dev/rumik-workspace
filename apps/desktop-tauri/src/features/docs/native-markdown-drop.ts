@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import type { NativeDropEvent } from "@rumik/web-ui";
-import { events } from "@/bindings";
+import { commands, events } from "@/bindings";
 
 /**
  * The OS file drop of the Rust core, as the import dialog's `NativeDropEvent`. Rust reads the
@@ -12,6 +12,10 @@ export function subscribeMarkdownDrop(handler: (event: NativeDropEvent) => void)
   if (!isTauri()) return () => {};
   // A stop that arrives before the listener is registered must still win.
   let live = true;
+  // Rust reads dropped files only while the import dialog is listening.
+  void commands.markdownDropArm(true).catch((error: unknown) => {
+    console.error("could not arm the native file drop", error);
+  });
   const unlisten = events.markdownDrop.listen(({ payload }) => {
     if (!live) return;
     if (payload.phase === "hover") handler({ type: "hover" });
@@ -30,6 +34,7 @@ export function subscribeMarkdownDrop(handler: (event: NativeDropEvent) => void)
   });
   return () => {
     live = false;
+    void commands.markdownDropArm(false).catch(() => {});
     void unlisten.then(
       (stop) => stop(),
       () => {},

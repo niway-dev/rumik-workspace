@@ -61,6 +61,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_set_config,
             ade::ade_run,
             window::hide_main_window,
+            markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
             deep_link::open_external_url,
         ])

@@ -161,6 +161,8 @@ export const commands = {
    *  button does too; the renderer calls it when the last tab is closed.
    */
   hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+  /**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
+  markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
   /**
    *  Drain the `rumik://` URLs received before the renderer was listening (a cold launch from a
    *  browser redirect). Each URL is returned once.
