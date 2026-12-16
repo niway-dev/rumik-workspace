@@ -6,6 +6,7 @@ import { appendOperationWith, type Access } from "../lib/guard";
 import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
+import { saveBody } from "./children";
 import { loadFolder, requireDocScope } from "./docFolders";
 import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
@@ -151,6 +152,33 @@ export async function createDoc(
   requireLogicalId(input.operationId, "operationId");
   requireLogicalId(input.docId, "docId");
   return await applyDocCreate(ctx, access, input, operationMeta(access, input.operationId));
+}
+
+/**
+ * The `.md` import write: the document and its first body revision in one mutation. Convex rolls a
+ * mutation back whole, so a refused body (not a ProseMirror document, over the size cap) never
+ * leaves an empty document behind, and a retry of the same two operation ids replays both writes.
+ */
+export async function createDocWithBody(
+  ctx: WriteCtx,
+  access: Access,
+  input: DocCreateInput & { operationId: string; bodyOperationId: string; content: unknown },
+): Promise<{ docId: string; number: number; key: string; rev: number; bodyRev: number }> {
+  const { bodyOperationId, content, ...fields } = input;
+  if (bodyOperationId === input.operationId) {
+    throw appError("VALIDATION", "bodyOperationId must differ from operationId", {
+      field: "bodyOperationId",
+    });
+  }
+  const created = await createDoc(ctx, access, fields);
+  const { rev: bodyRev } = await saveBody(ctx, access, {
+    operationId: bodyOperationId,
+    rootKind: "doc",
+    rootId: created.docId,
+    baseRev: 0,
+    content,
+  });
+  return { ...created, bodyRev };
 }
 
 export async function applyDocCreate(
