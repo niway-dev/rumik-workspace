@@ -57,7 +57,7 @@ export type ComposerDescriptionEditorProps = {
 /**
  * The description field of the new-issue modal: a borderless Markdown editor, controlled only in
  * what it reports (`onChange`). It has no save of its own and no block handles or `/` menu; the
- * dialog sends the document with the create. Cmd/Ctrl+Enter is left to the dialog and Esc is not
+ * dialog sends the document with the create. Cmd/Ctrl+Enter is taken by the dialog in the capture phase and Esc is not
  * taken, so the modal's keys work from inside the editor.
  */
 export function ComposerDescriptionEditor({
