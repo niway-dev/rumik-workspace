@@ -1,6 +1,6 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import { statusForCode } from "../convex/lib/agentTransport";
 import { errorData, errorMessage } from "../convex/lib/errors";
 import {
@@ -248,5 +248,216 @@ describe("trial sandbox (TRIAL_SANDBOX_MODE=true)", () => {
 
     vi.stubEnv("TRIAL_ALLOW_AGENT_KEYS", "true");
     await x.olivia.mutation(api.agents.mintAgentKey, { ...x.w, agentId, scopes: ["read"] });
+  });
+});
+
+describe("per-workspace quota overrides (workspaceQuotas)", () => {
+  it("overrides agent keys, members, issues, and docs for one workspace while keeping others capped", async () => {
+    const x = await setup(); // Olivia's workspace "rumik" (4 active members)
+    const erin = x.t.withIdentity(identityFor("erin@example.com"));
+    const other = await erin.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other-ws",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Erin",
+      firstTeam: { name: "Core", key: "COR" },
+    });
+    const otherTeamId = await x.t.run(async (ctx) => {
+      const team = await ctx.db
+        .query("teams")
+        .withIndex("by_ws_key", (q) => q.eq("workspaceId", other.workspaceId).eq("key", "COR"))
+        .first();
+      return team!.id;
+    });
+
+    trialOn({
+      TRIAL_MAX_MEMBERS_PER_WORKSPACE: "4",
+      TRIAL_MAX_ISSUES_PER_WORKSPACE: "1",
+      TRIAL_MAX_DOCS_PER_WORKSPACE: "1",
+    });
+
+    // Global defaults block agent keys and cap issues/docs/members on both workspaces.
+    await expect(
+      x.olivia.mutation(api.agents.createAgent, { ...x.w, name: "Blocked" }),
+    ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+    await expect(x.invite("dave@example.com")).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+
+    // Grant per-workspace overrides to "rumik" by slug (operator internalMutation).
+    const applied = await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceSlug: "rumik",
+      maxMembers: 6,
+      maxIssues: 3,
+      maxDocs: 2,
+      allowAgentKeys: true,
+      note: "early access dev team",
+    });
+    expect(applied).toMatchObject({
+      workspaceId: x.s.workspaceId,
+      maxMembers: 6,
+      maxIssues: 3,
+      maxDocs: 2,
+      allowAgentKeys: true,
+      note: "early access dev team",
+    });
+
+    // Overridden workspace can create agents, mint keys, invite & accept members, and create up to its raised caps.
+    const { agentId } = await x.olivia.mutation(api.agents.createAgent, { ...x.w, name: "Bot" });
+    await x.olivia.mutation(api.agents.mintAgentKey, { ...x.w, agentId, scopes: ["read"] });
+
+    const inv = await x.invite("dave@example.com");
+    await x.t
+      .withIdentity(identityFor("dave@example.com"))
+      .mutation(api.invitations.acceptInvitation, { token: inv.token });
+    // Reactivating a suspended member also respects the override (5 active -> suspend -> 4 active -> reactivate -> 5 <= 6).
+    await x.olivia.mutation(api.members.suspendMember, { ...x.w, memberId: x.s.alice.memberId });
+    await x.olivia.mutation(api.members.reactivateMember, { ...x.w, memberId: x.s.alice.memberId });
+
+    await x.createIssue();
+    await x.createIssue();
+    await x.createIssue();
+    await expect(x.createIssue()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+
+    await x.createDoc();
+    await x.createDoc();
+    await expect(x.createDoc()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+
+    // The other workspace remains safely capped by global defaults.
+    await expect(
+      erin.mutation(api.agents.createAgent, { workspaceId: other.workspaceId, name: "No" }),
+    ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+    await erin.mutation(api.issues.createIssue, {
+      workspaceId: other.workspaceId,
+      operationId: newLogicalId(),
+      issueId: newLogicalId(),
+      teamId: otherTeamId,
+      title: "First",
+    });
+    await expect(
+      erin.mutation(api.issues.createIssue, {
+        workspaceId: other.workspaceId,
+        operationId: newLogicalId(),
+        issueId: newLogicalId(),
+        teamId: otherTeamId,
+        title: "Second",
+      }),
+    ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
+  it("supports partial updates, clearing single fields with null, and clearWorkspaceQuota", async () => {
+    const x = await setup();
+    trialOn({ TRIAL_MAX_ISSUES_PER_WORKSPACE: "1" });
+
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      maxIssues: 5,
+      allowAgentKeys: true,
+    });
+    // Partial update keeps maxIssues intact while turning off allowAgentKeys override.
+    const updated = await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      allowAgentKeys: null,
+    });
+    expect(updated).toMatchObject({ workspaceId: x.s.workspaceId, maxIssues: 5 });
+    expect(updated?.allowAgentKeys).toBeUndefined();
+
+    // Agent keys are back to global default (blocked), while issues still use override (5).
+    await expect(
+      x.olivia.mutation(api.agents.createAgent, { ...x.w, name: "Blocked" }),
+    ).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+    await x.createIssue();
+    await x.createIssue();
+
+    // Clearing the whole override deletes the row and restores global cap (1).
+    const cleared = await x.t.mutation(internal.workspaces.clearWorkspaceQuota, {
+      workspaceSlug: "rumik",
+    });
+    expect(cleared).toEqual({ workspaceId: x.s.workspaceId, cleared: true });
+    await expect(x.createIssue()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+
+    // Second clear is idempotent.
+    expect(
+      await x.t.mutation(internal.workspaces.clearWorkspaceQuota, {
+        workspaceId: x.s.workspaceId,
+      }),
+    ).toEqual({ workspaceId: x.s.workspaceId, cleared: false });
+  });
+
+  it("removes the workspaceQuotas row when all override fields are cleared with null", async () => {
+    const x = await setup();
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      allowAgentKeys: true,
+    });
+    const cleared = await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      allowAgentKeys: null,
+    });
+    expect(cleared).toBeNull();
+    const rows = await x.t.run((ctx) => ctx.db.query("workspaceQuotas").collect());
+    expect(rows).toEqual([]);
+  });
+
+  it("validates workspace target and positive integer bounds fail-closed", async () => {
+    const x = await setup();
+    await expect(
+      x.t.mutation(internal.workspaces.setWorkspaceQuota, { allowAgentKeys: true }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    await expect(
+      x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+        workspaceSlug: "does-not-exist",
+        allowAgentKeys: true,
+      }),
+    ).rejects.toMatchObject(code("NOT_FOUND"));
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+          workspaceId: x.s.workspaceId,
+          maxIssues: bad,
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
+  });
+
+  it("fails closed if a stored workspaceQuotas row holds a non-positive cap", async () => {
+    const x = await setup();
+    trialOn({ TRIAL_MAX_ISSUES_PER_WORKSPACE: "1" });
+    await x.t.run((ctx) =>
+      ctx.db.insert("workspaceQuotas", {
+        workspaceId: x.s.workspaceId,
+        maxIssues: 0,
+        updatedAt: Date.now(),
+      }),
+    );
+    await x.createIssue();
+    await expect(x.createIssue()).rejects.toMatchObject(code("TRIAL_LIMIT_REACHED"));
+  });
+
+  it("denies workspaceQuotas reads and writes through the policy-wrapped ctx.db (serverOnly)", async () => {
+    const x = await setup();
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      allowAgentKeys: true,
+    });
+    const { buildGuardedCtx } = await import("../convex/lib/guard");
+    await x.t.run(async (ctx) => {
+      const guarded = await buildGuardedCtx(
+        ctx,
+        {
+          tokenIdentifier: x.s.olivia.identity.tokenIdentifier,
+          email: x.s.olivia.identity.email,
+          name: null,
+        },
+        x.s.workspaceId,
+      );
+      expect(await guarded.db.query("workspaceQuotas").collect()).toEqual([]);
+      await expect(
+        guarded.db.insert("workspaceQuotas", {
+          workspaceId: x.s.workspaceId,
+          allowAgentKeys: true,
+          updatedAt: Date.now(),
+        }),
+      ).rejects.toThrow();
+    });
   });
 });

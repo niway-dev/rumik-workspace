@@ -50,6 +50,17 @@ export default defineSchema({
     next: v.number(),
   }).index("by_ws", ["workspaceId"]),
 
+  // Operator-only per-workspace quota overrides (Rumik Cloud Early Access); serverOnly in `lib/policy.ts`.
+  workspaceQuotas: defineTable({
+    workspaceId: v.string(),
+    maxMembers: v.optional(v.number()),
+    maxIssues: v.optional(v.number()),
+    maxDocs: v.optional(v.number()),
+    allowAgentKeys: v.optional(v.boolean()),
+    note: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
   scopeSequences: defineTable({
     workspaceId: v.string(),
     scopeKey: v.string(),
