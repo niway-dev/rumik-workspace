@@ -159,6 +159,86 @@ describe("buildProdEnvPlan", () => {
   });
 });
 
+const GITHUB_APP_ENV = {
+  GITHUB_APP_ID: "12345",
+  GITHUB_APP_SLUG: "rumik-test",
+  GITHUB_APP_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nsecret-key-body\n-----END PRIVATE KEY-----",
+  GITHUB_APP_WEBHOOK_SECRET: "whsec-secret",
+  GITHUB_APP_CLIENT_ID: "Iv1.client",
+  GITHUB_APP_CLIENT_SECRET: "client-secret-value",
+};
+
+describe("buildProdEnvPlan: the GitHub integration", () => {
+  it("writes nothing for GitHub when none of its variables is set", () => {
+    const res = buildProdEnvPlan(BASE_ENV);
+    expect("desired" in res).toBe(true);
+    if (!("desired" in res)) return;
+    expect([...res.desired.keys()].filter((name) => /GITHUB|INSTANCE_OPERATOR/.test(name))).toEqual(
+      [],
+    );
+  });
+
+  it("writes a complete App with its encryption key first, then the flag and the operators", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      ...GITHUB_APP_ENV,
+      GITHUB_APP_ENCRYPTION_KEY: "enc-key",
+      GITHUB_APP_MANIFEST_SETUP_ENABLED: "TRUE",
+      INSTANCE_OPERATOR_EMAILS: "ops@rumik.dev",
+    });
+    expect("desired" in res).toBe(true);
+    if (!("desired" in res)) return;
+    const names = [...res.desired.keys()].filter((name) => /GITHUB|INSTANCE_OPERATOR/.test(name));
+    expect(names).toEqual([
+      "GITHUB_APP_ENCRYPTION_KEY",
+      "GITHUB_APP_ID",
+      "GITHUB_APP_SLUG",
+      "GITHUB_APP_PRIVATE_KEY",
+      "GITHUB_APP_WEBHOOK_SECRET",
+      "GITHUB_APP_CLIENT_ID",
+      "GITHUB_APP_CLIENT_SECRET",
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
+      "INSTANCE_OPERATOR_EMAILS",
+    ]);
+    expect(res.desired.get("GITHUB_APP_MANIFEST_SETUP_ENABLED")).toBe("true");
+    expect(res.notices.join(" ")).not.toContain("GITHUB_APP_ENCRYPTION_KEY");
+  });
+
+  it("warns when an App has no dedicated encryption key", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...GITHUB_APP_ENV });
+    expect("notices" in res && res.notices.join(" ")).toContain("GITHUB_APP_ENCRYPTION_KEY");
+  });
+
+  it("fails closed on a partial App, naming the missing variables and no value", () => {
+    const {
+      GITHUB_APP_CLIENT_SECRET: _a,
+      GITHUB_APP_WEBHOOK_SECRET: _b,
+      ...partial
+    } = GITHUB_APP_ENV;
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...partial });
+    expect("error" in res).toBe(true);
+    if (!("error" in res)) return;
+    expect(res.error).toContain("GITHUB_APP_WEBHOOK_SECRET");
+    expect(res.error).toContain("GITHUB_APP_CLIENT_SECRET");
+    expect(res.error).not.toContain("rumik-test");
+    expect(res.error).not.toContain("secret-key-body");
+  });
+
+  it("refuses a manifest flag that is not true or false", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, GITHUB_APP_MANIFEST_SETUP_ENABLED: "yes" });
+    expect("error" in res && res.error).toContain("GITHUB_APP_MANIFEST_SETUP_ENABLED");
+  });
+
+  it("lets the operator variables stand alone, with no App", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      GITHUB_APP_MANIFEST_SETUP_ENABLED: "false",
+      INSTANCE_OPERATOR_EMAILS: "ops@rumik.dev",
+    });
+    expect("desired" in res && res.desired.get("INSTANCE_OPERATOR_EMAILS")).toBe("ops@rumik.dev");
+  });
+});
+
 describe("parseEnvNames", () => {
   it("reads names from plain or dotenv-style lines and ignores blanks", () => {
     expect([...parseEnvNames("SITE_URL\n\nBETTER_AUTH_SECRET=\nexport X_1=v\n")]).toEqual([

@@ -23,10 +23,17 @@ name: Deploy to Production
 #   CF_EMAIL_API_TOKEN     required when EMAIL_PROVIDER=cloudflare (Email Sending: Edit)
 #   CF_ACCOUNT_ID          optional override if email uses a different CF account
 #   RESEND_API_KEY         required when EMAIL_PROVIDER=resend
+#   GH_APP_ID, GH_APP_SLUG, GH_APP_PRIVATE_KEY, GH_APP_WEBHOOK_SECRET, GH_APP_CLIENT_ID,
+#   GH_APP_CLIENT_SECRET   optional — the GitHub App; all six or none (a partial set fails the sync).
+#                          GitHub reserves the `GITHUB_` prefix for secret names, so they are named
+#                          `GH_APP_*` here and synced to Convex as `GITHUB_APP_*`
+#   GH_APP_ENCRYPTION_KEY  optional — encrypts GitHub tokens (defaults to BETTER_AUTH_SECRET)
 # GitHub Environment `production` variables (also accepted as secrets):
 #   EMAIL_PROVIDER         optional — `cloudflare` | `resend` | `none`
 #   MAIL_FROM              required when EMAIL_PROVIDER is `cloudflare` or `resend`
 #   MAIL_REPLY_TO          optional — Reply-To header (e.g. contacto@niway.dev)
+#   GH_APP_MANIFEST_SETUP_ENABLED      optional — `true` lets an instance operator create the App
+#   INSTANCE_OPERATOR_EMAILS           optional — comma-separated emails of the instance operators
 #   SITE_URL               optional override (defaults to repository var VITE_WEB_URL)
 # Repository variables:
 #   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
@@ -92,6 +99,15 @@ jobs:
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || vars.CF_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_EMAIL_API_TOKEN: ${{ secrets.CF_EMAIL_API_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GITHUB_APP_ID: ${{ secrets.GH_APP_ID }}
+          GITHUB_APP_SLUG: ${{ vars.GH_APP_SLUG || secrets.GH_APP_SLUG }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          GITHUB_APP_WEBHOOK_SECRET: ${{ secrets.GH_APP_WEBHOOK_SECRET }}
+          GITHUB_APP_CLIENT_ID: ${{ secrets.GH_APP_CLIENT_ID }}
+          GITHUB_APP_CLIENT_SECRET: ${{ secrets.GH_APP_CLIENT_SECRET }}
+          GITHUB_APP_ENCRYPTION_KEY: ${{ secrets.GH_APP_ENCRYPTION_KEY }}
+          GITHUB_APP_MANIFEST_SETUP_ENABLED: ${{ vars.GH_APP_MANIFEST_SETUP_ENABLED || secrets.GH_APP_MANIFEST_SETUP_ENABLED }}
+          INSTANCE_OPERATOR_EMAILS: ${{ vars.INSTANCE_OPERATOR_EMAILS || secrets.INSTANCE_OPERATOR_EMAILS }}
         run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions
