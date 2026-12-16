@@ -934,7 +934,7 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(row.nextRetryAt).toBeUndefined();
   });
 
-  it("redelivers a failed delivery once and never a 4xx one", async () => {
+  it("redelivers a failed delivery once and never a 4xx or 503 one", async () => {
     const h = await seed();
     const recent = new Date(Date.now() - 60_000).toISOString();
     world.deliveries = [
@@ -942,6 +942,7 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
       { id: 2, guid: "g-2", status_code: 0, delivered_at: recent },
       { id: 3, guid: "g-3", status_code: 422, delivered_at: recent },
       { id: 4, guid: "g-4", status_code: 200, delivered_at: recent },
+      { id: 5, guid: "g-5", status_code: 503, delivered_at: recent },
     ];
     await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
     expect(world.redelivered.sort()).toEqual([1, 2]);

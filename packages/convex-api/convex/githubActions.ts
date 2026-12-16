@@ -165,7 +165,12 @@ export const redeliverFailedDeliveries = internalAction({
           complete = true;
           break pages;
         }
-        if (delivery.status_code !== 0 && delivery.status_code < 500) continue;
+        if (
+          delivery.status_code === 503 ||
+          (delivery.status_code !== 0 && delivery.status_code < 500)
+        ) {
+          continue;
+        }
         if (redelivered >= MAX_REDELIVERIES_PER_RUN) break pages;
         const reserved = await ctx.runMutation(internal.githubInternal.reserveRedelivery, {
           deliveryGuid: delivery.guid,
