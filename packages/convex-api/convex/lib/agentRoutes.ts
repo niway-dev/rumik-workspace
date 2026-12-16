@@ -3,7 +3,9 @@ import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
 import { appError } from "./errors";
 import { requireKeyScope } from "../model/access";
-import type { Access } from "./guard";
+import type { AgentReadEnvelope } from "./agentGuard";
+import { shouldTouchAgentKey, type Access } from "./guard";
+import { emitMeterTag } from "./metering";
 import {
   errorResponse,
   okResponse,
@@ -15,7 +17,7 @@ import {
 export type AgentRouteScope = "any" | "read" | "drafts:write" | "publish" | "lease";
 export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
-type QueryRef = FunctionReference<"query", "internal">;
+type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
 type MutationRef = FunctionReference<"mutation", "internal">;
 
 export type AgentRouteDef = {
@@ -289,16 +291,20 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
       try {
         if (def.kind === "write") {
           const debit = await ctx.runMutation(internal.agentAuth.debitWrite, { keyHash });
+          emitMeterTag({ ws: debit.workspaceId, act: "agent", op: "http" });
           if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs);
           return okResponse(await ctx.runMutation(def.handler, args));
         }
-        const data = await ctx.runQuery(def.handler, args);
-        try {
-          await ctx.runMutation(internal.agentAuth.touchKey, { keyHash });
-        } catch {
-          // `lastUsedAt` is bookkeeping: a failed touch must not fail a read that succeeded.
+        const result = await ctx.runQuery(def.handler, args);
+        emitMeterTag({ ws: result._agentMeta.ws, act: "agent", op: "http" });
+        if (shouldTouchAgentKey(result._agentMeta.lastUsedAt, Date.now())) {
+          try {
+            await ctx.runMutation(internal.agentAuth.touchKey, { keyHash });
+          } catch {
+            // `lastUsedAt` is bookkeeping: a failed touch must not fail a read that succeeded.
+          }
         }
-        return okResponse(data);
+        return okResponse(result.data);
       } catch (error) {
         return errorResponse(error);
       }

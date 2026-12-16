@@ -2,6 +2,7 @@ import type { ScopeKey } from "@rumik/domain/scope";
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
 import { appendOperationWith } from "./lib/guard";
+import { emitMeterTag } from "./lib/metering";
 
 /**
  * The scheduled expiry of one lease, scheduled by a claim or a renewal at the holder's `expiresAt`.
@@ -13,6 +14,9 @@ export const expire = internalMutation({
   args: { leaseId: v.id("issueLeases"), tokenHash: v.string(), expiresAt: v.number() },
   handler: async (ctx, args): Promise<null> => {
     const row = await ctx.db.get(args.leaseId);
+    if (row !== null) {
+      emitMeterTag({ ws: row.workspaceId, act: "system", op: "job" });
+    }
     if (
       row === null ||
       row.archivedAt !== undefined ||

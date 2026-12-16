@@ -24,6 +24,7 @@ import {
   validateSteps,
 } from "./lib/docOt";
 import { appError } from "./lib/errors";
+import { emitMeterTag } from "./lib/metering";
 import {
   appendOperationWith,
   buildGuardedCtx,
@@ -468,6 +469,9 @@ export const materializeOt = internalMutation({
       .query("docs")
       .withIndex("by_logical_id", (q) => q.eq("id", docId))
       .first();
+    if (doc !== null) {
+      emitMeterTag({ ws: doc.workspaceId, act: "system", op: "job" });
+    }
     const session = doc?.otSession;
     if (doc === null || session === undefined || session.epoch !== otEpoch) return null;
     const now = Date.now();
