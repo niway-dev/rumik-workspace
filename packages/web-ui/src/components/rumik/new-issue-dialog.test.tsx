@@ -312,6 +312,38 @@ describe("NewIssueDialog description", () => {
     expect(onSubmit.mock.calls[0]![0].descriptionJson).not.toContain("hardBreak");
   });
 
+  it.each([
+    ["a task list", "- [[ ] todo"],
+    ["an empty task item", "- [[ ] todo{Enter}"],
+    ["an empty bullet", "- item{Enter}"],
+    ["a bullet list", "- item"],
+    ["an ordered list", "1. item"],
+    ["a code block", "```{Enter}code"],
+    ["a blockquote", "> quote"],
+  ])("Cmd+Enter submits from inside %s", async (name, typed) => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    await user.click(await description());
+    await user.keyboard(typed);
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const json = onSubmit.mock.calls[0]![0].descriptionJson as string;
+    expect(json).not.toContain("hardBreak");
+    if (name.includes("task")) expect(json).toContain("taskItem");
+  });
+
+  it("Cmd+Enter submits even when something inside the editor stops the keydown from bubbling", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    const editor = await description();
+    // A node view or a key handler that ends the event's trip must not take the shortcut with it.
+    editor.addEventListener("keydown", (event) => event.stopPropagation());
+    await user.click(editor);
+    await user.keyboard("- [[ ] todo");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
   it("Esc inside the editor closes the modal", async () => {
     const { user, onOpenChange } = setup();
     await user.click(await description());

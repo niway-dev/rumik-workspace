@@ -357,14 +357,17 @@ function NewIssueContent({
     titleRef.current?.focus();
   };
 
-  // Cmd/Ctrl+Enter submits from any field, including a picker's search box.
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  // Cmd/Ctrl+Enter submits from any field, including a picker's search box. It is read in the
+  // capture phase, before the editor's own keymaps (task item, list item, code block) or a node
+  // view can take the event, and ends there so the editor never adds a line break for it.
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (
       event.key === "Enter" &&
       (event.metaKey || event.ctrlKey) &&
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
+      event.stopPropagation();
       void submit();
     }
   };
@@ -415,7 +418,7 @@ function NewIssueContent({
     <DialogContent
       showCloseButton={false}
       style={[styles.content, expanded && styles.expanded]}
-      onKeyDown={onKeyDown}
+      onKeyDownCapture={onKeyDownCapture}
     >
       <div {...stylex.props(styles.header)}>
         <DialogTitle style={styles.crumbs}>
