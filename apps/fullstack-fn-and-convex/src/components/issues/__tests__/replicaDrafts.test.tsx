@@ -44,6 +44,10 @@ import { TeamIssues } from "../team-issues";
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 
 const USER_SCOPE = "user:m1";
@@ -135,6 +139,29 @@ describe("web private drafts through the replica (AC16)", () => {
 
     await screen.findByRole("switch", { name: "Draft mode" });
     expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
+  });
+
+  it("carries the description in the create op patch", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1)], USER_SCOPE);
+    const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("button", { name: /new issue/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Title"), "Sketch notes");
+    await user.click(within(dialog).getByRole("textbox", { name: "Description" }));
+    await user.keyboard("Draft body");
+    await user.click(within(dialog).getByRole("button", { name: "Add to draft" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    const append = (writes(engine) as WriteCall[])[1]!;
+    const patch = (append.args.op as { patch: Record<string, unknown> }).patch;
+    expect(patch).toMatchObject({ teamId: TEAM_ID, title: "Sketch notes" });
+    expect(JSON.parse(patch.descriptionJson as string).content[0].content[0].text).toBe(
+      "Draft body",
+    );
   });
 
   it("queues createChangeset, then the append, through the outbox with optimistic rows", async () => {

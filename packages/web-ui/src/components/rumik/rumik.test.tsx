@@ -304,6 +304,36 @@ describe("rejected draft writes", () => {
       }),
     ).toBe("title: Fix the importer\npriority: 2");
   });
+
+  it("typedText gives a rejected create's description back as plain text", () => {
+    const doc = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Steps" }] },
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "open it" }] }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(typedText({ args: { title: "Crash", descriptionJson: doc } })).toBe(
+      "title: Crash\ndescription: Steps\nopen it",
+    );
+    expect(typedText({ args: { op: { patch: { title: "Crash", descriptionJson: doc } } } })).toBe(
+      "title: Crash\ndescription: Steps\nopen it",
+    );
+    const long = JSON.stringify({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(2000) }] }],
+    });
+    expect(typedText({ args: { descriptionJson: long } }).length).toBeLessThan(700);
+    expect(typedText({ args: { descriptionJson: "not json" } })).toBe("description: not json");
+  });
 });
 
 describe("click and auxclick passthrough", () => {

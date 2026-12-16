@@ -615,6 +615,7 @@ export function TeamIssuesScreen({
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
             ...(values.projectId === null ? {} : { projectId: values.projectId }),
+            ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
           },
         });
       } catch (error) {
@@ -636,6 +637,7 @@ export function TeamIssuesScreen({
       labelIds: values.labelIds,
       ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
       ...(values.projectId === null ? {} : { projectId: values.projectId }),
+      ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
     };
     const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
     try {

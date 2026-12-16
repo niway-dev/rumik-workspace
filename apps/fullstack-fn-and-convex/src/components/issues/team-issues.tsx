@@ -305,6 +305,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         labelIds: values.labelIds,
         ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
         ...(values.projectId === null ? {} : { projectId: values.projectId }),
+        ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
       };
       const optimistic = buildCreateIssueRow(input, {
         now: Date.now(),
@@ -668,6 +669,7 @@ function TeamIssuesView({
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
             ...(values.projectId === null ? {} : { projectId: values.projectId }),
+            ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
           },
         });
         toast.success("Added to your private draft");
