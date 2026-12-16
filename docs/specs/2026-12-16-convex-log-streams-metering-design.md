@@ -453,46 +453,63 @@ Do **not** deploy production billing or publish prices until Spikes S1–S3 pass
 
 ---
 
-## 7. Small Backlog with Acceptance Criteria
+## Layers
 
-### Layer 1 — Core Foundation (Implemented in this PR)
+Each row is one stacked PR built sequentially in its own `cs-cook` thread (one thread per layer;
+dependent PRs stack via `gh stack`, never merged automatically; no external services deployed
+without explicit owner authorization).
 
-- **L1.1 Compact `<100`-byte correlation tag helper (`packages/convex-api/convex/lib/metering.ts`):**
-  - _AC:_ Pure `formatMeterTag` emits `{"_m":1,"ws":...,"act":...,"op":...}` strictly `< 100` UTF-8
-    bytes (`<= 99`); rejects empty/oversized `ws`; zero PII, zero `scopeKey`, zero DB ops; opt-in
-    via `METERING_LOG_STREAMS="true"`.
-- **L1.2 Wire emission into `guard.ts`, `agentGuard.ts`, `agentRoutes.ts`, `agentAuth.ts`, `leases.ts`, `docsCollab.ts`:**
-  - _AC:_ Every workspace-guarded query/mutation, agent HTTP/query/mutation/rate-limit/key-touch,
-    and workspace-scoped system job emits exactly one `<100`-byte tag when
-    `METERING_LOG_STREAMS="true"` and zero tags when unset; unauthenticated calls emit zero tags;
-    `tests/guardCoverage.test.ts`, `tests/functionClasses.test.ts`, and `tests/agentRoutes.test.ts`
-    all stay green.
-- **L1.3 Fix `agentRoutes.ts` read-path `touchKey` mutation amplification:**
-  - _AC:_ `agentQuery` returns internal `_agentMeta` (`ws`, `lastUsedAt` from the already-loaded
-    `agentKeys` row); `agentRoutes.ts` strips `_agentMeta` before HTTP output and invokes
-    `internal.agentAuth.touchKey` **only** when `lastUsedAt` is unset or `>= 60_000` ms old;
-    verified by unit tests proving repeated reads within 60 s invoke `touchKey` at most once (zero
-    redundant mutation calls) while refreshing after 60 s.
+| #      | Goal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Criteria  | Risk      | Depends on |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------- | ---------- |
+| **M1** | **Core correlation tags & agent read `touchKey` fix** _(shipped in PR #120)_: `convex/lib/metering.ts` (`<100` B opt-in tags via `METERING_LOG_STREAMS="true"`), wired into `guard.ts`, `agentGuard.ts`, `agentRoutes.ts`, `agentAuth.ts`, `leases.ts`, `docsCollab.ts`; throttle `touchKey` in `agentRoutes.ts` via `_agentMeta.lastUsedAt` and `shouldTouchAgentKey`.                                                                                                                                                                                                                                                                                                                       | AC1–AC4   | 🟢 Low    | `main`     |
+| **M2** | **Phase 0 metering benchmark & `<2%` egress gate CLI (`scripts/bench-metering-egress.ts`)**: reusable custom Log Stream webhook collector + JSONL analyzer verifying HMAC-SHA256, `console` ↔ `function_execution` `request_id` join rate (including cross-batch splits), `function.cached` accounting, uncompressed vs gzipped byte overhead, and pass/marginal/reopen `<2%` egress verdict across all 4 `docs/08` workload profiles; full unit tests wired into `bun run test:scripts`.                                                                                                                                                                                                     | AC5–AC8   | 🟢 Low    | M1         |
+| **M3** | **Commercial ingestion Worker + D1 `UsageBucket` + R2 raw archive (`ee/metering-worker`)**: standalone Cloudflare Worker outside the MIT core with Varlock `.env.schema` + `src/env.generated.ts`, constant-time HMAC-SHA256 verification, async gzipped R2 batch archival, normalized `function_execution` + `console` parser, `ingested_batches` idempotency, in-batch + `pending_correlations` (120 s TTL) `request_id` join, 5-min Cron flush to `__unattributed__`, batched D1 `usage_buckets_hourly` / `usage_buckets_daily` upserts, D1 SQL migrations, static MIT-boundary check (no `packages/*` or `apps/*` imports `ee/*`), and full Vitest suite with mock D1/R2. No live deploy. | AC9–AC15  | 🟡 Medium | M2         |
+| **M4** | **Resting DB storage census & monthly Convex invoice reconciliation (`packages/convex-api` + `ee/metering-worker`)**: opt-in read-only `meteringCensus:workspaceStorageSnapshot` internal query in Convex (zero write amplification, gated by `METERING_LOG_STREAMS="true"`) + monthly reconciliation engine in `ee/metering-worker` writing immutable `invoice_reconciliations` and `usage_reconciled_monthly` rows (`status: "final"`), `>10%` drift alerting, and authenticated read APIs (`GET /v1/workspaces/:wsId/usage` + `GET /v1/operator/summary` with `>$50/$100` isolation flags).                                                                                                | AC16–AC20 | 🟡 Medium | M3         |
+| **M5** | **Graceful degradation quotas & Usage UI (`packages/convex-api` + `apps/fullstack-fn-and-convex`)**: opt-in `convex/lib/usagePolicy.ts` (active ONLY when `USAGE_DEGRADATION_ENFORCED="true"`, zero writes on reads) implementing the 75% / 90% / 100% Tier 1 (agent write throttle 60→10/min, `429 Retry-After`, `reason: "quota"`) / Tier 2 (pause agent writes, `QUOTA_EXCEEDED`) ladder while guaranteeing human reads, full exports, and governance recovery stay always open; plus Settings → **Usage & Quotas** web screen clearly separating **Live Estimated Telemetry** from **Reconciled Monthly Usage** (hidden on BYOC/self-hosted when unconfigured).                           | AC21–AC26 | 🟠 High   | M4         |
 
-### Layer 2 — Phase 0 Validation Spikes (Next)
+Active execution order: **M1** (PR #120) → **M2** → **M3** → **M4** → **M5**.
 
-- **L2.1 Execute Spikes S1 & S2** on a Convex Pro staging deployment; record measured wire schema,
-  gzip ratio, cached-query behavior, and `<2%` egress gate result in this spec (and record approved
-  architectural decisions in `docs/architecture.md`).
-- **L2.2 Execute Spike S3** (2-week Niway dogfooding) to measure real workspace COGS and drift.
+---
 
-### Layer 3 — Commercial Control-Plane Ingestion & Reconciliation (Post-Spike Approval)
+## 8. Acceptance Criteria (`AC1`–`AC26`)
 
-- **L3.1 Cloudflare Worker webhook receiver** with HMAC-SHA256 verification, R2 raw gzip archive,
-  in-batch + `pending_correlations` `request_id` join, batch idempotency, and batched D1
-  `usage_buckets_hourly` upserts.
-- **L3.2 Daily resting storage census + monthly Convex invoice reconciliation job** producing
-  immutable `usage_reconciled_monthly` rows with `>10%` drift alerting.
+### Layer M1 — Core Foundation (PR #120)
 
-### Layer 4 — Customer & Operator Dashboards + Graceful Degradation
+- **AC1:** `formatMeterTag` produces `{"_m":1,"ws":...,"act":...,"op":...}` strictly `< 100` UTF-8 bytes (`<= 99`) for every valid `(act, op)` combination with a 36-char UUIDv7 `ws`, and rejects blank or oversized/multi-byte values that would reach `>= 100` bytes.
+- **AC2:** Emission is strictly opt-in (`METERING_LOG_STREAMS === "true"`), produces zero tags when unset or on unauthenticated calls, leaks zero PII / `scopeKey` / secrets, and adds zero extra DB writes on reads.
+- **AC3:** `agentRoutes.ts` strips `_agentMeta` before HTTP responses and invokes `internal.agentAuth.touchKey` at most once per `AGENT_KEY_TOUCH_INTERVAL_MS` (60 s) per key across rapid polling bursts; `debitWrite` skips redundant `agentKeys` lookups when fresh.
+- **AC4:** `tests/metering.test.ts`, `tests/guardCoverage.test.ts`, `tests/functionClasses.test.ts`, `tests/agentRoutes.test.ts`, and `bun run verify` are green.
 
-- **L4.1 Customer usage screen** (live estimated telemetry vs reconciled monthly invoice, 75%/90%
-  alerts, configurable spending limit) and **Operator COGS/margin dashboard** (margin per tenant,
-  isolation recommendations).
-- **L4.2 Graceful degradation policy enforcement** (Tier 1/Tier 2 soft caps on webhooks & agent
-  writes with always-open reads, full exports, and governance recovery).
+### Layer M2 — Phase 0 Benchmark & `<2%` Egress Gate CLI
+
+- **AC5:** `scripts/bench-metering-egress.ts` verifies `x-webhook-signature` (`sha256=<hex>` HMAC-SHA256 in constant time) on incoming Log Stream webhook batches and records both raw uncompressed bytes and gzip-compressed bytes per batch.
+- **AC6:** Analyzer correlates `console` meter tags (`_m === 1`) with `function_execution` events by `(deployment, request_id)` across both same-batch and cross-batch JSONL inputs, reporting join rate, unmatched `__unattributed__` ratio, and `function.cached` call separation.
+- **AC7:** Gate evaluator computes marginal Log Stream egress cost against all 4 `docs/08` profiles (Ligero, Normal, Intensivo, Agentes intensivos) for both uncompressed and gzipped delivery, outputting a deterministic `PASS` (`<2%`) / `MARGINAL` / `REOPEN` JSON + Markdown report.
+- **AC8:** Unit tests in `scripts/bench-metering-egress.test.ts` cover signature verification, field alias normalization (`database_read_bytes` / `database_io_read_bytes`), cross-batch correlation, cached queries, and gate verdicts; wired into `bun run test:scripts` and `bun run verify`.
+
+### Layer M3 — Commercial Ingestion Worker + D1 + R2 (`ee/metering-worker`)
+
+- **AC9:** `ee/metering-worker` lives cleanly outside MIT `packages/*` and `apps/*`, includes its own Varlock `.env.schema` + committed `src/env.generated.ts`, has zero `vars` in `wrangler.jsonc` and no `.dev.vars`, and passes Varlock env codegen/check.
+- **AC10:** A static boundary test enforces that no file under `packages/*` or `apps/*` imports from `ee/*` (preserving the MIT core invariant in `docs/architecture.md`).
+- **AC11:** `POST /ingest/convex-logs` rejects invalid/missing `x-webhook-signature` with `401` using constant-time HMAC-SHA256 verification and deduplicates retried batches via `ingested_batches(batch_hash)`.
+- **AC12:** Raw webhook batches are archived gzip-compressed to R2 under `logs/<deployment>/YYYY/MM/DD/HH/<batchHash>.ndjson.gz` via `ctx.waitUntil` without blocking the `200 OK` webhook acknowledgement.
+- **AC13:** Same-batch `console` + `function_execution` pairs aggregate in memory and upsert into D1 `usage_buckets_hourly` (and `usage_buckets_daily`) in one batched SQL transaction per webhook POST; cross-batch stragglers buffer in `pending_correlations` (120 s TTL) and join when their partner arrives.
+- **AC14:** Scheduled 5-minute Cron flushes expired unmatched `function_execution` rows from `pending_correlations` into `workspace_id = "__unattributed__"` and purges expired orphan `console` tags so the buffer stays bounded.
+- **AC15:** D1 SQL migrations (`ee/metering-worker/migrations/`) and Vitest suite verify all ingestion paths, cross-batch joins, replay idempotency, malformed payload resilience, and zero PII persisted in D1; `bun run verify` passes.
+
+### Layer M4 — Resting Storage Census & Monthly Invoice Reconciliation
+
+- **AC16:** `packages/convex-api/convex/meteringCensus.ts` exports an internal read-only `workspaceStorageSnapshot` query (never public, zero DB writes, gated by `METERING_LOG_STREAMS === "true"`) returning per-workspace row counts and approximate resting byte totals across `issues`, `docs`, `bodies`, `docRevisionBodies`, `comments`, and `operations` (with cursor/bounded pagination to stay well under Convex read limits).
+- **AC17:** `tests/guardCoverage.test.ts`, `tests/functionClasses.test.ts`, and `tests/modulePaths.test.ts` remain green with `meteringCensus.ts`.
+- **AC18:** `ee/metering-worker` implements `reconcileMonthlyInvoice` combining Convex invoice line items (`billed_calls`, `billed_db_io_bytes`, `billed_db_storage_bytes`, `billed_file_storage_bytes`, `billed_egress_bytes`, `billed_action_gb_seconds`), `usage_buckets_daily`, and resting storage census snapshots to produce immutable `usage_reconciled_monthly` rows (`status: "final"`, linked to `invoice_id`).
+- **AC19:** Reconciliation computes transparent per-resource allocation factors (`billed / attributed`), emits a structured `DRIFT_ALERT` whenever `|factor - 1.0| > 0.10`, and is idempotent per `(deployment, billing_month, invoice_id)`.
+- **AC20:** Authenticated read endpoints `GET /v1/workspaces/:wsId/usage` (returning separated `estimated` vs `reconciled` series) and `GET /v1/operator/summary` (returning per-workspace attributed COGS, gross margin estimate, and `investigate` `>$50` / `prioritize` `>$100` isolation flags) pass unit & contract tests.
+
+### Layer M5 — Graceful Degradation Quotas & Usage UI
+
+- **AC21:** `packages/convex-api/convex/lib/usagePolicy.ts` is strictly opt-in (`USAGE_DEGRADATION_ENFORCED === "true"`); when unset (BYOC / self-hosted / local dev), every check returns immediately with zero DB reads or writes.
+- **AC22:** A `serverOnly` `workspaceQuotas` table (updated only by an internal admin/sync mutation, never on reads) tracks each workspace's degradation tier (`normal | soft_cap | hard_cap`) and budget alert thresholds (`75%`, `90%`, `100%`).
+- **AC23:** At `soft_cap`, agent write rate limit tightens from 60 to 10 writes/min returning `429 RATE_LIMITED` with `Retry-After` and `data: { reason: "quota" }`; at `hard_cap`, agent writes (`drafts:write`, `publish`, `lease`) return a typed `QUOTA_EXCEEDED` error with actionable copy.
+- **AC24:** **Always-open invariant (tested explicitly):** even at `hard_cap`, every human read (`syncHeads`, `syncPull`, `bootstrapScope`, `fetchRoot`, `issues.*`, `docs.*`, `bodies.getBody`, `comments.list`), full export path, and governance mutation (`revokeAgentKey`, `updateWorkspace`, quota/plan management) succeeds without degradation.
+- **AC25:** Web Settings → **Usage & Quotas** screen (`apps/fullstack-fn-and-convex`) renders **Live Estimated Usage** separately from **Reconciled Monthly Invoices**, human vs agent breakdown, 75%/90%/100% status banners, and BYOC export link; hides cleanly when metering API is unconfigured.
+- **AC26:** Full `bun run verify` passes (including `guardCoverage`, `functionClasses`, `agentRoutes`, web build/type-check, and StyleX checks).
