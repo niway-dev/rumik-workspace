@@ -25,7 +25,7 @@ Rules that hold on this branch today.
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
   MIT code never imports commercial code. Convex's self-hosted backend has its own license
   (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
-  field of `package.json` (the boundary itself is a rule for reviewers; no `ee/` exists yet).
+  field of `package.json`, and `scripts/check-mit-boundary.ts` (run by `bun run verify` through `test:scripts`), which fails when a source file or `package.json` under `packages/` or `apps/` reaches `ee/`. The first commercial service is `ee/metering-worker` (the Convex Log Streams ingestion Worker).
   _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
   when:_ never for the core; the commercial pack's license is open.
 - **No mandatory Niway service:** the core runs on a self-hosted or customer-owned Convex

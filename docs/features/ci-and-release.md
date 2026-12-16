@@ -19,7 +19,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 
 ## How it works
 
-- Root `verify` runs lint, `oxfmt --check`, `env:check`, the package builds (`@rumik/*`), type-check and tests (`turbo run test` plus the Bun script tests in `scripts/`). The Lefthook pre-push runs it on every push.
+- Root `verify` runs lint, `oxfmt --check`, `env:check`, the package builds (`@rumik/*`), type-check and tests (`turbo run test` plus the Bun script tests in `scripts/`, which include the MIT-boundary check: no file under `packages/` or `apps/` imports `ee/`). The Lefthook pre-push runs it on every push.
 - `scripts/check-dependency-singletons.ts` (run by `test:scripts`, so by `verify`; also `bun run deps:check`) fails when a package that must be installed once (`react`, `react-dom`, their `@types`, `convex`, `convex-helpers`, `@convex-dev/*`, `better-auth`, `@sqlite.org/sqlite-wasm`, `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, the core `prosemirror-*` packages, `effect`, `use-intl`; `zod` and `vite` once per major) resolves to two versions in `bun.lock`, when a workspace lists one without `"catalog:"`, when a peer singleton lacks a root `overrides` pin equal to the catalog, or when a workflow pins its own `bun-version`.
 - The Bun version lives once, in the root `packageManager`; every workflow's `setup-bun` reads it with `bun-version-file: package.json`.
 - The desktop app adds `verify:rust` (cargo fmt, clippy with warnings denied, cargo test, then a stale-`bindings.ts` check). The pre-push runs it only when a push touches `apps/desktop-tauri/src-tauri/` or `packages/i18n/messages/` (the tray embeds them).

@@ -10,6 +10,7 @@ paths:
   - apps/fullstack-fn-and-convex/vite.config.ts
   - scripts/infisical.ts
   - scripts/env-check.ts
+  - ee/metering-worker/src/env.generated.ts
   - scripts/env-pull.ts
   - scripts/env-sync-convex.ts
   - scripts/env-sync-convex-prod.ts
@@ -20,7 +21,7 @@ paths:
 
 ## What it does
 
-Every variable a Cloudflare app reads is declared once, in a committed `.env.schema`: its type, whether it is required, and whether it is sensitive or public. Code reads typed values through a generated `ENV` object, sensitive values are redacted from logs and kept out of client bundles, and the same declaration drives delivery to the Worker in dev and on deploy. Today one app has a schema, `apps/fullstack-fn-and-convex`.
+Every variable a Cloudflare app reads is declared once, in a committed `.env.schema`: its type, whether it is required, and whether it is sensitive or public. Code reads typed values through a generated `ENV` object, sensitive values are redacted from logs and kept out of client bundles, and the same declaration drives delivery to the Worker in dev and on deploy. Today two have one: `apps/fullstack-fn-and-convex` and the commercial metering Worker `ee/metering-worker`.
 
 Every value, dev and prod, is kept in the Infisical project `rumik-workspace` (its id is in `.infisical.json`). Infisical `dev` feeds local development: `bun run setup` on a new machine writes each app's `.env` and copies the Convex server values to your dev deployment. Production values are not read from Infisical by any workflow; they were set by hand in the GitHub environment `production`, the repository variables and the Convex production deployment, and Infisical keeps the copy of record.
 
@@ -30,7 +31,7 @@ Every value, dev and prod, is kept in the Infisical project `rumik-workspace` (i
 - App code imports `src/env/server.ts` (re-exports `ENV`) or `src/env/client.ts`, which builds an object from explicit `ENV.X` reads so the Vite plugin inlines public values at build time.
 - `vite.config.ts` uses `varlockCloudflareVitePlugin` instead of `cloudflare()`. In dev it merges the resolved values into the worker's vars; `bun run deploy` runs `varlock-wrangler deploy`, which sends non-sensitive values as vars and sensitive ones as secrets. The production deploy workflow runs it.
 - Varlock reads the dotenv files next to `wrangler.jsonc`: `.env`, then `.env.local` (later wins), and `process.env` beats both. `bunfig.toml` sets `env = false` so Bun does not load them a second time.
-- `bun run env:check` (part of `verify`) runs each app's `env:generate` (`varlock codegen`, schema only, no values) and fails when the committed generated file is stale or untracked; it restores the file it checked.
+- `bun run env:check` (part of `verify`) runs each `apps/<name>` and `ee/<name>` schema's `env:generate` (`varlock codegen`, schema only, no values) and fails when the committed generated file is stale or untracked; it restores the file it checked. The commercial `ee/metering-worker` has its own schema (one sensitive item, `METERING_LOG_STREAM_SECRETS`, a JSON map of deployment to webhook secret) and reads it through `@varlock/cloudflare-integration/init`, the non-Vite entry. It is not in `env:pull` or Infisical yet: the owner provisions its value when the Worker is first deployed.
 - `bun run env:pull [--app=apps/<name>]` writes the app's `.env` from Infisical `dev`. `APP_TAGS` in `scripts/env-pull.ts` maps each app folder to its tag (`apps/fullstack-fn-and-convex` to `rumik-web`, `apps/desktop-tauri` to `rumik-desktop`); an app is pullable once it ships an `.env.schema` or `.env.example`. It exports that tag from each folder (`/public`, `/auth`, `/deploy`, `/signing`), then checks every key the contract file requires and fails naming the key and tag (`missing VITE_WEB_URL under tag rumik-desktop in Infisical dev.`). It writes atomically with mode 600, never touches `.env.local`, refuses `--env=prod`, and prints key names and counts only.
 - `bun run env:sync-convex` exports tag `rumik-api` from Infisical `dev` and, from `packages/convex-api`, runs `convex env get` and, when the value differs, `convex env set NAME --deployment dev` with the value on stdin. A second run reports every key unchanged. It refuses to run when `CONVEX_DEPLOY_KEY` is set or when `packages/convex-api/.env.local` does not name a `dev:` deployment.
 - `bun run setup` runs `env:pull` for every pullable app, then `env:sync-convex`. Every step runs, and each failure names its fix: `infisical login`, `npx convex login`, or `bun run --cwd packages/convex-api dev:setup`.

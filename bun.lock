@@ -132,6 +132,22 @@
         "wrangler": "catalog:",
       },
     },
+    "ee/metering-worker": {
+      "name": "@rumik/ee-metering-worker",
+      "version": "0.0.0",
+      "dependencies": {
+        "@varlock/cloudflare-integration": "catalog:",
+        "varlock": "catalog:",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "^4.20251213.0",
+        "@rumik/config": "workspace:*",
+        "@types/node": "^22.14.1",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+        "wrangler": "catalog:",
+      },
+    },
     "packages/application": {
       "name": "@rumik/application",
       "version": "1.0.0",
@@ -957,6 +973,8 @@
     "@rumik/convex-api": ["@rumik/convex-api@workspace:packages/convex-api"],
 
     "@rumik/domain": ["@rumik/domain@workspace:packages/domain"],
+
+    "@rumik/ee-metering-worker": ["@rumik/ee-metering-worker@workspace:ee/metering-worker"],
 
     "@rumik/i18n": ["@rumik/i18n@workspace:packages/i18n"],
 
