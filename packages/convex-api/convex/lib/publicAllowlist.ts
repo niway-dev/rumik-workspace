@@ -12,6 +12,8 @@ export const PUBLIC_ALLOWLIST: Record<string, string> = {
     "called by a user who is not yet a member, so it cannot use the workspace guard; the token holder sees the workspace name, the role, the inviter's display name, an email hint and an expired flag, never the full email or any id",
   "invitations:acceptInvitation":
     "creates the membership, so no member row exists yet; identity binds to the invited email",
+  "attachments:finalize":
+    "an action with no database: it checks the verified identity, and its first step, the guarded internal query `attachments:checkUpload`, resolves membership and write access before any file is read",
   "workspaces:createWorkspace":
     "identity-only: creates a workspace the caller does not belong to yet",
   "workspaces:listMyWorkspaces":

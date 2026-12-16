@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { authComponent, createAuth } from "../convex/auth";
 import http from "../convex/http";
 import { AGENT_ROUTES, type AgentRouteDef } from "../convex/lib/agentRoutes";
+import { FILE_ROUTES, type FileRouteDef } from "../convex/lib/fileRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
 import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
 import { seedAgent } from "./agentHelpers";
@@ -41,6 +42,7 @@ const TRANSPORT_FILES = [
   "lib/agentRoutes.ts",
   "lib/agentGuard.ts",
   "lib/githubRoutes.ts",
+  "lib/fileRoutes.ts",
 ];
 
 describe("AC6: no auth context in the agent transport", () => {
@@ -94,10 +96,12 @@ export function unregisteredRoutes(
   baseline: ReadonlySet<string>,
   table: readonly Pick<AgentRouteDef, "name">[],
   githubTable: readonly { method: string; path: string }[] = [],
+  files: readonly Pick<FileRouteDef, "method" | "pathPrefix">[] = [],
 ): string[] {
   const known = new Set([
     ...table.map((route) => `POST /agent/v1/${route.name}`),
     ...githubTable.map((route) => `${route.method} ${route.path}`),
+    ...files.map((route) => `${route.method} ${route.pathPrefix}*`),
   ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
@@ -135,11 +139,18 @@ describe("AC7: the route table", () => {
   ) as Record<string, Record<string, unknown>>;
   const mods = Object.fromEntries(Object.entries(loaded).map(([k, v]) => [moduleOf(k), v]));
 
-  it("registers only Better Auth routes and AGENT_ROUTES entries", () => {
+  it("registers only Better Auth routes, AGENT_ROUTES and FILE_ROUTES entries", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
     const routes = http.getRoutes();
-    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES, GITHUB_ROUTES)).toEqual([]);
+    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES)).toEqual(
+      [],
+    );
+    for (const route of FILE_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.pathPrefix}*`,
+      );
+    }
     for (const route of GITHUB_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
         `${route.method} ${route.path}`,
@@ -183,6 +194,23 @@ describe("AC7: the route table", () => {
         table,
       ),
     ).toEqual(["POST /agent/v1/issues.nuke", "GET /agent/v1/agent.whoami", "GET /debug"]);
+  });
+
+  it("the checker accepts a FILE_ROUTES entry and flags another file route", () => {
+    const files = [{ method: "GET" as const, pathPrefix: "/files/v1/" }];
+    expect(
+      unregisteredRoutes(
+        [
+          ["/files/v1/*", "GET"],
+          ["/files/v1/*", "POST"],
+          ["/files/v2/*", "GET"],
+        ],
+        new Set(),
+        [],
+        [],
+        files,
+      ),
+    ).toEqual(["POST /files/v1/*", "GET /files/v2/*"]);
   });
 
   it("has unique names and handlers, and each handler is the one it names", () => {

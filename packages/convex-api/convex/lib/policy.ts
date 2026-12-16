@@ -121,6 +121,9 @@ function allowDraftWrite(
   return true;
 }
 
+const isUploader = (a: Access, uploadedBy: Actor): boolean =>
+  uploadedBy.kind === a.actor.kind && uploadedBy.id === a.actor.id;
+
 const isUserScope = (scope: string): boolean => parseOrNull(scope)?.kind === "user";
 
 /** `scoped` write rule for a table only a member writes (`reason: "agent"` for an agent). */
@@ -403,6 +406,38 @@ export const policy: Policy = {
         "No write access to the source scope",
       ),
   },
+  // An image of an issue body. A `pending` row (uploaded, not yet named by a saved body) is its
+  // uploader's alone; an `attached` or `orphaned` row follows its root like a child. It is not mode
+  // `child` because a pending row may name an issue the modal has not created yet, and `child`
+  // denies every row whose root is missing.
+  attachments: {
+    mode: "asyncRule",
+    read: async (a, row, rawDb) => {
+      if (row.state === "pending") return isUploader(a, row.uploadedBy);
+      const root = await loadChildRoot(rawDb, row);
+      return root !== null && root.workspaceId === a.workspaceId && canRead(a, root.scopeKey);
+    },
+    insert: async (a, row, rawDb) => {
+      allow(
+        row.state === "pending" && isUploader(a, row.uploadedBy),
+        "An upload starts pending and belongs to its uploader",
+      );
+      // The model checked the team when the issue does not exist yet; an existing root decides here.
+      const root = await loadChildRoot(rawDb, row);
+      if (root !== null) await requireWrite(a, root);
+      return true;
+    },
+    modify: async (a, row, rawDb) => {
+      const root = await loadChildRoot(rawDb, row);
+      if (row.state === "pending") {
+        allow(isUploader(a, row.uploadedBy), "Only the uploader may change a pending upload");
+        if (root !== null) await requireWrite(a, root);
+        return true;
+      }
+      if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+      return await requireWrite(a, root);
+    },
+  },
   docRevisions: { mode: "child", rootTables: ["docs"] },
   docRevisionBodies: { mode: "child", rootTables: ["docs"] },
   docLinks: { mode: "child", rootTables: ["docs"] },
@@ -476,7 +511,7 @@ export const policy: Policy = {
 type ChildRow = { workspaceId: string; rootKind: "issue" | "doc"; rootId: string };
 
 /** The root of a child row, through the raw db (the wrapped one would hide an unreadable root). */
-async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
+export async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
   if (row.rootKind === "doc") {
     return await rawDb
       .query("docs")

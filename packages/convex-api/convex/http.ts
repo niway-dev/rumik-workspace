@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
 import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
+import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { authComponent, createAuth } from "./auth";
 
 const http = httpRouter();
@@ -16,5 +17,9 @@ for (const route of AGENT_ROUTES) agentRoute(http, route);
 // The GitHub integration: `POST /webhooks/github` (HMAC-authenticated) and the two setup callbacks
 // (authenticated by a single-use state). No CORS, no platform auth.
 for (const route of GITHUB_ROUTES) githubRoute(http, route);
+
+// The signed file route: `GET /files/v1/<attachmentId>?exp=…&sig=…`. No CORS (an `<img>` needs
+// none) and no platform auth: the HMAC signature is the credential, checked before any read.
+for (const route of FILE_ROUTES) fileRoute(http, route);
 
 export default http;

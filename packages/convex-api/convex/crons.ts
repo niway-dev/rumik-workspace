@@ -26,4 +26,13 @@ crons.daily(
   internal.githubInternal.pruneOldRecords,
 );
 
+// Attachment garbage: pending uploads over 24 hours, orphaned images over 30 days and unreferenced
+// files over 24 hours (`lib/attachmentGc.ts`).
+crons.daily(
+  "collect attachment garbage",
+  { hourUTC: 3, minuteUTC: 17 },
+  internal.attachments.collectGarbage,
+  {},
+);
+
 export default crons;

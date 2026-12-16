@@ -315,7 +315,7 @@ describe("buildGuardedCtx", () => {
         dbHasInsert: "insert" in g.db,
         sysHasInsert: "insert" in g.sys.db,
         teamMemberIds: (await g.db.query("teamMembers").collect()).map((r) => r.id),
-        sysKeys: Object.keys(g.sys),
+        sysKeys: Object.keys(g.sys).sort(),
       };
     });
 
@@ -323,7 +323,7 @@ describe("buildGuardedCtx", () => {
       dbHasInsert: false,
       sysHasInsert: false,
       teamMemberIds: [TEAM_MEMBER_ID],
-      sysKeys: ["db"],
+      sysKeys: ["db", "issueScope", "storageFile", "storageReferenced"],
     });
   });
 });
@@ -1054,7 +1054,7 @@ describe("wrappers at runtime", () => {
       // A real query ctx has a reader without `insert`, and `ctx.sys` is just `{ db }`.
       dbHasInsert: false,
       ctxKeys: expect.arrayContaining(["access", "db", "sys"]),
-      sysKeys: ["db"],
+      sysKeys: ["db", "issueScope", "storageFile", "storageReferenced"],
     });
 
     const mutation = await asMember.mutation(fixture.wsMutation, args);
@@ -1073,11 +1073,14 @@ describe("wrappers at runtime", () => {
         "docGrantRows",
         "docIdUsed",
         "githubInstallationBindings",
+        "issueScope",
         "patchDocOt",
         "refreshDocGrantSnapshots",
         "reviveDocGrant",
         "revokeAgentKeysOfMember",
         "revokeDocGrants",
+        "storageFile",
+        "storageReferenced",
         "teamCanReadDoc",
         "upsertExternalIdentity",
       ],

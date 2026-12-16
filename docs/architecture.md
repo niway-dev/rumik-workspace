@@ -66,10 +66,12 @@ Rules that hold on this branch today.
   and `requireMemberActor` through `model/access.ts`), `convex/lib/functionClasses.ts` with
   `tests/functionClasses.test.ts` (every public and `model/*` function is classified, and each
   governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`
-  entry is a Better Auth route, an `AGENT_ROUTES` entry that calls only `content` functions, or a
-  `GITHUB_ROUTES` entry: the webhook GitHub calls, authenticated by its HMAC signature and never by
-  a key, so it carries no `Access` and writes only the `externalEvents` inbox, and the two setup
-  callbacks (`/integrations/github/manifest/callback` and `/integrations/github/oauth/callback`),
+  entry is a Better Auth route, an `AGENT_ROUTES` entry that calls only `content` functions, the
+  one `FILE_ROUTES` entry, `GET /files/v1/*`, which verifies an HMAC-signed URL before it reads
+  `attachments` and file storage and never calls `ctx.auth`, or a `GITHUB_ROUTES` entry: the webhook
+  GitHub calls, authenticated by its HMAC signature and never by a key, so it carries no `Access` and
+  writes only the `externalEvents` inbox, and the two setup callbacks
+  (`/integrations/github/manifest/callback` and `/integrations/github/oauth/callback`),
   authenticated by a single-use 15-minute `state` that only holds a hash, which verify GitHub's
   answer and park it on that state: only the guarded, member-only `github:confirmFlow` of the user
   the state was minted for commits anything).

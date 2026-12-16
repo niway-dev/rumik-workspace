@@ -759,7 +759,7 @@ describe("agent wrappers", () => {
         onBehalfOf: { kind: "member", id: s.alice.memberId },
         source: "mcp",
         dbHasInsert: false,
-        sysKeys: ["db"],
+        sysKeys: ["db", "issueScope", "storageFile", "storageReferenced"],
       },
       _agentMeta: { ws: s.workspaceId },
     });
