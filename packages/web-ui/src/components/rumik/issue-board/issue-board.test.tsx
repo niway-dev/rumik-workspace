@@ -88,7 +88,7 @@ const cardEl = (id: string) =>
   document.querySelector<HTMLElement>(`[data-board-card="${id}"]`) as HTMLElement;
 
 function pointer(
-  type: "pointerDown" | "pointerMove" | "pointerUp",
+  type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel",
   x: number,
   y: number,
   target?: Element,
@@ -370,5 +370,63 @@ describe("IssueBoard scroll memory", () => {
     board.scrollLeft = 300;
     fireEvent.scroll(board);
     expect(onScrollLeft).toHaveBeenLastCalledWith(300);
+  });
+});
+
+describe("IssueBoard review fixes", () => {
+  it("treats a cancelled pointer as a cancel, never a drop", () => {
+    const { onMove } = setup();
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 240, 95);
+    pointer("pointerCancel", 240, 95);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-board-ghost]")).toBeNull();
+  });
+
+  it("says why when releasing the lease fails, and does not move", async () => {
+    const user = userEvent.setup();
+    const onRefuse = vi.fn();
+    const onReleaseLease = vi.fn(async () => {
+      throw new Error("nope");
+    });
+    const { onMove } = setup(
+      { canReleaseLease: () => true, onReleaseLease, onRefuse },
+      makeColumns({
+        backlog: [
+          card("a", "backlog", "a0", {
+            lease: { agentName: "Claude", expiresAt: Date.now() + 60_000, runUrlMode: "link" },
+          }),
+        ],
+      }),
+    );
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    await user.click(await screen.findByRole("button", { name: "Release lease and move" }));
+    await waitFor(() => expect(onRefuse).toHaveBeenCalledWith(expect.stringMatching(/not moved/)));
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("gives focus back to the card when the move remounts it in another column", async () => {
+    const user = userEvent.setup();
+    const onMove = vi.fn();
+    const view = render(
+      <IssueBoard columns={makeColumns()} ordering="manual" onMove={onMove} onOpen={vi.fn()} />,
+    );
+    cardEl("a").focus();
+    await user.keyboard(" {ArrowRight} ");
+    expect(onMove).toHaveBeenCalledTimes(1);
+    // The replica now holds the card in Todo; the old node is gone and focus fell to the page.
+    view.rerender(
+      <IssueBoard
+        columns={makeColumns({
+          backlog: [],
+          todo: [card("a", "todo", "a05"), card("b", "todo", "a0"), card("c", "todo", "a1")],
+        })}
+        ordering="manual"
+        onMove={onMove}
+        onOpen={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(cardEl("a")));
   });
 });

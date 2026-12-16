@@ -152,6 +152,7 @@ export function IssueBoard({
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
   const pendingFocus = useRef<string | null>(null);
+  const keepFocus = useRef<{ id: string; until: number } | null>(null);
 
   const allItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
   const activeId =
@@ -171,11 +172,22 @@ export function IssueBoard({
   // Focus follows a move: the card may have changed column, so wait for the render that holds it.
   useLayoutEffect(() => {
     const id = pendingFocus.current;
-    if (id === null) return;
-    const el = boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${id}"]`);
-    if (el !== null && el !== undefined) {
-      pendingFocus.current = null;
-      el.focus();
+    if (id !== null) {
+      const el = boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${id}"]`);
+      if (el !== null && el !== undefined) {
+        pendingFocus.current = null;
+        el.focus();
+      }
+    }
+    // The replica applies a move a moment after the drop: the card then remounts in its new column
+    // and the browser drops focus on the page. Give it back, but only when nothing else took it.
+    const kept = keepFocus.current;
+    if (kept !== null && Date.now() > kept.until) keepFocus.current = null;
+    else if (
+      kept !== null &&
+      (document.activeElement === document.body || document.activeElement === null)
+    ) {
+      boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${kept.id}"]`)?.focus();
     }
   });
 
@@ -201,6 +213,7 @@ export function IssueBoard({
     const { columns: current, manual: isManual } = latest.current;
     const status = current.find((column) => column.status.id === move.statusId)?.status;
     focusCard(move.item.id);
+    keepFocus.current = { id: move.item.id, until: Date.now() + 3000 };
     setFlashId(move.item.id);
     if (status !== undefined) say(droppedText(move, status, isManual));
     try {
@@ -292,7 +305,8 @@ export function IssueBoard({
       end();
       if (!s.started || held === null) return;
       setTimeout(() => (suppressClick.current = false), 0);
-      if (held.ghost.outside) {
+      // A cancelled pointer (a touch pan, a system gesture) is never a drop.
+      if (held.ghost.outside || event.type === "pointercancel") {
         finish(s.item, true);
         return;
       }
@@ -475,6 +489,7 @@ export function IssueBoard({
       await onReleaseLease(confirm.item);
     } catch {
       setConfirming(false);
+      refuse(`Could not release the lease, so ${labelOf(confirm.item)} was not moved.`);
       return;
     }
     const move = confirm;
@@ -603,7 +618,7 @@ export function IssueBoard({
       <p id={helpId} {...stylex.props(styles.hidden)}>
         {HELP_TEXT}
       </p>
-      <div role="status" aria-live="assertive" aria-atomic {...stylex.props(styles.hidden)}>
+      <div role="status" aria-live="polite" aria-atomic {...stylex.props(styles.hidden)}>
         {live}
       </div>
     </>

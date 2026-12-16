@@ -43,9 +43,7 @@ export function LeaseConfirm({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel autoFocus onClick={onCancel}>
-            Cancel
-          </AlertDialogCancel>
+          <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
           {canRelease ? (
             <AlertDialogAction variant="outline" disabled={busy} onClick={onReleaseAndMove}>
               Release lease and move
