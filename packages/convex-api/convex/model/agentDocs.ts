@@ -289,7 +289,7 @@ export async function createDocForAgent(
       field: "folderId",
     });
   }
-  const created = await createDoc(ctx, access, { ...fields, scopeKey: scope });
+  const created = await createDoc(ctx, access, { ...fields, untitled: false, scopeKey: scope });
   let bodyRev: number | undefined;
   if (body !== undefined) {
     ({ rev: bodyRev } = await saveBody(ctx, access, {

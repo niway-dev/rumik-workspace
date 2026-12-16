@@ -124,9 +124,11 @@ describe("docs tab titles", () => {
     expect(tabTitle({ kind: "docs", docId: "d1", tab: "editor" }, withDocs)).toBe("Handbook");
     expect(tabTitle({ kind: "docs", docId: null, tab: "table" }, withDocs)).toBe("Knowledge bank");
   });
-  it("falls back to Docs for no doc, an untitled doc or a doc that is not on this device", () => {
+  it("calls a doc with no title Untitled, as the editor does", () => {
+    expect(tabTitle({ kind: "docs", docId: "d2", tab: "editor" }, withDocs)).toBe("Untitled");
+  });
+  it("falls back to Docs for no doc or a doc that is not on this device", () => {
     expect(tabTitle({ kind: "docs", docId: null, tab: "editor" }, withDocs)).toBe("Docs");
-    expect(tabTitle({ kind: "docs", docId: "d2", tab: "editor" }, withDocs)).toBe("Docs");
     expect(tabTitle({ kind: "docs", docId: "gone", tab: "editor" }, rows)).toBe("Docs");
   });
 });

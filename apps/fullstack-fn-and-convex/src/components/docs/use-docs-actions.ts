@@ -8,6 +8,7 @@ import {
   type DocumentCreateRequest,
   type DocumentCreateResult,
 } from "@rumik/web-ui";
+import { useSyncEngine } from "@rumik/sync-react";
 import { errorData } from "@/lib/convex-errors";
 
 export type DocPatch = {
@@ -22,6 +23,7 @@ export type DocPatch = {
  * the replica picks every change up from the feed.
  */
 export function useDocsActions(workspaceId: string) {
+  const { engine } = useSyncEngine();
   const createDoc = useMutation(api.docs.createDoc);
   const createDocWithBody = useMutation(api.docs.createDocWithBody);
   const updateDoc = useMutation(api.docs.updateDoc);
@@ -34,7 +36,12 @@ export function useDocsActions(workspaceId: string) {
   ledger.current ??= new DocumentCreationLedger(newLogicalId);
   return useMemo(
     () => ({
-      async createDoc(input: { scopeKey: string; folderId?: string; title?: string }) {
+      /**
+       * A new doc has no title: the editor shows the "Untitled" placeholder and the explorer a
+       * muted "Untitled" row, so no one has to delete placeholder text before typing. The replica
+       * is asked to pull at once, so the explorer lists the doc without waiting for the next round.
+       */
+      async createDoc(input: { scopeKey: string; folderId?: string }) {
         const docId = newLogicalId();
         await createDoc({
           workspaceId,
@@ -42,8 +49,10 @@ export function useDocsActions(workspaceId: string) {
           docId,
           scopeKey: input.scopeKey,
           ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
-          title: input.title ?? "Untitled",
+          title: "",
+          untitled: true,
         });
+        await engine.syncOnce().catch(() => undefined);
         return docId;
       },
       /**
@@ -119,6 +128,7 @@ export function useDocsActions(workspaceId: string) {
     }),
     [
       workspaceId,
+      engine,
       createDoc,
       createDocWithBody,
       updateDoc,

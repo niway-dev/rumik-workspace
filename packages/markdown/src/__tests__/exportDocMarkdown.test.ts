@@ -23,6 +23,19 @@ describe("exportDocMarkdown", () => {
     expect(text).toContain("# Plan");
   });
 
+  it("leaves the title out for an untitled doc, so the file parses again after an edit", () => {
+    const text = exportDocMarkdown({ ...fields, title: "" }, body);
+    expect(text).not.toContain("title:");
+    const edited = text.replace("Ship it.", "Ship it twice.");
+    const result = classifyMirrorScan({
+      manifest: [{ path: "a.md", documentId: ID, exportedRev: 3, contentHash: sha(text) }],
+      files: [{ path: "a.md", content: edited }],
+      heads: new Map([[ID, 3]]),
+      hash: sha,
+    });
+    expect(result.some((entry) => entry.kind === "importError")).toBe(false);
+  });
+
   it("round-trips: an exported file the user did not touch classifies as unchanged", () => {
     const text = exportDocMarkdown(fields, body);
     const result = classifyMirrorScan({

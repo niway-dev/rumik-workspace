@@ -14,6 +14,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     const menu = await screen.findByRole("dialog");
     expect(menu).toHaveAttribute("data-command-menu");
     expect(screen.getByText("Create new issue")).toBeVisible();
+    expect(screen.getByText("Create new doc")).toBeVisible();
     expect(screen.getByText("Search documents")).toBeVisible();
 
     await user.keyboard("{Control>}k{/Control}");
@@ -41,7 +42,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
-    await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
+    await user.click(screen.getByRole("button", { name: "Today" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
     );

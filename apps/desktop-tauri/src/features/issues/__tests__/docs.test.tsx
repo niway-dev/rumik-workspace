@@ -210,11 +210,35 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
+    // No literal "Untitled" title: the server stores an empty title and the editor shows a
+    // placeholder, so there is nothing to delete before typing.
     expect(args).toMatchObject({
       workspaceId: WORKSPACE_ID,
       scopeKey: USER_SCOPE,
-      title: "Untitled",
+      title: "",
+      untitled: true,
     });
+  });
+
+  it("creates a doc with the New doc button and with C on the docs screen", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: /^New doc( C)?$/ }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+
+    await user.keyboard("c");
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    for (const [ref, args] of mutation.mock.calls as unknown as [
+      unknown,
+      Record<string, unknown>,
+    ][]) {
+      expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
+      // The workspace docs create in the member's Drafts, never in a shared section.
+      expect(args).toMatchObject({ scopeKey: USER_SCOPE, untitled: true });
+    }
   });
 
   it("imports a .md file picked in the dialog as a private draft with its body", async () => {

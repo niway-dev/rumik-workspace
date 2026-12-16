@@ -13,6 +13,8 @@ export const createDoc = guardedMutation({
     scopeKey: v.string(),
     folderId: v.optional(v.string()),
     title: v.string(),
+    /** The doc is created with no title (the editor shows a placeholder); `title` is then ignored. */
+    untitled: v.optional(v.boolean()),
     icon: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
     status: v.optional(docStatusValidator),

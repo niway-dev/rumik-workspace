@@ -68,7 +68,10 @@ export function CommentList({
       people={members
         .filter((member) => member.status === "active")
         .map((member) => ({ id: member.memberId, label: member.displayName }))}
-      documents={documents.map((doc) => ({ id: doc.id, label: doc.title }))}
+      documents={documents.map((doc) => ({
+        id: doc.id,
+        label: doc.title === "" ? "Untitled" : doc.title,
+      }))}
       tags={labels.map((label) => ({ id: label.id, label: label.name }))}
       newId={newLogicalId}
       onEdit={async (commentId, body, operationId) => {

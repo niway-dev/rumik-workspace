@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 
@@ -31,6 +31,7 @@ const styles = stylex.create({
     paddingInline: "8px",
     textDecoration: "none",
   },
+  untitled: { color: v5.ink3 },
   badges: { alignItems: "center", display: "flex", gap: "4px" },
   badge: {
     backgroundColor: v5.chip,
@@ -155,6 +156,19 @@ export type DocTreeNodeView =
       icon?: string;
     };
 
+/** The ids of the folders that hold `docId`, outermost first (empty for a root doc or a stranger). */
+export function folderIdsAbove(nodes: DocTreeNodeView[], docId: string): string[] {
+  for (const node of nodes) {
+    if (node.kind !== "folder") continue;
+    if (node.children.some((child) => child.kind !== "folder" && child.id === docId)) {
+      return [node.id];
+    }
+    const deeper = folderIdsAbove(node.children, docId);
+    if (deeper.length > 0) return [node.id, ...deeper];
+  }
+  return [];
+}
+
 export type DocsExplorerSectionView = {
   kind: "workspace" | "team" | "shared" | "drafts";
   /** The uppercase label: `WORKSPACE`, a team key, `SHARED WITH <KEY>`, `MY DRAFTS`. */
@@ -182,6 +196,11 @@ export type DocsExplorerSidebarProps = {
   /** The Search docs button: the host opens its doc search. ⌘K belongs to the command menu. */
   onOpenSearch?(): void;
   onSelectDoc(docId: string): void;
+  /**
+   * The scope the top `+ Doc` button files into (the header's `New doc` and `C` use the same one).
+   * Absent, it is the open team's section, else the member's drafts, else the workspace.
+   */
+  newDocScopeKey?: string;
   /** `+ Doc` in a section (`folderId` absent) or on a folder row. */
   onNewDoc(target: { scopeKey: string; folderId?: string }): void;
   /** `+ Folder` in a section or inside a folder. */
@@ -255,7 +274,9 @@ function Tree(props: TreeProps) {
             onClick={() => onSelectDoc(node.id)}
           >
             <span aria-hidden>{node.icon ?? "▫"}</span>
-            <span {...stylex.props(styles.label)}>{node.label}</span>
+            <span {...stylex.props(styles.label, node.label === "" && styles.untitled)}>
+              {node.label === "" ? "Untitled" : node.label}
+            </span>
             {node.kind === "shared" ? (
               <span {...stylex.props(styles.meta)}>
                 {node.sourceLabel} · {node.role}
@@ -291,6 +312,7 @@ export function DocsExplorerSidebar({
   onOpenAgents,
   onOpenSearch,
   onSelectDoc,
+  newDocScopeKey,
   onNewDoc,
   onNewFolder,
   onImport,
@@ -311,6 +333,26 @@ export function DocsExplorerSidebar({
     sections.find((section) => section.kind === "team") ??
     sections.find((section) => section.kind === "drafts") ??
     sections.find((section) => section.kind === "workspace");
+  // A doc the member opens or just created is never hidden in a folder they had collapsed.
+  const openedPath = useMemo(
+    () =>
+      selectedDocId == null
+        ? ""
+        : sections
+            .flatMap((section) => folderIdsAbove(section.nodes, selectedDocId))
+            .join("\u0000"),
+    [sections, selectedDocId],
+  );
+  useEffect(() => {
+    if (openedPath === "") return;
+    const ids = openedPath.split("\u0000");
+    setCollapsed((current) => {
+      if (!ids.some((id) => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }, [openedPath]);
 
   return (
     <nav aria-label="Docs explorer" {...stylex.props(styles.nav)}>
@@ -389,8 +431,11 @@ export function DocsExplorerSidebar({
         <Button
           size="xs"
           variant="outline"
-          disabled={firstWritable === undefined}
-          onClick={() => firstWritable && onNewDoc({ scopeKey: firstWritable.scopeKey })}
+          disabled={newDocScopeKey === undefined && firstWritable === undefined}
+          onClick={() => {
+            const scopeKey = newDocScopeKey ?? firstWritable?.scopeKey;
+            if (scopeKey !== undefined) onNewDoc({ scopeKey });
+          }}
         >
           + Doc
         </Button>

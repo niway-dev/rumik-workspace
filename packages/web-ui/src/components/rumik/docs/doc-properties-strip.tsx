@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { NativeSelect } from "../native-select";
+import { ChoiceMenu } from "../choice-menu";
 import { mergeDocTags } from "./doc-tags";
 
 const styles = stylex.create({
@@ -130,21 +130,19 @@ export function DocPropertiesStrip({
   };
   return (
     <div role="group" aria-label="Properties" {...stylex.props(styles.strip)}>
-      <label {...stylex.props(styles.field)}>
+      <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Status</span>
-        <NativeSelect
-          aria-label="Status"
+        <ChoiceMenu
+          label="Status"
           value={status}
+          options={DOC_STATUSES.map((entry) => ({
+            value: entry,
+            label: STATUS_LABEL[entry] ?? entry,
+          }))}
           disabled={readOnly}
-          onChange={(event) => onStatusChange(event.target.value)}
-        >
-          {DOC_STATUSES.map((entry) => (
-            <option key={entry} value={entry}>
-              {STATUS_LABEL[entry]}
-            </option>
-          ))}
-        </NativeSelect>
-      </label>
+          onChange={onStatusChange}
+        />
+      </div>
       <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Owner</span>
         <span {...stylex.props(styles.value)}>{ownerName}</span>

@@ -218,6 +218,22 @@ export function compactTree(nodes: TreeNode[]): TreeNode[] {
   });
 }
 
+/**
+ * Where a doc made with no explicit target goes. On a team's Docs it is that team's section; on
+ * Workspace Docs (every joined team has a section) it is the member's own drafts, so nothing is
+ * filed in a team by accident. Without drafts it falls back to the workspace. Only an admin may
+ * write `WORKSPACE`, so it comes last; a shared section is read-only and is never chosen.
+ */
+export function defaultNewDocSection(
+  sections: ExplorerSection[],
+  options: { inTeam: boolean },
+): ExplorerSection | undefined {
+  const team = sections.find((section) => section.kind === "team");
+  const drafts = sections.find((section) => section.kind === "drafts");
+  const workspace = sections.find((section) => section.kind === "workspace");
+  return options.inTeam ? (team ?? drafts ?? workspace) : (drafts ?? workspace ?? team);
+}
+
 const fold = (text: string) => titleWords(text).join(" ");
 
 /**

@@ -2,6 +2,12 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
+  CommandRegistryProvider,
+  consumeNewDocFocus,
+  useCommandRegistry,
+  type CommandRegistry,
+} from "@rumik/web-ui";
+import {
   TEAM_ID,
   TEAM_SCOPE,
   renderInSync,
@@ -83,7 +89,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
 
   it("opens a doc through the URL and creates a doc in a section", async () => {
     navigate.mockClear();
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    const { engine } = renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
 
     fireEvent.click(await screen.findByRole("button", { name: /Team runbook/ }));
     expect(navigate).toHaveBeenCalledWith(
@@ -96,7 +102,72 @@ describe("Docs Explorer sidebar (AC9)", () => {
     fireEvent.click(screen.getByRole("button", { name: "New doc in MY DRAFTS" }));
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
     const [args] = createDoc.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(args).toMatchObject({ workspaceId: "w1", scopeKey: "user:m1", title: "Untitled" });
+    // The doc has no title (the editor shows a placeholder), and the replica is asked to pull so
+    // the explorer lists it at once.
+    expect(args).toMatchObject({
+      workspaceId: "w1",
+      scopeKey: "user:m1",
+      title: "",
+      untitled: true,
+    });
+    await waitFor(() => expect(engine.syncOnce).toHaveBeenCalled());
+  });
+
+  it("creates a doc in the team's section when the new-doc command arrives on a team's docs", async () => {
+    createDoc.mockClear();
+    navigate.mockClear();
+    const seen: { registry: CommandRegistry | null } = { registry: null };
+    function Grab() {
+      seen.registry = useCommandRegistry();
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Grab />
+        <DocsSidebar {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    await screen.findByRole("region", { name: "CORE" });
+    // The explorer must have loaded before the request can pick a section.
+    fireEvent.change(screen.getByLabelText("Filter docs"), { target: { value: "runbook" } });
+
+    expect(seen.registry?.request("new-doc", { wait: false })).toBe(true);
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
+    const [args] = createDoc.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(args).toMatchObject({ scopeKey: TEAM_SCOPE, untitled: true });
+    // The filter is cleared so the new doc is not hidden by it, and the editor opens it.
+    await waitFor(() => expect(screen.getByLabelText("Filter docs")).toHaveValue(""));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ search: expect.objectContaining({ tab: "editor" }) }),
+      ),
+    );
+    const docId = (args as { docId: string }).docId;
+    expect(consumeNewDocFocus(docId)).toBe(true);
+  });
+
+  it("creates one doc for two new-doc requests made while the first is in flight", async () => {
+    createDoc.mockClear();
+    navigate.mockClear();
+    const seen: { registry: CommandRegistry | null } = { registry: null };
+    function Grab() {
+      seen.registry = useCommandRegistry();
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Grab />
+        <DocsSidebar {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    await screen.findByRole("region", { name: "CORE" });
+
+    seen.registry?.request("new-doc", { wait: false });
+    seen.registry?.request("new-doc", { wait: false });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(createDoc).toHaveBeenCalledTimes(1);
   });
 
   it("filters the trees by title and key", async () => {

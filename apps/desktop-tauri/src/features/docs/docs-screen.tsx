@@ -15,6 +15,7 @@ import {
   blocksOfDoc,
   buildImportDestinations,
   compactTree,
+  defaultNewDocSection,
   docKey,
   extractOutline,
   filterTree,
@@ -52,9 +53,12 @@ import {
   DocsHeaderBar,
   KnowledgeBankTable,
   MarkdownImportDialog,
-  NativeSelect,
+  ChoiceMenu,
   OfflineConflictView,
+  consumeNewDocFocus,
+  markNewDocFocus,
   useCommandHandler,
+  useCommandRegistry,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -177,6 +181,7 @@ export function DesktopDocsScreen({
   onOpenAgents,
 }: Props) {
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const commands = useCommandRegistry();
   const actions = useDocsActions(workspaceId);
   const leases = useReplicaRows("issueLeases");
   const [filter, setFilter] = useState("");
@@ -218,6 +223,43 @@ export function DesktopDocsScreen({
       setFailure(errorMessage(error));
     }
   };
+
+  // A new doc is created where the user works (the team on a team's docs, else Drafts), the filter
+  // is cleared so it is not hidden, and the editor focuses its title on arrival.
+  // A second press (or click) while the first create is in flight is ignored: one press, one doc.
+  const creatingDoc = useRef(false);
+  const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
+    if (creatingDoc.current) return;
+    creatingDoc.current = true;
+    void run(async () => {
+      try {
+        setFilter("");
+        const id = await actions.createDoc(target);
+        markNewDocFocus(id);
+        onNavigate({ docId: id, tab: "editor" });
+      } finally {
+        creatingDoc.current = false;
+      }
+    });
+  };
+  const newDocSection =
+    explorer.state === "ready"
+      ? defaultNewDocSection(explorer.sections, { inTeam: teamId !== undefined })
+      : undefined;
+  // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
+  const waitingForNewDoc = useRef(false);
+  useCommandHandler("new-doc", () => {
+    if (newDocSection === undefined) {
+      waitingForNewDoc.current = true;
+      return;
+    }
+    createDocAt({ scopeKey: newDocSection.scopeKey });
+  });
+  useEffect(() => {
+    if (!waitingForNewDoc.current || newDocSection === undefined) return;
+    waitingForNewDoc.current = false;
+    createDocAt({ scopeKey: newDocSection.scopeKey });
+  }, [newDocSection?.scopeKey]);
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
@@ -380,12 +422,8 @@ export function DesktopDocsScreen({
           onOpenInbox={() => onNavigate({ docId, tab: "table" })}
           onOpenSearch={() => setSearching(true)}
           onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
-          onNewDoc={(target) =>
-            void run(async () => {
-              const id = await actions.createDoc(target);
-              onNavigate({ docId: id, tab: "editor" });
-            })
-          }
+          {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
+          onNewDoc={createDocAt}
           onNewFolder={(target) => {
             setFolderName("");
             setFolderFor(target);
@@ -435,6 +473,7 @@ export function DesktopDocsScreen({
       />
       <div {...stylex.props(styles.column)}>
         <DocsHeaderBar
+          onNewDoc={() => void commands?.request("new-doc", { wait: false })}
           breadcrumb={crumb}
           tab={showConflicts ? "conflicts" : location.tab}
           conflictCount={merge.conflictCount}
@@ -509,7 +548,7 @@ export function DesktopDocsScreen({
           />
         ) : docId === null ? (
           <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-            Select a doc in the explorer, or create one with + Doc.
+            Select a doc in the explorer, or create one with New doc (C).
           </p>
         ) : doc === undefined ? (
           <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -894,6 +933,12 @@ function DocEditor({
     setTitle(doc.title);
   }
   const [target, setTarget] = useState("ws");
+  // A doc just created from New doc opens with the caret in its (empty) title.
+  const titleRef = useRef<HTMLInputElement>(null);
+  const newDocId = doc.id;
+  useEffect(() => {
+    if (consumeNewDocFocus(newDocId)) titleRef.current?.focus();
+  }, [newDocId]);
   const [message, setMessage] = useState<string | null>(null);
   // An action that belongs to one message (the recovery link of a failed link insertion).
   const [messageAction, setMessageAction] = useState<{
@@ -1147,6 +1192,7 @@ function DocEditor({
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
           <input
+            ref={titleRef}
             aria-label="Doc title"
             placeholder="Untitled"
             value={title}
@@ -1186,18 +1232,18 @@ function DocEditor({
           {isDraft && canWrite ? (
             <div {...stylex.props(styles.publishRow)}>
               <span>Publish to</span>
-              <NativeSelect
-                aria-label="Publish to"
+              <ChoiceMenu
+                label="Publish to"
                 value={target}
-                onChange={(event) => setTarget(event.target.value)}
-              >
-                <option value="ws">Workspace</option>
-                {(explorer.state === "ready" ? explorer.teams : []).map((team) => (
-                  <option key={team.id} value={`team:${team.id}`}>
-                    {team.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[
+                  { value: "ws", label: "Workspace" },
+                  ...(explorer.state === "ready" ? explorer.teams : []).map((team) => ({
+                    value: `team:${team.id}`,
+                    label: team.name,
+                  })),
+                ]}
+                onChange={setTarget}
+              />
               <button
                 type="button"
                 onClick={() =>

@@ -8,6 +8,7 @@ import {
   type DocumentCreateRequest,
   type DocumentCreateResult,
 } from "@rumik/web-ui";
+import { useSyncEngine } from "@rumik/sync-react";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
 export type DocPatch = {
@@ -22,12 +23,17 @@ export type DocPatch = {
  */
 export function useDocsActions(workspaceId: string) {
   const client = useConvexClient();
+  const { engine } = useSyncEngine();
   // One ledger per editor: the ids of a creation outlive a lost response (see the ledger).
   const ledger = useRef<DocumentCreationLedger | null>(null);
   ledger.current ??= new DocumentCreationLedger(newLogicalId);
   return useMemo(
     () => ({
-      async createDoc(input: { scopeKey: string; folderId?: string; title?: string }) {
+      /**
+       * A new doc has no title: the editor shows the "Untitled" placeholder and the explorer a
+       * muted "Untitled" row. The replica is asked to pull at once so the explorer lists the doc.
+       */
+      async createDoc(input: { scopeKey: string; folderId?: string }) {
         const docId = newLogicalId();
         await client.mutation(api.docs.createDoc, {
           workspaceId,
@@ -35,8 +41,10 @@ export function useDocsActions(workspaceId: string) {
           docId,
           scopeKey: input.scopeKey,
           ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
-          title: input.title ?? "Untitled",
+          title: "",
+          untitled: true,
         });
+        await engine.syncOnce().catch(() => undefined);
         return docId;
       },
       /**
@@ -120,6 +128,6 @@ export function useDocsActions(workspaceId: string) {
         await client.mutation(api.docGrants.revokeDocGrant, { workspaceId, ...input });
       },
     }),
-    [workspaceId, client],
+    [workspaceId, client, engine],
   );
 }
