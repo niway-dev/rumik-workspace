@@ -406,8 +406,9 @@ export const policy: Policy = {
   docRevisions: { mode: "child", rootTables: ["docs"] },
   docRevisionBodies: { mode: "child", rootTables: ["docs"] },
   docLinks: { mode: "child", rootTables: ["docs"] },
-  // Synced in `ws`, but written only by verified OAuth (`ctx.sys`) and the member's own disconnect
-  // (`ctx.sys`): a member patching their own row could claim another person's GitHub login.
+  // Synced in `ws`, but never written through `ctx.db`: a member patching their own row could claim
+  // another person's GitHub login. The Layer 9b.2 OAuth confirmation and disconnect write it with
+  // the raw database, after verifying the GitHub identity (`ctx.sys.db` opens serverOnly tables only).
   externalIdentities: {
     mode: "rule",
     read: () => true,

@@ -34,6 +34,7 @@ describe("buildProdEnvPlan", () => {
       GOOGLE_CLIENT_ID: "gid",
       GOOGLE_CLIENT_SECRET: "gsec",
       EMAIL_PROVIDER: "cloudflare",
+      GITHUB_APP_MANIFEST_SETUP_ENABLED: "false",
       CF_ACCOUNT_ID: "cf-acct-1",
       CF_EMAIL_API_TOKEN: "cf-tok-secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
@@ -67,6 +68,7 @@ describe("buildProdEnvPlan", () => {
       SITE_URL: "https://rumik.dev",
       BETTER_AUTH_SECRET: "super-secret-auth-key",
       EMAIL_PROVIDER: "resend",
+      GITHUB_APP_MANIFEST_SETUP_ENABLED: "false",
       RESEND_API_KEY: "re_secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
     });
@@ -110,12 +112,13 @@ describe("buildProdEnvPlan", () => {
       MAIL_FROM: "no-reply@rumik.dev",
       MAIL_REPLY_TO: "contacto@niway.dev",
     });
-    expect("desired" in cf && [...cf.desired.keys()].slice(-5)).toEqual([
+    expect("desired" in cf && [...cf.desired.keys()].slice(-6)).toEqual([
       "CF_ACCOUNT_ID",
       "CF_EMAIL_API_TOKEN",
       "MAIL_FROM",
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
     ]);
     const resend = buildProdEnvPlan({
       ...BASE_ENV,
@@ -123,10 +126,11 @@ describe("buildProdEnvPlan", () => {
       RESEND_API_KEY: "re_k",
       MAIL_FROM: "no-reply@rumik.dev",
     });
-    expect("desired" in resend && [...resend.desired.keys()].slice(-3)).toEqual([
+    expect("desired" in resend && [...resend.desired.keys()].slice(-4)).toEqual([
       "RESEND_API_KEY",
       "MAIL_FROM",
       "EMAIL_PROVIDER",
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
     ]);
   });
 
@@ -169,13 +173,15 @@ const GITHUB_APP_ENV = {
 };
 
 describe("buildProdEnvPlan: the GitHub integration", () => {
-  it("writes nothing for GitHub when none of its variables is set", () => {
+  it("writes only a closed manifest flag when none of the GitHub variables is set", () => {
     const res = buildProdEnvPlan(BASE_ENV);
     expect("desired" in res).toBe(true);
     if (!("desired" in res)) return;
-    expect([...res.desired.keys()].filter((name) => /GITHUB|INSTANCE_OPERATOR/.test(name))).toEqual(
-      [],
-    );
+    expect(
+      Object.fromEntries(
+        [...res.desired].filter(([name]) => /GITHUB|INSTANCE_OPERATOR/.test(name)),
+      ),
+    ).toEqual({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "false" });
   });
 
   it("writes a complete App with its encryption key first, then the flag and the operators", () => {
@@ -190,6 +196,7 @@ describe("buildProdEnvPlan: the GitHub integration", () => {
     if (!("desired" in res)) return;
     const names = [...res.desired.keys()].filter((name) => /GITHUB|INSTANCE_OPERATOR/.test(name));
     expect(names).toEqual([
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
       "GITHUB_APP_ENCRYPTION_KEY",
       "GITHUB_APP_ID",
       "GITHUB_APP_SLUG",
@@ -197,7 +204,6 @@ describe("buildProdEnvPlan: the GitHub integration", () => {
       "GITHUB_APP_WEBHOOK_SECRET",
       "GITHUB_APP_CLIENT_ID",
       "GITHUB_APP_CLIENT_SECRET",
-      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
       "INSTANCE_OPERATOR_EMAILS",
     ]);
     expect(res.desired.get("GITHUB_APP_MANIFEST_SETUP_ENABLED")).toBe("true");
@@ -345,6 +351,7 @@ describe("syncProd", () => {
       "MAIL_FROM",
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
     ]);
   });
 
@@ -379,7 +386,7 @@ describe("syncProd", () => {
     const logs: string[] = [];
     const code = syncProd({ convex, processEnv: BASE_ENV, log: (l) => logs.push(l) });
     expect(code).toBe(0);
-    expect(sets).toEqual(["EMAIL_PROVIDER"]);
+    expect(sets).toEqual(["EMAIL_PROVIDER", "GITHUB_APP_MANIFEST_SETUP_ENABLED"]);
     expect(remote.get("EMAIL_PROVIDER")).toBe("none");
     expect(logs.join("\n")).toContain("warning: EMAIL_PROVIDER is not set");
   });

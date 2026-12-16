@@ -8,7 +8,11 @@
  *
  * The GitHub integration variables are optional (docs/features/env-config.md): the six App
  * credentials are written only as a complete set, and a partial set fails before anything is written.
- * Unset variables are never deleted from the deployment.
+ * Unset variables are never deleted from the deployment, with one exception: the manifest setup flag
+ * is written as `false` when unset, so removing it from GitHub closes the setup flow (like
+ * `EMAIL_PROVIDER`, a security-relevant switch must not outlive its source). The six credentials are
+ * written one at a time, so a failure part-way leaves a partial set, which fails closed (the webhook
+ * answers 503); running the sync again repairs it.
  *
  * Write order matters because `readEmailConfig` throws on a selected provider with a missing
  * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
@@ -192,10 +196,11 @@ function planGitHubVariables(
     return 'GITHUB_APP_MANIFEST_SETUP_ENABLED must be "true" or "false".';
   }
 
+  // First: closing the setup flow never waits on a credential write that may fail.
+  desired.set("GITHUB_APP_MANIFEST_SETUP_ENABLED", manifestFlag ?? "false");
   const encryptionKey = trimmed(env, "GITHUB_APP_ENCRYPTION_KEY");
   if (encryptionKey) desired.set("GITHUB_APP_ENCRYPTION_KEY", encryptionKey);
   for (const [name, value] of present) desired.set(name, value!);
-  if (manifestFlag !== undefined) desired.set("GITHUB_APP_MANIFEST_SETUP_ENABLED", manifestFlag);
   const operators = trimmed(env, "INSTANCE_OPERATOR_EMAILS");
   if (operators) desired.set("INSTANCE_OPERATOR_EMAILS", operators);
 
