@@ -184,7 +184,7 @@ describe("buildProdEnvPlan: the GitHub integration", () => {
     ).toEqual({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "false" });
   });
 
-  it("writes a complete App with its encryption key first, then the flag and the operators", () => {
+  it("writes the flag first, then the encryption key, the complete App and the operators", () => {
     const res = buildProdEnvPlan({
       ...BASE_ENV,
       ...GITHUB_APP_ENV,

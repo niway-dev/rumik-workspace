@@ -177,7 +177,9 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
 
 /**
  * Adds the optional GitHub integration variables to `desired`; returns an error message, or `null`.
- * The encryption key goes first so the deployment can encrypt as soon as the App is configured.
+ * The manifest flag goes first, so closing the setup flow never waits on a credential write; the
+ * encryption key comes before the six credentials, so the deployment can encrypt as soon as the App
+ * is configured.
  */
 function planGitHubVariables(
   env: Record<string, string | undefined>,
