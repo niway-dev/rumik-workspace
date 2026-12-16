@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rumik-metering-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-11",
+  // No `vars` block and no `.dev.vars` file, ever: Varlock reads the schema and delivers the
+  // values (docs/features/env-config.md). Deploy with `varlock-wrangler deploy`.
+  "workers_dev": false,
+  "observability": {
+    "enabled": true,
+  },
+  // Provisioned by the owner; `database_id` is a placeholder until the D1 database exists.
+  // Apply migrations with `wrangler d1 migrations apply METERING_DB`.
+  "d1_databases": [
+    {
+      "binding": "METERING_DB",
+      "database_name": "rumik-metering",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  // Raw batch archive. Set a 90-day lifecycle rule on the `logs/` prefix when the bucket is created.
+  "r2_buckets": [{ "binding": "METERING_ARCHIVE", "bucket_name": "rumik-metering-archive" }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+}

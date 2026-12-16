@@ -1,0 +1,25 @@
+{
+  "name": "@rumik/ee-metering-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Commercial control plane: Convex Log Streams ingestion Worker (D1 usage buckets + R2 archive). Outside the MIT core.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "env:generate": "varlock codegen",
+    "deploy": "varlock-wrangler deploy"
+  },
+  "dependencies": {
+    "@varlock/cloudflare-integration": "catalog:",
+    "varlock": "catalog:"
+  },
+  "devDependencies": {
+    "@rumik/config": "workspace:*",
+    "@types/node": "^22.14.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
