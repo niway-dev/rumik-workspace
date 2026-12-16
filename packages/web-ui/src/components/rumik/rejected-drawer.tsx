@@ -64,20 +64,63 @@ const NAMES: Record<string, string> = {
 /** The plain name of a queued function; an unknown one shows its `fn` string. */
 export const functionName = (fn: string): string => NAMES[fn] ?? fn;
 
+const MAX_TYPED_DESCRIPTION = 600;
+
+/** The text of a ProseMirror document as plain lines, one per block, cut at a readable length. */
+function descriptionText(json: string): string {
+  const lines: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node !== "object" || node === null) return;
+    const { type, text, content } = node as { type?: string; text?: string; content?: unknown[] };
+    if (type === "text" && typeof text === "string") {
+      lines[lines.length - 1] = `${lines.at(-1) ?? ""}${text}`;
+      return;
+    }
+    if (type === "hardBreak") {
+      lines.push("");
+      return;
+    }
+    const isBlock = type !== "doc" && type !== undefined && type !== "listItem";
+    if (isBlock && (content ?? []).some((child) => (child as { type?: string }).type === "text")) {
+      lines.push("");
+    }
+    for (const child of content ?? []) walk(child);
+  };
+  try {
+    lines.push("");
+    walk(JSON.parse(json));
+  } catch {
+    return json.length > MAX_TYPED_DESCRIPTION ? `${json.slice(0, MAX_TYPED_DESCRIPTION)}…` : json;
+  }
+  const plain = lines
+    .filter((line) => line !== "")
+    .join("\n")
+    .trim();
+  return plain.length > MAX_TYPED_DESCRIPTION ? `${plain.slice(0, MAX_TYPED_DESCRIPTION)}…` : plain;
+}
+
 /** What the member typed, one `field: value` line each, so it can be copied back. */
 export function typedText(item: Pick<RejectedEntry, "args">): string {
   const { args } = item;
   const lines: string[] = [];
   const add = (field: string, value: unknown) =>
     lines.push(`${field}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  // A description is a ProseMirror document as JSON text: show what was typed, not the JSON.
+  const addDescription = (value: unknown) => {
+    if (typeof value === "string") add("description", descriptionText(value));
+  };
   if (typeof args.title === "string") add("title", args.title);
+  addDescription(args.descriptionJson);
   // A draft op carries what was typed in `op.patch`, next to its own bookkeeping.
   const op = args.op;
   const patch =
     args.patch ??
     (typeof op === "object" && op !== null ? (op as Record<string, unknown>).patch : undefined);
   if (typeof patch === "object" && patch !== null && !Array.isArray(patch)) {
-    for (const [field, value] of Object.entries(patch)) add(field, value);
+    for (const [field, value] of Object.entries(patch)) {
+      if (field === "descriptionJson") addDescription(value);
+      else add(field, value);
+    }
   }
   return lines.join("\n");
 }

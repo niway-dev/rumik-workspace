@@ -527,10 +527,11 @@ export function IssuePeek({
         </dl>
 
         {item.unsynced ? (
-          // A create the server has not accepted has no body to download or save.
+          // A create the server has not accepted has no body to download or save: the typed
+          // description rides the create and appears once the issue syncs.
           <>
             <h3 {...stylex.props(styles.sectionTitle)}>Description</h3>
-            <p {...stylex.props(styles.muted)}>No description yet.</p>
+            <p {...stylex.props(styles.muted)}>Description saves when the issue syncs.</p>
           </>
         ) : (
           <>

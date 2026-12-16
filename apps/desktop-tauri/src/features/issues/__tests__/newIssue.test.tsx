@@ -6,6 +6,10 @@ import { headerNewIssueButton, renderShell, row } from "./harness";
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 beforeEach(() => localStorage.clear());
 
@@ -134,6 +138,38 @@ describe("new issue (desktop)", () => {
     expect(
       screen.getByRole("button", { name: "Written on a plane" }).parentElement,
     ).not.toHaveTextContent("DRAFT");
+  });
+
+  it("sends the description with the create, and the offline DRAFT peek says it saves on sync", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({ status: { state: "offline" } });
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText("Title"), "With a body");
+    await user.click(await within(dialog).findByRole("textbox", { name: "Description" }));
+    await user.keyboard("## Steps{Enter}run it");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const [call] = writes(engine);
+    const sent = JSON.parse(call!.args.descriptionJson as string);
+    expect(sent.content[0]).toMatchObject({ type: "heading", attrs: { level: 2 } });
+    expect(JSON.stringify(sent)).toContain("run it");
+    // The optimistic row holds no body: the description rides the outbox item.
+    expect(call!.optimistic.data).not.toHaveProperty("descriptionJson");
+
+    await user.click(await screen.findByRole("button", { name: "With a body" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    expect(within(peek).getByText("Description saves when the issue syncs.")).toBeInTheDocument();
+  });
+
+  it("sends no description when the editor is blank", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText("Title"), "No body");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(writes(engine)[0]!.args).not.toHaveProperty("descriptionJson");
   });
 
   it("creates one issue on a double submit", async () => {

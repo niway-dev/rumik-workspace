@@ -445,7 +445,7 @@ describe("the peek", () => {
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     expect(within(peek).getByText("DRAFT")).toBeInTheDocument();
     // A create the server has not accepted has no body to download.
-    expect(within(peek).getByText("No description yet.")).toBeInTheDocument();
+    expect(within(peek).getByText("Description saves when the issue syncs.")).toBeInTheDocument();
     expect(engine.openBody).not.toHaveBeenCalled();
 
     await user.click(within(peek).getByRole("button", { name: "Close peek" }));

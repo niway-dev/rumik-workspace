@@ -1,4 +1,4 @@
-import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
+import { newLogicalId, type Actor, type OperationSource, type ScopeKey } from "@rumik/domain/scope";
 import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
@@ -152,8 +152,8 @@ async function findChildReplay(
 }
 
 /**
- * One `pointer` operation of a child, in the root's scope. The two calls spell their `rootKind` as
- * a literal because the `rootRev` static test reads it from the source.
+ * One `pointer` operation of a child, in the root's scope. The calls spell their `rootKind` as a
+ * literal because the `rootRev` static test reads it from the source.
  */
 async function appendPointer(
   ctx: BodyWriteCtx,
@@ -164,9 +164,26 @@ async function appendPointer(
     entityKind: "body" | "comment";
     entityId: string;
     patch: { child: "body" | "comments" };
+    /** An issue create writes its body for a publish or an agent: the pointer keeps the create's source and delegator. */
+    envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
   },
 ): Promise<{ seq: number }> {
   const scopeKey = root.scopeKey as ScopeKey;
+  if (rootKind === "issue" && fields.envelope !== undefined) {
+    return await ctx.sys.appendOperation({
+      operationId: fields.operationId,
+      kind: "pointer",
+      scopeKey,
+      rootKind: "issue",
+      rootId: root.id,
+      rootRev: root.rev,
+      entityKind: fields.entityKind,
+      entityId: fields.entityId,
+      patch: fields.patch,
+      source: fields.envelope.source,
+      onBehalfOf: fields.envelope.onBehalfOf,
+    });
+  }
   if (rootKind === "doc") {
     return await ctx.sys.appendOperation({
       operationId: fields.operationId,
@@ -224,7 +241,7 @@ export async function getBody(
  * The document as the JSON text that is stored. A Convex document nests at most 16 levels, which
  * three nested lists exceed, so the body is kept as text; the size limit counts those same bytes.
  */
-function serializeContent(content: unknown): string {
+export function serializeContent(content: unknown): string {
   if (
     typeof content !== "object" ||
     content === null ||
@@ -244,6 +261,35 @@ function serializeContent(content: unknown): string {
     throw appError("VALIDATION", "The description is larger than 512 KB", { field: "content" });
   }
   return json;
+}
+
+/** A draft's description rides a changeset op on the `user:` feed, so it is capped far lower. */
+export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
+
+/**
+ * A description given as JSON text (`createIssue.descriptionJson`, a changeset `create` patch):
+ * at most `maxBytes` of UTF-8, a ProseMirror document, at most `MAX_BODY_BYTES` once stored.
+ * Returns the text to store. Anything else is `VALIDATION`, so nothing is written.
+ */
+export function parseDescriptionJson(
+  text: string,
+  field: string,
+  maxBytes: number = MAX_BODY_BYTES,
+): string {
+  if (new TextEncoder().encode(text).length > maxBytes) {
+    throw appError("VALIDATION", `${field} is larger than ${maxBytes / 1024} KB`, { field });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw appError("VALIDATION", `${field} must be JSON text`, { field });
+  }
+  try {
+    return serializeContent(parsed);
+  } catch {
+    throw appError("VALIDATION", `${field} must be a ProseMirror document`, { field });
+  }
 }
 
 export async function saveBody(
@@ -322,6 +368,8 @@ export async function commitBody(
     contentJson: string;
     content: unknown;
     source: "save" | "agent" | "ot_snapshot";
+    /** See `appendPointer`; set by `applyIssueCreate` only. */
+    envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
     /** Default true; the OT materialization skips a revision while people are still typing. */
     recordRevision?: boolean;
     /** Default true; skipped when the caller has no policy db to resolve link targets safely. */
@@ -341,6 +389,7 @@ export async function commitBody(
     entityKind: "body",
     entityId: root.id,
     patch: { child: "body" },
+    ...(input.envelope === undefined ? {} : { envelope: input.envelope }),
   });
   const now = Date.now();
   if (existing === null) {

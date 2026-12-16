@@ -253,6 +253,9 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/children:saveBody": "content",
   // A helper, not an operation: `saveBody` and the scheduled OT materialization share it.
   "model/children:commitBody": "content",
+  // Pure validators of a body's JSON text; `applyIssueCreate`, `saveBody` and the changeset append use them.
+  "model/children:serializeContent": "content",
+  "model/children:parseDescriptionJson": "content",
   "model/children:listComments": "content",
   "model/children:addComment": "content",
   "model/children:editComment": "content",

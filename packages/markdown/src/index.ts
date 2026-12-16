@@ -2,7 +2,8 @@ export { UnsupportedMarkdownError } from "./errors";
 export { markdownToProsemirror, type MarkdownDocument } from "./from-markdown";
 export { prosemirrorToMarkdown } from "./to-markdown";
 export { blocksToMarkdown, markdownToBlocks } from "./blocks";
-export { editorExtensions, editorSchema } from "./schema";
+export { editorExtensions, editorSchema, createEditorExtensions } from "./schema";
+export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
   classifyMirrorScan,
   type FileEditResult,

@@ -1,7 +1,16 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CREATE_MORE_KEY, NewIssueDialog, type NewIssueDialogProps } from "./new-issue-dialog";
+
+beforeAll(() => {
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+});
+
+const description = () => screen.findByRole("textbox", { name: "Description" });
 
 function setup(props: Partial<NewIssueDialogProps> = {}) {
   let n = 0;
@@ -39,15 +48,17 @@ describe("NewIssueDialog layout", () => {
     expect(screen.getByLabelText("Title")).toHaveFocus();
   });
 
-  it("shows a placeholder for the description until a slot is given", () => {
+  it("mounts a borderless Markdown editor with its hint in the description slot", async () => {
     setup();
-    expect(screen.getByText("Add description…")).toBeInTheDocument();
-  });
-
-  it("renders the description slot when given", () => {
-    setup({ descriptionSlot: <div>Editor here</div> });
-    expect(screen.getByText("Editor here")).toBeInTheDocument();
-    expect(screen.queryByText("Add description…")).not.toBeInTheDocument();
+    const editor = await description();
+    expect(editor).toHaveAttribute("contenteditable", "true");
+    expect(editor.querySelector("p")).toHaveAttribute(
+      "data-placeholder",
+      "Add description… (Markdown supported)",
+    );
+    // No outer rectangle, no block handles, no slash menu.
+    expect(editor.closest('[data-slot="new-issue-description"]')).not.toBeNull();
+    expect(document.querySelector("[data-drag-handle]")).toBeNull();
   });
 
   it("keeps the attach button disabled until images exist", () => {
@@ -242,5 +253,94 @@ describe("NewIssueDialog draft switch", () => {
   it("is absent where there are no drafts", () => {
     setup();
     expect(screen.queryByRole("switch", { name: "Save to private draft" })).not.toBeInTheDocument();
+  });
+});
+
+describe("NewIssueDialog description", () => {
+  it("sends the typed document as ProseMirror JSON text, and null while blank", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].descriptionJson).toBeNull();
+
+    await user.click(await description());
+    await user.keyboard("Steps to reproduce");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    const sent = onSubmit.mock.calls[1]![0].descriptionJson;
+    expect(JSON.parse(sent!)).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Steps to reproduce" }] }],
+    });
+  });
+
+  it("turns live Markdown shortcuts into formatting", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    const editor = await description();
+    await user.click(editor);
+    await user.keyboard("## Heading{Enter}- item{Enter}{Enter}**bold** ");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const doc = JSON.parse(onSubmit.mock.calls[0]![0].descriptionJson!);
+    expect(doc.content[0]).toMatchObject({ type: "heading", attrs: { level: 2 } });
+    expect(doc.content[1].type).toBe("bulletList");
+    expect(JSON.stringify(doc.content[2])).toContain('"bold"');
+  });
+
+  it("Cmd+Enter inside the editor submits and adds no line break", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    await user.click(await description());
+    await user.keyboard("text");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0].descriptionJson).not.toContain("hardBreak");
+  });
+
+  it("Esc inside the editor closes the modal", async () => {
+    const { user, onOpenChange } = setup();
+    await user.click(await description());
+    await user.keyboard("{Escape}");
+    expect(onOpenChange.mock.calls[0]![0]).toBe(false);
+  });
+
+  it("Create more clears the description and keeps the pickers", async () => {
+    localStorage.setItem(CREATE_MORE_KEY, "1");
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "One");
+    await user.click(chip("Priority"));
+    await user.click(await screen.findByRole("option", { name: "Urgent" }));
+    await user.click(await description());
+    await user.keyboard("first body");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+
+    await waitFor(async () => expect((await description()).textContent).toBe(""));
+    expect(chip("Priority")).toHaveTextContent("Urgent");
+    await user.type(screen.getByLabelText("Title"), "Two");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1]![0].descriptionJson).toBeNull();
+    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ priority: 1 });
+  });
+
+  it("refuses a description over 64 KB as a private draft and says why", async () => {
+    const { user, onSubmit } = setup({ draftMode: true });
+    await user.type(screen.getByLabelText("Title"), "One");
+    // Typing 64 KB is slow: paste it.
+    await user.click(await description());
+    await user.paste("x".repeat(65_537));
+    expect(await screen.findByText(/too long for a private draft/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // The same text creates the issue live.
+    await user.click(screen.getByRole("switch", { name: "Save to private draft" }));
+    expect(screen.queryByText(/too long for a private draft/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
   });
 });

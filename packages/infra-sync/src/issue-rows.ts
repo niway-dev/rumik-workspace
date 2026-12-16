@@ -16,6 +16,11 @@ export type CreateIssueInput = {
   startDate?: string;
   dueDate?: string;
   sortKey?: string;
+  /**
+   * The description as ProseMirror JSON text. It rides the outbox item to the server, which writes
+   * the body with the issue; the optimistic row has no body.
+   */
+  descriptionJson?: string;
 };
 
 /** What a status row says about completion: the `category` of a local status, `undefined` if unknown. */

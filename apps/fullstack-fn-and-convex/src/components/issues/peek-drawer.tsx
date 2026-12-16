@@ -498,12 +498,21 @@ function PeekBody({
         </dd>
       </dl>
 
-      <DescriptionEditor
-        workspaceId={workspaceId}
-        issueId={issue.id}
-        warm={warm}
-        readOnly={readOnly}
-      />
+      {issue.unsynced === true ? (
+        // The server has no body for an issue it has not accepted: the typed description rides the
+        // create and appears once the issue syncs.
+        <>
+          <h2 {...stylex.props(styles.sectionTitle)}>Description</h2>
+          <p {...stylex.props(styles.muted)}>Description saves when the issue syncs.</p>
+        </>
+      ) : (
+        <DescriptionEditor
+          workspaceId={workspaceId}
+          issueId={issue.id}
+          warm={warm}
+          readOnly={readOnly}
+        />
+      )}
       <PullRequestsSection
         workspaceId={workspaceId}
         issueId={issue.id}
