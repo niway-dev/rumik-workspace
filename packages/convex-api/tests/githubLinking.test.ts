@@ -72,8 +72,11 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
     headers: { "content-type": "application/json", ...headers },
   });
 
+let mintedTokens = 0;
+
 function stubGitHub() {
   requests.length = 0;
+  mintedTokens = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -87,7 +90,7 @@ function stubGitHub() {
         url.pathname === `/app/installations/${INSTALLATION}/access_tokens`
       ) {
         return json({
-          token: "ghs_token",
+          token: `ghs_token_${++mintedTokens}`,
           expires_at: new Date(Date.now() + 3_600_000).toISOString(),
         });
       }
@@ -414,28 +417,51 @@ describe("AC9: refusals and missing pull requests", () => {
     expect(restored?.status).toBe("active");
   });
 
+  const mints = () =>
+    requests.filter(
+      (request) => request === `POST /app/installations/${INSTALLATION}/access_tokens`,
+    ).length;
+
   it("a 401 on a cached token mints a new one before the installation is degraded", async () => {
     const h = await seed();
     const a = await createIssue(h);
     putPr(makePr(7, { title: `${a.key} work` }));
     expect((await process(h, 7)).status).toBe("processed");
-    // GitHub revokes the cached token: the next call is refused once, then works with a new one.
+    expect(mints()).toBe(1);
+    // GitHub revokes the cached token: only a request that carries a newly minted one is accepted.
     const real = globalThis.fetch;
-    let refused = false;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(typeof input === "string" ? input : input.toString());
-        if (!refused && url.pathname === `/repositories/${REPO_ID}/pulls/7`) {
-          refused = true;
+        const authorization = new Headers(init?.headers).get("authorization");
+        if (url.pathname.startsWith("/repositories/") && authorization === "Bearer ghs_token_1") {
           return json({ message: "Bad credentials" }, 401);
         }
         return real(input, init);
       }),
     );
     expect((await process(h, 7)).status).toBe("processed");
+    expect(mints()).toBe(2);
     const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
     expect(installation?.status).toBe("active");
+  });
+
+  it("a 401 from the token endpoint itself is not retried: the App is refused", async () => {
+    const h = await seed();
+    const a = await createIssue(h);
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await h.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("githubInstallationTokens").collect()) {
+        await ctx.db.delete(row._id);
+      }
+    });
+    requests.length = 0;
+    world.failing.set(`/app/installations/${INSTALLATION}/access_tokens`, { status: 401 });
+    expect((await process(h, 7)).status).toBe("handled_terminal");
+    expect(mints()).toBe(1);
+    const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(installation?.status).toBe("degraded");
   });
 
   it("a 403 that is a rate limit retries later instead of degrading", async () => {
@@ -484,6 +510,11 @@ describe("AC9: refusals and missing pull requests", () => {
     expect((await h.t.run((ctx) => ctx.db.query("githubInstallations").first()))?.status).toBe(
       "removed",
     );
+    // Its cached repositories go and its repository links are archived, as a disconnect does.
+    expect(await h.t.run((ctx) => ctx.db.query("installationRepos").collect())).toEqual([]);
+    const links = await h.t.run((ctx) => ctx.db.query("repoLinks").collect());
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.every((link) => link.archivedAt !== undefined)).toBe(true);
   });
 });
 
@@ -670,7 +701,8 @@ describe("AC11: the default rules move an issue forward and never back", () => {
         submitted_at: new Date(Date.now()).toISOString(),
       },
     ]);
-    putPr(makePr(7, { title, requested_reviewers: [{ id: 1 }] }));
+    // The request is gone from the pull request: only the comment-only review keeps it "requested".
+    putPr(makePr(7, { title, requested_reviewers: [] }));
     await process(h, 7, "pull_request_review", "submitted");
     expect((await activeLinks(h))[0]?.reviewState).toBe("requested");
     expect(await statusOf(h, a.issueId)).toBe(h.byName("In Review"));
@@ -710,16 +742,17 @@ describe("AC11: the default rules move an issue forward and never back", () => {
     const title = `${a.key} work`;
     putPr(makePr(7, { title }));
     await process(h, 7);
-    // A person puts the issue in Done by hand; the same facts must not drag it back.
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+    // A person sends the issue back to Todo by hand; the same facts must not drag it forward again.
     await h.olivia.mutation(api.issues.updateIssue, {
       ...h.w,
       operationId: newLogicalId(),
       issueId: a.issueId,
-      patch: { statusId: h.byName("Done") },
+      patch: { statusId: h.byName("Todo") },
     });
     putPr(makePr(7, { title }));
     await process(h, 7, "pull_request", "edited");
-    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Todo"));
   });
 });
 
@@ -790,6 +823,36 @@ describe("AC12: only linked repositories and trusted authors fire rules", () => 
     putPr(makePr(7, { title: `${a.key} work` }));
     await process(h, 7, "pull_request", "edited");
     expect(await linksOf(h)).toHaveLength(linksBefore.length);
+    // Team B never linked the repository, so the merge must not fire its rules on the moved issue.
+    const before = await statusOf(h, a.issueId);
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    await process(h, 7, "pull_request", "closed");
+    expect(await statusOf(h, a.issueId)).toBe(before);
+  });
+
+  it("a suspended member's pull request is not attributed to them", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    await h.t.run(async (ctx) => {
+      const member = await ctx.db
+        .query("members")
+        .withIndex("by_logical_id", (q) => q.eq("id", h.s.alice.memberId))
+        .first();
+      await ctx.db.patch(member!._id, { status: "suspended" });
+    });
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    const operations = await h.t.run((ctx) => ctx.db.query("operations").collect());
+    const move = operations.find((op) => op.source === "integration");
+    expect(move).toBeDefined();
+    expect(move?.onBehalfOf).toBeUndefined();
   });
 });
 
@@ -980,6 +1043,22 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(world.redelivered).toEqual([1]);
   });
 
+  it("a redelivery GitHub answers with a 4xx is given up on and does not stall the others", async () => {
+    const h = await seed();
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    world.deliveries = [
+      { id: 2, guid: "g-2", status_code: 502, delivered_at: recent },
+      { id: 1, guid: "g-1", status_code: 502, delivered_at: recent },
+    ];
+    world.failing.set("/app/hook/deliveries/2/attempts", { status: 404 });
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redelivered).toEqual([1]);
+    world.failing.clear();
+    // The refused one is not asked for again, and the cursor moved past both.
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redelivered).toEqual([1]);
+  });
+
   it("the daily refresh re-reads the open pull requests it knows", async () => {
     const h = await seed();
     const a = await createIssue(h, "A");
@@ -999,26 +1078,53 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
   });
 
-  it("the daily refresh stops when GitHub rate limits it", async () => {
+  const pullFetches = () =>
+    requests.filter((request) =>
+      new RegExp(`^GET /repositories/${REPO_ID}/pulls/\\d+$`).test(request),
+    ).length;
+
+  async function twoOpenPullRequests() {
     const h = await seed();
     const a = await createIssue(h, "A");
-    putPr(makePr(7, { title: `${a.key} work` }));
-    await process(h, 7);
-    putPr(
-      makePr(7, {
-        title: `${a.key} work`,
-        state: "closed",
-        merged: true,
-        merged_at: new Date(Date.now()).toISOString(),
-      }),
-    );
-    world.failing.set(`/repositories/${REPO_ID}/pulls/7`, {
-      status: 403,
-      headers: { "retry-after": "60" },
-    });
+    const b = await createIssue(h, "B");
+    for (const [number, issue] of [
+      [7, a],
+      [8, b],
+    ] as const) {
+      putPr(makePr(number, { title: `${issue.key} work` }));
+      await process(h, number);
+    }
     vi.advanceTimersByTime(60_000);
+    requests.length = 0;
+    return h;
+  }
+
+  it("the daily refresh stops when GitHub rate limits it", async () => {
+    const h = await twoOpenPullRequests();
+    for (const number of [7, 8]) {
+      world.failing.set(`/repositories/${REPO_ID}/pulls/${number}`, {
+        status: 403,
+        headers: { "retry-after": "60" },
+      });
+    }
     await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
-    expect(await statusOf(h, a.issueId)).toBe(h.byName("In Progress"));
+    // The first rate-limited read ends the run: the second pull request is never asked for.
+    expect(pullFetches()).toBe(1);
+  });
+
+  it("the daily refresh skips a degraded installation instead of hammering it", async () => {
+    const h = await twoOpenPullRequests();
+    for (const number of [7, 8]) {
+      world.failing.set(`/repositories/${REPO_ID}/pulls/${number}`, { status: 401 });
+    }
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    // One pull request is read (twice: the refused cached token is retried once); the other never.
+    expect(
+      new Set(requests.filter((request) => request.includes(`/repositories/${REPO_ID}/pulls/`)))
+        .size,
+    ).toBe(1);
+    const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(installation?.status).toBe("degraded");
   });
 
   it("prunes finished events but keeps the ones in flight", async () => {

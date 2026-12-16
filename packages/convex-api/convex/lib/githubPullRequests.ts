@@ -99,7 +99,15 @@ async function memberOfGitHubAccount(
     )
     .collect();
   const row = rows.find((r) => r.workspaceId === workspaceId && r.archivedAt === undefined);
-  return row === undefined ? null : row.memberId;
+  if (row === undefined) return null;
+  // A suspended or removed member keeps no attribution: the operation is the integration's alone.
+  const member = await db
+    .query("members")
+    .withIndex("by_logical_id", (q) => q.eq("id", row.memberId))
+    .first();
+  return member !== null && member.workspaceId === workspaceId && member.status === "active"
+    ? row.memberId
+    : null;
 }
 
 /**

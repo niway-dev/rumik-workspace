@@ -8,6 +8,8 @@ import { leaseHeld, PROCESSING_LEASE_MS } from "./lib/githubWebhook";
 
 /** One run plus every backoff retry; a run that dies on the last one has nothing left to try. */
 const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
+/** A scheduled retry fires this much after its backoff ends, so clock skew cannot make it early. */
+const RETRY_SCHEDULE_CUSHION_MS = 1_000;
 const DAY_MS = 24 * 60 * 60_000;
 const PRUNE_BATCH = 200;
 
@@ -167,7 +169,7 @@ export const markEventResult = internalMutation({
     });
     if (result.retryAtMs !== null) {
       await ctx.scheduler.runAfter(
-        Math.max(0, result.retryAtMs - now),
+        Math.max(0, result.retryAtMs - now) + RETRY_SCHEDULE_CUSHION_MS,
         internal.githubActions.processEvent,
         { eventId },
       );
@@ -480,6 +482,23 @@ export const applyInstallationState = internalMutation({
         archivedAt: now,
         updatedAt: now,
       });
+      // The same cleanup `disconnectInstallation` does: a reinstall starts from no stale links.
+      const cached = await ctx.db
+        .query("installationRepos")
+        .withIndex("by_ws_installation", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("installationLogicalId", row.id),
+        )
+        .collect();
+      for (const repo of cached) await ctx.db.delete(repo._id);
+      const links = await ctx.db
+        .query("repoLinks")
+        .withIndex("by_ws_team", (q) => q.eq("workspaceId", row.workspaceId))
+        .collect();
+      for (const link of links) {
+        if (link.installationLogicalId === row.id && link.archivedAt === undefined) {
+          await ctx.db.patch(link._id, { archivedAt: now, updatedAt: now });
+        }
+      }
       return null;
     }
     if (row.status !== state) {
@@ -687,7 +706,7 @@ export const pruneOldRecords = internalMutation({
       finished++;
     }
     deleted += finished;
-    more ||= finished === PRUNE_BATCH;
+    more ||= events.length === PRUNE_BATCH && finished > 0;
 
     const redeliveries = await ctx.db
       .query("webhookRedeliveries")

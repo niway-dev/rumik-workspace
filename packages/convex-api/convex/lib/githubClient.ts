@@ -234,11 +234,21 @@ export function createGitHubClient(config: GitHubClientConfig) {
     installationId: string,
     options: { fresh?: boolean } = {},
   ): Promise<string> {
+    return (await resolveInstallationToken(installationId, options)).token;
+  }
+
+  async function resolveInstallationToken(
+    installationId: string,
+    options: { fresh?: boolean } = {},
+  ): Promise<{ token: string; fromCache: boolean }> {
     assertInstallationId(installationId);
     const cached = options.fresh === true ? null : await config.tokenStore.get(installationId);
     if (cached !== null && cached.expiresAt > now()) {
       try {
-        return await decryptField(config.secrets, "installToken", cached.encryptedToken);
+        return {
+          token: await decryptField(config.secrets, "installToken", cached.encryptedToken),
+          fromCache: true,
+        };
       } catch {
         // A key rotated since it was cached: mint a new token below.
       }
@@ -254,22 +264,25 @@ export function createGitHubClient(config: GitHubClientConfig) {
       encryptedToken: await encryptField(config.secrets, "installToken", body.token),
       expiresAt: Number.isFinite(expiresAt) ? expiresAt : now(),
     });
-    return body.token;
+    return { token: body.token, fromCache: false };
   }
 
   /**
    * Runs a call with the installation's token. GitHub can revoke a token before the cache expires
    * it, which looks like a 401; one retry with a newly minted token tells that apart from an App
-   * that is really refused.
+   * that is really refused. Only a cached token is retried.
    */
   async function withInstallationToken<T>(
     installationId: string,
     run: (token: string) => Promise<T>,
   ): Promise<T> {
+    // Minting is outside the `try`: a 401 from `/access_tokens` is an App that is refused, not a
+    // stale cache, and a token minted a moment ago is not retried either.
+    const { token, fromCache } = await resolveInstallationToken(installationId);
     try {
-      return await run(await installationToken(installationId));
+      return await run(token);
     } catch (error) {
-      if (!(error instanceof GitHubApiError) || error.status !== 401) throw error;
+      if (!fromCache || !(error instanceof GitHubApiError) || error.status !== 401) throw error;
       return await run(await installationToken(installationId, { fresh: true }));
     }
   }

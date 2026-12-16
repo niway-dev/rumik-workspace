@@ -150,10 +150,11 @@ export const redeliverFailedDeliveries = internalAction({
     let newest: number | null = null;
     let redelivered = 0;
     let next: string | undefined;
-    // The cursor moves only when the scan reached what it already knew (or the lookback window):
-    // a run cut short by a cap leaves the rest for the next run, and the one-per-guid
-    // reservation keeps that re-scan from sending anything twice.
-    let complete = false;
+    // The cursor moves unless the redelivery cap cut the run: then the rest is left for the next
+    // run, and the one-per-guid reservation keeps that re-scan from sending anything twice. Running
+    // out of pages does not hold it back (the scan is newest-first, so a busy window would pin the
+    // cursor for good); a delivery older than the pages read is left to the daily refresh.
+    let capped = false;
     pages: for (let page = 0; page < MAX_DELIVERY_PAGES; page++) {
       const { deliveries, next: following } = await runtime.client.listHookDeliveries(next);
       for (const delivery of deliveries) {
@@ -162,7 +163,6 @@ export const redeliverFailedDeliveries = internalAction({
           (knownUpTo !== null && delivery.id <= knownUpTo) ||
           Date.parse(delivery.delivered_at) < since
         ) {
-          complete = true;
           break pages;
         }
         if (
@@ -171,7 +171,10 @@ export const redeliverFailedDeliveries = internalAction({
         ) {
           continue;
         }
-        if (redelivered >= MAX_REDELIVERIES_PER_RUN) break pages;
+        if (redelivered >= MAX_REDELIVERIES_PER_RUN) {
+          capped = true;
+          break pages;
+        }
         const reserved = await ctx.runMutation(internal.githubInternal.reserveRedelivery, {
           deliveryGuid: delivery.guid,
         });
@@ -179,7 +182,17 @@ export const redeliverFailedDeliveries = internalAction({
         try {
           await runtime.client.redeliverHookDelivery(delivery.id);
         } catch (error) {
-          // GitHub did not take the request, so the delivery still deserves its one redelivery.
+          // A 4xx other than a rate limit (the delivery aged out, or is gone) will never succeed:
+          // keep its reservation and move on, or it would stall every later run. Anything else
+          // means GitHub did not take the request, so the delivery keeps its one redelivery.
+          if (
+            error instanceof GitHubApiError &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            classifyGitHubError(error, Date.now()).kind !== "rate_limited"
+          ) {
+            continue;
+          }
           await ctx.runMutation(internal.githubInternal.releaseRedelivery, {
             deliveryGuid: delivery.guid,
           });
@@ -187,13 +200,10 @@ export const redeliverFailedDeliveries = internalAction({
         }
         redelivered++;
       }
-      if (following === null) {
-        complete = true;
-        break;
-      }
+      if (following === null) break;
       next = following;
     }
-    if (!complete) return;
+    if (capped) return;
     await ctx.runMutation(internal.githubInternal.advanceDeliveryCursor, {
       lastCheckedAt: startedAt,
       lastDeliveryId: newest,
@@ -219,7 +229,7 @@ export const refreshOpenPullRequests = internalAction({
     if (runtime.status !== "ok") return;
     const installations = await ctx.runQuery(internal.githubInternal.listActiveInstallations, {});
     let refreshed = 0;
-    for (const installation of installations) {
+    installations: for (const installation of installations) {
       // A pull request linked to several issues, or listed as open and draft, is read once.
       const seen = new Set<string>();
       for (const state of ["open", "draft"] as const) {
@@ -246,11 +256,14 @@ export const refreshOpenPullRequests = internalAction({
               return;
             }
             try {
-              await refreshPullRequest(ctx, runtime, {
+              const outcome = await refreshPullRequest(ctx, runtime, {
                 installationId: installation.installationId,
                 repoExternalId: target.repoExternalId,
                 prNumber: target.number,
               });
+              // Suspended, removed or refused: every other pull request of this installation
+              // would fail the same way, so move on to the next installation.
+              if (outcome.kind === "terminal") continue installations;
             } catch (error) {
               // A rate limit (primary or secondary) ends the run; any other failure is that pull
               // request's, and tomorrow's run (or its next webhook) tries it again.
