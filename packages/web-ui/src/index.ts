@@ -122,6 +122,12 @@ export type {
   CommentViewItem,
 } from "./components/rumik/comments-view";
 export { IssueActionsMenu } from "./components/rumik/issue-actions-menu";
+export { useSheetPresence } from "./components/ui/sheet-presence";
+export type { SheetPresence } from "./components/ui/sheet-presence";
+export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
+export type { IssuePeekHeaderProps } from "./components/rumik/issue-peek-header";
+export { IssueSubIssues } from "./components/rumik/issue-sub-issues";
+export type { IssueSubIssuesProps, SubIssue } from "./components/rumik/issue-sub-issues";
 export type {
   IssueActionsMenuLabels,
   IssueActionsMenuProps,

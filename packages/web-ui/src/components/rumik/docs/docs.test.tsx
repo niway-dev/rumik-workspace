@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DocInspectorDrawer } from "./doc-inspector-drawer";
 import { DocPropertiesStrip } from "./doc-properties-strip";
@@ -425,19 +426,28 @@ describe("KnowledgeBankTable", () => {
 describe("IssueSpecDocPicker", () => {
   const candidates = [{ id: "d1", key: "DOC-1", title: "Onboarding" }];
 
-  it("picks and clears the spec doc", () => {
+  it("picks and clears the spec doc", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<IssueSpecDocPicker value={null} candidates={candidates} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText("Spec doc"), { target: { value: "d1" } });
+    const { rerender } = render(
+      <IssueSpecDocPicker value={null} candidates={candidates} onChange={onChange} />,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Spec doc: No spec" }));
+    await user.click(await screen.findByRole("option", { name: "DOC-1 · Onboarding" }));
     expect(onChange).toHaveBeenCalledWith("d1");
-    fireEvent.change(screen.getByLabelText("Spec doc"), { target: { value: "" } });
+
+    rerender(<IssueSpecDocPicker value="d1" candidates={candidates} onChange={onChange} />);
+    await user.click(screen.getByRole("combobox", { name: "Spec doc: DOC-1 · Onboarding" }));
+    await user.click(await screen.findByRole("option", { name: "No spec" }));
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("keeps a spec doc the member cannot read from here visible", () => {
+  it("keeps a spec doc the member cannot read from here visible", async () => {
+    const user = userEvent.setup();
     render(<IssueSpecDocPicker value="d-hidden" candidates={candidates} onChange={vi.fn()} />);
-    expect(screen.getByRole("option", { name: "A doc you cannot read here" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Spec doc")).toHaveValue("d-hidden");
+    const trigger = screen.getByRole("combobox", { name: "Spec doc: A doc you cannot read here" });
+    await user.click(trigger);
+    expect(await screen.findByRole("option", { name: "A doc you cannot read here" })).toBeVisible();
   });
 });
 

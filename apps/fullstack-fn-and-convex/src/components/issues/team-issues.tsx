@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
@@ -37,6 +37,8 @@ import {
   Skeleton,
   ViewSwitcher,
   patchOf,
+  useSheetPresence,
+  type SubIssue,
   type BoardMove,
   type IssueMoveTarget,
   type NewIssueValues,
@@ -57,6 +59,7 @@ import { issueActionsDisabledReason, moveTargetsOf } from "@/lib/issue-actions";
 import {
   buildBoard,
   draftSummary,
+  openTokenOf,
   mergeOps,
   draftErrorMessage,
   publishErrorMessage,
@@ -76,6 +79,8 @@ import {
   toProjectRow,
   toStatusRow,
 } from "@/lib/replica-issues";
+
+type PeekProps = ComponentProps<typeof PeekDrawer>;
 
 export type Layout = "board" | "list";
 
@@ -543,6 +548,57 @@ function TeamIssuesView({
   useCommandHandler("new-issue", () => openNewIssue(), !readOnly && !data.loading);
 
   const peekIssue = peek === undefined ? undefined : data.peeked;
+
+  // The drawer slides in and out with the foundation's sheet motion; on the way out it keeps
+  // showing the issue it had, because `?peek=` is already gone.
+  const sheet = useSheetPresence(peek !== undefined);
+  const lastPeekRef = useRef<PeekProps | null>(null);
+
+  // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
+  const visibleTokens: { id: string; token: string }[] = (
+    effectiveLayout === "board"
+      ? boardColumns.flatMap((column) => column.items)
+      : rows.status === "ready"
+        ? rows.groups.flatMap((group) => group.items)
+        : []
+  ).flatMap((item) => {
+    const token = openTokenOf(item);
+    return token === null ? [] : [{ id: item.id, token }];
+  });
+  const peekIndex =
+    peekIssue == null ? -1 : visibleTokens.findIndex((entry) => entry.id === peekIssue.id);
+  const peekPosition = peekIndex === -1 ? null : { index: peekIndex, total: visibleTokens.length };
+  const stepPeek = (offset: -1 | 1) => {
+    const target = visibleTokens[peekIndex + offset];
+    if (peekIndex !== -1 && target !== undefined) setSearch({ peek: target.token });
+  };
+  const hasPrevious = peekIndex > 0;
+  const hasNext = peekIndex !== -1 && peekIndex < visibleTokens.length - 1;
+
+  // The children of the open issue, joined with their statuses. A child in another team is not
+  // among the rows this screen reads, so it is not listed.
+  const subIssues: SubIssue[] =
+    peekIssue == null
+      ? []
+      : data.issues
+          .filter((issue) => issue.parentIssueId === peekIssue.id)
+          .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+          .map((issue) => {
+            const status = data.statuses.find((row) => row.id === issue.statusId);
+            return {
+              id: issue.id,
+              token: openTokenOf({
+                id: issue.id,
+                issueKey: issue.key,
+                unsynced: issue.unsynced === true,
+              }),
+              key: issue.unsynced === true || issue.key === null ? "DRAFT" : issue.key,
+              title: issue.title,
+              statusName: status?.name ?? "",
+              statusCategory: status?.category ?? "unstarted",
+              specReview: status?.name === "Spec Review",
+            };
+          });
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
 
   // The chip hides itself at expiry; the Release action must not outlive it either.
@@ -608,6 +664,19 @@ function TeamIssuesView({
     }
   };
 
+  const copyText = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  const copyLink = () => void copyText(window.location.href, "Link copied");
+  const copyId = () => {
+    if (peekIssue?.key != null) void copyText(peekIssue.key, `Copied ${peekIssue.key}`);
+  };
+
   const openResult = (result: SearchResult) => {
     setQuery("");
     if (result.teamId === teamId) setSearch({ peek: result.token });
@@ -632,8 +701,22 @@ function TeamIssuesView({
     } else if (event.key === "/" && !isTyping(event.target) && !dialog.open) {
       event.preventDefault();
       searchRef.current?.focus();
+    } else if (
+      (event.key.toLowerCase() === "j" || event.key.toLowerCase() === "k") &&
+      peek !== undefined &&
+      !isTyping(event.target) &&
+      !dialog.open
+    ) {
+      event.preventDefault();
+      stepPeek(event.key.toLowerCase() === "j" ? 1 : -1);
     } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
-      if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
+      // A menu or a picker that is open owns this Escape: it closes itself, not the peek.
+      if (
+        document.querySelector(
+          '[data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="combobox-content"]',
+        ) !== null
+      )
+        return;
       setSearch({ peek: undefined });
     }
   };
@@ -773,6 +856,55 @@ function TeamIssuesView({
   const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
   const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
 
+  const peekProps: PeekProps | null =
+    peek === undefined
+      ? null
+      : {
+          workspaceId,
+          peekKey: peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek),
+          issue: peekIssue,
+          drafted,
+          edited: peekEdited,
+          draftMode,
+          readOnly,
+          warm,
+          lease: peekLease,
+          canRelease,
+          onRelease: releaseLease,
+          statuses: data.statuses,
+          labels: data.labels,
+          members: data.members,
+          projects: data.projects,
+          onSave: saveEdit,
+          position: peekPosition,
+          onPrevious: hasPrevious ? () => stepPeek(-1) : undefined,
+          onNext: hasNext ? () => stepPeek(1) : undefined,
+          subIssues,
+          onOpenIssue: (token) => setSearch({ peek: token }),
+          onCopyLink: copyLink,
+          onCopyId: copyId,
+          onCopyBranch: () => void copyBranch(),
+          moveTargets: data.moveTargets,
+          actionsDisabledReason,
+          onArchive: () => {
+            if (peekIssue == null) return;
+            void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
+          },
+          onMove: (toTeamId) => {
+            if (peekIssue == null) return;
+            const target = data.moveTargets.find((row) => row.id === toTeamId);
+            void runIssueAction(
+              (live) => live.move(peekIssue, toTeamId),
+              `Moved to ${target?.name ?? "another team"}`,
+            );
+          },
+          autoStart,
+          onAutoStartChange: setAutoStart,
+          onClose: () => setSearch({ peek: undefined }),
+        };
+  if (peekProps !== null) lastPeekRef.current = peekProps;
+  const peekToShow = peekProps ?? lastPeekRef.current;
+
   return (
     <>
       <PageHeader
@@ -865,44 +997,14 @@ function TeamIssuesView({
             />
           )}
         </div>
-        {peek === undefined ? null : (
+        {sheet.mounted && peekToShow !== null ? (
           <PeekDrawer
-            workspaceId={workspaceId}
-            peekKey={peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek)}
-            issue={peekIssue}
-            drafted={drafted}
-            edited={peekEdited}
-            draftMode={draftMode}
-            readOnly={readOnly}
-            warm={warm}
-            lease={peekLease}
-            canRelease={canRelease}
-            onRelease={releaseLease}
-            statuses={data.statuses}
-            labels={data.labels}
-            members={data.members}
-            projects={data.projects}
-            onSave={saveEdit}
-            onCopyBranch={() => void copyBranch()}
-            moveTargets={data.moveTargets}
-            actionsDisabledReason={actionsDisabledReason}
-            onArchive={() => {
-              if (peekIssue == null) return;
-              void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
-            }}
-            onMove={(toTeamId) => {
-              if (peekIssue == null) return;
-              const target = data.moveTargets.find((row) => row.id === toTeamId);
-              void runIssueAction(
-                (live) => live.move(peekIssue, toTeamId),
-                `Moved to ${target?.name ?? "another team"}`,
-              );
-            }}
-            autoStart={autoStart}
-            onAutoStartChange={setAutoStart}
-            onClose={() => setSearch({ peek: undefined })}
+            {...peekToShow}
+            motion={sheet.motion}
+            leaving={peek === undefined}
+            onTransitionEnd={sheet.onTransitionEnd}
           />
-        )}
+        ) : null}
       </div>
 
       <NewIssueDialog

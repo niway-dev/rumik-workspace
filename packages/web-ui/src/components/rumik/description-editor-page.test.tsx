@@ -91,7 +91,9 @@ describe("Docs page presentation", () => {
     expect(
       field.className
         .split(" ")
-        .every((name) => ["tiptap", "ProseMirror", "ProseMirror-focused"].includes(name)),
+        .every((name) =>
+          ["tiptap", "ProseMirror", "ProseMirror-focused", "rumik-md"].includes(name),
+        ),
     ).toBe(true);
   });
 

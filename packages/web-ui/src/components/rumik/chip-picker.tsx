@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Combobox,
@@ -43,6 +44,19 @@ const styles = stylex.create({
     width: "auto",
   },
   triggerSet: { color: v5.ink },
+  // The peek's property button (v7 Pickers `pbtn`): no border, tinted on hover and focus, pulled
+  // left by its padding so the text lines up with the column.
+  triggerProperty: {
+    backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
+    borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
+    borderRadius: radii.chip,
+    color: v5.ink,
+    fontSize: "13px",
+    marginInlineStart: "-8px",
+    maxWidth: "260px",
+  },
+  triggerDisabled: { cursor: "default", opacity: 0.6 },
+  empty: { color: v5.ink3 },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
   search: { fontSize: "12.5px" },
@@ -58,6 +72,12 @@ type Common = {
   options: ChipOption[];
   /** The search field's placeholder inside the popup. */
   searchPlaceholder?: string;
+  /**
+   * `chip` (default) is the bordered chip of the New issue modal; `property` is the borderless
+   * button of the peek's property column.
+   */
+  variant?: "chip" | "property";
+  disabled?: boolean;
 };
 
 export type ChipPickerProps =
@@ -80,7 +100,8 @@ export type ChipPickerProps =
  * Enter picks and Esc closes only the popup (the dialog under it stays open).
  */
 export function ChipPicker(props: ChipPickerProps) {
-  const { label, options, searchPlaceholder } = props;
+  const { label, options, searchPlaceholder, variant = "chip", disabled = false } = props;
+  const property = variant === "property";
   const byValue = new Map(options.map((option) => [option.value, option]));
   const labelOf = (value: string) => byValue.get(value)?.label ?? value;
 
@@ -91,12 +112,32 @@ export function ChipPicker(props: ChipPickerProps) {
     const picked = props.value.map(labelOf);
     isSet = picked.length > 0;
     summary = isSet ? picked.join(", ") : "none";
-    shown =
-      picked.length === 0
-        ? props.emptyText
-        : picked.length === 1
-          ? picked[0]
-          : `${picked.length} ${label.toLowerCase()}`;
+    const first = props.value.length === 0 ? undefined : byValue.get(props.value[0] as string);
+    const iconOf = (node: ReactNode) =>
+      node === undefined ? null : (
+        <span aria-hidden {...stylex.props(styles.icon)}>
+          {node}
+        </span>
+      );
+    // The property button shows the first pick and a count ("sync +1"); the chip, a count only.
+    shown = property ? (
+      <>
+        {iconOf(first?.icon)}
+        <span {...stylex.props(styles.text, picked.length === 0 && styles.empty)}>
+          {picked.length === 0
+            ? props.emptyText
+            : picked.length === 1
+              ? picked[0]
+              : `${picked[0]} +${picked.length - 1}`}
+        </span>
+      </>
+    ) : picked.length === 0 ? (
+      props.emptyText
+    ) : picked.length === 1 ? (
+      picked[0]
+    ) : (
+      `${picked.length} ${label.toLowerCase()}`
+    );
   } else {
     const option = byValue.get(props.value);
     isSet = props.value !== "";
@@ -108,7 +149,9 @@ export function ChipPicker(props: ChipPickerProps) {
             {option.icon}
           </span>
         )}
-        <span {...stylex.props(styles.text)}>{option?.label ?? ""}</span>
+        <span {...stylex.props(styles.text, property && props.value === "" && styles.empty)}>
+          {option?.label ?? ""}
+        </span>
       </>
     );
   }
@@ -145,8 +188,16 @@ export function ChipPicker(props: ChipPickerProps) {
   const trigger = (
     <ComboboxTrigger
       aria-label={`${label}: ${summary}`}
+      disabled={disabled}
       // The wrapper merges `style` through `stylex.props`, so StyleX styles are what it takes.
-      style={[styles.trigger, isSet && styles.triggerSet] as never}
+      style={
+        [
+          styles.trigger,
+          isSet && styles.triggerSet,
+          property && styles.triggerProperty,
+          disabled && styles.triggerDisabled,
+        ] as never
+      }
     >
       {shown}
     </ComboboxTrigger>
@@ -158,6 +209,7 @@ export function ChipPicker(props: ChipPickerProps) {
       <Combobox
         multiple
         autoHighlight
+        disabled={disabled}
         items={items}
         value={props.value}
         itemToStringLabel={labelOf}
@@ -172,6 +224,7 @@ export function ChipPicker(props: ChipPickerProps) {
     <Combobox
       // Highlight the first match while filtering, so Enter alone picks it.
       autoHighlight
+      disabled={disabled}
       items={items}
       value={props.value}
       itemToStringLabel={labelOf}
