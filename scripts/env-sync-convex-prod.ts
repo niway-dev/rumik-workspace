@@ -8,11 +8,9 @@
  *
  * The GitHub integration variables are optional (docs/features/env-config.md): the six App
  * credentials are written only as a complete set, and a partial set fails before anything is written.
- * Unset variables are never deleted from the deployment, with one exception: the manifest setup flag
- * is written as `false` when unset, so removing it from GitHub closes the setup flow (like
- * `EMAIL_PROVIDER`, a security-relevant switch must not outlive its source). The six credentials are
- * written one at a time, so a failure part-way leaves a partial set, which fails closed (the webhook
- * answers 503); running the sync again repairs it.
+ * Unset variables are never deleted from the deployment, except the manifest setup flag, which is
+ * written as `false`. A failure part-way leaves a partial credential set that fails closed; running
+ * the sync again repairs it. The reasons are in the same doc.
  *
  * Write order matters because `readEmailConfig` throws on a selected provider with a missing
  * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
@@ -177,9 +175,8 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
 
 /**
  * Adds the optional GitHub integration variables to `desired`; returns an error message, or `null`.
- * The manifest flag goes first, so closing the setup flow never waits on a credential write; the
- * encryption key comes before the six credentials, so the deployment can encrypt as soon as the App
- * is configured.
+ * The write order (flag, encryption key, credentials, operators) is a decision in
+ * docs/features/env-config.md.
  */
 function planGitHubVariables(
   env: Record<string, string | undefined>,
@@ -198,7 +195,6 @@ function planGitHubVariables(
     return 'GITHUB_APP_MANIFEST_SETUP_ENABLED must be "true" or "false".';
   }
 
-  // First: closing the setup flow never waits on a credential write that may fail.
   desired.set("GITHUB_APP_MANIFEST_SETUP_ENABLED", manifestFlag ?? "false");
   const encryptionKey = trimmed(env, "GITHUB_APP_ENCRYPTION_KEY");
   if (encryptionKey) desired.set("GITHUB_APP_ENCRYPTION_KEY", encryptionKey);
