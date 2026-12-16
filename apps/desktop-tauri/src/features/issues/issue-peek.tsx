@@ -25,6 +25,7 @@ import {
 } from "@rumik/web-ui";
 import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
+import { PullRequestsSection } from "./pull-requests-section";
 import type { ItemView, StatusView } from "./replica-view";
 
 const styles = stylex.create({
@@ -537,6 +538,7 @@ export function IssuePeek({
               issueId={item.id}
               onLeave={onDescriptionLeave}
             />
+            <PullRequestsSection workspaceId={workspaceId} issueId={item.id} />
             <CommentsSection workspaceId={workspaceId} issueId={item.id} members={members} />
           </>
         )}

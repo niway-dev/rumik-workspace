@@ -5,7 +5,7 @@ import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@r
 import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
 import { AccountMenu } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
-import { agentsUrlOf } from "@/features/settings/agents-url";
+import { agentsUrlOf, preferencesUrlOf } from "@/features/settings/agents-url";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -233,7 +233,12 @@ export function DesktopShell() {
                   typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
                 )}
               />
-              <MemberPreferencesCard />
+              <MemberPreferencesCard
+                githubUrl={preferencesUrlOf(
+                  activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL,
+                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
+                )}
+              />
               <AdeSettingsCard />
               <MirrorSettingsCard />
             </div>
