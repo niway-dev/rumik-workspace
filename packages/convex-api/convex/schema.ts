@@ -721,6 +721,18 @@ export default defineSchema({
     .index("by_provider_guid", ["provider", "deliveryGuid"])
     .index("by_redelivered", ["redeliveredAt"]),
 
+  // serverOnly and never synced: the degradation tier of one workspace, set by an internal mutation
+  // (`workspaceQuotas:setWorkspaceQuota`) and read only while `USAGE_DEGRADATION_ENFORCED` is "true".
+  workspaceQuotas: defineTable({
+    workspaceId: v.string(),
+    tier: v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap")),
+    /** Budget alert thresholds in percent: 75, 90 and 100 unless the operator sets others. */
+    alertThresholds: v.array(v.number()),
+    /** Percent of the budget used when the tier was last set; absent when unknown. */
+    budgetUsedPct: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
   operations: defineTable({
     workspaceId: v.string(),
     operationId: v.string(),

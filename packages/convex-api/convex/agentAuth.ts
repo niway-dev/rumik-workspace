@@ -2,7 +2,9 @@ import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { computeAgentAccess, shouldTouchAgentKey } from "./lib/guard";
 import { emitMeterTag } from "./lib/metering";
+import { appError } from "./lib/errors";
 import { rateLimit } from "./lib/rateLimits";
+import { quotaTierFor } from "./lib/usagePolicy";
 
 /** Patches `lastUsedAt` when it is unset or at least `AGENT_KEY_TOUCH_INTERVAL_MS` old; returns `workspaceId` if found. */
 async function touchKeyRow(
@@ -34,13 +36,19 @@ export const debitWrite = internalMutation({
     ctx,
     { keyHash },
   ): Promise<
-    { ok: true; workspaceId: string } | { ok: false; retryAfterMs: number; workspaceId: string }
+    | { ok: true; workspaceId: string }
+    | { ok: false; retryAfterMs: number; workspaceId: string; reason?: "quota" }
   > => {
     const now = Date.now();
     const access = await computeAgentAccess(ctx.db, keyHash, now);
     emitMeterTag({ ws: access.workspaceId, act: "agent", op: "rate_limit" });
+    // No database read and no tier unless the deployment enforces degradation (`usagePolicy`). At
+    // the hard cap the write is refused before it takes a token; the debit would be wasted.
+    const tier = await quotaTierFor(ctx.db, access.workspaceId);
+    if (tier === "hard_cap")
+      throw appError("QUOTA_EXCEEDED", "Agent writes are paused at the usage cap");
     const result = await rateLimit(ctx, {
-      name: "agentKeyWrites",
+      name: tier === "soft_cap" ? "agentKeyWritesSoftCap" : "agentKeyWrites",
       key: access.agentKey!.id,
       throws: false,
     });
@@ -53,6 +61,7 @@ export const debitWrite = internalMutation({
       ok: false,
       retryAfterMs: Math.max(0, (result.retryAt ?? now) - now),
       workspaceId: access.workspaceId,
+      ...(tier === "soft_cap" ? { reason: "quota" as const } : {}),
     };
   },
 });

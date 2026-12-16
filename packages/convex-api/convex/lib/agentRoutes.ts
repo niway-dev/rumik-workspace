@@ -292,7 +292,7 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
         if (def.kind === "write") {
           const debit = await ctx.runMutation(internal.agentAuth.debitWrite, { keyHash });
           emitMeterTag({ ws: debit.workspaceId, act: "agent", op: "http" });
-          if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs);
+          if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs, debit.reason);
           return okResponse(await ctx.runMutation(def.handler, args));
         }
         const result = await ctx.runQuery(def.handler, args);

@@ -19,6 +19,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "workspaces:createWorkspace": "governance",
   "workspaces:listMyWorkspaces": "governance",
   "workspaces:updateWorkspace": "governance",
+  // The workspace's usage tier and budget: plan state, never shown to an agent.
+  "workspaceQuotas:getWorkspaceQuota": "governance",
   "invitations:previewInvitation": "governance",
   "invitations:acceptInvitation": "governance",
   "invitations:createInvitation": "governance",

@@ -58,6 +58,7 @@ import type * as lib_publicAllowlist from "../lib/publicAllowlist.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_rootKinds from "../lib/rootKinds.js";
 import type * as lib_tokens from "../lib/tokens.js";
+import type * as lib_usagePolicy from "../lib/usagePolicy.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as linearImport from "../linearImport.js";
 import type * as memberPrefs from "../memberPrefs.js";
@@ -100,6 +101,7 @@ import type * as statuses from "../statuses.js";
 import type * as sync from "../sync.js";
 import type * as teams from "../teams.js";
 import type * as views from "../views.js";
+import type * as workspaceQuotas from "../workspaceQuotas.js";
 import type * as workspaces from "../workspaces.js";
 
 import type {
@@ -159,6 +161,7 @@ declare const fullApi: ApiFromModules<{
   "lib/rateLimits": typeof lib_rateLimits;
   "lib/rootKinds": typeof lib_rootKinds;
   "lib/tokens": typeof lib_tokens;
+  "lib/usagePolicy": typeof lib_usagePolicy;
   "lib/validators": typeof lib_validators;
   linearImport: typeof linearImport;
   memberPrefs: typeof memberPrefs;
@@ -201,6 +204,7 @@ declare const fullApi: ApiFromModules<{
   sync: typeof sync;
   teams: typeof teams;
   views: typeof views;
+  workspaceQuotas: typeof workspaceQuotas;
   workspaces: typeof workspaces;
 }>;
 
