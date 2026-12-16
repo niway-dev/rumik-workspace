@@ -15,8 +15,13 @@ import {
 const subscribed: string[] = [];
 /** When true, `listTeams` has not answered yet (`data` is `undefined`). */
 let liveTeamsPending = false;
+/** Whether the server reports a configured metering API (the Usage & Quotas entry). */
+let usageConfigured = false;
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey: unknown[] }) => {
+  useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
+    if (options.queryKey[0] === "usage-availability") {
+      return { data: options.enabled === false ? undefined : { configured: usageConfigured } };
+    }
     const name = getFunctionName(options.queryKey[1] as never);
     subscribed.push(name);
     const data: Record<string, unknown> = {
@@ -32,6 +37,7 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: () => ({ pathname: "/w/acme" }),
   useNavigate: () => vi.fn(),
 }));
+vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock("@/components/sync/account-footer", () => ({ AccountFooter: () => null }));
 
@@ -112,5 +118,36 @@ describe("workspace sidebar docs entries (AC9)", () => {
     expect(await screen.findByText("Workspace Docs")).toBeInTheDocument();
     expect(screen.getAllByText("Docs")).toHaveLength(1);
     expect(screen.getAllByText("Workspace Docs")).toHaveLength(1);
+  });
+});
+
+describe("workspace sidebar Usage & Quotas entry (AC25)", () => {
+  const admin = { ...props, isAdmin: true };
+
+  it("shows the entry to an admin when the metering API is configured", async () => {
+    usageConfigured = true;
+    try {
+      renderInSync(<WorkspaceSidebar {...admin} />, await seed([]));
+      expect(await screen.findByText("Usage & Quotas")).toBeInTheDocument();
+    } finally {
+      usageConfigured = false;
+    }
+  });
+
+  it("hides the entry when the metering API is not configured (BYOC, self-hosted)", async () => {
+    renderInSync(<WorkspaceSidebar {...admin} />, await seed([]));
+    await screen.findByText("Settings");
+    expect(screen.queryByText("Usage & Quotas")).not.toBeInTheDocument();
+  });
+
+  it("never shows the entry to a member who is not an admin", async () => {
+    usageConfigured = true;
+    try {
+      renderInSync(<WorkspaceSidebar {...props} />, await seed([]));
+      await screen.findByText("Agents");
+      expect(screen.queryByText("Usage & Quotas")).not.toBeInTheDocument();
+    } finally {
+      usageConfigured = false;
+    }
   });
 });
