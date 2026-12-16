@@ -312,3 +312,67 @@ export function specDocCandidates(input: {
     );
   return [...own, ...shared];
 }
+
+/** One place a `.md` import can write: the structural shape of the web-ui `ImportDestination`. */
+export type ImportDestinationView = {
+  scopeKey: string;
+  kind: "drafts" | "team";
+  label: string;
+  folders: { id: string; label: string }[];
+  existingTitles: string[];
+};
+
+function collect(
+  nodes: TreeNode[],
+  path: string[],
+  out: { folders: { id: string; label: string }[]; titles: string[] },
+): void {
+  for (const node of nodes) {
+    if (node.kind === "doc") {
+      out.titles.push(node.label);
+    } else if (node.kind === "folder") {
+      const next = [...path, node.label];
+      out.folders.push({ id: node.id, label: next.join(" / ") });
+      collect(node.children, next, out);
+    }
+  }
+}
+
+/**
+ * Where a `.md` import may write, from the explorer sections: the member's private drafts first (the
+ * default), then each team they belong to (named by `teams`, else by the section title). `WORKSPACE` is left out (writing `ws` is a governance
+ * call the explorer cannot see) and so are shared sections (read-only shells). Each destination
+ * carries its folders (by path) and the titles already there, for the same-title choice.
+ */
+export function buildImportDestinations(
+  sections: ExplorerSection[],
+  teams: { id: string; name: string }[] = [],
+): ImportDestinationView[] {
+  const make = (
+    section: ExplorerSection,
+    kind: "drafts" | "team",
+    label: string,
+  ): ImportDestinationView => {
+    const out = { folders: [] as { id: string; label: string }[], titles: [] as string[] };
+    collect(section.nodes, [], out);
+    return {
+      scopeKey: section.scopeKey,
+      kind,
+      label,
+      folders: out.folders,
+      existingTitles: out.titles,
+    };
+  };
+  const drafts = sections.filter((section) => section.kind === "drafts");
+  const teamSections = sections.filter((section) => section.kind === "team");
+  return [
+    ...drafts.map((section) => make(section, "drafts", "Drafts")),
+    ...teamSections.map((section) =>
+      make(
+        section,
+        "team",
+        teams.find((team) => `team:${team.id}` === section.scopeKey)?.name ?? section.title,
+      ),
+    ),
+  ];
+}
