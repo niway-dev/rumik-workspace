@@ -111,6 +111,8 @@ export type IssuePatch = {
   startDate?: string | null;
   dueDate?: string | null;
   specDocId?: string | null;
+  /** A board move rank; the peek itself never edits it. */
+  sortKey?: string;
 };
 
 export type PeekMember = { memberId: string; displayName: string };

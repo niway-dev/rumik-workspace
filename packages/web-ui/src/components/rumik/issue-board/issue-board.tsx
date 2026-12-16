@@ -42,6 +42,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
     boxSizing: "border-box",
     display: "flex",
+    flex: "1 1 auto",
     gap: "12px",
     minHeight: "100%",
     overflowX: "auto",
@@ -85,6 +86,10 @@ export type IssueBoardProps = {
   onAuxClick?: (item: BoardCardItem, event: MouseEvent<HTMLElement>) => void;
   /** Omitted when the member cannot create issues: the `+` buttons are not shown. */
   onAdd?: (statusId: string) => void;
+  /** Where the board's horizontal scroll starts (restored when a tab is shown again). */
+  initialScrollLeft?: number;
+  /** Told the board's horizontal scroll position, so the host can remember it. */
+  onScrollLeft?: (left: number) => void;
 };
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
@@ -121,6 +126,8 @@ export function IssueBoard({
   onOpen,
   onAuxClick,
   onAdd,
+  initialScrollLeft,
+  onScrollLeft,
 }: IssueBoardProps) {
   const manual = ordering === "manual";
   const helpId = useId();
@@ -153,6 +160,13 @@ export function IssueBoard({
       : (allItems.find((item) => !item.draft)?.id ?? allItems[0]?.id ?? null);
 
   const say = useCallback((text: string) => setLive(text), []);
+
+  // A remembered scroll position is applied once, when the board mounts.
+  useLayoutEffect(() => {
+    if (initialScrollLeft !== undefined && boardRef.current !== null)
+      boardRef.current.scrollLeft = initialScrollLeft;
+    // Only on mount: later scrolls come from the member.
+  }, []);
 
   // Focus follows a move: the card may have changed column, so wait for the render that holds it.
   useLayoutEffect(() => {
@@ -482,6 +496,11 @@ export function IssueBoard({
         ref={boardRef}
         role="region"
         aria-label="Issue board"
+        onScroll={
+          onScrollLeft === undefined
+            ? undefined
+            : (event) => onScrollLeft(event.currentTarget.scrollLeft)
+        }
         {...stylex.props(styles.board, pointerDrag && styles.dragging)}
       >
         {columns.map(({ status, items }) => {

@@ -351,3 +351,24 @@ describe("IssueBoard leased card", () => {
     expect(screen.queryByRole("button", { name: "Release lease and move" })).toBeNull();
   });
 });
+
+describe("IssueBoard scroll memory", () => {
+  it("restores the remembered horizontal scroll and reports new positions", () => {
+    const onScrollLeft = vi.fn();
+    render(
+      <IssueBoard
+        columns={makeColumns()}
+        ordering="manual"
+        onMove={vi.fn()}
+        onOpen={vi.fn()}
+        initialScrollLeft={120}
+        onScrollLeft={onScrollLeft}
+      />,
+    );
+    const board = screen.getByRole("region", { name: "Issue board" });
+    expect(board.scrollLeft).toBe(120);
+    board.scrollLeft = 300;
+    fireEvent.scroll(board);
+    expect(onScrollLeft).toHaveBeenLastCalledWith(300);
+  });
+});

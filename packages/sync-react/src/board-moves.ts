@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSyncStatus } from "./hooks";
 
 /** The slice of a board card the move guard reads. */
-export type MoveGuardItem = { draft: boolean; unsynced: boolean };
+export type MoveGuardItem = { draft?: boolean; unsynced?: boolean };
 
 /** The copy a refused move shows; both apps and the announcements use the same words. */
 export const MOVE_REFUSALS = {

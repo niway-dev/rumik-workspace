@@ -19,25 +19,30 @@ import {
   useAutoStartOnBranchCopy,
   useReplicaRows,
   useReplicaScopes,
+  useQueuedMoves,
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
   useTeamViews,
   useWarmScope,
   viewRows,
+  boardMoveBlock,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
   DraftBar,
   FilterBar,
-  IssueCard,
+  IssueBoard,
   IssueRow,
   NewIssueDialog,
   PageHeader,
   Skeleton,
-  StatusGlyph,
   ViewSwitcher,
+  patchOf,
+  type BoardCardItem,
+  type BoardColumnData,
+  type BoardMove,
   type NewIssueValues,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -96,24 +101,14 @@ const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
   main: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
   scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
-  board: {
+  boardHost: {
     display: "flex",
     flex: "1 1 0",
-    gap: "12px",
+    flexDirection: "column",
     minHeight: 0,
-    overflowX: "auto",
-    padding: "16px",
+    overflowY: "auto",
   },
-  column: { display: "flex", flex: "0 0 260px", flexDirection: "column", gap: "8px", minWidth: 0 },
-  columnTitle: {
-    alignItems: "center",
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12.5px",
-    fontWeight: 500,
-    gap: "6px",
-    margin: 0,
-  },
+  moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
   groupTitle: {
     alignItems: "center",
     backgroundColor: v5.bg,
@@ -422,7 +417,7 @@ export function TeamIssuesScreen({
     [projectRows, peekScopeKey],
   );
 
-  const write = async (item: ItemView, patch: IssuePatch) => {
+  const write = async (item: Pick<ItemView, "id" | "unsynced" | "teamId">, patch: IssuePatch) => {
     // Without the workspace row there is no workspace id to send: the server would reject it.
     if (workspace === null) return;
     const existing = await store.getRow("issues", item.id);
@@ -447,7 +442,10 @@ export function TeamIssuesScreen({
     });
   };
   /** `false` when the change could not be saved: the peek puts a typed title back then. */
-  const change = async (item: ItemView, patch: IssuePatch): Promise<boolean> => {
+  const change = async (
+    item: Pick<ItemView, "id" | "unsynced" | "teamId">,
+    patch: IssuePatch,
+  ): Promise<boolean> => {
     setWriteError(null);
     try {
       await write(item, patch);
@@ -670,12 +668,6 @@ export function TeamIssuesScreen({
     },
     [scroll, tabId, teamId],
   );
-  const boardRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (element !== null) element.scrollLeft = scroll.get(tabId, teamId).left;
-    },
-    [scroll, tabId, teamId],
-  );
 
   // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
   const status = useSyncStatus();
@@ -700,6 +692,45 @@ export function TeamIssuesScreen({
       });
     } finally {
       setDraftBusy(false);
+    }
+  };
+
+  // A board move is one `updateIssue` patch: `{ statusId, sortKey }` in manual order, `{ statusId }`
+  // in a sorted view. It takes the same path as any other edit: live through the outbox (queued
+  // when offline) or a private `update` op in Draft mode.
+  const { queuedIds, markQueued } = useQueuedMoves();
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const boardCanWrite = workspace !== null && warm !== false;
+  const boardOrdering = views.display.orderBy === "manual" ? "manual" : "sorted";
+  const boardData = useMemo<BoardColumnData[]>(
+    () =>
+      boardColumns(cards, teamStatuses).map(({ status }) => ({
+        status: { id: status.id, name: status.name, category: status.category },
+        // The view's rows, in the view's order, one column per status (empty ones included).
+        items: (
+          (rows.status === "ready" ? rows.groups : []).find(
+            (group) => group.key === `status:${status.id}`,
+          )?.items ?? []
+        ).map<BoardCardItem>((item) => ({
+          ...item,
+          lease: leaseChipOf(leases.get(item.id)),
+          queued: queuedIds.has(item.id),
+        })),
+      })),
+    [cards, teamStatuses, rows, leases, queuedIds],
+  );
+  const moveCard = async (move: BoardMove) => {
+    setMoveError(null);
+    try {
+      await write(
+        { id: move.item.id, unsynced: move.item.unsynced === true, teamId },
+        patchOf(move),
+      );
+      if (!draftMode) markQueued(move.item.id);
+    } catch (error) {
+      setMoveError(
+        error instanceof DraftEditError ? error.message : "Could not move the issue. Try again.",
+      );
     }
   };
 
@@ -766,34 +797,33 @@ export function TeamIssuesScreen({
     body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
   } else if (effectiveLayout === "board") {
     body = (
-      <div
-        ref={boardRef}
-        role="region"
-        aria-label="Issue board"
-        onScroll={(event) => scroll.set(tabId, teamId, { left: event.currentTarget.scrollLeft })}
-        {...stylex.props(styles.board)}
-      >
-        {boardColumns(cards, teamStatuses).map(({ status }) => {
-          // The view's rows, in the view's order, one column per status (empty ones included).
-          const column =
-            rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [];
-          return (
-            <section key={status.id} aria-label={status.name} {...stylex.props(styles.column)}>
-              <h2 {...stylex.props(styles.columnTitle)}>
-                <StatusGlyph
-                  category={status.category}
-                  label={status.name}
-                  specReview={status.name === "Spec Review"}
-                />
-                {status.name}
-                <span {...stylex.props(styles.count)}>{column.length}</span>
-              </h2>
-              {column.map((item) => (
-                <IssueCard key={item.id} {...itemProps(item)} />
-              ))}
-            </section>
-          );
-        })}
+      <div {...stylex.props(styles.boardHost)}>
+        {moveError === null ? null : (
+          <p role="alert" {...stylex.props(styles.moveError)}>
+            {moveError}
+          </p>
+        )}
+        <IssueBoard
+          columns={boardData}
+          ordering={boardOrdering}
+          selectedId={peekId ?? undefined}
+          moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
+          onMove={moveCard}
+          onRefuse={setMoveError}
+          initialScrollLeft={scroll.get(tabId, teamId).left}
+          onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
+          onOpen={(item, event) => {
+            if (item.draft) return;
+            if (event !== undefined && (event.metaKey || event.ctrlKey))
+              onOpenIssueInNewTab(item.id);
+            else open(item.id);
+          }}
+          onAuxClick={(item, event) => {
+            if (item.draft || event.button !== 1) return;
+            event.preventDefault();
+            onOpenIssueInNewTab(item.id);
+          }}
+        />
       </div>
     );
   } else {
