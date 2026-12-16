@@ -124,6 +124,10 @@ export function createComposerExtensions(options: {
   placeholder: string;
   /** A node view for the code block (header with the language and Copy); the plain block when omitted. */
   codeBlockView?: NodeViewRenderer;
+  /** A node view for images; the plain image when omitted. */
+  imageView?: NodeViewRenderer;
+  /** More extensions, placed last (the image upload of the app that has uploads). */
+  extra?: Extensions;
 }): Extensions {
   const view = options.codeBlockView;
   const codeBlock =
@@ -136,9 +140,13 @@ export function createComposerExtensions(options: {
         });
   return [
     ComposerKeys,
-    ...createEditorExtensions({ codeBlock }),
+    ...createEditorExtensions({
+      codeBlock,
+      ...(options.imageView === undefined ? {} : { imageView: options.imageView }),
+    }),
     MarkdownLink,
     BulletToTask,
     Placeholder(options.placeholder),
+    ...(options.extra ?? []),
   ];
 }

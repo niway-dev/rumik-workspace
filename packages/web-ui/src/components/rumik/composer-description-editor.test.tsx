@@ -106,9 +106,9 @@ describe("ComposerDescriptionEditor code block header", () => {
 describe("ComposerDescriptionEditor", () => {
   it("reports null while the text is blank", async () => {
     const { onChange, user } = await typeInto("a");
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ type: "doc" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ type: "doc" }), false);
     await user.keyboard("{Backspace}");
-    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(onChange).toHaveBeenLastCalledWith(null, false);
   });
 
   it("isBlankDoc ignores empty paragraphs and spaces only", () => {

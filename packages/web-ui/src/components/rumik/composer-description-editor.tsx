@@ -1,14 +1,18 @@
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useImperativeHandle, useRef, type Ref } from "react";
-import { createComposerExtensions } from "@rumik/markdown";
+import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
+import { containsAttachmentImage, createComposerExtensions } from "@rumik/markdown";
 import { composerCodeBlockView } from "./composer-code-block";
+import {
+  attachmentImageView,
+  createImageUploadExtension,
+  ImageUrlsProvider,
+  uploadImages,
+  useDescriptionImages,
+  type DescriptionImages,
+  type ImageController,
+} from "./description-images";
 
 export const COMPOSER_DESCRIPTION_PLACEHOLDER = "Add description… (Markdown supported)";
-
-const extensions = createComposerExtensions({
-  placeholder: COMPOSER_DESCRIPTION_PLACEHOLDER,
-  codeBlockView: composerCodeBlockView,
-});
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
@@ -26,11 +30,25 @@ export function isBlankDoc(doc: unknown): boolean {
   );
 }
 
-export type ComposerDescriptionHandle = { focus(): void };
+export type ComposerDescriptionHandle = {
+  focus(): void;
+  /** Uploads the files as images at the cursor, as a paste would (the attach button's path). */
+  attach(files: File[]): void;
+};
 
 export type ComposerDescriptionEditorProps = {
-  /** The typed document as ProseMirror JSON, or `null` while it is blank. Called on every edit. */
-  onChange(content: unknown | null): void;
+  /**
+   * The typed document as ProseMirror JSON, or `null` while it is blank. Called on every edit.
+   * `hasImage` is true while the document names an uploaded image.
+   */
+  onChange(content: unknown | null, hasImage: boolean): void;
+  /**
+   * Image support, for an app that has uploads. Without it a pasted image file is ignored and the
+   * editor keeps no image node view.
+   */
+  images?: DescriptionImages;
+  /** Called when the first upload starts and when the last one ends. */
+  onUploadingChange?(uploading: boolean): void;
   /** The accessible name of the field. Default `Description`. */
   ariaLabel?: string;
   handleRef?: Ref<ComposerDescriptionHandle>;
@@ -44,11 +62,35 @@ export type ComposerDescriptionEditorProps = {
  */
 export function ComposerDescriptionEditor({
   onChange,
+  images,
+  onUploadingChange,
   ariaLabel = "Description",
   handleRef,
 }: ComposerDescriptionEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const { controller, resolver } = useDescriptionImages(images, {
+    ...(onUploadingChange === undefined ? {} : { onBusyChange: onUploadingChange }),
+  });
+  const controllerRef = useRef<ImageController | null>(null);
+  controllerRef.current = images === undefined ? null : controller;
+  // One set of extensions per editor: the upload extension reads the controller through a ref.
+  const extensions = useMemo(
+    () =>
+      createComposerExtensions({
+        placeholder: COMPOSER_DESCRIPTION_PLACEHOLDER,
+        codeBlockView: composerCodeBlockView,
+        ...(images === undefined
+          ? {}
+          : {
+              imageView: attachmentImageView,
+              extra: [createImageUploadExtension(() => controllerRef.current)],
+            }),
+      }),
+    // `useEditor` keeps the extensions of its first render, so later changes could not apply.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const editor = useEditor({
     extensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
@@ -59,9 +101,23 @@ export function ComposerDescriptionEditor({
     },
     onUpdate: ({ editor: current }) => {
       const content = current.getJSON();
-      onChangeRef.current(isBlankDoc(content) ? null : content);
+      onChangeRef.current(isBlankDoc(content) ? null : content, containsAttachmentImage(content));
     },
   });
-  useImperativeHandle(handleRef, () => ({ focus: () => editor?.commands.focus("end") }), [editor]);
-  return <EditorContent editor={editor} />;
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      focus: () => editor?.commands.focus("end"),
+      attach: (files) => {
+        if (editor === null || controllerRef.current === null) return;
+        void uploadImages(editor, controllerRef.current, files, editor.state.selection.to);
+      },
+    }),
+    [editor],
+  );
+  return (
+    <ImageUrlsProvider value={resolver}>
+      <EditorContent editor={editor} />
+    </ImageUrlsProvider>
+  );
 }

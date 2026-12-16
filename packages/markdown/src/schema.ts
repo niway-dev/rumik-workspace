@@ -1,4 +1,4 @@
-import { getSchema, type Extensions, type Node } from "@tiptap/core";
+import { getSchema, type Extensions, type Node, type NodeViewRenderer } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -16,9 +16,21 @@ const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
 
 /**
  * The editor's extensions. `codeBlock` swaps the code block for one that renders a node view (the
- * issue composer's header with a language picker and a Copy button); its schema is the same.
+ * issue composer's header with a language picker and a Copy button); `imageView` gives images a
+ * node view (an uploaded image resolved to a signed URL, a remote one as a link). Neither changes
+ * the schema.
  */
-export function createEditorExtensions(options: { codeBlock?: Node } = {}): Extensions {
+export function createEditorExtensions(
+  options: { codeBlock?: Node; imageView?: NodeViewRenderer } = {},
+): Extensions {
+  const image =
+    options.imageView === undefined
+      ? Image.configure({ inline: true })
+      : Image.configure({ inline: true }).extend({
+          addNodeView() {
+            return options.imageView as NodeViewRenderer;
+          },
+        });
   return [
     StarterKit.configure({
       underline: false,
@@ -28,20 +40,16 @@ export function createEditorExtensions(options: { codeBlock?: Node } = {}): Exte
       ...(options.codeBlock === undefined ? {} : { codeBlock: false }),
     }),
     ...(options.codeBlock === undefined ? [] : [options.codeBlock]),
-    ...sharedExtensions,
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    TableKit.configure({ tableCell: false, tableHeader: false }),
+    OneParagraphCell,
+    OneParagraphHeader,
+    image,
+    Callout,
+    WikiLink,
   ];
 }
-
-const sharedExtensions: Extensions = [
-  TaskList,
-  TaskItem.configure({ nested: true }),
-  TableKit.configure({ tableCell: false, tableHeader: false }),
-  OneParagraphCell,
-  OneParagraphHeader,
-  Image.configure({ inline: true }),
-  Callout,
-  WikiLink,
-];
 
 export const editorExtensions: Extensions = createEditorExtensions();
 

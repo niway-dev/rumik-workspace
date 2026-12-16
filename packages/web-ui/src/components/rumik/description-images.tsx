@@ -1,0 +1,447 @@
+import { Extension, type Editor } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { Paperclip } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { attachmentIdOf, attachmentSrc } from "@rumik/markdown";
+import { Button } from "../ui/button";
+
+/** The image types the server accepts (it checks the bytes; this only filters what is offered). */
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const IMAGE_ACCEPT = IMAGE_TYPES.join(",");
+/** The server's limit per image; checked here first so a big file is refused before it is sent. */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * What a description editor needs to hold images. The app supplies the Convex calls; the editor
+ * owns the placeholder, the node view and the file handling.
+ */
+export type DescriptionImages = {
+  /**
+   * Why an image cannot be added right now (offline, a private draft), or `null`. A paste, a drop
+   * or the attach button shows it as a notice and adds nothing; text editing goes on.
+   */
+  unavailable: string | null;
+  /**
+   * Uploads one image and resolves to its attachment id. A failure throws an `Error` whose message
+   * is fit for the member (the editor shows it as a notice).
+   */
+  upload(file: File): Promise<string>;
+  /** The signed URL of each attached image (`attachments.resolveUrls`); `undefined` while loading. */
+  urls: Record<string, string> | undefined;
+  /** Shows the member a one-line notice (a refusal or a failed upload). */
+  notify(message: string): void;
+};
+
+/**
+ * The hooks an editor has into its images: shown for the editor's whole life, so the extension
+ * reads the latest values through this object rather than closing over them.
+ */
+export type ImageController = {
+  unavailable(): string | null;
+  upload(file: File): Promise<string>;
+  notify(message: string): void;
+  /** An image node was inserted: the host may save. */
+  inserted(): void;
+  /** The number of uploads running changed. */
+  busyChanged(count: number): void;
+};
+
+type UrlResolver = { urlFor(attachmentId: string): string | undefined };
+const NO_URLS: UrlResolver = { urlFor: () => undefined };
+const ImageUrlsContext = createContext<UrlResolver>(NO_URLS);
+
+/** The refusal shown for a file that is not one of the four image types or is over the limit. */
+export function checkImageFile(file: File): string | null {
+  if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) {
+    return "Only PNG, JPEG, GIF and WebP images can be added.";
+  }
+  if (file.size > MAX_IMAGE_BYTES) return "An image is at most 10 MB.";
+  return null;
+}
+
+/**
+ * Uploads one image in the server's three steps: a one-time URL, the bytes, `finalize`. Resolves to
+ * the attachment id. The app passes its own Convex calls; both may throw.
+ */
+export async function uploadImageFile(
+  file: File,
+  io: {
+    generateUploadUrl(): Promise<{ uploadUrl: string }>;
+    finalize(storageId: string): Promise<{ attachmentId: string }>;
+  },
+): Promise<string> {
+  const refusal = checkImageFile(file);
+  if (refusal !== null) throw new Error(refusal);
+  const { uploadUrl } = await io.generateUploadUrl();
+  const response = await fetch(uploadUrl, {
+    method: "POST",
+    headers: { "Content-Type": file.type },
+    body: file,
+  });
+  if (!response.ok) throw new Error("The image could not be uploaded. Try again.");
+  const { storageId } = (await response.json()) as { storageId?: unknown };
+  if (typeof storageId !== "string") throw new Error("The image could not be uploaded. Try again.");
+  return (await io.finalize(storageId)).attachmentId;
+}
+
+/** `floor(now / 1 h)`, refreshed on each hour boundary: the cache key `resolveUrls` asks for. */
+export function useHourWindow(): number {
+  const hour = 60 * 60 * 1000;
+  const [window, setWindow] = useState(() => Math.floor(Date.now() / hour));
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setWindow(Math.floor(Date.now() / hour)),
+      hour - (Date.now() % hour) + 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [window, hour]);
+  return window;
+}
+
+/**
+ * Wires one editor to its images: the controller the extension calls, and the provider value for
+ * the node views. An image uploaded in this editor shows from a local `blob:` URL at once (the
+ * modal has no issue to ask a signed URL of yet); every other image comes from `images.urls`.
+ */
+export function useDescriptionImages(
+  images: DescriptionImages | undefined,
+  hooks: { onInserted?: () => void; onBusyChange?: (busy: boolean) => void } = {},
+) {
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  const hooksRef = useRef(hooks);
+  hooksRef.current = hooks;
+  const [locals, setLocals] = useState<Record<string, string>>({});
+  const localsRef = useRef(locals);
+  const running = useRef(0);
+
+  useEffect(
+    () => () => {
+      for (const url of Object.values(localsRef.current)) URL.revokeObjectURL?.(url);
+    },
+    [],
+  );
+
+  const controller = useMemo<ImageController>(
+    () => ({
+      unavailable: () =>
+        imagesRef.current === undefined
+          ? "Images are not available here."
+          : imagesRef.current.unavailable,
+      notify: (message) => imagesRef.current?.notify(message),
+      inserted: () => hooksRef.current.onInserted?.(),
+      busyChanged: (count) => {
+        const was = running.current > 0;
+        running.current = count;
+        if (was !== count > 0) hooksRef.current.onBusyChange?.(count > 0);
+      },
+      upload: async (file) => {
+        const current = imagesRef.current;
+        if (current === undefined) throw new Error("Images are not available here.");
+        const id = await current.upload(file);
+        if (typeof URL.createObjectURL === "function") {
+          const url = URL.createObjectURL(file);
+          localsRef.current = { ...localsRef.current, [id]: url };
+          setLocals(localsRef.current);
+        }
+        return id;
+      },
+    }),
+    [],
+  );
+
+  const urls = images?.urls;
+  const resolver = useMemo<UrlResolver>(
+    () => ({ urlFor: (id) => locals[id] ?? urls?.[id] }),
+    [locals, urls],
+  );
+  return { controller, resolver };
+}
+
+/** Gives the node views of an editor their image URLs. */
+export function ImageUrlsProvider({
+  value,
+  children,
+}: {
+  value: UrlResolver;
+  children: ReactNode;
+}) {
+  return <ImageUrlsContext.Provider value={value}>{children}</ImageUrlsContext.Provider>;
+}
+
+const SAFE_LINK = /^https?:\/\//i;
+
+/**
+ * An image of a body. `attachment:<id>` shows the signed or local URL, or its alt text while there
+ * is none (offline, loading, expired). Any other source stays a link, never fetched, so opening an
+ * issue pings no third-party host. The stored node is the plain `image`, so Markdown is unchanged.
+ */
+function AttachmentImageView({ node, selected }: NodeViewProps) {
+  const src = String(node.attrs.src ?? "");
+  const alt = String(node.attrs.alt ?? "");
+  const { urlFor } = useContext(ImageUrlsContext);
+  const [broken, setBroken] = useState<string | null>(null);
+  const id = attachmentIdOf(src);
+  const className = (extra: string) =>
+    `rumik-md-image ${extra}${selected ? " rumik-md-image--selected" : ""}`;
+
+  if (id === null) {
+    return (
+      <NodeViewWrapper as="span" className={className("rumik-md-image--remote")}>
+        {SAFE_LINK.test(src) ? (
+          <a href={src} target="_blank" rel="noreferrer noopener" contentEditable={false}>
+            {alt === "" ? src : alt}
+          </a>
+        ) : (
+          <span contentEditable={false}>{alt === "" ? "Image" : alt}</span>
+        )}
+      </NodeViewWrapper>
+    );
+  }
+  const url = urlFor(id);
+  if (url === undefined || url === broken) {
+    return (
+      <NodeViewWrapper as="span" className={className("rumik-md-image--missing")}>
+        <span contentEditable={false} role="img" aria-label={alt === "" ? "Image" : alt}>
+          {alt === "" ? "Image" : alt}
+        </span>
+      </NodeViewWrapper>
+    );
+  }
+  return (
+    <NodeViewWrapper as="span" className={className("rumik-md-image--loaded")}>
+      <img src={url} alt={alt} draggable={false} onError={() => setBroken(url)} />
+    </NodeViewWrapper>
+  );
+}
+
+export const attachmentImageView = ReactNodeViewRenderer(AttachmentImageView, { as: "span" });
+
+type Placeholder = { id: string; label: string };
+type UploadMeta = { add?: { pos: number } & Placeholder; remove?: string };
+const uploadKey = new PluginKey<DecorationSet>("rumikImageUpload");
+
+function placeholderElement(label: string): HTMLElement {
+  const element = document.createElement("span");
+  element.className = "rumik-md-upload";
+  element.contentEditable = "false";
+  element.setAttribute("role", "status");
+  element.textContent = `Uploading ${label}…`;
+  return element;
+}
+
+function findPlaceholder(editor: Editor, id: string): number | null {
+  const set = uploadKey.getState(editor.state);
+  const found = set?.find(undefined, undefined, (spec) => (spec as Placeholder).id === id)[0];
+  return found === undefined ? null : found.from;
+}
+
+const imageFilesOf = (files: FileList | null | undefined): File[] =>
+  Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
+
+let nextUpload = 0;
+
+/**
+ * Uploads `files` in order, one placeholder at a time, and inserts each image where its placeholder
+ * stands (the text may have moved meanwhile). A refusal or a failed file is shown as a notice and
+ * the rest go on. Nothing is inserted for a placeholder the member deleted.
+ */
+export async function uploadImages(
+  editor: Editor,
+  controller: ImageController,
+  files: File[],
+  position: number,
+): Promise<void> {
+  if (files.length === 0 || !editor.isEditable) return;
+  const refusal = controller.unavailable();
+  if (refusal !== null) {
+    controller.notify(refusal);
+    return;
+  }
+  let at = Math.min(position, editor.state.doc.content.size);
+  // An image cannot sit inside a code block: it goes after it.
+  const $at = editor.state.doc.resolve(at);
+  if ($at.parent.type.spec.code === true) at = $at.after();
+  let pending = files.length;
+  controller.busyChanged(pending);
+  for (const file of files) {
+    const id = `upload-${(nextUpload += 1)}`;
+    const invalid = checkImageFile(file);
+    if (invalid !== null) {
+      controller.notify(invalid);
+    } else {
+      editor.view.dispatch(
+        editor.state.tr.setMeta(uploadKey, {
+          add: { id, label: file.name || "image", pos: at },
+        } satisfies UploadMeta),
+      );
+      try {
+        const attachmentId = await controller.upload(file);
+        const where = findPlaceholder(editor, id);
+        if (where !== null && !editor.isDestroyed) {
+          const alt = (file.name || "image").replace(/\.[^.]+$/, "").slice(0, 100);
+          const { state } = editor;
+          const node = state.schema.nodes.image?.create({ src: attachmentSrc(attachmentId), alt });
+          if (node !== undefined) {
+            editor.view.dispatch(
+              state.tr.setMeta(uploadKey, { remove: id } satisfies UploadMeta).insert(where, node),
+            );
+            at = where + node.nodeSize;
+            controller.inserted();
+          }
+        }
+      } catch (error) {
+        controller.notify(
+          error instanceof Error && error.message !== ""
+            ? error.message
+            : "The image could not be uploaded. Try again.",
+        );
+      } finally {
+        if (!editor.isDestroyed && findPlaceholder(editor, id) !== null) {
+          editor.view.dispatch(
+            editor.state.tr.setMeta(uploadKey, { remove: id } satisfies UploadMeta),
+          );
+        }
+      }
+    }
+    pending -= 1;
+    controller.busyChanged(pending);
+  }
+}
+
+/** True for an `<img>` whose source an issue body would refuse (`data:`, `blob:`, `file:`, …). */
+function stripUnsafeImages(html: string): string {
+  if (!html.includes("<img")) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const image of Array.from(template.content.querySelectorAll("img"))) {
+    const src = image.getAttribute("src") ?? "";
+    if (!SAFE_LINK.test(src) && attachmentIdOf(src) === null) image.remove();
+  }
+  return template.innerHTML;
+}
+
+/**
+ * Pasting or dropping image files uploads them. A paste that also carries text keeps the text (a
+ * spreadsheet copy brings a picture of its cells); `<img>` tags with sources an issue body refuses
+ * are dropped from pasted HTML, so a saved description is never rejected for a stray `data:` image.
+ */
+export function createImageUploadExtension(getController: () => ImageController | null) {
+  return Extension.create({
+    name: "rumikImageUpload",
+    addProseMirrorPlugins() {
+      const editor = this.editor;
+      return [
+        new Plugin({
+          key: uploadKey,
+          state: {
+            init: () => DecorationSet.empty,
+            apply(tr, set) {
+              let next = set.map(tr.mapping, tr.doc);
+              const meta = tr.getMeta(uploadKey) as UploadMeta | undefined;
+              if (meta?.add !== undefined) {
+                const { id, label, pos } = meta.add;
+                next = next.add(tr.doc, [
+                  Decoration.widget(pos, () => placeholderElement(label), {
+                    id,
+                    label,
+                    side: 1,
+                  } as Placeholder),
+                ]);
+              }
+              if (meta?.remove !== undefined) {
+                const gone = next.find(
+                  undefined,
+                  undefined,
+                  (spec) => (spec as Placeholder).id === meta.remove,
+                );
+                next = next.remove(gone);
+              }
+              return next;
+            },
+          },
+          props: {
+            decorations: (state) => uploadKey.getState(state) ?? null,
+            transformPastedHTML: stripUnsafeImages,
+            handlePaste: (view, event) => {
+              const controller = getController();
+              const files = imageFilesOf(event.clipboardData?.files);
+              if (controller === null || files.length === 0) return false;
+              if ((event.clipboardData?.getData("text/plain") ?? "").trim() !== "") return false;
+              event.preventDefault();
+              void uploadImages(editor, controller, files, view.state.selection.to);
+              return true;
+            },
+            handleDrop: (view, event) => {
+              const controller = getController();
+              const files = imageFilesOf(event.dataTransfer?.files);
+              if (controller === null || files.length === 0) return false;
+              event.preventDefault();
+              const at =
+                view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ??
+                view.state.selection.to;
+              void uploadImages(editor, controller, files, at);
+              return true;
+            },
+          },
+        }),
+      ];
+    },
+  });
+}
+
+/**
+ * The attach button: opens the file picker filtered to the four image types and hands the chosen
+ * files on. While `refusal` is set it shows that notice instead of opening the picker.
+ */
+export function ImageFileButton({
+  onFiles,
+  refusal,
+  onRefused,
+  disabled,
+}: {
+  onFiles(files: File[]): void;
+  refusal: string | null;
+  onRefused(message: string): void;
+  disabled?: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={IMAGE_ACCEPT}
+        hidden
+        data-testid="image-file-input"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (files.length > 0) onFiles(files);
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Attach images"
+        title="Attach images"
+        {...(disabled === undefined ? {} : { disabled })}
+        onClick={() => (refusal === null ? input.current?.click() : onRefused(refusal))}
+      >
+        <Paperclip size={15} />
+      </Button>
+    </>
+  );
+}
