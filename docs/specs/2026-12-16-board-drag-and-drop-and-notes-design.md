@@ -1,6 +1,18 @@
 # Board drag and drop, notes and `.md` upload
 
-**Status:** proposed, 2026-12-16. Design reference: [`docs/design/v7/`](../design/v7/README.md) (the Kanban, Notes & uploads and Input matrix tabs of `artifact.html`).
+**Status:** approved (owner GO 2026-12-16). Design reference: [`docs/design/v7/`](../design/v7/README.md) (the Kanban, Notes & uploads and Input matrix tabs of `artifact.html`).
+
+## Execution Layers (cs-cook plan)
+
+| Layer | Track                        | Goal                                                                                                                                                                                                                                                               | Criteria                                                                      | Risk      | Base / Depends on                                    |
+| ----- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | --------- | ---------------------------------------------------- |
+| A1    | Docs Editor Polish (PR #118) | Address Wachiman review threads on PR #118, switch page focus to Notion style (remove vertical blue bar outside `forced-colors`), and add code-block language header (`bash`/`sh` first) + Copy button + `/terminal`, `/bash`, `/shell` aliases.                   | PR #118 AC1–AC10 + Wachiman threads resolved + Notion focus + code-block copy | 🟡 Medium | Existing branch `feat/docs-editor` (PR #118)         |
+| C1    | Kanban DnD                   | Fix `buildBoard` patched `sortKey` in `draft-overlay.ts`; build shared pointer+keyboard `IssueBoard` in `@rumik/web-ui`; wire Web `board.tsx` and Desktop `team-issues-screen.tsx` with outbox, Draft mode, and lease confirm.                                     | AC1–AC5                                                                       | 🔴 High   | `origin/main`                                        |
+| C2    | Notes Composer (N1–N3)       | Upgrade `CommentsView` from bare `<Textarea>` to framed Rumik composer (`⌘↵` send, `Esc` blur, safe Markdown, `@`/`[[`/`#` triggers, author Edit/Delete) on Web & Desktop.                                                                                         | N1-AC, N2-AC, N3-AC                                                           | 🟡 Medium | `origin/main` (or stacked after C1)                  |
+| C3    | `.md` Upload (U1–U4)         | Dropzone + strict parser validation (`UnsupportedMarkdownError`), private-draft default, create-with-body mutation, frontmatter `title` + opt-in `status`/`tags`, Desktop native Tauri file drop.                                                                  | U1-AC, U2-AC, U3-AC                                                           | 🔴 High   | `origin/main` (after C2)                             |
+| D1    | Issue Composer Layer 2       | `createIssue` & changeset `create` op accept optional `description`; Web & Desktop Issue Composer mount shared `DescriptionEditorView` in compact borderless mode (live Markdown + terminal code blocks with copy, NO draggable block handles, NO heavy `/` menu). | Issue Composer AC7–AC9, AC19                                                  | 🟡 Medium | Stacked on `origin/feat/issue-composer-ui` (PR #117) |
+| D2    | Issue Composer Layer 3       | Convex `attachments` table, `generateUploadUrl`, `finalize`, claim rule in `createIssue`/`saveBody`, `resolveUrls`, signed `/files/v1/*` HTTP route, cleanup cron, route invariant tests.                                                                          | Issue Composer AC10–AC15                                                      | 🔴 High   | Stacked on D1                                        |
+| D3    | Issue Composer Layer 4       | Paste `⌘V`, drop, and attach button `📎` for images in Issue Composer & Issue Peek on Web & Desktop, resolved-URL node view, offline/draft refusal, fold decisions into `docs/features/issues.md`.                                                                 | Issue Composer AC16–AC18                                                      | 🟡 Medium | Stacked on D2                                        |
 
 ## Summary
 
@@ -18,13 +30,14 @@ The second part is a small, layered backlog for notes: a framed comments compose
 | 6   | A leased card moves only after a confirm (Move anyway / Release lease and move / Cancel). No server change in the first version.                                         | The server checks leases only on cross-team `moveIssue`; a client confirm is enough to make the conflict visible.                                    | An agent loses work to a human move; then add a server check (proposal below). | `docs/features/agents.md`            |
 | 7   | Keyboard parity: Space lifts, arrows choose column and slot, Space or Enter drops, Esc cancels; `M`, the context-menu key or right-click opens Move to….                 | WCAG 2.1.1; Rumik is keyboard-first.                                                                                                                 | Never.                                                                         | `docs/features/issues.md`            |
 
-### Open questions
+### Adopted defaults (owner GO 2026-12-16)
 
-1. Leased cards: confirm and allow (decision 6), or block until the lease expires?
-2. Should a move into Done ask for anything (a resolution, a linked PR)? This spec assumes no.
-3. Comments offline: keep them disabled as today, or queue them in the outbox?
-4. `.md` import: which typed frontmatter fields apply beyond `title`?
-5. Images in comments: when, given they need a new attachment root?
+1. **Leased cards on Kanban:** confirm and allow (Move anyway / Release lease and move / Cancel — Decision 6).
+2. **Dropping into Done:** direct move, no extra confirmation.
+3. **Comments while offline:** disabled with clear visible + announced reason (N1); outbox queuing deferred.
+4. **`.md` import frontmatter:** apply `title` by default in Private Draft, with an opt-in toggle for `status` and `tags` (never `id` or `key`).
+5. **Images in comments:** deferred to N4 (after Issue Composer Layer 3–4 attachments ship).
+6. **Doc page focus & Issue Composer input:** Notion style (no vertical blue bar outside `forced-colors`); borderless compact live Markdown + terminal code blocks (language selector + Copy) + images in Issue Composer, with no draggable block handles inside the modal.
 
 ### Out of scope
 

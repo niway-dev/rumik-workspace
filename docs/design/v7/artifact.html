@@ -1079,15 +1079,13 @@ select.fld {
   left: 60px;
   width: 2px;
   border-radius: 2px;
-  background: var(--acc);
+  background: transparent;
   display: none;
   pointer-events: none;
 }
-.cue.on {
-  display: block;
-}
 @media (forced-colors: active) {
-  .cue {
+  .cue.on {
+    display: block;
     background: Highlight;
   }
 }
