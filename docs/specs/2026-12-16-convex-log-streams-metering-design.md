@@ -7,11 +7,22 @@ owner: Cristian Sotomayor
 
 # Convex Log Streams Metering, Agent Read Cost Audit, and Non-Seat Billing Attribution
 
-> Status: **Draft spec for owner review and Phase 0 validation.** Layer 1 (compact `<100`-byte
-> correlation tags + `agentRoutes.ts` read-path `touchKey` cost fix) is clean, self-contained, and
-> implemented behind `METERING_LOG_STREAMS="true"` with zero behavioral change when unset. Layers
-> 2–4 remain gated on the Phase 0 validation plan (Section 6) before committing to external
-> infrastructure or publishing prices.
+> Status: **Draft spec for owner review and Phase 0 validation.** M1 (compact `<100`-byte
+> correlation tags + `agentRoutes.ts` read-path `touchKey` cost fix) is clean and self-contained.
+> Two things ship in M1, and they differ in how they are gated:
+>
+> - **Tag emission is strictly opt-in:** `emitMeterTag` writes nothing unless
+>   `METERING_LOG_STREAMS="true"`, so a deployment that leaves it unset sees zero new log lines.
+> - **The `touchKey` read-path throttle and the internal `agentQuery` envelope
+>   (`{ data, _agentMeta }`) are unconditional.** They are safe without a flag because
+>   `lib/agentRoutes.ts` is the only caller of an agent read and strips `_agentMeta` before the HTTP
+>   response, so no client ever sees it; the throttle only skips a mutation whose DB patch the
+>   60-second guard in `touchKeyRow` would have skipped anyway.
+>
+> M2–M5 are code-only stacked PRs (no live deploy, no billing activation). The Section 6 spikes gate
+> the **live** steps that follow them: enabling `METERING_LOG_STREAMS="true"` on a shared pool and
+> deploying the M3 ingestion Worker (S1, S2), then turning on M4 reconciliation, M5 enforcement
+> (`USAGE_DEGRADATION_ENFORCED="true"`) and publishing any price (S3).
 
 ---
 
@@ -44,52 +55,52 @@ From `docs/08-pricing-and-unit-economics.md`, `docs/09-usage-metering.md`,
 
 1. **Workspace guard coverage is complete and statically enforced:**
    - Every public Convex function is either wrapped by `guardedQuery` / `guardedMutation`
-     (`packages/convex-api/convex/lib/guard.ts:666-705`), or explicitly listed in
+     (`packages/convex-api/convex/lib/guard.ts`), or explicitly listed in
      `PUBLIC_ALLOWLIST` (`packages/convex-api/convex/lib/publicAllowlist.ts`, 6 identity/unauth
      entries: `auth:getCurrentUser`, `auth:getAuthProviders`, `invitations:previewInvitation`,
      `invitations:acceptInvitation`, `workspaces:createWorkspace`, `workspaces:listMyWorkspaces`).
    - Enforced by `packages/convex-api/tests/guardCoverage.test.ts` and
      `packages/convex-api/tests/functionClasses.test.ts`.
-   - `computeAuth` (`guard.ts:75-137`) verifies workspace existence and active membership before
+   - `computeAuth` (`lib/guard.ts`) verifies workspace existence and active membership before
      returning `Access` with a verified UUIDv7 `workspaceId` (36 ASCII bytes) and `actor.kind`.
 2. **Agent API entry points are centralized in one route table and two wrappers:**
    - All 20 `/agent/v1/*` routes live in `AGENT_ROUTES`
-     (`packages/convex-api/convex/lib/agentRoutes.ts:40-254`), registered by `http.ts:13`.
+     (`packages/convex-api/convex/lib/agentRoutes.ts`), registered by `agentRoute` in `packages/convex-api/convex/http.ts`.
    - All internal agent handlers in `packages/convex-api/convex/agentApi.ts` use `agentQuery` (9 read
      handlers) or `agentMutation` (11 write handlers) from `lib/agentGuard.ts`.
-   - `computeAgentAccess` (`guard.ts:146-209`) already loads the `agentKeys` row (including
+   - `computeAgentAccess` (`lib/guard.ts`) already loads the `agentKeys` row (including
      `workspaceId` and `lastUsedAt`) inside every `agentQuery`, `agentMutation`, and
      `agentAuth.debitWrite`.
-   - `tests/agentRoutes.test.ts` enforces AC6 (no `ctx.auth` / `getUserIdentity` /
+   - `tests/agentRoutes.test.ts` enforces the agents feature's AC6 and AC7 from `docs/features/agents.md` (not this spec's `AC6`/`AC7`): AC6 (no `ctx.auth` / `getUserIdentity` /
      `requireVerifiedIdentity` in transport files) and AC7 (every HTTP route is Better Auth or in
      `AGENT_ROUTES`; every `__rumikGuard: "agent"` handler is listed; every model function is
      `content`).
-3. **Confirmed cost bug in `agentRoutes.ts` L295–300 (`touchKey` read-path amplification):**
-   - Before Layer 1 fix, every `/agent/v1/*` read executed:
-     1. `httpAction` (`agentRoutes.ts:281`) — 1 function call.
-     2. `ctx.runQuery(def.handler, args)` (`agentRoutes.ts:295`) — 1 query call (already reads
+3. **Confirmed cost bug in the read branch of `agentRoute` (`lib/agentRoutes.ts`) (`touchKey` read-path amplification):**
+   - Before the M1 fix, every `/agent/v1/*` read executed:
+     1. `httpAction` (registered by `agentRoute` in `lib/agentRoutes.ts`) — 1 function call.
+     2. `ctx.runQuery(def.handler, args)` (in `agentRoute`) — 1 query call (already reads
         `agentKeys` in `computeAgentAccess`).
-     3. `await ctx.runMutation(internal.agentAuth.touchKey, { keyHash })` (`agentRoutes.ts:297`) —
+     3. `await ctx.runMutation(internal.agentAuth.touchKey, { keyHash })` (in `agentRoute`) —
         **1 unconditional mutation call + 1 extra `agentKeys` index read + 1 extra Log Stream
         `function_execution` event + 1 extra sequential round-trip latency on EVERY read**, even
-        though `touchKeyRow` (`agentAuth.ts:10-22`) skips the `db.patch` for 59.9 seconds out of
+        though `touchKeyRow` (`agentAuth.ts`) skips the `db.patch` for 59.9 seconds out of
         every minute!
-   - A secondary minor inefficiency also existed in `agentAuth.debitWrite` (`agentAuth.ts:38-44`):
+   - A secondary minor inefficiency also existed in `agentAuth.debitWrite` (`agentAuth.ts`):
      `computeAgentAccess` loaded `agentKeys`, and then `touchKeyRow` re-queried `agentKeys` on
      every write even when `lastUsedAt` was still fresh.
 4. **Background system jobs that carry a `workspaceId`:**
-   - `leases:expire` (`packages/convex-api/convex/leases.ts:12-52`) loads `issueLeases` (has
+   - `leases:expire` (`packages/convex-api/convex/leases.ts`) loads `issueLeases` (has
      `row.workspaceId`).
-   - `docsCollab:materializeOt` (`packages/convex-api/convex/docsCollab.ts:463-520`) runs every 5
+   - `docsCollab:materializeOt` (`packages/convex-api/convex/docsCollab.ts`) runs every 5
      seconds during active OT sessions and loads `docs` (has `doc.workspaceId`).
-   - `docsCollab:pruneOtEpoch` (`docsCollab.ts:673-681`), `invitations:isInvitationDeliverable`, and
+   - `docsCollab:pruneOtEpoch` (`docsCollab.ts`), `invitations:isInvitationDeliverable`, and
      `emailActions:*` do not currently pass `workspaceId` in args (low-volume; attributed via shared
      pool reconciliation unless volume warrants passing `workspaceId`).
 5. **Existing opt-in deployment flag pattern:**
    - `packages/convex-api/convex/lib/trialQuotas.ts` uses `TRIAL_SANDBOX_MODE === "true"` so managed
      deployment policies stay strictly off on BYOC and self-hosted deployments.
 
-### 1.3 Hypotheses to validate before committing to Layers 3–4
+### 1.3 Hypotheses to validate before activating M3–M5 live
 
 - **H1 — Exact Convex Log Streams wire schema:** Verify exact JSON field names emitted by a live
   Convex Pro deployment on `function_execution` (`usage.database_read_bytes` vs
@@ -201,7 +212,7 @@ Mirroring `TRIAL_SANDBOX_MODE === "true"` in `lib/trialQuotas.ts`:
 
 ### 3.1 Root cause and cost impact
 
-In `packages/convex-api/convex/lib/agentRoutes.ts:295-301` (prior to Layer 1):
+In the read branch of `agentRoute` in `packages/convex-api/convex/lib/agentRoutes.ts` (before M1):
 
 ```ts
 const data = await ctx.runQuery(def.handler, args);
@@ -211,11 +222,11 @@ try {
 return okResponse(data);
 ```
 
-Although `touchKeyRow` (`agentAuth.ts:19`) skipped `ctx.db.patch` when
+Although `touchKeyRow` (`agentAuth.ts`) skipped `ctx.db.patch` when
 `now - key.lastUsedAt < 60_000`, the `httpAction` still invoked the `touchKey` **mutation** on every
 single read:
 
-| Metric per 600 reads/min (10 req/s polling loop)         |                    Before fix |          After Layer 1 fix |   Reduction |
+| Metric per 600 reads/min (10 req/s polling loop)         |                    Before fix |               After M1 fix |   Reduction |
 | -------------------------------------------------------- | ----------------------------: | -------------------------: | ----------: |
 | `httpAction` calls / min                                 |                           600 |                        600 |          0% |
 | `agentQuery` calls / min                                 |                           600 |                        600 |          0% |
@@ -228,9 +239,9 @@ single read:
 Plus every agent read previously suffered an extra sequential Convex mutation round-trip before
 returning `200 OK`.
 
-### 3.2 Clean Layer 1 fix (implemented)
+### 3.2 Clean M1 fix (implemented)
 
-1. `computeAgentAccess` (`guard.ts:152-209`) **already loads the `agentKeys` row**. Expose
+1. `computeAgentAccess` (`lib/guard.ts`) **already loads the `agentKeys` row**. Expose
    `lastUsedAt?: number` on `Access["agentKey"]` (zero extra DB reads).
 2. Extract a pure shared predicate in `lib/guard.ts`:
    ```ts
@@ -251,6 +262,12 @@ returning `200 OK`.
    before calling `touchKeyRow`, avoiding a redundant `agentKeys` index lookup on writes within the
    60-second window.
 
+> **Gating note:** items 1–6 above are unconditional; only tag emission is behind
+> `METERING_LOG_STREAMS`. The envelope never leaves the Convex deployment: `agentRoute` is the sole
+> caller of `agentQuery` and returns `result.data` only. `agentQuery` is typed to return
+> `AgentReadEnvelope<T>` and `AgentRouteDef` types read handlers against it, so the compiler rejects
+> a read route wired to a handler that does not build the envelope.
+
 **Why return raw `lastUsedAt` (not a boolean `needsTouch`) from `agentQuery`?**
 
 - Pure DB state makes the query result **100% cache-safe**: even if Convex serves `agentQuery` from
@@ -259,11 +276,11 @@ returning `200 OK`.
 - Zero mutable in-memory state in isolates → deterministic across cold starts, multi-isolate routing,
   and fake-timer unit tests.
 
-### 3.3 Future defense against abusive agent read floods (Layer 4 backlog)
+### 3.3 Future defense against abusive agent read floods (post-M5 backlog)
 
-Layer 1 eliminates `touchKey` amplification while preserving `docs/features/agents.md`'s rule ("only
+M1 eliminates `touchKey` amplification while preserving `docs/features/agents.md`'s rule ("only
 writes are rate limited" so reads never write a bucket row). If a buggy agent polls `issues.list` at
-100 req/s, it still consumes `httpAction` + `agentQuery` calls. Future Layer 4 mitigations (outside
+100 req/s, it still consumes `httpAction` + `agentQuery` calls. Future post-M5 mitigations (outside
 Convex DB, zero write amplification):
 
 - **Edge read throttling at Cloudflare proxy/gateway** (for `api.rumik.dev` managed cloud): per-key
@@ -336,7 +353,7 @@ Evaluating against the four synthetic 1,000-active-user scenarios in
 2. Therefore, **Spike S1 MUST directly measure billed Convex egress delta** during a controlled
    100k-call burst with Log Streams enabled vs disabled:
    - **Case 1 (Pass < 2%):** Convex either excludes Log Streams from Data Egress or compresses
-     batches (~0.25 KB/call → 0.5%–0.7% overhead). Proceed to Layer 3 as designed.
+     batches (~0.25 KB/call → 0.5%–0.7% overhead). Proceed to M3 as designed.
    - **Case 2 (Marginal 2%–3% on shared pools):** Keep Log Streams on shared pools, drop optional
      `httpAction` tag if needed (~15% reduction on agent traffic), and graduate heavy workspaces
      (`>$50/mo` per `docs/07`) to **isolated deployments** where `METERING_LOG_STREAMS=false`
@@ -354,7 +371,7 @@ Evaluating against the four synthetic 1,000-active-user scenarios in
 | **Cost @ 100M events/mo**            | **~$8–$15/mo** (batched HTTP POSTs + pre-aggregated hourly D1 upserts + ~20 GB gzipped R2 archive)                      | ~$25–$60+/mo                                                                                  | ~$100–$300/mo                                                  |
 | **Exact `request_id` join + dedupe** | Full control: in-batch join + 120s D1 `pending_correlations` buffer + idempotent `(deployment, request_id)` dedupe      | Easy APL queries for ad-hoc exploration; requires separate rollup/export pipeline for billing | Strong SQL/materialized views; overkill before >500M events/mo |
 | **Invoice auditability**             | Raw gzipped NDJSON batches archived in R2 (90d lifecycle) → deterministic replay if pricing/reconciliation rules evolve | Limited by plan retention window                                                              | Full replay from object storage                                |
-| **Recommendation**                   | **Build for Layer 3 MVP** (commercial control plane, outside MIT core)                                                  | Optional **Phase 0 quick-look** only if needed                                                | **Defer until >500M events/mo**                                |
+| **Recommendation**                   | **Build for M3 MVP** (commercial control plane, outside MIT core)                                                       | Optional **Phase 0 quick-look** only if needed                                                | **Defer until >500M events/mo**                                |
 
 ### 4.4 Ingestion Worker Architecture & Monthly Invoice Reconciliation
 
@@ -441,9 +458,19 @@ workspace configures a spending limit (or hits a hard tier cap without overage e
 
 ---
 
-## 6. Validation Plan (Phase 0 Spikes — Run Before Committing to Layers 3–4)
+## 6. Validation Plan (Phase 0 Spikes — Gate the Live Steps After M2–M5)
 
-Do **not** deploy production billing or publish prices until Spikes S1–S3 pass:
+M2–M5 are code-only stacked PRs: they merge and pass `bun run verify` without a live deployment, so
+the spikes do **not** block them. Do **not** do any of the following live steps until the listed
+spikes pass:
+
+- Enable `METERING_LOG_STREAMS="true"` on a shared managed pool, and deploy the M3 ingestion Worker
+  (**S1** egress gate, **S2** cached-query rule).
+- Activate M4 reconciliation against a real Convex invoice, enable M5 enforcement
+  (`USAGE_DEGRADATION_ENFORCED="true"`) and publish any customer price (**S3** dogfooding
+  reconciliation, on top of S1–S2).
+
+The spikes:
 
 | Spike                                                           | What to test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Pass / Reopen Gate                                                                                                                                                                                                                                       |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -453,7 +480,7 @@ Do **not** deploy production billing or publish prices until Spikes S1–S3 pass
 
 ---
 
-## Layers
+## 7. Layers
 
 Each row is one stacked PR built sequentially in its own `cs-cook` thread (one thread per layer;
 dependent PRs stack via `gh stack`, never merged automatically; no external services deployed

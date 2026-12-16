@@ -17,7 +17,7 @@ import {
 export type AgentRouteScope = "any" | "read" | "drafts:write" | "publish" | "lease";
 export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteScope, "any">[];
 
-type QueryRef = FunctionReference<"query", "internal">;
+type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
 type MutationRef = FunctionReference<"mutation", "internal">;
 
 export type AgentRouteDef = {
@@ -295,7 +295,7 @@ export function agentRoute(http: HttpRouter, def: AgentRouteDef): void {
           if (!debit.ok) return rateLimitedResponse(debit.retryAfterMs);
           return okResponse(await ctx.runMutation(def.handler, args));
         }
-        const result = (await ctx.runQuery(def.handler, args)) as AgentReadEnvelope;
+        const result = await ctx.runQuery(def.handler, args);
         emitMeterTag({ ws: result._agentMeta.ws, act: "agent", op: "http" });
         if (shouldTouchAgentKey(result._agentMeta.lastUsedAt, Date.now())) {
           try {

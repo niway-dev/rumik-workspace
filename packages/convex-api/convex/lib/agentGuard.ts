@@ -1,5 +1,7 @@
-import { customMutation, customQuery } from "convex-helpers/server/customFunctions";
-import { v } from "convex/values";
+import { customMutation, customQuery, type CustomCtx } from "convex-helpers/server/customFunctions";
+import type { Expand } from "convex-helpers";
+import type { RegisteredQuery } from "convex/server";
+import { v, type ObjectType, type PropertyValidators } from "convex/values";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { buildAgentCtx, markGuard } from "./guard";
 import { emitMeterTag } from "./metering";
@@ -45,41 +47,53 @@ const rawAgentMutation = customMutation(internalMutation, {
   },
 });
 
+/** The ctx an `agentQuery` handler receives: `{ access, db (wrapped reader), sys: { db } }`. */
+export type AgentReadCtx = CustomCtx<typeof rawAgentQuery>;
+
 /**
- * ctx `{ access, db (wrapped reader), sys: { db } }` of the agent behind the key.
- * Wraps the handler's return value in {@link AgentReadEnvelope} for `lib/agentRoutes.ts`.
+ * The one place the `{ data, _agentMeta }` envelope is built, so no read handler can skip it.
+ * `lastUsedAt` is read from the already-resolved key (`ctx.access.agentKey`): no extra database read.
  */
-export const agentQuery: typeof rawAgentQuery = ((config: any) => {
-  const fn = rawAgentQuery(
-    typeof config === "function"
-      ? async (ctx: any, args: any) => {
-          const data = await config(ctx, args);
-          const lastUsedAt = ctx.access.agentKey?.lastUsedAt;
-          return {
-            data,
-            _agentMeta: {
-              ws: ctx.access.workspaceId,
-              ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
-            },
-          } satisfies AgentReadEnvelope;
-        }
-      : {
-          ...config,
-          handler: async (ctx: any, args: any) => {
-            const data = await config.handler(ctx, args);
-            const lastUsedAt = ctx.access.agentKey?.lastUsedAt;
-            return {
-              data,
-              _agentMeta: {
-                ws: ctx.access.workspaceId,
-                ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
-              },
-            } satisfies AgentReadEnvelope;
-          },
-        },
-  );
-  return Object.assign(fn, { __rumikGuard: "agent" as const });
-}) as typeof rawAgentQuery;
+function toReadEnvelope<T>(ctx: AgentReadCtx, data: T): AgentReadEnvelope<T> {
+  const lastUsedAt = ctx.access.agentKey?.lastUsedAt;
+  return {
+    data,
+    _agentMeta: {
+      ws: ctx.access.workspaceId,
+      ...(lastUsedAt === undefined ? {} : { lastUsedAt }),
+    },
+  };
+}
+
+/**
+ * The type of {@link agentQuery}: a handler returning `T` registers a function returning
+ * {@link AgentReadEnvelope}`<T>`, so `lib/agentRoutes.ts` can type its read routes against the
+ * envelope and the compiler rejects a read handler that is not built by `agentQuery`.
+ */
+export type AgentQueryBuilder = <Args extends PropertyValidators, Result>(config: {
+  args: Args;
+  handler: (ctx: AgentReadCtx, args: ObjectType<Args>) => Promise<Result> | Result;
+}) => RegisteredQuery<
+  "internal",
+  Expand<ObjectType<Args> & ObjectType<typeof agentArgs>>,
+  Promise<AgentReadEnvelope<Awaited<Result>>>
+>;
+
+/**
+ * ctx `{ access, db (wrapped reader), sys: { db } }` of the agent behind the key. The result is
+ * wrapped in {@link AgentReadEnvelope} for `lib/agentRoutes.ts`, which strips `_agentMeta` before
+ * the HTTP response; that route is the only caller of an agent read.
+ */
+export const agentQuery: AgentQueryBuilder = (config) => {
+  // The raw builder's own generics cannot express the wrapped return type, so the cast is here,
+  // once, and the exported `AgentQueryBuilder` type carries the honest signature.
+  const registered = rawAgentQuery({
+    args: config.args,
+    handler: async (ctx: AgentReadCtx, args: ObjectType<typeof config.args>) =>
+      toReadEnvelope(ctx, await config.handler(ctx, args)),
+  } as never);
+  return Object.assign(registered, { __rumikGuard: "agent" as const }) as never;
+};
 
 /** ctx `{ access, db (wrapped writer), sys: Sys }` of the agent behind the key. */
 export const agentMutation = markGuard(rawAgentMutation, "agent");

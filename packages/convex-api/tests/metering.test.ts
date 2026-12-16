@@ -257,6 +257,15 @@ describe("Convex function correlation tag emission", () => {
     expect(midWindow.filter((tag) => tag.op === "read")).toHaveLength(5);
     expect(midWindow.filter((tag) => tag.op === "http")).toHaveLength(5);
     expect(midWindow.filter((tag) => tag.op === "key_touch")).toHaveLength(0);
+    // Zero DB writes, not just zero tags: the stored `lastUsedAt` is still the first touch.
+    const midWindowTouchAt = await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("agentKeys")
+        .withIndex("by_key_hash", (q) => q.eq("keyHash", agent.keyHash))
+        .first();
+      return row!.lastUsedAt;
+    });
+    expect(midWindowTouchAt).toBe(firstTouchAt);
 
     // 31s later (61s since first touch): 5 reads trigger exactly ONE touchKey mutation.
     vi.setSystemTime(Date.now() + 31_000);
