@@ -11,6 +11,12 @@ import { defaultTriggers } from "./docs/editor-triggers";
 import { defineSuggestionProvider } from "./docs/editor-suggestions";
 import type { DocOutlineEntry } from "./docs/doc-outline";
 
+/** Lets a save started by the last event run its course (a microtask and a timer tick). */
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
   document.elementFromPoint = () => null;
@@ -118,6 +124,7 @@ describe("the empty-page hint", () => {
     await screen.findByTestId("empty-page-hint");
     // Back to what was loaded: nothing to save, and the hint never reached the body.
     root.blur();
+    await settled();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -458,6 +465,7 @@ describe("Paste as Markdown on the Docs page", () => {
     expect(root.textContent).toBe("Keep me");
     expect(screen.queryByRole("group", { name: "Paste as Markdown" })).toBeNull();
     root.blur();
+    await settled();
     expect(onSave).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Paste as text" }));

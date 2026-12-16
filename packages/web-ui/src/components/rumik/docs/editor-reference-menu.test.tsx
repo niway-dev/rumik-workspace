@@ -444,7 +444,7 @@ describe("ghost links", () => {
   });
 
   it("does not link a nearby ghost when the clicked one was removed meanwhile, and recovers the doc", async () => {
-    const { user, json, notify, edit, port } = setup({ content: ghostDoc });
+    const { user, json, notify, edit } = setup({ content: ghostDoc });
     await editor();
     await waitFor(() => expect(ghosts()).toHaveLength(2));
     await user.click(ghosts()[1]!);
@@ -456,7 +456,6 @@ describe("ghost links", () => {
       });
       tr.delete(at, at + 1);
     });
-    void port;
     await user.click(screen.getByRole("button", { name: "Create and link" }));
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     // The other ghost with the same title was not touched: it is not the one that was clicked.

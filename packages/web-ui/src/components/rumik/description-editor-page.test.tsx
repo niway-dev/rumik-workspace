@@ -161,7 +161,7 @@ describe("Docs page keyboard focus", () => {
     view.unmount();
   });
 
-  it("shows the accent cue for keyboard focus only, and hides it for a pointer", async () => {
+  it("draws no accent bar in the normal themes, for the keyboard or the pointer", async () => {
     const user = userEvent.setup();
     withNeighbors();
     const root = await editor();
@@ -169,19 +169,75 @@ describe("Docs page keyboard focus", () => {
 
     await user.tab();
     expect(root).toHaveFocus();
-    const cue = await screen.findByTestId("active-block-cue");
-    expect(cue).toHaveAttribute("aria-hidden", "true");
-    // The cue sits in the clearance before the text, never at a gutter-shifted position.
-    expect(cue.style.left).toBe("-10px");
+    await user.keyboard("{ArrowDown}{ArrowLeft}");
+    expect(screen.queryByTestId("active-block-cue")).toBeNull();
 
     await user.click(root);
-    await waitFor(() => expect(screen.queryByTestId("active-block-cue")).toBeNull());
+    expect(screen.queryByTestId("active-block-cue")).toBeNull();
+  });
 
-    await user.keyboard("{ArrowLeft}");
-    expect(await screen.findByTestId("active-block-cue")).toBeInTheDocument();
+  describe("under forced colors", () => {
+    function forceColors() {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query === "(forced-colors: active)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+      return () => {
+        window.matchMedia = original;
+      };
+    }
 
-    await act(async () => root.blur());
-    await waitFor(() => expect(screen.queryByTestId("active-block-cue")).toBeNull());
+    it("shows the Highlight cue for keyboard focus only, and hides it for a pointer", async () => {
+      const restore = forceColors();
+      try {
+        const user = userEvent.setup();
+        withNeighbors();
+        const root = await editor();
+        expect(screen.queryByTestId("active-block-cue")).toBeNull();
+
+        await user.tab();
+        expect(root).toHaveFocus();
+        const cue = await screen.findByTestId("active-block-cue");
+        expect(cue).toHaveAttribute("aria-hidden", "true");
+        // The cue sits in the clearance before the text, never at a gutter-shifted position.
+        expect(cue.style.left).toBe("-10px");
+
+        await user.click(root);
+        await waitFor(() => expect(screen.queryByTestId("active-block-cue")).toBeNull());
+
+        await user.keyboard("{ArrowLeft}");
+        expect(await screen.findByTestId("active-block-cue")).toBeInTheDocument();
+
+        await act(async () => root.blur());
+        await waitFor(() => expect(screen.queryByTestId("active-block-cue")).toBeNull());
+      } finally {
+        restore();
+      }
+    });
+
+    it("keeps the cue out of the saved body", async () => {
+      const restore = forceColors();
+      try {
+        const user = userEvent.setup();
+        const { onSave } = withNeighbors();
+        const root = await editor();
+        await user.tab();
+        await screen.findByTestId("active-block-cue");
+        // An edit, so a save happens and its payload can be inspected.
+        await user.keyboard("x");
+        await user.tab();
+        expect(root).not.toHaveFocus();
+        await waitFor(() => expect(onSave).toHaveBeenCalled());
+        expect(JSON.stringify(onSave.mock.calls.at(-1)![0].content)).not.toContain(
+          "active-block-cue",
+        );
+      } finally {
+        restore();
+      }
+    });
   });
 
   it("never shows the cue on the issue field presentation", async () => {
@@ -190,17 +246,6 @@ describe("Docs page keyboard focus", () => {
     await editor();
     await user.tab();
     expect(screen.queryByTestId("active-block-cue")).toBeNull();
-  });
-
-  it("keeps the cue out of the saved body", async () => {
-    const user = userEvent.setup();
-    const { onSave } = withNeighbors();
-    const root = await editor();
-    await user.tab();
-    await screen.findByTestId("active-block-cue");
-    await user.tab();
-    expect(root).not.toHaveFocus();
-    expect(onSave).not.toHaveBeenCalled();
   });
 });
 

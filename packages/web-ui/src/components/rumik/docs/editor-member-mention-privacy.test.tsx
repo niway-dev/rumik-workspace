@@ -161,12 +161,24 @@ describe("a newly inserted mention never stores the member's name", () => {
   });
 
   it("stores the same bytes for a member who is later renamed or hidden", () => {
-    const markdown = prosemirrorToMarkdown({ frontmatter: null, content: pickZelda().getJSON() });
-    // Nothing in the body depends on the directory, so a rename or a revoked grant changes
-    // nothing that was saved or exported.
-    expect(markdown).not.toContain("Zelda");
-    expect(neutralizeMentionLabels(markdownToProsemirror(markdown).content)).toEqual(
-      markdownToProsemirror(markdown).content,
+    const editor = pickZelda();
+    const savedJson = JSON.stringify(editor.getJSON());
+    const savedMarkdown = prosemirrorToMarkdown({ frontmatter: null, content: editor.getJSON() });
+
+    // Renamed, then removed, then hidden from this reader: the view changes, the saved body does not.
+    for (const directory of [
+      createMentionDirectory([{ ...SECRET, displayName: "Zelda Renamed" }]),
+      createMentionDirectory([{ ...SECRET, status: "removed" }]),
+      createMentionDirectory([ANA]),
+    ]) {
+      act(() => setMentionViewDirectory(editor, directory));
+      expect(JSON.stringify(editor.getJSON())).toBe(savedJson);
+      expect(prosemirrorToMarkdown({ frontmatter: null, content: editor.getJSON() })).toBe(
+        savedMarkdown,
+      );
+    }
+    expect(neutralizeMentionLabels(markdownToProsemirror(savedMarkdown).content)).toEqual(
+      markdownToProsemirror(savedMarkdown).content,
     );
   });
 

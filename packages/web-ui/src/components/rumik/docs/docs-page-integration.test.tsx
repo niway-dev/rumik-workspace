@@ -272,7 +272,7 @@ describe("@ with People and Documents together", () => {
     expect(painted()).toEqual(["@Ana Ruiz"]);
   });
 
-  it("serves `@` with People alone when there is no document port, and `[[` with Documents alone", async () => {
+  it("serves `@` with People alone when there is no document port", async () => {
     const { user } = setup({ withLinks: false });
     const root = await writable({ readOnly: false });
     await user.click(root);
@@ -451,9 +451,10 @@ describe("painted mentions", () => {
     expect(fireEvent.click(document.querySelector<HTMLElement>("[data-rumik-mention]")!)).toBe(
       false,
     );
-    // The stored link itself is hidden but must not navigate either.
+    // The stored link is still an anchor in the DOM, so it must refuse to navigate too.
     const stored = document.querySelector<HTMLAnchorElement>(`a[href="${mentionHref("m_ana")}"]`);
-    if (stored !== null) expect(fireEvent.click(stored)).toBe(false);
+    expect(stored).not.toBeNull();
+    expect(fireEvent.click(stored!)).toBe(false);
   });
 
   it("still lets an ordinary web link navigate", async () => {

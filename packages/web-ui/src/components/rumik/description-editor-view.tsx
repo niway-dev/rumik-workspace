@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type Ref,
@@ -15,7 +16,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import { editorExtensions } from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { BlockControls } from "./docs/block-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
@@ -90,15 +91,18 @@ const styles = stylex.create({
     cursor: "default",
   },
   // The editable root of the Docs page. The browser focus ring and the desktop `:focus-visible`
-  // rule are replaced by the caret and the active-block cue.
+  // rule are replaced by the caret, plus the active-block cue under forced colors only.
   pageRoot: {
     flex: "1 1 auto",
     outline: "none",
     outlineStyle: "none",
     userSelect: "text",
   },
+  // Drawn only while forced colors are active (see `useForcedColors`): the page is Notion-style, so
+  // no accent bar shows in the normal themes, where the caret and the block controls say where the
+  // writer is. A forced-colors theme drops the controls' tints, so it gets this `Highlight` line.
   cue: {
-    backgroundColor: { default: v5Accent.acc, "@media (forced-colors: active)": "Highlight" },
+    backgroundColor: "Highlight",
     borderRadius: "1px",
     pointerEvents: "none",
     position: "absolute",
@@ -135,6 +139,21 @@ const styles = stylex.create({
  */
 const BLOCK_GUTTER = 68;
 const CUE_OFFSET = 10;
+
+const FORCED_COLORS = "(forced-colors: active)";
+const subscribeForcedColors = (onChange: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(FORCED_COLORS);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const forcedColorsNow = () =>
+  typeof window.matchMedia === "function" && window.matchMedia(FORCED_COLORS).matches;
+
+/** True while the user agent forces its own colors (Windows High Contrast and the like). */
+function useForcedColors(): boolean {
+  return useSyncExternalStore(subscribeForcedColors, forcedColorsNow, () => false);
+}
 
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
@@ -822,7 +841,7 @@ export function DescriptionEditorView({
     activateGhost(clicked.pos, title);
   };
 
-  // Where the writer is in this doc, for Back after following a link out of it.
+  // The nearest scrolling ancestor of the page (or the document), read and restored for Back.
   const scroller = (): HTMLElement => {
     for (let node = wrapRef.current?.parentElement ?? null; node; node = node.parentElement) {
       const overflow = getComputedStyle(node).overflowY;
@@ -892,13 +911,18 @@ export function DescriptionEditorView({
     }
   };
 
-  // The Docs page shows a short accent line beside the block the caret is in, for keyboard focus
-  // only: a pointer already shows where it is. The line is an overlay of this view, not a node of
-  // the document, so it never reaches the editor's DOM or the saved body.
+  // Under forced colors the Docs page shows a short `Highlight` line beside the block the caret is
+  // in, for keyboard focus only: a pointer already shows where it is. In every other theme there is
+  // no bar at all (a Notion-style page: caret and block controls only). The line is an overlay of
+  // this view, not a node of the document, so it never reaches the editor's DOM or the saved body.
   const wrapRef = useRef<HTMLDivElement>(null);
+  const forcedColors = useForcedColors();
   const [cue, setCue] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
-    if (!page || editor === null) return;
+    if (!page || !forcedColors || editor === null) {
+      setCue(null);
+      return;
+    }
     const target: Editor = editor;
     const NAV_KEYS = new Set([
       "Tab",
@@ -960,7 +984,7 @@ export function DescriptionEditorView({
       target.off("focus", place);
       target.off("blur", place);
     };
-  }, [editor, page]);
+  }, [editor, page, forcedColors]);
 
   // The keyboard menus of the Docs page. `/` is built in; a host adds the rest (`editorMenus`).
   // The hook leaves the field presentation alone: it gets no editor, so no menu ever opens there.
@@ -1338,7 +1362,7 @@ export function DescriptionEditorView({
             Type / for commands
           </p>
         ) : null}
-        {page && cue !== null ? (
+        {page && forcedColors && cue !== null ? (
           <span
             aria-hidden="true"
             data-testid="active-block-cue"
