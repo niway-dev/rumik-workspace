@@ -28,17 +28,39 @@ const styles = stylex.create({
   },
 });
 
+/** Search rows and the text they answer. */
+interface IssueSearchResult {
+  query: string;
+  rows: LocalRow[];
+}
+
 /**
  * Full-text search of the replica's issues (every warm team), debounced. `null` while the text is
  * blank. The search runs again after each sync, so a team lost on the server vanishes from the
- * results too, and an answer that comes back after a newer search started is dropped.
+ * results too, and an answer that comes back after a newer search started is dropped. While a newer
+ * search is pending, it keeps returning the previous text's rows, so a filtered list does not flash.
  */
 export function useIssueSearch(text: string): LocalRow[] | null {
+  const needle = text.trim();
+  const result = useIssueSearchResult(needle);
+  return needle === "" ? null : (result?.rows ?? null);
+}
+
+/**
+ * The same search, but `null` until the rows answer the text as typed now: a row the user can run
+ * (the command menu's Enter) must never belong to an earlier query.
+ */
+export function useCurrentIssueSearch(text: string): LocalRow[] | null {
+  const needle = text.trim();
+  const result = useIssueSearchResult(needle);
+  return result !== null && result.query === needle ? result.rows : null;
+}
+
+function useIssueSearchResult(needle: string): IssueSearchResult | null {
   const { store } = useSyncEngine();
   const issues = useReplicaRows("issues");
-  const needle = text.trim();
   const [settled, setSettled] = useState(needle);
-  const [found, setFound] = useState<LocalRow[] | null>(null);
+  const [found, setFound] = useState<IssueSearchResult | null>(null);
 
   useEffect(() => {
     if (needle === "") {
@@ -61,7 +83,7 @@ export function useIssueSearch(text: string): LocalRow[] | null {
       // A failed read must not leave the screen waiting for an answer that never comes.
       .catch(() => [] as LocalRow[])
       .then((rows) => {
-        if (current) setFound(rows);
+        if (current) setFound({ query: active, rows });
       });
     return () => {
       current = false;

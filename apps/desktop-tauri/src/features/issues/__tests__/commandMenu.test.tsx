@@ -75,4 +75,18 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await waitFor(() => expect(document.querySelector("[data-command-menu]")).toBeNull());
     expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeVisible();
   });
+
+  it("never lists an earlier query's issue while the new search is pending", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Command" });
+    await user.keyboard("redirect");
+    await screen.findByRole("option", { name: /Fix login redirect/ });
+    // Within the debounce window the replica has not answered "redirectzz" yet.
+    await user.keyboard("zz");
+    expect(screen.queryByRole("option", { name: /Fix login redirect/ })).toBeNull();
+  });
 });

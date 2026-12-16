@@ -3,7 +3,7 @@ import { useDocSearch, useReplicaRows } from "@rumik/sync-react";
 import { StatusGlyph, type MenuResultGroup } from "@rumik/web-ui";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
-import { useIssueSearch } from "./issue-search";
+import { useCurrentIssueSearch } from "./issue-search";
 import { isLive, lookups, toItemView } from "./replica-view";
 
 /** The v7 file glyph (the desktop app carries no icon library). */
@@ -32,7 +32,7 @@ export const MENU_GROUP_LIMIT = 6;
  */
 export function useDesktopMenuResults(query: string): MenuResultGroup[] {
   const { dispatch } = useDesktopTabs();
-  const found = useIssueSearch(query);
+  const found = useCurrentIssueSearch(query);
   const docs = useDocSearch(query);
   const workspaces = useReplicaRows("workspaces");
   const statuses = useReplicaRows("statuses");
