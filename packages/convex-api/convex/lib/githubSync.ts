@@ -86,6 +86,7 @@ export async function refreshPullRequest(
         submittedAt: review.submitted_at,
       })),
       (pr.requested_reviewers?.length ?? 0) > 0 || (pr.requested_teams?.length ?? 0) > 0,
+      pr.user === null ? null : String(pr.user.id),
     );
     await ctx.runMutation(internal.githubInternal.applyPullRequestSnapshot, {
       workspaceId: installation.workspaceId,

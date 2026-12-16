@@ -150,6 +150,10 @@ export const redeliverFailedDeliveries = internalAction({
     let newest: number | null = null;
     let redelivered = 0;
     let next: string | undefined;
+    // The cursor moves only when the scan reached what it already knew (or the lookback window):
+    // a run cut short by a cap leaves the rest for the next run, and the one-per-guid
+    // reservation keeps that re-scan from sending anything twice.
+    let complete = false;
     pages: for (let page = 0; page < MAX_DELIVERY_PAGES; page++) {
       const { deliveries, next: following } = await runtime.client.listHookDeliveries(next);
       for (const delivery of deliveries) {
@@ -158,6 +162,7 @@ export const redeliverFailedDeliveries = internalAction({
           (knownUpTo !== null && delivery.id <= knownUpTo) ||
           Date.parse(delivery.delivered_at) < since
         ) {
+          complete = true;
           break pages;
         }
         if (delivery.status_code !== 0 && delivery.status_code < 500) continue;
@@ -166,12 +171,24 @@ export const redeliverFailedDeliveries = internalAction({
           deliveryGuid: delivery.guid,
         });
         if (!reserved) continue;
-        await runtime.client.redeliverHookDelivery(delivery.id);
+        try {
+          await runtime.client.redeliverHookDelivery(delivery.id);
+        } catch (error) {
+          // GitHub did not take the request, so the delivery still deserves its one redelivery.
+          await ctx.runMutation(internal.githubInternal.releaseRedelivery, {
+            deliveryGuid: delivery.guid,
+          });
+          throw error;
+        }
         redelivered++;
       }
-      if (following === null) break;
+      if (following === null) {
+        complete = true;
+        break;
+      }
       next = following;
     }
+    if (!complete) return;
     await ctx.runMutation(internal.githubInternal.advanceDeliveryCursor, {
       lastCheckedAt: startedAt,
       lastDeliveryId: newest,
@@ -198,6 +215,8 @@ export const refreshOpenPullRequests = internalAction({
     const installations = await ctx.runQuery(internal.githubInternal.listActiveInstallations, {});
     let refreshed = 0;
     for (const installation of installations) {
+      // A pull request linked to several issues, or listed as open and draft, is read once.
+      const seen = new Set<string>();
       for (const state of ["open", "draft"] as const) {
         let cursor: string | null = null;
         do {
@@ -211,6 +230,9 @@ export const refreshOpenPullRequests = internalAction({
             limit: REFRESH_PAGE_SIZE,
           });
           for (const target of page.targets) {
+            const key = `${target.repoExternalId}#${target.number}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
             const remaining = runtime.client.rateLimitRemaining();
             if (
               refreshed >= MAX_REFRESHES_PER_RUN ||
@@ -224,9 +246,10 @@ export const refreshOpenPullRequests = internalAction({
                 repoExternalId: target.repoExternalId,
                 prNumber: target.number,
               });
-            } catch {
-              // One pull request that GitHub will not answer now does not stop the others;
-              // tomorrow's run (or its next webhook) tries it again.
+            } catch (error) {
+              // A rate limit (primary or secondary) ends the run; any other failure is that pull
+              // request's, and tomorrow's run (or its next webhook) tries it again.
+              if (classifyGitHubError(error, Date.now()).kind === "rate_limited") return;
             }
             refreshed++;
           }

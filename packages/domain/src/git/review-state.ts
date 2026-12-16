@@ -15,14 +15,21 @@ export type GitHubReviewInput = {
  * `APPROVED` and `CHANGES_REQUESTED` replace it, `DISMISSED` clears it, `COMMENTED` changes no
  * verdict. Any open `changes_requested` wins over `approved`. With no verdict, a pending review
  * request or any comment-only review reads `requested`, so a `COMMENTED` review (which GitHub
- * removes from `requested_reviewers`) does not flip the badge back to `none`.
+ * removes from `requested_reviewers`) does not flip the badge back to `none`. The author's own
+ * reviews (replying to inline comments creates one) are not reviews of their work and are ignored.
  */
 export function deriveReviewState(
   reviews: readonly GitHubReviewInput[],
   hasPendingRequests: boolean,
+  authorId: string | null = null,
 ): ReviewState {
   const ordered = reviews
-    .filter((review) => review.submittedAt !== null && review.state !== "PENDING")
+    .filter(
+      (review) =>
+        review.submittedAt !== null &&
+        review.state !== "PENDING" &&
+        (authorId === null || review.reviewerId !== authorId),
+    )
     .sort(
       (a, b) =>
         Date.parse(a.submittedAt as string) - Date.parse(b.submittedAt as string) || a.id - b.id,

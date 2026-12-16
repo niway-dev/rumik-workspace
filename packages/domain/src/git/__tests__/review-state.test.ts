@@ -82,3 +82,20 @@ describe("deriveReviewState", () => {
     expect(deriveReviewState([pending], false)).toBe("none");
   });
 });
+
+describe("the author's own reviews", () => {
+  const review = (id: number, reviewerId: string, state: string) => ({
+    id,
+    reviewerId,
+    state,
+    submittedAt: `2026-01-01T00:00:0${id}Z`,
+  });
+
+  it("ignores a comment the author left replying to a reviewer", () => {
+    expect(deriveReviewState([review(1, "10", "COMMENTED")], false, "10")).toBe("none");
+  });
+
+  it("still counts a comment by someone else", () => {
+    expect(deriveReviewState([review(1, "11", "COMMENTED")], false, "10")).toBe("requested");
+  });
+});

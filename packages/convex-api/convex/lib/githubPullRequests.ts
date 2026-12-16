@@ -400,17 +400,12 @@ export async function applyPullRequestSnapshot(
       issue.teamId,
     );
     const own = existing.find((row) => row.rootId === issueId);
-    if (own !== undefined) {
-      await db.patch(own._id, {
-        ...fields,
-        reviewState: input.reviewState,
-        isClosing,
-        trusted,
-        unlinkedAt: undefined,
-        updatedAt: now,
-      });
+    const patch = { ...fields, reviewState: input.reviewState, isClosing, trusted, updatedAt: now };
+    if (own !== undefined && own.unlinkedAt === undefined) {
+      await db.patch(own._id, patch);
       result.linked++;
     } else {
+      // A new link, or one that was unlinked and is named again: either takes a slot.
       const siblings = (
         await db
           .query("pullRequestLinks")
@@ -433,21 +428,21 @@ export async function applyPullRequestSnapshot(
         result.dropped++;
         continue;
       }
-      await db.insert("pullRequestLinks", {
-        id: newLogicalId(),
-        workspaceId,
-        rootKind: "issue",
-        rootId: issueId,
-        provider: "github",
-        repoExternalId,
-        number: pr.number,
-        reviewState: input.reviewState,
-        isClosing,
-        trusted,
-        createdAt: now,
-        updatedAt: now,
-        ...fields,
-      });
+      if (own !== undefined) {
+        await db.patch(own._id, { ...patch, unlinkedAt: undefined });
+      } else {
+        await db.insert("pullRequestLinks", {
+          id: newLogicalId(),
+          workspaceId,
+          rootKind: "issue",
+          rootId: issueId,
+          provider: "github",
+          repoExternalId,
+          number: pr.number,
+          createdAt: now,
+          ...patch,
+        });
+      }
       result.linked++;
     }
     affected.set(issueId, issue);
@@ -461,8 +456,7 @@ export async function applyPullRequestSnapshot(
         .withIndex("by_logical_id", (q) => q.eq("id", issueId))
         .first());
     if (issue === null || issue.archivedAt !== undefined) continue;
-    // Re-read: an earlier issue's move in this loop cannot touch another issue's row, but the
-    // matched row was read before the links changed.
+    // `known` was read before the links changed; the evaluation reads the links themselves.
     if (await evaluateIssue(db, workspaceId, issue, authorMemberId, now)) result.moved++;
   }
   return result;

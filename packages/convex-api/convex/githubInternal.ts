@@ -1,11 +1,13 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { RETRY_BACKOFF_MS } from "./lib/githubClient";
 import { deploymentEnv } from "./lib/githubEnv";
 import { applyPullRequestSnapshot as applySnapshot } from "./lib/githubPullRequests";
 import { leaseHeld, PROCESSING_LEASE_MS } from "./lib/githubWebhook";
 
-const MAX_EVENT_ATTEMPTS = 5;
+/** One run plus every backoff retry; a run that dies on the last one has nothing left to try. */
+const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
 const DAY_MS = 24 * 60 * 60_000;
 const PRUNE_BATCH = 200;
 
@@ -600,6 +602,20 @@ export const reserveRedelivery = internalMutation({
       redeliveredAt: Date.now(),
     });
     return true;
+  },
+});
+
+/** Gives back a reservation GitHub never accepted, so that delivery may be asked for again. */
+export const releaseRedelivery = internalMutation({
+  args: { deliveryGuid: v.string() },
+  handler: async (ctx, { deliveryGuid }) => {
+    const row = await ctx.db
+      .query("webhookRedeliveries")
+      .withIndex("by_provider_guid", (q) =>
+        q.eq("provider", "github").eq("deliveryGuid", deliveryGuid),
+      )
+      .first();
+    if (row !== null) await ctx.db.delete(row._id);
   },
 });
 
