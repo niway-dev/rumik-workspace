@@ -11,7 +11,14 @@ import {
 } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { blocksOfDoc, compactTree, docKey, extractOutline, filterTree } from "@rumik/domain/docs";
+import {
+  blocksOfDoc,
+  buildImportDestinations,
+  compactTree,
+  docKey,
+  extractOutline,
+  filterTree,
+} from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -44,6 +51,7 @@ import {
   DocsExplorerSidebar,
   DocsHeaderBar,
   KnowledgeBankTable,
+  MarkdownImportDialog,
   NativeSelect,
   OfflineConflictView,
   OrphanedDraftsNotice,
@@ -63,6 +71,7 @@ import {
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
+import { subscribeMarkdownDrop } from "./native-markdown-drop";
 import { useDocsActions } from "./use-docs-actions";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useLiveQuery } from "./use-live-query";
@@ -186,6 +195,16 @@ export function DesktopDocsScreen({
     typeof window === "undefined" ? true : window.innerWidth >= 960,
   );
   const [sharingFor, setSharingFor] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  // The ids of an import row live as long as the screen, so retrying a failed file replays it.
+  const importIds = useRef(
+    new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
+  );
+  const importDestinations = useMemo(
+    () =>
+      explorer.state === "ready" ? buildImportDestinations(explorer.sections, explorer.teams) : [],
+    [explorer],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -379,8 +398,49 @@ export function DesktopDocsScreen({
             setFolderName("");
             setFolderFor(target);
           }}
+          onImport={() => setImporting(true)}
         />
       </div>
+      <MarkdownImportDialog
+        open={importing}
+        onOpenChange={setImporting}
+        destinations={importDestinations}
+        online={isOnline}
+        subscribeNativeDrop={subscribeMarkdownDrop}
+        onImportFile={async (item) => {
+          let ids = importIds.current.get(item.entryId);
+          if (ids === undefined) {
+            ids = {
+              docId: newLogicalId(),
+              operationId: newLogicalId(),
+              bodyOperationId: newLogicalId(),
+            };
+            importIds.current.set(item.entryId, ids);
+          }
+          try {
+            await actions.importDoc({
+              ids,
+              scopeKey: item.scopeKey,
+              ...(item.folderId === undefined ? {} : { folderId: item.folderId }),
+              title: item.fields.title,
+              ...(item.fields.status === undefined
+                ? {}
+                : {
+                    status: item.fields.status as
+                      | "draft"
+                      | "in_review"
+                      | "published"
+                      | "deprecated",
+                  }),
+              ...(item.fields.tags === undefined ? {} : { tags: item.fields.tags }),
+              content: item.content,
+            });
+          } catch (error) {
+            // The dialog shows the row's reason; keep the ids so a retry replays the same call.
+            throw new Error(errorMessage(error));
+          }
+        }}
+      />
       <div {...stylex.props(styles.column)}>
         <DocsHeaderBar
           breadcrumb={crumb}

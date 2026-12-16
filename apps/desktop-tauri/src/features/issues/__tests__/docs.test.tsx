@@ -5,6 +5,18 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { ROWS, renderShell, row, seedStore, WORKSPACE_ID } from "./harness";
 
+// The native drop of the Rust core: the test holds the handler and plays the OS drop itself.
+const nativeDrop = vi.hoisted(() => ({
+  handler: undefined as ((event: unknown) => void) | undefined,
+}));
+vi.mock("@/features/docs/native-markdown-drop", () => ({
+  subscribeMarkdownDrop: (handler: (event: unknown) => void) => {
+    nativeDrop.handler = handler;
+    return () => {
+      nativeDrop.handler = undefined;
+    };
+  },
+}));
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
 }));
@@ -203,6 +215,51 @@ describe("Docs on the desktop (AC9, AC10)", () => {
       scopeKey: USER_SCOPE,
       title: "Untitled",
     });
+  });
+
+  it("imports a .md file picked in the dialog as a private draft with its body", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    const file = new File(["# Imported plan\n\nBody text"], "plan.md", { type: "text/markdown" });
+    await user.upload(await screen.findByLabelText("Choose Markdown files"), file);
+    await user.click(await screen.findByRole("button", { name: "Import 1 to drafts" }));
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDocWithBody));
+    expect(args).toMatchObject({
+      workspaceId: WORKSPACE_ID,
+      scopeKey: USER_SCOPE,
+      title: "Imported plan",
+      content: { type: "doc" },
+    });
+  });
+
+  it("gives the same rows for a file dropped from the file manager as for the picker", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await screen.findByLabelText("Choose Markdown files");
+
+    act(() =>
+      nativeDrop.handler?.({
+        type: "drop",
+        files: [
+          { name: "dropped.md", text: "# Dropped doc\n\nBody" },
+          { name: "bad.md", text: "ok\n\n<div>x</div>\n" },
+        ],
+      }),
+    );
+
+    const ok = await screen.findByRole("listitem", { name: "dropped.md" });
+    expect(within(ok).getByText("Dropped doc")).toBeInTheDocument();
+    const bad = screen.getByRole("listitem", { name: "bad.md" });
+    expect(within(bad).getByText("raw HTML at line 3 (html)")).toBeInTheDocument();
   });
 
   it("shows the Knowledge bank table from the Inbox badge", async () => {

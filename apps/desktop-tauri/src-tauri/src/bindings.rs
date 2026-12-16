@@ -7,6 +7,7 @@ use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode}
 use crate::ade;
 use crate::auth_session;
 use crate::deep_link;
+use crate::markdown_drop;
 use crate::mirror::commands as mirror;
 use crate::replica::commands as replica;
 use crate::settings;
@@ -66,7 +67,8 @@ pub fn builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             settings::SettingsChanged,
             window::CloseTabRequested,
-            deep_link::DeepLinkReceived
+            deep_link::DeepLinkReceived,
+            markdown_drop::MarkdownDrop
         ])
         // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)
