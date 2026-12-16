@@ -60,8 +60,8 @@ export function PrivacyPolicyContent() {
           <li>
             <strong {...stylex.props(legalStyles.strong)}>Local-first client cache:</strong> the web
             app and Tauri desktop app store an on-device SQLite replica of the scopes you can access
-            for instant reads and offline work. Signing out removes your session and wipes the local
-            replica for that workspace on the web client.
+            for instant reads and offline work. Signing out from the workspace menu ends your
+            session and clears that workspace&apos;s local browser replica.
           </li>
           <li>
             <strong {...stylex.props(legalStyles.strong)}>
@@ -140,14 +140,14 @@ export function PrivacyPolicyContent() {
       <section {...stylex.props(legalStyles.section)}>
         <h2 {...stylex.props(legalStyles.h2)}>6. Data Retention, Portability, and Deletion</h2>
         <p {...stylex.props(legalStyles.p)}>
-          You retain ownership of your workspace data and may export documents and issues in open
-          Markdown and JSON formats at any time. To request deletion of your Rumik Cloud account or
-          workspace data, email{" "}
+          You retain ownership of your workspace data. On the Tauri desktop app, your synced
+          documents mirror locally as Markdown files. To request an export or deletion of your Rumik
+          Cloud account or workspace data, email{" "}
           <a href="mailto:contacto@niway.dev" {...stylex.props(legalStyles.link)}>
             contacto@niway.dev
           </a>{" "}
-          from the verified email address associated with your account. We process deletion requests
-          within 30 days, subject to any legal retention obligations.
+          from the verified email address associated with your account. We process export and
+          deletion requests within 30 days, subject to any legal retention obligations.
         </p>
       </section>
 

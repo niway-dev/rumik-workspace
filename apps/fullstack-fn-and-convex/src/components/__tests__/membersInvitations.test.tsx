@@ -65,9 +65,11 @@ describe("Members Invitations section", () => {
       }),
     );
 
-    expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/teammate@acme\.dev/i));
+    expect(toastSuccess).toHaveBeenCalledWith(
+      expect.stringMatching(/Invitation created for teammate@acme\.dev/i),
+    );
     expect(
-      screen.getByText(/Invitation email dispatched to teammate@acme\.dev/i),
+      screen.getByText(/Invitation created for teammate@acme\.dev\. An email is sent/i),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Invite link")).toHaveValue(
       `${window.location.origin}/invite/tok-xyz`,

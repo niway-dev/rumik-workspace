@@ -56,10 +56,15 @@ describe("Route fallbacks", () => {
     const user = userEvent.setup();
     const reset = vi.fn();
 
-    render(<ErrorFallback error={new Error("Loader crashed")} reset={reset} />);
+    render(
+      <ErrorFallback error={new Error("Cannot read properties of undefined")} reset={reset} />,
+    );
 
     expect(screen.getByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
-    expect(screen.getByText("Loader crashed")).toBeInTheDocument();
+    expect(
+      screen.getByText("An unexpected error occurred while loading this page."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Cannot read properties/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
 
     await user.click(screen.getByRole("button", { name: "Try again" }));

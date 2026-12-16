@@ -61,6 +61,8 @@ export const Route = createFileRoute("/invite/$token")({
 
 function acceptErrorCopy(error: unknown): string {
   const data = errorData(error);
+  // Matches `packages/convex-api/convex/model/invitations.ts:253` ("This invitation was issued to
+  // another email") until `acceptInvitation` returns a structured `reason` code.
   if (data?.code === "FORBIDDEN" && data.message.toLowerCase().includes("another email")) {
     return "This invitation was issued to a different email address. Sign out and switch to the invited account to accept it.";
   }

@@ -16,9 +16,10 @@ const styles = stylex.create({
     flexDirection: "column",
     fontFamily: v5.fontUi,
     justifyContent: "center",
-    minHeight: "100svh",
+    minHeight: "60vh",
     paddingBlock: "40px",
     paddingInline: "16px",
+    width: "100%",
   },
   card: {
     alignItems: "center",
@@ -89,16 +90,18 @@ function FallbackFrame({
   eyebrow,
   title,
   description,
+  role,
   children,
 }: {
   eyebrow: string;
   title: string;
   description: string;
+  role?: "alert";
   children: ReactNode;
 }) {
   return (
-    <main {...stylex.props(styles.page)}>
-      <section {...stylex.props(styles.card)}>
+    <div {...stylex.props(styles.page)}>
+      <section role={role} {...stylex.props(styles.card)}>
         <span {...stylex.props(styles.tile)}>
           <RumikMark size={22} />
         </span>
@@ -107,7 +110,7 @@ function FallbackFrame({
         <p {...stylex.props(styles.description)}>{description}</p>
         <div {...stylex.props(styles.actions)}>{children}</div>
       </section>
-    </main>
+    </div>
   );
 }
 
@@ -125,7 +128,6 @@ export function NotFoundFallback() {
 
 function describeRouteError(error: unknown): string {
   if (errorData(error) !== null) return errorMessage(error);
-  if (error instanceof Error && error.message.trim() !== "") return error.message;
   return "An unexpected error occurred while loading this page.";
 }
 
@@ -141,6 +143,7 @@ export function ErrorFallback({ error, reset }: ErrorComponentProps) {
       eyebrow="Unexpected error"
       title="Something went wrong"
       description={describeRouteError(error)}
+      role="alert"
     >
       <Button type="button" onClick={handleRetry}>
         Try again
@@ -168,6 +171,7 @@ export function WorkspaceRedirectError({
       eyebrow="Workspace error"
       title="Could not load your workspaces"
       description="We couldn't reach Rumik right now, or your session may need to be refreshed. Try again or sign out."
+      role="alert"
     >
       <Button type="button" onClick={onRetry} disabled={retrying || signingOut}>
         {retrying ? "Retrying..." : "Try again"}

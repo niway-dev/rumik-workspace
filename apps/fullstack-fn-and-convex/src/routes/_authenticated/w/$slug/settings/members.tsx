@@ -210,7 +210,7 @@ export function Invitations({ workspaceId, isOwner }: { workspaceId: string; isO
               setEmail("");
               setTeamIds([]);
               toast.success(
-                `Invitation sent to ${targetEmail} — you can also copy the invite link below.`,
+                `Invitation created for ${targetEmail}. An email is sent if email delivery is enabled; you can also copy the invite link below.`,
               );
             } finally {
               setSending(false);
@@ -260,8 +260,8 @@ export function Invitations({ workspaceId, isOwner }: { workspaceId: string; isO
       {createdInvite !== null ? (
         <>
           <Muted>
-            Invitation email dispatched to {createdInvite.email} (when email delivery is enabled on
-            this deployment). You can also copy and share the link directly:
+            Invitation created for {createdInvite.email}. An email is sent when email delivery is
+            enabled on this deployment, or you can copy and share the link directly:
           </Muted>
           <FormRow
             onSubmit={() =>

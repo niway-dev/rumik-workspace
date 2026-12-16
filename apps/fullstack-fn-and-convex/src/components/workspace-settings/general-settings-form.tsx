@@ -102,6 +102,11 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
   const updateWorkspace = useMutation(api.workspaces.updateWorkspace);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
 
+  const [baseline, setBaseline] = useState(() => ({
+    name: workspace.name,
+    timezone: workspace.timezone,
+    branchNameTemplate: workspace.branchNameTemplate,
+  }));
   const [name, setName] = useState(workspace.name);
   const [timezone, setTimezone] = useState(workspace.timezone);
   const [templateInput, setTemplateInput] = useState(workspace.branchNameTemplate ?? "");
@@ -157,9 +162,11 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
     localTemplateError ??
     (serverIssue?.field === "branchNameTemplate" ? serverIssue.message : null);
 
-  const nameChanged = trimmedName !== workspace.name;
-  const timezoneChanged = timezone !== workspace.timezone;
-  const templateChanged = normalizedTemplate !== (workspace.branchNameTemplate ?? null);
+  // Compare against the values the form opened with (or last saved) so a live edit by another
+  // admin never turns an untouched field into a dirty diff that silently overwrites their change.
+  const nameChanged = trimmedName !== baseline.name;
+  const timezoneChanged = timezone !== baseline.timezone;
+  const templateChanged = normalizedTemplate !== (baseline.branchNameTemplate ?? null);
   const dirty = nameChanged || timezoneChanged || templateChanged;
   const valid = localNameError === null && localTemplateError === null && timezone.trim() !== "";
 
@@ -186,8 +193,13 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
         ...(timezoneChanged ? { timezone } : {}),
         ...(templateChanged ? { branchNameTemplate: normalizedTemplate } : {}),
       });
-      setName(trimmedName);
-      setTemplateInput(normalizedTemplate ?? "");
+      setBaseline((current) => ({
+        name: nameChanged ? trimmedName : current.name,
+        timezone: timezoneChanged ? timezone : current.timezone,
+        branchNameTemplate: templateChanged ? normalizedTemplate : current.branchNameTemplate,
+      }));
+      if (nameChanged) setName(trimmedName);
+      if (templateChanged) setTemplateInput(normalizedTemplate ?? "");
       toast.success("Workspace settings saved");
     } catch (error) {
       const data = errorData(error);
@@ -215,7 +227,6 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
               <Input
                 id="general-workspace-name"
                 required
-                maxLength={MAX_NAME_LENGTH}
                 aria-invalid={nameError !== null || undefined}
                 style={controlStyles.input}
                 value={name}

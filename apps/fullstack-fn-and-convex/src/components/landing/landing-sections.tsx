@@ -1047,12 +1047,12 @@ owner: cris
                 data residency and zero vendor lock-in.
               </p>
               <a
-                href={`${GITHUB_URL}/blob/main/docs/features/production-deploy.md`}
+                href={GITHUB_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 {...stylex.props(styles.deployCta)}
               >
-                Self-host &amp; deploy docs <ArrowUpRight size={14} aria-hidden />
+                Fork &amp; self-host on GitHub <ArrowUpRight size={14} aria-hidden />
               </a>
             </div>
 

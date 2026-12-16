@@ -124,4 +124,31 @@ describe("GeneralSettingsForm", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
     expect(screen.getByText("Acme Core")).toBeInTheDocument();
   });
+
+  it("does not overwrite a concurrent rename from another admin when saving only branchNameTemplate", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />,
+    );
+
+    // Another admin renames the workspace while this form is open.
+    rerender(
+      <GeneralSettingsForm
+        workspaceId="w1"
+        canEdit
+        workspace={{ ...baseWorkspace, name: "Acme Renamed By Other Admin" }}
+      />,
+    );
+
+    const templateInput = screen.getByLabelText("Branch name template");
+    await user.type(templateInput, "{{team}/{{key}-{{slug}");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(updateWorkspace).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        branchNameTemplate: "{team}/{key}-{slug}",
+      }),
+    );
+  });
 });

@@ -39,11 +39,8 @@ describe("LandingPage", () => {
       "href",
       "/terms",
     );
-    const selfHostCta = screen.getByRole("link", { name: /Self-host & deploy docs/i });
-    expect(selfHostCta).toHaveAttribute(
-      "href",
-      "https://github.com/niway-dev/rumik-workspace/blob/main/docs/features/production-deploy.md",
-    );
+    const selfHostCta = screen.getByRole("link", { name: /Fork & self-host on GitHub/i });
+    expect(selfHostCta).toHaveAttribute("href", "https://github.com/niway-dev/rumik-workspace");
     expect(screen.queryByRole("link", { name: /Start with BYOC/i })).not.toBeInTheDocument();
   });
 
