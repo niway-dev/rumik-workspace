@@ -98,7 +98,7 @@ describe("flushPending (AC14)", () => {
     expect(rows(world.db, "SELECT batch_hash FROM ingested_batches")).toHaveLength(1);
   });
 
-  test("pairs a call and a tag that both stayed pending, before and after they expire", async () => {
+  test("pairs a call and a tag that both stayed pending, before they expire", async () => {
     const world = await createWorld();
     await world.post([functionExecution("r-fresh"), functionExecution("r-old")]);
     // The halves of a call that raced each other: the tags were inserted next to the calls.
@@ -119,6 +119,33 @@ describe("flushPending (AC14)", () => {
     expect(early).toMatchObject({ joined: 2, flushed: 0 });
     expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 2]]);
     expect(pending(world)).toEqual([]);
+  });
+
+  test("pairs a call and a tag that both stayed pending, after they expire", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r-old")]);
+    await world.db
+      .prepare(
+        "INSERT INTO pending_correlations (deployment, request_id, kind, payload_json, expires_at) VALUES (?, 'r-old', 'meter', ?, ?)",
+      )
+      .bind(DEPLOYMENT, JSON.stringify({ ws: WS_B, act: "agent", op: "write" }), NOW + 120_000)
+      .run();
+    const late = await flushPending(world.db, NOW + 300_000);
+    expect(late).toMatchObject({ joined: 1, flushed: 0 });
+    expect(hourly(world).map((r) => [r.workspace_id, r.calls])).toEqual([[WS_B, 1]]);
+    expect(pending(world)).toEqual([]);
+  });
+
+  test("a write that committed but lost its response is not restored and counted again", async () => {
+    const world = await createWorld();
+    await world.post([functionExecution("r1")]);
+    // Batch 1 claims the tags, batch 2 writes the buckets and then loses its response.
+    world.db.loseNextBatchResponse(1);
+    await flushPending(world.db, NOW + 300_000);
+    expect(hourly(world).map((r) => r.calls)).toEqual([1]);
+    expect(pending(world)).toEqual([]);
+    await flushPending(world.db, NOW + 600_000);
+    expect(hourly(world).map((r) => r.calls)).toEqual([1]);
   });
 
   test("a failed write puts the call and its tag back, with their expiry", async () => {

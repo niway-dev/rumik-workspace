@@ -82,15 +82,21 @@ export async function flushPending(db: D1Database, now: number): Promise<FlushRe
         expiresAt: r.expires_at,
       }),
     );
+    // A marker row travels in the write batch, so a failure that may have committed can be told
+    // apart from one that did not (a lost response must not be restored and counted again).
+    const marker = crypto.randomUUID();
     try {
-      const outcome = await attribute(db, rows, taken, now);
+      const { statements, outcome } = await attribute(db, rows, taken, now);
       result.flushed += outcome.flushed;
       result.joined += outcome.joined;
       result.dropped += outcome.dropped;
+      await db.batch([markerStatement(db, marker, now), ...statements]);
     } catch (error) {
-      // The rows are claimed but not counted: put them back so the next run retries them.
-      await restore(db, taken).catch(() => undefined);
-      throw error;
+      if (!(await committed(db, marker))) {
+        // The rows are claimed but not counted: put them back so the next run retries them.
+        await restore(db, taken).catch(() => undefined);
+        throw error;
+      }
     }
     if (rows.length < FLUSH_CHUNK) break;
   }
@@ -116,7 +122,10 @@ async function attribute(
   rows: readonly Claimed[],
   taken: Taken[],
   now: number,
-): Promise<{ flushed: number; joined: number; dropped: number }> {
+): Promise<{
+  statements: D1PreparedStatement[];
+  outcome: { flushed: number; joined: number; dropped: number };
+}> {
   const byDeployment = new Map<string, string[]>();
   for (const row of rows)
     byDeployment.set(row.deployment, [...(byDeployment.get(row.deployment) ?? []), row.request_id]);
@@ -166,10 +175,29 @@ async function attribute(
       );
     }
   }
-  const statements = [...bucketStatements(db, items, now), ...insertStatements(db, putBack)];
-  if (statements.length > 0) await db.batch(statements);
-  return { flushed: items.length - joined, joined, dropped };
+  return {
+    statements: [...bucketStatements(db, items, now), ...insertStatements(db, putBack)],
+    outcome: { flushed: items.length - joined, joined, dropped },
+  };
 }
+
+/** Cron rounds share `ingested_batches` with the webhook, under a deployment no Convex one can be. */
+const CRON_MARKER_DEPLOYMENT = "__cron__";
+
+const markerStatement = (db: D1Database, marker: string, now: number): D1PreparedStatement =>
+  db
+    .prepare(
+      "INSERT INTO ingested_batches (deployment, batch_hash, writer, received_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(CRON_MARKER_DEPLOYMENT, marker, marker, now);
+
+const committed = (db: D1Database, marker: string): Promise<boolean> =>
+  db
+    .prepare("SELECT 1 AS seen FROM ingested_batches WHERE deployment = ? AND batch_hash = ?")
+    .bind(CRON_MARKER_DEPLOYMENT, marker)
+    .first()
+    .then((row) => row !== null)
+    .catch(() => false);
 
 /** Deletes expired rows in bounded chunks so one run never holds a long write. */
 async function purge(db: D1Database, table: string, where: string, bound: number): Promise<number> {

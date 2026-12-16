@@ -135,6 +135,7 @@ export async function handleIngest(
   const now = deps.now?.() ?? Date.now();
   const batchHash = await sha256Hex(raw);
   const { db } = deps;
+  const writer = crypto.randomUUID();
   // Pending rows this request took from D1; put back if the write below fails.
   let claimedRows: PendingRow[] = [];
   const scheduleArchive = () =>
@@ -210,9 +211,9 @@ export async function handleIngest(
     await db.batch([
       db
         .prepare(
-          "INSERT INTO ingested_batches (deployment, batch_hash, received_at) VALUES (?, ?, ?)",
+          "INSERT INTO ingested_batches (deployment, batch_hash, writer, received_at) VALUES (?, ?, ?, ?)",
         )
-        .bind(deployment, batchHash, now),
+        .bind(deployment, batchHash, writer, now),
       ...insertPendingStatements(db, deployment, waiting),
       ...bucketStatements(db, joined, now),
     ]);
@@ -226,15 +227,19 @@ export async function handleIngest(
       duplicates,
     });
   } catch (error) {
-    // The write may have committed even though the call failed (a lost response). In that case the
-    // claimed rows are already counted, and putting them back would count them a second time.
+    // The write may have committed even though the call failed (a lost response). Only this
+    // request's own commit counts: a concurrent copy of the same batch shares the key, but not the
+    // writer id, and it could not claim the rows this request took. When our write did commit, the
+    // claimed rows are already counted and putting them back would count them a second time.
     const committed = await db
-      .prepare("SELECT 1 AS seen FROM ingested_batches WHERE deployment = ? AND batch_hash = ?")
-      .bind(deployment, batchHash)
+      .prepare(
+        "SELECT 1 AS seen FROM ingested_batches WHERE deployment = ? AND batch_hash = ? AND writer = ?",
+      )
+      .bind(deployment, batchHash, writer)
       .first()
       .then((row) => row !== null)
       .catch(() => false);
-    if (committed && !isUniqueBatchViolation(error)) {
+    if (committed) {
       scheduleArchive();
       return json(200, { status: "ok", recovered: true });
     }

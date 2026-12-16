@@ -518,7 +518,7 @@ Active execution order: **M1** (PR #120) → **M2** → **M3** → **M4** → **
 
 - **AC9:** `ee/metering-worker` lives cleanly outside MIT `packages/*` and `apps/*`, includes its own Varlock `.env.schema` + committed `src/env.generated.ts`, has zero `vars` in `wrangler.jsonc` and no `.dev.vars`, and passes Varlock env codegen/check.
 - **AC10:** A static boundary test enforces that no file under `packages/*` or `apps/*` imports from `ee/*` (preserving the MIT core invariant in `docs/architecture.md`).
-- **AC11:** `POST /ingest/convex-logs` rejects invalid/missing `x-webhook-signature` with `401` using constant-time HMAC-SHA256 verification and deduplicates retried batches via `ingested_batches(batch_hash)`.
+- **AC11:** `POST /ingest/convex-logs` rejects invalid/missing `x-webhook-signature` with `401` using constant-time HMAC-SHA256 verification and deduplicates retried batches via `ingested_batches(deployment, batch_hash)`.
 - **AC12:** Raw webhook batches are archived gzip-compressed to R2 under `logs/<deployment>/YYYY/MM/DD/HH/<batchHash>.ndjson.gz` via `ctx.waitUntil` without blocking the `200 OK` webhook acknowledgement.
 - **AC13:** Same-batch `console` + `function_execution` pairs aggregate in memory and upsert into D1 `usage_buckets_hourly` (and `usage_buckets_daily`) in one batched SQL transaction per webhook POST; cross-batch stragglers buffer in `pending_correlations` (120 s TTL) and join when their partner arrives.
 - **AC14:** Scheduled 5-minute Cron flushes expired unmatched `function_execution` rows from `pending_correlations` into `workspace_id = "__unattributed__"` and purges expired orphan `console` tags so the buffer stays bounded.

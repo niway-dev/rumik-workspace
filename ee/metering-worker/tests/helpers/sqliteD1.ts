@@ -39,6 +39,8 @@ export type MockD1 = D1Database & {
    * after `skip` successful calls.
    */
   failNextBatch(error: Error, skip?: number): void;
+  /** Runs `fn` just before the `batch()` after `skip` calls executes: a concurrent request's write. */
+  beforeBatch(fn: () => void, skip?: number): void;
   /** Makes the `batch()` after `skip` calls commit, then throw: a write whose response was lost. */
   loseNextBatchResponse(skip?: number): void;
 };
@@ -57,6 +59,7 @@ export async function createMockD1(): Promise<MockD1> {
   const log: string[] = [];
   let batchCalls = 0;
   let pendingFailure: { error: Error; skip: number } | null = null;
+  let hook: { fn: () => void; skip: number } | null = null;
   let lostResponse: { skip: number } | null = null;
 
   /** D1 rejects these at runtime; the mock does too, so a test cannot pass on what D1 would refuse. */
@@ -103,6 +106,13 @@ export async function createMockD1(): Promise<MockD1> {
     batch: async (statements: D1PreparedStatement[]) => {
       batchCalls += 1;
       if (statements.length === 0) throw new Error("D1_ERROR: batch needs at least one statement");
+      if (hook !== null) {
+        if (hook.skip === 0) {
+          const { fn } = hook;
+          hook = null;
+          fn();
+        } else hook.skip -= 1;
+      }
       sqlite.exec("BEGIN");
       let committed = false;
       try {
@@ -146,6 +156,9 @@ export async function createMockD1(): Promise<MockD1> {
       }
     },
     query: <T>(sql: string, ...params: unknown[]) => sqlite.prepare(sql).all(...params) as T[],
+    beforeBatch: (fn: () => void, skip = 0) => {
+      hook = { fn, skip };
+    },
     loseNextBatchResponse: (skip = 0) => {
       lostResponse = { skip };
     },

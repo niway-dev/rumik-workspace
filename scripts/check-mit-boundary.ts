@@ -15,8 +15,10 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 const MIT_ROOTS = ["packages", "apps"] as const;
 const EE_ROOT = "ee";
-const SKIP_DIRS = new Set([
-  "node_modules",
+/** Never source, at any depth. */
+const ALWAYS_SKIP = new Set(["node_modules", ".git"]);
+/** Tool output, skipped only as a direct child of a package root (the folder with `package.json`). */
+const BUILD_OUTPUT = new Set([
   "dist",
   "build",
   "out",
@@ -25,8 +27,6 @@ const SKIP_DIRS = new Set([
   ".wrangler",
   ".turbo",
   ".source",
-  ".git",
-  "_generated",
 ]);
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|astro|mdx|vue|svelte)$/;
 const TSCONFIG_FILE = /(?:^|[\\/])tsconfig[^\\/]*\.json$/;
@@ -60,11 +60,15 @@ function eePackageNames(repoRoot: string): string[] {
 
 /** Yields files; a symlink is yielded as-is (never followed) so the caller can check its target. */
 function* walk(dir: string): Generator<string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const entries = readdirSync(dir, { withFileTypes: true });
+  // `src/build/` or `src/out/` is source; `build/` next to `package.json` is output.
+  const isPackageRoot = entries.some((entry) => entry.isFile() && entry.name === "package.json");
+  for (const entry of entries) {
     if (entry.isSymbolicLink()) {
       yield join(dir, entry.name);
     } else if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) yield* walk(join(dir, entry.name));
+      const skip = ALWAYS_SKIP.has(entry.name) || (isPackageRoot && BUILD_OUTPUT.has(entry.name));
+      if (!skip) yield* walk(join(dir, entry.name));
     } else if (entry.isFile()) {
       yield join(dir, entry.name);
     }

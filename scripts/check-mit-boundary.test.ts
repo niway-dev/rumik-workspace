@@ -169,9 +169,19 @@ describe("findBoundaryViolations", () => {
 
   test("ignores node_modules and build output", () => {
     write("packages/domain/node_modules/dep/index.js", 'require("../../../../ee/x");\n');
+    write("apps/web/package.json", JSON.stringify({ name: "web" }));
     write("apps/web/dist/a.js", 'import "../../../ee/x";\n');
     expect(findBoundaryViolations(root)).toEqual([]);
   });
+
+  test.each(["src/build", "src/out", "src/dist", "src/target", "convex/_generated"])(
+    "still scans a source folder that merely shares a build-output name (%s)",
+    (folder) => {
+      write("apps/web/package.json", JSON.stringify({ name: "web" }));
+      write(`apps/web/${folder}/a.ts`, 'import "../../../../ee/metering-worker/src/index";\n');
+      expect(findBoundaryViolations(root)).toHaveLength(1);
+    },
+  );
 
   test("lets ee code import MIT code (the allowed direction)", () => {
     write(

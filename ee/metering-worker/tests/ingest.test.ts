@@ -133,16 +133,42 @@ describe("deployment isolation of the idempotency record", () => {
 });
 
 describe("claiming stragglers", () => {
-  test("claims every chunk in one transaction, so a failure takes nothing", async () => {
+  test("claims every chunk in one batch: one claim plus one write, however many chunks", async () => {
     const world = await createWorld();
     const ids = Array.from({ length: 200 }, (_, i) => `req-${i}`);
     await world.post(ids.map((id) => functionExecution(id)));
     const before = world.db.batchCalls;
+    expect((await world.post(ids.map((id) => meterConsole(id)))).status).toBe(200);
+    // 200 ids are three chunks of at most 80: one batch each would make four calls with the write.
+    expect(world.db.batchCalls - before).toBe(2);
+    expect(count(world, "pending_correlations")).toBe(0);
+  });
+
+  test("a failed claim takes nothing", async () => {
+    const world = await createWorld();
+    const ids = Array.from({ length: 200 }, (_, i) => `req-${i}`);
+    await world.post(ids.map((id) => functionExecution(id)));
     world.db.failNextBatch(new Error("D1 unavailable"));
     expect((await world.post(ids.map((id) => meterConsole(id)))).status).toBe(500);
-    // The claim is the only batch that ran, and it rolled back whole: all 200 calls still wait.
-    expect(world.db.batchCalls - before).toBeLessThanOrEqual(2);
     expect(count(world, "pending_correlations")).toBe(200);
+  });
+
+  test("a failed write is not mistaken for a concurrent copy's commit: the claimed tag is put back", async () => {
+    const world = await createWorld();
+    await world.post([meterConsole("r1", WS_B)]);
+    const body = JSON.stringify([functionExecution("r1")]);
+    // Between this request's claim and its write, a retry of the same batch commits under its own
+    // writer id, then this request's write fails for a reason that is not the unique key.
+    world.db.beforeBatch(() => {
+      world.db.query(
+        "INSERT INTO ingested_batches (deployment, batch_hash, writer, received_at) VALUES (?, ?, 'other', 1) RETURNING 1",
+        DEPLOYMENT,
+        createHash("sha256").update(body).digest("hex"),
+      );
+    }, 1);
+    world.db.failNextBatch(new Error("D1 timeout"), 1);
+    expect((await world.post(body)).status).toBe(500);
+    expect(rows(world.db, "SELECT kind FROM pending_correlations")).toEqual([{ kind: "meter" }]);
   });
 
   test("a write whose response was lost is not counted a second time", async () => {

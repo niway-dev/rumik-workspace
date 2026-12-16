@@ -5,6 +5,9 @@
 CREATE TABLE IF NOT EXISTS ingested_batches (
   deployment TEXT NOT NULL,
   batch_hash TEXT NOT NULL,
+  -- Random id of the request (or Cron round) that wrote the row, so a request that failed after
+  -- its write may have committed can tell its own commit from a concurrent copy's.
+  writer TEXT NOT NULL DEFAULT '',
   received_at INTEGER NOT NULL,
   PRIMARY KEY (deployment, batch_hash)
 );
