@@ -1,0 +1,200 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { leaseHeld } from "./lib/githubWebhook";
+
+// Internal GitHub functions: the webhook inbox and the installation token cache. Nothing here is
+// public, and none of it is reachable by an agent: the HTTP route and the scheduler are the only
+// callers. The App config row and the encrypted tokens never leave the server.
+
+/** The Manifest Flow's stored App config (Layer 9b.2 writes it), or `null`. The HTTP webhook route decrypts it. */
+export const getAppConfig = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    await ctx.db
+      .query("githubAppConfig")
+      .withIndex("by_singleton", (q) => q.eq("singletonKey", "default"))
+      .first(),
+});
+
+/**
+ * Records one verified, supported delivery. A duplicate `X-GitHub-Delivery` is never a second row:
+ * `pending`, `processed` and `handled_terminal` rows, and a `processing` row whose 5 minute lease is
+ * still held, answer `deduplicated`. A `failed` row or an expired lease is reset to `pending` and
+ * scheduled again; a new delivery is inserted `pending` and scheduled at once.
+ */
+export const ingestWebhook = internalMutation({
+  args: {
+    deliveryId: v.string(),
+    event: v.string(),
+    action: v.optional(v.string()),
+    installationId: v.optional(v.string()),
+    repoExternalId: v.optional(v.string()),
+    prNumber: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<{ deduplicated: boolean }> => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_provider_delivery", (q) =>
+        q.eq("provider", "github").eq("deliveryId", args.deliveryId),
+      )
+      .first();
+    if (existing !== null) {
+      const recoverable =
+        existing.status === "failed" ||
+        (existing.status === "processing" && !leaseHeld(existing, now));
+      if (!recoverable) return { deduplicated: true };
+      await ctx.db.patch(existing._id, {
+        status: "pending",
+        processingStartedAt: undefined,
+        nextRetryAt: undefined,
+      });
+      await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, {
+        eventId: existing._id,
+      });
+      return { deduplicated: false };
+    }
+    const eventId = await ctx.db.insert("externalEvents", {
+      provider: "github",
+      deliveryId: args.deliveryId,
+      event: args.event,
+      ...(args.action !== undefined && { action: args.action }),
+      ...(args.installationId !== undefined && { installationId: args.installationId }),
+      ...(args.repoExternalId !== undefined && { repoExternalId: args.repoExternalId }),
+      ...(args.prNumber !== undefined && { prNumber: args.prNumber }),
+      status: "pending",
+      attempts: 0,
+      receivedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, { eventId });
+    return { deduplicated: false };
+  },
+});
+
+/**
+ * Takes the processing lease of an event: a `pending` row, a `failed` row whose scheduled retry time
+ * has come, or a `processing` row whose lease expired becomes `processing` with
+ * `processingStartedAt = now` and one more attempt. Anything else (a live lease, a finished event,
+ * a failed event still inside its backoff or out of retries) is `null`, so two concurrent runs never
+ * both process it and an orphaned scheduled run cannot skip a backoff. The returned `leaseStartedAt`
+ * is the token `markEventResult` must present.
+ */
+export const claimEvent = internalMutation({
+  args: { eventId: v.id("externalEvents") },
+  handler: async (ctx, { eventId }) => {
+    const row = await ctx.db.get(eventId);
+    if (row === null) return null;
+    const now = Date.now();
+    const claimable =
+      row.status === "pending" ||
+      (row.status === "failed" && row.nextRetryAt !== undefined && now >= row.nextRetryAt) ||
+      (row.status === "processing" && !leaseHeld(row, now));
+    if (!claimable) return null;
+    const attempts = row.attempts + 1;
+    await ctx.db.patch(eventId, {
+      status: "processing",
+      processingStartedAt: now,
+      nextRetryAt: undefined,
+      attempts,
+    });
+    return {
+      leaseStartedAt: now,
+      deliveryId: row.deliveryId,
+      event: row.event,
+      action: row.action,
+      installationId: row.installationId,
+      repoExternalId: row.repoExternalId,
+      prNumber: row.prNumber,
+      attempts,
+    };
+  },
+});
+
+/**
+ * Ends one run: `processed`, `handled_terminal`, or `failed` with the next attempt scheduled at
+ * `retryAtMs` (a `null` time leaves the event `failed` for good). The lease is released. A run that
+ * no longer holds the lease (it stalled past 5 minutes and another run took over) writes nothing, so
+ * it cannot overwrite the newer run's outcome or schedule a duplicate retry.
+ */
+export const markEventResult = internalMutation({
+  args: {
+    eventId: v.id("externalEvents"),
+    leaseStartedAt: v.number(),
+    result: v.union(
+      v.object({ kind: v.literal("processed") }),
+      v.object({ kind: v.literal("terminal"), error: v.string() }),
+      v.object({
+        kind: v.literal("failed"),
+        error: v.string(),
+        retryAtMs: v.union(v.number(), v.null()),
+      }),
+    ),
+  },
+  handler: async (ctx, { eventId, leaseStartedAt, result }) => {
+    const row = await ctx.db.get(eventId);
+    if (row === null || row.status !== "processing" || row.processingStartedAt !== leaseStartedAt) {
+      return;
+    }
+    const now = Date.now();
+    const base = { processingStartedAt: undefined, nextRetryAt: undefined };
+    if (result.kind === "processed") {
+      await ctx.db.patch(eventId, { ...base, status: "processed", processedAt: now });
+      return;
+    }
+    if (result.kind === "terminal") {
+      await ctx.db.patch(eventId, {
+        ...base,
+        status: "handled_terminal",
+        lastError: result.error.slice(0, 500),
+        processedAt: now,
+      });
+      return;
+    }
+    await ctx.db.patch(eventId, {
+      ...base,
+      status: "failed",
+      lastError: result.error.slice(0, 500),
+      ...(result.retryAtMs !== null && { nextRetryAt: result.retryAtMs }),
+    });
+    if (result.retryAtMs !== null) {
+      await ctx.scheduler.runAfter(
+        Math.max(0, result.retryAtMs - now),
+        internal.githubActions.processEvent,
+        { eventId },
+      );
+    }
+  },
+});
+
+/** The cached (encrypted) installation access token, or `null`. */
+export const getInstallationToken = internalQuery({
+  args: { installationId: v.string() },
+  handler: async (ctx, { installationId }) => {
+    const row = await ctx.db
+      .query("githubInstallationTokens")
+      .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
+      .first();
+    return row === null ? null : { encryptedToken: row.encryptedToken, expiresAt: row.expiresAt };
+  },
+});
+
+/** Stores the encrypted installation token, replacing the previous one for the installation. */
+export const putInstallationToken = internalMutation({
+  args: { installationId: v.string(), encryptedToken: v.string(), expiresAt: v.number() },
+  handler: async (ctx, { installationId, encryptedToken, expiresAt }) => {
+    const row = await ctx.db
+      .query("githubInstallationTokens")
+      .withIndex("by_installation_id", (q) => q.eq("installationId", installationId))
+      .first();
+    if (row === null) {
+      await ctx.db.insert("githubInstallationTokens", {
+        installationId,
+        encryptedToken,
+        expiresAt,
+      });
+    } else {
+      await ctx.db.patch(row._id, { encryptedToken, expiresAt });
+    }
+  },
+});

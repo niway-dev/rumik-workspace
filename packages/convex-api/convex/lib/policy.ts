@@ -406,20 +406,61 @@ export const policy: Policy = {
   docRevisions: { mode: "child", rootTables: ["docs"] },
   docRevisionBodies: { mode: "child", rootTables: ["docs"] },
   docLinks: { mode: "child", rootTables: ["docs"] },
+  // Synced in `ws`, but never written through `ctx.db`: a member patching their own row could claim
+  // another person's GitHub login. The Layer 9b.2 OAuth confirmation and disconnect write it with
+  // the raw database, after verifying the GitHub identity (`ctx.sys.db` opens serverOnly tables only).
   externalIdentities: {
     mode: "rule",
     read: () => true,
+    insert: () => allow(false, "External identities are created by verified OAuth only"),
+    modify: () => allow(false, "External identities are managed through OAuth disconnect only"),
+  },
+  // ---- GitHub integration (Layer 9b): unsynced tables, read live on the Settings screens.
+  githubInstallations: {
+    mode: "rule",
+    read: () => true,
+    insert: (a) => allow(a.actor.kind === "member" && a.isOwner, "Owner role required"),
+    modify: (a) => allow(a.actor.kind === "member" && a.isOwner, "Owner role required"),
+  },
+  repoLinks: {
+    mode: "rule",
+    read: (a, row) => canRead(a, `team:${row.teamId}`),
     insert: (a, row) =>
       allow(
-        a.actor.kind === "member" && row.memberId === a.member.id,
-        "Not your external identity",
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
       ),
     modify: (a, row) =>
       allow(
-        a.actor.kind === "member" && row.memberId === a.member.id,
-        "Not your external identity",
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
       ),
   },
+  automationRules: {
+    mode: "rule",
+    read: (a, row) => canRead(a, `team:${row.teamId}`),
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
+      ),
+  },
+  // A child of an issue, like `bodies` and `comments`: it reads and writes with its root.
+  pullRequestLinks: { mode: "child", rootTables: ["issues"] },
+  githubAppConfig: { mode: "serverOnly" },
+  githubOAuthStates: { mode: "serverOnly" },
+  githubInstallationTokens: { mode: "serverOnly" },
+  installationRepos: { mode: "serverOnly" },
+  pullRequestSyncCursors: { mode: "serverOnly" },
+  ruleEvaluationState: { mode: "serverOnly" },
+  externalEvents: { mode: "serverOnly" },
+  webhookDeliveryCursors: { mode: "serverOnly" },
+  webhookRedeliveries: { mode: "serverOnly" },
   issueCounters: { mode: "serverOnly" },
   docCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },

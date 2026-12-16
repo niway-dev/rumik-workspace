@@ -64,7 +64,7 @@ function bearerKey(header: string | null): string | null {
 }
 
 /** The body bytes, or `null` once they pass the limit (the stream is cancelled at that point). */
-async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
+export async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
   if (request.body === null) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];

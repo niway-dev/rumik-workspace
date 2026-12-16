@@ -65,7 +65,9 @@ Rules that hold on this branch today.
   and `requireMemberActor` through `model/access.ts`), `convex/lib/functionClasses.ts` with
   `tests/functionClasses.test.ts` (every public and `model/*` function is classified, and each
   governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`
-  entry is a Better Auth route or an `AGENT_ROUTES` entry that calls only `content` functions).
+  entry is a Better Auth route, an `AGENT_ROUTES` entry that calls only `content` functions, or a
+  `GITHUB_ROUTES` entry: the webhook GitHub calls, authenticated by its HMAC signature and never by
+  a key, so it carries no `Access` and writes only the `externalEvents` inbox).
   _Not built yet:_ layer 8b (the CLI and MCP server) and the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
