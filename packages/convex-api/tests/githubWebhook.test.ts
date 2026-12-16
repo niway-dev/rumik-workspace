@@ -246,6 +246,7 @@ describe("the externalEvents lease", () => {
     const eventId = await pendingEvent(t);
     const first = await t.mutation(internal.githubInternal.claimEvent, { eventId });
     expect(first).toMatchObject({ deliveryId: "d-lease", attempts: 1 });
+    expect(first?.leaseStartedAt).toBeTypeOf("number");
     expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
     const row = await t.run((ctx) => ctx.db.get(eventId));
     expect(row).toMatchObject({ status: "processing", attempts: 1 });
@@ -273,10 +274,11 @@ describe("the externalEvents lease", () => {
   it("markEventResult releases the lease and schedules a retry only when told a time", async () => {
     const t = newTest();
     const eventId = await pendingEvent(t);
-    await t.mutation(internal.githubInternal.claimEvent, { eventId });
+    const claimed = await t.mutation(internal.githubInternal.claimEvent, { eventId });
     const retryAtMs = Date.now() + 30_000;
     await t.mutation(internal.githubInternal.markEventResult, {
       eventId,
+      leaseStartedAt: claimed!.leaseStartedAt,
       result: { kind: "failed", error: "x".repeat(900), retryAtMs },
     });
     const failed = await t.run((ctx) => ctx.db.get(eventId));
@@ -299,9 +301,51 @@ describe("the externalEvents lease", () => {
     );
     await t.mutation(internal.githubInternal.markEventResult, {
       eventId: other,
+      leaseStartedAt: 0,
       result: { kind: "failed", error: "gave up", retryAtMs: null },
     });
-    expect((await t.run((ctx) => ctx.db.get(other)))?.status).toBe("failed");
+    // `other` held no lease (status processing, no start time): the late result is ignored.
+    expect((await t.run((ctx) => ctx.db.get(other)))?.status).toBe("processing");
+  });
+
+  it("a run that lost its lease cannot overwrite the run that took it over", async () => {
+    const t = newTest();
+    const eventId = await pendingEvent(t);
+    const stale = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+    vi.advanceTimersByTime(PROCESSING_LEASE_MS + 1);
+    const fresh = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+    expect(fresh.leaseStartedAt).toBeGreaterThan(stale.leaseStartedAt);
+
+    await t.mutation(internal.githubInternal.markEventResult, {
+      eventId,
+      leaseStartedAt: fresh.leaseStartedAt,
+      result: { kind: "processed" },
+    });
+    await t.mutation(internal.githubInternal.markEventResult, {
+      eventId,
+      leaseStartedAt: stale.leaseStartedAt,
+      result: { kind: "failed", error: "late", retryAtMs: Date.now() + 1000 },
+    });
+    const row = await t.run((ctx) => ctx.db.get(eventId));
+    expect(row?.status).toBe("processed");
+    expect(row?.lastError).toBeUndefined();
+  });
+
+  it("claimEvent leaves a failed event alone until its retry time, and forever when it has none", async () => {
+    const t = newTest();
+    const eventId = await pendingEvent(t);
+    const retryAt = Date.now() + 120_000;
+    await t.run((ctx) => ctx.db.patch(eventId, { status: "failed", nextRetryAt: retryAt }));
+    expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
+    vi.advanceTimersByTime(120_000);
+    const claimed = await t.mutation(internal.githubInternal.claimEvent, { eventId });
+    expect(claimed).not.toBeNull();
+    expect((await t.run((ctx) => ctx.db.get(eventId)))?.nextRetryAt).toBeUndefined();
+
+    await t.run((ctx) =>
+      ctx.db.patch(eventId, { status: "failed", processingStartedAt: undefined }),
+    );
+    expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
   });
 });
 
@@ -332,7 +376,7 @@ describe("classifyWebhook", () => {
     expect(classifyWebhook("installation_repositories", {})).toEqual({ ingest: false });
     expect(classifyWebhook("push", { ref: "refs/heads/main" })).toEqual({ ingest: false });
     expect(classifyWebhook("pull_request", null)).toEqual({ ingest: false });
-    expect(classifyWebhook("pull_request", [1])).toEqual({ ingest: true, event: "pull_request" });
+    expect(classifyWebhook("pull_request", [1])).toEqual({ ingest: false });
   });
 
   it("ignores ids that are not safe integers", () => {

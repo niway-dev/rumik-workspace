@@ -73,9 +73,12 @@ export const ingestWebhook = internalMutation({
 });
 
 /**
- * Takes the processing lease of an event: `pending`, `failed` or a `processing` row whose lease
- * expired become `processing` with `processingStartedAt = now` and one more attempt. Anything else
- * (a live lease, a finished event) is `null`, so two concurrent runs never both process it.
+ * Takes the processing lease of an event: a `pending` row, a `failed` row whose scheduled retry time
+ * has come, or a `processing` row whose lease expired becomes `processing` with
+ * `processingStartedAt = now` and one more attempt. Anything else (a live lease, a finished event,
+ * a failed event still inside its backoff or out of retries) is `null`, so two concurrent runs never
+ * both process it and an orphaned scheduled run cannot skip a backoff. The returned `leaseStartedAt`
+ * is the token `markEventResult` must present.
  */
 export const claimEvent = internalMutation({
   args: { eventId: v.id("externalEvents") },
@@ -85,12 +88,18 @@ export const claimEvent = internalMutation({
     const now = Date.now();
     const claimable =
       row.status === "pending" ||
-      row.status === "failed" ||
+      (row.status === "failed" && row.nextRetryAt !== undefined && now >= row.nextRetryAt) ||
       (row.status === "processing" && !leaseHeld(row, now));
     if (!claimable) return null;
     const attempts = row.attempts + 1;
-    await ctx.db.patch(eventId, { status: "processing", processingStartedAt: now, attempts });
+    await ctx.db.patch(eventId, {
+      status: "processing",
+      processingStartedAt: now,
+      nextRetryAt: undefined,
+      attempts,
+    });
     return {
+      leaseStartedAt: now,
       deliveryId: row.deliveryId,
       event: row.event,
       action: row.action,
@@ -104,11 +113,14 @@ export const claimEvent = internalMutation({
 
 /**
  * Ends one run: `processed`, `handled_terminal`, or `failed` with the next attempt scheduled at
- * `retryAtMs` (a `null` time leaves the event `failed` for good). The lease is released.
+ * `retryAtMs` (a `null` time leaves the event `failed` for good). The lease is released. A run that
+ * no longer holds the lease (it stalled past 5 minutes and another run took over) writes nothing, so
+ * it cannot overwrite the newer run's outcome or schedule a duplicate retry.
  */
 export const markEventResult = internalMutation({
   args: {
     eventId: v.id("externalEvents"),
+    leaseStartedAt: v.number(),
     result: v.union(
       v.object({ kind: v.literal("processed") }),
       v.object({ kind: v.literal("terminal"), error: v.string() }),
@@ -119,9 +131,11 @@ export const markEventResult = internalMutation({
       }),
     ),
   },
-  handler: async (ctx, { eventId, result }) => {
+  handler: async (ctx, { eventId, leaseStartedAt, result }) => {
     const row = await ctx.db.get(eventId);
-    if (row === null) return;
+    if (row === null || row.status !== "processing" || row.processingStartedAt !== leaseStartedAt) {
+      return;
+    }
     const now = Date.now();
     const base = { processingStartedAt: undefined, nextRetryAt: undefined };
     if (result.kind === "processed") {

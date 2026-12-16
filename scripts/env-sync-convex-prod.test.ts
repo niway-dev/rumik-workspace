@@ -209,6 +209,11 @@ describe("buildProdEnvPlan: the GitHub integration", () => {
     expect("notices" in res && res.notices.join(" ")).toContain("GITHUB_APP_ENCRYPTION_KEY");
   });
 
+  it("warns about the missing encryption key when only the manifest flow is enabled", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    expect("notices" in res && res.notices.join(" ")).toContain("GITHUB_APP_ENCRYPTION_KEY");
+  });
+
   it("fails closed on a partial App, naming the missing variables and no value", () => {
     const {
       GITHUB_APP_CLIENT_SECRET: _a,

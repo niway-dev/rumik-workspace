@@ -248,6 +248,23 @@ describe("installation reads", () => {
     expect(calls.length - 1).toBe(10);
   });
 
+  it("refuses an installation id that is not a decimal integer, before any request", async () => {
+    const { credentials } = await makeCredentials();
+    const { impl, calls } = stubFetch([]);
+    const client = createGitHubClient({
+      credentials,
+      secrets: SECRETS,
+      tokenStore: memoryStore().store,
+      fetchImpl: impl,
+      now: () => NOW,
+    });
+    for (const id of ["..", ".", "1/../..", "12a", ""]) {
+      await expect(client.installationToken(id)).rejects.toThrow(/installation id/);
+      await expect(client.getInstallation(id)).rejects.toThrow(/installation id/);
+    }
+    expect(calls).toEqual([]);
+  });
+
   it("never follows a Link to another host with the token", async () => {
     const { credentials } = await makeCredentials();
     const { impl, calls } = stubFetch([
@@ -304,6 +321,13 @@ describe("failure classification", () => {
     expect(classifyGitHubError(api(403), NOW)).toMatchObject({ kind: "degraded" });
     expect(classifyGitHubError(api(403, { remaining: "42" }), NOW)).toMatchObject({
       kind: "degraded",
+    });
+  });
+
+  it("a 403 with Retry-After is a secondary rate limit, not a degraded installation", () => {
+    expect(classifyGitHubError(api(403, { remaining: "42", retryAfterMs: 60_000 }), NOW)).toEqual({
+      kind: "rate_limited",
+      retryAtMs: NOW + 60_000,
     });
   });
 

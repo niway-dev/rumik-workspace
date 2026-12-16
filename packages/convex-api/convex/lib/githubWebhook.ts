@@ -25,7 +25,9 @@ const INSTALLATION_ACTIONS = new Set(["deleted", "suspend", "unsuspend"]);
 const INSTALLATION_REPOSITORY_ACTIONS = new Set(["added", "removed"]);
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 
 /** A GitHub numeric id as the string the tables store; anything else is absent. */
 const idOf = (value: unknown): string | undefined =>

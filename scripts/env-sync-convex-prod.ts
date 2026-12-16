@@ -199,7 +199,7 @@ function planGitHubVariables(
   const operators = trimmed(env, "INSTANCE_OPERATOR_EMAILS");
   if (operators) desired.set("INSTANCE_OPERATOR_EMAILS", operators);
 
-  if (present.length > 0 && !encryptionKey) {
+  if ((present.length > 0 || manifestFlag === "true") && !encryptionKey) {
     notices.push(
       "GITHUB_APP_ENCRYPTION_KEY is not set: GitHub tokens are encrypted with a key derived from BETTER_AUTH_SECRET, so rotating that secret makes them unreadable.",
     );

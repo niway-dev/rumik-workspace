@@ -5,6 +5,8 @@ import { eventResultFromError, type EventResult } from "./lib/githubClient";
 
 /** The inbox row `claimEvent` hands a run. */
 export type ClaimedEvent = {
+  /** The lease token: `markEventResult` ignores a run whose lease was taken over. */
+  leaseStartedAt: number;
   deliveryId: string;
   event: string;
   action: string | undefined;
@@ -39,6 +41,10 @@ export const processEvent = internalAction({
     } catch (error) {
       result = eventResultFromError(error, claimed.attempts, Date.now());
     }
-    await ctx.runMutation(internal.githubInternal.markEventResult, { eventId, result });
+    await ctx.runMutation(internal.githubInternal.markEventResult, {
+      eventId,
+      leaseStartedAt: claimed.leaseStartedAt,
+      result,
+    });
   },
 });

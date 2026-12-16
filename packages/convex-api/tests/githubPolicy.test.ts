@@ -166,6 +166,51 @@ describe("GitHub tables: ctx.db policy (Layer 9b.1)", () => {
     }
   });
 
+  it("repoLinks and automationRules: a non-admin team lead writes and patches only their own team's rows", async () => {
+    const t = newTest();
+    const s = await seedWorkspace(t);
+    // Bob becomes the lead of team A; he is a plain member of the workspace and of team B.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("teamMembers")
+        .filter((q) =>
+          q.and(q.eq(q.field("teamId"), s.teamA), q.eq(q.field("memberId"), s.bob.memberId)),
+        )
+        .unique();
+      await ctx.db.patch(row!._id, { role: "lead" });
+    });
+    const ownLink = await as(t, s, s.bob, (g) =>
+      g.db.insert("repoLinks", repoLink(s.workspaceId, s.teamA)),
+    );
+    const ownRule = await as(t, s, s.bob, (g) =>
+      g.db.insert("automationRules", rule(s.workspaceId, s.teamA)),
+    );
+    expect(
+      await as(t, s, s.bob, (g) =>
+        codeOf(() => g.db.insert("repoLinks", repoLink(s.workspaceId, s.teamB))),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await as(t, s, s.bob, (g) =>
+        codeOf(() => g.db.insert("automationRules", rule(s.workspaceId, s.teamB))),
+      ),
+    ).toBe("FORBIDDEN");
+
+    expect(
+      await as(t, s, s.bob, (g) => codeOf(() => g.db.patch(ownLink, { defaultBranch: "dev" }))),
+    ).toBeNull();
+    expect(
+      await as(t, s, s.bob, (g) => codeOf(() => g.db.patch(ownRule, { enabled: false }))),
+    ).toBeNull();
+    // Alice is only a member of team A: she reads the rows and cannot change them.
+    expect(
+      await as(t, s, s.alice, (g) => codeOf(() => g.db.patch(ownLink, { defaultBranch: "x" }))),
+    ).toBe("FORBIDDEN");
+    expect(
+      await as(t, s, s.alice, (g) => codeOf(() => g.db.patch(ownRule, { enabled: true }))),
+    ).toBe("FORBIDDEN");
+  });
+
   it("repoLinks and automationRules: a team's rows read only with the team's scope", async () => {
     const t = newTest();
     const s = await seedWorkspace(t);

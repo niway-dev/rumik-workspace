@@ -97,8 +97,10 @@ export function classifyGitHubError(error: unknown, nowMs: number): FailureClass
     return { kind: "retryable", reason: error instanceof Error ? error.message : "network error" };
   }
   if (error.status === 404) return { kind: "terminal", reason: "GitHub answered 404" };
+  // A primary limit is a 403 with no calls left; a secondary limit is a 403 with `Retry-After`.
   const limited =
-    error.status === 429 || (error.status === 403 && error.rateLimitRemaining === "0");
+    error.status === 429 ||
+    (error.status === 403 && (error.rateLimitRemaining === "0" || error.retryAfterMs !== null));
   if (limited) {
     const waitMs = error.retryAfterMs ?? (error.rateLimitResetMs ?? nowMs) - nowMs + 5_000;
     return {
@@ -110,6 +112,20 @@ export function classifyGitHubError(error: unknown, nowMs: number): FailureClass
     return { kind: "degraded", reason: `GitHub answered ${error.status}` };
   }
   return { kind: "retryable", reason: `GitHub answered ${error.status}` };
+}
+
+/** Is `url` an `https://api.github.com` address, by its parsed origin and not by a string prefix? */
+function isGitHubApiUrl(url: string): boolean {
+  try {
+    return new URL(url).origin === GITHUB_API_BASE;
+  } catch {
+    return false;
+  }
+}
+
+/** A GitHub installation id is a decimal integer; anything else (`..`, `1/../..`) never reaches a path. */
+function assertInstallationId(installationId: string): void {
+  if (!/^\d{1,20}$/.test(installationId)) throw new Error("Invalid GitHub installation id.");
 }
 
 export function createGitHubClient(config: GitHubClientConfig) {
@@ -131,7 +147,7 @@ export function createGitHubClient(config: GitHubClientConfig) {
   ): Promise<Response> {
     const url = urlOrPath.startsWith("/") ? `${GITHUB_API_BASE}${urlOrPath}` : urlOrPath;
     // A `Link` header names the next page; never send a token to a host other than GitHub's API.
-    if (!url.startsWith(`${GITHUB_API_BASE}/`)) throw new Error("Refusing a non-GitHub API URL.");
+    if (!isGitHubApiUrl(url)) throw new Error("Refusing a non-GitHub API URL.");
     const response = await fetchImpl(url, { method, headers: headers(bearer) });
     if (response.ok) return response;
     const reset = Number(response.headers.get("x-ratelimit-reset"));
@@ -161,6 +177,7 @@ export function createGitHubClient(config: GitHubClientConfig) {
    * GitHub expires it. A cached value that no longer decrypts is a miss, not an error.
    */
   async function installationToken(installationId: string): Promise<string> {
+    assertInstallationId(installationId);
     const cached = await config.tokenStore.get(installationId);
     if (cached !== null && cached.expiresAt > now()) {
       try {
@@ -171,7 +188,7 @@ export function createGitHubClient(config: GitHubClientConfig) {
     }
     const response = await request(
       "POST",
-      `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
+      `/app/installations/${installationId}/access_tokens`,
       await appJwt(),
     );
     const body = (await response.json()) as { token: string; expires_at: string };
@@ -185,11 +202,8 @@ export function createGitHubClient(config: GitHubClientConfig) {
 
   /** `GET /app/installations/{id}` with the App JWT: the status GitHub holds, not the webhook's claim. */
   async function getInstallation(installationId: string): Promise<GitHubInstallation> {
-    const response = await request(
-      "GET",
-      `/app/installations/${encodeURIComponent(installationId)}`,
-      await appJwt(),
-    );
+    assertInstallationId(installationId);
+    const response = await request("GET", `/app/installations/${installationId}`, await appJwt());
     return (await response.json()) as GitHubInstallation;
   }
 

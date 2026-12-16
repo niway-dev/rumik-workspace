@@ -47,8 +47,10 @@ export const webhookHandler = httpAction(async (ctx, request) => {
     return json(400, { ok: false, error: "missing_headers" });
   }
 
-  const stored = await ctx.runQuery(internal.githubInternal.getAppConfig, {});
-  const credentials = await resolveGitHubAppCredentials(deploymentEnv(), async () => stored);
+  // Lazy: a deployment configured by environment variables never reads the stored config.
+  const credentials = await resolveGitHubAppCredentials(deploymentEnv(), () =>
+    ctx.runQuery(internal.githubInternal.getAppConfig, {}),
+  );
   if (credentials.status !== "ok") return json(503, { ok: false, error: "not_configured" });
 
   const body = bytes.buffer.slice(
