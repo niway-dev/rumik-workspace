@@ -189,7 +189,15 @@ export function statusForCode(code: ErrorCode): number {
 const isKnownCode = (code: string): code is ErrorCode =>
   (ERROR_CODES as readonly string[]).includes(code);
 
-const EXTRA_FIELDS = ["reason", "field", "opSeq", "currentRev"] as const;
+const EXTRA_FIELDS = [
+  "reason",
+  "field",
+  "opSeq",
+  "currentRev",
+  "retryAfterMs",
+  "resource",
+  "limit",
+] as const;
 
 function isArgumentValidationFailure(error: unknown): boolean {
   return (
@@ -213,6 +221,15 @@ export function errorResponse(error: unknown): Response {
       if (typeof value === "string" || typeof value === "number") data[name] = value;
     }
     const status = statusForCode(app.code);
+    const headers: Record<string, string> = {};
+    if (status === 401) headers["www-authenticate"] = "Bearer";
+    if (
+      status === 429 &&
+      typeof data.retryAfterMs === "number" &&
+      Number.isFinite(data.retryAfterMs)
+    ) {
+      headers["retry-after"] = String(Math.max(1, Math.ceil(data.retryAfterMs / 1000)));
+    }
     return json(
       status,
       {
@@ -222,7 +239,7 @@ export function errorResponse(error: unknown): Response {
           ...(Object.keys(data).length === 0 ? {} : { data }),
         },
       },
-      status === 401 ? { "www-authenticate": "Bearer" } : undefined,
+      Object.keys(headers).length === 0 ? undefined : headers,
     );
   }
   if (app === null && isArgumentValidationFailure(error)) {

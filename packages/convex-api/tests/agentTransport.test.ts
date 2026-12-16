@@ -271,6 +271,31 @@ describe("statusForCode and errorResponse", () => {
     expect(response.headers.get("retry-after")).toBe("2");
     expect((await response.json()).error.code).toBe("RATE_LIMITED");
     expect(rateLimitedResponse(0).headers.get("retry-after")).toBe("1");
+
+    const fromModel = errorResponse(
+      appError("RATE_LIMITED", "Too many comments", { retryAfterMs: 2500 }),
+    );
+    expect(fromModel.status).toBe(429);
+    expect(fromModel.headers.get("retry-after")).toBe("3");
+    expect(await fromModel.json()).toEqual({
+      error: {
+        code: "RATE_LIMITED",
+        message: "Too many comments",
+        data: { retryAfterMs: 2500 },
+      },
+    });
+
+    const trial = errorResponse(
+      appError("TRIAL_LIMIT_REACHED", "Limit reached", { resource: "issues", limit: 500 }),
+    );
+    expect(trial.status).toBe(403);
+    expect(await trial.json()).toEqual({
+      error: {
+        code: "TRIAL_LIMIT_REACHED",
+        message: "Limit reached",
+        data: { resource: "issues", limit: 500 },
+      },
+    });
   });
 
   it("builds a 200 data envelope, never cached and with no CORS headers", async () => {

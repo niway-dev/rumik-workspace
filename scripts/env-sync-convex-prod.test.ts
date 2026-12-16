@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { DEFAULT_TRIAL_LIMITS } from "../packages/convex-api/convex/lib/trialQuotas";
 import { buildProdEnvPlan, parseEnvNames, syncProd } from "./env-sync-convex-prod";
 import type { RunResult, Runner } from "./infisical";
 
@@ -38,7 +39,6 @@ describe("buildProdEnvPlan", () => {
       CF_EMAIL_API_TOKEN: "cf-tok-secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
       MAIL_REPLY_TO: "contacto@niway.dev",
-      TRIAL_SANDBOX_MODE: "false",
     });
     expect(res.requireOnDeployment).toEqual([]);
   });
@@ -70,7 +70,6 @@ describe("buildProdEnvPlan", () => {
       EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "re_secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
-      TRIAL_SANDBOX_MODE: "false",
     });
   });
 
@@ -146,6 +145,7 @@ describe("buildProdEnvPlan", () => {
       ...BASE_ENV,
       EMAIL_PROVIDER: " None ",
       MAIL_REPLY_TO: "x@y.dev",
+      TRIAL_SANDBOX_MODE: "false",
     });
     expect("desired" in explicit && explicit.desired.get("EMAIL_PROVIDER")).toBe("none");
     expect("desired" in explicit && explicit.desired.has("MAIL_REPLY_TO")).toBe(false);
@@ -160,24 +160,32 @@ describe("buildProdEnvPlan", () => {
     expect("requireOnDeployment" in res && res.requireOnDeployment).toEqual(["BETTER_AUTH_SECRET"]);
   });
 
-  it("writes TRIAL_SANDBOX_MODE=false (and no cap overrides) when unset or false", () => {
-    const unset = buildProdEnvPlan({
+  it("leaves TRIAL_SANDBOX_MODE untouched when unset (fail-closed) and writes false only when explicitly false", () => {
+    const unset = buildProdEnvPlan({ ...BASE_ENV });
+    expect("desired" in unset && unset.desired.has("TRIAL_SANDBOX_MODE")).toBe(false);
+    expect("notices" in unset && unset.notices.join(" ")).toContain(
+      "TRIAL_SANDBOX_MODE is not set",
+    );
+
+    // Refuses to silently ignore trial overrides when TRIAL_SANDBOX_MODE was forgotten.
+    const orphanOverride = buildProdEnvPlan({
       ...BASE_ENV,
       TRIAL_MAX_WORKSPACES: "2",
-      TRIAL_ALLOW_AGENT_KEYS: "true",
     });
-    expect("desired" in unset && unset.desired.get("TRIAL_SANDBOX_MODE")).toBe("false");
-    expect("desired" in unset && unset.desired.has("TRIAL_MAX_WORKSPACES")).toBe(false);
-    expect("desired" in unset && unset.desired.has("TRIAL_ALLOW_AGENT_KEYS")).toBe(false);
+    expect("error" in orphanOverride && orphanOverride.error).toContain("TRIAL_SANDBOX_MODE");
 
     const explicit = buildProdEnvPlan({
       ...BASE_ENV,
       TRIAL_SANDBOX_MODE: "false",
+      TRIAL_MAX_WORKSPACES: "2",
+      TRIAL_ALLOW_AGENT_KEYS: "true",
     });
     expect("desired" in explicit && explicit.desired.get("TRIAL_SANDBOX_MODE")).toBe("false");
+    expect("desired" in explicit && explicit.desired.has("TRIAL_MAX_WORKSPACES")).toBe(false);
+    expect("desired" in explicit && explicit.desired.has("TRIAL_ALLOW_AGENT_KEYS")).toBe(false);
   });
 
-  it("writes all trial cap defaults before TRIAL_SANDBOX_MODE=true when sandbox mode is enabled", () => {
+  it("writes all trial cap defaults matching DEFAULT_TRIAL_LIMITS before TRIAL_SANDBOX_MODE=true", () => {
     const res = buildProdEnvPlan({
       ...BASE_ENV,
       TRIAL_SANDBOX_MODE: "true",
@@ -185,11 +193,11 @@ describe("buildProdEnvPlan", () => {
     expect("desired" in res).toBe(true);
     if (!("desired" in res)) return;
     expect([...res.desired.entries()].slice(-6)).toEqual([
-      ["TRIAL_MAX_WORKSPACES", "1"],
-      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "3"],
-      ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "500"],
-      ["TRIAL_MAX_DOCS_PER_WORKSPACE", "50"],
-      ["TRIAL_ALLOW_AGENT_KEYS", "false"],
+      ["TRIAL_MAX_WORKSPACES", String(DEFAULT_TRIAL_LIMITS.maxWorkspaces)],
+      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxMembersPerWorkspace)],
+      ["TRIAL_MAX_ISSUES_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxIssuesPerWorkspace)],
+      ["TRIAL_MAX_DOCS_PER_WORKSPACE", String(DEFAULT_TRIAL_LIMITS.maxDocsPerWorkspace)],
+      ["TRIAL_ALLOW_AGENT_KEYS", String(DEFAULT_TRIAL_LIMITS.allowAgentKeys)],
       ["TRIAL_SANDBOX_MODE", "true"],
     ]);
   });
@@ -343,7 +351,6 @@ describe("syncProd", () => {
       "MAIL_FROM",
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
-      "TRIAL_SANDBOX_MODE",
     ]);
   });
 

@@ -75,15 +75,16 @@ export function trialLimitCopy(resource: TrialLimitResource, limit?: number): st
     return "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.";
   }
   const noun = TRIAL_LIMIT_NOUNS[resource];
+  const qualifier = resource === "members" ? " (including pending invitations)" : "";
   if (limit !== undefined && Number.isSafeInteger(limit) && limit > 0) {
     const label = limit === 1 ? noun.singular : noun.plural;
-    return `Rumik Cloud Early Access allows at most ${limit} ${label} ${noun.scope}. Contact us for higher limits.`;
+    return `Rumik Cloud Early Access allows at most ${limit} ${label}${qualifier} ${noun.scope}. Contact us for higher limits.`;
   }
   const prefix =
     resource === "workspaces"
       ? "You reached the Rumik Cloud Early Access"
       : "This workspace reached the Rumik Cloud Early Access";
-  return `${prefix} ${noun.singular} limit. Contact us for higher limits.`;
+  return `${prefix} ${noun.singular}${qualifier} limit. Contact us for higher limits.`;
 }
 
 /**

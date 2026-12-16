@@ -66,7 +66,7 @@ describe("errorData", () => {
       {
         resource: "members",
         limit: 3,
-        pattern: /Rumik Cloud Early Access.*3 members\b/i,
+        pattern: /Rumik Cloud Early Access.*3 members \(including pending invitations\)/i,
       },
       {
         resource: "issues",

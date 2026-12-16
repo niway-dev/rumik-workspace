@@ -28,7 +28,7 @@ name: Deploy to Production
 #   MAIL_FROM                        required when EMAIL_PROVIDER is `cloudflare` or `resend`
 #   MAIL_REPLY_TO                    optional — Reply-To header (e.g. contacto@niway.dev)
 #   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
-#   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (default, uncapped)
+#   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
 #   TRIAL_MAX_WORKSPACES             optional positive int override (default 1 when TRIAL_SANDBOX_MODE=true)
 #   TRIAL_MAX_MEMBERS_PER_WORKSPACE  optional positive int override (default 3 when TRIAL_SANDBOX_MODE=true)
 #   TRIAL_MAX_ISSUES_PER_WORKSPACE   optional positive int override (default 500 when TRIAL_SANDBOX_MODE=true)

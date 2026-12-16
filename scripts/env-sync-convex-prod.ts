@@ -187,23 +187,38 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   // deploy time instead of silently falling back or waiting until sandbox mode flips on.
   const trialMode = parseStrictBool(env, "TRIAL_SANDBOX_MODE");
   if (!trialMode.ok) return { error: trialMode.error };
+  let hasTrialOverride = false;
   const trialCaps: [string, string][] = [];
   for (const [name, fallback] of TRIAL_INT_DEFAULTS) {
     const parsed = parsePositiveInt(env, name);
     if (!parsed.ok) return { error: parsed.error };
+    if (parsed.value !== undefined) hasTrialOverride = true;
     trialCaps.push([name, parsed.value ?? fallback]);
   }
   const allowAgentKeys = parseStrictBool(env, "TRIAL_ALLOW_AGENT_KEYS");
   if (!allowAgentKeys.ok) return { error: allowAgentKeys.error };
+  if (allowAgentKeys.value !== undefined) hasTrialOverride = true;
 
-  if (trialMode.value === "true") {
+  if (trialMode.value === undefined) {
+    if (hasTrialOverride) {
+      return {
+        error:
+          'TRIAL_SANDBOX_MODE must be explicitly set to "true" or "false" when trial quota overrides are configured.',
+      };
+    }
+    // Fail-closed: an omitted variable in GitHub never silently disables caps already enabled on
+    // Convex prod. Set TRIAL_SANDBOX_MODE=true (Cloud) or false (BYOC) explicitly in GitHub.
+    notices.push(
+      "TRIAL_SANDBOX_MODE is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set it to true (Rumik Cloud) or false (uncapped) explicitly.",
+    );
+  } else if (trialMode.value === "true") {
     // Write caps and flags before TRIAL_SANDBOX_MODE=true so a mid-sync failure never enables
     // sandbox mode with stale limits from an earlier deploy.
     for (const [name, value] of trialCaps) desired.set(name, value);
     desired.set("TRIAL_ALLOW_AGENT_KEYS", allowAgentKeys.value ?? "false");
     desired.set("TRIAL_SANDBOX_MODE", "true");
   } else {
-    // Explicit "false" clears a stale "true" if the GitHub variable is removed.
+    // Explicit "false" deliberately disables trial sandbox mode on the deployment.
     desired.set("TRIAL_SANDBOX_MODE", "false");
   }
 
