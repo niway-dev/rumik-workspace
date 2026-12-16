@@ -40,6 +40,13 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
   const returnPath = returnPathOf(slug, "settings/integrations");
 
   const data = status.data;
+  if (status.isError) {
+    return (
+      <Section title="GitHub App">
+        <Muted>Could not load GitHub integration status. Reload to try again.</Muted>
+      </Section>
+    );
+  }
   if (data === undefined) return null;
   const installation = data.installation;
   const appLink = isSafePullRequestUrl(data.appHtmlUrl ?? undefined) ? data.appHtmlUrl : null;
@@ -67,7 +74,8 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
           <>
             <Muted>
               Not configured. Create the App on GitHub with the manifest below: it asks for
-              read-only access to pull requests and metadata, and Rumik never writes to GitHub.
+              read-only access to pull requests, metadata and organization members, and Rumik never
+              writes to GitHub.
             </Muted>
             <FormRow
               onSubmit={() =>

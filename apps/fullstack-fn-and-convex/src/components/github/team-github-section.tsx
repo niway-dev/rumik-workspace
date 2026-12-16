@@ -189,6 +189,13 @@ function RulesSection({
   const [glob, setGlob] = useState("");
   const [enabled, setEnabled] = useState(true);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTrigger, setEditTrigger] = useState<Trigger>("any_open");
+  const [editActionKind, setEditActionKind] = useState<"set_status" | "no_action">("set_status");
+  const [editStatusId, setEditStatusId] = useState("");
+  const [editRepoLinkId, setEditRepoLinkId] = useState("");
+  const [editGlob, setEditGlob] = useState("");
+
   const teamStatuses = ((statuses.data ?? []) as StatusRow[])
     .filter((row) => row.archivedAt === undefined)
     .sort((a, b) => a.position - b.position);
@@ -203,7 +210,26 @@ function RulesSection({
     globProblem === null &&
     (actionKind === "no_action" || (actionKind === "set_status" && statusId !== ""));
 
+  const editGlobProblem = editGlob === "" ? null : validateBranchGlob(editGlob);
+  const canSaveEdit =
+    editGlobProblem === null &&
+    (editActionKind === "no_action" || (editActionKind === "set_status" && editStatusId !== ""));
+
   const rows = rules.data ?? [];
+
+  const startEdit = (rule: (typeof rows)[number]) => {
+    setEditingId(rule.id);
+    setEditTrigger(rule.trigger);
+    setEditRepoLinkId(rule.repoLinkId ?? "");
+    setEditGlob(rule.targetBranchGlob ?? "");
+    if (rule.action.kind === "set_status") {
+      setEditActionKind("set_status");
+      setEditStatusId(rule.action.statusId);
+    } else {
+      setEditActionKind("no_action");
+      setEditStatusId("");
+    }
+  };
 
   return (
     <Section title="GitHub automation rules">
@@ -214,53 +240,175 @@ function RulesSection({
         </Muted>
       ) : (
         <List>
-          {rows.map((rule) => (
-            <Row key={rule.id}>
-              <Grow>
-                {TRIGGER_LABEL[rule.trigger]}
-                <Muted>
-                  {repoName(rule.repoLinkId)}
-                  {rule.targetBranchGlob === null ? "" : ` · base branch ${rule.targetBranchGlob}`}
-                </Muted>
-              </Grow>
-              <Chip>
-                {rule.action.kind === "no_action"
-                  ? "No action"
-                  : `Set status: ${statusName(rule.action.statusId)}`}
-              </Chip>
-              {canManage ? (
-                <Actions>
-                  <label>
-                    <input
-                      type="checkbox"
-                      aria-label={`Enable ${TRIGGER_LABEL[rule.trigger]}`}
-                      checked={rule.enabled}
-                      onChange={(event) =>
-                        void attempt(() =>
-                          update({
-                            workspaceId,
-                            ruleId: rule.id,
-                            patch: { enabled: event.target.checked },
-                          }),
-                        )
-                      }
-                    />{" "}
-                    Enabled
-                  </label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Archive rule ${TRIGGER_LABEL[rule.trigger]}`}
-                    onClick={() => void attempt(() => archive({ workspaceId, ruleId: rule.id }))}
+          {rows.map((rule) =>
+            canManage && editingId === rule.id ? (
+              <Row key={rule.id}>
+                <Grow>
+                  <FormRow
+                    onSubmit={() => {
+                      if (!canSaveEdit) return;
+                      void attempt(async () => {
+                        await update({
+                          workspaceId,
+                          ruleId: rule.id,
+                          patch: {
+                            trigger: editTrigger,
+                            repoLinkId: editRepoLinkId === "" ? null : editRepoLinkId,
+                            targetBranchGlob: editGlob === "" ? null : editGlob,
+                            action:
+                              editActionKind === "no_action"
+                                ? { kind: "no_action" }
+                                : { kind: "set_status", statusId: editStatusId },
+                          },
+                        });
+                        setEditingId(null);
+                      });
+                    }}
                   >
-                    Archive
-                  </Button>
-                </Actions>
-              ) : (
-                <Muted>{rule.enabled ? "Enabled" : "Disabled"}</Muted>
-              )}
-            </Row>
-          ))}
+                    <Field>
+                      <FieldLabel htmlFor={`edit-trigger-${rule.id}`}>Edit when</FieldLabel>
+                      <NativeSelect
+                        id={`edit-trigger-${rule.id}`}
+                        value={editTrigger}
+                        onChange={(event) => setEditTrigger(event.target.value as Trigger)}
+                      >
+                        {TRIGGERS.map((value) => (
+                          <option key={value} value={value}>
+                            {TRIGGER_LABEL[value]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`edit-repo-${rule.id}`}>Edit repository</FieldLabel>
+                      <NativeSelect
+                        id={`edit-repo-${rule.id}`}
+                        value={editRepoLinkId}
+                        onChange={(event) => setEditRepoLinkId(event.target.value)}
+                      >
+                        <option value="">Any linked repository</option>
+                        {links.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.repoFullName}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`edit-glob-${rule.id}`}>
+                        Edit base branch (optional)
+                      </FieldLabel>
+                      <Input
+                        id={`edit-glob-${rule.id}`}
+                        value={editGlob}
+                        placeholder="main or release/*"
+                        aria-invalid={editGlobProblem !== null}
+                        onChange={(event) => setEditGlob(event.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`edit-action-${rule.id}`}>Edit then</FieldLabel>
+                      <NativeSelect
+                        id={`edit-action-${rule.id}`}
+                        value={editActionKind}
+                        onChange={(event) =>
+                          setEditActionKind(event.target.value as "set_status" | "no_action")
+                        }
+                      >
+                        <option value="set_status">Set status</option>
+                        <option value="no_action">No action</option>
+                      </NativeSelect>
+                    </Field>
+                    {editActionKind === "set_status" ? (
+                      <Field>
+                        <FieldLabel htmlFor={`edit-status-${rule.id}`}>Edit status</FieldLabel>
+                        <NativeSelect
+                          id={`edit-status-${rule.id}`}
+                          value={editStatusId}
+                          onChange={(event) => setEditStatusId(event.target.value)}
+                        >
+                          <option value="">Select a status</option>
+                          {teamStatuses.map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {row.name}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </Field>
+                    ) : null}
+                    <Button type="submit" size="sm" disabled={!canSaveEdit}>
+                      Save rule
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setEditingId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </FormRow>
+                  {editGlobProblem === null ? null : <Muted>{editGlobProblem}</Muted>}
+                </Grow>
+              </Row>
+            ) : (
+              <Row key={rule.id}>
+                <Grow>
+                  {TRIGGER_LABEL[rule.trigger]}
+                  <Muted>
+                    {repoName(rule.repoLinkId)}
+                    {rule.targetBranchGlob === null
+                      ? ""
+                      : ` · base branch ${rule.targetBranchGlob}`}
+                  </Muted>
+                </Grow>
+                <Chip>
+                  {rule.action.kind === "no_action"
+                    ? "No action"
+                    : `Set status: ${statusName(rule.action.statusId)}`}
+                </Chip>
+                {canManage ? (
+                  <Actions>
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={`Enable ${TRIGGER_LABEL[rule.trigger]}`}
+                        checked={rule.enabled}
+                        onChange={(event) =>
+                          void attempt(() =>
+                            update({
+                              workspaceId,
+                              ruleId: rule.id,
+                              patch: { enabled: event.target.checked },
+                            }),
+                          )
+                        }
+                      />{" "}
+                      Enabled
+                    </label>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Edit rule ${TRIGGER_LABEL[rule.trigger]}`}
+                      onClick={() => startEdit(rule)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Archive rule ${TRIGGER_LABEL[rule.trigger]}`}
+                      onClick={() => void attempt(() => archive({ workspaceId, ruleId: rule.id }))}
+                    >
+                      Archive
+                    </Button>
+                  </Actions>
+                ) : (
+                  <Muted>{rule.enabled ? "Enabled" : "Disabled"}</Muted>
+                )}
+              </Row>
+            ),
+          )}
         </List>
       )}
 

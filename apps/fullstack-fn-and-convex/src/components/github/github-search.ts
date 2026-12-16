@@ -20,6 +20,8 @@ const ERROR_COPY: Record<string, string> = {
   encryption_unavailable: "This deployment cannot store the App's credentials safely.",
   oauth_exchange_failed: "GitHub did not accept the sign-in. Start again.",
   installation_not_accessible: "Your GitHub account cannot access that installation.",
+  org_admin_required:
+    "You must be an active administrator of that GitHub organization to connect it.",
   installation_unavailable: "GitHub did not report that installation. Start again.",
   setup_action_unsupported:
     "The installation is waiting for an organization owner to approve the request.",

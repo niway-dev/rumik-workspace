@@ -162,6 +162,47 @@ describe("team GitHub settings (AC15)", () => {
     );
   });
 
+  it("edits a rule in place, validates its glob, and lets you clear filters or cancel", async () => {
+    const user = userEvent.setup();
+    render(<TeamGitHubSection {...base} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Edit rule Every closing pull request is merged" }),
+    );
+    const globInput = screen.getByLabelText("Edit base branch (optional)");
+    expect(globInput).toHaveValue("release/*");
+    await user.clear(globInput);
+    await user.type(globInput, "bad glob");
+    expect(screen.getByText(/cannot hold whitespace/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+
+    await user.clear(globInput);
+    await user.selectOptions(screen.getByLabelText("Edit when"), "any_in_review");
+    await user.selectOptions(screen.getByLabelText("Edit repository"), "");
+    await user.selectOptions(screen.getByLabelText("Edit then"), "set_status");
+    await user.selectOptions(screen.getByLabelText("Edit status"), "s-doing");
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+
+    await waitFor(() =>
+      expect(calls("github:updateRule")[0]).toEqual([
+        {
+          workspaceId: "w1",
+          ruleId: "r2",
+          patch: {
+            trigger: "any_in_review",
+            repoLinkId: null,
+            targetBranchGlob: null,
+            action: { kind: "set_status", statusId: "s-doing" },
+          },
+        },
+      ]),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Edit rule A pull request is open" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(calls("github:updateRule")).toHaveLength(1);
+  });
+
   it("adds a rule with a repo filter, a valid glob and an active status", async () => {
     const user = userEvent.setup();
     render(<TeamGitHubSection {...base} />);
