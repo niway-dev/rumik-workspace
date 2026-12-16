@@ -23,6 +23,7 @@ export type EditorCommandId =
   | "quote"
   | "divider"
   | "code-block"
+  | "terminal"
   | "table"
   | "callout"
   | "link-document"
@@ -139,6 +140,15 @@ const CATALOG: readonly EditorCommandItem[] = [
     description: "Monospaced code",
     aliases: ["code", "snippet", "pre"],
     syntax: "```",
+    kind: "block",
+  },
+  {
+    id: "terminal",
+    group: "blocks",
+    label: "Terminal",
+    description: "Shell commands to copy and run",
+    aliases: ["bash", "shell", "sh", "cli", "console", "command"],
+    syntax: "```bash",
     kind: "block",
   },
   {
@@ -286,6 +296,8 @@ function isValidHere(editor: Editor, id: EditorCommandId): boolean {
       return !inTable && can.setHorizontalRule();
     case "code-block":
       return !editor.isActive("codeBlock") && can.setCodeBlock();
+    case "terminal":
+      return !editor.isActive("codeBlock") && can.setCodeBlock({ language: TERMINAL_LANGUAGE });
     case "table":
       return (
         !inTable &&
@@ -364,6 +376,8 @@ export function filterCommands(
   return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(({ item }) => item);
 }
 
+/** The fence language `/terminal` writes: a shell snippet, copied with the block header. */
+const TERMINAL_LANGUAGE = "bash";
 const TABLE_OPTIONS = { rows: 3, cols: 3, withHeaderRow: true } as const;
 
 /**
@@ -435,6 +449,8 @@ function convert(start: EditorChain, id: EditorCommandId, range: DocRange): Edit
       return chain.setHorizontalRule();
     case "code-block":
       return chain.setCodeBlock();
+    case "terminal":
+      return chain.setCodeBlock({ language: TERMINAL_LANGUAGE });
     case "table":
       return chain.insertTable(TABLE_OPTIONS);
     case "callout":

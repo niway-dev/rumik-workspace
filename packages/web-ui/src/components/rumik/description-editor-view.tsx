@@ -21,6 +21,7 @@ import { Button } from "../ui/button";
 import { BlockControls } from "./docs/block-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
+import { CodeBlockSnippet } from "./docs/editor-code-block";
 import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
 import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
 import type { DocumentCreateResult, DocumentLinksPort } from "./docs/editor-document-links";
@@ -453,11 +454,12 @@ export function DescriptionEditorView({
   }, [editorMenus?.triggers, reference]);
 
   const editor = useEditor({
-    // The issue description stays the stock schema. Only the Docs page gets the typing rules,
-    // keyboard menu and trigger detection.
+    // The issue description stays the stock schema (plus the code block header, a view of the
+    // node). Only the Docs page gets the typing rules, keyboard menu and trigger detection.
     extensions: page
       ? [
           ...editorExtensions,
+          CodeBlockSnippet,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
           DocTagHighlights,
@@ -470,7 +472,7 @@ export function DescriptionEditorView({
               onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
           }),
         ]
-      : editorExtensions,
+      : [...editorExtensions, CodeBlockSnippet],
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
     content: EMPTY_DOC,

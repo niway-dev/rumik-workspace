@@ -35,6 +35,7 @@ import {
   Quote,
   Table,
   Type,
+  Terminal,
 } from "lucide-react";
 import {
   createElement,
@@ -379,6 +380,7 @@ const COMMAND_ICONS: Record<EditorCommandId, ComponentType<{ size?: number }>> =
   quote: Quote,
   divider: Minus,
   "code-block": Code,
+  terminal: Terminal,
   table: Table,
   callout: Info,
   "link-document": FileText,
