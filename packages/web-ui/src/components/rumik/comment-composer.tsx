@@ -1,7 +1,22 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type SyntheticEvent,
+} from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import {
+  filterSuggestions,
+  findTrigger,
+  insertSuggestion,
+  type CommentSuggestion,
+  type SuggestKind,
+} from "./comment-suggest";
 
 const styles = stylex.create({
   frame: {
@@ -68,6 +83,37 @@ const styles = stylex.create({
   },
   hint: { color: v5.ink3, fontSize: "11.5px", marginRight: "auto", paddingLeft: "4px" },
   reason: { color: v5.ink3, fontSize: "11.5px", margin: "6px 0 0" },
+  anchor: { position: "relative" },
+  popover: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line2,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.shadow,
+    boxSizing: "border-box",
+    left: 0,
+    listStyle: "none",
+    margin: "4px 0 0",
+    maxWidth: "320px",
+    minWidth: "200px",
+    padding: "4px",
+    position: "absolute",
+    top: "100%",
+    zIndex: 20,
+  },
+  option: {
+    backgroundColor: "transparent",
+    borderRadius: "6px",
+    color: v5.ink,
+    cursor: "pointer",
+    fontSize: "13px",
+    overflow: "hidden",
+    padding: "5px 8px",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  optionActive: { backgroundColor: v5.hov },
 });
 
 export type CommentComposerLabels = {
@@ -77,6 +123,9 @@ export type CommentComposerLabels = {
   code: string;
   list: string;
   cancel: string;
+  people: string;
+  documents: string;
+  tags: string;
 };
 
 export const DEFAULT_COMPOSER_LABELS: CommentComposerLabels = {
@@ -86,7 +135,13 @@ export const DEFAULT_COMPOSER_LABELS: CommentComposerLabels = {
   code: "Code",
   list: "List",
   cancel: "Cancel",
+  people: "People",
+  documents: "Documents",
+  tags: "Tags",
 };
+
+/** What `@`, `[[` and `#` can insert. A missing list turns its trigger off. */
+export type CommentSuggestions = Partial<Record<SuggestKind, readonly CommentSuggestion[]>>;
 
 export type CommentComposerProps = {
   value: string;
@@ -104,6 +159,7 @@ export type CommentComposerProps = {
   /** Why submit is off when the cause is not obvious; announced politely under the box. */
   reason?: string | null;
   autoFocus?: boolean;
+  suggestions?: CommentSuggestions;
   labels?: Partial<CommentComposerLabels>;
 };
 
@@ -151,12 +207,18 @@ export function CommentComposer({
   submitDisabled,
   reason = null,
   autoFocus = false,
+  suggestions,
   labels,
 }: CommentComposerProps) {
   const text = { ...DEFAULT_COMPOSER_LABELS, ...labels };
   const reasonId = useId();
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const listId = useId();
   const [focused, setFocused] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  // The trigger Esc closed: it stays closed until the trigger text changes.
+  const [dismissed, setDismissed] = useState<string | null>(null);
   // The selection to restore after a toolbar edit re-renders the controlled box.
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
 
@@ -166,6 +228,28 @@ export function CommentComposer({
     pendingSelection.current = null;
     box.current.setSelectionRange(selection.start, selection.end);
   }, [value]);
+
+  const trigger = focused ? findTrigger(value, caret) : null;
+  const source = trigger === null ? undefined : suggestions?.[trigger.kind];
+  const items =
+    trigger === null || source === undefined ? [] : filterSuggestions(source, trigger.query);
+  const triggerKey = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
+  const open = trigger !== null && items.length > 0 && dismissed !== triggerKey;
+  const current = open ? Math.min(active, items.length - 1) : 0;
+
+  const pick = (item: CommentSuggestion) => {
+    const element = box.current;
+    if (trigger === null || element === null) return;
+    const result = insertSuggestion(value, element.selectionStart, trigger, item);
+    pendingSelection.current = { start: result.caret, end: result.caret };
+    onChange(result.value);
+    setCaret(result.caret);
+    element.focus();
+  };
+
+  const track = (event: SyntheticEvent<HTMLTextAreaElement>) => {
+    setCaret(event.currentTarget.selectionStart);
+  };
 
   const apply = (edit: (current: string, start: number, end: number) => Edit) => {
     const element = box.current;
@@ -181,6 +265,26 @@ export function CommentComposer({
       event.preventDefault();
       if (!submitDisabled) onSubmit();
       return;
+    }
+    if (open) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+        setActive((current + step) % items.length);
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        const item = items[current];
+        if (item !== undefined) pick(item);
+        return;
+      }
+      if (event.key === "Escape") {
+        // Esc closes the popover and keeps the typed text and the focus.
+        event.preventDefault();
+        setDismissed(triggerKey);
+        return;
+      }
     }
     if (event.key !== "Escape") return;
     // The box owns this Esc: it must not also close the peek over an unsent comment.
@@ -203,8 +307,17 @@ export function CommentComposer({
     </button>
   );
 
+  const heading =
+    trigger === null
+      ? ""
+      : trigger.kind === "person"
+        ? text.people
+        : trigger.kind === "document"
+          ? text.documents
+          : text.tags;
+
   return (
-    <div>
+    <div {...stylex.props(styles.anchor)}>
       <div
         {...stylex.props(styles.frame)}
         onFocus={() => setFocused(true)}
@@ -229,7 +342,15 @@ export function CommentComposer({
           autoFocus={autoFocus}
           rows={3}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          aria-haspopup={suggestions === undefined ? undefined : "listbox"}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={open ? `${listId}-option-${current}` : undefined}
+          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+            setCaret(event.target.selectionStart);
+            setActive(0);
+            onChange(event.target.value);
+          }}
+          onSelect={track}
           onKeyDown={onKeyDown}
           {...stylex.props(styles.textarea)}
         />
@@ -245,11 +366,28 @@ export function CommentComposer({
           </Button>
         </div>
       </div>
-      {reason === null ? null : (
-        <p id={reasonId} role="status" {...stylex.props(styles.reason)}>
-          {reason}
-        </p>
-      )}
+      {open ? (
+        <ul id={listId} role="listbox" aria-label={heading} {...stylex.props(styles.popover)}>
+          {items.map((item, index) => (
+            <li
+              key={item.id}
+              id={`${listId}-option-${index}`}
+              role="option"
+              aria-selected={index === current}
+              // Keep the caret in the box so the pick can read the selection.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(item)}
+              {...stylex.props(styles.option, index === current && styles.optionActive)}
+            >
+              {item.label}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {/* Always mounted, so a reason that appears (the connection drops) is announced. */}
+      <p id={reasonId} aria-live="polite" {...stylex.props(reason === null ? null : styles.reason)}>
+        {reason}
+      </p>
     </div>
   );
 }

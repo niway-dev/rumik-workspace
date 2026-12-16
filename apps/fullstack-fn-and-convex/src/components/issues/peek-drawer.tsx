@@ -513,6 +513,8 @@ function PeekBody({
         workspaceId={workspaceId}
         issueId={issue.id}
         members={members}
+        labels={labels}
+        documents={specCandidates}
         readOnly={readOnly}
       />
 

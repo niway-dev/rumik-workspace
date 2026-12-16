@@ -8,14 +8,18 @@ import { CommentsView } from "@rumik/web-ui";
 
 import { errorMessage } from "@/lib/convex-errors";
 import { formatRelative } from "@/lib/format-relative";
-import { memberName, type MemberRow } from "@/lib/issue-board";
+import { memberName, type LabelRow, type MemberRow } from "@/lib/issue-board";
 
 type Props = {
   workspaceId: string;
   issueId: string;
   members: MemberRow[];
+  /** The labels `#` offers. */
+  labels?: LabelRow[];
   /** An admin outside the team reads the comments and cannot add one. */
   readOnly?: boolean;
+  /** The documents `[[` offers: the ones the issue's whole team can read. */
+  documents?: { id: string; title: string }[];
 };
 
 /** A member by display name; an agent, the integration or the system by what it is. */
@@ -29,7 +33,14 @@ function authorName(author: { kind: string; id: string }, members: MemberRow[]):
  * `CommentsView`: it reads the live query and sends through `addComment`. Comments are live
  * mutations, so when the send fails (offline included) the typed text stays in the box.
  */
-export function CommentList({ workspaceId, issueId, members, readOnly = false }: Props) {
+export function CommentList({
+  workspaceId,
+  issueId,
+  members,
+  labels = [],
+  readOnly = false,
+  documents = [],
+}: Props) {
   const comments = useQuery(
     convexQuery(api.comments.listComments, { workspaceId, rootKind: "issue", rootId: issueId }),
   );
@@ -47,6 +58,11 @@ export function CommentList({ workspaceId, issueId, members, readOnly = false }:
         body: comment.body,
       }))}
       readOnly={readOnly}
+      people={members
+        .filter((member) => member.status === "active")
+        .map((member) => ({ id: member.memberId, label: member.displayName }))}
+      documents={documents.map((doc) => ({ id: doc.id, label: doc.title }))}
+      tags={labels.map((label) => ({ id: label.id, label: label.name }))}
       newId={newLogicalId}
       onSend={async (body, operationId) => {
         try {

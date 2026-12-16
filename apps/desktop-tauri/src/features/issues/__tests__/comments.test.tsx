@@ -117,14 +117,15 @@ describe("comments in the peek (desktop)", () => {
     expect(within(peek).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("disables the composer with a reason while offline", async () => {
+  it("keeps the box editable but disables Send with a reason while offline", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
     await renderShell({ status: { state: "offline" }, mutation, comments: [comment("c1")] });
     const peek = await openPeek(user);
 
     const box = await within(peek).findByRole("textbox", { name: "Add a comment" });
-    expect(box).toBeDisabled();
+    // The box stays editable so the typed text is not lost; only Send is off.
+    expect(box).toBeEnabled();
     expect(within(peek).getByText("You're offline. Comments need a connection.")).toBeVisible();
     expect(within(peek).getByRole("button", { name: "Comment" })).toBeDisabled();
     expect(mutation).not.toHaveBeenCalled();

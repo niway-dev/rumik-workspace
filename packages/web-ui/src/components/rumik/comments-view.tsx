@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { CommentComposer } from "./comment-composer";
+import { CommentMarkdown } from "./comment-markdown";
+import type { CommentSuggestion } from "./comment-suggest";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -23,7 +25,7 @@ const styles = stylex.create({
   },
   meta: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
-  text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0", whiteSpace: "pre-wrap" },
+  text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
   readOnlyNote: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
@@ -68,6 +70,12 @@ export type CommentsViewProps = {
   readOnly?: boolean;
   /** When set, Send is off and this reason shows under the box and is announced (the desktop offline). The typed text stays. */
   disabledReason?: string | null;
+  /** `@` offers these people; a mention in a body shows the current name. Omit to turn `@` off. */
+  people?: readonly CommentSuggestion[];
+  /** `[[` offers these documents. Omit to turn `[[` off. */
+  documents?: readonly CommentSuggestion[];
+  /** `#` offers these tags. Omit to turn `#` off. */
+  tags?: readonly CommentSuggestion[];
   labels?: Partial<CommentsViewLabels>;
 };
 
@@ -81,6 +89,9 @@ export function CommentsView({
   newId,
   readOnly = false,
   disabledReason = null,
+  people,
+  documents,
+  tags,
   labels,
 }: CommentsViewProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
@@ -125,7 +136,9 @@ export function CommentsView({
             {comment.deleted ? (
               <p {...stylex.props(styles.text, styles.deleted)}>{text.deleted}</p>
             ) : (
-              <p {...stylex.props(styles.text)}>{comment.body}</p>
+              <div {...stylex.props(styles.text)}>
+                <CommentMarkdown body={comment.body} people={people} />
+              </div>
             )}
           </li>
         ))}
@@ -143,6 +156,7 @@ export function CommentsView({
           submitLabel={text.send}
           submitDisabled={disabled || draft.trim() === "" || sending}
           reason={disabled ? (disabledReason ?? null) : null}
+          suggestions={{ person: people, document: documents, tag: tags }}
         />
       )}
     </section>

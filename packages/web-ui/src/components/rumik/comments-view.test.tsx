@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { CommentsView, type CommentsViewProps, type CommentViewItem } from "./comments-view";
@@ -139,8 +139,8 @@ describe("CommentsView", () => {
     await user.type(box, "draft while offline");
     expect(box).toHaveValue("draft while offline");
     expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
-    const reason = screen.getByRole("status");
-    expect(reason).toHaveTextContent("You are offline");
+    const reason = screen.getByText("You are offline");
+    expect(reason).toHaveAttribute("aria-live", "polite");
     expect(box).toHaveAttribute("aria-describedby", reason.id);
     await user.keyboard("{Control>}{Enter}{/Control}");
     expect(onSend).not.toHaveBeenCalled();
@@ -152,5 +152,95 @@ describe("CommentsView", () => {
     expect(screen.queryByLabelText("Add a comment")).not.toBeInTheDocument();
     expect(screen.getByText("Looks good")).toBeInTheDocument();
     expect(screen.getByText("You can read comments here but not add one.")).toBeInTheDocument();
+  });
+
+  describe("triggers and Markdown", () => {
+    const people = [
+      { id: "m-ana", label: "Ana Ruiz" },
+      { id: "m-bo", label: "Bo Chan" },
+    ];
+    const documents = [{ id: "d1", label: "Launch spec" }];
+    const tags = [{ id: "t1", label: "bug" }];
+
+    it("offers Ana Ruiz for @An and Enter inserts the mention into the sent text", async () => {
+      const user = userEvent.setup();
+      const { onSend } = setup({ people, documents, tags });
+      const box = screen.getByLabelText("Add a comment");
+      await user.type(box, "hi @An");
+      const list = screen.getByRole("listbox", { name: "People" });
+      expect(within(list).getByRole("option", { name: "Ana Ruiz" })).toBeInTheDocument();
+      // "Chan" also contains "an", but a prefix match comes first.
+      expect(within(list).getAllByRole("option")[0]).toHaveTextContent("Ana Ruiz");
+      await user.keyboard("{Enter}");
+      expect(box).toHaveValue("hi [@Ana Ruiz](rumik-member:m-ana) ");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(onSend).toHaveBeenCalledWith("hi [@Ana Ruiz](rumik-member:m-ana)", "op-1");
+    });
+
+    it("moves with the arrow keys and picks with Tab", async () => {
+      const user = userEvent.setup();
+      setup({ people });
+      const box = screen.getByLabelText("Add a comment");
+      await user.type(box, "@");
+      await user.keyboard("a");
+      expect(screen.getAllByRole("option")).toHaveLength(2);
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Bo Chan");
+      expect(box).toHaveAttribute("aria-activedescendant", expect.stringContaining("option"));
+      await user.keyboard("{Tab}");
+      expect(box).toHaveValue("[@Bo Chan](rumik-member:m-bo) ");
+    });
+
+    it("offers documents after [[ and tags after #", async () => {
+      const user = userEvent.setup();
+      setup({ people, documents, tags });
+      const box = screen.getByLabelText("Add a comment");
+      // user-event reads "[" as a key descriptor: "[[" types one literal bracket.
+      await user.type(box, "see [[[[Lau");
+      await user.click(screen.getByRole("option", { name: "Launch spec" }));
+      expect(box).toHaveValue("see [[Launch spec]] ");
+      await user.type(box, "#bu");
+      expect(screen.getByRole("listbox", { name: "Tags" })).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+      expect(box).toHaveValue("see [[Launch spec]] #bug ");
+    });
+
+    it("closes the popover with Esc and keeps the text and the focus", async () => {
+      const user = userEvent.setup();
+      setup({ people });
+      const box = screen.getByLabelText("Add a comment");
+      await user.type(box, "@An");
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(box).toHaveValue("@An");
+      expect(box).toHaveFocus();
+    });
+
+    it("does not offer anything when no list has a match", async () => {
+      const user = userEvent.setup();
+      setup({ people });
+      await user.type(screen.getByLabelText("Add a comment"), "@zzz");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("renders the comment bodies as safe Markdown with mention chips", () => {
+      const { container } = render(
+        <CommentsView
+          comments={[
+            comment({
+              body: "**hi** [@Ana R.](rumik-member:m-ana) <script>x()</script>",
+            }),
+          ]}
+          people={people}
+          onSend={async () => {}}
+          newId={() => "op"}
+        />,
+      );
+      expect(container.querySelector("strong")).toHaveTextContent("hi");
+      expect(container.querySelector('[data-mention="person"]')).toHaveTextContent("@Ana Ruiz");
+      expect(container.querySelector("script")).toBeNull();
+      expect(container.textContent).toContain("<script>x()</script>");
+    });
   });
 });

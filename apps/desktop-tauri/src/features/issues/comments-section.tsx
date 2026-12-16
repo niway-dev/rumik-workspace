@@ -26,10 +26,16 @@ export function CommentsSection({
   workspaceId,
   issueId,
   members,
+  labels,
+  documents,
 }: {
   workspaceId: string | null;
   issueId: string;
   members: { memberId: string; displayName: string }[];
+  /** The labels `#` offers. */
+  labels: { id: string; name: string }[];
+  /** The documents `[[` offers: the ones the issue's whole team can read. */
+  documents: { id: string; title: string }[];
 }) {
   const t = useTranslations("comments");
   const format = useFormatter();
@@ -73,6 +79,9 @@ export function CommentsSection({
           body: comment.body,
         }))}
         newId={newLogicalId}
+        people={members.map((member) => ({ id: member.memberId, label: member.displayName }))}
+        documents={documents.map((doc) => ({ id: doc.id, label: doc.title }))}
+        tags={labels.map((label) => ({ id: label.id, label: label.name }))}
         disabledReason={!online ? t("offline") : workspaceId === null ? t("noWorkspace") : null}
         labels={{
           title: t("title"),
