@@ -21,6 +21,7 @@
     "**/convex/_generated/**",
     "docs/design/v5/canvas/**",
     "docs/design/v6/canvas/**",
+    "docs/design/v7/artifact.html",
     "docs/design/landing-v1/canvas/**"
   ]
 }
