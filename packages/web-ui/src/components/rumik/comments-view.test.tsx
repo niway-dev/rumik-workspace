@@ -79,12 +79,26 @@ describe("CommentsView", () => {
     await waitFor(() => expect(box).toHaveValue("first and more"));
   });
 
-  it("sends on Ctrl+Enter", async () => {
+  it("sends on Ctrl+Enter and on Cmd+Enter", async () => {
     const user = userEvent.setup();
     const { onSend } = setup();
-    await user.type(screen.getByLabelText("Add a comment"), "quick");
+    const box = screen.getByLabelText("Add a comment");
+    await user.type(box, "quick");
     await user.keyboard("{Control>}{Enter}{/Control}");
-    expect(onSend).toHaveBeenCalledWith("quick", "op-1");
+    expect(onSend).toHaveBeenLastCalledWith("quick", "op-1");
+    await user.type(box, "slow");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(onSend).toHaveBeenLastCalledWith("slow", "op-2");
+  });
+
+  it("lets a member write and send with the keyboard alone", async () => {
+    const user = userEvent.setup();
+    const { onSend } = setup();
+    await user.tab();
+    expect(screen.getByLabelText("Add a comment")).toHaveFocus();
+    await user.keyboard("by keyboard");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSend).toHaveBeenCalledWith("by keyboard", "op-1");
   });
 
   it("blurs the box on Escape", async () => {
@@ -97,19 +111,46 @@ describe("CommentsView", () => {
     expect(box).not.toHaveFocus();
   });
 
-  it("disables the composer and shows the reason", async () => {
+  it("shows the formatting toolbar only while the composer has focus", async () => {
     const user = userEvent.setup();
-    const { onSend } = setup({ disabledReason: "You are offline" });
-    expect(screen.getByLabelText("Add a comment")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
-    expect(screen.getByText("You are offline")).toBeInTheDocument();
-    await user.keyboard("{Control>}{Enter}{/Control}");
-    expect(onSend).not.toHaveBeenCalled();
+    setup();
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Add a comment"));
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).not.toBeInTheDocument();
   });
 
-  it("hides the composer when read only", () => {
+  it("wraps the selection in bold from the toolbar and keeps the focus in the box", async () => {
+    const user = userEvent.setup();
+    setup();
+    const box = screen.getByLabelText("Add a comment");
+    await user.type(box, "hello");
+    await user.keyboard("{Control>}a{/Control}");
+    await user.click(screen.getByRole("button", { name: "Bold" }));
+    expect(box).toHaveValue("**hello**");
+    expect(box).toHaveFocus();
+  });
+
+  it("keeps the typed text offline, disables Send and announces why", async () => {
+    const user = userEvent.setup();
+    const { onSend } = setup({ disabledReason: "You are offline" });
+    const box = screen.getByLabelText("Add a comment");
+    await user.type(box, "draft while offline");
+    expect(box).toHaveValue("draft while offline");
+    expect(screen.getByRole("button", { name: "Comment" })).toBeDisabled();
+    const reason = screen.getByRole("status");
+    expect(reason).toHaveTextContent("You are offline");
+    expect(box).toHaveAttribute("aria-describedby", reason.id);
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box).toHaveValue("draft while offline");
+  });
+
+  it("hides the composer when read only and says so", () => {
     setup({ readOnly: true });
     expect(screen.queryByLabelText("Add a comment")).not.toBeInTheDocument();
     expect(screen.getByText("Looks good")).toBeInTheDocument();
+    expect(screen.getByText("You can read comments here but not add one.")).toBeInTheDocument();
   });
 });

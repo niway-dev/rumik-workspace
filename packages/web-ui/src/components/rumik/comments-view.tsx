@@ -1,8 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
+import { CommentComposer } from "./comment-composer";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -26,10 +25,7 @@ const styles = stylex.create({
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
   text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0", whiteSpace: "pre-wrap" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
-  composer: { display: "flex", flexDirection: "column", gap: "6px" },
-  actions: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "flex-end" },
-  hint: { color: v5.ink3, fontSize: "11.5px", marginRight: "auto" },
-  reason: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  readOnlyNote: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
 
 /** One comment as the view shows it; the caller formats the author and the time. */
@@ -49,6 +45,7 @@ export type CommentsViewLabels = {
   send: string;
   deleted: string;
   edited: string;
+  readOnly: string;
 };
 
 const DEFAULT_LABELS: CommentsViewLabels = {
@@ -58,6 +55,7 @@ const DEFAULT_LABELS: CommentsViewLabels = {
   send: "Comment",
   deleted: "This comment was deleted.",
   edited: "edited",
+  readOnly: "You can read comments here but not add one.",
 };
 
 export type CommentsViewProps = {
@@ -68,7 +66,7 @@ export type CommentsViewProps = {
   newId(): string;
   /** An admin outside the team reads the comments and cannot add one. */
   readOnly?: boolean;
-  /** When set the composer is disabled and this reason shows under it (the desktop offline). */
+  /** When set, Send is off and this reason shows under the box and is announced (the desktop offline). The typed text stays. */
   disabledReason?: string | null;
   labels?: Partial<CommentsViewLabels>;
 };
@@ -113,21 +111,6 @@ export function CommentsView({
     }
   };
 
-  // One document listener for the life of the view; it always calls the latest `send`.
-  const latestSend = useRef(send);
-  latestSend.current = send;
-  const composer = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
-      if (event.target !== composer.current) return;
-      event.preventDefault();
-      void latestSend.current();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
     <section {...stylex.props(styles.section)}>
       <h2 {...stylex.props(styles.title)}>{text.title}</h2>
@@ -147,35 +130,20 @@ export function CommentsView({
           </li>
         ))}
       </ul>
-      {readOnly ? null : (
-        <div {...stylex.props(styles.composer)}>
-          <Textarea
-            ref={composer}
-            aria-label={text.placeholder}
-            placeholder={text.placeholder}
-            rows={3}
-            value={draft}
-            disabled={disabled}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              // Esc leaves the box instead of closing the peek over an unsent comment.
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.currentTarget.blur();
-            }}
-          />
-          <div {...stylex.props(styles.actions)}>
-            <span {...stylex.props(styles.hint)}>{text.hint}</span>
-            <Button
-              size="sm"
-              disabled={disabled || draft.trim() === "" || sending}
-              onClick={() => void send()}
-            >
-              {text.send}
-            </Button>
-          </div>
-          {disabled ? <p {...stylex.props(styles.reason)}>{disabledReason}</p> : null}
-        </div>
+      {readOnly ? (
+        <p {...stylex.props(styles.readOnlyNote)}>{text.readOnly}</p>
+      ) : (
+        <CommentComposer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => void send()}
+          ariaLabel={text.placeholder}
+          placeholder={text.placeholder}
+          hint={text.hint}
+          submitLabel={text.send}
+          submitDisabled={disabled || draft.trim() === "" || sending}
+          reason={disabled ? (disabledReason ?? null) : null}
+        />
       )}
     </section>
   );
