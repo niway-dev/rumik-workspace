@@ -42,10 +42,10 @@ export function matchBranchGlob(pattern: string, branch: string): boolean {
   }
 
   // reachable[j] = the tokens consumed so far can have consumed exactly the first j characters.
-  let reachable = new Array<boolean>(branch.length + 1).fill(false);
+  let reachable = Array.from({ length: branch.length + 1 }, () => false);
   reachable[0] = true;
   for (const token of tokens) {
-    const next = new Array<boolean>(branch.length + 1).fill(false);
+    const next = Array.from({ length: branch.length + 1 }, () => false);
     if (token.kind === "star" || token.kind === "globstar") {
       // Zero characters, or one more character while the run is still allowed.
       for (let j = 0; j <= branch.length; j++) {
