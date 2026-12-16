@@ -264,6 +264,16 @@ export type RawLookups = {
     rootId: string,
     workspaceId: string,
   ): Promise<{ kind: "absent" } | { kind: "foreign" } | { kind: "own"; scopeKey: string }>;
+  /**
+   * The doc with this logical id, as seen from the caller's workspace: `absent` when none has the
+   * id, `foreign` when it belongs to another workspace (nothing else about it leaves here), else
+   * whether the caller may change its body (scope rule or an `edit` grant) and whether it is archived.
+   */
+  docRoot(
+    rootId: string,
+  ): Promise<
+    { kind: "absent" } | { kind: "foreign" } | { kind: "own"; writable: boolean; archived: boolean }
+  >;
   /** Convex's own record of an uploaded file (`_storage`), or `null` when there is none. */
   storageFile(
     storageId: Id<"_storage">,
@@ -407,7 +417,7 @@ export async function buildAgentCtx(
 }
 
 /** The raw-database lookups of `RawLookups`, over the call's unwrapped reader. */
-function rawLookups(db: DatabaseReader): RawLookups {
+function rawLookups(db: DatabaseReader, access: Access): RawLookups {
   return {
     issueScope: async (rootId, workspaceId) => {
       const row = await db
@@ -418,6 +428,19 @@ function rawLookups(db: DatabaseReader): RawLookups {
       return row.workspaceId === workspaceId
         ? { kind: "own", scopeKey: row.scopeKey }
         : { kind: "foreign" };
+    },
+    docRoot: async (rootId) => {
+      const row = await db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", rootId))
+        .first();
+      if (row === null) return { kind: "absent" };
+      if (row.workspaceId !== access.workspaceId) return { kind: "foreign" };
+      return {
+        kind: "own",
+        writable: await canWriteDoc(db, access, row),
+        archived: row.archivedAt !== undefined,
+      };
     },
     storageFile: async (storageId) => {
       const file = await db.system.get(storageId);
@@ -448,7 +471,7 @@ function wrapCtx(
       access,
       db: wrapDatabaseWriter(access, db, toRules(policy, db), deny),
       sys: {
-        ...rawLookups(db),
+        ...rawLookups(db, access),
         db: sysDb,
         appendOperation: (op) =>
           appendOperationWith(sysDb, access.workspaceId, access.actor, {
@@ -562,7 +585,7 @@ function wrapCtx(
     access,
     db: wrapDatabaseReader(access, ctx.db, toRules(policy, ctx.db), deny),
     sys: {
-      ...rawLookups(ctx.db),
+      ...rawLookups(ctx.db, access),
       db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny),
     },
   };

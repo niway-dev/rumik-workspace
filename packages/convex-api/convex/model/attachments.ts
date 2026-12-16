@@ -30,14 +30,19 @@ export type AttachmentWriteCtx = {
   sys: RawLookups & { db: Writer };
 };
 
-/** The issue an upload is for: the logical id minted when the composer opened, and its team. */
-export type UploadTarget = { teamId: string; rootKind: "issue" | "doc"; rootId: string };
+/**
+ * What an upload is for: the logical id of the issue (minted when the composer opened) or of the
+ * doc, and for an issue the team it will be filed in (a doc always exists, so it has none).
+ */
+export type UploadTarget = { teamId?: string; rootKind: "issue" | "doc"; rootId: string };
 
 /**
  * Who may upload against a root. An existing issue needs write access to it; an absent one (the
- * composer has not created it yet) needs write access to `teamId`. Existence is read through the
- * raw database (`issueScope`): through the guarded one an unreadable issue of another team looks
- * absent, which would let any member upload against it. Agents never upload (layer 8b).
+ * composer has not created it yet) needs write access to `teamId`. A doc must exist, not be
+ * archived, and be one the caller may edit (its scope's write rule or an `edit` grant). Existence
+ * is read through the raw database (`issueScope`, `docRoot`): through the guarded one an
+ * unreadable root of another team looks absent, which would let any member upload against it.
+ * Agents never upload (layer 8b).
  */
 export async function requireUploadAccess(
   ctx: { sys: RawLookups },
@@ -45,15 +50,20 @@ export async function requireUploadAccess(
   input: UploadTarget,
 ): Promise<void> {
   requireMemberActor(access);
-  if (input.rootKind !== "issue") {
-    throw appError("VALIDATION", "Only issues take attachments", { field: "rootKind" });
-  }
   requireLogicalId(input.rootId, "rootId");
-  requireLogicalId(input.teamId, "teamId");
-  const root = await ctx.sys.issueScope(input.rootId, access.workspaceId);
-  // One message for every refusal, so it does not tell an issue of another team or workspace from
+  // One message for every refusal, so it does not tell a root of another team or workspace from
   // an id nobody holds.
   const forbidden = () => appError("FORBIDDEN", "No write access to this target");
+  if (input.rootKind === "doc") {
+    const doc = await ctx.sys.docRoot(input.rootId);
+    if (doc.kind !== "own" || doc.archived || !doc.writable) throw forbidden();
+    return;
+  }
+  if (input.teamId === undefined) {
+    throw appError("VALIDATION", "An issue upload needs its team", { field: "teamId" });
+  }
+  requireLogicalId(input.teamId, "teamId");
+  const root = await ctx.sys.issueScope(input.rootId, access.workspaceId);
   if (root.kind === "foreign") throw forbidden();
   const scope = root.kind === "own" ? root.scopeKey : scopeKey.team(input.teamId);
   if (!canWrite(access, scope)) throw forbidden();
@@ -82,12 +92,16 @@ export async function generateUploadUrl(
 }
 
 /** The attached rows and the caller's own pending rows of a root, as the guarded reader shows them. */
-async function liveCount(ctx: { db: Reader }, rootId: string): Promise<number> {
+async function liveCount(
+  ctx: { db: Reader },
+  rootKind: "issue" | "doc",
+  rootId: string,
+): Promise<number> {
   const rows = await ctx.db
     .query("attachments")
     .withIndex("by_root", (q) => q.eq("rootId", rootId))
     .collect();
-  return rows.filter((row) => row.state !== "orphaned").length;
+  return rows.filter((row) => row.rootKind === rootKind && row.state !== "orphaned").length;
 }
 
 export type FinalizeCheck =
@@ -109,7 +123,8 @@ export async function checkUpload(
   if (file === null) return { verdict: "missing" };
   if (await ctx.sys.storageReferenced(input.storageId)) return { verdict: "duplicate" };
   if (file.size > MAX_ATTACHMENT_BYTES) return { verdict: "tooLarge" };
-  if ((await liveCount(ctx, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT) return { verdict: "full" };
+  if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
+    return { verdict: "full" };
   return { verdict: "ok", size: file.size };
 }
 
@@ -155,7 +170,8 @@ export async function commitUpload(
     return { status: "refused", reason };
   };
   if (file.size > MAX_ATTACHMENT_BYTES) return await refuse("tooLarge");
-  if ((await liveCount(ctx, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT) return await refuse("full");
+  if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
+    return await refuse("full");
   const attachmentId = newLogicalId();
   await ctx.db.insert("attachments", {
     id: attachmentId,
@@ -231,18 +247,23 @@ export function collectImageSources(content: unknown): string[] {
   return found;
 }
 
+/** The start of the per-root cap message. */
+const holdsAtMost = (rootKind: "issue" | "doc"): string =>
+  `${rootKind === "doc" ? "A doc" : "An issue"} holds at most`;
+
 const notAvailable = () =>
-  appError("VALIDATION", "The description names an image that is not available", {
+  appError("VALIDATION", "The body names an image that is not available", {
     field: "content",
   });
 
 /**
  * Checks the images of a body and claims the attachments it names for its root. An image `src` must
- * be `attachment:<id>`, `https:` or `http:`; `data:` and anything else is `VALIDATION` (an issue body only). Each id must
- * be a `pending` row the actor uploaded for this root, or an `attached` or `orphaned` row of this
- * root (an orphan is attached again); a missing row, another member's pending row and a row of
- * another root all give the same `VALIDATION`, so the answer reveals nothing. A doc body may not
- * name an attachment until docs get them. Returns the ids the body references.
+ * be `attachment:<id>`, `https:` or `http:`; `data:` and anything else is `VALIDATION` (an issue
+ * body only). Each id must be a `pending` row the actor uploaded for this root, or an `attached` or
+ * `orphaned` row of this root (an orphan is attached again); a missing row, another member's
+ * pending row and a row of another root all give the same `VALIDATION`, so the answer reveals
+ * nothing. Returns the ids the body references. A live-edited doc is not saved through here: see
+ * `reconcileAttachments`.
  */
 export async function claimAttachments(
   ctx: { db: Writer },
@@ -263,15 +284,16 @@ export async function claimAttachments(
     }
   }
   if (ids.size === 0) return ids;
-  if (ref.rootKind !== "issue") {
-    throw appError("VALIDATION", "Documents do not take attachments yet", { field: "content" });
-  }
   // The body is the whole truth: once the caller drops the images it no longer names, exactly these
   // stay attached, so the cap is on the body, not on the rows that happen to be attached right now.
   if (ids.size > MAX_ATTACHMENTS_PER_ROOT) {
-    throw appError("VALIDATION", `An issue holds at most ${MAX_ATTACHMENTS_PER_ROOT} images`, {
-      field: "content",
-    });
+    throw appError(
+      "VALIDATION",
+      `${holdsAtMost(ref.rootKind)} ${MAX_ATTACHMENTS_PER_ROOT} images`,
+      {
+        field: "content",
+      },
+    );
   }
   const now = Date.now();
   for (const id of ids) {
@@ -299,22 +321,79 @@ export async function claimAttachments(
   return ids;
 }
 
-/** After a body save: rows attached to the root that the new body no longer names become `orphaned`. */
+/**
+ * After a body save: rows attached to the root that the new body no longer names become `orphaned`.
+ * A logical id is only unique within its table, so the root is `(workspaceId, rootKind, rootId)`:
+ * a row of another workspace or kind that happens to share the id is never touched.
+ */
 export async function orphanUnreferenced(
   ctx: { db: Writer },
-  rootId: string,
+  ref: { workspaceId: string; rootKind: "issue" | "doc"; rootId: string },
   referenced: ReadonlySet<string>,
 ): Promise<number> {
   const rows = await ctx.db
     .query("attachments")
-    .withIndex("by_root", (q) => q.eq("rootId", rootId))
+    .withIndex("by_root", (q) => q.eq("rootId", ref.rootId))
     .collect();
   const now = Date.now();
   let orphaned = 0;
   for (const row of rows) {
+    if (row.workspaceId !== ref.workspaceId || row.rootKind !== ref.rootKind) continue;
     if (row.state !== "attached" || referenced.has(row.id)) continue;
     await ctx.db.patch(row._id, { state: "orphaned", orphanedAt: now });
     orphaned += 1;
   }
   return orphaned;
+}
+
+/**
+ * The attachment ids a body names, silently skipping a `src` that is not an `attachment:<logical id>`.
+ */
+function namedAttachmentIds(content: unknown): Set<string> {
+  const ids = new Set<string>();
+  for (const src of collectImageSources(content)) {
+    if (!ATTACHMENT_SCHEME.test(src)) continue;
+    const id = src.replace(ATTACHMENT_SCHEME, "");
+    if (isLogicalId(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * The lenient twin of `claimAttachments` for a doc body written by live editing (`docsCollab`'s
+ * `materializeOt` and `flushOtSession`), where the writer is the session's last editor and not
+ * necessarily the member who uploaded the image, and a refusal must never lose the edits. It runs
+ * on the raw database: it attaches the `pending` or `orphaned` rows of THIS doc that the body names
+ * (any uploader, because uploading needed write access to the doc and the id is unguessable), up to
+ * the per-doc cap (rows already attached count first, so the extras stay unattached instead of
+ * pushing the doc over the limit), ignores a name that is not such a row, and orphans the doc's
+ * attached rows the body no longer names. Idempotent.
+ */
+export async function reconcileAttachments(
+  ctx: { db: Writer },
+  ref: { workspaceId: string; rootId: string },
+  content: unknown,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("attachments")
+    .withIndex("by_root", (q) => q.eq("rootId", ref.rootId))
+    .collect();
+  // Nothing was ever uploaded for this id: the common case costs one indexed read.
+  if (rows.length === 0) return;
+  const named = namedAttachmentIds(content);
+  const now = Date.now();
+  const referenced = new Set<string>();
+  const candidates = rows.filter(
+    (row) => row.workspaceId === ref.workspaceId && row.rootKind === "doc" && named.has(row.id),
+  );
+  // Attached rows first, so the cap never drops an image that is already part of the doc.
+  candidates.sort((a, b) => Number(b.state === "attached") - Number(a.state === "attached"));
+  for (const row of candidates) {
+    if (referenced.size >= MAX_ATTACHMENTS_PER_ROOT) break;
+    referenced.add(row.id);
+    if (row.state !== "attached") {
+      await ctx.db.patch(row._id, { state: "attached", attachedAt: now, orphanedAt: undefined });
+    }
+  }
+  await orphanUnreferenced(ctx, { ...ref, rootKind: "doc" }, referenced);
 }

@@ -54,7 +54,7 @@ export type ImageController = {
   inserted(): void;
   /** `+n` as `n` uploads start, `-1` as each one ends: overlapping batches add up. */
   busy(delta: number): void;
-  /** True for an attachment id that belongs to this editor's issue (it has, or had, a URL). */
+  /** True for an attachment id that belongs to this editor's issue or doc (it has, or had, a URL). */
   knows(attachmentId: string): boolean;
 };
 
@@ -209,7 +209,11 @@ const SAFE_LINK = /^https?:\/\//i;
  * is none (offline, loading, expired). Any other source stays a link, never fetched, so opening an
  * issue pings no third-party host. The stored node is the plain `image`, so Markdown is unchanged.
  */
-function AttachmentImageView({ node, selected }: NodeViewProps) {
+function AttachmentImageView({
+  node,
+  selected,
+  remote = "link",
+}: NodeViewProps & { remote?: "link" | "image" }) {
   const src = String(node.attrs.src ?? "");
   const alt = String(node.attrs.alt ?? "");
   const { urlFor } = useContext(ImageUrlsContext);
@@ -219,6 +223,14 @@ function AttachmentImageView({ node, selected }: NodeViewProps) {
     `rumik-md-image ${extra}${selected ? " rumik-md-image--selected" : ""}`;
 
   if (id === null) {
+    if (remote === "image" && SAFE_LINK.test(src)) {
+      // A doc page has always shown its web images as pictures; only an issue never fetches them.
+      return (
+        <NodeViewWrapper as="span" className={className("rumik-md-image--loaded")}>
+          <img src={src} alt={alt} draggable={false} />
+        </NodeViewWrapper>
+      );
+    }
     return (
       <NodeViewWrapper as="span" className={className("rumik-md-image--remote")}>
         {SAFE_LINK.test(src) ? (
@@ -249,6 +261,15 @@ function AttachmentImageView({ node, selected }: NodeViewProps) {
 }
 
 export const attachmentImageView = ReactNodeViewRenderer(AttachmentImageView, { as: "span" });
+
+/**
+ * The same node view for a Docs page: an uploaded image resolves as in an issue, and a web (`https:`)
+ * image keeps showing as a picture, as the page did before it had uploads.
+ */
+export const docImageView = ReactNodeViewRenderer(
+  (props: NodeViewProps) => <AttachmentImageView {...props} remote="image" />,
+  { as: "span" },
+);
 
 type Placeholder = { id: string; label: string };
 type UploadMeta = { add?: { pos: number } & Placeholder; remove?: string };

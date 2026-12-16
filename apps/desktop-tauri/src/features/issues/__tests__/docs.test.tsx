@@ -299,6 +299,36 @@ describe("Docs on the desktop (AC9, AC10)", () => {
   });
 });
 
+describe("images in the desktop doc editor", () => {
+  it("uploads for the open doc with no team while online, and says so offline", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (...args: unknown[]) => {
+      void args;
+      return { uploadUrl: "https://up.test/u" };
+    });
+    const view = await renderShell({ store: await seedDocs(), live, mutation });
+    await openOnboarding(user);
+
+    await waitFor(() => expect(editor.props?.images).toBeDefined());
+    expect(editor.props!.images!.unavailable).toBeNull();
+    // The client has no `action` here, so the upload ends after the first step: that step is the
+    // one this test reads, to see which root it names.
+    await editor
+      .props!.images!.upload(new File([new Uint8Array(4)], "a.png", { type: "image/png" }))
+      .catch(() => undefined);
+    const [ref, args] = mutation.mock.calls.find(
+      ([r]) => getFunctionName(r as never) === getFunctionName(api.attachments.generateUploadUrl),
+    ) as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe("attachments:generateUploadUrl");
+    expect(args).toEqual({ workspaceId: WORKSPACE_ID, rootKind: "doc", rootId: "d1" });
+
+    await act(async () => view.setStatus({ state: "offline" }));
+    await waitFor(() =>
+      expect(editor.props!.images!.unavailable).toBe("You're offline. Images need a connection."),
+    );
+  });
+});
+
 describe("the spec doc picker in the desktop peek (AC10)", () => {
   it("offers only the docs the issue's team can read and writes specDocId", async () => {
     const user = userEvent.setup();

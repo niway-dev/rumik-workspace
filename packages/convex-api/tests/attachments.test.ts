@@ -204,13 +204,23 @@ describe("AC10: uploading", () => {
     ).rejects.toMatchObject(code("FORBIDDEN"));
   });
 
-  it("takes only issues for now", async () => {
+  it("refuses an upload against a doc that does not exist (a doc is created first)", async () => {
     const x = await setup();
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
         ...x.w,
-        teamId: x.s.teamA,
         rootKind: "doc",
+        rootId: newLogicalId(),
+      }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
+  it("refuses an issue upload that names no team", async () => {
+    const x = await setup();
+    await expect(
+      x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...x.w,
+        rootKind: "issue",
         rootId: newLogicalId(),
       }),
     ).rejects.toMatchObject(code("VALIDATION"));
@@ -341,7 +351,7 @@ describe("AC11: claiming on create and on save", () => {
     await expect(save(x, x.alice, doc(...srcs), 1)).rejects.toMatchObject(code("VALIDATION"));
   });
 
-  it("refuses an attachment in a document body", async () => {
+  it("refuses an attachment id that is not a row of this doc, and takes plain web images", async () => {
     const x = await setup();
     const docId = newLogicalId();
     await x.alice.mutation(api.docs.createDoc, {

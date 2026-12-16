@@ -703,6 +703,15 @@ async function runPublish(
     await ctx.db.delete(row._id);
   }
 
+  // Images the draft deleted would otherwise stay readable (as `orphaned` rows) to the whole
+  // destination scope: the draft era goes, and the bytes follow with the daily collector.
+  for (const row of await ctx.db
+    .query("attachments")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .collect()) {
+    if (row.rootKind === "doc" && row.state === "orphaned") await ctx.db.delete(row._id);
+  }
+
   // 2. A new epoch, the new scope, `bodies.rev = 1`.
   const otEpoch = doc.otEpoch + 1;
   const now = Date.now();

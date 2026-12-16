@@ -32,6 +32,7 @@ import {
   guardedQuery,
   type Access,
 } from "./lib/guard";
+import { reconcileAttachments } from "./model/attachments";
 import { commitBody } from "./model/children";
 import { rebuildDocLinks, recordDocRevision } from "./model/docBodies";
 import { loadDoc } from "./model/docs";
@@ -542,6 +543,7 @@ export const materializeOt = internalMutation({
         },
       );
       materializedVersion = version;
+      await reconcileAttachments(ctx, { workspaceId: doc.workspaceId, rootId: docId }, json);
       await refreshLinks(ctx, doc, session.lastEditorId, json);
     } else if (
       closing &&
@@ -638,6 +640,8 @@ export async function flushOtSession(
         ...(options.forPublish === true ? { recordRevision: false, rebuildLinks: false } : {}),
       },
     );
+    // The guarded writer cannot attach another member's pending upload: a system job does.
+    await ctx.scheduler.runAfter(0, internal.attachments.reconcileDoc, { docId: doc.id });
   }
   await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, {
     docId: doc.id,

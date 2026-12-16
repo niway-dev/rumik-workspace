@@ -79,6 +79,7 @@ import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
 import { useDocsActions } from "./use-docs-actions";
 import { useAdeResolver } from "./use-ade-resolver";
+import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
 
 const COMPACT_KEY = "rumik.docs.compact";
@@ -985,6 +986,18 @@ function DocEditor({
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
+  // Images are a live call (an upload, a signed URL): offline the page says so and shows alt text.
+  const uploadImage = useDocImageUpload(workspaceId);
+  const imageUrls = useDocImageUrls(workspaceId, doc.id, !online);
+  const images = useMemo(
+    () => ({
+      unavailable: online ? null : "You're offline. Images need a connection.",
+      upload: (file: File) => uploadImage(file, doc.id),
+      urls: imageUrls,
+      notify: (text: string) => setMessage(text),
+    }),
+    [online, uploadImage, doc.id, imageUrls],
+  );
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
@@ -1328,6 +1341,7 @@ function DocEditor({
               onInlineTagsChange={setLiveInlineTags}
               body={bodyData}
               readOnly={readOnlyBody}
+              images={images}
               onResolveGhostLink={
                 canEditBodyOnline && !readOnlyBody ? links.resolveGhostLink : undefined
               }

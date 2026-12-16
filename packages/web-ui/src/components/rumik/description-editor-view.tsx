@@ -15,7 +15,7 @@ import {
 } from "react";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
-import { createEditorExtensions, editorExtensions } from "@rumik/markdown";
+import { createEditorExtensions } from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -54,6 +54,7 @@ import type { DocumentCreationFlow } from "./docs/use-document-links";
 import {
   attachmentImageView,
   createImageUploadExtension,
+  docImageView,
   ImageFileButton,
   ImageUrlsProvider,
   uploadImages,
@@ -361,9 +362,10 @@ export type DescriptionEditorViewProps = {
    */
   blockMovePlanner?: BlockMovePlanner;
   /**
-   * Optional, for an issue description (`field` only). Turns on images: paste, drop and an attach
-   * button upload through it, and `attachment:` images show from its URLs. Without it the editor is
-   * as before. Fixed for the editor's life, like the extensions.
+   * Optional. Turns on images: paste, drop and an attach button upload through it, and
+   * `attachment:` images show from its URLs. Without it the editor is as before (a page still
+   * shows an `attachment:` image as its alt text). Fixed for the editor's life, like the
+   * extensions.
    */
   images?: DescriptionImages;
 };
@@ -373,6 +375,8 @@ export type DescriptionEditorViewProps = {
  * link, so a document's `<img>` never makes the webview fetch a third-party host.
  */
 const linkImageExtensions = createEditorExtensions({ imageView: attachmentImageView });
+/** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
+const pageImageExtensions = createEditorExtensions({ imageView: docImageView });
 
 /**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
@@ -502,13 +506,25 @@ export function DescriptionEditorView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  const pageExtensions = useMemo(
+    () =>
+      images === undefined
+        ? pageImageExtensions
+        : [
+            ...createEditorExtensions({ imageView: docImageView }),
+            createImageUploadExtension(() => controllerRef.current),
+          ],
+    // `useEditor` keeps the extensions of its first render, so later changes could not apply.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const editor = useEditor({
     // The issue description stays the stock schema (plus the code block header, a view of the
     // node). Only the Docs page gets the typing rules, keyboard menu and trigger detection.
     extensions: page
       ? [
-          ...editorExtensions,
+          ...pageExtensions,
           CodeBlockSnippet,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
@@ -1359,9 +1375,27 @@ export function DescriptionEditorView({
   // a fixed distance before the text, between the text and the controls.
   const gutter = page && blockMovePlanner !== undefined ? BLOCK_GUTTER : 0;
 
+  // The attach button: under a field, but above a page, whose wrapper reaches 60vh with 35vh of
+  // room below the last line, which would push a button under it out of sight.
+  const imageTools =
+    images === undefined || readOnly ? null : (
+      <div {...stylex.props(styles.tools)}>
+        <ImageFileButton
+          disabled={!ready}
+          refusal={images.unavailable}
+          onRefused={images.notify}
+          onFiles={(files) => {
+            if (editor === null) return;
+            void uploadImages(editor, controller, files, editor.state.selection.to);
+          }}
+        />
+      </div>
+    );
+
   return (
     <section {...stylex.props(styles.section)}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
+      {page ? imageTools : null}
       <div
         ref={wrapRef}
         {...stylex.props(
@@ -1403,21 +1437,23 @@ export function DescriptionEditorView({
           (event.target as HTMLElement).blur();
         }}
       >
-        {page && blockMovePlanner !== undefined ? (
-          // Mounted for as long as the host gives a planner (it is created once per editor), so the
-          // editor's DOM never moves when the page turns read-only: the controls draw nothing for a
-          // read-only editor. A host with no planner gets no controls at all (fail closed).
-          <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+        <ImageUrlsProvider value={resolver}>
+          {page && blockMovePlanner !== undefined ? (
+            // Mounted for as long as the host gives a planner (it is created once per editor), so
+            // the editor's DOM never moves when the page turns read-only: the controls draw nothing
+            // for a read-only editor. A host with no planner gets no controls at all (fail closed).
+            <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+              <EditorContent editor={editor} />
+            </BlockControls>
+          ) : (
             <EditorContent editor={editor} />
-          </BlockControls>
-        ) : (
-          <ImageUrlsProvider value={resolver}>
-            <EditorContent editor={editor} />
-          </ImageUrlsProvider>
-        )}
+          )}
+        </ImageUrlsProvider>
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
-            Type / for commands
+            {images === undefined
+              ? "Type / for commands"
+              : "Type / for commands, or paste an image"}
           </p>
         ) : null}
         {page && forcedColors && cue !== null ? (
@@ -1433,19 +1469,7 @@ export function DescriptionEditorView({
           />
         ) : null}
       </div>
-      {images === undefined || readOnly ? null : (
-        <div {...stylex.props(styles.tools)}>
-          <ImageFileButton
-            disabled={!ready}
-            refusal={images.unavailable}
-            onRefused={images.notify}
-            onFiles={(files) => {
-              if (editor === null) return;
-              void uploadImages(editor, controller, files, editor.state.selection.to);
-            }}
-          />
-        </div>
-      )}
+      {page ? null : imageTools}
       {page ? <EditorSuggestionPopup menu={menu} /> : null}
       {page && pasteTarget !== null ? (
         <MarkdownPasteTarget

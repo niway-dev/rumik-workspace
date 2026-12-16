@@ -164,6 +164,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/attachments:collectImageSources": "content",
   "model/attachments:claimAttachments": "content",
   "model/attachments:orphanUnreferenced": "content",
+  "model/attachments:reconcileAttachments": "content",
 
   // ---- model/*: governance operations, each `(ctx, access, input)` starting with
   // `requireMemberActor(access)`.
