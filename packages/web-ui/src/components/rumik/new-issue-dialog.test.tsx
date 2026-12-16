@@ -462,13 +462,15 @@ describe("NewIssueDialog images (AC16, AC17)", () => {
     const imageUploads = uploads({
       upload: vi.fn(() => new Promise<string>((resolve) => (finish = resolve))),
     });
-    const { user, onSubmit } = setup({ imageUploads });
+    const { user, onSubmit } = setup({ imageUploads, draftMode: false });
     const editor = await description();
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
     await user.type(screen.getByLabelText("Title"), "Wait for it");
     pasteImage(editor);
     await screen.findByText("Uploading shot.png…");
     expect(screen.getByRole("button", { name: /Create issue/ })).toBeDisabled();
+    // Turning the draft on now would strand the image that is about to land.
+    expect(screen.getByRole("switch", { name: "Save to private draft" })).toBeDisabled();
     await act(async () => finish("att-2"));
     await waitFor(() => expect(screen.getByRole("button", { name: /Create issue/ })).toBeEnabled());
     expect(onSubmit).not.toHaveBeenCalled();

@@ -92,6 +92,7 @@ export {
 export {
   IMAGE_ACCEPT,
   MAX_IMAGE_BYTES,
+  ImageUploadError,
   checkImageFile,
   uploadImageFile,
   useHourWindow,

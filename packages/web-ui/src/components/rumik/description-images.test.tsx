@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -6,7 +6,12 @@ import {
   type ComposerDescriptionHandle,
 } from "./composer-description-editor";
 import { DescriptionEditorView } from "./description-editor-view";
-import { checkImageFile, uploadImageFile, type DescriptionImages } from "./description-images";
+import {
+  ImageUploadError,
+  checkImageFile,
+  uploadImageFile,
+  type DescriptionImages,
+} from "./description-images";
 
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
@@ -175,6 +180,63 @@ describe("images in the composer description (AC16)", () => {
   });
 });
 
+describe("pasted HTML", () => {
+  const pasteHtml = (editor: HTMLElement, html: string) =>
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [],
+        types: ["text/html"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+
+  it("drops images an issue body would refuse, in any letter case, and keeps its own", async () => {
+    const { editor, onChange } = await mountComposer(
+      makeImages({ urls: { mine: "https://site.test/files/v1/mine?exp=1&sig=s" } }),
+    );
+    pasteHtml(
+      editor,
+      '<p>x <IMG SRC="data:image/png;base64,AAAA"> <img src="attachment:other-issue"> ' +
+        '<img src="attachment:mine" alt="m"> <img src="https://remote.test/a.png" alt="r"></p>',
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const doc = JSON.stringify(lastDoc(onChange));
+    expect(doc).not.toContain("data:");
+    expect(doc).not.toContain("other-issue");
+    expect(doc).toContain("attachment:mine");
+    expect(doc).toContain("https://remote.test/a.png");
+  });
+});
+
+describe("overlapping uploads", () => {
+  it("stay busy until the last one ends", async () => {
+    const slow = deferred();
+    const fast = deferred();
+    const queue = [slow, fast];
+    const images = makeImages({ upload: vi.fn(() => queue.shift()!.promise) });
+    const { editor, onUploadingChange } = await mountComposer(images);
+    pasteFiles(editor, [png("a.png")]);
+    pasteFiles(editor, [png("b.png")]);
+    await waitFor(() => expect(images.upload).toHaveBeenCalledTimes(2));
+    await act(async () => fast.resolve("b"));
+    await waitFor(() => expect(editor.querySelectorAll(".rumik-md-image img")).toHaveLength(1));
+    expect(onUploadingChange).not.toHaveBeenCalledWith(false);
+    await act(async () => slow.resolve("a"));
+    await waitFor(() => expect(onUploadingChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it("make no local preview once the editor is gone", async () => {
+    const pending = deferred();
+    const images = makeImages({ upload: vi.fn(() => pending.promise) });
+    const { editor } = await mountComposer(images);
+    pasteFiles(editor, [png()]);
+    await waitFor(() => expect(images.upload).toHaveBeenCalled());
+    cleanup();
+    await act(async () => pending.resolve("late"));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+});
+
 describe("refusals (AC17)", () => {
   it("offline or in a draft, an image paste is refused with the reason and text still works", async () => {
     const reason = "You're offline. Images need a connection.";
@@ -286,6 +348,20 @@ describe("the image node view", () => {
     expect(JSON.stringify(onSave.mock.calls[0])).toContain("attachment:att-1");
   });
 
+  it("a body without image support still shows a remote image as a link, never an <img>", async () => {
+    render(
+      <DescriptionEditorView
+        body={body("https://third-party.test/pixel.png")}
+        onSave={async () => ({ status: "saved", rev: 2 })}
+        onReload={async () => undefined}
+        onNotify={() => {}}
+      />,
+    );
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(screen.getByRole("link", { name: "pic" })).toBeInTheDocument());
+    expect(editor.querySelector(".rumik-md-image img")).toBeNull();
+  });
+
   it("has no attach button without images, and one with", async () => {
     const { unmount } = render(
       <DescriptionEditorView
@@ -338,6 +414,18 @@ describe("upload helpers", () => {
       }),
     ).rejects.toThrow(/Only PNG/);
     expect(generateUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("a network failure is an ImageUploadError, not a raw TypeError", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const failure = uploadImageFile(png(), {
+      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/u" }),
+      finalize: async () => ({ attachmentId: "x" }),
+    });
+    await expect(failure).rejects.toBeInstanceOf(ImageUploadError);
+    vi.unstubAllGlobals();
   });
 
   it("a failed byte upload is a message, not a raw error", async () => {

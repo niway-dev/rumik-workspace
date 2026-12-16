@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { uploadErrorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { uploadImageFile, useHourWindow } from "@rumik/web-ui";
+import { ImageUploadError, uploadImageFile, useHourWindow } from "@rumik/web-ui";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
@@ -14,7 +14,8 @@ export function useImageUpload(workspaceId: string | null, teamId: string) {
   const client = useConvexClient();
   return useCallback(
     async (file: File, issueId: string) => {
-      if (workspaceId === null) throw new Error("The workspace is not available right now.");
+      if (workspaceId === null)
+        throw new ImageUploadError("The workspace is not available right now.");
       const target = { workspaceId, teamId, rootKind: "issue" as const, rootId: issueId };
       try {
         return await uploadImageFile(file, {

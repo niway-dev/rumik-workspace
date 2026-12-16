@@ -367,6 +367,12 @@ export type DescriptionEditorViewProps = {
 };
 
 /**
+ * Without image support an `attachment:` image still shows its placeholder and an `https:` one a
+ * link, so a document's `<img>` never makes the webview fetch a third-party host.
+ */
+const linkImageExtensions = createEditorExtensions({ imageView: attachmentImageView });
+
+/**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
  * loaded, and on a conflict keeps the typed text until the member chooses to reload. It does no I/O
  * itself: the app supplies the body and the save and reload callbacks.
@@ -484,7 +490,7 @@ export function DescriptionEditorView({
   const fieldExtensions = useMemo(
     () =>
       images === undefined
-        ? [...editorExtensions, CodeBlockSnippet]
+        ? [...linkImageExtensions, CodeBlockSnippet]
         : [
             ...createEditorExtensions({ imageView: attachmentImageView }),
             CodeBlockSnippet,
@@ -1426,6 +1432,7 @@ export function DescriptionEditorView({
       {images === undefined || readOnly ? null : (
         <div {...stylex.props(styles.tools)}>
           <ImageFileButton
+            disabled={!ready}
             refusal={images.unavailable}
             onRefused={images.notify}
             onFiles={(files) => {

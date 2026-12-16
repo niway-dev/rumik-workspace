@@ -1,3 +1,4 @@
+import { useSyncStatus } from "@rumik/sync-react";
 import { useSyncExternalStore } from "react";
 
 const subscribe = (notify: () => void) => {
@@ -16,3 +17,12 @@ export const useOnline = () =>
     () => navigator.onLine,
     () => true,
   );
+
+/**
+ * Whether an image can be uploaded or fetched now: the browser reports a network and the sync
+ * engine is not offline. Either one alone misses a connected network with no server behind it.
+ */
+export function useCanReachServer(): boolean {
+  const online = useOnline();
+  return online && useSyncStatus().state !== "offline";
+}

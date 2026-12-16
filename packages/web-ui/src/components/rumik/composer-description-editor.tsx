@@ -81,12 +81,11 @@ export function ComposerDescriptionEditor({
       createComposerExtensions({
         placeholder: COMPOSER_DESCRIPTION_PLACEHOLDER,
         codeBlockView: composerCodeBlockView,
+        // Always the node view: a remote image in a pasted description is a link, never fetched.
+        imageView: attachmentImageView,
         ...(images === undefined
           ? {}
-          : {
-              imageView: attachmentImageView,
-              extra: [createImageUploadExtension(() => controllerRef.current)],
-            }),
+          : { extra: [createImageUploadExtension(() => controllerRef.current)] }),
       }),
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
     // oxlint-disable-next-line react-hooks/exhaustive-deps

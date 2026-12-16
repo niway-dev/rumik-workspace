@@ -51,7 +51,7 @@ import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
 import { useImageUpload } from "@/hooks/use-issue-images";
-import { useOnline } from "@/hooks/use-online";
+import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
 import { issueActionsDisabledReason, moveTargetsOf } from "@/lib/issue-actions";
 import {
@@ -653,7 +653,7 @@ function TeamIssuesView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [peek, peekKey]);
 
-  const online = useOnline();
+  const online = useCanReachServer();
   const uploadImage = useImageUpload(workspaceId, team.teamId);
   const imageUploads = useMemo(
     () => ({ upload: uploadImage, offline: !online }),

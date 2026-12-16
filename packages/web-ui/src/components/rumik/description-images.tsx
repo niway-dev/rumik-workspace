@@ -52,8 +52,10 @@ export type ImageController = {
   notify(message: string): void;
   /** An image node was inserted: the host may save. */
   inserted(): void;
-  /** The number of uploads running changed. */
-  busyChanged(count: number): void;
+  /** `+n` as `n` uploads start, `-1` as each one ends: overlapping batches add up. */
+  busy(delta: number): void;
+  /** True for an attachment id that belongs to this editor's issue (it has, or had, a URL). */
+  knows(attachmentId: string): boolean;
 };
 
 type UrlResolver = { urlFor(attachmentId: string): string | undefined };
@@ -73,6 +75,14 @@ export function checkImageFile(file: File): string | null {
  * Uploads one image in the server's three steps: a one-time URL, the bytes, `finalize`. Resolves to
  * the attachment id. The app passes its own Convex calls; both may throw.
  */
+/**
+ * A refusal or failure whose message is fit to show the member as it is. Any other error from a
+ * network or a server call is shown as a generic copy instead of its raw text.
+ */
+export class ImageUploadError extends Error {
+  override name = "ImageUploadError";
+}
+
 export async function uploadImageFile(
   file: File,
   io: {
@@ -81,16 +91,19 @@ export async function uploadImageFile(
   },
 ): Promise<string> {
   const refusal = checkImageFile(file);
-  if (refusal !== null) throw new Error(refusal);
+  if (refusal !== null) throw new ImageUploadError(refusal);
   const { uploadUrl } = await io.generateUploadUrl();
+  const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
   const response = await fetch(uploadUrl, {
     method: "POST",
     headers: { "Content-Type": file.type },
     body: file,
+  }).catch(() => {
+    throw failed();
   });
-  if (!response.ok) throw new Error("The image could not be uploaded. Try again.");
-  const { storageId } = (await response.json()) as { storageId?: unknown };
-  if (typeof storageId !== "string") throw new Error("The image could not be uploaded. Try again.");
+  if (!response.ok) throw failed();
+  const { storageId } = (await response.json().catch(() => ({}))) as { storageId?: unknown };
+  if (typeof storageId !== "string") throw failed();
   return (await io.finalize(storageId)).attachmentId;
 }
 
@@ -124,13 +137,19 @@ export function useDescriptionImages(
   const [locals, setLocals] = useState<Record<string, string>>({});
   const localsRef = useRef(locals);
   const running = useRef(0);
+  const urlsRef = useRef<Record<string, string> | undefined>(undefined);
+  const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       for (const url of Object.values(localsRef.current)) URL.revokeObjectURL?.(url);
-    },
-    [],
-  );
+      // The uploads still running report to nobody: the host's busy flag must not stay set.
+      if (running.current > 0) hooksRef.current.onBusyChange?.(false);
+      running.current = 0;
+    };
+  }, []);
 
   const controller = useMemo<ImageController>(
     () => ({
@@ -140,16 +159,19 @@ export function useDescriptionImages(
           : imagesRef.current.unavailable,
       notify: (message) => imagesRef.current?.notify(message),
       inserted: () => hooksRef.current.onInserted?.(),
-      busyChanged: (count) => {
+      busy: (delta) => {
+        if (!mounted.current) return;
         const was = running.current > 0;
-        running.current = count;
-        if (was !== count > 0) hooksRef.current.onBusyChange?.(count > 0);
+        running.current = Math.max(0, running.current + delta);
+        if (was !== running.current > 0) hooksRef.current.onBusyChange?.(running.current > 0);
       },
+      knows: (id) => localsRef.current[id] !== undefined || urlsRef.current?.[id] !== undefined,
       upload: async (file) => {
         const current = imagesRef.current;
         if (current === undefined) throw new Error("Images are not available here.");
         const id = await current.upload(file);
-        if (typeof URL.createObjectURL === "function") {
+        // A preview made after the editor left would never be revoked.
+        if (mounted.current && typeof URL.createObjectURL === "function") {
           const url = URL.createObjectURL(file);
           localsRef.current = { ...localsRef.current, [id]: url };
           setLocals(localsRef.current);
@@ -161,6 +183,7 @@ export function useDescriptionImages(
   );
 
   const urls = images?.urls;
+  urlsRef.current = urls;
   const resolver = useMemo<UrlResolver>(
     () => ({ urlFor: (id) => locals[id] ?? urls?.[id] }),
     [locals, urls],
@@ -272,20 +295,24 @@ export async function uploadImages(
   // An image cannot sit inside a code block: it goes after it.
   const $at = editor.state.doc.resolve(at);
   if ($at.parent.type.spec.code === true) at = $at.after();
-  let pending = files.length;
-  controller.busyChanged(pending);
+  controller.busy(files.length);
   for (const file of files) {
+    if (editor.isDestroyed) {
+      controller.busy(-1);
+      continue;
+    }
     const id = `upload-${(nextUpload += 1)}`;
     const invalid = checkImageFile(file);
     if (invalid !== null) {
       controller.notify(invalid);
     } else {
-      editor.view.dispatch(
-        editor.state.tr.setMeta(uploadKey, {
-          add: { id, label: file.name || "image", pos: at },
-        } satisfies UploadMeta),
-      );
       try {
+        at = Math.min(at, editor.state.doc.content.size);
+        editor.view.dispatch(
+          editor.state.tr.setMeta(uploadKey, {
+            add: { id, label: file.name || "image", pos: at },
+          } satisfies UploadMeta),
+        );
         const attachmentId = await controller.upload(file);
         const where = findPlaceholder(editor, id);
         if (where !== null && !editor.isDestroyed) {
@@ -293,10 +320,11 @@ export async function uploadImages(
           const { state } = editor;
           const node = state.schema.nodes.image?.create({ src: attachmentSrc(attachmentId), alt });
           if (node !== undefined) {
-            editor.view.dispatch(
-              state.tr.setMeta(uploadKey, { remove: id } satisfies UploadMeta).insert(where, node),
-            );
-            at = where + node.nodeSize;
+            const tr = state.tr.setMeta(uploadKey, { remove: id } satisfies UploadMeta);
+            tr.insert(where, node);
+            editor.view.dispatch(tr);
+            // The next file goes after this one, even where the insert had to open a paragraph.
+            at = tr.mapping.map(where, 1);
             controller.inserted();
           }
         }
@@ -314,19 +342,23 @@ export async function uploadImages(
         }
       }
     }
-    pending -= 1;
-    controller.busyChanged(pending);
+    controller.busy(-1);
   }
 }
 
-/** True for an `<img>` whose source an issue body would refuse (`data:`, `blob:`, `file:`, …). */
-function stripUnsafeImages(html: string): string {
-  if (!html.includes("<img")) return html;
+/**
+ * Drops from pasted HTML every `<img>` an issue body would refuse: `data:`, `blob:`, `file:`, and an
+ * `attachment:` id this issue does not hold. `http(s):` images stay (shown as links, never fetched).
+ */
+function stripUnsafeImages(html: string, knows: (attachmentId: string) => boolean): string {
+  if (!/<img\b/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
   for (const image of Array.from(template.content.querySelectorAll("img"))) {
     const src = image.getAttribute("src") ?? "";
-    if (!SAFE_LINK.test(src) && attachmentIdOf(src) === null) image.remove();
+    const id = attachmentIdOf(src);
+    // An `attachment:` image of another issue (copied from its page) would be refused on save.
+    if (id === null ? !SAFE_LINK.test(src) : !knows(id)) image.remove();
   }
   return template.innerHTML;
 }
@@ -372,7 +404,8 @@ export function createImageUploadExtension(getController: () => ImageController 
           },
           props: {
             decorations: (state) => uploadKey.getState(state) ?? null,
-            transformPastedHTML: stripUnsafeImages,
+            transformPastedHTML: (html) =>
+              stripUnsafeImages(html, (id) => getController()?.knows(id) ?? false),
             handlePaste: (view, event) => {
               const controller = getController();
               const files = imageFilesOf(event.clipboardData?.files);

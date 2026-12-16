@@ -7,7 +7,7 @@ import { DescriptionEditorView } from "@rumik/web-ui";
 
 import { useIssueBody } from "@/hooks/use-issue-body";
 import { useImageUpload, useIssueImageUrls } from "@/hooks/use-issue-images";
-import { useOnline } from "@/hooks/use-online";
+import { useCanReachServer } from "@/hooks/use-online";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 
 type Props = {
@@ -28,7 +28,7 @@ type Props = {
 export function DescriptionEditor({ workspaceId, issueId, teamId, warm, readOnly = false }: Props) {
   const body = useIssueBody({ workspaceId, issueId, warm });
   const saveBody = useMutation(api.bodies.saveBody);
-  const online = useOnline();
+  const online = useCanReachServer();
   const uploadImage = useImageUpload(workspaceId, teamId);
   // Offline there is no signed URL to fetch: the node view shows the alt text.
   const urls = useIssueImageUrls(workspaceId, issueId, !online);

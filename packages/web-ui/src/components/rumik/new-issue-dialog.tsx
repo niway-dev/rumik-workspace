@@ -352,6 +352,7 @@ function NewIssueContent({
     setTitle("");
     setDescription(null);
     setHasImage(false);
+    setUploading(false);
     setImageNotice(null);
     titleRef.current?.focus();
   };
@@ -579,7 +580,7 @@ function NewIssueContent({
                   type="checkbox"
                   role="switch"
                   checked={asDraft}
-                  disabled={hasImage}
+                  disabled={hasImage || uploading}
                   title={
                     hasImage ? "A description with images can't go to a private draft." : undefined
                   }
