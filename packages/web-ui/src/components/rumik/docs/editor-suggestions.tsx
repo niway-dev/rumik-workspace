@@ -103,7 +103,39 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     width: "1px",
   },
+  example: {
+    backgroundColor: v5.chrome,
+    borderColor: v5.line2,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.shadow,
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: "10px 12px",
+    position: "fixed",
+    width: "200px",
+    zIndex: 50,
+  },
+  exampleTitle: { fontSize: "12.5px", fontWeight: 600, margin: 0 },
+  exampleDesc: { color: v5.ink2, fontSize: "12px", lineHeight: 1.4, margin: 0 },
+  exampleSyntax: {
+    backgroundColor: v5.chip,
+    borderRadius: "4px",
+    color: v5.ink2,
+    fontFamily: v5.fontMono,
+    fontSize: "11px",
+    padding: "3px 6px",
+    width: "fit-content",
+  },
 });
+
+const EXAMPLE_WIDTH = 200;
+const EXAMPLE_GAP = 8;
+const EXAMPLE_MARGIN = 8;
 
 /** What a provider gets when the menu asks for items. */
 export type SuggestionRequest = {
@@ -404,6 +436,11 @@ export function createCommandProvider(options: CommandProviderOptions = {}): Sug
       group: item.group,
       meta: item.syntax?.trim() ? item.syntax.trim() : undefined,
       icon: createElement(COMMAND_ICONS[item.id], { size: 16 }),
+      preview: {
+        title: item.label,
+        description: item.description,
+        ...(item.syntax?.trim() ? { syntax: item.syntax.trim() } : {}),
+      },
     }),
     onSelect: (item, { editor, range }) => {
       runEditorCommand(editor, item.id, range, { actions: options.actions });
@@ -437,6 +474,7 @@ export function EditorSuggestionPopup({ menu, footer }: EditorSuggestionPopupPro
   const { open, editor, session } = menu;
   const ref = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<PopupPlacement | null>(null);
+  const [popupWidth, setPopupWidth] = useState(0);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -453,46 +491,81 @@ export function EditorSuggestionPopup({ menu, footer }: EditorSuggestionPopupPro
   useLayoutEffect(() => {
     const element = ref.current;
     if (!open || !editor || !session || !element) return;
-    const natural = Math.max(element.scrollHeight + 2, element.getBoundingClientRect().height);
+    const rect = element.getBoundingClientRect();
+    const natural = Math.max(element.scrollHeight + 2, rect.height);
+    setPopupWidth(rect.width || 320);
     setPlacement(
       computePopupPlacement(
         caretRect(editor, session.range),
-        { width: element.getBoundingClientRect().width, height: natural },
+        { width: rect.width, height: natural },
         { width: window.innerWidth, height: window.innerHeight },
       ),
     );
   }, [open, editor, session, menu.status, menu.options.length, tick]);
 
   if (!open) return null;
+  const activeOption =
+    menu.status === "ready" && menu.activeId !== null
+      ? menu.options.find((option) => option.id === menu.activeId)
+      : undefined;
+  const preview = activeOption?.preview;
+  let exampleLeft: number | null = null;
+  if (preview !== undefined && placement !== null) {
+    const rightSpace =
+      window.innerWidth - (placement.left + popupWidth + EXAMPLE_GAP + EXAMPLE_MARGIN);
+    const leftSpace = placement.left - EXAMPLE_GAP - EXAMPLE_MARGIN;
+    if (rightSpace >= EXAMPLE_WIDTH) exampleLeft = placement.left + popupWidth + EXAMPLE_GAP;
+    else if (leftSpace >= EXAMPLE_WIDTH) exampleLeft = placement.left - EXAMPLE_GAP - EXAMPLE_WIDTH;
+  }
+
   return (
-    <div
-      ref={ref}
-      data-editor-suggestion-popup=""
-      data-side={placement?.side}
-      onMouseDown={(event) => event.preventDefault()}
-      style={{
-        left: placement?.left ?? 0,
-        top: placement?.top ?? 0,
-        maxHeight: placement?.maxHeight,
-        visibility: placement ? "visible" : "hidden",
-      }}
-      {...stylex.props(styles.popup)}
-    >
-      <EditorPicker
-        id={menu.listboxId}
-        label={menu.label}
-        options={menu.options}
-        status={menu.status}
-        activeId={menu.activeId}
-        onActiveChange={menu.setActiveId}
-        onSelect={(option) => menu.select(option.id)}
-        messages={menu.messages}
-        groupLabels={menu.groupLabels}
-      />
-      {footer}
-      <div role="status" aria-live="polite" {...stylex.props(styles.hidden)}>
-        {menu.announcement}
+    <>
+      <div
+        ref={ref}
+        data-editor-suggestion-popup=""
+        data-side={placement?.side}
+        onMouseDown={(event) => event.preventDefault()}
+        style={{
+          left: placement?.left ?? 0,
+          top: placement?.top ?? 0,
+          maxHeight: placement?.maxHeight,
+          visibility: placement ? "visible" : "hidden",
+        }}
+        {...stylex.props(styles.popup)}
+      >
+        <EditorPicker
+          id={menu.listboxId}
+          label={menu.label}
+          options={menu.options}
+          status={menu.status}
+          activeId={menu.activeId}
+          onActiveChange={menu.setActiveId}
+          onSelect={(option) => menu.select(option.id)}
+          messages={menu.messages}
+          groupLabels={menu.groupLabels}
+        />
+        {footer}
+        <div role="status" aria-live="polite" {...stylex.props(styles.hidden)}>
+          {menu.announcement}
+        </div>
       </div>
-    </div>
+      {preview !== undefined && placement !== null && exampleLeft !== null ? (
+        <div
+          aria-hidden="true"
+          data-editor-suggestion-example=""
+          onMouseDown={(event) => event.preventDefault()}
+          style={{ left: exampleLeft, top: placement.top }}
+          {...stylex.props(styles.example)}
+        >
+          <p {...stylex.props(styles.exampleTitle)}>{preview.title}</p>
+          {preview.description ? (
+            <p {...stylex.props(styles.exampleDesc)}>{preview.description}</p>
+          ) : null}
+          {preview.syntax ? (
+            <code {...stylex.props(styles.exampleSyntax)}>{preview.syntax}</code>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -210,6 +210,24 @@ describe("DocPropertiesStrip", () => {
     expect(screen.getByLabelText("Status")).toBeDisabled();
     expect(screen.getByLabelText("Tags")).toHaveAttribute("readonly");
   });
+
+  it("shows derived inline tags separately from manual tags and filters on click", () => {
+    const onInlineTagClick = vi.fn();
+    const props = strip({
+      tags: ["hr"],
+      inlineTags: ["launch", "HR"],
+      onInlineTagClick,
+    });
+    const derived = screen.getByTestId("derived-inline-tags");
+    expect(within(derived).getByText("In text")).toBeInTheDocument();
+    const launchBtn = within(derived).getByRole("button", { name: "#launch" });
+    expect(launchBtn).toHaveAttribute("title", "#launch (from text)");
+    const bothBtn = within(derived).getByRole("button", { name: "#hr" });
+    expect(bothBtn).toHaveAttribute("title", "#hr (in properties and text)");
+    fireEvent.click(launchBtn);
+    expect(onInlineTagClick).toHaveBeenCalledWith("launch");
+    expect(props.onTagsChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("DocInspectorDrawer", () => {

@@ -43,4 +43,31 @@ describe("exportDocMarkdown", () => {
     expect(exportDocMarkdown({ ...fields, tags: ["a", "b"] }, null)).toContain("tags: [a, b]");
     expect(exportDocMarkdown(fields, null)).not.toContain("tags:");
   });
+
+  it("neutralizes mention display names so mirror files never store private names", () => {
+    const withName = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Ping " },
+            {
+              type: "text",
+              text: "@Secret Name",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "https://mention.rumik.invalid/v1/member/m_42" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const exported = exportDocMarkdown(fields, withName);
+    expect(exported).not.toContain("Secret Name");
+    expect(exported).toContain("[@member](https://mention.rumik.invalid/v1/member/m_42)");
+  });
 });

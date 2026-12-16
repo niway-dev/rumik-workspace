@@ -24,6 +24,9 @@ type Props = {
   onSubmit(values: UrlLinkValues): string | null;
   /** Shown as an alert and disables Add: the place for the link is gone. */
   blockedMessage?: string | null;
+  /** Initial values when linking selected text or editing an existing web link. */
+  initialUrl?: string;
+  initialText?: string;
   messages?: Partial<UrlLinkMessages>;
 };
 
@@ -37,6 +40,8 @@ export function EditorUrlLinkDialog({
   onCancel,
   onSubmit,
   blockedMessage = null,
+  initialUrl = "",
+  initialText = "",
   messages,
 }: Props) {
   return (
@@ -47,6 +52,8 @@ export function EditorUrlLinkDialog({
             onCancel={onCancel}
             onSubmit={onSubmit}
             blockedMessage={blockedMessage}
+            initialUrl={initialUrl}
+            initialText={initialText}
             messages={{ ...DEFAULT_URL_LINK_MESSAGES, ...messages }}
           />
         ) : null}
@@ -59,16 +66,20 @@ function LinkForm({
   onCancel,
   onSubmit,
   blockedMessage,
+  initialUrl,
+  initialText,
   messages,
 }: {
   onCancel(): void;
   onSubmit(values: UrlLinkValues): string | null;
   blockedMessage: string | null;
+  initialUrl: string;
+  initialText: string;
   messages: UrlLinkMessages;
 }) {
   const ids = useId();
-  const [url, setUrl] = useState("");
-  const [text, setText] = useState("");
+  const [url, setUrl] = useState(initialUrl);
+  const [text, setText] = useState(initialText);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const alert = blockedMessage ?? failure;

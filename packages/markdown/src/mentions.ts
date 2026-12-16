@@ -264,7 +264,7 @@ export function neutralizeMentionLabels<T>(doc: T): T {
 
 function mapMentionTexts<T>(doc: T, labelFor: (href: string, original: string) => string): T {
   const rewrite = (node: JsonNode): JsonNode => {
-    if (!Array.isArray(node.content)) return node;
+    if (typeof node !== "object" || node === null || !Array.isArray(node.content)) return node;
     const children: JsonNode[] = [];
     for (let i = 0; i < node.content.length; i += 1) {
       const child = node.content[i]!;

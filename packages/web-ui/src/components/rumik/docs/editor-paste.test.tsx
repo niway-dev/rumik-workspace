@@ -150,6 +150,21 @@ describe("pasteMarkdown", () => {
     expect(serialized).toContain("/head #x @y");
     expect(blocks(editor).some((node) => node.type === "wikiLink")).toBe(false);
   });
+
+  it("neutralizes pasted mention display names and rejects unsafe link or image URLs", () => {
+    const editor = createEditor([paragraph("keep")]);
+    expect(
+      pasteMarkdown(editor, "Ask [@Private Person](https://mention.rumik.invalid/v1/member/m_9)."),
+    ).toEqual({ status: "inserted", ignoredFrontmatter: false });
+    const json = JSON.stringify(editor.getJSON());
+    expect(json).not.toContain("Private Person");
+    expect(json).toContain('"@member"');
+
+    const before = JSON.stringify(editor.getJSON());
+    expect(pasteMarkdown(editor, "[click](javascript:alert(1))")).toEqual({ status: "rejected" });
+    expect(pasteMarkdown(editor, "![x](data:image/svg+xml,evil)")).toEqual({ status: "rejected" });
+    expect(JSON.stringify(editor.getJSON())).toBe(before);
+  });
 });
 
 describe("parseMarkdownFragment", () => {

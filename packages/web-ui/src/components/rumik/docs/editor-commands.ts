@@ -7,6 +7,7 @@
  * supplies a handler, so the menu never offers something that would do nothing.
  */
 import type { Editor } from "@tiptap/react";
+import { getSuggestionController } from "./editor-interactions";
 
 export type EditorCommandId =
   | "text"
@@ -389,10 +390,19 @@ export function runEditorCommand(
   }
   const restart = RESTART_TRIGGER[id];
   if (restart) {
-    return editor.chain().focus().insertContentAt(range, restart.char).run();
+    const ok = editor.chain().focus().insertContentAt(range, restart.char).run();
+    if (ok) getSuggestionController(editor)?.openTriggerAt(restart.triggerId, range.from);
+    return ok;
   }
 
-  const chain = editor.chain().focus().deleteRange(range);
+  const chain = editor
+    .chain()
+    .focus()
+    .command(({ tr }) => {
+      tr.setMeta("closeHistory$", true);
+      return true;
+    })
+    .deleteRange(range);
   switch (id) {
     case "text":
       return chain.clearNodes().run();

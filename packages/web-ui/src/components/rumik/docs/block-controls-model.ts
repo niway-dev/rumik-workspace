@@ -85,6 +85,8 @@ export type BlockControlsLabels = {
   duplicate: string;
   delete: string;
   dropLine: string;
+  /** Shown in the block menu when the active block is a heading, before section moves exist. */
+  headingMovesAlone: string;
   /** `Moved Heading 2 up to position 2 of 8.` */
   moved(block: string, position: number, total: number): string;
   duplicated(block: string, position: number, total: number): string;
@@ -124,6 +126,7 @@ export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
   duplicate: "Duplicate",
   delete: "Delete",
   dropLine: "Drop here",
+  headingMovesAlone: "Moves the heading alone; content below stays put.",
   moved: (block, position, total) => `Moved ${block} to position ${position} of ${total}.`,
   duplicated: (block, position, total) =>
     `Duplicated ${block}. The copy is at position ${position} of ${total}.`,

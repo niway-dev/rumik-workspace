@@ -10,6 +10,7 @@
  * and refuses everything else (`javascript:`, `data:`, `file:`, relative paths, addresses with
  * credentials or hidden whitespace), so a link a writer can create is a link the editor can open.
  */
+import { isMentionHref } from "@rumik/markdown/mentions";
 import type { Editor } from "@tiptap/react";
 import type { DocRange } from "./editor-commands";
 
@@ -93,14 +94,21 @@ export type UrlLinkApplyResult =
  */
 export type UrlLinkSession = {
   readonly editor: Editor;
-  /** The trigger text now, or null when it was edited, removed or the editor went read-only. */
+  /** Pre-populated values when editing selected text or an existing web link. */
+  readonly initialUrl: string;
+  readonly initialText: string;
+  /** The trigger or selection text now, or null when it was edited, removed or read-only. */
   currentRange(): DocRange | null;
   isStale(): boolean;
   /** Stops following the document. Idempotent. */
   dispose(): void;
 };
 
-export function openUrlLinkSession(editor: Editor, range: DocRange): UrlLinkSession {
+export function openUrlLinkSession(
+  editor: Editor,
+  range: DocRange,
+  initial: Partial<UrlLinkValues> = {},
+): UrlLinkSession {
   let from = range.from;
   let to = range.to;
   const size = editor.state.doc.content.size;
@@ -127,6 +135,8 @@ export function openUrlLinkSession(editor: Editor, range: DocRange): UrlLinkSess
 
   const session: UrlLinkSession = {
     editor,
+    initialUrl: initial.url ?? "",
+    initialText: initial.text ?? "",
     currentRange() {
       if (broken || editor.isDestroyed || !editor.isEditable) return null;
       return textNow() === expected ? { from, to } : null;
@@ -140,6 +150,71 @@ export function openUrlLinkSession(editor: Editor, range: DocRange): UrlLinkSess
     },
   };
   return session;
+}
+
+/**
+ * Opens a web-link session for the current text selection or the enclosing web link at the caret
+ * (for `Mod+K`). Returns `null` when there is neither selected text nor an editable web link, or
+ * when the caret sits inside a member mention or code.
+ */
+export function openUrlLinkSessionForSelection(editor: Editor): UrlLinkSession | null {
+  if (editor.isDestroyed || !editor.isEditable) return null;
+  const { state } = editor;
+  const linkType = state.schema.marks.link;
+  if (!linkType) return null;
+  const { selection, doc } = state;
+  const { $from } = selection;
+  if (!$from.parent.inlineContent || !$from.parent.type.allowsMarkType(linkType)) return null;
+  if ($from.marks().some((mark) => mark.type === state.schema.marks.code)) return null;
+
+  // Find an existing non-mention link mark covering the caret or selection start.
+  const activeLink = $from
+    .marks()
+    .find(
+      (mark) =>
+        mark.type === linkType &&
+        typeof mark.attrs.href === "string" &&
+        !isMentionHref(mark.attrs.href),
+    );
+  const existingHref = typeof activeLink?.attrs.href === "string" ? activeLink.attrs.href : "";
+
+  if (!selection.empty) {
+    const selectedText = doc.textBetween(selection.from, selection.to, " ", " ");
+    return openUrlLinkSession(
+      editor,
+      { from: selection.from, to: selection.to },
+      { url: existingHref, text: selectedText },
+    );
+  }
+
+  if (activeLink === undefined) return null;
+  // Expand to the full extent of the enclosing web link in the current textblock.
+  const blockStart = $from.start();
+  let from = $from.pos;
+  let to = $from.pos;
+  let found = false;
+  $from.parent.forEach((child, offset) => {
+    if (!child.isText) return;
+    const childFrom = blockStart + offset;
+    const childTo = childFrom + child.nodeSize;
+    const sameLink = child.marks.some(
+      (mark) => mark.type === linkType && mark.attrs.href === existingHref,
+    );
+    if (!sameLink) return;
+    if (childFrom <= $from.pos && $from.pos <= childTo) {
+      from = childFrom;
+      to = childTo;
+      found = true;
+    } else if (found && childFrom === to) {
+      to = childTo;
+    }
+  });
+  if (!found || from >= to) return null;
+  return openUrlLinkSession(
+    editor,
+    { from, to },
+    { url: existingHref, text: doc.textBetween(from, to, " ", " ") },
+  );
 }
 
 /**

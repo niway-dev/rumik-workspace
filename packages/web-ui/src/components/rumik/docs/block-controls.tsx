@@ -91,14 +91,14 @@ const styles = stylex.create({
     color: v5.ink3,
     cursor: "pointer",
     display: "inline-flex",
-    height: "22px",
+    height: "24px",
     justifyContent: "center",
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: "2px",
     padding: 0,
-    width: "22px",
+    width: "24px",
   },
   grab: { cursor: "grab" },
   dragging: { cursor: "grabbing" },
@@ -246,7 +246,10 @@ export function BlockControls({
   const [focusWithin, setFocusWithin] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [drag, setDrag] = useState<DragView | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState<{ id: number; text: string }>({
+    id: 0,
+    text: "",
+  });
   const [rowTop, setRowTop] = useState(0);
   const [placement, setPlacement] = useState<PopupPlacement | null>(null);
   const runtime = useRef<DragRuntime | null>(null);
@@ -259,16 +262,33 @@ export function BlockControls({
   const handleId = useId();
   const noteId = useId();
 
-  const say = useCallback((message: string) => setAnnouncement(message), []);
+  const say = useCallback(
+    (message: string) => setAnnouncement((prev) => ({ id: prev.id + 1, text: message })),
+    [],
+  );
 
   // Re-render on every document or selection change, so the active block and the gate stay true.
+  // If a drag is active and the document changed underneath it, cancel immediately.
   useEffect(() => {
     if (editor === null) return;
-    editor.on("transaction", bump);
-    return () => {
-      editor.off("transaction", bump);
+    const onTransaction = () => {
+      bump();
+      const current = runtime.current;
+      if (current !== null && editor.state.doc !== current.doc) {
+        const name = describeAtLive(editor, current.source, live.current.text);
+        stopDrag.current?.();
+        stopDrag.current = null;
+        runtime.current = null;
+        press.current = null;
+        setDrag(null);
+        say(live.current.text.refused("stale-intent") || live.current.text.dragCancelled(name));
+      }
     };
-  }, [editor]);
+    editor.on("transaction", onTransaction);
+    return () => {
+      editor.off("transaction", onTransaction);
+    };
+  }, [editor, say]);
 
   const editable = editor !== null && editor.isEditable;
   const count = editor?.state.doc.childCount ?? 0;
@@ -276,6 +296,19 @@ export function BlockControls({
   const rawActive = drag?.source ?? menu?.index ?? hover ?? caret;
   const active = editable && rawActive !== null && rawActive < count ? rawActive : null;
   const gate = safeGate(planner);
+
+  // If the solo gate closes while a drag is held (e.g. a second writer joins or connection drops),
+  // cancel the drag right away instead of waiting for pointer movement.
+  const gateReason = gate.enabled ? null : gate.reason;
+  useEffect(() => {
+    if (gateReason === null || runtime.current === null) return;
+    stopDrag.current?.();
+    stopDrag.current = null;
+    runtime.current = null;
+    press.current = null;
+    setDrag(null);
+    say(live.current.text.refused(gateReason));
+  }, [gateReason, say]);
 
   // Where the row sits: the top of the active block, relative to the frame.
   useLayoutEffect(() => {
@@ -600,6 +633,17 @@ export function BlockControls({
 
   // --- Menu -----------------------------------------------------------------------------------
 
+  const activeIsHeading =
+    active !== null &&
+    editor !== null &&
+    active < count &&
+    editor.state.doc.child(active).type.name === "heading";
+  const menuIsHeading =
+    menu !== null &&
+    editor !== null &&
+    menu.index < count &&
+    editor.state.doc.child(menu.index).type.name === "heading";
+  const handleTitle = activeIsHeading ? `${text.handle}. ${text.headingMovesAlone}` : text.handle;
   const items = [
     {
       id: "up",
@@ -715,7 +759,7 @@ export function BlockControls({
                 type="button"
                 data-block-handle=""
                 aria-label={text.handle}
-                title={text.handle}
+                title={handleTitle}
                 aria-haspopup="menu"
                 aria-expanded={menu !== null}
                 aria-controls={menu !== null ? menuId : undefined}
@@ -781,6 +825,11 @@ export function BlockControls({
               {item.label}
             </button>
           ))}
+          {menuIsHeading ? (
+            <p role="note" data-block-heading-note="" {...stylex.props(styles.note)}>
+              {text.headingMovesAlone}
+            </p>
+          ) : null}
           {!gate.enabled ? (
             <p id={noteId} role="note" {...stylex.props(styles.note)}>
               {text.unavailable(gate.reason)}
@@ -789,7 +838,7 @@ export function BlockControls({
         </div>
       ) : null}
       <div role="status" aria-live="polite" {...stylex.props(styles.hidden)}>
-        {announcement}
+        <span key={announcement.id}>{announcement.text}</span>
       </div>
     </div>
   );

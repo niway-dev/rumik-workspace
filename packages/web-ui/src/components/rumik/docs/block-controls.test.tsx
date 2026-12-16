@@ -424,6 +424,32 @@ describe("dragging the handle", () => {
     expect(top).toBe(reached);
     fireEvent.keyDown(window, { key: "Escape" });
   });
+
+  it("clearly labels in the block menu that a heading moves alone", () => {
+    const editor = createBlockEditor([
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Section" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+    ]);
+    editors.push(editor);
+    restore = layoutBlocks(editor);
+    const planner = createTestPlanner();
+    render(
+      <BlockControls editor={editor} planner={planner}>
+        <div ref={(element) => element?.append(editor.view.dom)} />
+      </BlockControls>,
+    );
+    const frame = document.querySelector("[data-block-controls-frame]") as HTMLElement;
+    fireEvent.mouseMove(frame, { clientY: middleOf(0) });
+    fireEvent.click(screen.getByRole("button", { name: /block actions/i }));
+    expect(document.querySelector("[data-block-heading-note]")?.textContent).toMatch(
+      /heading alone/i,
+    );
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.mouseMove(frame, { clientY: middleOf(1) });
+    fireEvent.click(screen.getByRole("button", { name: /block actions/i }));
+    expect(document.querySelector("[data-block-heading-note]")).toBeNull();
+  });
 });
 
 function endOfFirst(editor: Editor): number {

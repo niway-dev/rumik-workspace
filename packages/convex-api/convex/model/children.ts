@@ -1,4 +1,5 @@
 import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
@@ -265,7 +266,8 @@ export async function saveBody(
   await requireRootWrite(ctx, access, input.rootKind, root);
   requireLiveRoot(input.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
-  const contentJson = serializeContent(input.content);
+  const normalizedContent = neutralizeMentionLabels(input.content);
+  const contentJson = serializeContent(normalizedContent);
   if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
     throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
   }
@@ -296,7 +298,7 @@ export async function saveBody(
       operationId: input.operationId,
       existing,
       contentJson,
-      content: input.content,
+      content: normalizedContent,
       source: access.actor.kind === "agent" ? "agent" : "save",
     },
   );

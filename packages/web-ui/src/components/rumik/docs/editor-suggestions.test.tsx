@@ -493,6 +493,17 @@ describe("placement near the viewport edges", () => {
     key("Escape");
     expect(document.querySelector("[data-editor-suggestion-popup]")).toBeNull();
   });
+
+  it("shows a side example beside the menu only when viewport width permits", () => {
+    const { type } = arrange({ left: 100, top: 100, bottom: 120 }, { width: 1280, height: 800 });
+    type("/");
+    expect(document.querySelector("[data-editor-suggestion-example]")).not.toBeNull();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 380 });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(document.querySelector("[data-editor-suggestion-example]")).toBeNull();
+  });
 });
 
 describe("cleanup", () => {

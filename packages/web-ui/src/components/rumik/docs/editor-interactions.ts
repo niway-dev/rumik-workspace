@@ -75,6 +75,7 @@ export class SuggestionController {
   private revision = 0;
   private composing = false;
   private dismissedKey: string | null = null;
+  private forcedOpen: { triggerId: string; from: number } | null = null;
   private keyHandler: SuggestionKeyHandler | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly cleanup: Array<() => void> = [];
@@ -151,13 +152,25 @@ export class SuggestionController {
 
   /** Closes the menu and keeps the typed text. It does not reopen for the same trigger. */
   dismiss(): void {
+    this.forcedOpen = null;
     if (!this.session) return;
     this.dismissedKey = this.keyOf(this.session);
     this.setSession(null);
   }
 
+  /**
+   * Explicitly opens a trigger at `from` (e.g. `/tag` inserting `#`), bypassing `minQuery` for
+   * that exact trigger instance until the caret moves away or the menu closes.
+   */
+  openTriggerAt(triggerId: string, from: number): void {
+    this.forcedOpen = { triggerId, from };
+    this.dismissedKey = null;
+    this.recompute();
+  }
+
   /** Forgets everything: the document was replaced (a switch, a conflict, a publish). */
   reset(): void {
+    this.forcedOpen = null;
     this.dismissedKey = null;
     this.setSession(null);
   }
@@ -180,13 +193,37 @@ export class SuggestionController {
       return;
     }
     const textBefore = textBeforeCaret(editor);
-    const match = textBefore === null ? null : detectTrigger(textBefore, this.triggers);
+    const to = editor.state.selection.from;
+    const activeTriggers =
+      this.forcedOpen === null
+        ? this.triggers
+        : this.triggers.map((trigger) =>
+            trigger.id === this.forcedOpen?.triggerId && (trigger.minQuery ?? 0) > 0
+              ? { ...trigger, minQuery: 0 }
+              : trigger,
+          );
+    let match = textBefore === null ? null : detectTrigger(textBefore, activeTriggers);
+    if (
+      match !== null &&
+      this.forcedOpen !== null &&
+      match.definition.id === this.forcedOpen.triggerId
+    ) {
+      const from = to - match.length;
+      if (from !== this.forcedOpen.from) {
+        this.forcedOpen = null;
+        match = textBefore === null ? null : detectTrigger(textBefore, this.triggers);
+      } else {
+        const original = this.triggers.find((trigger) => trigger.id === match!.definition.id);
+        if (original !== undefined) match = { ...match, definition: original };
+      }
+    } else if (this.forcedOpen !== null) {
+      this.forcedOpen = null;
+    }
     if (!match) {
       this.dismissedKey = null;
       this.setSession(null);
       return;
     }
-    const to = editor.state.selection.from;
     const from = to - match.length;
     const { doc, schema } = editor.state;
     const literal = [schema.marks.code, schema.marks.link].some(

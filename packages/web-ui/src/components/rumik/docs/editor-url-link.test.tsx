@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { runEditorCommand } from "./editor-commands";
-import { applyUrlLink, openUrlLinkSession, parseExternalUrl } from "./editor-url-link";
+import {
+  applyUrlLink,
+  openUrlLinkSession,
+  openUrlLinkSessionForSelection,
+  parseExternalUrl,
+} from "./editor-url-link";
 import {
   createEditor,
   mockLayout,
@@ -361,5 +366,43 @@ describe("useEditorUrlLink", () => {
       runEditorCommand(editor, "link", { from: 1, to: 6 }, { actions: { link: handler } }),
     ).toBe(false);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("links selected text and edits an existing web link, while ignoring member mentions", () => {
+    const editor = createEditor([paragraph("Read the guide now")]);
+    editor.commands.setTextSelection({ from: 10, to: 15 });
+    const session = openUrlLinkSessionForSelection(editor);
+    expect(session).not.toBeNull();
+    expect(session?.initialText).toBe("guide");
+    expect(session?.initialUrl).toBe("");
+    expect(applyUrlLink(session!, { url: "https://example.com/guide", text: "guide" })).toEqual({
+      ok: true,
+    });
+    session?.dispose();
+
+    // Placing the caret inside the existing link reopens it with both url and text prefilled.
+    editor.commands.setTextSelection(12);
+    const editing = openUrlLinkSessionForSelection(editor);
+    expect(editing?.initialUrl).toBe("https://example.com/guide");
+    expect(editing?.initialText).toBe("guide");
+    editing?.dispose();
+
+    // A member mention link is never treated as an editable web URL.
+    const withMention = createEditor([
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "@member",
+            marks: [
+              { type: "link", attrs: { href: "https://mention.rumik.invalid/v1/member/m_1" } },
+            ],
+          },
+        ],
+      },
+    ]);
+    withMention.commands.setTextSelection(3);
+    expect(openUrlLinkSessionForSelection(withMention)).toBeNull();
   });
 });

@@ -147,7 +147,10 @@ export function isSafeHref(value: string): boolean {
   const href = value.trim();
   if (href === "" || /[\s<>"]/u.test(href)) return false;
   try {
-    return SAFE_PROTOCOLS.has(new URL(href).protocol);
+    const url = new URL(href);
+    if (!SAFE_PROTOCOLS.has(url.protocol)) return false;
+    if (url.protocol !== "mailto:" && (url.username !== "" || url.password !== "")) return false;
+    return true;
   } catch {
     return false;
   }

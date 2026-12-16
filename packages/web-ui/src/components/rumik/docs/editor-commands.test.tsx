@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { beforeAll } from "vitest";
 import { buildCommandItems, runEditorCommand, type EditorCommandId } from "./editor-commands";
+import { getSuggestionController } from "./editor-interactions";
 import {
   blocks,
   createEditor,
@@ -214,7 +215,20 @@ describe("actions", () => {
     runEditorCommand(doc.editor, "link-document", doc.range);
     expect(text(doc.editor)).toBe("@");
     const tag = withTrigger("tag");
+    const controller = getSuggestionController(tag.editor);
     runEditorCommand(tag.editor, "tag", tag.range);
     expect(text(tag.editor)).toBe("#");
+    // `/tag` opens the tag picker immediately without waiting for a first character,
+    // while a bare typed `#` in prose still waits for `minQuery: 1`.
+    expect(controller?.getSession()?.trigger.id).toBe("tag");
+  });
+
+  it("undoes a slash command in one step even right after typing", () => {
+    const { editor, range } = withTrigger("h2");
+    runEditorCommand(editor, "heading-2", range);
+    expect(types(editor)).toEqual(["heading"]);
+    editor.commands.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(text(editor)).toBe("/h2");
   });
 });

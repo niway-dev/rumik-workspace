@@ -42,6 +42,7 @@ import {
 } from "./docs/editor-suggestions";
 import {
   DocTagHighlights,
+  readInlineTags,
   setTagClickHandler,
   type TagClickHandler,
 } from "./docs/editor-tag-decorations";
@@ -68,6 +69,7 @@ const styles = stylex.create({
     fontSize: "13.5px",
     minHeight: "96px",
     padding: "8px 10px",
+    userSelect: "text",
   },
   // The Docs page: the text is the page, so no frame, radius, inset or focus shadow. The wrapper
   // grows through the viewport, so a click below the last line still lands in the document.
@@ -82,6 +84,10 @@ const styles = stylex.create({
     minHeight: "60vh",
     paddingBottom: "35vh",
     position: "relative",
+    userSelect: "text",
+  },
+  pageWrapReadOnly: {
+    cursor: "default",
   },
   // The editable root of the Docs page. The browser focus ring and the desktop `:focus-visible`
   // rule are replaced by the caret and the active-block cue.
@@ -89,6 +95,7 @@ const styles = stylex.create({
     flex: "1 1 auto",
     outline: "none",
     outlineStyle: "none",
+    userSelect: "text",
   },
   cue: {
     backgroundColor: { default: v5Accent.acc, "@media (forced-colors: active)": "Highlight" },
@@ -170,6 +177,8 @@ export type DescriptionEditorMenus = {
    * function. People stay out of the reference menu itself: it knows nothing about them.
    */
   composeMentions?: (documents: SuggestionProvider) => SuggestionProvider;
+  /** Opens the web-link dialog for selected text or an enclosing web link (`Mod+K`). */
+  openUrlLink?: (editor: Editor) => boolean;
 };
 
 /** A Markdown paste that changed nothing, with the text the member may still paste as it is. */
@@ -298,6 +307,8 @@ export type DescriptionEditorViewProps = {
   documentLinks?: DocumentLinksPort;
   /** Optional. The creation preview of the host; without it `Create` rows and `/new` are hidden. */
   documentCreation?: DocumentCreationFlow;
+  /** Optional. Called when the live `#tags` in the editor body change. */
+  onInlineTagsChange?(tags: string[]): void;
   /**
    * Optional, `page` only. Called when a writer clicks a `#tag` (a plain primary click; the click
    * still places the caret). It works in a read-only page too. Without it, tags are painted but
@@ -340,6 +351,7 @@ export function DescriptionEditorView({
   onResolveGhostLink,
   presentation = "field",
   onOutlineChange,
+  onInlineTagsChange,
   editorMenus,
   documentLinks,
   documentCreation,
@@ -506,9 +518,22 @@ export function DescriptionEditorView({
     lastOutline.current = json;
     listener(outline);
   };
+  const onInlineTagsChangeRef = useRef(onInlineTagsChange);
+  onInlineTagsChangeRef.current = onInlineTagsChange;
+  const lastInlineTags = useRef<string | null>(null);
+  const reportInlineTags = () => {
+    const listener = onInlineTagsChangeRef.current;
+    if (editor === null || listener === undefined) return;
+    const tags = readInlineTags(editor).map((entry) => entry.tag);
+    const json = JSON.stringify(tags);
+    if (json === lastInlineTags.current) return;
+    lastInlineTags.current = json;
+    listener(tags);
+  };
   updated.current = () => {
     reportDirty();
     reportOutline();
+    reportInlineTags();
   };
 
   const setFrom = (rev: number, content: unknown) => {
@@ -532,6 +557,7 @@ export function DescriptionEditorView({
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
     reportOutline();
+    reportInlineTags();
   };
 
   // Load once, when both the editor and the first answer exist. Later answers (another member's
@@ -590,7 +616,10 @@ export function DescriptionEditorView({
         setConflict(false);
       } else {
         failed = true;
-        if (result.status === "conflict") setConflict(true);
+        if (result.status === "conflict") {
+          setConflict(true);
+          getSuggestionController(editor)?.dismiss();
+        }
       }
     } catch {
       // The contract is a `failed` result; a callback that throws is treated the same way.
@@ -871,10 +900,20 @@ export function DescriptionEditorView({
   useEffect(() => {
     if (!page || editor === null) return;
     const target: Editor = editor;
+    const NAV_KEYS = new Set([
+      "Tab",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+    ]);
     let keyboard = true;
     const onKey = (event: KeyboardEvent) => {
-      // A bare modifier is not navigation.
-      if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+      if (!NAV_KEYS.has(event.key)) return;
       keyboard = true;
       place();
     };
@@ -907,6 +946,7 @@ export function DescriptionEditorView({
     }
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("resize", place);
     target.on("selectionUpdate", place);
     target.on("update", place);
     target.on("focus", place);
@@ -914,6 +954,7 @@ export function DescriptionEditorView({
     return () => {
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("resize", place);
       target.off("selectionUpdate", place);
       target.off("update", place);
       target.off("focus", place);
@@ -1032,7 +1073,10 @@ export function DescriptionEditorView({
       if (writable) element.removeAttribute("tabindex");
       else element.setAttribute("tabindex", "0");
       if (ghost) {
-        element.setAttribute("aria-disabled", String(!writable));
+        element.setAttribute(
+          "aria-disabled",
+          String(!(writable && onResolveGhostLink !== undefined)),
+        );
         continue;
       }
       if (port === undefined || !isDocumentKey(key) || element.hasAttribute("data-label")) continue;
@@ -1087,22 +1131,43 @@ export function DescriptionEditorView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, page, ready]);
 
-  // The empty-page hint: shown while an editable page holds nothing, and gone with the first
-  // character, block or pasted line. Reading `isEmpty` after every transaction also covers undo,
-  // a remote step and a reload.
+  // The empty-page hint: shown only when an editable page holds a single empty paragraph (never
+  // over an empty heading, list, quote or code block, and never during an active IME composition).
   const hintId = useId();
   const [empty, setEmpty] = useState(false);
+  const [composing, setComposing] = useState(false);
   useEffect(() => {
     if (!page || editor === null) return;
     const target: Editor = editor;
-    const sync = () => setEmpty(target.isEmpty);
+    const isBlankParagraph = () => {
+      const { doc } = target.state;
+      return (
+        doc.childCount === 1 &&
+        doc.firstChild?.type.name === "paragraph" &&
+        doc.firstChild.content.size === 0
+      );
+    };
+    const sync = () => {
+      setEmpty(isBlankParagraph());
+      setComposing(target.view.composing);
+    };
+    const onCompositionStart = () => setComposing(true);
+    const onCompositionEnd = () => {
+      setComposing(false);
+      queueMicrotask(() => setEmpty(isBlankParagraph()));
+    };
+    const dom = target.view.dom;
     sync();
     target.on("transaction", sync);
+    dom.addEventListener("compositionstart", onCompositionStart);
+    dom.addEventListener("compositionend", onCompositionEnd);
     return () => {
       target.off("transaction", sync);
+      dom.removeEventListener("compositionstart", onCompositionStart);
+      dom.removeEventListener("compositionend", onCompositionEnd);
     };
   }, [editor, page]);
-  const hintVisible = page && ready && !readOnly && empty;
+  const hintVisible = page && ready && !readOnly && empty && !composing;
   useEffect(() => {
     if (editor === null || !hintVisible) return;
     const dom = editor.view.dom;
@@ -1184,7 +1249,15 @@ export function DescriptionEditorView({
   const onPageClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!page || editor === null || !editor.isEditable) return;
     if (editor.view.dom.contains(event.target as Node)) return;
-    if ((event.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+    if (
+      (event.target as HTMLElement).closest(
+        "button, a, input, select, textarea, [data-block-controls]",
+      )
+    ) {
+      return;
+    }
+    const wrapLeft = wrapRef.current?.getBoundingClientRect().left;
+    if (wrapLeft !== undefined && event.clientX < wrapLeft) return;
     editor.commands.focus("end");
   };
 
@@ -1211,8 +1284,12 @@ export function DescriptionEditorView({
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       <div
         ref={wrapRef}
-        {...stylex.props(page ? styles.pageWrap : styles.editor)}
+        {...stylex.props(
+          page ? styles.pageWrap : styles.editor,
+          page && readOnly && styles.pageWrapReadOnly,
+        )}
         data-presentation={presentation}
+        data-selectable=""
         aria-busy={!ready}
         onBlur={() => void save()}
         onClick={(event) => {
@@ -1224,6 +1301,22 @@ export function DescriptionEditorView({
         onKeyDown={(event) => {
           // An open menu used the Escape itself (the editor already prevented it): the field stays.
           if (event.defaultPrevented) return;
+          if (
+            page &&
+            editor !== null &&
+            editor.isEditable &&
+            editorMenus?.openUrlLink !== undefined &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "k"
+          ) {
+            if (editorMenus.openUrlLink(editor)) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+          }
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
           if (event.key !== "Escape") return;
           event.preventDefault();

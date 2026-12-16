@@ -5,6 +5,7 @@ import {
   DocumentPositionMemory,
   type DocumentCreateRequest,
   type DocumentCreateResult,
+  type DocumentLinkEntry,
   type DocumentLinkInput,
   type DocumentLinksPort,
   type DocumentLinksProp,
@@ -67,7 +68,11 @@ export type DocumentLinksHost = {
   dialog: ReactNode;
 };
 
-type Settled = { key: string; created?: DocumentCreateResult } | null;
+type Settled = {
+  key: string;
+  created?: DocumentCreateResult;
+  chosen?: DocumentLinkEntry;
+} | null;
 type Pending = { request: DocumentChoiceRequest; settle(answer: Settled): void };
 
 /**
@@ -199,7 +204,16 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
           intentId: current.newIntentId(),
           plan: preview,
         });
-        return answer?.created ?? null;
+        if (answer?.created !== undefined) return answer.created;
+        if (answer?.chosen !== undefined) {
+          return {
+            docId: answer.chosen.id,
+            key: answer.chosen.key,
+            title: answer.chosen.title,
+            scopeKey: answer.chosen.scopeKey,
+          };
+        }
+        return null;
       },
       takeCreated: (key) => {
         const created = createdForGhost.current.get(key);
@@ -219,7 +233,8 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
     <DocumentChoiceDialog
       request={pending?.request ?? null}
       onCancel={() => closeDialog(null)}
-      onChoose={(entry) => closeDialog({ key: entry.key })}
+      onChoose={(entry) => closeDialog({ key: entry.key, chosen: entry })}
+      findExisting={(title) => portRef.current.planCreation(title)?.existing ?? []}
       onCreate={async (request) => {
         creatingRef.current = true;
         try {

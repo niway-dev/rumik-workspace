@@ -41,19 +41,25 @@ const MEMBER_STATUSES = new Set(["active", "suspended", "removed"]);
 
 /**
  * The replica's member rows as the picker's directory. A row with no name or an unknown status is
- * left out, and nothing the replica does not carry (an email) is invented.
+ * left out, and nothing the replica does not carry (an email) is invented. When `teamsByMember` is
+ * supplied, team names are attached so people with the same display name stay easy to tell apart.
  */
-export function memberDirectoryOf(rows: readonly ReplicaMemberRow[]): MemberDirectoryRow[] {
+export function memberDirectoryOf(
+  rows: readonly ReplicaMemberRow[],
+  teamsByMember?: ReadonlyMap<string, readonly string[]>,
+): MemberDirectoryRow[] {
   const directory: MemberDirectoryRow[] = [];
   for (const row of rows) {
     const { displayName, status, role } = row.data;
     if (typeof displayName !== "string" || typeof status !== "string") continue;
     if (!MEMBER_STATUSES.has(status)) continue;
+    const teams = teamsByMember?.get(row.id);
     directory.push({
       memberId: row.id,
       displayName,
       status: status as MemberDirectoryRow["status"],
       ...(typeof role === "string" ? { role } : {}),
+      ...(teams !== undefined && teams.length > 0 ? { teams: [...teams] } : {}),
     });
   }
   return directory;
@@ -102,6 +108,8 @@ export type UseDocsEditorMenusOptions = {
   docId: string;
   /** `useReplicaRows("members")`: undefined while the replica loads. */
   members: readonly ReplicaMemberRow[] | undefined;
+  /** Optional map of memberId -> team names for disambiguating duplicate member names. */
+  teamsByMember?: ReadonlyMap<string, readonly string[]>;
   /** The readable docs (see {@link docsInScopes}): undefined while the replica loads. */
   docs: readonly TagDocRow[] | undefined;
   /** A writer clicked a tag: show the docs that carry it. */
@@ -128,11 +136,12 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
     options.urlLinkMessages === undefined ? {} : { messages: options.urlLinkMessages },
   );
 
-  // The directory is rebuilt only when the replica hands over a new rows array.
+  // The directory is rebuilt only when the replica hands over a new rows or teams array.
   const directory = useRef<{
     source: readonly ReplicaMemberRow[] | undefined;
+    teams: ReadonlyMap<string, readonly string[]> | undefined;
     rows: MemberDirectoryRow[];
-  }>({ source: undefined, rows: [] });
+  }>({ source: undefined, teams: undefined, rows: [] });
   const tags = useMemo(
     () =>
       createTagMenu({
@@ -148,8 +157,9 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
       createMemberMentionProvider({
         getMembers: () => {
           const source = latest.current.members;
-          if (directory.current.source !== source) {
-            directory.current = { source, rows: memberDirectoryOf(source ?? []) };
+          const teams = latest.current.teamsByMember;
+          if (directory.current.source !== source || directory.current.teams !== teams) {
+            directory.current = { source, teams, rows: memberDirectoryOf(source ?? [], teams) };
           }
           return directory.current.rows;
         },
@@ -168,6 +178,7 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
     [people],
   );
   const urlLinkAction = urlLink.action;
+  const openUrlLink = urlLink.openSelection;
   const editorMenus = useMemo<DescriptionEditorMenus>(
     () => ({
       triggers: [
@@ -178,8 +189,9 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
       commandActions: { link: urlLinkAction },
       commandLabels: WEB_LINK_LABELS,
       composeMentions,
+      openUrlLink,
     }),
-    [tags, people, urlLinkAction, composeMentions],
+    [tags, people, urlLinkAction, composeMentions, openUrlLink],
   );
   return { editorMenus, dialog: urlLink.dialog, onTagClick, people };
 }

@@ -1,6 +1,7 @@
 import { ProsemirrorSync } from "@convex-dev/prosemirror-sync";
 import { mergeDocuments } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { docDiffTransform, editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
 import { Step, Transform } from "@tiptap/pm/transform";
@@ -392,7 +393,7 @@ export async function mergeIntoOtSession(
   }
   let incoming: Node;
   try {
-    incoming = Node.fromJSON(editorSchema, content);
+    incoming = Node.fromJSON(editorSchema, neutralizeMentionLabels(content));
     incoming.check();
   } catch {
     throw appError("VALIDATION", "The content is not a valid document", { field: "content" });
@@ -493,7 +494,7 @@ export const materializeOt = internalMutation({
       return null;
     }
     const { version } = state;
-    const json = state.doc.toJSON() as unknown;
+    const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
 
     let materializedVersion = session.materializedVersion;
     const contentJson = JSON.stringify(json);

@@ -71,6 +71,12 @@ const styles = stylex.create({
   error: { color: v5.danger },
 });
 
+export type PickerOptionPreview = {
+  title: string;
+  description?: string;
+  syntax?: string;
+};
+
 /** One row. `id` is stable for the thing (a command id, a document key), never the label. */
 export type PickerOption = {
   id: string;
@@ -82,6 +88,8 @@ export type PickerOption = {
   meta?: string;
   icon?: ReactNode;
   disabled?: boolean;
+  /** Optional example shown beside the menu when viewport space permits. */
+  preview?: PickerOptionPreview;
 };
 
 export type PickerStatus = "ready" | "loading" | "empty" | "error";

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -432,5 +432,24 @@ describe("Docs outline reveal", () => {
       expect(handle.current?.revealHeading(0)).toBe(true);
     });
     expect(scrolledTo.at(-1)).toBe(root.querySelector("h1"));
+  });
+
+  it("hides the empty-page hint during IME composition and over empty non-paragraph blocks, and allows text selection", async () => {
+    const { port } = setup({ body: null });
+    const root = await editor();
+    expect(screen.getByTestId("empty-page-hint")).toBeInTheDocument();
+    expect(root.closest("[data-selectable]")).not.toBeNull();
+
+    fireEvent.compositionStart(root);
+    await waitFor(() => expect(screen.queryByTestId("empty-page-hint")).toBeNull());
+    fireEvent.compositionEnd(root);
+    await waitFor(() => expect(screen.getByTestId("empty-page-hint")).toBeInTheDocument());
+
+    act(() => {
+      const state = port().getState();
+      const headingNode = state.schema.nodes.heading!.create({ level: 1 });
+      port().dispatch(state.tr.replaceWith(0, state.doc.content.size, headingNode));
+    });
+    await waitFor(() => expect(screen.queryByTestId("empty-page-hint")).toBeNull());
   });
 });

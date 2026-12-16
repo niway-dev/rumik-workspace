@@ -54,6 +54,7 @@ import {
   type TagFilter,
   type KnowledgeBankRow,
   docsInScopes,
+  mergeDocTags,
   tagFilterDocIds,
   tagFilterLabel,
   useDocsEditorMenus,
@@ -98,6 +99,7 @@ const styles = stylex.create({
     lineHeight: 1.25,
     outline: "none",
     paddingBlock: "4px",
+    paddingInline: 0,
     width: "100%",
   },
   note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
@@ -180,11 +182,14 @@ export function DesktopDocsScreen({
   } | null>(null);
   const [folderName, setFolderName] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 960,
+  );
   const [sharingFor, setSharingFor] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSearching(true);
@@ -672,7 +677,9 @@ function TableHost({
           status: entry.status,
           scopeLabel: scopeLabel(entry.scopeKey),
           ownerName: names.get(entry.ownerMemberId) ?? "",
-          tags: entry.tags,
+          tags: mergeDocTags(entry.tags, entry.inlineTags ?? []).map((item) =>
+            !item.manual && item.inline ? `#${item.tag}` : item.tag,
+          ),
           ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }),
         }),
       );
@@ -681,8 +688,12 @@ function TableHost({
     // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
     const seen = new Set(own.map((row) => row.id));
     const shownTeams = new Set(explorer.teams.map((team) => team.id));
-    // A shared row carries no tags of its own, so a tag filter leaves it out.
-    const shared = (tagFilter === null ? explorer.grants : [])
+    // A shared row carries no synced tags, except when the writer clicked `#tag` inside that doc.
+    const shared = (
+      tagFilter === null
+        ? explorer.grants
+        : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
+    )
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
       .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
@@ -694,7 +705,10 @@ function TableHost({
           status: grant.docStatus,
           scopeLabel: scopeLabel(`team:${grant.granteeTeamId}`),
           ownerName: "",
-          tags: [],
+          tags:
+            tagFilter !== null && grant.docId === tagFilter.docId
+              ? [tagFilterLabel(tagFilter)]
+              : [],
           sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
         }),
       );
@@ -820,6 +834,7 @@ function DocEditor({
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
+  const teamMembers = useReplicaRows("teamMembers");
   const [title, setTitle] = useState(doc.title);
   const [lastTitle, setLastTitle] = useState(doc.title);
   if (doc.title !== lastTitle) {
@@ -866,7 +881,9 @@ function DocEditor({
   }, [loadedRev, rev, onRev]);
 
   // Title, properties and Publish are live mutations: offline they are read-only like the body.
+  // Cross-team `edit` grants can edit the body (including links and solo moves), not metadata.
   const canWrite = doc.access === "write" && online;
+  const canEditBodyOnline = (doc.access === "write" || doc.access === "edit") && online;
   // Offline editing needs a body that was loaded online: its text is the merge base.
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
@@ -874,9 +891,9 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
-  // The headings of the text in the editor, as typed: the Outline follows them before any save.
-  // Until the editor reports, the saved body's headings stand in. The doc editor remounts per doc.
+  // The headings and inline `#tags` of the text in the editor, as typed.
   const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
+  const [liveInlineTags, setLiveInlineTags] = useState<string[] | null>(null);
   const collabApi = useMemo(
     () => createConvexDocCollabApi(client, { workspaceId, docId: doc.id }),
     [client, workspaceId, doc.id],
@@ -928,7 +945,7 @@ function DocEditor({
         ? null
         : {
             state: port.getState(),
-            readOnly: readOnlyBody || !canWrite,
+            readOnly: readOnlyBody || !canEditBodyOnline,
             online,
             collaboration: collab.canMoveSolo() ? "solo" : "live",
           },
@@ -1023,23 +1040,44 @@ function DocEditor({
     () => (explorer.state === "ready" ? docsInScopes(explorer.docs, explorer.sections) : undefined),
     [explorer],
   );
+  const teamsByMember = useMemo(() => {
+    const teamNameById = new Map<string, string>();
+    for (const row of teams ?? []) {
+      const name = row.data.name;
+      if (typeof name === "string" && name !== "") teamNameById.set(row.id, name);
+    }
+    const map = new Map<string, string[]>();
+    for (const row of teamMembers ?? []) {
+      const memberId = row.data.memberId;
+      const teamId = row.data.teamId;
+      if (typeof memberId !== "string" || typeof teamId !== "string") continue;
+      const teamName = teamNameById.get(teamId);
+      if (teamName === undefined) continue;
+      const list = map.get(memberId);
+      if (list === undefined) map.set(memberId, [teamName]);
+      else if (!list.includes(teamName)) list.push(teamName);
+    }
+    return map;
+  }, [teams, teamMembers]);
   const menus = useDocsEditorMenus({
     docId: doc.id,
     members,
+    teamsByMember,
     docs: tagDocs,
     onTagFilter,
   });
   const links = useDocumentLinks({
     input: linkInput,
     ready: explorer.state === "ready",
-    canWrite: canWrite && !readOnlyBody,
+    canWrite: canEditBodyOnline && !readOnlyBody,
     sourceScopeWritable:
-      isDraft ||
-      doc.scopeKey === "ws" ||
-      (explorer.state === "ready" &&
-        explorer.sections.some(
-          (section) => section.kind !== "shared" && section.scopeKey === doc.scopeKey,
-        )),
+      doc.access === "write" &&
+      (isDraft ||
+        doc.scopeKey === "ws" ||
+        (explorer.state === "ready" &&
+          explorer.sections.some(
+            (section) => section.kind !== "shared" && section.scopeKey === doc.scopeKey,
+          ))),
     ...(explorer.state === "ready" ? { draftScopeKey: `user:${explorer.memberId}` } : {}),
     newId: newLogicalId,
     createLinkedDoc: actions.createLinkedDoc,
@@ -1089,6 +1127,8 @@ function DocEditor({
             scopeLabel={scopeLabel}
             tags={doc.tags}
             onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            inlineTags={liveInlineTags ?? doc.inlineTags}
+            onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
           {isDraft && canWrite ? (
@@ -1187,9 +1227,12 @@ function DocEditor({
               }}
               onDirtyChange={() => registry?.notify()}
               onOutlineChange={setLiveOutline}
+              onInlineTagsChange={setLiveInlineTags}
               body={bodyData}
               readOnly={readOnlyBody}
-              onResolveGhostLink={canWrite && !readOnlyBody ? links.resolveGhostLink : undefined}
+              onResolveGhostLink={
+                canEditBodyOnline && !readOnlyBody ? links.resolveGhostLink : undefined
+              }
               {...links.viewProps}
               readOnlyNotice={
                 doc.access === "view" ? "You can read this doc, not edit it." : undefined

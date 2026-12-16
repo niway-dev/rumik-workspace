@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CommandActionContext } from "./editor-commands";
 import { EditorUrlLinkDialog } from "./editor-url-link-dialog";
@@ -6,6 +7,7 @@ import {
   DEFAULT_URL_LINK_MESSAGES,
   describeUrlLinkFailure,
   openUrlLinkSession,
+  openUrlLinkSessionForSelection,
   type UrlLinkMessages,
   type UrlLinkSession,
 } from "./editor-url-link";
@@ -21,6 +23,11 @@ export type EditorUrlLinkHost = {
    * `createCommandProvider`. Stable between renders.
    */
   action(context: CommandActionContext): void;
+  /**
+   * Opens the link dialog for the current text selection or enclosing web link (`Mod+K`).
+   * Returns `true` when it opened.
+   */
+  openSelection(editor: Editor): boolean;
   /** Render once, next to the editor. */
   dialog: ReactNode;
 };
@@ -54,6 +61,16 @@ export function useEditorUrlLink(options: UseEditorUrlLinkOptions = {}): EditorU
     setBlocked(next.isStale() ? describeUrlLinkFailure("stale", messagesRef.current) : null);
   }, []);
 
+  const openSelection = useCallback((editor: Editor) => {
+    const next = openUrlLinkSessionForSelection(editor);
+    if (next === null) return false;
+    sessionRef.current?.dispose();
+    sessionRef.current = next;
+    setSession(next);
+    setBlocked(next.isStale() ? describeUrlLinkFailure("stale", messagesRef.current) : null);
+    return true;
+  }, []);
+
   // While the dialog is open, follow the editor: a changed place or a read-only editor blocks Add.
   useEffect(() => {
     if (session === null) return;
@@ -79,6 +96,8 @@ export function useEditorUrlLink(options: UseEditorUrlLinkOptions = {}): EditorU
     <EditorUrlLinkDialog
       open={session !== null}
       blockedMessage={blocked}
+      initialUrl={session?.initialUrl}
+      initialText={session?.initialText}
       messages={options.messages}
       onCancel={() => {
         const editor = session?.editor;
@@ -95,5 +114,5 @@ export function useEditorUrlLink(options: UseEditorUrlLinkOptions = {}): EditorU
     />
   );
 
-  return { action, dialog };
+  return { action, openSelection, dialog };
 }

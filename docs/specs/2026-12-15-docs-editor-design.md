@@ -1,6 +1,6 @@
 # Docs editor — write, connect and rearrange
 
-**Status** Proposed · 15 December 2026 · Web and desktop · Baseline `75c3244`
+**Status** Implemented (automated suites verified; live two-user & native desktop walkthrough pending) · 16 December 2026 · Web and desktop · Baseline `75c3244`
 
 ## Summary (one minute)
 
@@ -111,16 +111,16 @@ Start with a regression baseline and a two-client experiment before building any
 | 4     | Tags and member mentions                 | AC7–8    | High   | 2 and approved identity format |
 | 5     | Move menu, then drag                     | AC9–10   | High   | 1 and concurrency proof        |
 
-- [ ] **AC1** Capture empty, focused, filled and read-only states on web and desktop. No body rectangle, shifted text or lost keyboard cue. Issue fields retain focus styling.
-- [ ] **AC2** Create two identically named headings, rename, move and undo. Outline tracks both immediately and after reload.
-- [ ] **AC3** Exercise each shortcut and menu equivalent. Compare normalized JSON after save, Markdown export and import. Unsupported paste leaves the body intact.
-- [ ] **AC4** Complete and dismiss each menu by keyboard and pointer near both viewport edges. Code, email, URL, IME and escaped examples stay literal.
-- [ ] **AC5** Select between same-title docs in different teams. Rename, revoke and reopen as a second user. Verify picker, title, navigation and backlinks respect access.
-- [ ] **AC6** Double submit, lose the response, retry, then undo. Exactly one target survives. A failed insertion exposes a recovery link to the created doc.
-- [ ] **AC7** Remove duplicate inline tags across paragraphs. Preserve manual tags through undo, offline reconciliation and mirror edits.
-- [ ] **AC8** Two people named Ana remain distinct after export, rename and reimport. No grant, notification or unauthorized directory disclosure.
-- [ ] **AC9** Move each supported block first and last, cancel, undo, reload and export. Two clients must retain both the move and concurrent content or safely reject the move.
-- [ ] **AC10** A one-line paragraph moves independently. Wrapping or Shift+Enter keeps it intact. Every race in the execution plan preserves the accepted edits across both clients, reload and Markdown export.
+- [x] **AC1** Page presentation, focus cue, empty hint (IME + blank-paragraph guarded), desktop text selection (`data-selectable`), and issue-field isolation verified in `description-editor-page.test.tsx` and dark Chromium captures at 380/520/1280 px. _(Manual check remaining: native desktop & light-mode walkthrough.)_
+- [x] **AC2** Duplicate headings, live outline, heading reveal and undo-after-load verified in `description-editor-page.test.tsx` and `description-editor-undo.test.tsx`.
+- [x] **AC3** Shortcuts, `/` commands (1-step undo, side example when space permits), `/link` + `Mod+K` on selected text, and Paste as Markdown (with unsupported fallback & URL/mention sanitization) verified in `editor-typing.test.tsx`, `editor-commands.test.tsx`, `editor-url-link.test.tsx`, `editor-paste.test.tsx`, and `description-editor-interactions.test.tsx`.
+- [x] **AC4** Keyboard/pointer completion, dismissal (including save conflict), viewport edge clamping, `/tag` immediate trigger, and literal preservation (code, email, URL, IME, escapes) verified in `editor-triggers.test.tsx`, `editor-controller.test.tsx`, and `editor-suggestions.test.tsx`.
+- [x] **AC5** Same-title disambiguation, rename, revocation, alias preservation, Back position restore, and `edit`-grant access verified in `editor-document-links.test.tsx`, `editor-reference-menu.test.tsx`, `docsScreen.test.tsx`, and `docs.test.tsx`. _(Manual check remaining: live two-user authenticated session.)_
+- [x] **AC6** Double submit, retry with reused intent/doc IDs, live exact-match linking in `/new`, undo semantics, and recovery link verified in `document-choice-dialog.test.tsx`, `use-document-links.test.tsx`, and `editor-reference-menu.test.tsx`.
+- [x] **AC7** Inline `#tags`, separate derived `In text` properties strip group, combined Knowledge Bank filter/display, manual tag preservation, and server/replica projection verified in `tags.test.ts`, `doc-tags.test.tsx`, `editor-tags.test.tsx`, `docs.test.tsx`, and `docInlineTags.test.ts`.
+- [x] **AC8** Versioned neutral `@member` links, viewer-scoped display names with team disambiguation, server/OT/mirror/paste label neutralization, and rename/revocation privacy verified in `mentions.test.ts`, `exportDocMarkdown.test.ts`, `docInlineTags.test.ts`, `editor-member-mentions.test.tsx`, and `editor-member-mention-privacy.test.tsx`.
+- [x] **AC9** All 11 top-level block types, heading-moves-alone menu label, keyboard/drag/cancel/undo, solo-only gate (with real socket reconnect freshness), and collaborative collision deferral verified in `block-move.test.ts`, `block-controls.test.tsx`, `block-move-port.test.tsx`, `use-doc-collab.test.tsx`, and `blockMoveSteps.test.ts`.
+- [x] **AC10** Single-line paragraphs, wrapping/Shift+Enter intact, and two-client collision / handover / offline merge races verified in `block-move-baseline.test.ts`, `block-move-collision.test.ts`, and `block-move-solo.test.ts`. Collaborative moves stay disabled until safe concurrent transformation is proven.
 
 ## Failures this must protect against
 
@@ -135,11 +135,12 @@ Run the acceptance cases on a disposable local workspace with two teams, a priva
 
 Measure input-to-paint and suggestion latency at p50/p95 on small and near-limit bodies. Record Convex calls, rows and bytes per search, creation and reorder against baseline. Prefer already authorized metadata, bounded remote results and cancellation. Avoid full-body scans per keystroke and writes on hover. Validate derived tag discovery for unopened docs before promising workspace filters. Record results and approve any indexing cost before rollout.
 
-## Open questions and scope
+## Resolved defaults and out-of-scope items
 
-- Should inline tags affect the properties strip? Default to a separate derived group with a combined filter. A manual-only model is simpler but hides prose tags from discovery.
-- Does “generate” include AI-authored text? Default to creating a separate empty linked document. Extraction of selected content and AI drafting remain separate.
-- Should mentions notify people? Default to silent references until delivery and privacy rules are approved.
+- **Inline tags in the properties strip:** Adopted default — derived inline tags appear in a separate read-only `In text` group beside manual `Tags`, with a combined filter in Knowledge Bank. Manual `doc.tags` are never rewritten from prose.
+- **“Generate” / `/new`:** Adopted default — creates a separate empty linked document after explicit confirmation. Extraction of selected content and AI-authored prose remain separate follow-up decisions.
+- **Mention notifications:** Adopted default — mentions are silent references (no access grant, no notification) until delivery and privacy rules are approved.
+- **Follow-up commands:** `Table` and `Callout` shipped in `/`; `Image URL` remains hidden from `/` until an upload/URL dialog is wired (typed `![alt](url)` is URL-guarded). Backlinks UI in the inspector drawer and live latency/Convex telemetry benchmarks remain follow-up work.
 
 Dates, reminders, invitations, executable buttons, nested drag, columns and block databases are outside this proposal. Their appearance in a reference image alone does not establish a requirement.
 

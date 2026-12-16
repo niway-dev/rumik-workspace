@@ -1,5 +1,6 @@
 import { serializeDocFrontmatter, type DocFrontmatterFields } from "../frontmatter";
 import type { JSONContent } from "@tiptap/core";
+import { neutralizeMentionLabels } from "../mentions";
 import { prosemirrorToMarkdown } from "../to-markdown";
 
 /** The frontmatter of an exported doc: its id is what lets a moved or edited file find its doc. */
@@ -26,6 +27,6 @@ export function exportDocMarkdown(fields: ExportedDocFields, content: unknown): 
   }
   return prosemirrorToMarkdown({
     frontmatter: serializeDocFrontmatter(clean, []),
-    content: doc,
+    content: neutralizeMentionLabels(doc),
   });
 }

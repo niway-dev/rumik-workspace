@@ -7,7 +7,9 @@
  * body exactly as they were and the caller can offer a literal paste instead.
  */
 import { markdownToProsemirror, UnsupportedMarkdownError } from "@rumik/markdown";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Editor } from "@tiptap/react";
+import { isSafeHref, isSafeImageSrc } from "./editor-triggers";
 
 /** The saved body limit (512 KiB). A larger fragment is refused before it is parsed. */
 export const MAX_MARKDOWN_PASTE_BYTES = 512 * 1024;
@@ -24,7 +26,35 @@ export type MarkdownPasteResult =
   | { status: "too-large" }
   | { status: "read-only" };
 
-type JsonNode = { type?: string; content?: JsonNode[]; [key: string]: unknown };
+type JsonNode = {
+  type?: string;
+  attrs?: Record<string, unknown>;
+  marks?: { type: string; attrs?: Record<string, unknown> }[];
+  content?: JsonNode[];
+  [key: string]: unknown;
+};
+
+/** Rejects pasted Markdown carrying unsafe link hrefs or image srcs (`javascript:`, `data:`, etc.). */
+function hasUnsafeUrl(node: JsonNode): boolean {
+  if (node.type === "image") {
+    const src = node.attrs?.src;
+    if (typeof src !== "string" || !isSafeImageSrc(src)) return true;
+  }
+  if (Array.isArray(node.marks)) {
+    for (const mark of node.marks) {
+      if (mark.type === "link") {
+        const href = mark.attrs?.href;
+        if (typeof href !== "string" || !isSafeHref(href)) return true;
+      }
+    }
+  }
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) {
+      if (hasUnsafeUrl(child)) return true;
+    }
+  }
+  return false;
+}
 
 const utf8Length = (text: string) => new TextEncoder().encode(text).length;
 
@@ -49,10 +79,14 @@ export function parseMarkdownFragment(
     }
     return { status: "rejected" };
   }
-  const blocks = (parsed.content.content ?? []) as JsonNode[];
+  const neutralized = neutralizeMentionLabels(parsed.content) as JsonNode;
+  const blocks = (neutralized.content ?? []) as JsonNode[];
   const onlyEmptyParagraph =
     blocks.length === 1 && blocks[0]?.type === "paragraph" && !blocks[0]?.content?.length;
   if (blocks.length === 0 || onlyEmptyParagraph) return { status: "empty" };
+  for (const block of blocks) {
+    if (hasUnsafeUrl(block)) return { status: "rejected" };
+  }
   try {
     // `check()` validates content expressions and marks, which `nodeFromJSON` alone does not.
     for (const block of blocks) editor.schema.nodeFromJSON(block).check();

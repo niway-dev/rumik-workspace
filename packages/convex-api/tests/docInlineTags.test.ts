@@ -515,4 +515,47 @@ describe("docs.inlineTags: server and replica agree on rev and updatedAt", () =>
     await vi.advanceTimersByTimeAsync(70_000);
     await x.t.finishAllScheduledFunctions(vi.runAllTimers);
   });
+
+  it("saveBody neutralizes persisted mention display names so bodies and revisions store only @member", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    const bodyWithPrivateName = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Owner: " },
+            {
+              type: "text",
+              text: "@Private Display Name",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "https://mention.rumik.invalid/v1/member/m_secret" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.w,
+      rootKind: "doc",
+      rootId: docId,
+      operationId: newLogicalId(),
+      baseRev: 0,
+      content: bodyWithPrivateName,
+    });
+    const stored = await x.alice.query(api.bodies.getBody, {
+      ...x.w,
+      rootKind: "doc",
+      rootId: docId,
+    });
+    const serialized = JSON.stringify(stored?.content);
+    expect(serialized).not.toContain("Private Display Name");
+    expect(serialized).toContain('"@member"');
+    expect(serialized).toContain("https://mention.rumik.invalid/v1/member/m_secret");
+  });
 });

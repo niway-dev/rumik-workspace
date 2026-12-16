@@ -24,6 +24,8 @@ type Props = {
   onChoose(entry: DocumentLinkEntry): void;
   /** Creates the doc. A rejection keeps the dialog open with its message so the writer can retry. */
   onCreate(request: DocumentCreateRequest): Promise<void>;
+  /** Optional live lookup for exact title matches as the writer edits the title in the preview. */
+  findExisting?(title: string): DocumentLinkEntry[];
 };
 
 const where = (entry: DocumentLinkEntry) =>
@@ -35,7 +37,13 @@ const where = (entry: DocumentLinkEntry) =>
  * place and visibility shown. Nothing is created until the writer confirms here; a failed attempt
  * stays on screen and the retry carries the same intent id.
  */
-export function DocumentChoiceDialog({ request, onCancel, onChoose, onCreate }: Props) {
+export function DocumentChoiceDialog({
+  request,
+  onCancel,
+  onChoose,
+  onCreate,
+  findExisting,
+}: Props) {
   return (
     <Dialog open={request !== null} onOpenChange={(open) => (open ? undefined : onCancel())}>
       <DialogContent>
@@ -77,7 +85,9 @@ export function DocumentChoiceDialog({ request, onCancel, onChoose, onCreate }: 
             key={request.intentId}
             request={request}
             onCancel={onCancel}
+            onChoose={onChoose}
             onCreate={onCreate}
+            findExisting={findExisting}
           />
         ) : null}
       </DialogContent>
@@ -88,11 +98,15 @@ export function DocumentChoiceDialog({ request, onCancel, onChoose, onCreate }: 
 function CreateForm({
   request,
   onCancel,
+  onChoose,
   onCreate,
+  findExisting,
 }: {
   request: Extract<DocumentChoiceRequest, { kind: "create" }>;
   onCancel(): void;
+  onChoose(entry: DocumentLinkEntry): void;
   onCreate(request: DocumentCreateRequest): Promise<void>;
+  findExisting?(title: string): DocumentLinkEntry[];
 }) {
   const { plan, intentId } = request;
   const [title, setTitle] = useState(plan.title);
@@ -101,9 +115,14 @@ function CreateForm({
   const [error, setError] = useState<string | null>(null);
   const scope = plan.scopes[selected] ?? plan.scopes[0];
   const wanted = title.replace(/\s+/g, " ").trim();
-  const twins = plan.existing.filter(
-    (entry) => entry.title.trim().toLowerCase() === wanted.toLowerCase(),
-  );
+  const twins =
+    wanted === ""
+      ? []
+      : findExisting !== undefined
+        ? findExisting(wanted)
+        : plan.existing.filter(
+            (entry) => entry.title.trim().toLowerCase() === wanted.toLowerCase(),
+          );
 
   const submit = () => {
     if (busy || scope === undefined || wanted === "") return;
@@ -147,12 +166,36 @@ function CreateForm({
         />
       </label>
       {twins.length > 0 ? (
-        <p role="status">
-          {twins.length === 1
-            ? "A doc with this title already exists"
-            : "Docs with this title already exist"}
-          : {twins.map(where).join("; ")}.
-        </p>
+        <div role="status" style={{ margin: "6px 0" }}>
+          <p style={{ margin: "0 0 4px" }}>
+            {twins.length === 1
+              ? "A doc with this title already exists"
+              : "Docs with this title already exist"}
+            : {twins.map(where).join("; ")}.
+          </p>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {twins.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChoose(entry)}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    cursor: "pointer",
+                    font: "inherit",
+                    padding: "2px 0",
+                    textAlign: "left",
+                    textDecoration: "underline",
+                  }}
+                >
+                  Link existing: {entry.title} ({where(entry)})
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <fieldset style={{ border: 0, margin: "8px 0", padding: 0 }}>
         <legend>Where it lives</legend>

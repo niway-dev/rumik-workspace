@@ -202,6 +202,7 @@ export type {
   DocumentSourcePosition,
   GhostResolution,
 } from "./components/rumik/docs/editor-document-links";
+export { mergeDocTags } from "./components/rumik/docs/doc-tags";
 export {
   docsInScopes,
   memberDirectoryOf,
