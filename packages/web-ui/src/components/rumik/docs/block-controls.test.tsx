@@ -142,6 +142,20 @@ describe("the block menu", () => {
     expect(blockTexts(editor)).toEqual(["A", "C", "B", "D"]);
   });
 
+  it("closes an open menu when another writer changes the document, so Delete cannot hit a neighbour", () => {
+    const { editor, openMenu } = setup();
+    openMenu(2);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    act(() => {
+      editor.commands.insertContentAt(0, {
+        type: "paragraph",
+        content: [{ type: "text", text: "New" }],
+      });
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(blockTexts(editor)).toEqual(["New", "A", "B", "C", "D"]);
+  });
+
   it("undoes a menu move in one step", () => {
     const { editor, openMenu, item } = setup();
     openMenu(0);

@@ -214,6 +214,16 @@ function measureBlocks(editor: Editor): BlockRect[] {
   return rects;
 }
 
+/** The top of one top-level block, read from its own DOM node alone (no layout read of the others). */
+function blockTop(editor: Editor, index: number): number | null {
+  const { doc } = editor.state;
+  if (index < 0 || index >= doc.childCount) return null;
+  let pos = 0;
+  for (let i = 0; i < index; i += 1) pos += doc.child(i).nodeSize;
+  const dom = editor.view.nodeDOM(pos);
+  return dom instanceof HTMLElement ? dom.getBoundingClientRect().top : null;
+}
+
 function scrollParentOf(element: HTMLElement | null): HTMLElement | null {
   for (let node = element?.parentElement ?? null; node !== null; node = node.parentElement) {
     if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node;
@@ -256,6 +266,8 @@ export function BlockControls({
   const press = useRef<{ x: number; y: number; index: number } | null>(null);
   const suppressClick = useRef(false);
   const stopDrag = useRef<(() => void) | null>(null);
+  /** True while the menu itself edits the document, so its own move does not close it. */
+  const ownEdit = useRef(false);
   const live = useRef({ editor, planner, text });
   live.current = { editor, planner, text };
   const menuId = useId();
@@ -271,17 +283,20 @@ export function BlockControls({
   // If a drag is active and the document changed underneath it, cancel immediately.
   useEffect(() => {
     if (editor === null) return;
-    const onTransaction = () => {
+    const onTransaction = ({ transaction }: { transaction: { docChanged: boolean } }) => {
       bump();
+      // An open menu holds a block index: once the document changes under it (another writer
+      // inserted or removed a block), that index names a different block, so Delete or Duplicate
+      // would hit a neighbour. Close it instead of acting on a stale index.
+      if (transaction.docChanged && !ownEdit.current) setMenu(null);
       const current = runtime.current;
       if (current !== null && editor.state.doc !== current.doc) {
-        const name = describeAtLive(editor, current.source, live.current.text);
         stopDrag.current?.();
         stopDrag.current = null;
         runtime.current = null;
         press.current = null;
         setDrag(null);
-        say(live.current.text.refused("stale-intent") || live.current.text.dragCancelled(name));
+        say(live.current.text.refused("stale-intent"));
       }
     };
     editor.on("transaction", onTransaction);
@@ -313,9 +328,9 @@ export function BlockControls({
   // Where the row sits: the top of the active block, relative to the frame.
   useLayoutEffect(() => {
     if (editor === null || active === null || frameRef.current === null) return;
-    const rect = measureBlocks(editor)[active];
-    if (rect === undefined) return;
-    const top = Math.round(rect.top - frameRef.current.getBoundingClientRect().top);
+    const blockTopY = blockTop(editor, active);
+    if (blockTopY === null) return;
+    const top = Math.round(blockTopY - frameRef.current.getBoundingClientRect().top);
     setRowTop((previous) => (previous === top ? previous : top));
   });
 
@@ -394,7 +409,13 @@ export function BlockControls({
   );
 
   const moveBy = (index: number, delta: -1 | 1) => {
-    const to = runMove(index, index + delta);
+    ownEdit.current = true;
+    let to: number | null;
+    try {
+      to = runMove(index, index + delta);
+    } finally {
+      ownEdit.current = false;
+    }
     if (to !== null)
       setMenu((previous) => (previous === null ? previous : { ...previous, index: to }));
   };
