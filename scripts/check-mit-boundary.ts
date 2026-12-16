@@ -1,0 +1,119 @@
+/**
+ * `bun run boundary:check`: the MIT core never imports commercial code.
+ *
+ * `packages/*` and `apps/*` are MIT; `ee/*` holds the commercial control plane (the metering Worker
+ * today). The dependency may only point one way, ee -> core (`docs/architecture.md`, "An MIT core,
+ * with commercial services outside it"). This scans every source file under `packages/` and `apps/`
+ * for an import, export-from, dynamic import or require whose specifier reaches `ee/` (by relative
+ * path, by a bare `ee/...` specifier, or by an ee workspace's package name), and every
+ * `package.json` there for a dependency on an ee workspace. Static analysis only: it needs no build.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+
+const MIT_ROOTS = ["packages", "apps"] as const;
+const EE_ROOT = "ee";
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "target",
+  ".astro",
+  ".wrangler",
+  ".turbo",
+  ".source",
+  ".git",
+  "_generated",
+]);
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+/** `import "x"`, `from "x"`, `import("x")`, `require("x")`. */
+const SPECIFIER = /\b(?:from|import|require)\s*\(?\s*(["'`])([^"'`\n]+)\1/g;
+const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
+/** Package names of the ee workspaces, plus the `@rumik/ee-` convention for ones not yet created. */
+function eePackageNames(repoRoot: string): string[] {
+  const names: string[] = [];
+  const eeDir = join(repoRoot, EE_ROOT);
+  if (existsSync(eeDir)) {
+    for (const entry of readdirSync(eeDir, { withFileTypes: true })) {
+      const pkg = join(eeDir, entry.name, "package.json");
+      if (!entry.isDirectory() || !existsSync(pkg)) continue;
+      const name = (JSON.parse(readFileSync(pkg, "utf8")) as { name?: string }).name;
+      if (typeof name === "string") names.push(name);
+    }
+  }
+  return names;
+}
+
+function* walk(dir: string): Generator<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) yield* walk(join(dir, entry.name));
+    } else if (entry.isFile()) {
+      yield join(dir, entry.name);
+    }
+  }
+}
+
+const isEePackage = (specifier: string, names: readonly string[]): boolean =>
+  specifier.startsWith("@rumik/ee-") ||
+  names.some((name) => specifier === name || specifier.startsWith(`${name}/`));
+
+function reachesEe(
+  repoRoot: string,
+  file: string,
+  specifier: string,
+  names: readonly string[],
+): boolean {
+  if (specifier.startsWith(".")) {
+    const target = relative(repoRoot, resolve(dirname(file), specifier));
+    return target === EE_ROOT || target.startsWith(`${EE_ROOT}${sep}`);
+  }
+  return (
+    specifier === EE_ROOT || specifier.startsWith(`${EE_ROOT}/`) || isEePackage(specifier, names)
+  );
+}
+
+/** Returns one message per violation; empty when the boundary holds. */
+export function findBoundaryViolations(repoRoot: string): string[] {
+  const names = eePackageNames(repoRoot);
+  const violations: string[] = [];
+  for (const mitRoot of MIT_ROOTS) {
+    const dir = join(repoRoot, mitRoot);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    for (const file of walk(dir)) {
+      const shown = relative(repoRoot, file);
+      if (file.endsWith(`${sep}package.json`)) {
+        const pkg = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+        for (const field of DEP_FIELDS) {
+          const deps = pkg[field];
+          if (typeof deps !== "object" || deps === null) continue;
+          for (const dep of Object.keys(deps)) {
+            if (isEePackage(dep, names))
+              violations.push(`${shown}: ${field} lists the ee package ${dep}`);
+          }
+        }
+      } else if (SOURCE_FILE.test(file)) {
+        const text = readFileSync(file, "utf8");
+        for (const match of text.matchAll(SPECIFIER)) {
+          const specifier = match[2] as string;
+          if (reachesEe(repoRoot, file, specifier, names)) {
+            violations.push(`${shown}: imports "${specifier}", which is commercial code under ee/`);
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+if (import.meta.main) {
+  const violations = findBoundaryViolations(join(import.meta.dir, ".."));
+  if (violations.length > 0) {
+    console.error("MIT boundary violated: packages/* and apps/* must never import ee/*:");
+    for (const violation of violations) console.error(`  - ${violation}`);
+    process.exit(1);
+  }
+  console.log("MIT boundary OK: no file under packages/ or apps/ imports ee/.");
+}
