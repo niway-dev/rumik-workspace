@@ -46,6 +46,9 @@ How an invoice is allocated:
   `console.warn`, also kept on the invoice row and shown in the operator summary). Billed usage that
   nothing attributes (a null factor, for example file storage, which has no census) goes to
   `__unattributed__` and always alerts.
+- Because the factor absorbs `__unattributed__` overhead, a resource whose telemetry carries more
+  than 10% on `__unattributed__` (missing correlation tags, for example) raises an
+  `UNATTRIBUTED_ALERT` of its own, on the same channels.
 - COGS splits the invoice's `billed_total_usd` by each row's share of the weighted billed usage
   (`COGS_WEIGHT_PER_UNIT`, the spec's unvalidated list rates). The weights only decide how the
   total is shared between resources: the rows always add up to the invoice.

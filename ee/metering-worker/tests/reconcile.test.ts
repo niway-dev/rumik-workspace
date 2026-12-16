@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { reconcileMonthlyInvoice, ReconcileError } from "../src/reconcile";
 import { DEPLOYMENT, NOW, rows, WS_A, WS_B } from "./helpers/fixtures";
-import { invoice, MONTH, seedNovember, seedNovemberCensus } from "./helpers/reconcileFixtures";
+import {
+  invoice,
+  MONTH,
+  seedDaily,
+  seedNovember,
+  seedNovemberCensus,
+} from "./helpers/reconcileFixtures";
 import { createMockD1, type MockD1 } from "./helpers/sqliteD1";
 
 let db: MockD1;
@@ -293,5 +299,39 @@ describe("input validation", () => {
     const [a, b] = await Promise.all([reconcile(invoice()), reconcile(invoice())]);
     expect([a.outcome, b.outcome].sort()).toEqual(["already_reconciled", "reconciled"]);
     expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toHaveLength(1);
+  });
+
+  test("a concurrent import with different billed numbers is a conflict, not a raw database error", async () => {
+    const results = await Promise.allSettled([
+      reconcile(invoice()),
+      reconcile(invoice({ billed_calls: 5 })),
+    ]);
+    const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]!.reason).toMatchObject({ code: "invoice_conflict" });
+    expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toHaveLength(1);
+  });
+
+  test("warns when more than 10% of the telemetry sits on __unattributed__, even though the factor stays 1", async () => {
+    seedDaily(db, {
+      day: Date.UTC(2026, 10, 12),
+      ws: "__unattributed__",
+      act: "unknown",
+      op: "unknown",
+      calls: 600,
+    });
+    const result = await reconcile(invoice({ billed_calls: 1600 }));
+    expect(result.factors.calls).toBe(1);
+    const lines = (warn.mock.calls as unknown[][]).map(
+      (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
+    );
+    expect(
+      lines.find((l) => l.event === "UNATTRIBUTED_ALERT" && l.resource === "calls"),
+    ).toMatchObject({
+      unattributed: 700,
+      attributed: 1600,
+      share: 0.4375,
+    });
+    expect(result.drift.map((d) => d.resource)).not.toContain("calls");
   });
 });

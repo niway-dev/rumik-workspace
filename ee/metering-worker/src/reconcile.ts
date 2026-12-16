@@ -33,6 +33,7 @@ export type Invoice = {
   totalUsd: number;
 };
 
+/** The invoice and the telemetry disagree by more than the threshold. Stored on the invoice row. */
 export type DriftAlert = {
   event: "DRIFT_ALERT";
   deployment: string;
@@ -43,6 +44,23 @@ export type DriftAlert = {
   attributed: number;
   /** `billed / attributed`; null when nothing was attributed. */
   factor: number | null;
+  threshold: number;
+};
+
+/**
+ * The telemetry itself carries more than the threshold on `__unattributed__`: the signature of missing
+ * correlation tags, which the factor alone hides because it absorbs that overhead. Logged only.
+ */
+export type UnattributedAlert = {
+  event: "UNATTRIBUTED_ALERT";
+  deployment: string;
+  billing_month: string;
+  invoice_id: string;
+  resource: Resource;
+  unattributed: number;
+  attributed: number;
+  /** `unattributed / attributed`, over the telemetry total. */
+  share: number;
   threshold: number;
 };
 
@@ -209,6 +227,7 @@ type Allocation = {
   attributed: Record<Resource, number>;
   factors: Record<Resource, number | null>;
   drift: DriftAlert[];
+  unattributedAlerts: UnattributedAlert[];
 };
 
 /** Pure: scales every attributed amount by `billed / attributed` so each resource adds up to the invoice. */
@@ -219,6 +238,7 @@ export function allocate(invoice: Invoice, attributedCells: CellMap): Allocation
   ) as Record<Resource, number>;
   const factors = emptyAmounts() as Record<Resource, number | null>;
   const drift: DriftAlert[] = [];
+  const unattributedAlerts: UnattributedAlert[] = [];
   const unattributedFlow = attributedCells.get(
     UNATTRIBUTED_WORKSPACE,
     UNKNOWN_CLASS,
@@ -233,6 +253,22 @@ export function allocate(invoice: Invoice, attributedCells: CellMap): Allocation
   for (const resource of RESOURCES) {
     const billed = invoice.billed[resource];
     const seen = attributed[resource];
+    const unattributed = cells
+      .filter((cell) => cell.workspaceId === UNATTRIBUTED_WORKSPACE)
+      .reduce((total, cell) => total + cell.amount[resource], 0);
+    if (!STORAGE_RESOURCES.has(resource) && seen > 0 && unattributed > DRIFT_THRESHOLD * seen) {
+      unattributedAlerts.push({
+        event: "UNATTRIBUTED_ALERT",
+        deployment: invoice.deployment,
+        billing_month: invoice.billingMonth,
+        invoice_id: invoice.invoiceId,
+        resource,
+        unattributed,
+        attributed: seen,
+        share: unattributed / seen,
+        threshold: DRIFT_THRESHOLD,
+      });
+    }
     if (drifts(billed, seen)) {
       drift.push({
         event: "DRIFT_ALERT",
@@ -281,7 +317,7 @@ export function allocate(invoice: Invoice, attributedCells: CellMap): Allocation
   const kept = all.filter(
     (cell) => RESOURCES.some((r) => cell.amount[r] > 0) || (cogs.get(cell) ?? 0) > 0,
   );
-  return { cells: kept, cogs, attributed, factors, drift };
+  return { cells: kept, cogs, attributed, factors, drift, unattributedAlerts };
 }
 
 const INVOICE_COLUMNS = [
@@ -469,12 +505,16 @@ export async function reconcileMonthlyInvoice(
     await db.batch(statements);
   } catch (error) {
     // A concurrent import of the same invoice wins the primary key; ours is then a repeat.
-    const winner = await loadStored(db, invoice).catch(() => null);
+    const winner = await loadStored(db, invoice).catch((caught: unknown) => {
+      if (caught instanceof ReconcileError) throw caught; // the winner billed other numbers: a conflict
+      return null;
+    });
     if (winner !== null) return winner;
     throw error;
   }
 
   const warn = options.warn ?? ((line: string) => console.warn(line));
-  for (const alert of allocation.drift) warn(JSON.stringify(alert));
+  for (const alert of [...allocation.drift, ...allocation.unattributedAlerts])
+    warn(JSON.stringify(alert));
   return result;
 }

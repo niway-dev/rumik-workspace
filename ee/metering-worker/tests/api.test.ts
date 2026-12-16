@@ -340,8 +340,24 @@ describe("GET /v1/workspaces/:wsId/usage (AC20)", () => {
     }
   });
 
-  test("a malformed workspace id answers 400", async () => {
+  test("a malformed workspace id answers 400, even with broken percent-encoding", async () => {
     expect((await call("GET", "/v1/workspaces/not-a-uuid/usage")).status).toBe(400);
+    expect((await call("GET", "/v1/workspaces/%ZZ/usage")).status).toBe(400);
+  });
+
+  test("months counts closed months back from the current one, which is never reconciled", async () => {
+    seedNovember(db);
+    seedNovemberCensus(db);
+    await call("POST", "/v1/invoices", { body: invoice() });
+    // NOW is 2026-12-16: one month back is November, the month just closed.
+    const one = await call("GET", `/v1/workspaces/${WS_A}/usage?months=1`);
+    expect(one.status).toBe(200);
+    expect((one.body.reconciled.series as { billing_month: string }[]).length).toBeGreaterThan(0);
+    expect(
+      (one.body.reconciled.series as { billing_month: string }[]).every(
+        (r) => r.billing_month === "2026-11",
+      ),
+    ).toBe(true);
   });
 
   test("a later invoice for the same month supersedes the earlier one on reads", async () => {

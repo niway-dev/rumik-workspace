@@ -137,9 +137,7 @@ async function getWorkspaceUsage(workspaceId: string, url: URL, deps: ApiDeps): 
   if (!Number.isInteger(months) || months < 1 || months > MAX_MONTHS)
     return error(400, "invalid_months", `months must be an integer from 1 to ${MAX_MONTHS}`);
   const current = new Date(deps.now);
-  const firstMonth = monthOf(
-    Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - (months - 1), 1),
-  );
+  const firstMonth = monthOf(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - months, 1));
 
   const estimated = await deps.db
     .prepare(
@@ -310,7 +308,7 @@ export async function handleApi(request: Request, deps: ApiDeps): Promise<Respon
     ? {
         method: "GET",
         scopes: ["operator", "usage_read"],
-        run: () => getWorkspaceUsage(decodeURIComponent(usage[1]!), url, deps),
+        run: () => getWorkspaceUsage(usage[1]!, url, deps),
       }
     : url.pathname === "/v1/operator/summary"
       ? { method: "GET", scopes: ["operator"], run: () => getOperatorSummary(url, deps) }

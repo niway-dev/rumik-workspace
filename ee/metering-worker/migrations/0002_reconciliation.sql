@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS invoice_reconciliations (
   PRIMARY KEY (deployment, billing_month, invoice_id)
 );
 
+-- The workspace-facing usage route filters daily buckets by workspace: the 0001 primary key leads with
+-- the deployment, so without this index every request scans the whole table.
+CREATE INDEX IF NOT EXISTS usage_buckets_daily_workspace ON usage_buckets_daily (workspace_id, bucket_day);
+
 CREATE INDEX IF NOT EXISTS invoice_reconciliations_month ON invoice_reconciliations (billing_month, reconciled_at);
 
 -- The invoice allocated to workspaces. Used for billing, COGS reporting and isolation flags.

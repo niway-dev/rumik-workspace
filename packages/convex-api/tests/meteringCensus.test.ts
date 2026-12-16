@@ -143,11 +143,12 @@ describe("meteringCensus:workspaceStorageSnapshot (AC16)", () => {
     await insertDocRows(
       t,
       "operations",
-      Array.from({ length: 5 }, () => WS_A),
+      Array.from({ length: CENSUS_MAX_PAGE_ROWS + 5 }, () => WS_A),
     );
     vi.stubEnv("METERING_LOG_STREAMS", "true");
     const page = await snapshot(t, { table: "operations", numItems: 10_000_000 });
-    expect(page.workspaces[0]?.rows).toBe(5);
+    expect(page.workspaces[0]?.rows).toBe(CENSUS_MAX_PAGE_ROWS);
+    expect(page.isDone).toBe(false);
     expect(CENSUS_MAX_PAGE_ROWS).toBeLessThanOrEqual(256);
   });
 
