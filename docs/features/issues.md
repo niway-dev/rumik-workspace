@@ -1,13 +1,18 @@
 ---
 title: Issues
 description: Statuses, labels, projects and issues with workspace-wide keys, in a team's scope
-lastVerified: 2026-12-14
+lastVerified: 2026-12-16
 paths:
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/issues.tsx
   - apps/fullstack-fn-and-convex/src/components/issues
   - apps/fullstack-fn-and-convex/src/lib/issue-board.ts
   - packages/sync-react/src/draft-overlay.ts
   - packages/web-ui/src/components/rumik/draft-bar.tsx
+  - packages/web-ui/src/components/rumik/comments-view.tsx
+  - packages/web-ui/src/components/rumik/comment-composer.tsx
+  - packages/web-ui/src/components/rumik/comment-markdown.tsx
+  - packages/web-ui/src/components/rumik/comment-suggest.ts
+  - apps/desktop-tauri/src/features/issues/comments-section.tsx
   - packages/infra-sync/src/changeset-rows.ts
   - apps/fullstack-fn-and-convex/src/hooks/use-draft.ts
   - packages/convex-api/convex/model/issues.ts
@@ -88,7 +93,20 @@ A member prepares several issue changes in a **changeset** and publishes them al
 - **Operations.** `createChangeset` writes `create`, `appendChangesetOp` an `update` of the changeset root (entity `changesetOp`, patch = the new row plus `opCount`), `discardChangeset` an `archive`, `publishChangeset` an `update` plus the issue operations.
 - **Error order.** `NOT_FOUND`, `FORBIDDEN`, `VALIDATION`, `CONFLICT`. A replay lookup by `operationId` runs after the access checks and compares the stored operation's root, scope and entity.
 
+## Comments
+
+Both peeks show the issue's comments through the shared `CommentsView` (`@rumik/web-ui`): the list oldest first, and a framed composer. Comments are live mutations (`addComment`, `editComment`, `deleteComment`), never outbox items; the server rules (Markdown, 1 to 20,000 characters, author-only edit and delete) are in [scoped-sync](scoped-sync.md#bodies-and-comments).
+
+- **Composer.** A radius-8 frame with a formatting toolbar (bold, italic, code, list) that shows only while the box has focus, and a box that grows with its text. Ctrl/⌘ + Enter sends, Esc leaves the box (it never closes the peek over an unsent comment). A failed send keeps the text and replays the same `operationId` on the retry. Offline, the box stays editable so the text is not lost, Send is disabled, and the reason sits under the box in a polite live region. An admin outside the team gets no composer, only a line saying comments are read-only.
+- **Triggers.** `@` offers the active members, `[[` the documents the issue's whole team can read (the same list as the spec-doc picker), `#` the labels of the workspace and the issue's team. ↑↓ move, Enter or Tab insert, Esc closes the popover and keeps the text. A mention is stored as plain Markdown: `[@Name](rumik-member:<memberId>)`, `[[Document title]]`, `#label-name`. The pure parsing lives in `comment-suggest.ts`.
+- **Rendering.** `CommentMarkdown` renders bold, italic, strike, inline code, links and lists. Raw HTML is shown as text; headings and images are not rendered; only `http`, `https` and `mailto` links survive (each opens with `rel="noopener noreferrer"`). A mention chip takes the member's current name from the live list, so a rename shows at once.
+- **Edit and delete.** Only the author sees Edit and Delete (the screen passes `mine` after comparing the comment's author with the signed-in member from `useDocsExplorer().memberId`). Ctrl/⌘ + Enter saves, Esc cancels, an unchanged text sends nothing, and Delete asks inline before it sends. A failed edit or delete keeps the editor or the confirm and replays the same `operationId`. An edited comment shows "edited".
+
 ## Decisions
+
+- **Comment mentions are plain Markdown text, resolved on render:** a mention is `[@Name](rumik-member:<id>)`, `[[Title]]` or `#label`, so the stored body stays portable Markdown that an agent or the `.md` mirror can read without a schema change, and `addComment` needs no mention field. The member chip reads the current display name by id. _Rejected:_ a structured mentions array on the comment (a server and sync change for no new behaviour), storing only `@Name` text (breaks on rename). _Reopen when:_ mentions must notify someone, which needs the server to know who was mentioned.
+- **Comments render through a small allow-list, not the shared `MarkdownContent`:** a comment is untrusted text from any member, agent or integration, so only `p`, `strong`, `em`, `del`, `code`, `a`, `ul`, `ol`, `li` and `br` render, raw HTML stays text and a URL scheme outside `http`, `https` and `mailto` is dropped. _Rejected:_ `MarkdownContent` (renders headings, images and tables, and is built for trusted docs); sanitising HTML after rendering. _Reopen when:_ comments need tables or code blocks, or images land (the deferred N4 layer).
+- **Offline, the comment box stays editable and only Send is off:** the member keeps what they typed and sends it when the connection returns; the reason is visible and announced. _Rejected:_ disabling the box (loses a long note the moment the link drops); queuing comments in the outbox (the replica has no comment table to read them back from, see [desktop-tauri](desktop-tauri.md)). _Reopen when:_ comments must work offline.
 
 - **A spec doc outlives its issue, and `specDocId` is cleared only where the team can no longer read it:** closing, cancelling or archiving an issue never touches its doc, so engineering memory survives the ticket; writing `specDocId` needs team-wide readability, and a move, a grant revoke or a doc archive or move clear the links that became unreadable, so a ticket never reveals a doc its team cannot read. _Rejected:_ ticket-as-doc (the doc would die with the ticket) and clearing `specDocId` on every move (it drops a link the destination team can still read). _Reopen when:_ teams require coupled issue and doc archival.
 - **One counter row serializes issue numbers**: every `createIssue` writes the workspace's counter row, so Convex's serializable mutations hand out distinct numbers with no extra locking. _Rejected:_ per-team counters (keys would repeat across teams). _Reopen when:_ per-team keys are wanted or contention on the counter is measured.
