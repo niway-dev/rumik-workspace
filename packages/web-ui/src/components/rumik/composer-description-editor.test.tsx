@@ -48,6 +48,12 @@ describe("ComposerDescriptionEditor live Markdown", () => {
     expect(flat(first)).toContain('"checked":false');
   });
 
+  it("typing [ ] in a later bullet leaves the earlier bullets alone", async () => {
+    const { doc } = await typeInto("- one{Enter}[[ ] two");
+    expect(doc!.content[0]!.type).toBe("bulletList");
+    expect(flat(doc!)).not.toContain("taskItem");
+  });
+
   it("**bold**, _italic_ and `code` make marks", async () => {
     const { doc } = await typeInto("**b** _i_ `c` ");
     const text = flat(doc);

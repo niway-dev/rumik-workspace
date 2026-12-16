@@ -80,8 +80,13 @@ const styles = stylex.create({
     width: "100%",
     "::placeholder": { color: v5.ink3 },
   },
-  descriptionSlot: { color: v5.ink, minHeight: "120px" },
-  expandedSlot: { minHeight: "320px" },
+  descriptionSlot: {
+    color: v5.ink,
+    maxHeight: "45vh",
+    minHeight: "120px",
+    overflowY: "auto",
+  },
+  expandedSlot: { maxHeight: "60vh", minHeight: "min(320px, 60vh)" },
   chips: {
     display: "flex",
     flexWrap: "wrap",
@@ -486,14 +491,14 @@ function NewIssueContent({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        {error ? (
-          <p role="alert" {...stylex.props(styles.error)}>
-            {error}
-          </p>
-        ) : draftTooLong ? (
+        {draftTooLong ? (
           <p role="alert" {...stylex.props(styles.error)}>
             This description is too long for a private draft (64 KB). Shorten it, or turn off Save
             to private draft to create the issue now.
+          </p>
+        ) : error ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {error}
           </p>
         ) : null}
         <div {...stylex.props(styles.footer)}>

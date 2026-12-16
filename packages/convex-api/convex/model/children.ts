@@ -152,8 +152,8 @@ async function findChildReplay(
 }
 
 /**
- * One `pointer` operation of a child, in the root's scope. The two calls spell their `rootKind` as
- * a literal because the `rootRev` static test reads it from the source.
+ * One `pointer` operation of a child, in the root's scope. The calls spell their `rootKind` as a
+ * literal because the `rootRev` static test reads it from the source.
  */
 async function appendPointer(
   ctx: BodyWriteCtx,

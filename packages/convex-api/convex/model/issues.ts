@@ -367,7 +367,7 @@ export async function applyIssueCreate(
       operationId: `${meta.operationId}:body`,
       existing: null,
       contentJson: descriptionJson,
-      content: JSON.parse(descriptionJson) as unknown,
+      content: null, // an issue body keeps no search text or revision, so nothing reads it
       source: meta.actor.kind === "agent" ? "agent" : "save",
       envelope: { source: meta.source, onBehalfOf: meta.onBehalfOf },
     });

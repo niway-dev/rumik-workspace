@@ -57,7 +57,9 @@ const MarkdownLink = Extension.create({
 
 /**
  * `- [ ] ` makes a task: the `- ` turns the line into a bullet, and `[ ] ` typed at the start of
- * that empty bullet turns the list into a task list (Tiptap's own rule only wraps a plain paragraph).
+ * that bullet turns the list into a task list (Tiptap's own rule only wraps a plain paragraph).
+ * It acts only on a list of one item: converting a longer list would turn the earlier bullets
+ * into checkboxes the author never asked for.
  */
 const BulletToTask = Extension.create({
   name: "bulletToTask",
@@ -67,7 +69,8 @@ const BulletToTask = Extension.create({
         find: /^\[([ xX]?)\]\s$/,
         handler: ({ state, range, match, chain }) => {
           const $from = state.doc.resolve(range.from);
-          if ($from.node(-2)?.type.name !== "bulletList") return null;
+          const list = $from.node(-2);
+          if (list?.type.name !== "bulletList" || list.childCount !== 1) return null;
           const checked = (match[1] ?? "").toLowerCase() === "x";
           chain()
             .deleteRange(range)
