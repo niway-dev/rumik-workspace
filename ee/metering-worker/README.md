@@ -20,6 +20,41 @@ the owner's decision, so the package is `UNLICENSED` and private.
 Zero PII reaches D1: only workspace id, actor class, operation class, deployment name and numbers.
 A pending row holds counters and flags, never the function path or any console text.
 
+## Month-end reconciliation and the `/v1` API
+
+The live buckets are estimates. At month end the operator imports the finalized Convex invoice and
+the Worker allocates it to workspaces (spec 4.4). Every route needs `Authorization: Bearer <token>`:
+`METERING_OPERATOR_TOKEN` reaches all of them, `METERING_USAGE_READ_TOKEN` only the workspace usage
+route (401 without a valid token, 403 for the wrong scope). Nothing runs on its own: there is no
+Convex billing API to poll, so the operator posts the numbers.
+
+| Route                            | What it does                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/census`                | Stores one resting-storage snapshot: `{ deployment, snapshot_at?, tables: { issues: [{ workspace_id, rows, bytes }], ... } }`, the per-workspace totals of the Convex `meteringCensus:workspaceStorageSnapshot` query summed over its pages. Posting the same `snapshot_at` again replaces that snapshot.                                                                                |
+| `POST /v1/invoices`              | Reconciles one closed month: `{ deployment, billing_month, invoice_id, billed_calls, billed_db_io_bytes, billed_db_storage_bytes, billed_file_storage_bytes, billed_egress_bytes, billed_action_gb_seconds, billed_total_usd }`. `201` when written, `200` on a repeat, `409` for a different invoice under the same id or a month still open. `?dry_run=1` computes and writes nothing. |
+| `GET /v1/workspaces/:wsId/usage` | `estimated` (live telemetry per day, actor and operation; `from`, `to`, at most 93 days, default the last 31) and `reconciled` (final monthly rows; `months`, default 12), as two separate series. Never carries cost.                                                                                                                                                                   |
+| `GET /v1/operator/summary`       | Per-workspace COGS for a month (`month`, default the latest reconciled), `isolation` flags (`investigate` above $50, `prioritize` above $100), each invoice's factors and drift alerts, and the overhead on `__unattributed__`. `workspace_price_usd` adds an estimated gross margin.                                                                                                    |
+
+How an invoice is allocated:
+
+- For each of the six resources, `factor = billed / attributed`, where attributed is the sum of the
+  month's `usage_buckets_daily` (calls, DB read + write bytes, egress, action GB-seconds) and, for
+  resting DB storage, the average of the month's census snapshots. Every attributed amount is scaled
+  by its factor, so each resource adds up to the invoice and `__unattributed__` overhead is absorbed
+  proportionally. Resting storage rows use actor `all` and operation `storage`.
+- A resource whose factor is more than 10% from 1 raises a `DRIFT_ALERT` (one JSON line on
+  `console.warn`, also kept on the invoice row and shown in the operator summary). Billed usage that
+  nothing attributes (a null factor, for example file storage, which has no census) goes to
+  `__unattributed__` and always alerts.
+- COGS splits the invoice's `billed_total_usd` by each row's share of the weighted billed usage
+  (`COGS_WEIGHT_PER_UNIT`, the spec's unvalidated list rates). The weights only decide how the
+  total is shared between resources: the rows always add up to the invoice.
+- Rows are final and immutable (database triggers refuse UPDATE and DELETE). A reconciliation is
+  idempotent per `(deployment, billing_month, invoice_id)`; a corrected invoice is a new
+  `invoice_id`, and reads then use the most recent one per deployment and month.
+- The billed numbers must be the invoice's total metered usage, not only the overage above the
+  plan's included amount; otherwise every factor reads as drift.
+
 ## Develop
 
 - `bun run test` runs Vitest against an in-memory SQLite that applies `migrations/` (so the real

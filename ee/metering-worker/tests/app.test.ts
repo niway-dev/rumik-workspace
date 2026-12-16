@@ -11,6 +11,7 @@ async function setup() {
   const ctx = { waitUntil() {}, passThroughOnException() {} } as never;
   const worker = createWorker({
     readSecrets: () => JSON.stringify({ [DEPLOYMENT]: SECRET }),
+    readApiTokens: () => ({ operator: "o".repeat(40), usageRead: "r".repeat(40) }),
     now: () => NOW,
   });
   return { db, env, ctx, worker };
@@ -38,7 +39,11 @@ describe("worker routing", () => {
 
   test("a missing or invalid secrets config answers 500 without leaking it", async () => {
     const { env, ctx } = await setup();
-    const broken = createWorker({ readSecrets: () => "{oops", now: () => NOW });
+    const broken = createWorker({
+      readSecrets: () => "{oops",
+      readApiTokens: () => ({ operator: "o".repeat(40), usageRead: "r".repeat(40) }),
+      now: () => NOW,
+    });
     const response = await broken.fetch(await ingestRequest("[]"), env, ctx);
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("oops");
@@ -47,7 +52,11 @@ describe("worker routing", () => {
   test("scheduled() flushes expired correlations", async () => {
     const { worker, env, ctx, db } = await setup();
     await worker.fetch(await ingestRequest(JSON.stringify([functionExecution("r1")])), env, ctx);
-    const later = createWorker({ readSecrets: () => "{}", now: () => NOW + 300_000 });
+    const later = createWorker({
+      readSecrets: () => "{}",
+      readApiTokens: () => ({ operator: "o".repeat(40), usageRead: "r".repeat(40) }),
+      now: () => NOW + 300_000,
+    });
     await later.scheduled({ cron: "*/5 * * * *", scheduledTime: NOW + 300_000 } as never, env, ctx);
     expect(rows(db, "SELECT workspace_id FROM usage_buckets_hourly")).toEqual([
       { workspace_id: "__unattributed__" },

@@ -132,7 +132,7 @@ describe("reconcileMonthlyInvoice (AC18)", () => {
 
 describe("drift alerting and idempotency (AC19)", () => {
   const alerts = () =>
-    warn.mock.calls
+    (warn.mock.calls as unknown[][])
       .map((call) => String(call[0]))
       .filter((line) => line.includes("DRIFT_ALERT"))
       .map((line) => JSON.parse(line) as Record<string, unknown>);

@@ -12,8 +12,14 @@ const DEV_VARS_FILE = ".dev.vars";
 describe("env contract (AC9)", () => {
   test("declares its secret in a Varlock schema and commits the generated types", () => {
     expect(existsSync(join(ROOT, SCHEMA_FILE))).toBe(true);
-    expect(read(SCHEMA_FILE)).toMatch(/^METERING_LOG_STREAM_SECRETS=/m);
-    expect(read("src/env.generated.ts")).toContain("METERING_LOG_STREAM_SECRETS");
+    for (const key of [
+      "METERING_LOG_STREAM_SECRETS",
+      "METERING_OPERATOR_TOKEN",
+      "METERING_USAGE_READ_TOKEN",
+    ]) {
+      expect(read(SCHEMA_FILE)).toMatch(new RegExp(`^${key}=`, "m"));
+      expect(read("src/env.generated.ts")).toContain(key);
+    }
   });
 
   test("has no vars block in wrangler.jsonc and no dev-vars file", () => {
