@@ -24,6 +24,11 @@ function fakeSocket() {
       state.connectionCount += 1;
       emit();
     },
+    /** The socket reads as open again with the same connection count (no new connection started). */
+    restore() {
+      state.isWebSocketConnected = true;
+      emit();
+    },
   };
 }
 
@@ -75,8 +80,21 @@ describe("createSocketFreshness", () => {
     socket.drop();
 
     freshness.confirm(mark);
+    expect(freshness.isFresh()).toBe(false);
 
-    socket.reconnect();
+    // The count never changed, so only the "socket is open" guard keeps that confirmation out.
+    socket.restore();
+    expect(freshness.isFresh()).toBe(false);
+  });
+
+  it("treats a socket that cannot be read as down", () => {
+    const freshness = createSocketFreshness({
+      connectionState: () => {
+        throw new Error("closed");
+      },
+    });
+    freshness.confirm(freshness.mark());
+    expect(freshness.isConnected()).toBe(false);
     expect(freshness.isFresh()).toBe(false);
   });
 });

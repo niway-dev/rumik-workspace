@@ -1,5 +1,5 @@
 import type { Node } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
+import type { EditorState, Plugin } from "@tiptap/pm/state";
 import type { Mapping, Step } from "@tiptap/pm/transform";
 import {
   blockMoveAvailability,
@@ -50,9 +50,18 @@ export type SoloMoveRefusal =
 
 export type SoloMoveGate = { enabled: true } | { enabled: false; reason: SoloMoveRefusal };
 
-/** The collab plugin of `prosemirror-collab` is keyed `collab$`; it is not exported by the lib. */
+/**
+ * The collab plugin of `prosemirror-collab` is keyed `collab$`; it is not exported by the lib.
+ * `prosemirror-state` numbers a second key of the same name (`collab$1`, as a duplicate copy of the
+ * library or a hot reload creates), and the gate must still see that plugin: it fails closed.
+ */
+export function isCollabPlugin(plugin: Plugin): boolean {
+  const key = (plugin as unknown as { key: unknown }).key;
+  return typeof key === "string" && /^collab\$\d*$/.test(key);
+}
+
 export function hasCollabPlugin(state: EditorState): boolean {
-  return state.plugins.some((plugin) => (plugin as unknown as { key: string }).key === "collab$");
+  return state.plugins.some(isCollabPlugin);
 }
 
 export function soloMoveGate(context: SoloMoveContext | null | undefined): SoloMoveGate {

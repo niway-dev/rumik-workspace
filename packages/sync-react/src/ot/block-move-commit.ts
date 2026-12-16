@@ -8,6 +8,7 @@ import {
   type CancelReason,
   type MoveIntent,
 } from "./block-move";
+import { isCollabPlugin } from "./block-move-solo";
 import type { ClientId, OtHost, OtTransport } from "./ot-sync-controller";
 
 /**
@@ -33,6 +34,12 @@ export type MoveResult =
       undo: MoveIntent | null;
       /** Local steps typed during the round trip that the rebase over the move dropped. */
       droppedLocalSteps: number;
+      /**
+       * The server accepted the move but this editor could not read it back (offline, or a step it
+       * could not apply). The log holds the move and the next pull brings it in, so the host must
+       * not call it cancelled or retry it.
+       */
+      pendingSync?: true;
     }
   | { status: "cancelled"; reason: CancelReason | "pending-local-edits" | "busy" | "unavailable" };
 
@@ -48,9 +55,7 @@ export type CommitMoveOptions = {
 
 /** The client id of the state's collab plugin, which `prosemirror-collab` does not export. */
 export function getCollabClientId(state: EditorState): ClientId | null {
-  const plugin = state.plugins.find(
-    (candidate) => (candidate as unknown as { key: string }).key === "collab$",
-  );
+  const plugin = state.plugins.find(isCollabPlugin);
   const id = (plugin?.spec as { config?: { clientID?: ClientId } } | undefined)?.config?.clientID;
   return id ?? null;
 }
@@ -59,7 +64,9 @@ export async function commitBlockMove(options: CommitMoveOptions): Promise<MoveR
   try {
     return await commit(options);
   } catch {
-    // Offline or a refused call: the move was not accepted, so nothing changed in the editor.
+    // A failure before the server answered "synced" (offline, a refused call, a malformed step):
+    // the move was not accepted and nothing changed. Once it answered, `commit` reports the
+    // failure itself as `pendingSync`, so this catch never describes an accepted move.
     return { status: "cancelled", reason: "unavailable" };
   }
 }
@@ -105,23 +112,29 @@ async function commit(options: CommitMoveOptions): Promise<MoveResult> {
     // typed during the round trip rebases over it exactly as it would on a second client, and a
     // controller that already pulled the steps cannot mistake them for confirmations of its own.
     const before = sendableSteps(host.getState())?.steps.length ?? 0;
-    if (getVersion(host.getState()) === version) {
-      receive(
-        plan.steps.map((step) => JSON.stringify(step.toJSON())),
-        plan.steps.map(() => moveClientId),
-      );
-    } else {
-      const late = await transport.getSteps(getVersion(host.getState()));
-      if (late.steps.length > 0) receive(late.steps, late.clientIds);
-    }
-    const after = sendableSteps(host.getState())?.steps.length ?? 0;
-    return {
-      status: "moved",
+    const acceptedSteps = plan.steps.map((step) => JSON.stringify(step.toJSON()));
+    const accepted = {
+      status: "moved" as const,
       from: plan.from,
       to: plan.to,
       undo: inverseMoveIntent(plan.transform.doc, plan.from, plan.to),
-      droppedLocalSteps: Math.max(0, before - after),
     };
+    try {
+      if (getVersion(host.getState()) === version) {
+        receive(
+          acceptedSteps,
+          acceptedSteps.map(() => moveClientId),
+        );
+      } else {
+        const late = await transport.getSteps(getVersion(host.getState()));
+        if (late.steps.length > 0) receive(late.steps, late.clientIds);
+      }
+    } catch {
+      // The log already holds the move: it is not cancelled, and the next pull brings it in.
+      return { ...accepted, droppedLocalSteps: 0, pendingSync: true };
+    }
+    const after = sendableSteps(host.getState())?.steps.length ?? 0;
+    return { ...accepted, droppedLocalSteps: Math.max(0, before - after) };
   }
   return { status: "cancelled", reason: "busy" };
 }

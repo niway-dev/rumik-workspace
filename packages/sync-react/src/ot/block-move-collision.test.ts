@@ -380,6 +380,21 @@ describe("step 3: a second writer joins, reconnect, undo", () => {
     expect(await finish(x.server, x.mover, x.editor)).toEqual(["A", "C", "B"]);
   });
 
+  it("an accepted move whose read-back fails is reported as pending sync, not cancelled", async () => {
+    const x = pair();
+    const intent = x.mover.intentFor(1, 2);
+    const release = x.mover.hold("after");
+    const committing = x.mover.commit(intent);
+    await settle();
+    await x.mover.pull(); // the controller reads the accepted move first: the version moved on
+    x.mover.net.offline = true; // so the late catch-up has to ask again, and it cannot
+    release();
+    const result = await committing;
+    expect(result).toMatchObject({ status: "moved", pendingSync: true, droppedLocalSteps: 0 });
+    x.mover.net.offline = false;
+    expect(await finish(x.server, x.mover, x.editor)).toEqual(["A", "C", "B"]);
+  });
+
   describe("undo", () => {
     it("a writer's own undo after the other writer's move edits the moved block", async () => {
       const x = pair(["A", "B", "C"], { history: true });

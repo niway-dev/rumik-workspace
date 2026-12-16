@@ -7,7 +7,7 @@ import {
   undo as historyUndo,
 } from "@tiptap/pm/history";
 import { Node } from "@tiptap/pm/model";
-import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { collab } from "prosemirror-collab";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +76,20 @@ describe("soloMoveGate fails closed", () => {
       plugins: [collab({ version: 1 })],
     });
     expect(refused(soloMoveGate(solo(attached)))).toBe("collaboration-unproven");
+  });
+
+  it("still sees a collab plugin whose key was numbered by a second copy of the library", () => {
+    // `prosemirror-state` names the second key of a name `collab$1`, as a duplicate bundle would.
+    const second = new Plugin({ key: new PluginKey("collab") });
+    expect((second as unknown as { key: string }).key).toMatch(/^collab\$\d+$/);
+    const attached = EditorState.create({ doc: nodeOf(docOf("A", "B")), plugins: [second] });
+    expect(refused(soloMoveGate(solo(attached)))).toBe("collaboration-unproven");
+  });
+
+  it("is not fooled by a plugin that only starts with the same letters", () => {
+    const other = new Plugin({ key: new PluginKey("collabs") });
+    const state = EditorState.create({ doc: nodeOf(docOf("A", "B")), plugins: [other] });
+    expect(soloMoveGate(solo(state))).toEqual({ enabled: true });
   });
 
   it("reports a live and offline editor as a collaboration question", () => {
@@ -410,7 +424,6 @@ describe("the solo -> live handover meets a solo move (AC10 races)", () => {
 describe("offline reconciliation of a solo move", () => {
   const base = docOf("A one", "B two", "C three", "D four");
   const moved = docOf("B two", "C three", "D four", "A one");
-  const baseTexts = ["A one", "B two", "C three", "D four"];
   const rebuilt = (doc: unknown) => textsOf(nodeOf(doc as Json));
 
   it("gates the move off while the tab is offline", () => {
@@ -445,15 +458,8 @@ describe("offline reconciliation of a solo move", () => {
     ["the moved block deleted", docOf("B two", "C three", "D four")],
     ["a block inserted in the range", docOf("A one", "B two", "NEW", "C three", "D four")],
   ])("never merges silently over %s", (_name, theirs) => {
-    const merged = mergeDocuments(base, moved, theirs);
-    if (merged.status === "conflict") return;
-    // A clean result must carry the move and every other edit.
-    const texts = rebuilt(merged.content);
-    expect(texts.at(-1)).toBe("A one");
-    for (const text of rebuilt(theirs)) {
-      if (!baseTexts.includes(text)) expect(texts).toContain(text);
-    }
-    expect(texts).toHaveLength(rebuilt(theirs).length);
+    // Every one of these crosses the moved range, so the merge must refuse and let the writer see it.
+    expect(mergeDocuments(base, moved, theirs).status).toBe("conflict");
   });
 
   it("takes the server's version without a conflict when the move reached it first", () => {
@@ -464,9 +470,6 @@ describe("offline reconciliation of a solo move", () => {
     const sameBase = docOf("x", "same", "same", "y");
     const sameMoved = docOf("same", "same", "y", "x");
     const theirs = docOf("x", "same", "same (peer)", "y");
-    const merged = mergeDocuments(sameBase, sameMoved, theirs);
-    if (merged.status === "clean") {
-      expect(rebuilt(merged.content)).toEqual(["same", "same (peer)", "y", "x"]);
-    }
+    expect(mergeDocuments(sameBase, sameMoved, theirs).status).toBe("conflict");
   });
 });
