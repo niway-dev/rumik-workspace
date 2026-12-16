@@ -5,7 +5,8 @@
 > (with the desktop SQLite replica), Layer 8a (the agents server, see
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
 > Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
-> shipped too; Layers 5 and 6, 8b and 9b remain planned.
+> shipped too; Layer 9b (the GitHub App, see [github-integration](features/github-integration.md)) is
+> shipped; Layers 5 and 6 and 8b remain planned.
 
 ## Invariants
 

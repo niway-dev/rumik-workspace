@@ -137,6 +137,33 @@
     "offline": "Estás sin conexión. Los comentarios necesitan conexión.",
     "noWorkspace": "El espacio de trabajo no está disponible ahora. Los comentarios son de solo lectura hasta que vuelva."
   },
+  "github": {
+    "pullRequests": {
+      "title": "Pull requests",
+      "empty": "No hay pull requests vinculados.",
+      "offline": "Estás sin conexión. Los pull requests necesitan conexión.",
+      "external": "Fork externo",
+      "state": {
+        "draft": "Borrador",
+        "open": "Abierto",
+        "merged": "Fusionado",
+        "closed": "Cerrado"
+      },
+      "review": {
+        "requested": "Revisión solicitada",
+        "changes_requested": "Cambios solicitados",
+        "approved": "Aprobado"
+      }
+    },
+    "account": {
+      "label": "Cuenta de GitHub",
+      "connected": "Conectada como @{login}",
+      "notConnected": "Sin conectar",
+      "loading": "Cargando…",
+      "hint": "Conéctala o desconéctala en la web, en Preferencias. El escritorio solo la muestra.",
+      "copyLabel": "Copiar enlace"
+    }
+  },
   "tabs": {
     "back": "Atrás en esta pestaña",
     "forward": "Adelante en esta pestaña",

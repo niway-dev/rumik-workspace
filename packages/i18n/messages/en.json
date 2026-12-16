@@ -137,6 +137,33 @@
     "offline": "You're offline. Comments need a connection.",
     "noWorkspace": "The workspace is not available right now. Comments are read-only until it is back."
   },
+  "github": {
+    "pullRequests": {
+      "title": "Pull requests",
+      "empty": "No linked pull requests.",
+      "offline": "You're offline. Pull requests need a connection.",
+      "external": "External fork",
+      "state": {
+        "draft": "Draft",
+        "open": "Open",
+        "merged": "Merged",
+        "closed": "Closed"
+      },
+      "review": {
+        "requested": "Review requested",
+        "changes_requested": "Changes requested",
+        "approved": "Approved"
+      }
+    },
+    "account": {
+      "label": "GitHub account",
+      "connected": "Connected as @{login}",
+      "notConnected": "Not connected",
+      "loading": "Loading…",
+      "hint": "Connect or disconnect it on the web, in Preferences. The desktop only shows it.",
+      "copyLabel": "Copy link"
+    }
+  },
   "tabs": {
     "back": "Back in this tab",
     "forward": "Forward in this tab",

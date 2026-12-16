@@ -65,6 +65,8 @@ export { useClock } from "./use-clock";
 export type { Clock } from "./use-clock";
 export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
+export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
+export type { GitHubAccount, GitHubAccountSnapshot } from "./github-account";
 export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
 export type { MemberPrefs, PrefsSnapshot } from "./member-prefs";
 export {

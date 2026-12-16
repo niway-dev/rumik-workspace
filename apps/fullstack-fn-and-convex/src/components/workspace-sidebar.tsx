@@ -11,6 +11,7 @@ import {
   Home,
   ListTree,
   Lock,
+  Plug,
   Plus,
   Settings,
   SlidersHorizontal,
@@ -101,6 +102,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       | "/w/$slug/teams"
       | "/w/$slug/settings/members"
       | "/w/$slug/settings/agents"
+      | "/w/$slug/settings/integrations"
       | "/w/$slug/today"
       | "/w/$slug/this-week"
       | "/w/$slug/preferences",
@@ -213,6 +215,15 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
     link("Agents", "/w/$slug/settings/agents", <Bot size={14} />, `${base}/settings/agents`),
   ];
   if (isAdmin) {
+    // GitHub's App and installation are workspace-wide, so Integrations sits with Settings.
+    workspaceItems.push(
+      link(
+        "Integrations",
+        "/w/$slug/settings/integrations",
+        <Plug size={14} />,
+        `${base}/settings/integrations`,
+      ),
+    );
     workspaceItems.unshift(
       link(
         "Settings",
