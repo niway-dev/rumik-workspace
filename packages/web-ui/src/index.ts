@@ -73,7 +73,13 @@ export { NativeSelect } from "./components/rumik/native-select";
 export { ChipPicker } from "./components/rumik/chip-picker";
 export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";
 export { CommandMenu, Keys } from "./components/rumik/command-menu";
-export type { CommandMenuProps, MenuCommand, MenuShortcut } from "./components/rumik/command-menu";
+export type {
+  CommandMenuProps,
+  MenuCommand,
+  MenuResult,
+  MenuResultGroup,
+  MenuShortcut,
+} from "./components/rumik/command-menu";
 export {
   CommandRegistryProvider,
   createCommandRegistry,

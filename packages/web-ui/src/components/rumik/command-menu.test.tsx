@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { CommandMenu, type MenuCommand } from "./command-menu";
+import { useMemo } from "react";
+import { CommandMenu, type MenuCommand, type MenuResultGroup } from "./command-menu";
 
 function setup() {
   const newIssue = vi.fn();
@@ -66,5 +67,97 @@ describe("CommandMenu", () => {
     const { user, searchDocs } = setup();
     await user.click(screen.getByRole("option", { name: /Search documents/ }));
     expect(searchDocs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CommandMenu Enter after arrows", () => {
+  it("runs the row the arrows moved to", async () => {
+    const { user, searchDocs, newIssue } = setup();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(searchDocs).toHaveBeenCalledTimes(1);
+    expect(newIssue).not.toHaveBeenCalled();
+  });
+
+  it("runs the first row after going down and back up", async () => {
+    const { user, searchDocs, newIssue } = setup();
+    await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+    expect(newIssue).toHaveBeenCalledTimes(1);
+    expect(searchDocs).not.toHaveBeenCalled();
+  });
+});
+
+describe("CommandMenu search results", () => {
+  function setupResults() {
+    const openIssue = vi.fn();
+    const openDoc = vi.fn();
+    const newIssue = vi.fn();
+    const onOpenChange = vi.fn();
+    const issues: MenuResultGroup = {
+      id: "issues",
+      label: "Issues",
+      rows: [
+        {
+          id: "i1",
+          label: "Sync engine retries",
+          code: "RMK-12",
+          meta: "Core Sync",
+          run: openIssue,
+        },
+      ],
+    };
+    const docs: MenuResultGroup = {
+      id: "docs",
+      label: "Docs",
+      rows: [{ id: "d1", label: "Tiered sync", code: "DOC-11", run: openDoc }],
+    };
+    // The app owns the search: it answers the typed text with groups, as the web and desktop do.
+    const useResults = (text: string) => useMemo(() => (text === "" ? [] : [issues, docs]), [text]);
+    render(
+      <CommandMenu
+        open
+        onOpenChange={onOpenChange}
+        commands={[{ id: "new-issue", label: "Create new issue", run: newIssue }]}
+        shortcuts={[{ label: "Command menu", keys: ["⌘", "K"] }]}
+        useResults={useResults}
+      />,
+    );
+    return { openIssue, openDoc, newIssue, onOpenChange, user: userEvent.setup() };
+  }
+
+  it("lists Issues, then Docs, then Actions once something is typed", async () => {
+    const { user } = setupResults();
+    expect(screen.queryByRole("group", { name: "Issues" })).not.toBeInTheDocument();
+    await user.keyboard("sync");
+    const groups = await screen.findAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Issues", "Docs"]);
+    const issue = screen.getByRole("option", { name: /Sync engine retries/ });
+    expect(issue).toHaveTextContent("RMK-12");
+    expect(issue).toHaveTextContent("Core Sync");
+  });
+
+  it("runs an issue result on Enter, then a doc result after arrows", async () => {
+    const { user, openIssue, openDoc, onOpenChange } = setupResults();
+    await user.keyboard("sync");
+    await screen.findByRole("group", { name: "Issues" });
+    await user.keyboard("{Enter}");
+    expect(openIssue).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(openDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Actions group for a typed text that matches an action", async () => {
+    const { user, newIssue } = setupResults();
+    await user.keyboard("new iss");
+    await screen.findByRole("group", { name: "Issues" });
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(newIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a doc result on click", async () => {
+    const { user, openDoc } = setupResults();
+    await user.keyboard("sync");
+    await user.click(await screen.findByRole("option", { name: /Tiered sync/ }));
+    expect(openDoc).toHaveBeenCalledTimes(1);
   });
 });

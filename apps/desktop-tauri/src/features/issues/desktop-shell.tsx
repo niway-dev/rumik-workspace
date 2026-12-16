@@ -32,6 +32,7 @@ import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { MyDayScreen } from "./my-day-screen";
+import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
@@ -304,6 +305,7 @@ function DesktopShellBody() {
             { id: "search-docs", label: "Search documents", run: searchDocs },
           ]}
           shortcuts={desktopShortcuts()}
+          useResults={useDesktopMenuResults}
         />
         <LeaveBar />
         <div
