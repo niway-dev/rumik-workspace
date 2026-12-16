@@ -281,11 +281,27 @@ describe("DocumentCreationLedger", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it("keeps the created doc for recovery and forgets only unsent intents", async () => {
+  it("keeps a created doc for recovery after discard", async () => {
     const l = ledger();
     await l.run(request, async (ids) => result(ids.docId));
     l.discard("intent");
     expect(l.created("intent")).toBeDefined();
+  });
+
+  it("forgets an intent that was never answered, so a retry starts with new ids", async () => {
+    const l = ledger();
+    const seen: string[] = [];
+    const lost = async (ids: { docId: string }): Promise<DocumentCreateResult> => {
+      seen.push(ids.docId);
+      throw new Error("network");
+    };
+    await expect(l.run(request, lost)).rejects.toThrow("network");
+    // Without a discard the retry reuses the same ids (the lost response may have written).
+    await expect(l.run(request, lost)).rejects.toThrow("network");
+    expect(seen[1]).toBe(seen[0]);
+    l.discard("intent");
+    await expect(l.run(request, lost)).rejects.toThrow("network");
+    expect(seen[2]).not.toBe(seen[0]);
   });
 });
 
@@ -337,6 +353,17 @@ describe("createDocumentLinksPort", () => {
     const { port: p } = port();
     expect(p.search("runbook").map((entry) => entry.key)).toEqual(["DOC-2", "DOC-3"]);
     expect(p.search("secret")).toEqual([]);
+  });
+
+  it("resolves a title typed in a doc of that title to the doc itself, not a missing twin", () => {
+    const { port: p } = port({
+      input: input({ source: { docId: "src", scopeKey: "team:core", folderId: "f1" } }),
+    });
+    expect(p.resolveTitle("Source")).toMatchObject({
+      status: "unique",
+      entry: { id: "src" },
+    });
+    expect(p.planCreation("Source")?.existing.map((entry) => entry.id)).toEqual(["src"]);
   });
 
   it("offers nothing and creates nothing until the replica is ready or when offline", async () => {

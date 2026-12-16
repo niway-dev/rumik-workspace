@@ -540,6 +540,10 @@ export function createDocumentLinksPort(
   const lookupEntries = options.ready ? buildDocumentLinkEntries(input, { lookup: true }) : [];
   const folders = new Map(input.folders.map((row) => [row.id, row]));
   const source = input.source;
+  // The suggestion list leaves the source out, but a `[[Title]]` typed in a doc of that title must
+  // find the doc itself, not offer to create a twin of it.
+  const sourceEntry = lookupEntries.find((entry) => entry.id === source.docId);
+  const titled = sourceEntry === undefined ? entries : [sourceEntry, ...entries];
   const sourceFolderLabel = folderPath(folders, source.folderId);
   const planContext: DocumentCreationContext = {
     source,
@@ -547,7 +551,7 @@ export function createDocumentLinksPort(
     ...(sourceFolderLabel === undefined ? {} : { sourceFolderLabel }),
     ...(options.draftScopeKey === undefined ? {} : { draftScopeKey: options.draftScopeKey }),
     sourceScopeWritable: options.sourceScopeWritable,
-    entries,
+    entries: titled,
   };
   const canInsert = () => options.ready && options.canWrite;
   return {
@@ -573,9 +577,7 @@ export function createDocumentLinksPort(
     },
     takePosition: () => options.positions.take(source.docId),
     resolveTitle: (title) =>
-      options.ready
-        ? resolveGhostTitle(entries, title, source.scopeKey)
-        : { status: "unavailable" },
+      options.ready ? resolveGhostTitle(titled, title, source.scopeKey) : { status: "unavailable" },
     recoverCreated: (result, reason) => options.notifyRecovery(result, reason),
   };
 }
