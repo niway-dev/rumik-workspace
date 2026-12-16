@@ -116,6 +116,17 @@ describe("IssueActionsMenu", () => {
     expect(onCopyBranch).not.toHaveBeenCalled();
   });
 
+  it("turns Copy ID off for an issue without a number", async () => {
+    const user = userEvent.setup();
+    const onCopyId = vi.fn();
+    setup({ onCopyId, copyIdDisabled: true });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const item = await screen.findByRole("menuitem", { name: "Copy ID" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.click(item);
+    expect(onCopyId).not.toHaveBeenCalled();
+  });
+
   it("shows only Archive without copy rows or teams", async () => {
     const user = userEvent.setup();
     setup({ moveTargets: [] });

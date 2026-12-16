@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 
@@ -26,7 +27,7 @@ const styles = stylex.create({
   fullPage: {
     alignItems: "center",
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",

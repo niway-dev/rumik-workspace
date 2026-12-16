@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -18,7 +19,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
     borderColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     boxSizing: "border-box",
     color: v5.ink,

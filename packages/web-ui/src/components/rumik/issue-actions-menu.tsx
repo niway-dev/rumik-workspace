@@ -41,6 +41,8 @@ export type IssueActionsMenuProps = {
   onCopyBranch?(): void;
   /** Turns "Copy branch name" off, for an issue that has no number yet. */
   copyBranchDisabled?: boolean;
+  /** Turns "Copy ID" off, for an issue that has no number yet. */
+  copyIdDisabled?: boolean;
   /**
    * Archive and Move are unavailable. With copy rows the menu still opens (copying changes
    * nothing); without them the whole trigger is disabled.
@@ -64,6 +66,7 @@ export function IssueActionsMenu({
   onCopyId,
   onCopyBranch,
   copyBranchDisabled = false,
+  copyIdDisabled = false,
   disabled = false,
   disabledReason = null,
   labels,
@@ -90,7 +93,9 @@ export function IssueActionsMenu({
           <DropdownMenuItem onClick={onCopyLink}>{text.copyLink}</DropdownMenuItem>
         )}
         {onCopyId === undefined ? null : (
-          <DropdownMenuItem onClick={onCopyId}>{text.copyId}</DropdownMenuItem>
+          <DropdownMenuItem disabled={copyIdDisabled} onClick={onCopyId}>
+            {text.copyId}
+          </DropdownMenuItem>
         )}
         {onCopyBranch === undefined ? null : (
           <DropdownMenuItem disabled={copyBranchDisabled} onClick={onCopyBranch}>
