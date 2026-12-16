@@ -242,7 +242,9 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
       {
         id: issue.id,
         issueKey: issue.key,
-        sortKey: issue.sortKey,
+        // A drafted reorder carries a `sortKey`; without this the card would change column but keep its old slot.
+        sortKey:
+          has("sortKey") && typeof patch.sortKey === "string" ? patch.sortKey : issue.sortKey,
         unsynced: issue.unsynced === true && issue.key === null,
       },
       {

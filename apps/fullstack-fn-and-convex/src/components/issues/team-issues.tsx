@@ -17,8 +17,10 @@ import {
   useScopeReady,
   useSyncEngine,
   useTeamViews,
+  useQueuedMoves,
   useWarmScope,
   viewRows,
+  boardMoveBlock,
   type TeamViewsState,
   type ViewRows,
 } from "@rumik/sync-react";
@@ -34,6 +36,8 @@ import {
   PageHeader,
   Skeleton,
   ViewSwitcher,
+  patchOf,
+  type BoardMove,
   type IssueMoveTarget,
   type NewIssueValues,
 } from "@rumik/web-ui";
@@ -538,22 +542,23 @@ function TeamIssuesView({
   const peekLease = peekIssue == null ? null : (data.leases.get(peekIssue.id) ?? null);
   // The server decides (admin, the team's lead or the delegating member); this only hides a button
   // that would be refused.
-  const canRelease =
-    peekLease !== null &&
-    peekLease.expiresAt > Date.now() &&
+  const canReleaseLeaseOf = (lease: IssueLeaseView | undefined | null) =>
+    lease != null &&
+    lease.expiresAt > Date.now() &&
     (isAdmin ||
       team.myRole === "lead" ||
       // An empty id is "not loaded yet" or "no delegator on the row": it never matches.
-      (data.memberId !== "" && peekLease.onBehalfOfMemberId === data.memberId));
+      (data.memberId !== "" && lease.onBehalfOfMemberId === data.memberId));
+  const canRelease = canReleaseLeaseOf(peekLease);
   const releaseLeaseMutation = useMutation(api.issues.releaseLease);
+  /** Throws on failure: the board's "Release lease and move" must not move after a refused release. */
+  const releaseIssueLease = async (issueId: string) => {
+    await releaseLeaseMutation({ workspaceId, issueId, operationId: newLogicalId() });
+  };
   const releaseLease = async () => {
     if (peekIssue == null) return;
     try {
-      await releaseLeaseMutation({
-        workspaceId,
-        issueId: peekIssue.id,
-        operationId: newLogicalId(),
-      });
+      await releaseIssueLease(peekIssue.id);
       toast.success("Lease released");
     } catch (error) {
       toast.error(errorMessage(error));
@@ -692,6 +697,20 @@ function TeamIssuesView({
     }
   };
 
+  // A board move is one `updateIssue` patch: `{ statusId, sortKey }` in manual order, `{ statusId }`
+  // in a sorted view. It takes the same path as any other edit: live through the outbox (queued
+  // when offline) or a private `update` op in Draft mode.
+  const { queuedIds, markQueued } = useQueuedMoves();
+  const canWrite = !readOnly && writes !== null;
+  const boardOrdering = views === null || views.display.orderBy === "manual" ? "manual" : "sorted";
+  const moveCard = async (move: BoardMove) => {
+    const issue = data.issues.find((row) => row.id === move.item.id);
+    if (issue === undefined) return;
+    await saveEdit(issue, patchOf(move));
+    if (!draftMode) markQueued(issue.id);
+  };
+  const boardCanRelease = (item: BoardItem) => canReleaseLeaseOf(data.leases.get(item.id));
+
   const actionsDisabledReason = issueActionsDisabledReason({
     readOnly: readOnly || writes === null,
     draftMode,
@@ -821,6 +840,13 @@ function TeamIssuesView({
               selectedKey={peek}
               onOpen={(key) => setSearch({ peek: key })}
               onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+              ordering={boardOrdering}
+              onMove={canWrite ? moveCard : undefined}
+              moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
+              onRefuse={(reason) => toast.error(reason)}
+              canReleaseLease={boardCanRelease}
+              onReleaseLease={(item) => releaseIssueLease(item.id)}
+              queuedIds={queuedIds}
             />
           )}
         </div>

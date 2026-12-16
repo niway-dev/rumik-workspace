@@ -1,0 +1,626 @@
+import * as stylex from "@stylexjs/stylex";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { BoardGhost, BoardCard } from "./board-card";
+import { BoardColumn, InsertionLine } from "./board-column";
+import {
+  DRAG_THRESHOLD,
+  HELP_TEXT,
+  autoScrollDelta,
+  columnAt,
+  droppedText,
+  dropIndexAt,
+  labelOf,
+  moveLift,
+  nextFocus,
+  resolveMove,
+  slotText,
+  startLift,
+  withoutCard,
+  type BoardCardItem,
+  type BoardColumnData,
+  type BoardMove,
+  type Lift,
+} from "./board-model";
+import { LeaseConfirm } from "./lease-confirm";
+import { MoveMenu, type MenuChoice } from "./move-menu";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
+const styles = stylex.create({
+  board: {
+    alignItems: "flex-start",
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "1 1 auto",
+    gap: "12px",
+    minHeight: "100%",
+    overflowX: "auto",
+    padding: "14px 16px 92px",
+  },
+  dragging: { cursor: "grabbing", userSelect: "none" },
+  hidden: {
+    borderWidth: 0,
+    clip: "rect(0 0 0 0)",
+    height: "1px",
+    margin: "-1px",
+    overflow: "hidden",
+    padding: 0,
+    position: "absolute",
+    whiteSpace: "nowrap",
+    width: "1px",
+  },
+  help: { color: v5.ink3 },
+});
+
+export type IssueBoardProps = {
+  /** One column per status, empty ones included; draft creates first, then the cards in view order. */
+  columns: BoardColumnData[];
+  /**
+   * `manual`: the column order is the cards' `sortKey`, so a drop picks a slot, draws the insertion
+   * line and sends a rank. `sorted`: the view (priority, due date, ...) places a card, so a drop
+   * only changes its status.
+   */
+  ordering: "manual" | "sorted";
+  /** Why this card cannot move (read-only member, draft create, still syncing), or `null`. */
+  moveBlock?: (item: BoardCardItem) => string | null;
+  /** Called once per move, after the lease confirm when the card is leased. */
+  onMove(move: BoardMove): void | Promise<unknown>;
+  /** A refusal the app can toast; the board also announces it. */
+  onRefuse?: (reason: string) => void;
+  /** Whether the member may force-release this card's lease: offers "Release lease and move". */
+  canReleaseLease?: (item: BoardCardItem) => boolean;
+  onReleaseLease?: (item: BoardCardItem) => void | Promise<unknown>;
+  selectedId?: string | undefined;
+  onOpen(item: BoardCardItem, event?: MouseEvent<HTMLElement>): void;
+  onAuxClick?: (item: BoardCardItem, event: MouseEvent<HTMLElement>) => void;
+  /** Omitted when the member cannot create issues: the `+` buttons are not shown. */
+  onAdd?: (statusId: string) => void;
+  /** Where the board's horizontal scroll starts (restored when a tab is shown again). */
+  initialScrollLeft?: number;
+  /** Told the board's horizontal scroll position, so the host can remember it. */
+  onScrollLeft?: (left: number) => void;
+};
+
+type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+type Ghost = { x: number; y: number; width: number; height: number; outside: boolean };
+type Press = {
+  item: BoardCardItem;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  started: boolean;
+};
+
+/**
+ * The shared kanban board of web and desktop: a column per status, cards moved by the pointer
+ * (pointer events, never the HTML5 drag API: Tauri's file-drop handler breaks that on Windows) or
+ * by the keyboard, in one tab stop with roving focus.
+ *
+ * It decides nothing about writing: a finished drop reaches `onMove` as a `BoardMove`, and the
+ * screen sends the one `updateIssue` patch.
+ */
+export function IssueBoard({
+  columns,
+  ordering,
+  moveBlock,
+  onMove,
+  onRefuse,
+  canReleaseLease,
+  onReleaseLease,
+  selectedId,
+  onOpen,
+  onAuxClick,
+  onAdd,
+  initialScrollLeft,
+  onScrollLeft,
+}: IssueBoardProps) {
+  const manual = ordering === "manual";
+  const helpId = useId();
+  const boardRef = useRef<HTMLDivElement>(null);
+  const columnEls = useRef(new Map<string, HTMLElement>());
+
+  const [lift, setLift] = useState<Lift | null>(null);
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [press, setPress] = useState<string | null>(null);
+  const [rovingId, setRovingId] = useState<string | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [live, setLive] = useState("");
+  const [menu, setMenu] = useState<{ item: BoardCardItem; x: number; y: number } | null>(null);
+  const [confirm, setConfirm] = useState<BoardMove | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  // The handlers below outlive a render (window listeners), so they read the latest props here.
+  const latest = useRef({ columns, manual, moveBlock, onMove, onRefuse });
+  latest.current = { columns, manual, moveBlock, onMove, onRefuse };
+  const session = useRef<Press | null>(null);
+  const drag = useRef<{ lift: Lift; ghost: Ghost } | null>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+  const pendingFocus = useRef<string | null>(null);
+  const keepFocus = useRef<{ id: string; until: number } | null>(null);
+
+  const allItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
+  const activeId =
+    rovingId !== null && allItems.some((item) => item.id === rovingId)
+      ? rovingId
+      : (allItems.find((item) => !item.draft)?.id ?? allItems[0]?.id ?? null);
+
+  const say = useCallback((text: string) => setLive(text), []);
+
+  // A remembered scroll position is applied once, when the board mounts.
+  useLayoutEffect(() => {
+    if (initialScrollLeft !== undefined && boardRef.current !== null)
+      boardRef.current.scrollLeft = initialScrollLeft;
+    // Only on mount: later scrolls come from the member.
+  }, []);
+
+  // Focus follows a move: the card may have changed column, so wait for the render that holds it.
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    if (id !== null) {
+      const el = boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${id}"]`);
+      if (el !== null && el !== undefined) {
+        pendingFocus.current = null;
+        el.focus();
+      }
+    }
+    // The replica applies a move a moment after the drop: the card then remounts in its new column
+    // and the browser drops focus on the page. Give it back, but only when nothing else took it.
+    const kept = keepFocus.current;
+    if (kept !== null && Date.now() > kept.until) keepFocus.current = null;
+    else if (
+      kept !== null &&
+      (document.activeElement === document.body || document.activeElement === null)
+    ) {
+      boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${kept.id}"]`)?.focus();
+    }
+  });
+
+  useEffect(() => {
+    if (flashId === null) return;
+    const timer = setTimeout(() => setFlashId(null), 700);
+    return () => clearTimeout(timer);
+  }, [flashId]);
+
+  const focusCard = (id: string) => {
+    setRovingId(id);
+    pendingFocus.current = id;
+    boardRef.current?.querySelector<HTMLElement>(`[data-board-card="${id}"]`)?.focus();
+  };
+
+  const refuse = (reason: string) => {
+    say(reason);
+    latest.current.onRefuse?.(reason);
+  };
+
+  /** Sends the move and keeps focus on the card, which flashes once. */
+  const commit = async (move: BoardMove) => {
+    const { columns: current, manual: isManual } = latest.current;
+    const status = current.find((column) => column.status.id === move.statusId)?.status;
+    focusCard(move.item.id);
+    keepFocus.current = { id: move.item.id, until: Date.now() + 3000 };
+    setFlashId(move.item.id);
+    if (status !== undefined) say(droppedText(move, status, isManual));
+    try {
+      await latest.current.onMove(move);
+    } catch {
+      // The screen owns the error (toast); the optimistic row rolls back on its own.
+    }
+  };
+
+  const request = (move: BoardMove) => {
+    if (move.item.lease != null) setConfirm(move);
+    else void commit(move);
+  };
+
+  const finish = (item: BoardCardItem, announceCancel: boolean) => {
+    setLift(null);
+    setGhost(null);
+    drag.current = null;
+    if (announceCancel) say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+    focusCard(item.id);
+  };
+
+  // --- Pointer -----------------------------------------------------------------------------
+
+  /** The slot under the pointer, from the live layout: column boxes, then card middles. */
+  const track = (x: number, y: number, press: Press) => {
+    const board = boardRef.current;
+    if (board === null) return;
+    const boardBox = board.getBoundingClientRect();
+    const boxes = [...columnEls.current.entries()].map(([id, el]) => {
+      const box = el.getBoundingClientRect();
+      return { id, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    });
+    const over = columnAt(boardBox, boxes, x, y);
+    const base = drag.current?.lift ?? startLift(latest.current.columns, press.item.id)!;
+    let next = base;
+    if (over !== null) {
+      const cardEls = [
+        ...(columnEls.current.get(over)?.querySelectorAll<HTMLElement>("[data-board-card]") ?? []),
+      ].filter((el) => el.dataset.boardCard !== press.item.id);
+      const middles = cardEls.map((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top + box.height / 2;
+      });
+      next = { ...base, statusId: over, index: dropIndexAt(middles, y) };
+    }
+    const nextGhost = {
+      x: x - press.offsetX,
+      y: y - press.offsetY,
+      width: press.width,
+      height: press.height,
+      outside: over === null,
+    };
+    drag.current = { lift: next, ghost: nextGhost };
+    setLift(next);
+    setGhost(nextGhost);
+  };
+
+  const dragging = ghost !== null;
+  useEffect(() => {
+    if (press === null) return;
+    const end = () => {
+      session.current = null;
+      pointer.current = null;
+      setPress(null);
+    };
+    const onMovePointer = (event: PointerEvent) => {
+      const s = session.current;
+      if (s === null || event.pointerId !== s.pointerId) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
+      if (!s.started) {
+        if (Math.hypot(event.clientX - s.startX, event.clientY - s.startY) < DRAG_THRESHOLD) return;
+        const reason = latest.current.moveBlock?.(s.item) ?? null;
+        if (reason !== null) {
+          refuse(reason);
+          end();
+          return;
+        }
+        s.started = true;
+        suppressClick.current = true;
+        say(`Dragging ${labelOf(s.item)}.`);
+      }
+      track(event.clientX, event.clientY, s);
+    };
+    const onUp = (event: PointerEvent) => {
+      const s = session.current;
+      if (s === null || event.pointerId !== s.pointerId) return;
+      const held = drag.current;
+      end();
+      if (!s.started || held === null) return;
+      setTimeout(() => (suppressClick.current = false), 0);
+      // A cancelled pointer (a touch pan, a system gesture) is never a drop.
+      if (held.ghost.outside || event.type === "pointercancel") {
+        finish(s.item, true);
+        return;
+      }
+      const move = resolveMove(latest.current.columns, held.lift, latest.current.manual);
+      finish(s.item, false);
+      if (move === null) say(`${labelOf(s.item)} stays where it was.`);
+      else request(move);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const s = session.current;
+      if (event.key !== "Escape" || s === null) return;
+      event.preventDefault();
+      const held = drag.current;
+      end();
+      if (s.started && held !== null) {
+        setTimeout(() => (suppressClick.current = false), 0);
+        finish(s.item, true);
+      }
+    };
+    window.addEventListener("pointermove", onMovePointer);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointermove", onMovePointer);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", onKey);
+    };
+    // The handlers read everything else through refs, so only a new press re-attaches them.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [press]);
+
+  // Within 48px of the board's edge the board scrolls, and the slot is worked out again.
+  useEffect(() => {
+    if (!dragging) return;
+    let frame = 0;
+    const tick = () => {
+      const board = boardRef.current;
+      const p = pointer.current;
+      const s = session.current;
+      if (board !== null && p !== null && s !== null) {
+        const delta = autoScrollDelta(p.x, board.getBoundingClientRect());
+        if (delta !== 0) {
+          board.scrollLeft += delta;
+          track(p.x, p.y, s);
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragging]);
+
+  const onPointerDown = (item: BoardCardItem, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || lift !== null || session.current !== null) return;
+    if ((event.target as Element).closest("a") !== null) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    session.current = {
+      item,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: event.clientX - box.left,
+      offsetY: event.clientY - box.top,
+      width: box.width,
+      height: box.height,
+      started: false,
+    };
+    setPress(item.id);
+  };
+
+  // --- Keyboard and menu -------------------------------------------------------------------
+
+  const tryLift = (item: BoardCardItem) => {
+    const reason = moveBlock?.(item) ?? null;
+    if (reason !== null) {
+      refuse(reason);
+      return;
+    }
+    const next = startLift(columns, item.id);
+    if (next === null) return;
+    setLift(next);
+    say(slotText(columns, next, manual, "Picked up"));
+  };
+
+  const drop = (item: BoardCardItem, held: Lift) => {
+    const move = resolveMove(columns, held, manual);
+    setLift(null);
+    if (move === null) {
+      say(`${labelOf(item)} stays where it was.`);
+      focusCard(item.id);
+    } else request(move);
+  };
+
+  const onKeyDown = (item: BoardCardItem, event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || menu !== null) return;
+    const key = event.key;
+    const arrow =
+      key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight";
+    if (lift !== null && lift.id === item.id) {
+      if (arrow) {
+        event.preventDefault();
+        const next = moveLift(columns, lift, key as ArrowKey, manual);
+        if (next !== lift) {
+          setLift(next);
+          say(slotText(columns, next, manual, "Moved to"));
+        }
+      } else if (key === " " || key === "Enter") {
+        event.preventDefault();
+        drop(item, lift);
+      } else if (key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(item, true);
+      }
+      return;
+    }
+    if (arrow) {
+      event.preventDefault();
+      const id = nextFocus(columns, item.id, key as ArrowKey);
+      if (id !== null) focusCard(id);
+    } else if (key === " ") {
+      event.preventDefault();
+      tryLift(item);
+    } else if (key === "Enter") {
+      event.preventDefault();
+      onOpen(item);
+    } else if (
+      key === "m" ||
+      key === "M" ||
+      key === "ContextMenu" ||
+      (key === "F10" && event.shiftKey)
+    ) {
+      event.preventDefault();
+      openMenu(item, event.currentTarget.getBoundingClientRect());
+    }
+  };
+
+  const openMenu = (item: BoardCardItem, at: { left: number; top: number }) => {
+    const reason = moveBlock?.(item) ?? null;
+    if (reason !== null) {
+      refuse(reason);
+      return;
+    }
+    setMenu({ item, x: at.left + 12, y: at.top + 12 });
+  };
+
+  const choose = (choice: MenuChoice) => {
+    if (menu === null) return;
+    const { item } = menu;
+    setMenu(null);
+    const base = startLift(columns, item.id);
+    if (base === null) return;
+    const size = (statusId: string) =>
+      withoutCard(columns.find((c) => c.status.id === statusId)?.items ?? [], item.id).length;
+    const target: Lift =
+      choice.kind === "column"
+        ? { ...base, statusId: choice.statusId, index: manual ? size(choice.statusId) : 0 }
+        : { ...base, index: choice.kind === "top" ? 0 : size(base.statusId) };
+    const move = resolveMove(columns, target, manual);
+    if (move === null) {
+      say(`${labelOf(item)} stays where it was.`);
+      focusCard(item.id);
+    } else request(move);
+  };
+
+  const closeMenu = useCallback(() => {
+    setMenu((open) => {
+      if (open !== null) pendingFocus.current = open.item.id;
+      return null;
+    });
+  }, []);
+
+  const releaseAndMove = async () => {
+    if (confirm === null || onReleaseLease === undefined) return;
+    setConfirming(true);
+    try {
+      await onReleaseLease(confirm.item);
+    } catch {
+      setConfirming(false);
+      refuse(`Could not release the lease, so ${labelOf(confirm.item)} was not moved.`);
+      return;
+    }
+    const move = confirm;
+    setConfirming(false);
+    setConfirm(null);
+    void commit(move);
+  };
+
+  // --- Render ------------------------------------------------------------------------------
+
+  const lifted = lift?.id ?? null;
+  const pointerDrag = ghost !== null;
+  const ghostItem =
+    pointerDrag && lift !== null ? allItems.find((i) => i.id === lift.id) : undefined;
+
+  return (
+    <>
+      <div
+        ref={boardRef}
+        role="region"
+        aria-label="Issue board"
+        onScroll={
+          onScrollLeft === undefined
+            ? undefined
+            : (event) => onScrollLeft(event.currentTarget.scrollLeft)
+        }
+        {...stylex.props(styles.board, pointerDrag && styles.dragging)}
+      >
+        {columns.map(({ status, items }) => {
+          const visible = lift === null ? items : withoutCard(items, lift.id);
+          const isTarget = lift !== null && lift.statusId === status.id;
+          // Hovering a sorted view over the card's own column changes nothing: stay neutral.
+          const neutral = isTarget && !manual && lift!.statusId === lift!.fromStatusId;
+          const showLine = isTarget && manual && lift !== null && !(ghost?.outside ?? false);
+          let slot = 0;
+          return (
+            <BoardColumn
+              key={status.id}
+              status={status}
+              count={items.length}
+              drafts={items.filter((item) => item.draft).length}
+              target={isTarget && !neutral && !(ghost?.outside ?? false)}
+              columnRef={(el) => {
+                if (el === null) columnEls.current.delete(status.id);
+                else columnEls.current.set(status.id, el);
+              }}
+              onAdd={onAdd === undefined ? undefined : () => onAdd(status.id)}
+            >
+              {items.map((item) => {
+                const isLifted = lift !== null && item.id === lift.id;
+                const here = isLifted ? -1 : slot++;
+                return (
+                  <Fragment key={item.id}>
+                    {showLine && here === lift!.index ? <InsertionLine /> : null}
+                    <BoardCard
+                      item={item}
+                      selected={item.id === selectedId}
+                      roving={item.id === activeId}
+                      lifted={isLifted && !pointerDrag}
+                      flash={item.id === flashId}
+                      placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
+                      describedBy={helpId}
+                      onOpen={(event) => {
+                        if (suppressClick.current) return;
+                        onOpen(item, event);
+                      }}
+                      onAuxClick={onAuxClick === undefined ? undefined : (e) => onAuxClick(item, e)}
+                      onPointerDown={(event) => onPointerDown(item, event)}
+                      onKeyDown={(event) => onKeyDown(item, event)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
+                      }}
+                      onFocus={() => setRovingId(item.id)}
+                      onBlur={() => {
+                        if (lifted === item.id && !pointerDrag) {
+                          setLift(null);
+                          say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+                        }
+                      }}
+                    />
+                  </Fragment>
+                );
+              })}
+              {showLine && lift!.index >= visible.length ? <InsertionLine /> : null}
+            </BoardColumn>
+          );
+        })}
+      </div>
+      {ghostItem === undefined || ghost === null ? null : (
+        <BoardGhost item={ghostItem} x={ghost.x} y={ghost.y} width={ghost.width} />
+      )}
+      {menu === null ? null : (
+        <MoveMenu
+          columns={columns}
+          currentStatusId={menu.item.statusId}
+          manual={manual}
+          x={menu.x}
+          y={menu.y}
+          onChoose={choose}
+          onClose={closeMenu}
+        />
+      )}
+      <LeaseConfirm
+        move={confirm}
+        canRelease={
+          confirm !== null &&
+          onReleaseLease !== undefined &&
+          canReleaseLease?.(confirm.item) === true
+        }
+        busy={confirming}
+        onMoveAnyway={() => {
+          const move = confirm;
+          setConfirm(null);
+          if (move !== null) void commit(move);
+        }}
+        onReleaseAndMove={() => void releaseAndMove()}
+        onCancel={() => {
+          if (confirm !== null) {
+            say(`${labelOf(confirm.item)} was not moved.`);
+            focusCard(confirm.item.id);
+          }
+          setConfirm(null);
+        }}
+      />
+      <p id={helpId} {...stylex.props(styles.hidden)}>
+        {HELP_TEXT}
+      </p>
+      <div role="status" aria-live="polite" aria-atomic {...stylex.props(styles.hidden)}>
+        {live}
+      </div>
+    </>
+  );
+}
