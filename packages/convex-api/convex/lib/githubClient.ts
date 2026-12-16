@@ -18,6 +18,8 @@ export const GITHUB_API_BASE = "https://api.github.com";
 /** A cached installation token is dropped this long before GitHub expires it. */
 export const TOKEN_EXPIRY_BUFFER_MS = 5 * 60_000;
 const MAX_REPO_PAGES = 10;
+const MAX_USER_INSTALLATION_PAGES = 5;
+const GITHUB_WEB_BASE = "https://github.com";
 
 /** A non-2xx answer: the status and the headers recovery needs, never the response body. */
 export class GitHubApiError extends Error {
@@ -221,7 +223,37 @@ export function createGitHubClient(config: GitHubClientConfig) {
     return repositories;
   }
 
-  return { appJwt, installationToken, getInstallation, listInstallationRepositories };
+  /**
+   * The ids of every installation the signed-in GitHub user can reach, from `GET /user/installations`
+   * with that user's token, up to 5 pages of 100. The user token is used here and dropped: it is
+   * never stored.
+   */
+  async function listUserInstallationIds(userToken: string): Promise<string[]> {
+    const ids: string[] = [];
+    let next: string | null = "/user/installations?per_page=100";
+    for (let page = 0; next !== null && page < MAX_USER_INSTALLATION_PAGES; page++) {
+      const response = await request("GET", next, userToken);
+      const body = (await response.json()) as { installations?: { id: number }[] };
+      for (const installation of body.installations ?? []) ids.push(String(installation.id));
+      next = nextLink(response.headers.get("link"));
+    }
+    return ids;
+  }
+
+  /** `GET /user` with a user token: the numeric id and login of the GitHub account that authorized. */
+  async function getAuthenticatedUser(userToken: string): Promise<{ id: number; login: string }> {
+    const response = await request("GET", "/user", userToken);
+    return (await response.json()) as { id: number; login: string };
+  }
+
+  return {
+    appJwt,
+    installationToken,
+    getInstallation,
+    listInstallationRepositories,
+    listUserInstallationIds,
+    getAuthenticatedUser,
+  };
 }
 
 export type GitHubClient = ReturnType<typeof createGitHubClient>;
@@ -255,4 +287,100 @@ export function eventResultFromError(error: unknown, attempts: number, nowMs: nu
       };
     }
   }
+}
+
+// ---- setup endpoints that are not the REST API ---------------------------------------------------
+
+/** A setup step GitHub refused or answered with something unusable; `code` is a closed set for a redirect. */
+export class GitHubSetupError extends Error {
+  constructor(
+    readonly code: "manifest_conversion_failed" | "oauth_exchange_failed",
+    message: string,
+  ) {
+    super(message);
+    this.name = "GitHubSetupError";
+  }
+}
+
+/** What `POST /app-manifests/{code}/conversions` returns that the stored config needs. */
+export type ManifestConversion = {
+  id: number;
+  slug: string;
+  html_url: string;
+  client_id: string;
+  client_secret: string;
+  webhook_secret: string;
+  pem: string;
+};
+
+/** The code GitHub puts on the manifest redirect: it is placed in a URL path, so only its alphabet passes. */
+export const isManifestCode = (code: string): boolean => /^[A-Za-z0-9_.-]{1,200}$/.test(code);
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value !== "";
+
+/**
+ * `POST /app-manifests/{code}/conversions`: trades the one-time manifest code for the new App's
+ * credentials. The code is the only credential (no auth header); it is single-use at GitHub.
+ */
+export async function convertManifestCode(
+  code: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ManifestConversion> {
+  const failure = (message: string) => new GitHubSetupError("manifest_conversion_failed", message);
+  if (!isManifestCode(code)) throw failure("The manifest code is malformed.");
+  const response = await fetchImpl(`${GITHUB_API_BASE}/app-manifests/${code}/conversions`, {
+    method: "POST",
+    headers: { accept: "application/vnd.github+json", "user-agent": "rumik-workspace" },
+  });
+  if (!response.ok) throw failure(`GitHub answered ${response.status} to the manifest conversion.`);
+  const body = (await response.json()) as Partial<ManifestConversion>;
+  if (
+    typeof body.id !== "number" ||
+    !isNonEmptyString(body.slug) ||
+    !isNonEmptyString(body.html_url) ||
+    !isNonEmptyString(body.client_id) ||
+    !isNonEmptyString(body.client_secret) ||
+    !isNonEmptyString(body.webhook_secret) ||
+    !isNonEmptyString(body.pem)
+  ) {
+    throw failure("GitHub's manifest conversion answer is incomplete.");
+  }
+  return body as ManifestConversion;
+}
+
+/**
+ * `POST https://github.com/login/oauth/access_token`: trades an OAuth `code` for the user's access
+ * token, with the App's client id and secret. GitHub answers `200` with an `error` field on a bad
+ * code, so both are failures. The caller uses the token in memory and never stores it.
+ */
+export async function exchangeOAuthCode(input: {
+  clientId: string;
+  clientSecret: string;
+  code: string;
+  redirectUri: string;
+  fetchImpl?: typeof fetch;
+}): Promise<string> {
+  const failure = (message: string) => new GitHubSetupError("oauth_exchange_failed", message);
+  if (!/^[A-Za-z0-9_.-]{1,200}$/.test(input.code)) throw failure("The OAuth code is malformed.");
+  const response = await (input.fetchImpl ?? fetch)(`${GITHUB_WEB_BASE}/login/oauth/access_token`, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "user-agent": "rumik-workspace",
+    },
+    body: JSON.stringify({
+      client_id: input.clientId,
+      client_secret: input.clientSecret,
+      code: input.code,
+      redirect_uri: input.redirectUri,
+    }),
+  });
+  if (!response.ok) throw failure(`GitHub answered ${response.status} to the code exchange.`);
+  const body = (await response.json()) as { access_token?: unknown; error?: unknown };
+  if (!isNonEmptyString(body.access_token)) {
+    throw failure("GitHub did not return an access token for this code.");
+  }
+  return body.access_token;
 }
