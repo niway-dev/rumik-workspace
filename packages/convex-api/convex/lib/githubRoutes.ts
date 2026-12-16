@@ -2,9 +2,18 @@ import type { HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
 import { readLimited } from "./agentTransport";
+import { GitHubSetupError, convertManifestCode, exchangeOAuthCode } from "./githubClient";
+import {
+  encryptField,
+  encryptionSecretsFrom,
+  resolveGitHubAppCredentials,
+  verifyWebhookSignature,
+} from "./githubCrypto";
 import { deploymentEnv } from "./githubEnv";
-import { resolveGitHubAppCredentials, verifyWebhookSignature } from "./githubCrypto";
+import { loadGitHubRuntime } from "./githubRuntime";
+import { buildConfirmRedirect, isOAuthStateShape, oauthCallbackUrl } from "./githubSetup";
 import { MAX_WEBHOOK_BODY_BYTES, classifyWebhook } from "./githubWebhook";
+import { hashToken } from "./tokens";
 
 export type GitHubRouteDef = {
   /** Display name, and the key `githubRoute` dispatches on. */
@@ -16,11 +25,14 @@ export type GitHubRouteDef = {
 /**
  * Every route the GitHub integration registers, beside Better Auth's and `AGENT_ROUTES`.
  * `tests/agentRoutes.test.ts` accepts exactly these and checks that no path is also an agent route.
- * None carries a Convex or agent credential: the webhook is authenticated by its HMAC signature.
- * The Manifest Flow and OAuth callbacks join this table in Layer 9b.2.
+ * None carries a Convex or agent credential: the webhook is authenticated by its HMAC signature,
+ * and the two callbacks by the single-use confirmation `state` they were minted with (the browser
+ * that arrives holds no session here; `github:confirmFlow` binds the result to the signed-in user).
  */
 export const GITHUB_ROUTES: readonly GitHubRouteDef[] = [
   { name: "webhook", method: "POST", path: "/webhooks/github" },
+  { name: "manifestCallback", method: "GET", path: "/integrations/github/manifest/callback" },
+  { name: "oauthCallback", method: "GET", path: "/integrations/github/oauth/callback" },
 ];
 
 const JSON_HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
@@ -81,7 +93,194 @@ export const webhookHandler = httpAction(async (ctx, request) => {
   return json(200, deduplicated ? { ok: true, deduplicated: true } : { ok: true });
 });
 
-const HANDLERS: Record<string, ReturnType<typeof httpAction>> = { webhook: webhookHandler };
+// ---- the setup callbacks (Layer 9b.2) -------------------------------------------------------------
+
+/** The callback's closed set of failure codes: the browser lands on the Settings page with one. */
+type CallbackError =
+  | "invalid_state"
+  | "not_configured"
+  | "manifest_conversion_failed"
+  | "encryption_unavailable"
+  | "oauth_exchange_failed"
+  | "installation_not_accessible"
+  | "installation_unavailable"
+  | "setup_action_unsupported"
+  | "github_unavailable";
+
+const NO_STORE = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+
+function redirect(location: string): Response {
+  return new Response(null, { status: 302, headers: { location, ...NO_STORE } });
+}
+
+/**
+ * A callback that has a state it can route: the browser goes back to the Settings page with
+ * `github_confirm` (the page then confirms) or `github_error`. A callback without a usable state
+ * is a plain `400`: there is no page it is entitled to be sent to.
+ */
+function callbackOutcome(
+  state: { returnPath: string },
+  params: { github_confirm: string } | { github_error: CallbackError },
+): Response {
+  const siteUrl = deploymentEnv().SITE_URL?.trim();
+  if (!siteUrl) return json(503, { ok: false, error: "site_url_not_set" });
+  return redirect(buildConfirmRedirect(siteUrl, state.returnPath, params));
+}
+
+const invalidRequest = () => json(400, { ok: false, error: "invalid_state" });
+
+/**
+ * `GET /integrations/github/manifest/callback?code&state`: GitHub sends the browser here once the
+ * operator created the App. It trades the one-time `code` for the App's credentials, encrypts the
+ * private key and the two secrets (AES-256-GCM, field name as AAD), parks them on the state and
+ * sends the browser to the Settings page to confirm. Nothing is written to `githubAppConfig` here:
+ * only the signed-in owner's `github:confirmFlow` does that.
+ */
+export const manifestCallbackHandler = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (code === null || !isOAuthStateShape(state)) return invalidRequest();
+  const stateHash = await hashToken(state);
+  const kinds = ["manifest" as const];
+  const open = await ctx.runQuery(internal.githubInternal.getOAuthStateForCallback, {
+    stateHash,
+    kinds,
+  });
+  if (open === null) return invalidRequest();
+
+  // Before the one-time code is spent: a deployment with no key cannot store what GitHub returns.
+  const secrets = encryptionSecretsFrom(deploymentEnv());
+  if (secrets.dedicated === undefined && secrets.auth === undefined) {
+    return callbackOutcome(open, { github_error: "encryption_unavailable" });
+  }
+  let conversion;
+  try {
+    conversion = await convertManifestCode(code);
+  } catch (error) {
+    const reason: CallbackError =
+      error instanceof GitHubSetupError ? error.code : "manifest_conversion_failed";
+    return callbackOutcome(open, { github_error: reason });
+  }
+  let pendingResult;
+  try {
+    pendingResult = {
+      appId: String(conversion.id),
+      slug: conversion.slug,
+      htmlUrl: conversion.html_url,
+      clientId: conversion.client_id,
+      encryptedPem: await encryptField(secrets, "pem", conversion.pem),
+      encryptedWebhookSecret: await encryptField(
+        secrets,
+        "webhookSecret",
+        conversion.webhook_secret,
+      ),
+      encryptedClientSecret: await encryptField(secrets, "clientSecret", conversion.client_secret),
+    };
+  } catch {
+    return callbackOutcome(open, { github_error: "encryption_unavailable" });
+  }
+  const completed = await ctx.runMutation(internal.githubInternal.completeOAuthCallback, {
+    stateHash,
+    kinds,
+    pendingResult,
+  });
+  if (!completed) return invalidRequest();
+  return callbackOutcome(open, { github_confirm: state });
+});
+
+/**
+ * `GET /integrations/github/oauth/callback?code&state[&installation_id&setup_action]`: one callback
+ * for both the install step (the App's `request_oauth_on_install` makes GitHub ignore the setup URL
+ * and send the OAuth callback instead) and a member's own GitHub authorization. The `code` is traded
+ * for a user token that lives in this function only: it proves who the GitHub user is and which
+ * installations they can reach, then it is dropped. The verified result (ids and logins) is parked
+ * on the state; `github:confirmFlow` commits it for the signed-in user the state was minted for.
+ */
+export const oauthCallbackHandler = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (code === null || !isOAuthStateShape(state)) return invalidRequest();
+  const stateHash = await hashToken(state);
+  const kinds = ["install" as const, "user_oauth" as const];
+  const open = await ctx.runQuery(internal.githubInternal.getOAuthStateForCallback, {
+    stateHash,
+    kinds,
+  });
+  if (open === null) return invalidRequest();
+
+  const runtime = await loadGitHubRuntime(ctx);
+  if (runtime.status !== "ok") return callbackOutcome(open, { github_error: "not_configured" });
+
+  let userToken: string;
+  try {
+    userToken = await exchangeOAuthCode({
+      clientId: runtime.credentials.clientId,
+      clientSecret: runtime.credentials.clientSecret,
+      code,
+      redirectUri: oauthCallbackUrl(deploymentEnv().CONVEX_SITE_URL ?? ""),
+    });
+  } catch {
+    return callbackOutcome(open, { github_error: "oauth_exchange_failed" });
+  }
+
+  let pendingResult: Record<string, string>;
+  try {
+    if (open.kind === "install") {
+      const installationId = url.searchParams.get("installation_id") ?? "";
+      const setupAction = url.searchParams.get("setup_action") ?? "";
+      if (!/^\d{1,20}$/.test(installationId)) {
+        return callbackOutcome(open, { github_error: "installation_unavailable" });
+      }
+      if (setupAction !== "install" && setupAction !== "update") {
+        return callbackOutcome(open, { github_error: "setup_action_unsupported" });
+      }
+      // The user must reach this installation themselves: a forged `installation_id` in the URL
+      // proves nothing, the user token does.
+      const reachable = await runtime.client.listUserInstallationIds(userToken);
+      if (!reachable.includes(installationId)) {
+        return callbackOutcome(open, { github_error: "installation_not_accessible" });
+      }
+      const installation = await runtime.client.getInstallation(installationId);
+      const accountType = installation.account?.type;
+      if (
+        typeof installation.account?.login !== "string" ||
+        (accountType !== "Organization" && accountType !== "User")
+      ) {
+        return callbackOutcome(open, { github_error: "installation_unavailable" });
+      }
+      pendingResult = {
+        installationId,
+        accountLogin: installation.account.login,
+        accountType,
+        setupAction,
+      };
+    } else {
+      const user = await runtime.client.getAuthenticatedUser(userToken);
+      if (!Number.isSafeInteger(user.id) || typeof user.login !== "string" || user.login === "") {
+        return callbackOutcome(open, { github_error: "github_unavailable" });
+      }
+      pendingResult = { externalUserId: String(user.id), login: user.login };
+    }
+  } catch {
+    return callbackOutcome(open, { github_error: "github_unavailable" });
+  }
+
+  const completed = await ctx.runMutation(internal.githubInternal.completeOAuthCallback, {
+    stateHash,
+    kinds,
+    pendingResult,
+  });
+  if (!completed) return invalidRequest();
+  return callbackOutcome(open, { github_confirm: state });
+});
+
+const HANDLERS: Record<string, ReturnType<typeof httpAction>> = {
+  webhook: webhookHandler,
+  manifestCallback: manifestCallbackHandler,
+  oauthCallback: oauthCallbackHandler,
+};
 
 /** Registers one `GITHUB_ROUTES` entry. `http.ts` calls it for each, with no auth context of its own. */
 export function githubRoute(http: HttpRouter, def: GitHubRouteDef): void {

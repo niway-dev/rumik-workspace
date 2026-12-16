@@ -372,7 +372,7 @@ Everything runs in the **default Convex runtime** (Web Crypto `crypto.subtle`, z
   4. Stamps `callbackCompletedAt = now` and redirects (`302`) via `new URL(returnPath, SITE_URL)` with `?github_confirm=${state}`.
 - **Session confirmation** (`github:confirmFlow({ workspaceId, state })`):
   1. Verifies `state` exists, unexpired, `callbackCompletedAt !== undefined`, `consumedAt === undefined`, `state.userId === identity.tokenIdentifier`, `state.workspaceId === access.workspaceId`, `state.memberId === access.member.id`.
-  2. Atomically stamps `consumedAt = now` (if mismatch on `userId`/`workspaceId`, invalidates state and throws `FORBIDDEN`!).
+  2. Atomically stamps `consumedAt = now` on success. On a `userId`/`workspaceId`/`memberId` mismatch it throws `FORBIDDEN` and leaves the state untouched: a thrown mutation rolls back, so "burning" the state is impossible, and it is not needed because the commit is refused to anyone but the user the state was minted for (an attacker also cannot burn a victim's state by guessing: the token is 256 bits). Layer 9b.2 ships it this way.
   3. Commits by `kind`:
      - **`install`**: requires `access.isOwner`. Checks no other workspace holds a non-removed (`status !== "removed"`) binding for `installationId` (else `CONFLICT`). Upserts `githubInstallations` (`status: "active"`), schedules `githubActions:syncInstallationRepos`.
      - **`user_oauth`**: checks no other active member in `workspaceId` already owns `(provider: "github", externalUserId)` (else `CONFLICT`). Archives member's previous GitHub `externalIdentities` row (if any) and inserts/updates the verified row via raw db + `ws` operation.

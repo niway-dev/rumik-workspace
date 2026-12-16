@@ -67,6 +67,19 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "memberPrefs:updateMemberPrefs": "governance",
   // GitHub setup state: what the Settings screen shows, never a secret; an agent is refused first.
   "github:getSetupStatus": "governance",
+  // Layer 9b.2: the App setup, the installation, repository links and a member's GitHub identity
+  // decide what data enters the workspace and who a GitHub login is: all are a member's act.
+  "github:startManifestSetup": "governance",
+  "github:startInstallation": "governance",
+  "github:startUserOAuth": "governance",
+  "github:confirmFlow": "governance",
+  "github:disconnectInstallation": "governance",
+  "github:disconnectExternalIdentity": "governance",
+  "github:refreshInstallationRepos": "governance",
+  "github:listAvailableRepos": "governance",
+  "github:linkRepo": "governance",
+  "github:unlinkRepo": "governance",
+  "github:listRepoLinks": "governance",
 
   // ---- Public functions: content. Plain reads and writes of the work itself (issues, projects,
   // bodies, comments, changesets) and of the data an agent needs to read it (sync, workspace and
@@ -143,6 +156,17 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/views:moveView": "governance",
   "model/memberPrefs:updateMemberPrefs": "governance",
   "model/github:getSetupStatus": "governance",
+  "model/github:startManifestSetup": "governance",
+  "model/github:startInstallation": "governance",
+  "model/github:startUserOAuth": "governance",
+  "model/github:confirmFlow": "governance",
+  "model/github:disconnectInstallation": "governance",
+  "model/github:disconnectExternalIdentity": "governance",
+  "model/githubRepos:refreshInstallationRepos": "governance",
+  "model/githubRepos:listAvailableRepos": "governance",
+  "model/githubRepos:linkRepo": "governance",
+  "model/githubRepos:unlinkRepo": "governance",
+  "model/githubRepos:listRepoLinks": "governance",
   "model/members:listMembers": "governance",
   "model/members:updateMemberRole": "governance",
   "model/members:suspendMember": "governance",

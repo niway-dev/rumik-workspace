@@ -1,0 +1,926 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import { bytesToBase64 } from "../convex/lib/githubCrypto";
+import { identityFor, newTest, seedWorkspace, type TestConvex } from "./helpers";
+
+// Layer 9b.2: the Manifest Flow, the unified OAuth callback, `confirmFlow`, the repository cache
+// and links, and the verified GitHub identity (AC5 to AC7). GitHub itself is a stubbed `fetch`.
+
+const SITE = "https://app.example.com";
+const CONVEX_SITE = "https://x.convex.site";
+const RETURN = "/w/rumik/settings/github";
+
+type Reply = { status?: number; body: unknown; headers?: Record<string, string> };
+type Route = (url: URL, init: RequestInit | undefined) => Reply | undefined;
+
+async function privateKeyPem(): Promise<string> {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign"],
+  );
+  const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  return `-----BEGIN PRIVATE KEY-----\n${bytesToBase64(der)}\n-----END PRIVATE KEY-----`;
+}
+
+let pem: string;
+const calls: string[] = [];
+let routes: Route[] = [];
+
+function stubGitHub(...extra: Route[]) {
+  routes = extra;
+  calls.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      calls.push(`${init?.method ?? "GET"} ${url.origin}${url.pathname}`);
+      for (const route of routes) {
+        const reply = route(url, init);
+        if (reply !== undefined) {
+          return new Response(JSON.stringify(reply.body), {
+            status: reply.status ?? 200,
+            headers: { "content-type": "application/json", ...reply.headers },
+          });
+        }
+      }
+      return new Response("{}", { status: 404 });
+    }),
+  );
+}
+
+const when = (method: string, path: string, body: unknown, status = 200): Route => {
+  return (url, init) =>
+    (init?.method ?? "GET") === method && url.pathname === path ? { status, body } : undefined;
+};
+
+const MANIFEST_REPLY = () => ({
+  id: 777,
+  slug: "rumik-self-hosted",
+  html_url: "https://github.com/apps/rumik-self-hosted",
+  client_id: "Iv1.manifest",
+  client_secret: "manifest-client-secret",
+  webhook_secret: "manifest-webhook-secret",
+  pem,
+});
+
+function deployment(extra: Record<string, string> = {}) {
+  vi.stubEnv("SITE_URL", SITE);
+  vi.stubEnv("CONVEX_SITE_URL", CONVEX_SITE);
+  vi.stubEnv("BETTER_AUTH_SECRET", "test-auth-secret-0123456789abcdef");
+  for (const [name, value] of Object.entries(extra)) vi.stubEnv(name, value);
+}
+
+function envApp() {
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_SLUG", "rumik-test");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", pem.replace(/\n/g, "\\n"));
+  vi.stubEnv("GITHUB_APP_WEBHOOK_SECRET", "whsec");
+  vi.stubEnv("GITHUB_APP_CLIENT_ID", "Iv1.test");
+  vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "client-secret");
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  pem ??= await privateKeyPem();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function seed() {
+  const t = newTest();
+  const s = await seedWorkspace(t);
+  return {
+    t,
+    s,
+    olivia: t.withIdentity(s.olivia.identity),
+    alice: t.withIdentity(s.alice.identity),
+    carol: t.withIdentity(s.carol.identity),
+    workspaceId: s.workspaceId,
+  };
+}
+
+const codeOf = async (promise: Promise<unknown>) => {
+  try {
+    await promise;
+    return "OK";
+  } catch (error) {
+    const data = (error as { data?: { code?: string } }).data;
+    return data?.code ?? String(error);
+  }
+};
+
+const stateOf = (location: string | null): string => {
+  const state = new URL(location ?? "").searchParams.get("github_confirm");
+  if (state === null) throw new Error(`no github_confirm in ${location}`);
+  return state;
+};
+
+/** GitHub echoes the `state` of the form action URL back to the manifest callback. */
+const manifestState = (started: { formActionUrl: string }): string =>
+  new URL(started.formActionUrl).searchParams.get("state")!;
+
+const tableRows = (t: TestConvex, table: "githubOAuthStates" | "githubAppConfig") =>
+  t.run((ctx) => ctx.db.query(table).collect());
+
+async function manifestFlow(h: Awaited<ReturnType<typeof seed>>): Promise<string> {
+  deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+  stubGitHub(when("POST", "/app-manifests/code-1/conversions", MANIFEST_REPLY(), 201));
+  const started = await h.olivia.mutation(api.github.startManifestSetup, {
+    workspaceId: h.workspaceId,
+    returnPath: RETURN,
+  });
+  const state = manifestState(started);
+  const response = await h.t.fetch(
+    `/integrations/github/manifest/callback?code=code-1&state=${state}`,
+  );
+  expect(response.status).toBe(302);
+  return stateOf(response.headers.get("location"));
+}
+
+// ---- AC5: the operator-gated Manifest Flow -------------------------------------------------------
+
+describe("AC5: Manifest Flow", () => {
+  it("is refused unless the deployment flag is on", async () => {
+    const h = await seed();
+    deployment();
+    const args = { workspaceId: h.workspaceId, returnPath: RETURN };
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("FORBIDDEN");
+    vi.stubEnv("GITHUB_APP_MANIFEST_SETUP_ENABLED", "yes");
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("FORBIDDEN");
+    expect(await tableRows(h.t, "githubOAuthStates")).toEqual([]);
+  });
+
+  it("is owner only, and an admin or a member is refused", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const args = { workspaceId: h.workspaceId, returnPath: RETURN };
+    expect(await codeOf(h.alice.mutation(api.github.startManifestSetup, args))).toBe("FORBIDDEN");
+    expect(await codeOf(h.carol.mutation(api.github.startManifestSetup, args))).toBe("FORBIDDEN");
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("OK");
+  });
+
+  it("honors INSTANCE_OPERATOR_EMAILS when it is set", async () => {
+    const h = await seed();
+    deployment({
+      GITHUB_APP_MANIFEST_SETUP_ENABLED: "true",
+      INSTANCE_OPERATOR_EMAILS: "ops@example.com, Someone@Example.com",
+    });
+    const args = { workspaceId: h.workspaceId, returnPath: RETURN };
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("FORBIDDEN");
+    vi.stubEnv("INSTANCE_OPERATOR_EMAILS", "OLIVIA@example.com");
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("OK");
+  });
+
+  it("is refused when an App is already configured, by the environment or stored", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const args = { workspaceId: h.workspaceId, returnPath: RETURN };
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("CONFLICT");
+    vi.unstubAllEnvs();
+
+    const state = await manifestFlow(h);
+    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state });
+    expect(await codeOf(h.olivia.mutation(api.github.startManifestSetup, args))).toBe("CONFLICT");
+  });
+
+  it("validates the return path and the organization", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    for (const returnPath of ["https://evil.example/w/x", "//evil.example", "/w//x", "/other"]) {
+      expect(
+        await codeOf(
+          h.olivia.mutation(api.github.startManifestSetup, {
+            workspaceId: h.workspaceId,
+            returnPath,
+          }),
+        ),
+      ).toBe("VALIDATION");
+    }
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.startManifestSetup, {
+          workspaceId: h.workspaceId,
+          returnPath: RETURN,
+          orgLogin: "../evil",
+        }),
+      ),
+    ).toBe("VALIDATION");
+  });
+
+  it("stores only the hash of the state, never the token", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const started = await h.olivia.mutation(api.github.startManifestSetup, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+      orgLogin: "acme",
+    });
+    expect(started.formActionUrl.split("?")[0]).toBe(
+      "https://github.com/organizations/acme/settings/apps/new",
+    );
+    const token = manifestState(started);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const rows = await tableRows(h.t, "githubOAuthStates");
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain(token);
+    expect(rows[0]).toMatchObject({
+      kind: "manifest",
+      userId: h.s.olivia.identity.tokenIdentifier,
+    });
+  });
+
+  it("the callback parks encrypted secrets and writes nothing to githubAppConfig", async () => {
+    const h = await seed();
+    const state = await manifestFlow(h);
+    expect(calls).toEqual(["POST https://api.github.com/app-manifests/code-1/conversions"]);
+    expect(await tableRows(h.t, "githubAppConfig")).toEqual([]);
+
+    const [row] = await tableRows(h.t, "githubOAuthStates");
+    const parked = JSON.stringify(row?.pendingResult);
+    expect(parked).toContain("v1:");
+    for (const secret of ["manifest-client-secret", "manifest-webhook-secret", "BEGIN PRIVATE"]) {
+      expect(parked).not.toContain(secret);
+    }
+    expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it("the callback refuses an unknown or malformed state without spending the code", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    stubGitHub(when("POST", "/app-manifests/code-1/conversions", MANIFEST_REPLY(), 201));
+    const unknown = "A".repeat(43);
+    for (const query of [`code=code-1&state=${unknown}`, "code=code-1&state=short", "state=x"]) {
+      const response = await h.t.fetch(`/integrations/github/manifest/callback?${query}`);
+      expect(response.status).toBe(400);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("the callback redirects with an error when no encryption key exists, before the code is spent", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const started = await h.olivia.mutation(api.github.startManifestSetup, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+    });
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+    stubGitHub(when("POST", "/app-manifests/code-1/conversions", MANIFEST_REPLY(), 201));
+    const response = await h.t.fetch(
+      `/integrations/github/manifest/callback?code=code-1&state=${manifestState(started)}`,
+    );
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "encryption_unavailable",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("a failed conversion redirects with a closed error code", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const started = await h.olivia.mutation(api.github.startManifestSetup, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+    });
+    stubGitHub(when("POST", "/app-manifests/code-1/conversions", { message: "no" }, 404));
+    const response = await h.t.fetch(
+      `/integrations/github/manifest/callback?code=code-1&state=${manifestState(started)}`,
+    );
+    expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "manifest_conversion_failed",
+    );
+  });
+
+  it("confirmFlow stores the encrypted config, consumes the state, and the App then resolves", async () => {
+    const h = await seed();
+    const state = await manifestFlow(h);
+    expect(
+      await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+    ).toEqual({ kind: "manifest", slug: "rumik-self-hosted" });
+
+    const [config] = await tableRows(h.t, "githubAppConfig");
+    expect(config).toMatchObject({ appId: "777", slug: "rumik-self-hosted" });
+    for (const field of [
+      config!.encryptedPem,
+      config!.encryptedWebhookSecret,
+      config!.encryptedClientSecret,
+    ]) {
+      expect(field).toMatch(/^v1:/);
+    }
+    expect(JSON.stringify(config)).not.toContain("manifest-client-secret");
+
+    const [row] = await tableRows(h.t, "githubOAuthStates");
+    expect(row?.consumedAt).toBeDefined();
+    expect(row?.pendingResult).toBeUndefined();
+
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+      ),
+    ).toBe("NOT_FOUND");
+    const status = await h.olivia.query(api.github.getSetupStatus, { workspaceId: h.workspaceId });
+    expect(status).toMatchObject({
+      configured: true,
+      source: "manifest",
+      appSlug: "rumik-self-hosted",
+    });
+    expect(JSON.stringify(status)).not.toContain("v1:");
+  });
+
+  it("the stored config can be cleared only through an internal function", async () => {
+    const h = await seed();
+    const state = await manifestFlow(h);
+    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state });
+    expect(Object.keys(api.github)).not.toContain("clearStoredAppConfig");
+    expect(await h.t.mutation(internal.githubInternal.clearStoredAppConfig, {})).toEqual({
+      cleared: true,
+    });
+    expect(await tableRows(h.t, "githubAppConfig")).toEqual([]);
+  });
+
+  it("an expired state confirms nothing", async () => {
+    const h = await seed();
+    const state = await manifestFlow(h);
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(await tableRows(h.t, "githubAppConfig")).toEqual([]);
+  });
+});
+
+// ---- AC6: the install callback and confirmation --------------------------------------------------
+
+const ownerInstall = async (h: Awaited<ReturnType<typeof seed>>, who = h.olivia) => {
+  const { installUrl } = await who.mutation(api.github.startInstallation, {
+    workspaceId: h.workspaceId,
+    returnPath: RETURN,
+  });
+  return new URL(installUrl).searchParams.get("state")!;
+};
+
+const installRoutes = (installationId = 1001, login = "acme") => [
+  when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
+  when("GET", "/user/installations", { installations: [{ id: installationId }] }),
+  when("GET", `/app/installations/${installationId}`, {
+    id: installationId,
+    account: { login, type: "Organization" },
+  }),
+  when("POST", `/app/installations/${installationId}/access_tokens`, {
+    token: "ghs_inst",
+    expires_at: new Date(Date.now() + 3600_000).toISOString(),
+  }),
+  when("GET", "/installation/repositories", {
+    repositories: [
+      { id: 42, full_name: "acme/api", default_branch: "main", private: true },
+      { id: 43, full_name: "acme/web", default_branch: "develop", private: false },
+    ],
+  }),
+];
+
+const callback = (
+  t: TestConvex,
+  state: string,
+  extra = "installation_id=1001&setup_action=install",
+) => t.fetch(`/integrations/github/oauth/callback?code=oauth-code&state=${state}&${extra}`);
+
+describe("AC6: install callback and confirmFlow", () => {
+  it("startInstallation is owner only and needs a configured App", async () => {
+    const h = await seed();
+    deployment();
+    const args = { workspaceId: h.workspaceId, returnPath: RETURN };
+    expect(await codeOf(h.olivia.mutation(api.github.startInstallation, args))).toBe("VALIDATION");
+    envApp();
+    expect(await codeOf(h.alice.mutation(api.github.startInstallation, args))).toBe("FORBIDDEN");
+    expect(await codeOf(h.carol.mutation(api.github.startInstallation, args))).toBe("FORBIDDEN");
+    const { installUrl } = await h.olivia.mutation(api.github.startInstallation, args);
+    expect(
+      installUrl.startsWith("https://github.com/apps/rumik-test/installations/new?state="),
+    ).toBe(true);
+  });
+
+  it("verifies the installation with the user's token, parks it and never stores the token", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await ownerInstall(h);
+    stubGitHub(...installRoutes());
+    const response = await callback(h.t, state);
+    expect(response.status).toBe(302);
+    expect(stateOf(response.headers.get("location"))).toBe(state);
+    expect(calls).toContain("GET https://api.github.com/user/installations");
+
+    const dump = JSON.stringify(await tableRows(h.t, "githubOAuthStates"));
+    expect(dump).not.toContain("ghu_user_token_secret");
+    expect(await h.t.run((ctx) => ctx.db.query("githubInstallations").collect())).toEqual([]);
+  });
+
+  it("refuses an installation the user cannot reach (a forged installation_id)", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await ownerInstall(h);
+    stubGitHub(...installRoutes(1001));
+    const response = await callback(h.t, state, "installation_id=2002&setup_action=install");
+    expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "installation_not_accessible",
+    );
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+
+  it("refuses an unsupported setup_action and a malformed installation id", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    stubGitHub(...installRoutes());
+    const state = await ownerInstall(h);
+    const bad = await callback(h.t, state, "installation_id=1001&setup_action=request");
+    expect(new URL(bad.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "setup_action_unsupported",
+    );
+    const malformed = await callback(h.t, state, "installation_id=../x&setup_action=install");
+    expect(new URL(malformed.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "installation_unavailable",
+    );
+  });
+
+  it("confirmFlow binds the installation, schedules the repository sync and fills the cache", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await ownerInstall(h);
+    stubGitHub(...installRoutes());
+    await callback(h.t, state);
+    expect(
+      await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+    ).toEqual({ kind: "install", installationId: "1001", accountLogin: "acme" });
+
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const status = await h.olivia.query(api.github.getSetupStatus, { workspaceId: h.workspaceId });
+    expect(status.installation).toMatchObject({ accountLogin: "acme", status: "active" });
+    const cached = await h.t.run((ctx) => ctx.db.query("installationRepos").collect());
+    expect(cached.map((r) => r.repoFullName).sort()).toEqual(["acme/api", "acme/web"]);
+  });
+
+  it("blocks cross-user theft: another member's session cannot finish the owner's state", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await ownerInstall(h);
+    stubGitHub(...installRoutes());
+    await callback(h.t, state);
+
+    for (const intruder of [h.alice, h.carol]) {
+      expect(
+        await codeOf(
+          intruder.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+        ),
+      ).toBe("FORBIDDEN");
+    }
+    expect(await h.t.run((ctx) => ctx.db.query("githubInstallations").collect())).toEqual([]);
+    // The state was not burned by the failed attempts: its rightful user still completes it.
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+      ),
+    ).toBe("OK");
+  });
+
+  it("a state does not confirm in another workspace", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await ownerInstall(h);
+    stubGitHub(...installRoutes());
+    await callback(h.t, state);
+    const other = await h.olivia.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Olivia",
+      firstTeam: { name: "Team", key: "TM" },
+    });
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: other.workspaceId, state }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  it("an installation binds to one workspace among the non-removed ones, and a removed one frees it", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    stubGitHub(...installRoutes());
+    const first = await ownerInstall(h);
+    await callback(h.t, first);
+    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: first });
+
+    const stranger = identityFor("zed@example.com");
+    const zed = h.t.withIdentity(stranger);
+    const second = await zed.mutation(api.workspaces.createWorkspace, {
+      name: "Zed",
+      slug: "zed",
+      issuePrefix: "ZED",
+      timezone: "UTC",
+      displayName: "Zed",
+      firstTeam: { name: "Team", key: "TM" },
+    });
+    const zedState = new URL(
+      (
+        await zed.mutation(api.github.startInstallation, {
+          workspaceId: second.workspaceId,
+          returnPath: "/w/zed/settings/github",
+        })
+      ).installUrl,
+    ).searchParams.get("state")!;
+    await callback(h.t, zedState);
+    expect(
+      await codeOf(
+        zed.mutation(api.github.confirmFlow, { workspaceId: second.workspaceId, state: zedState }),
+      ),
+    ).toBe("CONFLICT");
+
+    await h.olivia.mutation(api.github.disconnectInstallation, { workspaceId: h.workspaceId });
+    const retry = new URL(
+      (
+        await zed.mutation(api.github.startInstallation, {
+          workspaceId: second.workspaceId,
+          returnPath: "/w/zed/settings/github",
+        })
+      ).installUrl,
+    ).searchParams.get("state")!;
+    await callback(h.t, retry);
+    expect(
+      await codeOf(
+        zed.mutation(api.github.confirmFlow, { workspaceId: second.workspaceId, state: retry }),
+      ),
+    ).toBe("OK");
+  });
+
+  it("a workspace holds one installation: a second, different one is refused", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    stubGitHub(...installRoutes(1001));
+    const first = await ownerInstall(h);
+    await callback(h.t, first);
+    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: first });
+
+    stubGitHub(...installRoutes(2002, "other-org"));
+    const second = await ownerInstall(h);
+    await callback(h.t, second, "installation_id=2002&setup_action=install");
+    expect(
+      await codeOf(
+        h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: second }),
+      ),
+    ).toBe("CONFLICT");
+  });
+
+  it("disconnectInstallation is owner only, drops the cache and archives the links", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    stubGitHub(...installRoutes());
+    const state = await ownerInstall(h);
+    await callback(h.t, state);
+    await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    await h.olivia.mutation(api.github.linkRepo, {
+      workspaceId: h.workspaceId,
+      teamId: h.s.teamA,
+      repoExternalId: "42",
+    });
+
+    expect(
+      await codeOf(
+        h.carol.mutation(api.github.disconnectInstallation, { workspaceId: h.workspaceId }),
+      ),
+    ).toBe("FORBIDDEN");
+    await h.olivia.mutation(api.github.disconnectInstallation, { workspaceId: h.workspaceId });
+    expect(await h.t.run((ctx) => ctx.db.query("installationRepos").collect())).toEqual([]);
+    const links = await h.t.run((ctx) => ctx.db.query("repoLinks").collect());
+    expect(links.every((link) => link.archivedAt !== undefined)).toBe(true);
+    const status = await h.olivia.query(api.github.getSetupStatus, { workspaceId: h.workspaceId });
+    expect(status.installation).toBeNull();
+  });
+
+  it("the callback answers 400 for an unusable state and 'not_configured' without an App", async () => {
+    const h = await seed();
+    deployment();
+    stubGitHub(...installRoutes());
+    expect((await callback(h.t, "B".repeat(43))).status).toBe(400);
+    envApp();
+    const state = await ownerInstall(h);
+    vi.unstubAllEnvs();
+    deployment();
+    const response = await callback(h.t, state);
+    expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+      "not_configured",
+    );
+  });
+
+  it("a state of one kind is not accepted by the other callback", async () => {
+    const h = await seed();
+    deployment({ GITHUB_APP_MANIFEST_SETUP_ENABLED: "true" });
+    const started = await h.olivia.mutation(api.github.startManifestSetup, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+    });
+    stubGitHub(...installRoutes());
+    expect((await callback(h.t, manifestState(started))).status).toBe(400);
+  });
+});
+
+// ---- AC7: repositories and verified identities ---------------------------------------------------
+
+async function installed() {
+  const h = await seed();
+  deployment();
+  envApp();
+  stubGitHub(...installRoutes());
+  const state = await ownerInstall(h);
+  await callback(h.t, state);
+  await h.olivia.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state });
+  await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+  return h;
+}
+
+describe("AC7: repository cache and links", () => {
+  it("listAvailableRepos is a cache read for an owner, admin or lead, not for a plain member", async () => {
+    const h = await installed();
+    calls.length = 0;
+    const list = await h.carol.query(api.github.listAvailableRepos, { workspaceId: h.workspaceId });
+    expect(list.map((r) => r.repoFullName)).toEqual(["acme/api", "acme/web"]);
+    expect(list[0]).toMatchObject({ repoExternalId: "42", isPrivate: true, defaultBranch: "main" });
+    expect(calls).toEqual([]);
+    expect(
+      await codeOf(h.alice.query(api.github.listAvailableRepos, { workspaceId: h.workspaceId })),
+    ).toBe("FORBIDDEN");
+  });
+
+  it("linkRepo accepts only a repository of the workspace's installation cache", async () => {
+    const h = await installed();
+    const args = { workspaceId: h.workspaceId, teamId: h.s.teamA };
+    expect(
+      await codeOf(h.carol.mutation(api.github.linkRepo, { ...args, repoExternalId: "999" })),
+    ).toBe("VALIDATION");
+    const linked = await h.carol.mutation(api.github.linkRepo, { ...args, repoExternalId: "42" });
+    expect(typeof linked.repoLinkId).toBe("string");
+
+    expect(
+      await codeOf(h.carol.mutation(api.github.linkRepo, { ...args, repoExternalId: "42" })),
+    ).toBe("CONFLICT");
+    // One repository may serve another team.
+    expect(
+      await codeOf(
+        h.carol.mutation(api.github.linkRepo, {
+          workspaceId: h.workspaceId,
+          teamId: h.s.teamB,
+          repoExternalId: "42",
+        }),
+      ),
+    ).toBe("OK");
+  });
+
+  it("a plain member cannot link or unlink, and another workspace's repo id is unknown", async () => {
+    const h = await installed();
+    expect(
+      await codeOf(
+        h.alice.mutation(api.github.linkRepo, {
+          workspaceId: h.workspaceId,
+          teamId: h.s.teamA,
+          repoExternalId: "42",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const zed = h.t.withIdentity(identityFor("zed@example.com"));
+    const other = await zed.mutation(api.workspaces.createWorkspace, {
+      name: "Zed",
+      slug: "zed",
+      issuePrefix: "ZED",
+      timezone: "UTC",
+      displayName: "Zed",
+      firstTeam: { name: "Team", key: "TM" },
+    });
+    const zedTeam = (await h.t.run((ctx) => ctx.db.query("teams").collect())).find(
+      (team) => team.workspaceId === other.workspaceId,
+    )!;
+    expect(
+      await codeOf(
+        zed.mutation(api.github.linkRepo, {
+          workspaceId: other.workspaceId,
+          teamId: zedTeam.id,
+          repoExternalId: "42",
+        }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+
+  it("lists and unlinks the team's links", async () => {
+    const h = await installed();
+    const { repoLinkId } = await h.carol.mutation(api.github.linkRepo, {
+      workspaceId: h.workspaceId,
+      teamId: h.s.teamA,
+      repoExternalId: "43",
+    });
+    const links = await h.carol.query(api.github.listRepoLinks, {
+      workspaceId: h.workspaceId,
+      teamId: h.s.teamA,
+    });
+    expect(links).toMatchObject([
+      { id: repoLinkId, repoFullName: "acme/web", defaultBranch: "develop" },
+    ]);
+
+    expect(
+      await codeOf(
+        h.alice.mutation(api.github.unlinkRepo, { workspaceId: h.workspaceId, repoLinkId }),
+      ),
+    ).toBe("FORBIDDEN");
+    await h.carol.mutation(api.github.unlinkRepo, { workspaceId: h.workspaceId, repoLinkId });
+    expect(
+      await h.carol.query(api.github.listRepoLinks, {
+        workspaceId: h.workspaceId,
+        teamId: h.s.teamA,
+      }),
+    ).toEqual([]);
+  });
+
+  it("refreshInstallationRepos re-reads GitHub in the background", async () => {
+    const h = await installed();
+    stubGitHub(
+      ...installRoutes().slice(0, 4),
+      when("GET", "/installation/repositories", {
+        repositories: [{ id: 44, full_name: "acme/new", default_branch: "main", private: false }],
+      }),
+    );
+    await h.carol.mutation(api.github.refreshInstallationRepos, { workspaceId: h.workspaceId });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const list = await h.carol.query(api.github.listAvailableRepos, { workspaceId: h.workspaceId });
+    expect(list.map((r) => r.repoFullName)).toEqual(["acme/new"]);
+  });
+});
+
+describe("AC7: verified GitHub identity", () => {
+  const link = async (
+    h: Awaited<ReturnType<typeof seed>>,
+    who: ReturnType<TestConvex["withIdentity"]>,
+    user: { id: number; login: string },
+  ) => {
+    stubGitHub(
+      when("POST", "/login/oauth/access_token", { access_token: "ghu_identity_token_secret" }),
+      when("GET", "/user", user),
+    );
+    const { authorizeUrl } = await who.mutation(api.github.startUserOAuth, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+    });
+    const state = new URL(authorizeUrl).searchParams.get("state")!;
+    const response = await h.t.fetch(
+      `/integrations/github/oauth/callback?code=oauth-code&state=${state}`,
+    );
+    expect(response.status).toBe(302);
+    return state;
+  };
+
+  it("startUserOAuth builds the authorize URL from the configured client", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const { authorizeUrl } = await h.alice.mutation(api.github.startUserOAuth, {
+      workspaceId: h.workspaceId,
+      returnPath: RETURN,
+    });
+    const url = new URL(authorizeUrl);
+    expect(`${url.origin}${url.pathname}`).toBe("https://github.com/login/oauth/authorize");
+    expect(url.searchParams.get("client_id")).toBe("Iv1.test");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      `${CONVEX_SITE}/integrations/github/oauth/callback`,
+    );
+  });
+
+  it("upserts the verified account for the member, appends an operation, and stores no token", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await link(h, h.alice, { id: 9001, login: "alice-gh" });
+    expect(
+      await h.alice.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state }),
+    ).toEqual({ kind: "user_oauth", login: "alice-gh" });
+
+    const rows = await h.t.run((ctx) => ctx.db.query("externalIdentities").collect());
+    expect(rows).toMatchObject([
+      {
+        memberId: h.s.alice.memberId,
+        provider: "github",
+        externalUserId: "9001",
+        login: "alice-gh",
+      },
+    ]);
+    const operations = await h.t.run((ctx) => ctx.db.query("operations").collect());
+    expect(operations.some((op) => op.rootKind === "externalIdentity")).toBe(true);
+    const everything = JSON.stringify([
+      rows,
+      operations,
+      await tableRows(h.t, "githubOAuthStates"),
+    ]);
+    expect(everything).not.toContain("ghu_identity_token_secret");
+  });
+
+  it("a second link of the same account refreshes the login, a different account replaces it", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    await h.alice.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.alice, { id: 9001, login: "alice-gh" }),
+    });
+    await h.alice.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.alice, { id: 9001, login: "alice-renamed" }),
+    });
+    await h.alice.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.alice, { id: 9002, login: "alice-two" }),
+    });
+    const rows = await h.t.run((ctx) => ctx.db.query("externalIdentities").collect());
+    const live = rows.filter((row) => row.archivedAt === undefined);
+    expect(live).toMatchObject([{ externalUserId: "9002", login: "alice-two" }]);
+    expect(rows).toHaveLength(2);
+  });
+
+  it("refuses a GitHub account that another active member of the workspace already linked", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    await h.alice.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.alice, { id: 9001, login: "alice-gh" }),
+    });
+    const stolen = await link(h, h.carol, { id: 9001, login: "alice-gh" });
+    expect(
+      await codeOf(
+        h.carol.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state: stolen }),
+      ),
+    ).toBe("CONFLICT");
+  });
+
+  it("another member cannot finish a state that is not theirs", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    const state = await link(h, h.alice, { id: 9001, login: "alice-gh" });
+    expect(
+      await codeOf(h.carol.mutation(api.github.confirmFlow, { workspaceId: h.workspaceId, state })),
+    ).toBe("FORBIDDEN");
+    expect(await h.t.run((ctx) => ctx.db.query("externalIdentities").collect())).toEqual([]);
+  });
+
+  it("disconnect archives only the caller's own identity", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+    await h.alice.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.alice, { id: 9001, login: "alice-gh" }),
+    });
+    await h.carol.mutation(api.github.confirmFlow, {
+      workspaceId: h.workspaceId,
+      state: await link(h, h.carol, { id: 9003, login: "carol-gh" }),
+    });
+    expect(
+      await h.alice.mutation(api.github.disconnectExternalIdentity, {
+        workspaceId: h.workspaceId,
+      }),
+    ).toEqual({ disconnected: true });
+    const rows = await h.t.run((ctx) => ctx.db.query("externalIdentities").collect());
+    const byLogin = Object.fromEntries(
+      rows.map((row) => [row.login, row.archivedAt !== undefined]),
+    );
+    expect(byLogin).toEqual({ "alice-gh": true, "carol-gh": false });
+    expect(
+      await h.alice.mutation(api.github.disconnectExternalIdentity, {
+        workspaceId: h.workspaceId,
+      }),
+    ).toEqual({ disconnected: false });
+  });
+});
