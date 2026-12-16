@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react({ babel: { plugins: [stylexBabel] } })],
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.tsx"],
+    include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/vitest.setup.ts"],
   },
   resolve: {

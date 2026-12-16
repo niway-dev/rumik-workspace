@@ -49,6 +49,16 @@ export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { IssueBoard } from "./components/rumik/issue-board/issue-board";
+export type { IssueBoardProps } from "./components/rumik/issue-board/issue-board";
+export { patchOf } from "./components/rumik/issue-board/board-model";
+export type {
+  BoardCardItem,
+  BoardColumnData,
+  BoardMove,
+  BoardStatus,
+} from "./components/rumik/issue-board/board-model";
+export { sortKeyForSlot } from "./components/rumik/issue-board/rank";
 export { DescriptionEditorView } from "./components/rumik/description-editor-view";
 export type {
   DescriptionBody,

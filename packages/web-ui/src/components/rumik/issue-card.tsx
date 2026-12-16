@@ -26,6 +26,13 @@ export type IssueItemProps = {
    */
   unsynced?: boolean;
   selected?: boolean;
+  /** A change to this issue waits in the outbox (offline): the card says so until it is sent. */
+  queued?: boolean;
+  /**
+   * `false` takes the title button out of the tab order. The board makes the whole card the one
+   * roving tab stop and opens it with Enter, so the inner button must not be a second one.
+   */
+  focusable?: boolean;
   /** The agent that holds this issue's lease, from the replica's `issueLease` row; absent when none. */
   lease?: LeaseChipProps | null;
   /** Gets the click, so a caller can tell a plain open from a mod-click. Zero-argument callers keep working. */
@@ -54,6 +61,26 @@ const styles = stylex.create({
   },
   selected: { borderColor: v5Accent.acc, boxShadow: `0 0 0 1px ${v5Accent.acc}` },
   draft: { borderColor: v5.dline, borderStyle: "dashed", marginTop: "6px" },
+  // Tracing paper: a live card with a private edit on it, drawn like a draft.
+  edited: {
+    backgroundColor: v5.dbadge,
+    borderColor: v5.dline,
+    borderStyle: "dashed",
+    marginTop: "6px",
+  },
+  queued: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line2,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    fontSize: "10.5px",
+    fontWeight: 500,
+    paddingBlock: "1px",
+    paddingInline: "6px",
+  },
+  meta: { alignItems: "center", display: "inline-flex", gap: "8px" },
   head: {
     alignItems: "center",
     display: "flex",
@@ -95,6 +122,8 @@ export function IssueCard({
   edited = false,
   unsynced = false,
   selected = false,
+  queued = false,
+  focusable = true,
   lease,
   onOpen,
   onAuxClick,
@@ -102,7 +131,12 @@ export function IssueCard({
   return (
     <div
       onAuxClick={onAuxClick}
-      {...stylex.props(styles.card, selected && styles.selected, draft && styles.draft)}
+      {...stylex.props(
+        styles.card,
+        selected && styles.selected,
+        draft && styles.draft,
+        edited && !draft && styles.edited,
+      )}
     >
       {draft || edited ? (
         <span {...stylex.props(styles.badge)}>
@@ -110,8 +144,18 @@ export function IssueCard({
         </span>
       ) : null}
       <div {...stylex.props(styles.head)}>
-        <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
-          {issueKey ?? "DRAFT"}
+        <span {...stylex.props(styles.meta)}>
+          <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
+            {issueKey ?? "DRAFT"}
+          </span>
+          {queued ? (
+            <span
+              title="Waiting to be sent. It goes out when you are back online."
+              {...stylex.props(styles.queued)}
+            >
+              queued
+            </span>
+          ) : null}
         </span>
         <Avatar name={assigneeName} />
       </div>
@@ -119,6 +163,7 @@ export function IssueCard({
         type="button"
         aria-current={selected ? "true" : undefined}
         disabled={issueKey === null && !unsynced}
+        tabIndex={focusable ? undefined : -1}
         onClick={onOpen}
         {...stylex.props(styles.title)}
       >
