@@ -17,6 +17,13 @@ import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
 const SUPPORTED_EMAIL_PROVIDERS = ["none", "cloudflare", "resend"] as const;
+/** Must match `DEFAULT_TRIAL_LIMITS` in `packages/convex-api/convex/lib/trialQuotas.ts`. */
+const TRIAL_INT_DEFAULTS = [
+  ["TRIAL_MAX_WORKSPACES", "1"],
+  ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "3"],
+  ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "500"],
+  ["TRIAL_MAX_DOCS_PER_WORKSPACE", "50"],
+] as const;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -41,9 +48,33 @@ function trimmed(env: Record<string, string | undefined>, ...names: string[]): s
   return undefined;
 }
 
+function parseStrictBool(
+  env: Record<string, string | undefined>,
+  name: string,
+): { ok: true; value: "true" | "false" | undefined } | { ok: false; error: string } {
+  const value = trimmed(env, name);
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === "true" || value === "false") return { ok: true, value };
+  return { ok: false, error: `${name} must be "true" or "false" when set.` };
+}
+
+function parsePositiveInt(
+  env: Record<string, string | undefined>,
+  name: string,
+): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  const value = trimmed(env, name);
+  if (value === undefined) return { ok: true, value: undefined };
+  if (/^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed) && parsed > 0) return { ok: true, value: String(parsed) };
+  }
+  return { ok: false, error: `${name} must be a positive integer when set.` };
+}
+
 /**
  * Pure. Builds the exact map of Convex deployment env vars to set from CI env, validating
- * half-configured Google OAuth and email provider combinations fail-closed without leaking values.
+ * half-configured Google OAuth, email provider, and trial quota combinations fail-closed without
+ * leaking values.
  */
 export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanResult {
   if (!trimmed(env, "CONVEX_DEPLOY_KEY")) {
@@ -152,6 +183,30 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("EMAIL_PROVIDER", rawProvider);
   }
 
+  // Validate all trial quota vars fail-closed regardless of mode so a bad override is caught at
+  // deploy time instead of silently falling back or waiting until sandbox mode flips on.
+  const trialMode = parseStrictBool(env, "TRIAL_SANDBOX_MODE");
+  if (!trialMode.ok) return { error: trialMode.error };
+  const trialCaps: [string, string][] = [];
+  for (const [name, fallback] of TRIAL_INT_DEFAULTS) {
+    const parsed = parsePositiveInt(env, name);
+    if (!parsed.ok) return { error: parsed.error };
+    trialCaps.push([name, parsed.value ?? fallback]);
+  }
+  const allowAgentKeys = parseStrictBool(env, "TRIAL_ALLOW_AGENT_KEYS");
+  if (!allowAgentKeys.ok) return { error: allowAgentKeys.error };
+
+  if (trialMode.value === "true") {
+    // Write caps and flags before TRIAL_SANDBOX_MODE=true so a mid-sync failure never enables
+    // sandbox mode with stale limits from an earlier deploy.
+    for (const [name, value] of trialCaps) desired.set(name, value);
+    desired.set("TRIAL_ALLOW_AGENT_KEYS", allowAgentKeys.value ?? "false");
+    desired.set("TRIAL_SANDBOX_MODE", "true");
+  } else {
+    // Explicit "false" clears a stale "true" if the GitHub variable is removed.
+    desired.set("TRIAL_SANDBOX_MODE", "false");
+  }
+
   return { desired, requireOnDeployment, notices };
 }
 
@@ -194,21 +249,21 @@ export function syncProd(options: ProdSyncOptions): number {
           `${name} is not set in GitHub Environment production and is missing on the Convex deployment. Add ${name} to GitHub Environment production secrets.`,
         );
       }
-      log(`  ${name.padEnd(24)} kept on deployment`);
+      log(`  ${name.padEnd(32)} kept on deployment`);
     }
   }
 
   for (const [name, value] of plan.desired) {
     const current = convex(["env", "get", name]);
     if (current.exitCode === 0 && current.stdout.replace(/\r?\n$/, "") === value) {
-      log(`  ${name.padEnd(24)} unchanged`);
+      log(`  ${name.padEnd(32)} unchanged`);
       continue;
     }
     const set = convex(["env", "set", name], { stdin: value });
     if (set.exitCode !== 0) {
       return fail(`convex env set ${name} failed (exit ${set.exitCode}).`);
     }
-    log(`  ${name.padEnd(24)} set`);
+    log(`  ${name.padEnd(32)} set`);
   }
 
   return 0;

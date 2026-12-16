@@ -38,6 +38,7 @@ describe("buildProdEnvPlan", () => {
       CF_EMAIL_API_TOKEN: "cf-tok-secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
       MAIL_REPLY_TO: "contacto@niway.dev",
+      TRIAL_SANDBOX_MODE: "false",
     });
     expect(res.requireOnDeployment).toEqual([]);
   });
@@ -69,6 +70,7 @@ describe("buildProdEnvPlan", () => {
       EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "re_secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
+      TRIAL_SANDBOX_MODE: "false",
     });
   });
 
@@ -110,7 +112,7 @@ describe("buildProdEnvPlan", () => {
       MAIL_FROM: "no-reply@rumik.dev",
       MAIL_REPLY_TO: "contacto@niway.dev",
     });
-    expect("desired" in cf && [...cf.desired.keys()].slice(-5)).toEqual([
+    expect("desired" in cf && [...cf.desired.keys()].slice(2, 7)).toEqual([
       "CF_ACCOUNT_ID",
       "CF_EMAIL_API_TOKEN",
       "MAIL_FROM",
@@ -123,7 +125,7 @@ describe("buildProdEnvPlan", () => {
       RESEND_API_KEY: "re_k",
       MAIL_FROM: "no-reply@rumik.dev",
     });
-    expect("desired" in resend && [...resend.desired.keys()].slice(-3)).toEqual([
+    expect("desired" in resend && [...resend.desired.keys()].slice(2, 5)).toEqual([
       "RESEND_API_KEY",
       "MAIL_FROM",
       "EMAIL_PROVIDER",
@@ -156,6 +158,87 @@ describe("buildProdEnvPlan", () => {
       VITE_WEB_URL: "https://rumik.dev",
     });
     expect("requireOnDeployment" in res && res.requireOnDeployment).toEqual(["BETTER_AUTH_SECRET"]);
+  });
+
+  it("writes TRIAL_SANDBOX_MODE=false (and no cap overrides) when unset or false", () => {
+    const unset = buildProdEnvPlan({
+      ...BASE_ENV,
+      TRIAL_MAX_WORKSPACES: "2",
+      TRIAL_ALLOW_AGENT_KEYS: "true",
+    });
+    expect("desired" in unset && unset.desired.get("TRIAL_SANDBOX_MODE")).toBe("false");
+    expect("desired" in unset && unset.desired.has("TRIAL_MAX_WORKSPACES")).toBe(false);
+    expect("desired" in unset && unset.desired.has("TRIAL_ALLOW_AGENT_KEYS")).toBe(false);
+
+    const explicit = buildProdEnvPlan({
+      ...BASE_ENV,
+      TRIAL_SANDBOX_MODE: "false",
+    });
+    expect("desired" in explicit && explicit.desired.get("TRIAL_SANDBOX_MODE")).toBe("false");
+  });
+
+  it("writes all trial cap defaults before TRIAL_SANDBOX_MODE=true when sandbox mode is enabled", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      TRIAL_SANDBOX_MODE: "true",
+    });
+    expect("desired" in res).toBe(true);
+    if (!("desired" in res)) return;
+    expect([...res.desired.entries()].slice(-6)).toEqual([
+      ["TRIAL_MAX_WORKSPACES", "1"],
+      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "3"],
+      ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "500"],
+      ["TRIAL_MAX_DOCS_PER_WORKSPACE", "50"],
+      ["TRIAL_ALLOW_AGENT_KEYS", "false"],
+      ["TRIAL_SANDBOX_MODE", "true"],
+    ]);
+  });
+
+  it("syncs explicit trial quota overrides normalized before TRIAL_SANDBOX_MODE=true", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      TRIAL_SANDBOX_MODE: "true",
+      TRIAL_MAX_WORKSPACES: " 2 ",
+      TRIAL_MAX_MEMBERS_PER_WORKSPACE: "10",
+      TRIAL_MAX_ISSUES_PER_WORKSPACE: "0250",
+      TRIAL_MAX_DOCS_PER_WORKSPACE: "25",
+      TRIAL_ALLOW_AGENT_KEYS: "true",
+    });
+    expect("desired" in res).toBe(true);
+    if (!("desired" in res)) return;
+    expect([...res.desired.entries()].slice(-6)).toEqual([
+      ["TRIAL_MAX_WORKSPACES", "2"],
+      ["TRIAL_MAX_MEMBERS_PER_WORKSPACE", "10"],
+      ["TRIAL_MAX_ISSUES_PER_WORKSPACE", "250"],
+      ["TRIAL_MAX_DOCS_PER_WORKSPACE", "25"],
+      ["TRIAL_ALLOW_AGENT_KEYS", "true"],
+      ["TRIAL_SANDBOX_MODE", "true"],
+    ]);
+  });
+
+  it("fails closed on invalid trial quota env values without leaking the value", () => {
+    for (const bad of ["TRUE", "1", "yes", "ture"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, TRIAL_SANDBOX_MODE: bad });
+      expect("error" in res && res.error).toContain("TRIAL_SANDBOX_MODE");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
+    for (const key of [
+      "TRIAL_MAX_WORKSPACES",
+      "TRIAL_MAX_MEMBERS_PER_WORKSPACE",
+      "TRIAL_MAX_ISSUES_PER_WORKSPACE",
+      "TRIAL_MAX_DOCS_PER_WORKSPACE",
+    ]) {
+      for (const bad of ["0", "-1", "1.5", "secret-val", "99999999999999999999"]) {
+        const res = buildProdEnvPlan({ ...BASE_ENV, [key]: bad });
+        expect("error" in res && res.error).toContain(key);
+        expect("error" in res && res.error).not.toContain(bad);
+      }
+    }
+    for (const bad of ["TRUE", "1", "yes", "secret-flag"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, TRIAL_ALLOW_AGENT_KEYS: bad });
+      expect("error" in res && res.error).toContain("TRIAL_ALLOW_AGENT_KEYS");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
   });
 });
 
@@ -260,6 +343,7 @@ describe("syncProd", () => {
       "MAIL_FROM",
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
+      "TRIAL_SANDBOX_MODE",
     ]);
   });
 
@@ -289,6 +373,7 @@ describe("syncProd", () => {
       ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
       ["EMAIL_PROVIDER", "cloudflare"],
       ["CF_EMAIL_API_TOKEN", "old"],
+      ["TRIAL_SANDBOX_MODE", "false"],
     ]);
     const { convex, sets } = fakeConvex(remote);
     const logs: string[] = [];
@@ -339,5 +424,70 @@ describe("syncProd", () => {
     });
     expect(code).toBe(1);
     expect(logs.join("\n")).toContain("BETTER_AUTH_SECRET");
+  });
+
+  it("stops before TRIAL_SANDBOX_MODE when a trial cap write fails, and skips unchanged trial vars", () => {
+    const remote = new Map<string, string>([
+      ["SITE_URL", "https://rumik.dev"],
+      ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+      ["EMAIL_PROVIDER", "none"],
+      ["TRIAL_SANDBOX_MODE", "false"],
+    ]);
+    const { convex, sets } = fakeConvex(remote);
+    const failing: Runner = (args, options) =>
+      args[1] === "set" && args[2] === "TRIAL_ALLOW_AGENT_KEYS"
+        ? { exitCode: 1, stdout: "", stderr: "boom" }
+        : convex(args, options);
+
+    const failedCode = syncProd({
+      convex: failing,
+      processEnv: { ...BASE_ENV, TRIAL_SANDBOX_MODE: "true" },
+      log: () => {},
+    });
+    expect(failedCode).toBe(1);
+    expect(sets).not.toContain("TRIAL_SANDBOX_MODE");
+
+    const ok = fakeConvex(
+      new Map<string, string>([
+        ["SITE_URL", "https://rumik.dev"],
+        ["BETTER_AUTH_SECRET", "super-secret-auth-key"],
+        ["EMAIL_PROVIDER", "none"],
+        ["TRIAL_SANDBOX_MODE", "false"],
+      ]),
+    );
+    expect(
+      syncProd({
+        convex: ok.convex,
+        processEnv: {
+          ...BASE_ENV,
+          TRIAL_SANDBOX_MODE: "true",
+          TRIAL_MAX_ISSUES_PER_WORKSPACE: "250",
+        },
+        log: () => {},
+      }),
+    ).toBe(0);
+    expect(ok.sets).toEqual([
+      "TRIAL_MAX_WORKSPACES",
+      "TRIAL_MAX_MEMBERS_PER_WORKSPACE",
+      "TRIAL_MAX_ISSUES_PER_WORKSPACE",
+      "TRIAL_MAX_DOCS_PER_WORKSPACE",
+      "TRIAL_ALLOW_AGENT_KEYS",
+      "TRIAL_SANDBOX_MODE",
+    ]);
+
+    // Second run is a no-op (idempotent).
+    ok.sets.length = 0;
+    expect(
+      syncProd({
+        convex: ok.convex,
+        processEnv: {
+          ...BASE_ENV,
+          TRIAL_SANDBOX_MODE: "true",
+          TRIAL_MAX_ISSUES_PER_WORKSPACE: "250",
+        },
+        log: () => {},
+      }),
+    ).toBe(0);
+    expect(ok.sets).toEqual([]);
   });
 });
