@@ -23,6 +23,7 @@ import {
   installationBindings,
   upsertExternalIdentity,
 } from "./externalIdentities";
+import { emitMeterTag } from "./metering";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 
@@ -45,11 +46,25 @@ export type Access = {
   isAdmin: boolean;
   /** An agent call only: the delegating member the agent acts for (`actor` is the agent). */
   onBehalfOf?: Actor;
-  /** An agent call only: the key's scopes and whether it also reads the delegator's other drafts. */
-  agentKey?: { id: string; agentName: string; scopes: readonly string[]; personalScope: boolean };
+  /** An agent call only: the key's scopes, `lastUsedAt` and whether it also reads the delegator's other drafts. */
+  agentKey?: {
+    id: string;
+    agentName: string;
+    scopes: readonly string[];
+    personalScope: boolean;
+    lastUsedAt?: number;
+  };
   /** An agent call only: where the request came from; `ctx.sys.appendOperation` defaults to it. */
   source?: OperationSource;
 };
+
+/** `lastUsedAt` is refreshed at most this often per key: a read writes at most one row a minute. */
+export const AGENT_KEY_TOUCH_INTERVAL_MS = 60_000;
+
+/** Pure. True when a key has never been touched or its `lastUsedAt` is at least one interval old. */
+export function shouldTouchAgentKey(lastUsedAt: number | undefined, now: number): boolean {
+  return lastUsedAt === undefined || now - lastUsedAt >= AGENT_KEY_TOUCH_INTERVAL_MS;
+}
 
 /** A suspended or removed member is `MEMBER_REVOKED`; shared by the member and the agent paths. */
 function requireActiveMember(member: Doc<"members">): Doc<"members"> {
@@ -208,6 +223,7 @@ export async function computeAgentAccess(
       agentName: agent.name,
       scopes: key.scopes,
       personalScope: key.personalScope,
+      ...(key.lastUsedAt === undefined ? {} : { lastUsedAt: key.lastUsedAt }),
     },
     source,
   };
@@ -699,17 +715,19 @@ async function revokeAgentKeysOfMember(
 const forWs = { args: { workspaceId: v.string() } }; // added to every guarded function's client args
 const rawGuardedQuery = customQuery(query, {
   ...forWs,
-  input: async (ctx, { workspaceId }) => ({
-    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
-    args: {},
-  }),
+  input: async (ctx, { workspaceId }) => {
+    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "read" });
+    return { ctx: guarded, args: {} };
+  },
 });
 const rawGuardedMutation = customMutation(mutation, {
   ...forWs,
-  input: async (ctx, { workspaceId }) => ({
-    ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
-    args: {},
-  }),
+  input: async (ctx, { workspaceId }) => {
+    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "write" });
+    return { ctx: guarded, args: {} };
+  },
 });
 const rawIdentityQuery = customQuery(query, {
   args: {},
