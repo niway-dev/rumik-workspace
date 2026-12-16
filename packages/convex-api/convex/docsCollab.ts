@@ -1,6 +1,7 @@
 import { ProsemirrorSync } from "@convex-dev/prosemirror-sync";
 import { mergeDocuments } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { docDiffTransform, editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
 import { Step, Transform } from "@tiptap/pm/transform";
@@ -392,7 +393,7 @@ export async function mergeIntoOtSession(
   }
   let incoming: Node;
   try {
-    incoming = Node.fromJSON(editorSchema, content);
+    incoming = Node.fromJSON(editorSchema, neutralizeMentionLabels(content));
     incoming.check();
   } catch {
     throw appError("VALIDATION", "The content is not a valid document", { field: "content" });
@@ -493,7 +494,7 @@ export const materializeOt = internalMutation({
       return null;
     }
     const { version } = state;
-    const json = state.doc.toJSON() as unknown;
+    const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
 
     let materializedVersion = session.materializedVersion;
     const contentJson = JSON.stringify(json);
@@ -608,7 +609,9 @@ export async function flushOtSession(
     });
   }
   if (state.version > session.materializedVersion) {
-    const json = state.doc.toJSON() as unknown;
+    // Steps are not rewritten on submit, so the state can hold a snapshot name a client typed:
+    // neutralize it here exactly as `materializeOt` does.
+    const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
     const contentJson = JSON.stringify(json);
     if (new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT) {
       throw appError("VALIDATION", "The live document is over the size limit", {
@@ -626,6 +629,8 @@ export async function flushOtSession(
         contentJson,
         content: json,
         source: "ot_snapshot",
+        // The move or publish that called this writes the doc row from its own copy, with the tags.
+        projectInlineTags: false,
         ...(options.forPublish === true ? { recordRevision: false, rebuildLinks: false } : {}),
       },
     );

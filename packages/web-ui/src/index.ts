@@ -136,7 +136,11 @@ export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-h
 export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
-export type { DocInspectorDrawerProps } from "./components/rumik/docs/doc-inspector-drawer";
+export type {
+  DocInspectorDrawerProps,
+  DocInspectorOutlineEntry,
+} from "./components/rumik/docs/doc-inspector-drawer";
+export type { DocOutlineEntry } from "./components/rumik/docs/doc-outline";
 export { OrphanedDraftsNotice } from "./components/rumik/docs/orphaned-drafts-notice";
 export type { OrphanedDraftItem } from "./components/rumik/docs/orphaned-drafts-notice";
 export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
@@ -157,6 +161,73 @@ export type {
   DocSharePopoverProps,
   ShareGrantView,
 } from "./components/rumik/docs/doc-share-popover";
+export { useDocumentLinks } from "./components/rumik/docs/use-document-links";
+export type {
+  DocumentLinksHost,
+  UseDocumentLinksOptions,
+} from "./components/rumik/docs/use-document-links";
+export { DocumentChoiceDialog } from "./components/rumik/docs/document-choice-dialog";
+export type { DocumentChoiceRequest } from "./components/rumik/docs/document-choice-dialog";
+export {
+  buildDocumentLinkEntries,
+  cleanNewDocTitle,
+  createDocumentLinksPort,
+  DocumentCreationLedger,
+  DocumentIntentChangedError,
+  DocumentPositionMemory,
+  docKeyOf,
+  isCreatableTitle,
+  normalizeTitle,
+  planDocumentCreation,
+  resolveGhostTitle,
+  searchDocumentLinks,
+} from "./components/rumik/docs/editor-document-links";
+export type {
+  CreateDocumentLinksPortOptions,
+  DocumentCreateIds,
+  DocumentCreateRequest,
+  DocumentCreateResult,
+  DocumentCreateScope,
+  DocumentCreationContext,
+  DocumentCreationPlan,
+  DocumentDescription,
+  DocumentLinkDocRow,
+  DocumentLinkEntry,
+  DocumentLinkFolderRow,
+  DocumentLinkGrantRow,
+  DocumentLinkInput,
+  DocumentLinkSource,
+  DocumentLinksPort,
+  DocumentLinksProp,
+  DocumentSourcePosition,
+  GhostResolution,
+} from "./components/rumik/docs/editor-document-links";
+export { mergeDocTags } from "./components/rumik/docs/doc-tags";
+export {
+  docsInScopes,
+  memberDirectoryOf,
+  tagFilterDocIds,
+  tagFilterLabel,
+  useDocsEditorMenus,
+  WEB_LINK_LABELS,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type {
+  DocsEditorMenusHost,
+  ReplicaMemberRow,
+  TagFilter,
+  UseDocsEditorMenusOptions,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type { DescriptionEditorMenus } from "./components/rumik/description-editor-view";
+export { DocsPageEditor } from "./components/rumik/docs/docs-page-editor";
+export type {
+  DocsEditorCoordinatedProps,
+  DocsPageEditorProps,
+} from "./components/rumik/docs/docs-page-editor";
+export type {
+  BlockMoveGate,
+  BlockMovePlanner,
+  BlockMoveResolution,
+} from "./components/rumik/docs/block-move-port";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";

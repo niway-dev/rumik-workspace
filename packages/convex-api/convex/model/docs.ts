@@ -7,7 +7,7 @@ import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { loadFolder, requireDocScope } from "./docFolders";
-import { rebuildDocLinks, recordDocRevision } from "./docBodies";
+import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 import { requireTrialDocQuota } from "../lib/trialQuotas";
@@ -352,7 +352,24 @@ async function moveDocScope(
   const fromScope = doc.scopeKey as ScopeKey;
   const rev = doc.rev + 1;
   const now = Date.now();
-  const set: Record<string, unknown> = { ...options.set, scopeKey: toScope, rev, updatedAt: now };
+  // The one read of the body row: the pointer below reuses it. A live session was flushed right
+  // before this write, and that flush saved the body without projecting its tags (see
+  // `commitBody`), so only then is the body parsed; any other body was projected when it was saved.
+  const stored = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  const inlineTags =
+    stored === null || doc.otSession === undefined
+      ? null
+      : nextInlineTags(doc.inlineTags, JSON.parse(stored.contentJson) as unknown);
+  const set: Record<string, unknown> = {
+    ...options.set,
+    ...(inlineTags === null ? {} : { inlineTags }),
+    scopeKey: toScope,
+    rev,
+    updatedAt: now,
+  };
   for (const field of options.cleared) set[field] = undefined;
   await ctx.db.patch(doc._id, set);
 
@@ -390,11 +407,7 @@ async function moveDocScope(
     entityId: doc.id,
     patch: enterPatch,
   });
-  const body = await ctx.db
-    .query("bodies")
-    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
-    .first();
-  if (body !== null) {
+  if (stored !== null) {
     const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       source: meta.source,
       onBehalfOf: meta.onBehalfOf,
@@ -407,7 +420,7 @@ async function moveDocScope(
       entityId: doc.id,
       patch: { child: "body" },
     });
-    await ctx.db.patch(body._id, {
+    await ctx.db.patch(stored._id, {
       headRev: seq,
       ...(options.bodyRev === undefined ? {} : { rev: options.bodyRev }),
     });

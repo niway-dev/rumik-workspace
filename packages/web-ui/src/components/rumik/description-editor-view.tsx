@@ -1,9 +1,55 @@
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type Ref,
+} from "react";
+import { closeHistory } from "@tiptap/pm/history";
+import { NodeSelection } from "@tiptap/pm/state";
 import { editorExtensions } from "@rumik/markdown";
+import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { BlockControls } from "./docs/block-controls";
+import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
+import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
+import { CodeBlockSnippet } from "./docs/editor-code-block";
+import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
+import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
+import type { DocumentCreateResult, DocumentLinksPort } from "./docs/editor-document-links";
+import { nodeAnchor, trackRange } from "./docs/editor-link-anchor";
+import { MemberMentionView, setMentionViewDirectory } from "./docs/editor-member-mention-view";
+import { createMentionDomHandlers } from "./docs/editor-member-mentions";
+import { createReferenceMenu, isDocumentKey } from "./docs/editor-reference-menu";
+import { DocsInteractions, getSuggestionController } from "./docs/editor-interactions";
+import { pasteLiteral, pasteMarkdown } from "./docs/editor-markdown-paste";
+import {
+  MarkdownPasteTarget,
+  withPasteMarkdownCommand,
+} from "./docs/editor-paste-markdown-command";
+import {
+  createCommandProvider,
+  EditorSuggestionPopup,
+  useEditorSuggestions,
+  type SuggestionProvider,
+  type SuggestionSelection,
+} from "./docs/editor-suggestions";
+import {
+  DocTagHighlights,
+  readInlineTags,
+  setTagClickHandler,
+  type TagClickHandler,
+} from "./docs/editor-tag-decorations";
+import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
+import type { DocumentCreationFlow } from "./docs/use-document-links";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -25,6 +71,55 @@ const styles = stylex.create({
     fontSize: "13.5px",
     minHeight: "96px",
     padding: "8px 10px",
+    userSelect: "text",
+  },
+  // The Docs page: the text is the page, so no frame, radius, inset or focus shadow. The wrapper
+  // grows through the viewport, so a click below the last line still lands in the document.
+  pageWrap: {
+    boxSizing: "border-box",
+    color: v5.ink,
+    cursor: "text",
+    display: "flex",
+    flexDirection: "column",
+    fontSize: "16px",
+    lineHeight: 1.6,
+    minHeight: "60vh",
+    paddingBottom: "35vh",
+    position: "relative",
+    userSelect: "text",
+  },
+  pageWrapReadOnly: {
+    cursor: "default",
+  },
+  // The editable root of the Docs page. The browser focus ring and the desktop `:focus-visible`
+  // rule are replaced by the caret, plus the active-block cue under forced colors only.
+  pageRoot: {
+    flex: "1 1 auto",
+    outline: "none",
+    outlineStyle: "none",
+    userSelect: "text",
+  },
+  // Drawn only while forced colors are active (see `useForcedColors`): the page is Notion-style, so
+  // no accent bar shows in the normal themes, where the caret and the block controls say where the
+  // writer is. A forced-colors theme drops the controls' tints, so it gets this `Highlight` line.
+  cue: {
+    backgroundColor: "Highlight",
+    borderRadius: "1px",
+    pointerEvents: "none",
+    position: "absolute",
+    width: "2px",
+  },
+  // The empty-page hint is an overlay of this view, never a node of the document: it sits on the
+  // first line, takes no pointer event and is gone as soon as there is anything to read.
+  hint: {
+    color: v5.ink3,
+    margin: 0,
+    pointerEvents: "none",
+    insetInlineStart: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+    userSelect: "none",
   },
   notice: {
     alignItems: "center",
@@ -37,8 +132,77 @@ const styles = stylex.create({
   saving: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
 
+/**
+ * The margin the block controls hang in before the column of the page. The text, the empty hint
+ * and the title and properties above all keep the column's left edge; the host leaves this much
+ * free before the column (`docs-screen`: 68px of start padding). The active-block cue sits
+ * `CUE_OFFSET` px before the text, in the clearance between the handle and the text.
+ */
+const BLOCK_GUTTER = 68;
+const CUE_OFFSET = 10;
+
+const FORCED_COLORS = "(forced-colors: active)";
+const subscribeForcedColors = (onChange: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(FORCED_COLORS);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const forcedColorsNow = () =>
+  typeof window.matchMedia === "function" && window.matchMedia(FORCED_COLORS).matches;
+
+/** True while the user agent forces its own colors (Windows High Contrast and the like). */
+function useForcedColors(): boolean {
+  return useSyncExternalStore(subscribeForcedColors, forcedColorsNow, () => false);
+}
+
 /** The empty document a body that was never saved starts from. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+
+/** The `/` menu: the only one the Docs page opens until a host supplies more (`editorMenus`). */
+const COMMAND_TRIGGER = defaultTriggers().filter((trigger) => trigger.id === "command");
+
+/** The paste key in the words of this platform, for the Paste as Markdown target. */
+function pasteShortcut(): string {
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform ?? "");
+  return mac ? "⌘V" : "Ctrl+V";
+}
+
+/**
+ * What a host adds to the Docs page menus (`presentation="page"`). The page opens the `/` command
+ * menu by itself; `@`, `#` and `[[` need a trigger here and a provider that answers it, so a
+ * feature that owns documents, tags or people plugs in without this view knowing about it:
+ *
+ *   editorMenus={{
+ *     triggers: defaultTriggers().filter((trigger) => trigger.id !== "command"),
+ *     providers: [documentProvider, tagProvider],
+ *     commandActions: { "link-document": ..., "new-document": ... },
+ *   }}
+ *
+ * Pass a stable object (memoize it). `triggers` is read when the editor is created and again when
+ * the set of trigger ids changes; the other fields are read on every render.
+ */
+export type DescriptionEditorMenus = {
+  /** Triggers to open besides `/`. Their ids must be served by a provider. */
+  triggers?: readonly TriggerDefinition[];
+  /** Item sources for those triggers (or extra ones for `command`). */
+  providers?: readonly SuggestionProvider[];
+  /** Handlers for the `/` entries that need another surface; an entry without one stays hidden. */
+  commandActions?: EditorCommandActions;
+  /** Localized names, descriptions and search aliases of the `/` entries. */
+  commandLabels?: EditorCommandLabels;
+  /**
+   * With `documentLinks`, `@` lists documents. To list people beside them, return a composite of
+   * the documents provider and the people provider (`composeSuggestionProviders`). Pass a stable
+   * function. People stay out of the reference menu itself: it knows nothing about them.
+   */
+  composeMentions?: (documents: SuggestionProvider) => SuggestionProvider;
+  /** Opens the web-link dialog for selected text or an enclosing web link (`Mod+K`). */
+  openUrlLink?: (editor: Editor) => boolean;
+};
+
+/** A Markdown paste that changed nothing, with the text the member may still paste as it is. */
+type PasteIssue = { text: string; reason: string };
 
 /** The stored body of one issue. */
 export type DescriptionBody = { rev: number; content: unknown };
@@ -58,6 +222,11 @@ export type DescriptionFlushResult = "clean" | "saved" | "blocked";
  * in the editor (a conflict, a failed save, or offline), so the host must keep the editor or ask.
  */
 export type DescriptionEditorHandle = {
+  /**
+   * Scrolls to the `index`-th heading of the document as it is now (`DocOutlineEntry.index`), and
+   * puts the caret there when the editor is editable. `false` when that heading no longer exists.
+   */
+  revealHeading(index: number): boolean;
   /** Typed text differs from the last loaded or saved body. A running save does not count. */
   isDirty(): boolean;
   /** The typed text as plain text, paragraphs on separate lines. For a host that cannot save it. */
@@ -136,6 +305,48 @@ export type DescriptionEditorViewProps = {
    * is plain muted text.
    */
   onResolveGhostLink?: (title: string) => Promise<string | null>;
+  /**
+   * How the editor looks. `field` (default) is a bordered input, as in an issue. `page` is the
+   * Docs writing surface: no frame or inset, the text starts at the left edge of the page, and a
+   * click below the last line puts the caret at the end.
+   */
+  presentation?: "field" | "page";
+  /**
+   * Optional. The headings of the document as it is in the editor, told after the body loads and
+   * after every change of the document (typing, undo, a remote step), never for a selection move.
+   */
+  onOutlineChange?: (outline: DocOutlineEntry[]) => void;
+  /** Optional, `page` only. Plugs more menus (`@`, `#`, `[[`) into the editor; see {@link DescriptionEditorMenus}. */
+  editorMenus?: DescriptionEditorMenus;
+  /**
+   * Optional, `page` only. Document references (Layer 3): the `@`, `[[`, `/link-document` and
+   * `/new` menus, the title each reader sees for a `[[DOC-42]]`, opening it by pointer or keyboard,
+   * and Back restoring the caret. `useDocumentLinks().viewProps` supplies this and `documentCreation`.
+   * The port is read on every use, so a rebuilt port (a revoked doc, lost access) takes effect at once.
+   */
+  documentLinks?: DocumentLinksPort;
+  /** Optional. The creation preview of the host; without it `Create` rows and `/new` are hidden. */
+  documentCreation?: DocumentCreationFlow;
+  /** Optional. Called when the live `#tags` in the editor body change. */
+  onInlineTagsChange?(tags: string[]): void;
+  /**
+   * Optional, `page` only. Called when a writer clicks a `#tag` (a plain primary click; the click
+   * still places the caret). It works in a read-only page too. Without it, tags are painted but
+   * clicking one does nothing.
+   */
+  onTagClick?: TagClickHandler;
+  /**
+   * Optional, `page` only. What this viewer may know of the workspace's members: every stored
+   * `@mention` is painted with the name this directory gives, at view time, and never written to
+   * the document. A member it does not hold (or no directory yet) reads as an unavailable mention.
+   */
+  mentionDirectory?: MentionDirectory;
+  /**
+   * Optional, `page` only. The solo-only planner of the host (`createSoloBlockMovePlanner`),
+   * injected so web-ui never imports sync-react. Without one, or while it says no, block moves
+   * are off (fail closed); duplicate, delete and `+` stay. Read at every gesture.
+   */
+  blockMovePlanner?: BlockMovePlanner;
 };
 
 /**
@@ -158,10 +369,21 @@ export function DescriptionEditorView({
   onCollabPort,
   collab,
   onResolveGhostLink,
+  presentation = "field",
+  onOutlineChange,
+  onInlineTagsChange,
+  editorMenus,
+  documentLinks,
+  documentCreation,
+  onTagClick,
+  mentionDirectory,
+  blockMovePlanner,
 }: DescriptionEditorViewProps) {
+  const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
+  const [, setEditableVersion] = useState(0);
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
@@ -180,15 +402,91 @@ export function DescriptionEditorView({
   onDirtyChangeRef.current = onDirtyChange;
   // `useEditor` keeps the callbacks of its first render, so it calls through this ref.
   const updated = useRef<() => void>(() => {});
+  const [pasteIssue, setPasteIssue] = useState<PasteIssue | null>(null);
+  // The paste target of `/` Paste as Markdown: null while closed, else what it last had to say.
+  const [pasteTarget, setPasteTarget] = useState<{ message: string | null } | null>(null);
+
+  // Document references read the newest port, preview and notifier on every use: the menus and
+  // the dialogs outlive the render that created them.
+  const documentLinksRef = useRef(documentLinks);
+  documentLinksRef.current = documentLinks;
+  const documentCreationRef = useRef(documentCreation);
+  documentCreationRef.current = documentCreation;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+  const onTagClickRef = useRef(onTagClick);
+  onTagClickRef.current = onTagClick;
+  // Counts the times the whole document was replaced (load, reload): an anchor older than that
+  // points into text that is gone.
+  const epoch = useRef(0);
+  const reference = useMemo(
+    () =>
+      page && documentLinks !== undefined
+        ? createReferenceMenu({
+            getHost: () => ({
+              port: documentLinksRef.current,
+              epoch: epoch.current,
+              ...(documentCreationRef.current === undefined
+                ? {}
+                : {
+                    requestCreation: (title: string) => documentCreationRef.current!.request(title),
+                    created: (result: DocumentCreateResult) =>
+                      documentCreationRef.current?.linked(result),
+                  }),
+              notify: (message, kind) => onNotifyRef.current(message, kind),
+            }),
+          })
+        : null,
+    // The port itself is read through its ref; only its presence matters.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [page, documentLinks !== undefined],
+  );
+  const pageTriggers = useMemo(() => {
+    const merged: TriggerDefinition[] = [];
+    for (const trigger of [
+      ...COMMAND_TRIGGER,
+      ...(editorMenus?.triggers ?? []),
+      ...(reference?.triggers ?? []),
+    ]) {
+      if (!merged.some((entry) => entry.id === trigger.id)) merged.push(trigger);
+    }
+    return merged;
+  }, [editorMenus?.triggers, reference]);
 
   const editor = useEditor({
-    extensions: editorExtensions,
+    // The issue description stays the stock schema (plus the code block header, a view of the
+    // node). Only the Docs page gets the typing rules, keyboard menu and trigger detection.
+    extensions: page
+      ? [
+          ...editorExtensions,
+          CodeBlockSnippet,
+          DocsInteractions.configure({ triggers: pageTriggers }),
+          // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
+          DocTagHighlights,
+          mentionDirectory === undefined
+            ? MemberMentionView
+            : MemberMentionView.configure({ directory: mentionDirectory }),
+          // History never undoes a block move over text another writer changed since.
+          BlockMoveUndoGuard.configure({
+            onRefused: (kind) =>
+              onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
+          }),
+        ]
+      : [...editorExtensions, CodeBlockSnippet],
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
     content: EMPTY_DOC,
     // Read-only until the stored body arrived: text typed before it would be replaced by it.
     editable: false,
-    editorProps: { attributes: { "aria-label": ariaLabel } },
+    editorProps: {
+      attributes: {
+        "aria-label": ariaLabel,
+        ...(page ? { class: stylex.props(styles.pageRoot).className ?? "" } : {}),
+      },
+      // A mention's stored address is reserved and not real: no click may follow it, editable or
+      // not. Other links are left to the browser.
+      ...(page ? { handleDOMEvents: createMentionDomHandlers() } : {}),
+    },
     onUpdate: () => updated.current(),
   });
 
@@ -228,16 +526,59 @@ export function DescriptionEditorView({
     reportedDirty.current = dirty;
     onDirtyChangeRef.current?.(dirty);
   };
-  updated.current = reportDirty;
+  // The outline last told to the host, so an edit that leaves the headings alone tells nothing.
+  const onOutlineChangeRef = useRef(onOutlineChange);
+  onOutlineChangeRef.current = onOutlineChange;
+  const lastOutline = useRef<string | null>(null);
+  const reportOutline = () => {
+    const listener = onOutlineChangeRef.current;
+    if (editor === null || listener === undefined) return;
+    const outline = liveOutline(editor.state.doc);
+    const json = JSON.stringify(outline);
+    if (json === lastOutline.current) return;
+    lastOutline.current = json;
+    listener(outline);
+  };
+  const onInlineTagsChangeRef = useRef(onInlineTagsChange);
+  onInlineTagsChangeRef.current = onInlineTagsChange;
+  const lastInlineTags = useRef<string | null>(null);
+  const reportInlineTags = () => {
+    const listener = onInlineTagsChangeRef.current;
+    if (editor === null || listener === undefined) return;
+    const tags = readInlineTags(editor).map((entry) => entry.tag);
+    const json = JSON.stringify(tags);
+    if (json === lastInlineTags.current) return;
+    lastInlineTags.current = json;
+    listener(tags);
+  };
+  updated.current = () => {
+    reportDirty();
+    reportOutline();
+    reportInlineTags();
+  };
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
-    // `emitUpdate: false`: loading a version is not an edit.
-    editor.commands.setContent(content as Parameters<typeof editor.commands.setContent>[0], {
-      emitUpdate: false,
-    });
+    // `emitUpdate: false`: loading a version is not an edit. `addToHistory: false`: it is no undo
+    // step either, so the first undo cannot return to the empty document the editor held before
+    // the body arrived, and after a reload it cannot bring back the text that was discarded
+    // (the replaced range drops the older steps). The first load and a reload share this transaction.
+    // A replaced document ends any open menu and any paste offer that belonged to the old one.
+    epoch.current += 1;
+    getSuggestionController(editor)?.reset();
+    setPasteIssue(null);
+    setPasteTarget(null);
+    editor
+      .chain()
+      .setMeta("addToHistory", false)
+      .setContent(content as Parameters<typeof editor.commands.setContent>[0], {
+        emitUpdate: false,
+      })
+      .run();
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
+    reportOutline();
+    reportInlineTags();
   };
 
   // Load once, when both the editor and the first answer exist. Later answers (another member's
@@ -257,6 +598,9 @@ export function DescriptionEditorView({
   useEffect(() => {
     if (editor === null || !ready) return;
     editor.setEditable(!readOnly);
+    // `setEditable` is no transaction: the block controls read `isEditable` at render, so they are
+    // told here, or they would stay on a page that just turned read-only.
+    setEditableVersion((version) => version + 1);
     if (!readOnly) void save();
     // `save` reads only refs and the stable `editor`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -293,7 +637,10 @@ export function DescriptionEditorView({
         setConflict(false);
       } else {
         failed = true;
-        if (result.status === "conflict") setConflict(true);
+        if (result.status === "conflict") {
+          setConflict(true);
+          getSuggestionController(editor)?.dismiss();
+        }
       }
     } catch {
       // The contract is a `failed` result; a callback that throws is treated the same way.
@@ -331,12 +678,30 @@ export function DescriptionEditorView({
   isDirtyRef.current = isDirty;
   const editorRef = useRef(editor);
   editorRef.current = editor;
+  const revealHeading = (index: number): boolean => {
+    if (editor === null) return false;
+    const pos = headingPosition(editor.state.doc, index);
+    if (pos === null) return false;
+    // A selection move is not an edit: nothing is saved and no outline is told.
+    if (editor.isEditable)
+      editor
+        .chain()
+        .setTextSelection(pos + 1)
+        .focus(null, { scrollIntoView: false })
+        .run();
+    const dom = editor.view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) dom.scrollIntoView?.({ block: "start", behavior: "auto" });
+    return true;
+  };
+  const revealRef = useRef(revealHeading);
+  revealRef.current = revealHeading;
   useImperativeHandle(
     editorHandleRef,
     () => ({
       isDirty: () => isDirtyRef.current(),
       getText: () => editorRef.current?.getText({ blockSeparator: "\n" }) ?? "",
       flush: () => flushRef.current(),
+      revealHeading: (index) => revealRef.current(index),
     }),
     [],
   );
@@ -381,23 +746,90 @@ export function DescriptionEditorView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, ready]);
 
-  // A writer clicks a `[[Ghost Title]]` to make it a link to a real doc. The ghost is found by its
-  // order among the ghosts of the text (the DOM carries no positions), and its node is rewritten
-  // in place, as an ordinary edit: a solo save or the OT session carries it to the server.
+  // A writer activates a `[[Ghost Title]]` (click, or Enter on the selected link) to make it a link
+  // to a real doc. The host finds the doc, asks the writer when several match or when it must be
+  // created, and answers its key. The ghost it replaces is the one the writer activated: its
+  // position is followed through every edit while the host asks, and the key is placed only if
+  // that very node is still there, the writer may still write, and the source doc is the same.
+  // Nothing falls back to a nearby ghost with the same title.
   const onResolveGhostLinkRef = useRef(onResolveGhostLink);
   onResolveGhostLinkRef.current = onResolveGhostLink;
   const resolvingGhosts = useRef(new Set<string>());
-  const ghostNodes = (title?: string) => {
+  const ghostNodes = () => {
     const found: { pos: number; attrs: Record<string, unknown> }[] = [];
     editor?.state.doc.descendants((node, pos) => {
       if (node.type.name !== "wikiLink" || node.attrs.kind !== "ghost") return;
-      if (title === undefined || node.attrs.key === title) found.push({ pos, attrs: node.attrs });
+      found.push({ pos, attrs: node.attrs });
     });
     return found;
   };
-  const onGhostClick = (event: MouseEvent<HTMLDivElement>) => {
+  const activateGhost = (pos: number, title: string) => {
     const resolve = onResolveGhostLinkRef.current;
     if (resolve === undefined || readOnlyRef.current || editor === null) return;
+    const node = editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== "wikiLink" || node.attrs.kind !== "ghost" || node.attrs.key !== title) {
+      return;
+    }
+    if (resolvingGhosts.current.has(title)) return;
+    resolvingGhosts.current.add(title);
+    const anchor = trackRange(editor, { from: pos, to: pos + node.nodeSize });
+    const startedAt = epoch.current;
+    const port = documentLinksRef.current;
+    const sourceDocId = port?.sourceDocId;
+    const isOriginal = (candidate: { type: { name: string }; attrs: Record<string, unknown> }) =>
+      candidate.type.name === "wikiLink" &&
+      candidate.attrs.kind === "ghost" &&
+      candidate.attrs.key === title;
+    void resolve(title)
+      .then((key) => {
+        if (key === null) return;
+        const created = documentCreationRef.current?.takeCreated(key);
+        const current = documentLinksRef.current;
+        const place = (): string | null => {
+          if (editor.isDestroyed || readOnlyRef.current || !editor.isEditable) {
+            return "you can no longer edit this doc";
+          }
+          if (epoch.current !== startedAt) return "the doc was reloaded";
+          if (port !== undefined) {
+            if (current === undefined || current.sourceDocId !== sourceDocId) {
+              return "another doc is open";
+            }
+            if (!current.canInsert()) return "you can no longer edit this doc";
+          }
+          const range = nodeAnchor(editor, anchor, isOriginal);
+          if (range === null) return "the text it was meant for changed";
+          const tr = editor.state.tr.setNodeMarkup(range.from, undefined, {
+            ...editor.state.doc.nodeAt(range.from)!.attrs,
+            key,
+            kind: null,
+          });
+          closeHistory(tr);
+          editor.view.dispatch(tr);
+          return null;
+        };
+        const reason = place();
+        if (reason === null) {
+          if (created !== undefined) documentCreationRef.current?.linked(created);
+          void save();
+          return;
+        }
+        // The doc exists but its link has nowhere to go: the writer keeps a way to it.
+        if (created !== undefined && (current ?? port) !== undefined) {
+          (current ?? port)!.recoverCreated(created, reason);
+        } else {
+          onNotify(`The link to “${title}” was not added: ${reason}.`, "info");
+        }
+      })
+      .catch(() => onNotify(`Could not create the doc for [[${title}]].`, "error"))
+      .finally(() => {
+        anchor.release();
+        resolvingGhosts.current.delete(title);
+      });
+  };
+  const onGhostClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (onResolveGhostLinkRef.current === undefined || readOnlyRef.current || editor === null) {
+      return;
+    }
     const target = event.target as HTMLElement | null;
     const element = target?.closest?.('[data-wiki-link][data-kind="ghost"]') ?? null;
     if (element === null || !editor.view.dom.contains(element)) return;
@@ -408,27 +840,451 @@ export function DescriptionEditorView({
     ).indexOf(element);
     const clicked = ghostNodes()[order];
     if (title === "" || clicked === undefined || clicked.attrs.key !== title) return;
-    if (resolvingGhosts.current.has(title)) return;
-    resolvingGhosts.current.add(title);
-    void resolve(title)
-      .then((key) => {
-        if (key === null || readOnlyRef.current) return;
-        // The text may have changed while the doc was created: take the closest ghost of the title.
-        const candidate = ghostNodes(title).sort(
-          (a, b) => Math.abs(a.pos - clicked.pos) - Math.abs(b.pos - clicked.pos),
-        )[0];
-        if (candidate === undefined) return;
-        editor.view.dispatch(
-          editor.state.tr.setNodeMarkup(candidate.pos, undefined, {
-            ...candidate.attrs,
-            key,
-            kind: null,
-          }),
+    activateGhost(clicked.pos, title);
+  };
+
+  // The nearest scrolling ancestor of the page (or the document), read and restored for Back.
+  const scroller = (): HTMLElement => {
+    for (let node = wrapRef.current?.parentElement ?? null; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if ((overflow === "auto" || overflow === "scroll") && node.scrollHeight > node.clientHeight) {
+        return node;
+      }
+    }
+    return (document.scrollingElement ?? document.documentElement) as HTMLElement;
+  };
+  const openKeyed = (key: string): boolean => {
+    const port = documentLinksRef.current;
+    if (port === undefined || editor === null || !isDocumentKey(key)) return false;
+    const { from, to } = editor.state.selection;
+    const opened = port.open(key, {
+      selectionFrom: from,
+      selectionTo: to,
+      scrollTop: scroller().scrollTop,
+    });
+    if (!opened) onNotify("That doc is not available to you.", "info");
+    return true;
+  };
+  const onKeyedLinkClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!page || editor === null || event.defaultPrevented || event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    const element = target?.closest?.("[data-wiki-link]:not([data-kind])") ?? null;
+    if (element === null || !editor.view.dom.contains(element)) return;
+    if (openKeyed(element.getAttribute("data-wiki-link") ?? "")) event.preventDefault();
+  };
+  // Keyboard: Enter or Space on a focused link (a read-only page), or Enter on a selected link;
+  // Mod+Enter also opens the link next to the caret. An open menu keeps its own Enter.
+  const onLinkKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!page || editor === null || event.defaultPrevented) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (getSuggestionController(editor)?.getSession() != null) return;
+    const focused = (event.target as HTMLElement | null)?.closest?.("[data-wiki-link]") ?? null;
+    if (focused !== null && editor.view.dom.contains(focused) && focused !== editor.view.dom) {
+      const key = focused.getAttribute("data-wiki-link") ?? "";
+      const ghost = focused.getAttribute("data-kind") === "ghost";
+      event.preventDefault();
+      event.stopPropagation();
+      if (!ghost) openKeyed(key);
+      return;
+    }
+    if (event.key !== "Enter") return;
+    const { selection } = editor.state;
+    const mod = event.ctrlKey || event.metaKey;
+    const link =
+      selection instanceof NodeSelection && selection.node.type.name === "wikiLink"
+        ? { node: selection.node, pos: selection.from }
+        : mod && selection.empty
+          ? ((selection.$from.nodeAfter?.type.name === "wikiLink"
+              ? { node: selection.$from.nodeAfter, pos: selection.from }
+              : selection.$from.nodeBefore?.type.name === "wikiLink"
+                ? {
+                    node: selection.$from.nodeBefore,
+                    pos: selection.from - selection.$from.nodeBefore.nodeSize,
+                  }
+                : null) ?? null)
+          : null;
+    if (link === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (link.node.attrs.kind === "ghost") {
+      activateGhost(link.pos, String(link.node.attrs.key));
+    } else {
+      openKeyed(String(link.node.attrs.key));
+    }
+  };
+
+  // Under forced colors the Docs page shows a short `Highlight` line beside the block the caret is
+  // in, for keyboard focus only: a pointer already shows where it is. In every other theme there is
+  // no bar at all (a Notion-style page: caret and block controls only). The line is an overlay of
+  // this view, not a node of the document, so it never reaches the editor's DOM or the saved body.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const forcedColors = useForcedColors();
+  const [cue, setCue] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!page || !forcedColors || editor === null) {
+      setCue(null);
+      return;
+    }
+    const target: Editor = editor;
+    const NAV_KEYS = new Set([
+      "Tab",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+    ]);
+    let keyboard = true;
+    const onKey = (event: KeyboardEvent) => {
+      if (!NAV_KEYS.has(event.key)) return;
+      keyboard = true;
+      place();
+    };
+    const onPointer = () => {
+      keyboard = false;
+      setCue(null);
+    };
+    function place() {
+      const wrap = wrapRef.current;
+      if (wrap === null || !target.isFocused || !target.isEditable || !keyboard) {
+        setCue(null);
+        return;
+      }
+      const { selection } = target.state;
+      const pos = selection.$from.depth === 0 ? selection.from : selection.$from.before(1);
+      const block = target.view.nodeDOM(pos);
+      if (!(block instanceof HTMLElement)) {
+        setCue(null);
+        return;
+      }
+      const top = block.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+      // The cue marks the first line only: it stays short on a long block.
+      const lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
+      const height = Number.isFinite(lineHeight) ? lineHeight : 24;
+      setCue((current) =>
+        current !== null && current.top === top && current.height === height
+          ? current
+          : { top, height },
+      );
+    }
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("resize", place);
+    target.on("selectionUpdate", place);
+    target.on("update", place);
+    target.on("focus", place);
+    target.on("blur", place);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("resize", place);
+      target.off("selectionUpdate", place);
+      target.off("update", place);
+      target.off("focus", place);
+      target.off("blur", place);
+    };
+  }, [editor, page, forcedColors]);
+
+  // The keyboard menus of the Docs page. `/` is built in; a host adds the rest (`editorMenus`).
+  // The hook leaves the field presentation alone: it gets no editor, so no menu ever opens there.
+  const commandActions = editorMenus?.commandActions;
+  const commandLabels = editorMenus?.commandLabels;
+  const extraProviders = editorMenus?.providers;
+  // `/` Paste as Markdown opens the paste target; the ref keeps the provider list stable.
+  const choosePaste = useRef<(selection: SuggestionSelection) => void>(() => {});
+  // Document references come first, so `@` and `[[` are theirs when a port is given; the host's
+  // own providers serve everything else (`#`, or `@` alone when there is no port).
+  const composeMentions = editorMenus?.composeMentions;
+  const referenceProviders = useMemo(
+    () =>
+      reference === null
+        ? []
+        : [
+            composeMentions === undefined
+              ? reference.documents.mention
+              : composeMentions(reference.documents.mention),
+            reference.documents.wiki,
+          ],
+    [reference, composeMentions],
+  );
+  const referenceActions = reference?.commandActions;
+  const mergedActions = useMemo(
+    () =>
+      referenceActions === undefined ? commandActions : { ...referenceActions, ...commandActions },
+    [referenceActions, commandActions],
+  );
+  const providers = useMemo(() => {
+    const merged: SuggestionProvider[] = [
+      withPasteMarkdownCommand(
+        createCommandProvider({ actions: mergedActions, labels: commandLabels }),
+        (selection) => choosePaste.current(selection),
+      ),
+      ...referenceProviders,
+    ];
+    // A trigger is served by the first provider that lists it. A host provider whose triggers are
+    // all served already (People on `@`, which the composite of documents and people covers) can
+    // never answer, so it is left out instead of sitting behind the composite.
+    for (const provider of extraProviders ?? []) {
+      if (merged.includes(provider)) continue;
+      const covered = provider.triggers.every((trigger) =>
+        merged.some((entry) => entry.triggers.includes(trigger)),
+      );
+      if (!covered) merged.push(provider);
+    }
+    return merged;
+  }, [mergedActions, commandLabels, referenceProviders, extraProviders]);
+  const menu = useEditorSuggestions(page ? editor : null, providers);
+  // A host that changes which menus exist after the editor was created.
+  const triggerKey = pageTriggers.map((trigger) => trigger.id).join("|");
+  useEffect(() => {
+    if (!page) return;
+    getSuggestionController(editor)?.setTriggers(pageTriggers);
+    // `triggerKey` stands for the ids of `pageTriggers`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, page, triggerKey]);
+
+  // A click on a `#tag` goes to the host's latest handler. The editor keeps the handler it was
+  // given once, so a stable forwarder is set here and reads the ref; without a host handler the
+  // tag is painted and a click does nothing.
+  const hasTagClick = onTagClick !== undefined;
+  useEffect(() => {
+    if (!page || editor === null || editor.isDestroyed) return;
+    setTagClickHandler(
+      editor,
+      hasTagClick ? (tag, click) => onTagClickRef.current?.(tag, click) : undefined,
+    );
+  }, [editor, page, hasTagClick]);
+
+  // Names painted on mentions follow the directory the host holds now (a rename, a removal, the
+  // replica finishing). A repaint only: no document change, no history step, nothing to save.
+  const paintedDirectory = useRef<{
+    editor: Editor;
+    directory: MentionDirectory | undefined;
+  } | null>(null);
+  useEffect(() => {
+    if (!page || editor === null || editor.isDestroyed) return;
+    const last = paintedDirectory.current;
+    if (last?.editor === editor && last.directory === mentionDirectory) return;
+    paintedDirectory.current = { editor, directory: mentionDirectory };
+    setMentionViewDirectory(editor, mentionDirectory);
+  }, [editor, page, mentionDirectory]);
+
+  // An open menu ends with the document it was opened for and with the right to write: a switch
+  // of source doc or a lost write access dismisses it, so a stale row can never be committed.
+  const linkSourceId = documentLinks?.sourceDocId;
+  const linkWritable = documentLinks?.canInsert() ?? true;
+  useEffect(() => {
+    if (!page || editor === null) return;
+    getSuggestionController(editor)?.dismiss();
+  }, [editor, page, linkSourceId, linkWritable]);
+
+  // Each reader sees the title they may read for a `[[DOC-42]]`: the document stores the key (and
+  // an alias the writer typed), never a title. A key the viewer cannot read, or that no longer
+  // exists, reads as a neutral "unavailable". While the replica loads, show only the key.
+  // The nodes are atoms the editor never reads back, so their text and attributes are set here,
+  // after each change of the document, without touching the saved body.
+  const labelUnavailable = "Unavailable doc";
+  const decorateLinks = () => {
+    if (!page || editor === null || editor.isDestroyed) return;
+    const port = documentLinksRef.current;
+    const writable = editor.isEditable;
+    for (const element of editor.view.dom.querySelectorAll<HTMLElement>("[data-wiki-link]")) {
+      const key = element.getAttribute("data-wiki-link") ?? "";
+      const ghost = element.getAttribute("data-kind") === "ghost";
+      element.setAttribute("role", "link");
+      // A read-only page has no caret to select a link with: its links take the tab key.
+      if (writable) element.removeAttribute("tabindex");
+      else element.setAttribute("tabindex", "0");
+      if (ghost) {
+        element.setAttribute(
+          "aria-disabled",
+          String(!(writable && onResolveGhostLink !== undefined)),
         );
-        void save();
-      })
-      .catch(() => onNotify(`Could not create the doc for [[${title}]].`, "error"))
-      .finally(() => resolvingGhosts.current.delete(title));
+        continue;
+      }
+      if (port === undefined || !isDocumentKey(key) || element.hasAttribute("data-label")) continue;
+      const described = port.ready() ? port.describe(key) : undefined;
+      const shown =
+        described?.state === "available" ? described.title : described ? labelUnavailable : key;
+      if (element.textContent !== shown) element.textContent = shown;
+      if (described?.state === "available") {
+        element.removeAttribute("data-unavailable");
+        element.setAttribute("title", `${key} · ${described.scopeLabel}`);
+      } else {
+        element.setAttribute("data-unavailable", "");
+        element.removeAttribute("title");
+      }
+    }
+  };
+  const decorateRef = useRef(decorateLinks);
+  decorateRef.current = decorateLinks;
+  useEffect(() => {
+    if (!page || editor === null) return;
+    const run = ({ transaction }: { transaction?: { docChanged: boolean } } = {}) => {
+      if (transaction === undefined || transaction.docChanged) decorateRef.current();
+    };
+    editor.on("transaction", run);
+    return () => {
+      editor.off("transaction", run);
+    };
+  }, [editor, page]);
+  // The port was rebuilt (a rename, a revoke, the replica finishing) or the page changed mode.
+  useEffect(() => {
+    decorateRef.current();
+  }, [editor, page, ready, readOnly, documentLinks]);
+
+  // Back from a followed link: the caret and scroll position the writer left, once per load.
+  const restoredFor = useRef<Editor | null>(null);
+  useEffect(() => {
+    if (!page || editor === null || !ready || restoredFor.current === editor) return;
+    const port = documentLinksRef.current;
+    if (port === undefined) return;
+    restoredFor.current = editor;
+    const position = port.takePosition();
+    if (position === null) return;
+    const size = editor.state.doc.content.size;
+    const clamp = (value: number) => Math.max(0, Math.min(value, size));
+    const chain = editor
+      .chain()
+      .setTextSelection({ from: clamp(position.selectionFrom), to: clamp(position.selectionTo) });
+    if (editor.isEditable) chain.focus(null, { scrollIntoView: false });
+    chain.run();
+    scroller().scrollTop = position.scrollTop;
+    // `scroller` reads only the wrapper.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, page, ready]);
+
+  // The empty-page hint: shown only when an editable page holds a single empty paragraph (never
+  // over an empty heading, list, quote or code block, and never during an active IME composition).
+  const hintId = useId();
+  const [empty, setEmpty] = useState(false);
+  const [composing, setComposing] = useState(false);
+  useEffect(() => {
+    if (!page || editor === null) return;
+    const target: Editor = editor;
+    const isBlankParagraph = () => {
+      const { doc } = target.state;
+      return (
+        doc.childCount === 1 &&
+        doc.firstChild?.type.name === "paragraph" &&
+        doc.firstChild.content.size === 0
+      );
+    };
+    const sync = () => {
+      setEmpty(isBlankParagraph());
+      setComposing(target.view.composing);
+    };
+    const onCompositionStart = () => setComposing(true);
+    const onCompositionEnd = () => {
+      setComposing(false);
+      queueMicrotask(() => setEmpty(isBlankParagraph()));
+    };
+    const dom = target.view.dom;
+    sync();
+    target.on("transaction", sync);
+    dom.addEventListener("compositionstart", onCompositionStart);
+    dom.addEventListener("compositionend", onCompositionEnd);
+    return () => {
+      target.off("transaction", sync);
+      dom.removeEventListener("compositionstart", onCompositionStart);
+      dom.removeEventListener("compositionend", onCompositionEnd);
+    };
+  }, [editor, page]);
+  const hintVisible = page && ready && !readOnly && empty && !composing;
+  useEffect(() => {
+    if (editor === null || !hintVisible) return;
+    const dom = editor.view.dom;
+    dom.setAttribute("aria-describedby", hintId);
+    return () => dom.removeAttribute("aria-describedby");
+  }, [editor, hintVisible, hintId]);
+
+  // Paste as Markdown is an explicit `/` command. Ordinary paste and Ctrl/Cmd+Shift+V stay the
+  // browser's and Tiptap's. The command removes the typed `/query`, then opens a paste target that
+  // takes a real paste event (no clipboard permission). The whole fragment is parsed before the
+  // selection is touched, so an unsupported construct changes nothing and offers the text as is.
+  const closePasteTarget = (refocus: boolean) => {
+    setPasteTarget(null);
+    if (refocus && editor !== null && !editor.isDestroyed) editor.commands.focus();
+  };
+  choosePaste.current = ({ editor: target, range }) => {
+    if (!target.isEditable || readOnlyRef.current) return;
+    // The trigger text goes first, so the target arms on a settled document.
+    target.chain().deleteRange(range).run();
+    setPasteTarget({ message: null });
+  };
+  const pasteIntoTarget = (text: string) => {
+    if (editor === null || !editor.isEditable) return closePasteTarget(false);
+    const result = pasteMarkdown(editor, text);
+    switch (result.status) {
+      case "inserted":
+        setPasteIssue(null);
+        closePasteTarget(false);
+        if (result.ignoredFrontmatter) {
+          onNotify(
+            `The front matter was not applied: it never changes the ${noun}'s title, tags or access.`,
+            "info",
+          );
+        }
+        return;
+      case "unsupported":
+        setPasteIssue({
+          text,
+          reason: `This Markdown uses ${result.construct} (line ${result.line}), which the editor cannot show.`,
+        });
+        return closePasteTarget(true);
+      case "rejected":
+        setPasteIssue({ text, reason: "The editor could not take this Markdown." });
+        return closePasteTarget(true);
+      case "too-large":
+        onNotify("That is too large to paste as Markdown (512 KiB at most).", "error");
+        return closePasteTarget(true);
+      case "read-only":
+        return closePasteTarget(false);
+      default:
+        // Nothing usable on the clipboard: stay, so the writer can copy again.
+        setPasteTarget({ message: "The clipboard has no text to paste." });
+    }
+  };
+  // The target ends with the document it was opened for: an edit, another document, the caret
+  // returning to the page, or the page turning read-only.
+  const pasteOpen = pasteTarget !== null;
+  useEffect(() => {
+    if (editor === null || !pasteOpen) return;
+    const end = () => setPasteTarget(null);
+    editor.on("update", end);
+    editor.on("focus", end);
+    return () => {
+      editor.off("update", end);
+      editor.off("focus", end);
+    };
+  }, [editor, pasteOpen]);
+  useEffect(() => {
+    if (readOnly) setPasteTarget(null);
+  }, [readOnly]);
+  const pasteAsText = () => {
+    if (editor === null || pasteIssue === null) return;
+    if (pasteLiteral(editor, pasteIssue.text)) setPasteIssue(null);
+  };
+
+  // A click below the last line, in the blank part of the page, puts the caret at the end. The
+  // schema's trailing paragraph keeps a place to type after a closing table or rule. Focusing alone
+  // changes nothing, so a body is only saved once it was edited.
+  const onPageClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!page || editor === null || !editor.isEditable) return;
+    if (editor.view.dom.contains(event.target as Node)) return;
+    if (
+      (event.target as HTMLElement).closest(
+        "button, a, input, select, textarea, [data-block-controls]",
+      )
+    ) {
+      return;
+    }
+    const wrapLeft = wrapRef.current?.getBoundingClientRect().left;
+    if (wrapLeft !== undefined && event.clientX < wrapLeft) return;
+    editor.commands.focus("end");
   };
 
   const reload = async () => {
@@ -445,23 +1301,102 @@ export function DescriptionEditorView({
     onNotify("Your edits were discarded.", "info");
   };
 
+  // The margin the block controls hang in. The text, hint and cue do not move with it: the cue sits
+  // a fixed distance before the text, between the text and the controls.
+  const gutter = page && blockMovePlanner !== undefined ? BLOCK_GUTTER : 0;
+
   return (
     <section {...stylex.props(styles.section)}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       <div
-        {...stylex.props(styles.editor)}
+        ref={wrapRef}
+        {...stylex.props(
+          page ? styles.pageWrap : styles.editor,
+          page && readOnly && styles.pageWrapReadOnly,
+        )}
+        data-presentation={presentation}
+        data-selectable=""
         aria-busy={!ready}
         onBlur={() => void save()}
-        onClick={onGhostClick}
+        onClick={(event) => {
+          onGhostClick(event);
+          onKeyedLinkClick(event);
+          onPageClick(event);
+        }}
+        onKeyDownCapture={onLinkKeyDown}
         onKeyDown={(event) => {
+          // An open menu used the Escape itself (the editor already prevented it): the field stays.
+          if (event.defaultPrevented) return;
+          if (
+            page &&
+            editor !== null &&
+            editor.isEditable &&
+            editorMenus?.openUrlLink !== undefined &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "k"
+          ) {
+            if (editorMenus.openUrlLink(editor)) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+          }
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
           if (event.key !== "Escape") return;
           event.preventDefault();
           (event.target as HTMLElement).blur();
         }}
       >
-        <EditorContent editor={editor} />
+        {page && blockMovePlanner !== undefined ? (
+          // Mounted for as long as the host gives a planner (it is created once per editor), so the
+          // editor's DOM never moves when the page turns read-only: the controls draw nothing for a
+          // read-only editor. A host with no planner gets no controls at all (fail closed).
+          <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+            <EditorContent editor={editor} />
+          </BlockControls>
+        ) : (
+          <EditorContent editor={editor} />
+        )}
+        {hintVisible ? (
+          <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
+            Type / for commands
+          </p>
+        ) : null}
+        {page && forcedColors && cue !== null ? (
+          <span
+            aria-hidden="true"
+            data-testid="active-block-cue"
+            {...stylex.props(styles.cue)}
+            style={{
+              height: cue.height - 4,
+              left: -CUE_OFFSET,
+              top: cue.top + 2,
+            }}
+          />
+        ) : null}
       </div>
+      {page ? <EditorSuggestionPopup menu={menu} /> : null}
+      {page && pasteTarget !== null ? (
+        <MarkdownPasteTarget
+          shortcut={pasteShortcut()}
+          message={pasteTarget.message}
+          onPaste={pasteIntoTarget}
+          onCancel={() => closePasteTarget(true)}
+        />
+      ) : null}
+      {pasteIssue !== null ? (
+        <p role="alert" {...stylex.props(styles.notice)}>
+          {pasteIssue.reason} Nothing was pasted.
+          <Button size="sm" variant="outline" onClick={pasteAsText}>
+            Paste as text
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setPasteIssue(null)}>
+            Dismiss
+          </Button>
+        </p>
+      ) : null}
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
           Someone changed this {noun}. Reload it to see their version.

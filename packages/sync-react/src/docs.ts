@@ -37,6 +37,9 @@ export function docRowOf(row: LocalRow): DocRow {
   const folderId = optStr(data.folderId);
   const slug = optStr(data.slug);
   const icon = optStr(data.icon);
+  const inlineTags = Array.isArray(data.inlineTags)
+    ? data.inlineTags.filter((tag) => typeof tag === "string")
+    : undefined;
   const updatedAt = optNum(data.updatedAt);
   const publishedAt = optNum(data.publishedAt);
   const archivedAt = optNum(data.archivedAt);
@@ -51,6 +54,7 @@ export function docRowOf(row: LocalRow): DocRow {
     status: str(data.status, "draft"),
     ownerMemberId: str(data.ownerMemberId),
     tags: Array.isArray(data.tags) ? data.tags.filter((tag) => typeof tag === "string") : [],
+    ...(inlineTags === undefined ? {} : { inlineTags }),
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),

@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { NativeSelect } from "../native-select";
+import { mergeDocTags } from "./doc-tags";
 
 const styles = stylex.create({
   strip: {
@@ -38,6 +39,37 @@ const styles = stylex.create({
     paddingBlock: "2px",
     paddingInline: "4px",
   },
+  derivedList: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "4px",
+  },
+  derivedTag: {
+    backgroundColor: { default: v5.chip, ":hover": v5.hov },
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontFamily: v5.fontMono,
+    fontSize: "11.5px",
+    lineHeight: 1.3,
+    padding: "1px 6px",
+  },
+  derivedTagStatic: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    fontFamily: v5.fontMono,
+    fontSize: "11.5px",
+    lineHeight: 1.3,
+    padding: "1px 6px",
+  },
 });
 
 export const DOC_STATUSES = ["draft", "in_review", "published", "deprecated"] as const;
@@ -57,6 +89,10 @@ export type DocPropertiesStripProps = {
   scopeLabel: string;
   tags: string[];
   onTagsChange(tags: string[]): void;
+  /** Derived `#tags` from the document body; displayed separately from manual properties. */
+  inlineTags?: string[];
+  /** Optional click handler for a derived inline tag chip (filters readable docs). */
+  onInlineTagClick?(tag: string): void;
   /** The `.md` mirror state: `null` hides the field (Layer 7.2 has no mirror yet). */
   mirrored?: boolean | null;
   /** The viewer may not edit (a view grant, or offline for a granted doc). */
@@ -72,9 +108,12 @@ export function DocPropertiesStrip({
   scopeLabel,
   tags,
   onTagsChange,
+  inlineTags,
+  onInlineTagClick,
   mirrored = null,
   readOnly = false,
 }: DocPropertiesStripProps) {
+  const derivedTags = mergeDocTags(tags, inlineTags ?? []).filter((entry) => entry.inline);
   const [draft, setDraft] = useState(tags.join(", "));
   useEffect(() => setDraft(tags.join(", ")), [tags]);
   const commitTags = () => {
@@ -139,6 +178,42 @@ export function DocPropertiesStrip({
           {...stylex.props(styles.tags)}
         />
       </label>
+      {derivedTags.length > 0 ? (
+        <div {...stylex.props(styles.field)} data-testid="derived-inline-tags">
+          <span {...stylex.props(styles.name)}>In text</span>
+          <div {...stylex.props(styles.derivedList)}>
+            {derivedTags.map((entry) =>
+              onInlineTagClick !== undefined ? (
+                <button
+                  key={entry.key}
+                  type="button"
+                  title={
+                    entry.manual && entry.inline
+                      ? `#${entry.tag} (in properties and text)`
+                      : `#${entry.tag} (from text)`
+                  }
+                  onClick={() => onInlineTagClick(entry.tag)}
+                  {...stylex.props(styles.derivedTag)}
+                >
+                  #{entry.tag}
+                </button>
+              ) : (
+                <span
+                  key={entry.key}
+                  title={
+                    entry.manual && entry.inline
+                      ? `#${entry.tag} (in properties and text)`
+                      : `#${entry.tag} (from text)`
+                  }
+                  {...stylex.props(styles.derivedTagStatic)}
+                >
+                  #{entry.tag}
+                </span>
+              ),
+            )}
+          </div>
+        </div>
+      ) : null}
       {mirrored === null ? null : (
         <div {...stylex.props(styles.field)}>
           <span {...stylex.props(styles.name)}>.md mirrored</span>

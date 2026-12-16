@@ -19,14 +19,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./links": "./src/links.ts",
+    "./mentions": "./src/mentions.ts",
     "./schema": "./src/schema.ts",
+    "./tags": "./src/tags.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
       "./links": "./dist/links.mjs",
+      "./mentions": "./dist/mentions.mjs",
       "./schema": "./dist/schema.mjs",
+      "./tags": "./dist/tags.mjs",
       "./package.json": "./package.json"
     }
   },

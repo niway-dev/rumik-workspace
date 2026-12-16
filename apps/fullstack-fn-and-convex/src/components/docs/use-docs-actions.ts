@@ -1,7 +1,14 @@
 import { useMutation } from "convex/react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
+import {
+  cleanNewDocTitle,
+  DocumentCreationLedger,
+  type DocumentCreateRequest,
+  type DocumentCreateResult,
+} from "@rumik/web-ui";
+import { errorData } from "@/lib/convex-errors";
 
 export type DocPatch = {
   title?: string;
@@ -21,6 +28,9 @@ export function useDocsActions(workspaceId: string) {
   const createFolder = useMutation(api.docFolders.createDocFolder);
   const grantToTeam = useMutation(api.docGrants.grantToTeam);
   const revokeDocGrant = useMutation(api.docGrants.revokeDocGrant);
+  // One ledger per editor: the ids of a creation outlive a lost response (see the ledger).
+  const ledger = useRef<DocumentCreationLedger | null>(null);
+  ledger.current ??= new DocumentCreationLedger(newLogicalId);
   return useMemo(
     () => ({
       async createDoc(input: { scopeKey: string; folderId?: string; title?: string }) {
@@ -35,19 +45,32 @@ export function useDocsActions(workspaceId: string) {
         });
         return docId;
       },
-      /** A doc made from a ghost link `[[Title]]`: answers its key (`DOC-12`) for the link. */
-      async createDocForLink(input: { scopeKey: string; folderId?: string; title: string }) {
-        const docId = newLogicalId();
-        const created = await createDoc({
-          workspaceId,
-          operationId: newLogicalId(),
-          docId,
-          scopeKey: input.scopeKey,
-          ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
-          title: input.title,
-        });
-        return { docId, key: created.key };
+      /**
+       * A doc created for a link, once per intent: a double submit shares one write and a retry
+       * after a lost response reuses the operation and doc ids, so the server answers the same
+       * doc. Answers its key (`DOC-12`) for the link. Never touches the body.
+       */
+      async createLinkedDoc(request: DocumentCreateRequest): Promise<DocumentCreateResult> {
+        const title = cleanNewDocTitle(request.title);
+        return await ledger.current!.run(
+          request,
+          async (ids) => {
+            const created = await createDoc({
+              workspaceId,
+              operationId: ids.operationId,
+              docId: ids.docId,
+              scopeKey: request.scopeKey,
+              ...(request.folderId === undefined ? {} : { folderId: request.folderId }),
+              title,
+            });
+            return { docId: ids.docId, key: created.key, title, scopeKey: request.scopeKey };
+          },
+          // A ConvexError means the server answered and rolled back: nothing was written.
+          (error) => errorData(error) !== null,
+        );
       },
+      /** The doc an intent created, once its response arrived (the recovery link of a failed insertion). */
+      createdForIntent: (intentId: string) => ledger.current!.created(intentId),
       async createFolder(input: { scopeKey: string; parentFolderId?: string; name: string }) {
         await createFolder({
           workspaceId,

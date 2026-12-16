@@ -112,8 +112,38 @@ export type {
   DocCollabSession,
   DocCollabSessionOptions,
 } from "./ot/doc-collab-session";
+export { createSocketFreshness } from "./ot/socket-freshness";
+export type { SocketConnection, SocketFreshness } from "./ot/socket-freshness";
+export { useSoloMovePlanner } from "./ot/use-solo-move-planner";
 export { DOCS_HEARTBEAT_MS, useDocCollab } from "./ot/use-doc-collab";
 export type { DocCollab, UseDocCollabOptions } from "./ot/use-doc-collab";
 export { loadLiveOtBody } from "./ot/live-body";
 export { isOtActive, saveBodyOverOt } from "./ot/save-over-ot";
 export type { SaveOverOtDeps } from "./ot/save-over-ot";
+export {
+  COLLABORATIVE_BLOCK_MOVE_PROVEN_SAFE,
+  blockMoveAvailability,
+  blockStart,
+  captureMoveIntent,
+  inverseMoveIntent,
+  planBlockMove,
+  resolveMoveIntent,
+} from "./ot/block-move";
+export type {
+  BlockAnchor,
+  BlockMoveAvailability,
+  BlockMovePlan,
+  CancelReason,
+  IntentResolution,
+  MoveIntent,
+  MoveRefusal,
+} from "./ot/block-move";
+export { createSoloBlockMovePlanner, hasCollabPlugin, soloMoveGate } from "./ot/block-move-solo";
+export type {
+  SoloBlockMovePlanner,
+  SoloMoveContext,
+  SoloMoveGate,
+  SoloMoveRefusal,
+  SoloMoveResolution,
+  SoloMoveTicket,
+} from "./ot/block-move-solo";

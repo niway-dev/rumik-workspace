@@ -1,4 +1,5 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,11 +24,50 @@ const h = vi.hoisted(() => ({
   collab: {
     active: false,
     presence: undefined as { members: string[]; sessions: number } | undefined,
+    // The collab layer's own answers, steered by the tests (see the `useDocCollab` mock below).
+    solo: true,
+    options: null as null | {
+      connection?: unknown;
+      enabled: boolean;
+      otSessionEpoch: number | undefined;
+      otSessionKnown?: boolean;
+    },
+  },
+  // The props the screen hands the Docs editor, as of its last render.
+  editor: {
+    props: null as null | import("@rumik/web-ui").DocsPageEditorProps,
   },
 }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
-vi.mock("@/lib/docs/use-docs-navigate", () => ({ useDocsNavigate: () => vi.fn() }));
+// Navigation is steered by the test: a click on a tag asks the screen to open the Knowledge bank.
+const nav = vi.hoisted(() => {
+  const state = {
+    go: null as null | ((next: { doc?: string; tab: "editor" | "table" }) => void),
+    onTagFilter: null as null | ((filter: { tag: string; docId: string }) => void),
+  };
+  return { state, goDocs: (next: { doc?: string; tab: "editor" | "table" }) => state.go?.(next) };
+});
+vi.mock("@/lib/docs/use-docs-navigate", () => ({ useDocsNavigate: () => nav.goDocs }));
+vi.mock("@rumik/web-ui", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/web-ui")>();
+  const React = await import("react");
+  return {
+    ...original,
+    // The real editor, with its props recorded: what the screen wires is read from here.
+    DocsPageEditor: React.forwardRef<
+      import("@rumik/web-ui").DescriptionEditorHandle,
+      import("@rumik/web-ui").DocsPageEditorProps
+    >(function SpiedDocsPageEditor(props, ref) {
+      h.editor.props = props;
+      return React.createElement(original.DocsPageEditor, { ...props, ref });
+    }),
+    useDocsEditorMenus: (options: Parameters<typeof original.useDocsEditorMenus>[0]) => {
+      nav.state.onTagFilter = options.onTagFilter;
+      return original.useDocsEditorMenus(options);
+    },
+  };
+});
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => {
@@ -35,10 +75,14 @@ vi.mock("@tanstack/react-query", () => ({
     return { data, isError: false, refetch: async () => ({ data, isError: false }) };
   },
 }));
+// One client for the whole run, as the real provider hands one out: the screen passes it to the
+// collab layer and the planner as the real socket.
+const convexClient = vi.hoisted(() => ({
+  query: async (_ref: never, _args: unknown): Promise<unknown> => undefined,
+  connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+}));
 vi.mock("convex/react", () => ({
-  useConvex: () => ({
-    query: async (ref: never, args: unknown) => h.convexQueries[getFunctionName(ref)]?.(args),
-  }),
+  useConvex: () => convexClient,
   useMutation: (ref: never) => {
     const name = getFunctionName(ref);
     return async (args: Record<string, unknown>) => {
@@ -51,15 +95,33 @@ vi.mock("convex/react", () => ({
 // The live-editing transport is covered by the sync-react suite: here its state is steered.
 vi.mock("@rumik/sync-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rumik/sync-react")>()),
-  useDocCollab: () => ({
-    active: h.collab.active,
-    presence: h.collab.presence,
-    flush: async () => "clean" as const,
-    hasUnsynced: () => false,
-  }),
+  useDocCollab: (options: NonNullable<typeof h.collab.options>) => {
+    h.collab.options = options;
+    return {
+      active: h.collab.active,
+      presence: h.collab.presence,
+      flush: async () => "clean" as const,
+      hasUnsynced: () => false,
+      // The documented contract of `useDocCollab.canMoveSolo` (6ad53d1), read from the options the
+      // screen passed: an enabled editor, a known answer and no live session. The collab suite
+      // covers the real hook; this proves the screen feeds it the right facts.
+      // The socket rules (a dropped or reconnected Convex socket) live in the real hook:
+      // `use-doc-collab.test.tsx` and `socket-freshness.test.ts` cover them.
+      canMoveSolo: () =>
+        h.collab.solo &&
+        h.collab.options?.connection === convexClient &&
+        h.collab.options?.enabled === true &&
+        h.collab.options.otSessionKnown === true &&
+        h.collab.options.otSessionEpoch === undefined,
+    };
+  },
 }));
 
 import { DocsScreen } from "../docs-screen";
+
+// The client's own methods read the hoisted test state.
+convexClient.query = async (ref: never, args: unknown) =>
+  h.convexQueries[getFunctionName(ref)]?.(args);
 import { toast } from "sonner";
 
 beforeAll(() => {
@@ -152,6 +214,9 @@ beforeEach(() => {
   h.online = true;
   h.collab.active = false;
   h.collab.presence = undefined;
+  h.collab.solo = true;
+  h.collab.options = null;
+  h.editor.props = null;
   saveBody.mockImplementation(async () => ({ rev: 5 }));
   createDoc.mockImplementation(async () => ({ docId: "d9", number: 9, key: "DOC-9", rev: 1 }));
   const answers: Answers = {
@@ -248,12 +313,20 @@ describe("DocsScreen: ghost links", () => {
   });
   const ghost = () => document.querySelector('[data-wiki-link="Ghost Title"]') as HTMLElement;
 
-  it("converts [[Ghost Title]] into the key of the doc made for it, for a writer", async () => {
+  const savedText = () =>
+    JSON.stringify((saveBody.mock.calls[0]![0] as { content: unknown }).content);
+
+  it("asks before creating the doc of a ghost, then links its key", async () => {
     renderScreen(await seeded());
     await editableBody();
     await waitFor(() => expect(ghost()).not.toBeNull());
 
     await userEvent.setup().click(ghost());
+
+    // Nothing is written until the writer confirms the title and the place.
+    expect(await screen.findByText("Create a new doc")).toBeInTheDocument();
+    expect(createDoc).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Create and link" }));
 
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
     expect(createDoc.mock.calls[0]![0]).toMatchObject({
@@ -261,9 +334,89 @@ describe("DocsScreen: ghost links", () => {
       title: "Ghost Title",
     });
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
-    const text = JSON.stringify((saveBody.mock.calls[0]![0] as { content: unknown }).content);
-    expect(text).toContain("DOC-9");
-    expect(text).not.toContain("ghost");
+    expect(savedText()).toContain("DOC-9");
+    expect(savedText()).not.toContain("ghost");
+  });
+
+  it("retries a lost response with the same operation and doc ids", async () => {
+    createDoc.mockRejectedValueOnce(new Error("network"));
+    renderScreen(await seeded());
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    const user = userEvent.setup();
+
+    await user.click(ghost());
+    await user.click(await screen.findByRole("button", { name: "Create and link" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(2));
+    const [first, second] = createDoc.mock.calls.map((call) => call[0] as Record<string, unknown>);
+    expect(second!.operationId).toBe(first!.operationId);
+    expect(second!.docId).toBe(first!.docId);
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(savedText()).toContain("DOC-9");
+  });
+
+  it("links an existing doc of that title without creating one", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d2", TEAM_SCOPE, {
+          number: 2,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    renderScreen(store);
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+
+    await userEvent.setup().click(ghost());
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(createDoc).not.toHaveBeenCalled();
+    expect(savedText()).toContain("DOC-2");
+  });
+
+  it("asks the writer to choose when several readable docs share the title", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d2", TEAM_SCOPE, {
+          number: 2,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("docs", "d3", "ws", {
+          number: 3,
+          title: "Ghost Title",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    renderScreen(store);
+    await editableBody();
+    await waitFor(() => expect(ghost()).not.toBeNull());
+    const user = userEvent.setup();
+
+    await user.click(ghost());
+
+    const list = await screen.findByRole("list", { name: "Docs with this title" });
+    expect(saveBody).not.toHaveBeenCalled();
+    await user.click(within(list).getByRole("button", { name: /Workspace · DOC-3/ }));
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(createDoc).not.toHaveBeenCalled();
+    expect(savedText()).toContain("DOC-3");
   });
 
   it("leaves the ghost alone for a reader", async () => {
@@ -338,3 +491,289 @@ describe("DocsScreen: live editing labels", () => {
     expect(screen.queryByText(/^Confluence/)).not.toBeInTheDocument();
   });
 });
+
+describe("DocsScreen: tags, people and web links (AC7, AC8)", () => {
+  const emptyBody = { type: "doc", content: [{ type: "paragraph" }] };
+  const docRow = (id: string, number: number, scope: string, title: string, extra = {}) =>
+    row("docs", id, scope, {
+      number,
+      title,
+      status: "published",
+      ownerMemberId: "m1",
+      tags: [],
+      ...extra,
+    });
+
+  async function seededMenus() {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [], "user:m1");
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+        row("members", "m1", "ws", { displayName: "Ana Ruiz", status: "active", role: "admin" }),
+        row("members", "m2", "ws", { displayName: "Ana Gone", status: "removed" }),
+        row("members", "m3", "ws", { displayName: "Ana Paused", status: "suspended" }),
+        docRow("d1", 1, TEAM_SCOPE, "Runbook", { tags: ["Launch"] }),
+        docRow("d2", 2, TEAM_SCOPE, "Launch checklist", { tags: ["launch", "infra"] }),
+        docRow("d3", 3, "user:m1", "Private notes", { status: "draft", tags: ["mine"] }),
+        docRow("d4", 4, TEAM_SCOPE, "Retired", { tags: ["retired"], archivedAt: 9 }),
+        // A team the member has not joined: its rows never reach the replica's warm scopes.
+        docRow("d5", 5, "team:0190a000-0000-7000-8000-000000000002", "Ops secrets", {
+          tags: ["secret"],
+        }),
+      ],
+      deletes: [],
+    });
+    return store;
+  }
+
+  const typeInto = async (keys: string) => {
+    const user = userEvent.setup();
+    await user.click(await editableBody());
+    await user.keyboard(keys);
+    return user;
+  };
+
+  it("offers only members the replica holds as active, and inserts the stable link", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("@Ana");
+
+    const option = await screen.findByRole("option", { name: /Ana Ruiz/ });
+    const list = option.closest('[role="listbox"]') as HTMLElement;
+    expect(within(list).queryByRole("option", { name: /Ana (Gone|Paused)/ })).toBeNull();
+    expect(list.textContent).not.toMatch(/Gone|Paused|@\w+\.(com|dev)/);
+
+    await user.click(option);
+    const link = await waitFor(() => {
+      const found = await_editor().querySelector('a[href*="mention.rumik.invalid"]');
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    // The stored text is neutral; the name is painted at view time (c1c546f).
+    expect(link.textContent).toBe("@member");
+    expect(link.getAttribute("href")).toContain("/v1/member/m1");
+  });
+
+  it("suggests tags only from docs the viewer can read, never archived or unjoined ones", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("#");
+    await user.keyboard("l");
+    const launch = await screen.findByRole("option", { name: /#launch/i });
+    const list = launch.closest('[role="listbox"]') as HTMLElement;
+    expect(list.textContent).not.toMatch(/secret|retired/i);
+
+    await user.keyboard("{Backspace}se");
+    const fresh = await screen.findByRole("option", { name: /New tag “se”/ });
+    expect(fresh.closest('[role="listbox"]')!.textContent).not.toMatch(/#secret/);
+  });
+
+  it("names the external URL action Web link and inserts a validated link", async () => {
+    h.queries["bodies:getBody"] = { rev: 3, content: emptyBody };
+    renderScreen(await seededMenus());
+
+    const user = await typeInto("/link");
+
+    const web = await screen.findByRole("option", { name: /Web link/ });
+    expect(screen.getByRole("option", { name: /Link to document/ })).toBeInTheDocument();
+    await user.click(web);
+    const address = await screen.findByLabelText("Address");
+    await user.type(address, "javascript:alert(1){Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Only http, https and mailto/);
+    await user.clear(address);
+    await user.type(address, "example.com");
+    await user.type(screen.getByLabelText("Text"), "Example{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await_editor().querySelector('a[href="https://example.com"]')?.textContent).toBe(
+      "Example",
+    );
+  });
+
+  it("filters the Knowledge bank by a clicked tag over readable docs, then clears", async () => {
+    const store = await seededMenus();
+    function Harness() {
+      const [tab, setTab] = useState<"editor" | "table">("editor");
+      nav.state.go = (next) => setTab(next.tab);
+      return (
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab }}
+        />
+      );
+    }
+    renderInSync(<Harness />, store);
+    await editableBody();
+
+    act(() => nav.state.onTagFilter?.({ tag: "launch", docId: "d1" }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #launch");
+    expect(within(table).getByText("Runbook")).toBeInTheDocument();
+    expect(within(table).getByText("Launch checklist")).toBeInTheDocument();
+    for (const hidden of ["Private notes", "Retired", "Ops secrets"]) {
+      expect(within(table).queryByText(hidden)).not.toBeInTheDocument();
+    }
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(within(await screen.findByRole("table")).getByText("Private notes")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: solo block moves and editor wiring", () => {
+  const planner = () => h.editor.props!.blockMovePlanner!;
+  // The editor reports its port once the body is loaded: the gate is closed until then.
+  const readyPlanner = async () => {
+    await editableBody();
+    await waitFor(() => expect(planner().availability().enabled).toBe(true));
+    return planner();
+  };
+  const refusal = (reason: string) => ({ enabled: false, reason });
+
+  it("gives the editor a planner and tells the collab layer the live doc is the server's answer", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(h.editor.props?.blockMovePlanner).toBeDefined();
+    expect(h.collab.options).toMatchObject({ otSessionKnown: true, otSessionEpoch: undefined });
+    expect(h.collab.options?.enabled).toBe(true);
+    expect(typeof h.editor.props?.menus.onTagClick).toBe("function");
+  });
+
+  it("hands the collab layer the app's real Convex client as the socket to read", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(h.collab.options?.connection).toBe(convexClient);
+  });
+
+  it("opens only for a solo, online writer, and asks again at every gesture", async () => {
+    renderScreen(await seeded());
+    const gate = await readyPlanner();
+
+    // The collab layer closes (a second editor arrives): the same planner answers differently,
+    // without a render in between.
+    h.collab.solo = false;
+    expect(gate.availability()).toEqual(refusal("collaboration-unproven"));
+    h.collab.solo = true;
+    expect(gate.availability()).toEqual({ enabled: true });
+  });
+
+  it("stays closed while the server reports a live session", async () => {
+    h.queries["docs:getDoc"] = { ...docView("write"), otSession: { epoch: 3 } };
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(h.collab.options).toMatchObject({ otSessionKnown: true, otSessionEpoch: 3 });
+    expect(planner().availability()).toEqual(refusal("collaboration-unproven"));
+  });
+
+  it("stays closed for a reader", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    renderScreen(await seeded());
+    await body();
+
+    await waitFor(() => expect(h.editor.props?.blockMovePlanner).toBeDefined());
+    expect(h.collab.options?.enabled).toBe(false);
+    await waitFor(() => expect(planner().availability().enabled).toBe(false));
+    expect(planner().availability()).toEqual(refusal("read-only"));
+  });
+
+  it("never knows the session of a replica copy, and stays closed offline", async () => {
+    const store = await seeded();
+    h.online = false;
+    h.queries["docs:getDoc"] = undefined;
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Loaded"),
+      draftContent: doc("Saved offline"),
+      updatedAt: 1,
+    });
+    renderScreen(store);
+    await editableBody();
+
+    expect(h.collab.options).toMatchObject({ otSessionKnown: false, enabled: false });
+    await waitFor(() => expect(planner().availability().enabled).toBe(false));
+  });
+
+  it("closes when the tab goes offline", async () => {
+    renderScreen(await seeded());
+    const gate = await readyPlanner();
+
+    await setOnline(false);
+
+    // The collab layer closes with `enabled`; whichever gate answers first, the move is refused.
+    await waitFor(() => expect(gate.availability().enabled).toBe(false));
+  });
+});
+
+describe("DocsScreen: tag filter over unopened docs (AC7)", () => {
+  const docRow = (id: string, number: number, scope: string, title: string, extra = {}) =>
+    row("docs", id, scope, {
+      number,
+      title,
+      status: "published",
+      ownerMemberId: "m1",
+      tags: [],
+      ...extra,
+    });
+
+  it("matches a tag written only in the text of readable docs that were never opened", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [], "user:m1");
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+        // `inlineTags` is what the server projected from each saved body (5f52606).
+        docRow("d1", 1, TEAM_SCOPE, "Runbook"),
+        docRow("d2", 2, TEAM_SCOPE, "Launch plan", { inlineTags: ["Roadmap"] }),
+        docRow("d3", 3, TEAM_SCOPE, "Retired plan", { inlineTags: ["roadmap"], archivedAt: 9 }),
+        docRow("d4", 4, TEAM_SCOPE, "Unrelated", { inlineTags: ["other"] }),
+        // A team the member has not joined: its rows never reach the replica.
+        docRow("d5", 5, "team:0190a000-0000-7000-8000-000000000002", "Ops roadmap", {
+          inlineTags: ["roadmap"],
+        }),
+      ],
+      deletes: [],
+    });
+    function Harness() {
+      const [tab, setTab] = useState<"editor" | "table">("editor");
+      nav.state.go = (next) => setTab(next.tab);
+      return (
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab }}
+        />
+      );
+    }
+    renderInSync(<Harness />, store);
+    await editableBody();
+
+    // The click the editor makes on `#roadmap`, as the screen's menus hand it to the view.
+    act(() => h.editor.props!.menus.onTagClick("roadmap", { tag: "roadmap", from: 1, to: 9 }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #roadmap");
+    expect(within(table).getByText("Runbook")).toBeInTheDocument();
+    expect(within(table).getByText("Launch plan")).toBeInTheDocument();
+    for (const hidden of ["Retired plan", "Unrelated", "Ops roadmap"]) {
+      expect(within(table).queryByText(hidden)).not.toBeInTheDocument();
+    }
+  });
+});
+
+// The dialog of another test may still hold the page inert: look the editor up by its label.
+function await_editor() {
+  return document.querySelector<HTMLElement>('[aria-label="Doc body"]')!;
+}

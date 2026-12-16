@@ -1,9 +1,10 @@
 import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWrite, requireWrite } from "../lib/policy";
-import { recordDocRevision, rebuildDocLinks } from "./docBodies";
+import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
 /** A body is refused above 512 KiB of UTF-8 JSON; the later file-storage tier takes larger ones. */
@@ -265,7 +266,8 @@ export async function saveBody(
   await requireRootWrite(ctx, access, input.rootKind, root);
   requireLiveRoot(input.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
-  const contentJson = serializeContent(input.content);
+  const normalizedContent = neutralizeMentionLabels(input.content);
+  const contentJson = serializeContent(normalizedContent);
   if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
     throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
   }
@@ -296,7 +298,7 @@ export async function saveBody(
       operationId: input.operationId,
       existing,
       contentJson,
-      content: input.content,
+      content: normalizedContent,
       source: access.actor.kind === "agent" ? "agent" : "save",
     },
   );
@@ -324,6 +326,12 @@ export async function commitBody(
     recordRevision?: boolean;
     /** Default true; skipped when the caller has no policy db to resolve link targets safely. */
     rebuildLinks?: boolean;
+    /**
+     * Default true. A caller that goes on to write the doc row from a copy it loaded earlier (a
+     * move or a publish) turns it off, because the projection bumps the row's `rev`; those
+     * writers project the tags themselves in the row they write.
+     */
+    projectInlineTags?: boolean;
   },
 ): Promise<{ rev: number }> {
   const { existing, contentJson } = input;
@@ -369,8 +377,44 @@ export async function commitBody(
     if (input.rebuildLinks !== false) {
       await rebuildDocLinks(ctx, who, root as Doc<"docs">, input.content);
     }
+    if (input.projectInlineTags !== false) {
+      await projectInlineTags(ctx, root as Doc<"docs">, input);
+    }
   }
   return { rev };
+}
+
+/**
+ * Keeps `docs.inlineTags` in step with the body just saved, in the same mutation. The row is
+ * written (and the change put on the doc's own scope feed as an `update`, so a replica that never
+ * opens the doc learns it) only when the tags changed: every patch wakes every open `getDoc`. A
+ * change bumps `rev` and `updatedAt` like any other root update; an unchanged projection writes
+ * nothing.
+ * Readers of the row are exactly the readers of the body, and a grantee team's shell has no such
+ * field. The manual `tags` are not touched.
+ */
+async function projectInlineTags(
+  ctx: BodyWriteCtx,
+  doc: Doc<"docs">,
+  input: { operationId: string; content: unknown },
+): Promise<void> {
+  const inlineTags = nextInlineTags(doc.inlineTags, input.content);
+  if (inlineTags === null) return;
+  const rev = doc.rev + 1;
+  // `updatedAt` rides the operation's `createdAt` into a replica (the apply rule for a root update),
+  // so the row and the operation are stamped in this one mutation, where `Date.now()` is one value.
+  await ctx.db.patch(doc._id, { inlineTags, rev, updatedAt: Date.now() });
+  await ctx.sys.appendOperation({
+    operationId: `${input.operationId}:inline-tags`,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: { inlineTags },
+  });
 }
 
 function toCommentView(row: Doc<"comments">): CommentView {

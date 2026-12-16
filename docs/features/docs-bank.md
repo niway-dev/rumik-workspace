@@ -1,13 +1,14 @@
 ---
 title: Docs bank
 description: The Markdown dialect and round trip, the Convex data model for documents, the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker), live editing, offline drafts, agent routes and the desktop `.md` mirror
-lastVerified: 2026-12-14
+lastVerified: 2026-12-16
 paths:
   - packages/markdown
   - packages/convex-api/convex/model/docs.ts
   - packages/convex-api/convex/model/docFolders.ts
   - packages/convex-api/convex/model/docGrants.ts
   - packages/convex-api/convex/model/docBodies.ts
+  - packages/convex-api/convex/model/children.ts
   - packages/convex-api/convex/lib/docGrants.ts
   - packages/convex-api/convex/docsCollab.ts
   - packages/convex-api/convex/docsPresence.ts
@@ -16,7 +17,9 @@ paths:
   - packages/convex-api/convex/lib/docNames.ts
   - packages/domain/src/docs
   - packages/sync-react/src/docs.ts
+  - packages/web-ui/src/components/rumik/description-editor-view.tsx
   - packages/web-ui/src/components/rumik/docs
+  - packages/web-ui/src/styles.css
   - packages/application/src/docs
   - packages/sync-react/src/offline-drafts.ts
   - packages/sync-react/src/offline-doc-merge.ts
@@ -209,10 +212,15 @@ The desktop app writes every doc of the warm scopes to a `.md` file under a fold
 
 ## Wiki links, ghosts and frontmatter (`@rumik/markdown`, Layer 7.1)
 
-- `[[DOC-5]]`, `[[RMK-12]]` resolve to a doc or an issue by number; `[[Some Title]]` is a ghost link that keeps its title (clicking it as a writer links an existing doc with that title or creates one and converts the link to `[[DOC-N]]`; readers see muted text). `./links` is a dependency-free export (`extractWikiLinks`, key parsing) so Convex can read links without loading the editor.
+- `[[DOC-5]]`, `[[RMK-12]]` resolve to a doc or an issue by number; `[[Some Title]]` is a ghost link that keeps its title (a writer can resolve it to an existing doc, choose among matching titles or confirm creation, then the editor replaces it with `[[DOC-N]]`; readers see muted text). `./links` is a dependency-free export (`extractWikiLinks`, key parsing) so Convex can read links without loading the editor.
 - Frontmatter is typed: `id`, `key`, `title`, `icon`, `status`, `owner` and `tags` are validated, and a wrong type or syntax (an invalid value, a duplicate key, a line that is not `key: value`) is rejected with its file line. An unknown top-level key is not rejected: it is kept verbatim in `extra` and written back unchanged.
 
 ## Decisions
+
+- **Docs uses the shared Tiptap editor in page mode.** Keep ProseMirror JSON, the Markdown mirror and issue field styling compatible. The outline follows the live body. Initial load and reload stay outside undo history. The regression tests in `description-editor-undo.test.tsx` reproduce an immediate undo that previously emptied the document. _Rejected:_ a separate editor stack or global outline reset. _Reopen when:_ another surface needs the page presentation (also recorded in [web-ui-and-tokens](web-ui-and-tokens.md#decisions)).
+- **Document references resolve by key; mentions persist neutral text.** The `@`, `[[` and `/link` pickers show readable destinations; `/new` and ghost clicks confirm creation, show live exact matches, and reuse the same intent on retry. Revalidate the original range after an asynchronous choice; if placement fails after creation, offer to open the result. A mention stores a versioned `.invalid` member link with neutral text (`@member`), enforced via `neutralizeMentionLabels` on `saveBody`, OT merge/materialization, desktop `.md` mirror export and Markdown paste. Resolve names from the viewer's directory (with team disambiguation when available). Neither operation grants access or sends a notification. _Rejected:_ storing display names in JSON/Markdown or auto-creating without confirmation. _Reopen when:_ mention notifications or cross-scope link previews are explicitly approved.
+- **Inline tags remain ordinary text with a server projection for filters.** A heading prefix takes a space; a tag takes a name. Save up to 100 distinct normalized inline keys on `docs.inlineTags` for replica filters while preserving manual `doc.tags` separately; `DocPropertiesStrip` renders derived inline tags in a separate `In text` group and `KnowledgeBankTable` unions both for display and filtering. Earlier rows acquire the projection on save. The server and replica revision and timestamp checks in `docInlineTags.test.ts` cover ordinary saves and OT materialization. _Rejected:_ rewriting manual `doc.tags` from prose or adding a ProseMirror tag node. _Reopen when:_ measured reads or stale filters justify a dedicated tag index or backfill.
+- **A paragraph is one movable block, including a single line, restricted to confirmed online solo editing.** Wrapping and soft breaks preserve the block, and heading menus clearly note that a heading moves alone. Restrict moves to confirmed online solo editing (`useDocCollab.canMoveSolo()` plus real Convex socket freshness; available to both `write` owners and `edit` grantees). In `block-move-collision.test.ts`, a pending edit in a crossed block could disappear during a collaborative reorder even when both clients converged. _Rejected:_ per-block database rows or unguarded collaborative moves. _Reopen when:_ concurrent edits, deletions and undo survive both arrival orders or visibly cancel without data loss, or independent block permissions/references become necessary.
 
 - **A tracked file whose base revision is ahead of the server is a `conflict`:** when the manifest's `exportedRev` is greater than the server head (for example after a server restore), the file was edited from a revision the server no longer has. Publishing it as an `edit` would claim that base. The scoped-data-model spec's section 6 does not cover this case; this is the reading of it that the classifier follows. _Rejected:_ publishing it as an `edit` with `baseRev = exportedRev`, which claims a revision the server lacks. _Reopen when:_ the spec defines this case, or the server keeps every exported revision across a restore, so the case cannot occur.
 - **The first claimant by path order becomes the rename:** when two untracked files that parse both carry the id of one missing path, the one that sorts first by path (default string comparison) is the `rename`, and the others are `unknownBase`. The order is the same on every machine and every run, so the result is deterministic. _Rejected:_ making every claimant `unknownBase` (the document then has no rename and its tracked path is only reported as `deleted`), and choosing by modification time (needs file-system metadata, which the classifier does not read). _Reopen when:_ a person must choose which copy continues the document; that needs a prompt in the mirror, not a rule.
@@ -261,6 +269,8 @@ The desktop app writes every doc of the warm scopes to a `.md` file under a fold
 - **A proposal only stages, one click publishes:** an AI answer is untrusted text, so the member sees the two-line intent summary and the proposed block, picks it per conflict and then accepts the merged document. _Rejected:_ applying a valid proposal directly. _Reopen when:_ never for a destructive publish; revisit only the number of clicks.
 - **A draft is never deleted by a purge:** it is the only copy of the member's text. _Rejected:_ dropping drafts with the scope. _Reopen when:_ an export path runs on every device by default (the engine already exports before deleting once `exportDraft` is wired).
 - **The agent publish path is a second entry point, not a relaxed `publishDoc`:** `publishDoc` stays a governance function (`requireMemberActor` first) and `publishAgentDoc` is classified `content`; both run one `runPublish`. The agent entry point refuses `ws` and a draft the agent did not create. _Rejected:_ letting `publishDoc` accept an agent (a governance function that sometimes admits an agent defeats the function-class guard). _Reopen when:_ a third actor kind publishes.
+- **A code block's header is editor chrome, not content:** the Docs page and the issue editors show a language selector (`bash`, `sh`, `ts`, `tsx`, `json`, `sql`, `md`, `plain`, shell first) and a Copy button on hover or focus, drawn by a node view that only reads and writes the node's existing `language` attribute (`plain` clears it; an unknown language already in the body stays selectable). `/terminal` (aliases `bash`, `shell`, `sh`, `cli`, `console`, `command`) inserts a `bash` block. The schema, the saved JSON and the `.md` mirror are unchanged, so a fence still reads and writes as before. _Rejected:_ a new node type or a stored header (it would change the schema, the mirror and every reader). _Reopen when:_ a language beyond this list is needed often enough that a free-text or searchable selector pays for itself.
+- **A live flush neutralizes mention names like every other body write:** steps are not rewritten when submitted, so the OT state can hold a display name a client typed; `flushOtSession` (a scope move or a draft publish) applies `neutralizeMentionLabels` exactly as `materializeOt` and `saveBody` do. _Rejected:_ neutralizing at step submit (steps are opaque JSON that other editors apply as they are). _Reopen when:_ a step-level rewrite exists for another reason.
 
 ## Gotchas
 

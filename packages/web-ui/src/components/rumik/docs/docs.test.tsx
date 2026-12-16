@@ -210,6 +210,24 @@ describe("DocPropertiesStrip", () => {
     expect(screen.getByLabelText("Status")).toBeDisabled();
     expect(screen.getByLabelText("Tags")).toHaveAttribute("readonly");
   });
+
+  it("shows derived inline tags separately from manual tags and filters on click", () => {
+    const onInlineTagClick = vi.fn();
+    const props = strip({
+      tags: ["hr"],
+      inlineTags: ["launch", "HR"],
+      onInlineTagClick,
+    });
+    const derived = screen.getByTestId("derived-inline-tags");
+    expect(within(derived).getByText("In text")).toBeInTheDocument();
+    const launchBtn = within(derived).getByRole("button", { name: "#launch" });
+    expect(launchBtn).toHaveAttribute("title", "#launch (from text)");
+    const bothBtn = within(derived).getByRole("button", { name: "#hr" });
+    expect(bothBtn).toHaveAttribute("title", "#hr (in properties and text)");
+    fireEvent.click(launchBtn);
+    expect(onInlineTagClick).toHaveBeenCalledWith("launch");
+    expect(props.onTagsChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("DocInspectorDrawer", () => {
@@ -234,6 +252,41 @@ describe("DocInspectorDrawer", () => {
     expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "RMK-7 · Spec me" }));
     expect(onOpenIssue).toHaveBeenCalledWith("i1");
+  });
+
+  it("turns a live heading into a button that reveals it, and keeps a saved one as text", () => {
+    const onSelectHeading = vi.fn();
+    render(
+      <DocInspectorDrawer
+        outline={[
+          { level: 2, text: "Plan", index: 0 },
+          { level: 2, text: "Plan", index: 1 },
+          { level: 1, text: "Saved only" },
+        ]}
+        onSelectHeading={onSelectHeading}
+        revision={1}
+        syncLabel="Synced"
+        linkedIssues={[]}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", { name: "Plan" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]!);
+    expect(onSelectHeading).toHaveBeenCalledWith({ level: 2, text: "Plan", index: 1 });
+    expect(screen.queryByRole("button", { name: "Saved only" })).toBeNull();
+    expect(screen.getByText("Saved only")).toBeInTheDocument();
+  });
+
+  it("lists plain text when the host cannot reveal headings", () => {
+    render(
+      <DocInspectorDrawer
+        outline={[{ level: 1, text: "Intro", index: 0 }]}
+        revision={1}
+        syncLabel="Synced"
+        linkedIssues={[]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Intro" })).toBeNull();
   });
 
   it("says so when there is no outline and no linked issue", () => {
