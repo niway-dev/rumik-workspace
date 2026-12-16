@@ -4,7 +4,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
-import { appError } from "./errors";
+import { appError, trialLimitCopy, type TrialLimitResource } from "./errors";
 
 /**
  * "Try Rumik" capped trial sandbox. The caps exist ONLY on a deployment whose
@@ -65,14 +65,7 @@ export function trialLimitsFromEnv(env: Env): TrialLimits | null {
 /** The limits of this deployment, or `null` when it is not a trial sandbox. */
 export const currentTrialLimits = (): TrialLimits | null => trialLimitsFromEnv(process.env);
 
-export type TrialResource = "workspaces" | "members" | "issues" | "docs" | "agents";
-
-const RESOURCE_COPY: Record<Exclude<TrialResource, "agents">, string> = {
-  workspaces: "workspace",
-  members: "member",
-  issues: "issue",
-  docs: "doc",
-};
+export type TrialResource = TrialLimitResource;
 
 /** Pure. Throws `TRIAL_LIMIT_REACHED` when `current` already holds the cap; creating one more is refused. */
 export function assertUnderTrialCap(
@@ -81,11 +74,7 @@ export function assertUnderTrialCap(
   max: number,
 ): void {
   if (current < max) return;
-  throw appError(
-    "TRIAL_LIMIT_REACHED",
-    `The trial sandbox allows at most ${max} ${RESOURCE_COPY[resource]}${max === 1 ? "" : "s"}`,
-    { resource, limit: max },
-  );
+  throw appError("TRIAL_LIMIT_REACHED", trialLimitCopy(resource, max), { resource, limit: max });
 }
 
 type Db = GenericDatabaseReader<DataModel>;
@@ -215,7 +204,7 @@ export async function requireTrialAgentKeysAllowed(
 ): Promise<void> {
   const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null || limits.allowAgentKeys) return;
-  throw appError("TRIAL_LIMIT_REACHED", "Agent keys are not available in the trial sandbox", {
+  throw appError("TRIAL_LIMIT_REACHED", trialLimitCopy("agents"), {
     resource: "agents",
     limit: 0,
   });

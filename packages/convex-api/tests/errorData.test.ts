@@ -55,4 +55,57 @@ describe("errorData", () => {
     expect(errorData(null)).toBeNull();
     expect(errorMessage(new Error("x"))).toBe("Something went wrong. Try again.");
   });
+
+  it("preserves specific TRIAL_LIMIT_REACHED copy per resource instead of overwriting with BYOC text", () => {
+    const cases = [
+      {
+        resource: "workspaces",
+        limit: 1,
+        pattern: /Rumik Cloud Early Access.*1 workspace\b/i,
+      },
+      {
+        resource: "members",
+        limit: 3,
+        pattern: /Rumik Cloud Early Access.*3 members\b/i,
+      },
+      {
+        resource: "issues",
+        limit: 500,
+        pattern: /Rumik Cloud Early Access.*500 issues\b/i,
+      },
+      {
+        resource: "docs",
+        limit: 50,
+        pattern: /Rumik Cloud Early Access.*50 docs\b/i,
+      },
+      {
+        resource: "agents",
+        limit: 0,
+        pattern: /Agent keys.*Rumik Cloud Early Access/i,
+      },
+    ];
+    for (const { resource, limit, pattern } of cases) {
+      const err = appError("TRIAL_LIMIT_REACHED", "ignored when resource is known", {
+        resource,
+        limit,
+      });
+      expect(errorData(err)).toMatchObject({ code: "TRIAL_LIMIT_REACHED", resource, limit });
+      const msg = errorMessage(err);
+      expect(msg).toMatch(pattern);
+      expect(msg).not.toMatch(/own Rumik server/i);
+    }
+
+    // Callers with only (code, message) (e.g. outbox rows) keep the server's specific limit copy.
+    expect(
+      errorCopy(
+        "TRIAL_LIMIT_REACHED",
+        "Rumik Cloud Early Access allows at most 50 docs per workspace. Contact us for higher limits.",
+      ),
+    ).toMatch(/50 docs/i);
+
+    // An empty message with no resource falls back to generic Rumik Cloud Early Access copy, not BYOC.
+    const fallback = errorCopy("TRIAL_LIMIT_REACHED", "");
+    expect(fallback).toMatch(/Rumik Cloud Early Access/i);
+    expect(fallback).not.toMatch(/own Rumik server/i);
+  });
 });

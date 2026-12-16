@@ -80,12 +80,13 @@ describe("assertUnderTrialCap", () => {
     } catch (error) {
       thrown = error;
     }
-    expect(errorData(thrown)).toMatchObject({ code: "TRIAL_LIMIT_REACHED" });
-    expect((thrown as { data: Record<string, unknown> }).data).toMatchObject({
+    expect(errorData(thrown)).toMatchObject({
+      code: "TRIAL_LIMIT_REACHED",
       resource: "workspaces",
       limit: 1,
     });
-    expect(errorMessage(thrown)).toMatch(/trial sandbox/i);
+    expect(errorMessage(thrown)).toMatch(/Rumik Cloud Early Access.*1 workspace\b/i);
+    expect(errorMessage(thrown)).not.toMatch(/own Rumik server/i);
     expect(statusForCode("TRIAL_LIMIT_REACHED")).toBe(403);
   });
 });
