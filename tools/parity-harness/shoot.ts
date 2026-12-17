@@ -44,6 +44,14 @@ try {
     only.length === 0 ? !r.name.startsWith("reading") : only.includes(r.name),
   )) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 866 } });
+    // READING="large,serif" shoots with that reading size and font, as the settings screen stores them.
+    if (process.env.READING) {
+      const [size, font] = process.env.READING.split(",");
+      await page.addInitScript(
+        ([key, value]) => localStorage.setItem(key!, value!),
+        ["rumik.reading", JSON.stringify({ size, font })],
+      );
+    }
     await page.goto(`${base}${route.query}`, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
     if (route.open) {
