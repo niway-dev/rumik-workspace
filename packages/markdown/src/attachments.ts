@@ -38,7 +38,8 @@ export function collectAttachmentReferences(doc: unknown): AttachmentReference[]
     if (type === "image" || type === "fileBlock") {
       found.push({ kind: type, src: typeof attrs?.src === "string" ? attrs.src.trim() : "" });
     }
-    if (Array.isArray(content)) stack.push(...content);
+    // One push at a time: spreading a very large flat array overflows the call stack.
+    if (Array.isArray(content)) for (const child of content) stack.push(child);
   }
   return found;
 }

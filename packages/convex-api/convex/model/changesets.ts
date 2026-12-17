@@ -1,4 +1,5 @@
 import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
+import { collectAttachmentReferences } from "@rumik/markdown/attachments";
 import { ConvexError, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
@@ -14,7 +15,6 @@ import {
   type IssueCreateInput,
   type IssuePatch,
 } from "./issues";
-import { collectImageSources } from "./attachments";
 import {
   getBody,
   MAX_BODY_BYTES,
@@ -285,10 +285,12 @@ function checkOpShape(op: ChangesetOpInput): Pick<
         "patch.descriptionJson",
         MAX_DRAFT_DESCRIPTION_BYTES,
       );
-      // An uploaded image is a pending row that expires in a day, while a draft can sit for
+      // An uploaded file is a pending row that expires in a day, while a draft can sit for
       // weeks: a draft holds text only. Publish still claims what a body names (defense in depth).
-      if (collectImageSources(JSON.parse(text)).some((src) => ATTACHMENT_SRC.test(src))) {
-        throw appError("VALIDATION", "A private draft cannot hold an uploaded image", {
+      if (
+        collectAttachmentReferences(JSON.parse(text)).some(({ src }) => ATTACHMENT_SRC.test(src))
+      ) {
+        throw appError("VALIDATION", "A private draft cannot hold an uploaded image or file", {
           field: "patch.descriptionJson",
         });
       }

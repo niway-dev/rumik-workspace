@@ -82,6 +82,11 @@ describe("one reference extractor for images and file blocks", () => {
     );
   });
 
+  it("reads a very large flat body without overflowing the stack", () => {
+    const content = Array.from({ length: 200_000 }, () => ({ type: "paragraph" }));
+    expect(collectAttachmentReferences({ type: "doc", content })).toEqual([]);
+  });
+
   it("ignores anything that is not a node", () => {
     expect(collectAttachmentReferences(undefined)).toEqual([]);
     expect(collectAttachmentReferences({ type: "doc", content: "x" })).toEqual([]);

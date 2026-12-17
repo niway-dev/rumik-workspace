@@ -41,7 +41,7 @@ export function createEditorExtensions(
       underline: false,
       link: { openOnClick: false, autolink: false },
       // The drop indicator: a dragged file or block shows where it will land, between blocks.
-      dropcursor: { width: 2, class: "rumik-dropcursor" },
+      dropcursor: { width: 2, color: false, class: "rumik-dropcursor" },
       gapcursor: false,
       ...(options.codeBlock === undefined ? {} : { codeBlock: false }),
     }),
