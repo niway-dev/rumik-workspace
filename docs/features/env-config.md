@@ -117,5 +117,6 @@ Rotation:
 - **Listing both `cloudflare()` and the Varlock plugin** makes the plugin throw; keep one.
 - **`.env.local` may belong to another tool** (the Convex CLI writes it there), which can hide a pulled key; `env:pull` warns about it.
 - **The Infisical CLI hangs without a session:** any command can start a browser login flow and wait. The scripts check the session first with a short timeout; a hand-run `infisical` command has no such guard.
+- **Dummy values for a local boot must differ and be long:** Varlock stops with "DETECTED LEAKED SENSITIVE CONFIG" when two sensitive values are equal or very short, so a throwaway `.env` made of `x` or `test` placeholders fails before the app starts. Give each key its own random 20-character string.
 - **The desktop app is pullable only once it ships `apps/desktop-tauri/.env.example`;** until then `env:pull` and `setup` skip it.
 - `pr-validation.yml` does not run `env:check`; see [ci-and-release](ci-and-release.md).
