@@ -129,6 +129,20 @@ describe("WorkspacePage", () => {
     expect(props.onRequestToJoin).toHaveBeenCalledWith("t2");
   });
 
+  it("shows a pending join request as Requested with a Cancel", async () => {
+    const base = workspaceProps();
+    const props = {
+      ...base,
+      onCancelRequest: vi.fn(),
+      teams: base.teams.map((team) => (team.id === "t2" ? { ...team, requested: true } : team)),
+    };
+    render(<WorkspacePage {...props} />);
+    expect(screen.getByText("Requested")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onCancelRequest).toHaveBeenCalledWith("t2");
+  });
+
   it("shows Edit only to a viewer who can edit, and saves the trimmed text", async () => {
     const props = workspaceProps();
     const { rerender } = render(<WorkspacePage {...props} canEditDescription={false} />);
@@ -215,6 +229,19 @@ describe("TeamOverviewPage", () => {
     expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Request to join" }));
     expect(props.onRequestToJoin).toHaveBeenCalled();
+  });
+
+  it("shows a non-member's pending request as Requested with a Cancel", async () => {
+    const props = {
+      ...teamProps({ view: "non-member", work: { state: "hidden" } }),
+      requested: true,
+      onCancelRequest: vi.fn(),
+    };
+    render(<TeamOverviewPage {...props} />);
+    expect(screen.getByText("Requested")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onCancelRequest).toHaveBeenCalled();
   });
 
   it("tells an admin outside the team to join, with a link to its issues and no counts", async () => {

@@ -78,6 +78,9 @@ export type TeamOverviewPageProps = {
   work: TeamOverviewWorkView;
   onJoin?: () => void;
   onRequestToJoin?: () => void;
+  /** A join request of the viewer is pending: the page says "Requested" and offers Cancel. */
+  requested?: boolean;
+  onCancelRequest?: () => void;
   onLeave?: () => void;
   onOpenSettings?: () => void;
   /** Where an admin outside the team reads its issues. */
@@ -134,9 +137,18 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
             <p {...stylex.props(styles.muted)}>
               Issues and docs belong to the team's members. You see who is in it.
             </p>
-            <Button size="sm" onClick={props.onRequestToJoin}>
-              Request to join
-            </Button>
+            {props.requested === true ? (
+              <div style={{ display: "flex", gap: "8px" }}>
+                <Chip>Requested</Chip>
+                <Button size="sm" variant="ghost" onClick={props.onCancelRequest}>
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button size="sm" onClick={props.onRequestToJoin}>
+                Request to join
+              </Button>
+            )}
           </div>
         ) : (
           <div {...stylex.props(styles.gate)}>

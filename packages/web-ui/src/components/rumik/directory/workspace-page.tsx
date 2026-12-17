@@ -69,6 +69,8 @@ export type WorkspaceTeamRow = {
   leads: { id: string; displayName: string }[];
   memberCount: number;
   join: "member" | "can-join" | "can-request";
+  /** A join request of the viewer is pending: the row says "Requested" and offers Cancel. */
+  requested?: boolean;
 };
 
 export type WorkspacePageProps = {
@@ -88,6 +90,7 @@ export type WorkspacePageProps = {
   onOpenTeam: (teamKey: string) => void;
   onJoinTeam?: (teamId: string) => void;
   onRequestToJoin?: (teamId: string) => void;
+  onCancelRequest?: (teamId: string) => void;
   onOpenMembersSettings?: () => void;
 };
 
@@ -222,6 +225,17 @@ export function WorkspacePage(props: WorkspacePageProps) {
                   <Button size="xs" variant="outline" onClick={() => props.onJoinTeam?.(team.id)}>
                     Join
                   </Button>
+                ) : team.requested === true ? (
+                  <>
+                    <Chip>Requested</Chip>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => props.onCancelRequest?.(team.id)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
                 ) : (
                   <Button
                     size="xs"
