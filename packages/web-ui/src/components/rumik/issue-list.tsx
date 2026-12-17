@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
@@ -25,9 +25,8 @@ const styles = stylex.create({
     display: "flex",
     gap: "8px",
     height: "36px",
-    paddingLeft: "12px",
-    paddingRight: "4px",
   },
+  // The toggle is the whole header but the `+`: a collapsed section's header is one button.
   toggle: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -41,7 +40,8 @@ const styles = stylex.create({
     gap: "8px",
     height: "100%",
     minWidth: 0,
-    paddingLeft: 0,
+    paddingLeft: "12px",
+    paddingRight: "4px",
     textAlign: "left",
   },
   chevron: { color: v5.ink3, flexShrink: 0, marginLeft: "auto" },
@@ -59,6 +59,7 @@ const styles = stylex.create({
     flexShrink: 0,
     height: "28px",
     justifyContent: "center",
+    marginRight: "4px",
     width: "28px",
   },
   // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
@@ -91,7 +92,10 @@ type SectionProps = {
   children: ReactNode;
 };
 
-/** One collapsible section: a glyph, the name and the count in its header, then its rows. */
+/**
+ * One collapsible section: a glyph, the name and the count in its header, then its rows. An expanded
+ * header shows only the `+`; a collapsed one is a single button with a `›`, and a click on it expands.
+ */
 function IssueListSection({
   label,
   category,
@@ -102,7 +106,6 @@ function IssueListSection({
   onAdd,
   children,
 }: SectionProps) {
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <section aria-label={label} {...stylex.props(styles.group)}>
       <div {...stylex.props(styles.header)}>
@@ -118,9 +121,11 @@ function IssueListSection({
           <span {...stylex.props(styles.name)}>{label}</span>
           <span {...stylex.props(styles.count)}>{count}</span>
           {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
-          <Chevron size={12} aria-hidden {...stylex.props(styles.chevron)} />
+          {collapsed ? (
+            <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
+          ) : null}
         </button>
-        {onAdd === undefined ? null : (
+        {onAdd === undefined || collapsed ? null : (
           <button
             type="button"
             aria-label={`Add issue to ${label}`}
@@ -147,15 +152,25 @@ type Props<T extends IssueListItem> = {
   emptyText?: string | undefined;
 };
 
+/** A completed or canceled status starts collapsed, like the board's Done strip. */
+function startsCollapsed<T extends IssueListItem>(group: IssueListGroup<T>): boolean {
+  return group.category === "completed" || group.category === "canceled";
+}
+
 /**
  * The shared list view: one rounded, bordered section per group, collapsible from its header. A
- * section starts expanded; the collapsed sections are remembered for as long as the list is mounted.
+ * completed or canceled group starts collapsed; the others start expanded. A member's toggle wins over
+ * that default and is remembered for as long as the list is mounted. The toggles are keyed by group, so
+ * a group that loads later still gets its default.
  */
 function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, emptyText }: Props<T>) {
   const shown = groups.filter((group) => group.items.length > 0);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  // Groups whose state the member flipped from their default.
+  const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
+  const isCollapsed = (group: IssueListGroup<T>) =>
+    startsCollapsed(group) !== flipped.has(group.key);
   const toggle = (key: string) =>
-    setCollapsed((current) => {
+    setFlipped((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -178,7 +193,7 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
             category={group.category}
             count={group.items.length - drafts}
             drafts={drafts}
-            collapsed={collapsed.has(group.key)}
+            collapsed={isCollapsed(group)}
             onToggle={() => toggle(group.key)}
             onAdd={
               onAdd === undefined || statusId === undefined ? undefined : () => onAdd(statusId)

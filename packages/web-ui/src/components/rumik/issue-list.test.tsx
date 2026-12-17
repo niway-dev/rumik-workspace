@@ -48,6 +48,8 @@ describe("IssueList", () => {
     await userEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Alpha")).toBeNull();
+    // Done starts collapsed, so its rows are shown only after its header is opened.
+    await userEvent.click(screen.getByRole("button", { name: /^Done/ }));
     expect(screen.getByText("Gamma")).toBeInTheDocument();
     await userEvent.click(header);
     expect(screen.getByText("Alpha")).toBeInTheDocument();
@@ -56,6 +58,8 @@ describe("IssueList", () => {
   it("adds an issue to a status section with its +, and gives no + to a group that is no status", async () => {
     const onAdd = vi.fn();
     render(<IssueList groups={groups} renderRow={renderRow} onAdd={onAdd} />);
+    // Done starts collapsed and has no +; it has one once its header is opened.
+    await userEvent.click(screen.getByRole("button", { name: /^Done/ }));
     await userEvent.click(screen.getByRole("button", { name: "Add issue to Done" }));
     expect(onAdd).toHaveBeenCalledWith("done");
     expect(screen.queryByRole("button", { name: "Add issue to UX" })).toBeNull();
@@ -75,5 +79,26 @@ describe("IssueList", () => {
       />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("No issues match these filters.");
+  });
+});
+
+describe("IssueList collapsed groups", () => {
+  it("starts a completed group collapsed, and a click on its header expands it", async () => {
+    render(<IssueList groups={groups} renderRow={renderRow} />);
+    const done = screen.getByRole("button", { name: /^Done/ });
+    expect(done).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Gamma")).toBeNull();
+    await userEvent.click(done);
+    expect(done).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Gamma")).toBeInTheDocument();
+  });
+
+  it("gives a collapsed group no +, and an expanded one the + alone", async () => {
+    const onAdd = vi.fn();
+    render(<IssueList groups={groups} renderRow={renderRow} onAdd={onAdd} />);
+    expect(screen.queryByRole("button", { name: "Add issue to Done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add issue to Todo" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Done/ }));
+    expect(screen.getByRole("button", { name: "Add issue to Done" })).toBeInTheDocument();
   });
 });
