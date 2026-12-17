@@ -10,11 +10,15 @@ import {
   AGENT_LEASES_EMPTY,
   buildBoard,
   copyIssueBranch,
+  listGroupsOf,
+  type BoardItem,
+  viewCountsOf,
   DraftActionError,
   draftSummary,
   isCopyBranchShortcut,
   leasesByIssue,
   mergeOps,
+  openTokenOf,
   publishFailureCopy,
   useAutoStartOnBranchCopy,
   useReplicaRows,
@@ -30,26 +34,36 @@ import {
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
+  ActiveFilterChips,
   Button,
+  DisplayMenu,
   DraftBar,
-  FilterBar,
+  DraftsToggle,
+  FilterMenu,
   IssueBoard,
+  IssueList as SharedIssueList,
   IssueRow,
+  IssuesScreenLayout,
+  LayoutToggle,
   NewIssueDialog,
+  ScopeChip,
   useCommandHandler,
-  PageHeader,
   Skeleton,
-  ViewSwitcher,
+  ViewActions,
+  ViewTabs,
   patchOf,
   type BoardCardItem,
   type BoardColumnData,
   type BoardMove,
   type NewIssueValues,
+  type SubIssue,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useImageUpload } from "./use-issue-images";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { issueLinkOf } from "./issue-link";
+import { useDesktopCreatableProjectAndLabel } from "./use-creatable-project-label";
 import { UnavailablePeek } from "./unavailable-peek";
 import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
@@ -83,7 +97,12 @@ type CardItem = Pick<
   | "specReview"
   | "unsynced"
   | "createdAt"
-> & { draft?: boolean; edited?: boolean };
+> &
+  // A search result has no board relations: its row shows no project, parent or sub-issue chip.
+  Partial<Pick<BoardItem, "project" | "parentName" | "subIssues">> & {
+    draft?: boolean;
+    edited?: boolean;
+  };
 
 /** A drafted edit that cannot be queued, with copy the member can read. */
 class DraftEditError extends Error {}
@@ -102,7 +121,8 @@ export type DraftState = {
 
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
-  main: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
+  hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
+  search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
   scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
   boardHost: {
     display: "flex",
@@ -112,20 +132,6 @@ const styles = stylex.create({
     overflowY: "auto",
   },
   moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
-  groupTitle: {
-    alignItems: "center",
-    backgroundColor: v5.bg,
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12px",
-    fontWeight: 500,
-    gap: "8px",
-    margin: 0,
-    paddingBlock: "8px",
-    paddingInline: "12px",
-  },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
   skeleton: { height: "30px", width: "100%" },
@@ -143,8 +149,12 @@ const styles = stylex.create({
     maxWidth: "64px",
   },
   resultRow: { flex: "1 1 auto", minWidth: 0 },
-  toggle: { display: "flex", gap: "2px" },
 });
+
+/** The row's position among its siblings; the same order the server keeps. */
+function sortKeyOf(row: LocalRow): string {
+  return typeof row.data.sortKey === "string" ? row.data.sortKey : "";
+}
 
 /** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
 function isTyping(target: EventTarget | null): boolean {
@@ -183,6 +193,7 @@ export function TeamIssuesScreen({
   onFocusIssue,
   onOpenIssueInNewTab,
   scroll,
+  webUrl,
   workspace,
   draftState,
   focusSearch = false,
@@ -204,6 +215,8 @@ export function TeamIssuesScreen({
   /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
   onOpenIssueInNewTab(issueId: string): void;
   scroll: TabScroll;
+  /** The web app's origin, for the peek's copy-link action. */
+  webUrl: string;
   workspace: LocalRow | null;
   /**
    * Workspace-wide, owned by the shell: switching tabs must never turn a member's private edits
@@ -248,6 +261,8 @@ export function TeamIssuesScreen({
     open: false,
     error: null,
   });
+  // The status a board column or list section asked for with its `+`; `null` takes the team's default.
+  const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
   const online = useSyncStatus().state !== "offline";
@@ -265,6 +280,8 @@ export function TeamIssuesScreen({
   const onLayoutChangeRef = useRef(onLayoutChange);
   onLayoutChangeRef.current = onLayoutChange;
   const openNewIssueRef = useRef<() => void>(() => {});
+  // Steps the peek through the listed issues; false when there is no issue to step to.
+  const stepPeekRef = useRef<(offset: -1 | 1) => boolean>(() => false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -274,6 +291,11 @@ export function TeamIssuesScreen({
       else if (event.key === "c" || event.key === "C") {
         event.preventDefault();
         openNewIssueRef.current();
+      } else if (
+        (event.key === "j" || event.key === "J" || event.key === "k" || event.key === "K") &&
+        stepPeekRef.current(event.key.toLowerCase() === "j" ? 1 : -1)
+      ) {
+        event.preventDefault();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -300,6 +322,17 @@ export function TeamIssuesScreen({
   const teamRow = (teams ?? []).find((row) => row.id === teamId);
   const teamDefaultStatusId =
     typeof teamRow?.data.defaultStatusId === "string" ? teamRow.data.defaultStatusId : null;
+  // The team's own and the workspace's projects: the board's project chips, and the filter bar's choices.
+  const projects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({
+          id: row.id,
+          name: typeof row.data.name === "string" ? row.data.name : row.id,
+        })),
+    [projectRows, scopeKey],
+  );
   // The cards: live issues with the member's drafted edits laid over them, and their draft creates
   // above. Only the author's replica holds the `user:` scope, so nobody else sees either.
   const cards = useMemo(
@@ -313,9 +346,21 @@ export function TeamIssuesScreen({
           .map((row) => toIssueLike(toItemView(row, workspace, ctx), row.rev)),
         labels: toLabelRows(labels ?? []),
         members: toMemberRows(members ?? []),
+        projects,
         ops,
       }).flatMap((column) => column.items),
-    [teamId, teamDefaultStatusId, teamStatuses, teamIssues, workspace, ctx, labels, members, ops],
+    [
+      teamId,
+      teamDefaultStatusId,
+      teamStatuses,
+      teamIssues,
+      workspace,
+      ctx,
+      labels,
+      members,
+      projects,
+      ops,
+    ],
   );
   // The team's own labels and projects, with the workspace's: what the filter bar can offer.
   const labelRows = useMemo(
@@ -326,16 +371,6 @@ export function TeamIssuesScreen({
     [labels, scopeKey],
   );
   const memberRows = useMemo(() => toMemberRows(members ?? []), [members]);
-  const projects = useMemo(
-    () =>
-      (projectRows ?? [])
-        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
-        .map((row) => ({
-          id: row.id,
-          name: typeof row.data.name === "string" ? row.data.name : row.id,
-        })),
-    [projectRows, scopeKey],
-  );
   const views = useTeamViews({
     team: { teamId },
     statuses: teamStatuses,
@@ -346,9 +381,17 @@ export function TeamIssuesScreen({
     // All issues is the absence of a view, so one place has one key.
     onSelect: (id) => onViewChange(id === "all-issues" ? undefined : id),
   });
+  const viewNames = useMemo(
+    () => ({ statuses: teamStatuses, members: memberRows, projects }),
+    [teamStatuses, memberRows, projects],
+  );
   const rows = useMemo(
-    () => viewRows(cards, views, teamId, { statuses: teamStatuses, members: memberRows, projects }),
-    [cards, views, teamId, teamStatuses, memberRows, projects],
+    () => viewRows(cards, views, teamId, viewNames),
+    [cards, views, teamId, viewNames],
+  );
+  const tabCounts = useMemo(
+    () => viewCountsOf(cards, views.evalState, teamId, viewNames),
+    [cards, views.evalState, teamId, viewNames],
   );
   // A board is a column per status, so only a view that groups by status can draw one.
   const boardOffered = views.display.groupBy === "status";
@@ -424,6 +467,77 @@ export function TeamIssuesScreen({
         .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
     [projectRows, peekScopeKey],
   );
+
+  // The projects and labels this screen created. The peek lists them until the replica holds their
+  // rows: otherwise the peek's own fallback shows the new value as an archived one.
+  const [createdHere, setCreatedHere] = useState<{
+    projects: { id: string; name: string }[];
+    labels: { id: string; name: string; color: string }[];
+  }>({ projects: [], labels: [] });
+  // The creates the peek and the dialog offer: they run in this team's scope, as the web's do.
+  const creatable = useDesktopCreatableProjectAndLabel({
+    workspaceId: workspace?.id ?? null,
+    teamId,
+    labelCount: peekLabels.length,
+    onCreated: (row) =>
+      setCreatedHere((prev) =>
+        row.kind === "project"
+          ? { ...prev, projects: [...prev.projects, { id: row.id, name: row.name }] }
+          : {
+              ...prev,
+              labels: [...prev.labels, { id: row.id, name: row.name, color: row.color ?? "" }],
+            },
+      ),
+  });
+  const peekProjectsShown = withCreated(peekProjects, createdHere.projects, projectRows ?? []);
+  const peekLabelsShown = withCreated(peekLabels, createdHere.labels, labels ?? []);
+
+  const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
+
+  // The children of the peeked issue, joined with their statuses. A child in another team is not
+  // among the rows this screen reads, so it is not listed (the web does the same).
+  const peekChildren: SubIssue[] =
+    peekItem === null
+      ? []
+      : (teamIssues ?? [])
+          .filter((row) => isLive(row) && row.data.parentIssueId === peekItem.id)
+          .sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b)))
+          .map((row) => {
+            const child = withDraftedPatch(
+              toItemView(row, workspace, ctx),
+              mergeOps(updateOps, row.id),
+              ctx,
+            );
+            const status = teamStatuses.find((entry) => entry.id === child.statusId);
+            return {
+              id: child.id,
+              token: openTokenOf(child),
+              key: child.unsynced || child.issueKey === null ? "DRAFT" : child.issueKey,
+              title: child.title,
+              statusName: status?.name ?? "",
+              statusCategory: status?.category ?? "unstarted",
+              specReview: status?.name === "Spec Review",
+            };
+          });
+
+  const peekLink =
+    peekItem === null
+      ? null
+      : issueLinkOf({
+          webUrl,
+          slug: workspaceSlug,
+          teamKey: teamKeyOf.get(peekItem.teamId) ?? "",
+          token: openTokenOf(peekItem),
+        });
+  const copyLink = async () => {
+    if (peekLink === null) return;
+    try {
+      await navigator.clipboard.writeText(peekLink);
+      setNotice("Link copied");
+    } catch {
+      setNotice("Could not copy the link.");
+    }
+  };
 
   /** `false` when nothing was written (no workspace row, or the issue is not on this device). */
   const write = async (
@@ -572,8 +686,10 @@ export function TeamIssuesScreen({
   // reject a blank status, and a team the member lost has no scope to write to.
   const newIssueStatuses = useMemo(() => orderStatuses(teamStatuses), [teamStatuses]);
   const canCreate = workspace !== null && warm !== false && newIssueStatuses.length > 0;
-  const openNewIssue = () => {
-    if (canCreate) setNewIssue({ open: true, error: null });
+  const openNewIssue = (statusId?: string) => {
+    if (!canCreate) return;
+    setNewIssueStatusId(statusId ?? null);
+    setNewIssue({ open: true, error: null });
   };
   openNewIssueRef.current = openNewIssue;
   useCommandHandler("new-issue", openNewIssue, canCreate);
@@ -737,6 +853,34 @@ export function TeamIssuesScreen({
       })),
     [cards, teamStatuses, rows, leases, queuedIds],
   );
+  // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
+  // While a search is shown, the body is its results, not this list: J and K have nothing to step.
+  const searching = found !== null || text.trim() !== "";
+  const visibleTokens = useMemo(() => {
+    const listed = searching
+      ? []
+      : effectiveLayout === "board"
+        ? boardData.flatMap((column) => column.items)
+        : rows.status === "ready"
+          ? rows.groups.flatMap((group) => group.items)
+          : [];
+    return listed.flatMap((item) => {
+      const token = openTokenOf({ ...item, unsynced: item.unsynced === true });
+      return token === null ? [] : [{ id: item.id, token }];
+    });
+  }, [boardData, effectiveLayout, rows, searching]);
+  const peekIndex = peekId === null ? -1 : visibleTokens.findIndex((entry) => entry.id === peekId);
+  const peekPosition = peekIndex === -1 ? null : { index: peekIndex, total: visibleTokens.length };
+  const hasPrevious = peekIndex > 0;
+  const hasNext = peekIndex !== -1 && peekIndex < visibleTokens.length - 1;
+  const stepPeek = (offset: -1 | 1): boolean => {
+    const target = peekIndex === -1 ? undefined : visibleTokens[peekIndex + offset];
+    if (target === undefined) return false;
+    onPeekChange(target.id);
+    return true;
+  };
+  stepPeekRef.current = stepPeek;
+
   // Rejects whenever the move was not written: the board then puts the card back in its column
   // (it holds a finished drop over the rows until they show it, see `IssueBoard`).
   const moveCard = async (move: BoardMove) => {
@@ -770,6 +914,9 @@ export function TeamIssuesScreen({
     specReview: item.specReview,
     unsynced: item.unsynced,
     createdAt: item.createdAt,
+    project: item.project,
+    parentName: item.parentName,
+    subIssues: item.subIssues,
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,
@@ -858,68 +1005,142 @@ export function TeamIssuesScreen({
         onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
         {...stylex.props(styles.scroll)}
       >
-        {shownGroups.map(({ key, label, items: group }) => (
-          <div key={key}>
-            <h2 {...stylex.props(styles.groupTitle)}>
-              {label}
-              <span {...stylex.props(styles.count)}>{group.length}</span>
-            </h2>
-            {group.map((item) => (
-              <IssueRow key={item.id} {...itemProps(item)} />
-            ))}
-          </div>
-        ))}
+        <SharedIssueList
+          groups={listGroupsOf(rows.groups)}
+          onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
+          renderRow={(item) => <IssueRow {...itemProps(item)} />}
+        />
       </div>
     );
   }
 
+  // The views bar waits for the workspace's warm scope, as it did before the shared layout.
+  const showViews = warm !== false;
   return (
     <div {...stylex.props(styles.frame)}>
-      <div {...stylex.props(styles.main)}>
-        <PageHeader
-          title={teamName}
+      <IssuesScreenLayout>
+        <IssuesScreenLayout.Header
+          teamName={teamName}
+          teamKey={typeof team?.data.key === "string" ? team.data.key : ""}
+          tabs={
+            showViews ? (
+              <ViewTabs
+                {...views.switcher}
+                counts={tabCounts}
+                addDisabled={!views.switcher.ready}
+              />
+            ) : undefined
+          }
           actions={
             <>
-              <div role="group" aria-label="Layout" {...stylex.props(styles.toggle)}>
-                <Button
-                  variant={effectiveLayout === "list" ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-pressed={effectiveLayout === "list"}
-                  onClick={() => onLayoutChange("list")}
-                >
-                  List
-                </Button>
-                {boardOffered ? (
-                  <Button
-                    variant={effectiveLayout === "board" ? "secondary" : "ghost"}
-                    size="sm"
-                    aria-pressed={effectiveLayout === "board"}
-                    onClick={() => onLayoutChange("board")}
-                  >
-                    Board
-                  </Button>
-                ) : null}
-              </div>
-              <SearchField
-                value={text}
-                onChange={setText}
-                autoFocus={focusSearch}
-                onAutoFocused={onSearchFocused}
-              />
-              <Button size="sm" disabled={!canCreate} onClick={openNewIssue}>
+              {draftAvailable ? (
+                <DraftsToggle checked={draftMode} onChange={onDraftModeChange} />
+              ) : null}
+              <Button size="sm" disabled={!canCreate} onClick={() => openNewIssue()}>
                 New issue
+                <span {...stylex.props(styles.hint)}>C</span>
               </Button>
             </>
           }
         />
-        {warm === false ? null : (
-          <div {...stylex.props(styles.bars)}>
-            <ViewSwitcher {...views.switcher} />
-            {views.newer ? null : <FilterBar {...views.filterBar} />}
-          </div>
-        )}
-        {body}
-      </div>
+        <IssuesScreenLayout.Toolbar
+          start={
+            showViews && !views.newer ? (
+              <>
+                <FilterMenu {...views.filterMenu} />
+                <ActiveFilterChips
+                  groups={views.filterMenu.groups}
+                  onChange={views.filterMenu.onChange}
+                />
+              </>
+            ) : null
+          }
+          end={
+            <>
+              {showViews ? (
+                <>
+                  <ViewActions {...views.switcher} dirty={views.dirty} onReset={views.reset} />
+                  <ScopeChip scope={views.scope} teamLabel={teamName} />
+                  <LayoutToggle
+                    value={effectiveLayout}
+                    boardOffered={boardOffered}
+                    onChange={onLayoutChange}
+                  />
+                  {views.newer ? null : <DisplayMenu {...views.displayMenu} />}
+                </>
+              ) : null}
+              <div {...stylex.props(styles.search)}>
+                <SearchField
+                  value={text}
+                  onChange={setText}
+                  autoFocus={focusSearch}
+                  onAutoFocused={onSearchFocused}
+                />
+              </div>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Content
+          peek={
+            <>
+              {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
+                <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
+              ) : null}
+              {peekItem === null ? null : (
+                <IssuePeek
+                  key={peekItem.id}
+                  workspaceId={workspace?.id ?? null}
+                  item={peekItem}
+                  lease={leaseChipOf(leases.get(peekItem.id))}
+                  statuses={peekStatuses}
+                  members={peekMembers}
+                  labels={peekLabelsShown}
+                  projects={peekProjectsShown}
+                  onChange={(patch) => change(peekItem, patch)}
+                  onCopyBranch={() => void copyBranch()}
+                  moveTargets={moveTargets}
+                  onArchive={() => void archivePeeked()}
+                  onMove={(toTeamId) => void movePeeked(toTeamId)}
+                  autoStart={autoStart}
+                  onAutoStartChange={setAutoStart}
+                  notice={notice}
+                  onClose={() => onPeekChange(null)}
+                  onDescriptionLeave={(text) =>
+                    setLeftDraft(text === null ? null : { id: peekItem.id, text })
+                  }
+                  error={writeError}
+                  edited={peekEdited}
+                  draftMode={draftMode}
+                  position={peekPosition}
+                  onPrevious={hasPrevious ? () => void stepPeek(-1) : undefined}
+                  onNext={hasNext ? () => void stepPeek(1) : undefined}
+                  subIssues={peekChildren}
+                  onOpenIssue={(token) => {
+                    const child = peekChildren.find((entry) => entry.token === token);
+                    if (child !== undefined) open(child.id);
+                  }}
+                  onCopyLink={peekLink === null ? undefined : () => void copyLink()}
+                  onCreateProject={workspace === null ? undefined : creatable.onCreateProject}
+                  onCreateLabel={workspace === null ? undefined : creatable.onCreateLabel}
+                />
+              )}
+            </>
+          }
+        >
+          {body}
+          {draftAvailable ? (
+            <DraftBar
+              name={draft.changeset?.name ?? null}
+              summary={ops.length > 0 ? draftSummary(ops) : null}
+              busy={draftBusy}
+              disabledReason={draftBlockedReason}
+              message={draftMessage}
+              onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
+              onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
+            />
+          ) : null}
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
       <NewIssueDialog
         draftMode={draftAvailable ? draftMode : undefined}
         open={newIssue.open}
@@ -927,59 +1148,34 @@ export function TeamIssuesScreen({
         teamName={teamName}
         {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
-        initialStatusId={initialStatusId}
+        initialStatusId={newIssueStatusId ?? initialStatusId}
         labels={dialogLabels}
         members={dialogMembers}
         projects={dialogProjects}
+        // A create is a live write: the dialog offers none while offline.
+        onCreateProject={online && workspace !== null ? creatable.onCreateProject : undefined}
+        onCreateLabel={online && workspace !== null ? creatable.onCreateLabel : undefined}
         error={newIssue.error}
         newId={newLogicalId}
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
-      {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
-        <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
-      ) : null}
-      {peekItem === null ? null : (
-        <IssuePeek
-          key={peekItem.id}
-          workspaceId={workspace?.id ?? null}
-          item={peekItem}
-          lease={leaseChipOf(leases.get(peekItem.id))}
-          statuses={peekStatuses}
-          members={peekMembers}
-          labels={peekLabels}
-          projects={peekProjects}
-          onChange={(patch) => change(peekItem, patch)}
-          onCopyBranch={() => void copyBranch()}
-          moveTargets={moveTargets}
-          onArchive={() => void archivePeeked()}
-          onMove={(toTeamId) => void movePeeked(toTeamId)}
-          autoStart={autoStart}
-          onAutoStartChange={setAutoStart}
-          notice={notice}
-          onClose={() => onPeekChange(null)}
-          onDescriptionLeave={(text) =>
-            setLeftDraft(text === null ? null : { id: peekItem.id, text })
-          }
-          error={writeError}
-          edited={peekEdited}
-          draftMode={draftMode}
-        />
-      )}
-      {draftAvailable ? (
-        <DraftBar
-          draftMode={draftMode}
-          onDraftModeChange={onDraftModeChange}
-          summary={ops.length > 0 ? draftSummary(ops) : null}
-          busy={draftBusy}
-          disabledReason={draftBlockedReason}
-          message={draftMessage}
-          onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
-          onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
-        />
-      ) : null}
     </div>
   );
+}
+
+/**
+ * The shown rows, then the rows this screen created that the replica does not hold yet. `held` is
+ * every row the replica holds, archived ones included: an archived row is held, so it is not
+ * added back.
+ */
+function withCreated<T extends { id: string }>(
+  shown: T[],
+  created: T[],
+  held: readonly { id: string }[],
+): T[] {
+  const known = new Set(held.map((row) => row.id));
+  return [...shown, ...created.filter((row) => !known.has(row.id))];
 }
 
 function scopeIsWarm(scopes: { warm: string[] } | undefined, scopeKey: string): boolean {

@@ -1,21 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { useTranslations } from "@rumik/i18n";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
-import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
+import { useTranslations } from "@rumik/i18n";
+import {
+  useOpenChangeset,
+  useRejected,
+  useReplicaRows,
+  useReplicaScopes,
+  useSyncStatus,
+} from "@rumik/sync-react";
 import {
   AppShell,
   CommandMenu,
   CommandRegistryProvider,
   RumikSidebar,
+  RumikSidebarBody,
+  RumikSidebarFooter,
+  RumikSidebarHeader,
+  RumikSidebarNav,
+  RumikSidebarSearch,
+  RumikMark,
+  RumikSidebarThemeToggle,
   SyncFooter,
-  TeamMark,
+  buildWorkspaceNav,
   isNewIssueKey,
   useCommandRegistry,
   type MenuShortcut,
-  type SidebarSection,
+  type NavResolver,
+  type NavTarget,
 } from "@rumik/web-ui";
-import { AccountMenu } from "@/features/account/account-menu";
+import { openExternalUrl } from "@/lib/open-external-url";
+import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
+import { useSettings } from "@/app/settings-context";
 import { agentsUrlOf, preferencesUrlOf } from "@/features/settings/agents-url";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
@@ -93,7 +109,6 @@ export function DesktopShell() {
 function DesktopShellBody() {
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
-  const t = useTranslations();
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
@@ -219,70 +234,102 @@ function DesktopShellBody() {
       ? String(warmTeams.find((team) => team.id === location.teamId)?.data.key ?? "")
       : undefined;
   const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
-  const sections: SidebarSection[] = [
-    {
-      items: [
-        {
-          label: t("myDay.today"),
-          selected: location?.kind === "my-day" && location.view === "today",
-          onClick: (event) => openPlace(myDay("today"), event),
-          onAuxClick: (event) => openInNewTab(myDay("today"), event),
-        },
-        {
-          label: t("myDay.thisWeek"),
-          selected: location?.kind === "my-day" && location.view === "this-week",
-          onClick: (event) => openPlace(myDay("this-week"), event),
-          onAuxClick: (event) => openInNewTab(myDay("this-week"), event),
-        },
-      ],
+
+  // The sidebar's model: the same builder as the web sidebar, fed with the replica's teams,
+  // open-issue counts and open draft, and the place on screen.
+  const { changeset } = useOpenChangeset();
+  const { settings, setTheme } = useSettings();
+  const openIssues = useMemo(
+    () =>
+      new Map(
+        warmTeams.map((team) => [
+          team.id,
+          countOpen(
+            (issues ?? []).filter((row) => row.scopeKey === `team:${team.id}`),
+            ctx.statusesById,
+          ),
+        ]),
+      ),
+    [warmTeams, issues, ctx],
+  );
+  const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
+    ? changeset.ops[0].targetScopeKey.slice("team:".length)
+    : null;
+  const current: NavTarget | null =
+    location === null
+      ? null
+      : location.kind === "my-day"
+        ? { kind: location.view === "today" ? "today" : "this-week" }
+        : location.kind === "docs"
+          ? location.teamId === undefined
+            ? { kind: "workspace-docs" }
+            : { kind: "team-docs", teamId: location.teamId }
+          : location.kind === "team-issues"
+            ? { kind: "team-issues", teamId: location.teamId }
+            : location.kind === "settings"
+              ? { kind: "settings" }
+              : null;
+  const tSidebar = useTranslations("sidebar");
+  const nav = buildWorkspaceNav({
+    copy: {
+      home: tSidebar("home"),
+      today: tSidebar("today"),
+      thisWeek: tSidebar("thisWeek"),
+      workspaceDocs: tSidebar("workspaceDocs"),
+      agents: tSidebar("agents"),
+      teams: tSidebar("teams"),
+      issues: tSidebar("issues"),
+      docs: tSidebar("docs"),
+      privateDrafts: tSidebar("privateDrafts"),
+      workspace: tSidebar("workspace"),
+      settings: tSidebar("settings"),
+      integrations: tSidebar("integrations"),
+      usageAndQuotas: tSidebar("usageAndQuotas"),
     },
-    {
-      label: "My teams",
-      items: warmTeams.map((team) => {
-        const open = countOpen(
-          (issues ?? []).filter((row) => row.scopeKey === `team:${team.id}`),
-          ctx.statusesById,
-        );
-        return {
-          label: String(team.data.name ?? team.id),
-          icon: <TeamMark teamKey={String(team.data.key ?? "")} open={open > 0} />,
-          count: open,
-          selected: team.id === currentId,
-          onClick: (event) => openPlace(teamLocation(team.id), event),
-          onAuxClick: (event) => openInNewTab(teamLocation(team.id), event),
-        };
-      }),
-    },
-    {
-      items: [
-        {
-          label: "Workspace Docs",
-          selected: location?.kind === "docs" && location.teamId === undefined,
-          onClick: (event) => openPlace(docsPlace(), event),
-          onAuxClick: (event) => openInNewTab(docsPlace(), event),
-        },
-        // A team's Docs is one flat entry per team, as on the web: the explorer shows that team.
-        ...warmTeams.map((team): SidebarSection["items"][number] => ({
-          label: `${String(team.data.key ?? team.id)} Docs`,
-          selected: location?.kind === "docs" && location.teamId === team.id,
-          onClick: (event) => openPlace(docsPlace(team.id), event),
-          onAuxClick: (event) => openInNewTab(docsPlace(team.id), event),
-        })),
-      ],
-    },
-    {
-      // Its own section: the team entries above arrive after the first render, and an item's key
-      // includes its position, so Settings after them would be remounted under a click.
-      items: [
-        {
-          label: t("settings.title"),
-          selected: location?.kind === "settings",
-          onClick: (event) => openPlace({ kind: "settings" }, event),
-          onAuxClick: (event) => openInNewTab({ kind: "settings" }, event),
-        },
-      ],
-    },
-  ];
+    teams: warmTeams.map((team) => ({
+      id: team.id,
+      key: String(team.data.key ?? ""),
+      name: String(team.data.name ?? team.id),
+    })),
+    openIssues,
+    draft:
+      changeset === null || changeset.ops.length === 0 || draftTeamId === null
+        ? null
+        : { id: "open", name: changeset.name, count: changeset.ops.length, teamId: draftTeamId },
+    current,
+    // Settings is this device's and the account's page; the web-only screens are not here.
+    options: { home: false, settings: true, integrations: false, usage: false },
+  });
+
+  // Agents and Preferences are web screens: the desktop opens them in the browser.
+  const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL;
+  const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
+  const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
+  const resolve: NavResolver = (target) => {
+    const at = (place: DesktopLocation) => ({
+      onClick: (event?: MouseEvent) => openPlace(place, event),
+      onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
+    });
+    switch (target.kind) {
+      case "today":
+        return at(myDay("today"));
+      case "this-week":
+        return at(myDay("this-week"));
+      case "workspace-docs":
+        return at(docsPlace());
+      case "team-docs":
+        return at(docsPlace(target.teamId));
+      case "team-issues":
+        return at(teamLocation(target.teamId));
+      case "settings":
+        return at({ kind: "settings" });
+      case "agents":
+        return { onClick: () => openExternalUrl(agentsHref) };
+      default:
+        // Home, Integrations and Usage are web screens the desktop does not list.
+        return {};
+    }
+  };
 
   return (
     <MirrorSyncProvider>
@@ -294,19 +341,34 @@ function DesktopShellBody() {
         // Docs swaps the global sidebar for its own Docs Explorer, which the screen renders.
         sidebar={
           location?.kind === "docs" ? null : (
-            <RumikSidebar
-              workspaceName={
-                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-              }
-              sections={sections}
-              onCompose={openNewIssue}
-              footer={
-                <>
-                  <DesktopSyncFooter />
-                  <AccountMenu />
-                </>
-              }
-            />
+            <RumikSidebar>
+              <RumikSidebarHeader
+                onCompose={openNewIssue}
+                switcher={
+                  <WorkspaceAccountSwitcher
+                    mark={<RumikMark size={18} />}
+                    name={
+                      typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+                    }
+                    preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
+                  />
+                }
+              />
+              <RumikSidebarSearch onOpen={toggleCommandMenu} />
+              <RumikSidebarBody>
+                <RumikSidebarNav sections={nav} resolve={resolve} />
+              </RumikSidebarBody>
+              <RumikSidebarFooter
+                trailing={
+                  <RumikSidebarThemeToggle
+                    theme={settings.theme}
+                    onChange={(next) => void setTheme(next)}
+                  />
+                }
+              >
+                <DesktopSyncFooter />
+              </RumikSidebarFooter>
+            </RumikSidebar>
           )
         }
       >
@@ -434,6 +496,7 @@ function DesktopShellBody() {
                 })
               }
               scroll={scroll}
+              webUrl={webUrl}
               workspace={workspace}
               draftState={draft}
               focusSearch={searchFocusTabId === active.tab.id}

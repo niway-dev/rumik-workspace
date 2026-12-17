@@ -24,6 +24,28 @@ export type BoardCardItem = Omit<IssueItemProps, "onOpen" | "onAuxClick" | "leas
 
 export type BoardColumnData = { status: BoardStatus; items: BoardCardItem[] };
 
+/**
+ * Whether a column is drawn as a strip (no cards, a click expands it). An empty column and a
+ * completed one start as strips; `opened` is the member's choice for this screen session, which
+ * wins over that default in either direction (`undefined`: no choice yet).
+ */
+export function isStripColumn(column: BoardColumnData, opened: boolean | undefined): boolean {
+  if (opened !== undefined) return !opened;
+  return column.items.length === 0 || column.status.category === "completed";
+}
+
+/** The status ids drawn as strips: their cards are not rendered, so keyboard focus and moves skip them. */
+export function stripIds(
+  columns: readonly BoardColumnData[],
+  opened: ReadonlyMap<string, boolean>,
+): ReadonlySet<string> {
+  return new Set(
+    columns
+      .filter((column) => isStripColumn(column, opened.get(column.status.id)))
+      .map((column) => column.status.id),
+  );
+}
+
 /** A resolved move, ready to send as one `updateIssue` patch. */
 export type BoardMove = {
   item: BoardCardItem;
@@ -75,6 +97,7 @@ export function moveLift(
   lift: Lift,
   key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
   manual: boolean,
+  strips: ReadonlySet<string> = new Set(),
 ): Lift {
   const at = columns.findIndex((column) => column.status.id === lift.statusId);
   const sizeOf = (c: number) => withoutCard(columns[c]!.items, lift.id).length;
@@ -83,7 +106,15 @@ export function moveLift(
     const index = Math.max(0, Math.min(sizeOf(at), lift.index + (key === "ArrowUp" ? -1 : 1)));
     return { ...lift, index };
   }
-  const next = Math.max(0, Math.min(columns.length - 1, at + (key === "ArrowLeft" ? -1 : 1)));
+  // A strip has no slots to show, so the arrow passes over it to the next column drawn in full.
+  const step = key === "ArrowLeft" ? -1 : 1;
+  let next = at;
+  for (let c = at + step; c >= 0 && c < columns.length; c += step) {
+    if (!strips.has(columns[c]!.status.id)) {
+      next = c;
+      break;
+    }
+  }
   if (next === at) return lift;
   return { ...lift, statusId: columns[next]!.status.id, index: Math.min(lift.index, sizeOf(next)) };
 }
@@ -93,6 +124,7 @@ export function nextFocus(
   columns: BoardColumnData[],
   id: string,
   key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
+  strips: ReadonlySet<string> = new Set(),
 ): string | null {
   const found = findCard(columns, id);
   if (found === null) return null;
@@ -103,7 +135,8 @@ export function nextFocus(
   const step = key === "ArrowLeft" ? -1 : 1;
   for (let c = found.column + step; c >= 0 && c < columns.length; c += step) {
     const items = columns[c]!.items;
-    if (items.length > 0) return items[Math.min(found.index, items.length - 1)]!.id;
+    if (items.length > 0 && !strips.has(columns[c]!.status.id))
+      return items[Math.min(found.index, items.length - 1)]!.id;
   }
   return null;
 }

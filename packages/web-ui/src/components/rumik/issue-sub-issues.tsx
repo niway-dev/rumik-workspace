@@ -4,7 +4,16 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
 const styles = stylex.create({
-  section: { display: "flex", flexDirection: "column", gap: "4px" },
+  // Divided from the block above, as the design's sections are: a rule and 16px of space.
+  section: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    paddingTop: "16px",
+  },
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
@@ -28,15 +37,14 @@ const styles = stylex.create({
     fontFamily: "inherit",
     fontSize: "13px",
     gap: "8px",
-    minHeight: "26px",
+    minHeight: "22px",
     outline: "none",
-    paddingInline: "6px",
+    paddingInline: 0,
     textAlign: "start",
     width: "100%",
   },
   done: { color: v5.ink3 },
   doneText: { textDecoration: "line-through" },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0 },
   text: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
@@ -44,7 +52,7 @@ export type SubIssue = {
   id: string;
   /** What opens it (`?peek=`): the key, or the id while the issue has no number. */
   token: string | null;
-  /** The shown key; `DRAFT` while the issue has no number. */
+  /** The key, for the caller's own use: the design does not show it on the row. */
   key: string;
   title: string;
   statusName: string;
@@ -59,9 +67,10 @@ export type IssueSubIssuesProps = {
 };
 
 /**
- * The sub-issues of an issue (children by `parentIssueId`): the count of completed ones over the total (`2/4`) in the heading, then one
- * row per child with its status glyph. A completed or canceled child is dimmed and struck through,
- * as in v7. Renders nothing when there are none.
+ * The sub-issues of an issue (children by `parentIssueId`): the heading reads `Sub-issues · 2 of 4`
+ * (completed over total, uppercased by the style), then one row per child with its status glyph and
+ * title, as in the v5 design. A completed or canceled child is dimmed and struck through. Renders
+ * nothing when there are none.
  */
 export function IssueSubIssues({ issues, onOpen }: IssueSubIssuesProps) {
   if (issues.length === 0) return null;
@@ -69,7 +78,7 @@ export function IssueSubIssues({ issues, onOpen }: IssueSubIssuesProps) {
   return (
     <section aria-label="Sub-issues" {...stylex.props(styles.section)}>
       <h2 {...stylex.props(styles.title)}>
-        Sub-issues · {done}/{issues.length}
+        Sub-issues · {done} of {issues.length}
       </h2>
       <ul {...stylex.props(styles.list)}>
         {issues.map((issue) => {
@@ -88,7 +97,6 @@ export function IssueSubIssues({ issues, onOpen }: IssueSubIssuesProps) {
                   label={issue.statusName}
                   specReview={issue.specReview ?? false}
                 />
-                <span {...stylex.props(styles.key)}>{issue.key}</span>
                 <span {...stylex.props(styles.text, closed && styles.doneText)}>{issue.title}</span>
               </button>
             </li>

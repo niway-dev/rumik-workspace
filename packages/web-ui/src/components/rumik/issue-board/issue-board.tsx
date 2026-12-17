@@ -29,6 +29,7 @@ import {
   resolveMove,
   slotText,
   startLift,
+  stripIds,
   withoutCard,
   type BoardCardItem,
   type BoardColumnData,
@@ -175,6 +176,9 @@ export function IssueBoard({
   // replaces its older one; an entry leaves when the rows show it, when its write fails, or after
   // PENDING_MOVE_TIMEOUT_MS so a write that never lands cannot pin a card in a column it is not in.
   const [pending, setPending] = useState<ReadonlyMap<string, BoardMove>>(() => new Map());
+  // The strips the member opened or folded this screen session, by status id; a column not here
+  // starts as its default (see `isStripColumn`).
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const pendingTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const columns = useMemo(
     () => applyPendingMoves(sourceColumns, pending, manual),
@@ -206,10 +210,16 @@ export function IssueBoard({
   }, []);
 
   const allItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
+  const strips = useMemo(() => stripIds(columns, opened), [columns, opened]);
+  // The tab stop is a card on screen: a card in a strip is not rendered, so it cannot take focus.
+  const shownItems = useMemo(
+    () => columns.filter((column) => !strips.has(column.status.id)).flatMap((c) => c.items),
+    [columns, strips],
+  );
   const activeId =
-    rovingId !== null && allItems.some((item) => item.id === rovingId)
+    rovingId !== null && shownItems.some((item) => item.id === rovingId)
       ? rovingId
-      : (allItems.find((item) => !item.draft)?.id ?? allItems[0]?.id ?? null);
+      : (shownItems.find((item) => !item.draft)?.id ?? shownItems[0]?.id ?? null);
 
   const say = useCallback((text: string) => setLive(text), []);
 
@@ -324,7 +334,12 @@ export function IssueBoard({
         const box = el.getBoundingClientRect();
         return box.top + box.height / 2;
       });
-      next = { ...base, statusId: over, index: dropIndexAt(middles, y) };
+      // A column with no card on screen (a strip, or an empty column) takes the card at its end.
+      const others = latest.current.columns
+        .find((column) => column.status.id === over)
+        ?.items.filter((item) => item.id !== press.item.id).length;
+      const index = cardEls.length === 0 ? (others ?? 0) : dropIndexAt(middles, y);
+      next = { ...base, statusId: over, index };
     }
     const nextGhost = {
       x: x - press.offsetX,
@@ -477,7 +492,7 @@ export function IssueBoard({
     if (lift !== null && lift.id === item.id) {
       if (arrow) {
         event.preventDefault();
-        const next = moveLift(columns, lift, key as ArrowKey, manual);
+        const next = moveLift(columns, lift, key as ArrowKey, manual, strips);
         if (next !== lift) {
           setLift(next);
           say(slotText(columns, next, manual, "Moved to"));
@@ -494,7 +509,7 @@ export function IssueBoard({
     }
     if (arrow) {
       event.preventDefault();
-      const id = nextFocus(columns, item.id, key as ArrowKey);
+      const id = nextFocus(columns, item.id, key as ArrowKey, strips);
       if (id !== null) focusCard(id);
     } else if (key === " ") {
       event.preventDefault();
@@ -584,63 +599,72 @@ export function IssueBoard({
         }
         {...stylex.props(styles.board, pointerDrag && styles.dragging)}
       >
-        {columns.map(({ status, items }) => {
+        {columns.map((column) => {
+          const { status, items } = column;
+          const strip = strips.has(status.id);
           const visible = lift === null ? items : withoutCard(items, lift.id);
           const isTarget = lift !== null && lift.statusId === status.id;
           // Hovering a sorted view over the card's own column changes nothing: stay neutral.
           const neutral = isTarget && !manual && lift!.statusId === lift!.fromStatusId;
-          const showLine = isTarget && manual && lift !== null && !(ghost?.outside ?? false);
+          const showLine =
+            isTarget && manual && lift !== null && !(ghost?.outside ?? false) && !strip;
           let slot = 0;
           return (
             <BoardColumn
               key={status.id}
               status={status}
-              count={items.length}
+              count={items.filter((item) => !item.draft).length}
               drafts={items.filter((item) => item.draft).length}
               target={isTarget && !neutral && !(ghost?.outside ?? false)}
               columnRef={(el) => {
                 if (el === null) columnEls.current.delete(status.id);
                 else columnEls.current.set(status.id, el);
               }}
+              strip={strip}
+              onToggle={() => setOpened((now) => new Map(now).set(status.id, strip))}
               onAdd={onAdd === undefined ? undefined : () => onAdd(status.id)}
             >
-              {items.map((item) => {
-                const isLifted = lift !== null && item.id === lift.id;
-                const here = isLifted ? -1 : slot++;
-                return (
-                  <Fragment key={item.id}>
-                    {showLine && here === lift!.index ? <InsertionLine /> : null}
-                    <BoardCard
-                      item={item}
-                      selected={item.id === selectedId}
-                      roving={item.id === activeId}
-                      lifted={isLifted && !pointerDrag}
-                      flash={item.id === flashId}
-                      placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
-                      describedBy={helpId}
-                      onOpen={(event) => {
-                        if (suppressClick.current) return;
-                        onOpen(item, event);
-                      }}
-                      onAuxClick={onAuxClick === undefined ? undefined : (e) => onAuxClick(item, e)}
-                      onPointerDown={(event) => onPointerDown(item, event)}
-                      onKeyDown={(event) => onKeyDown(item, event)}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
-                      }}
-                      onFocus={() => setRovingId(item.id)}
-                      onBlur={() => {
-                        if (lifted === item.id && !pointerDrag) {
-                          setLift(null);
-                          say(`Move cancelled. ${labelOf(item)} stays where it was.`);
-                        }
-                      }}
-                    />
-                  </Fragment>
-                );
-              })}
-              {showLine && lift!.index >= visible.length ? <InsertionLine /> : null}
+              {strip
+                ? null
+                : items.map((item) => {
+                    const isLifted = lift !== null && item.id === lift.id;
+                    const here = isLifted ? -1 : slot++;
+                    return (
+                      <Fragment key={item.id}>
+                        {showLine && here === lift!.index ? <InsertionLine /> : null}
+                        <BoardCard
+                          item={item}
+                          selected={item.id === selectedId}
+                          roving={item.id === activeId}
+                          lifted={isLifted && !pointerDrag}
+                          flash={item.id === flashId}
+                          placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
+                          describedBy={helpId}
+                          onOpen={(event) => {
+                            if (suppressClick.current) return;
+                            onOpen(item, event);
+                          }}
+                          onAuxClick={
+                            onAuxClick === undefined ? undefined : (e) => onAuxClick(item, e)
+                          }
+                          onPointerDown={(event) => onPointerDown(item, event)}
+                          onKeyDown={(event) => onKeyDown(item, event)}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
+                          }}
+                          onFocus={() => setRovingId(item.id)}
+                          onBlur={() => {
+                            if (lifted === item.id && !pointerDrag) {
+                              setLift(null);
+                              say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+                            }
+                          }}
+                        />
+                      </Fragment>
+                    );
+                  })}
+              {strip || !showLine || lift!.index < visible.length ? null : <InsertionLine />}
             </BoardColumn>
           );
         })}

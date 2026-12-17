@@ -48,6 +48,7 @@ export {
   mergeOps,
   openChangesetOf,
   openTokenOf,
+  projectColourOf,
   publishFailureCopy,
 } from "./draft-overlay";
 export type {
@@ -60,6 +61,7 @@ export type {
   MemberRow,
   OpenChangeset,
   Priority as DraftPriority,
+  ProjectRow,
   PublishFailure,
   StatusRow,
 } from "./draft-overlay";
@@ -81,9 +83,16 @@ export {
   useViews,
 } from "./views";
 export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
-export { AGENT_LEASES_EMPTY, useTeamViews, viewRows } from "./team-views";
+export {
+  AGENT_LEASES_EMPTY,
+  listGroupsOf,
+  useTeamViews,
+  viewCountsOf,
+  viewRows,
+} from "./team-views";
 export type {
-  TeamFilterBar,
+  TeamDisplayMenu,
+  TeamFilterMenu,
   TeamViewSwitcher,
   TeamViewsInput,
   TeamViewsState,
@@ -151,3 +160,15 @@ export type {
   SoloMoveResolution,
   SoloMoveTicket,
 } from "./ot/block-move-solo";
+export {
+  LABEL_PALETTE,
+  labelColorAt,
+  useCreatableProjectAndLabel,
+} from "./creatable-project-label";
+export type {
+  CreatableKind,
+  CreatableProjectAndLabel,
+  CreatedRow,
+  CreateAdapter,
+  CreateInput,
+} from "./creatable-project-label";

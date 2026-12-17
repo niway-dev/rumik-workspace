@@ -77,7 +77,10 @@ describe("board drag and drop on the web", () => {
     const store = new MemoryLocalStore();
     await seed(store);
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
-    await moveRight(userEvent.setup(), /NIW-1/);
+    const user = userEvent.setup();
+    // The empty Done column is a strip that arrows skip; expand it so it is a drop target.
+    await user.click(await screen.findByRole("button", { name: "Expand Done" }));
+    await moveRight(user, /NIW-1/);
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const call = writes(engine)[0]!;
@@ -109,7 +112,8 @@ describe("board drag and drop on the web", () => {
     });
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    await user.click(await screen.findByRole("button", { name: "Expand Done" }));
     await moveRight(user, /NIW-1/);
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));

@@ -5,13 +5,16 @@ import {
   columnAt,
   dropIndexAt,
   isMoveSettled,
+  isStripColumn,
   moveLift,
   nextFocus,
   patchOf,
   resolveMove,
   slotText,
   startLift,
+  stripIds,
   type BoardCardItem,
+  type BoardStatus,
   type BoardColumnData,
   type BoardMove,
 } from "./board-model";
@@ -294,5 +297,38 @@ describe("pending moves", () => {
     );
     expect(ids(result, "todo")).toEqual(["a", "c", "d"]);
     expect(ids(result, "done")).toEqual(["b"]);
+  });
+});
+
+describe("strips", () => {
+  const column = (id: string, category: BoardStatus["category"], count: number) => ({
+    status: { id, name: id, category },
+    items: Array.from({ length: count }, (_, index) => ({ id: `${id}-${index}` }) as BoardCardItem),
+  });
+
+  it("starts an empty or a completed column as a strip, and the member's choice wins", () => {
+    expect(isStripColumn(column("todo", "unstarted", 0), undefined)).toBe(true);
+    expect(isStripColumn(column("todo", "unstarted", 2), undefined)).toBe(false);
+    expect(isStripColumn(column("done", "completed", 24), undefined)).toBe(true);
+    expect(isStripColumn(column("done", "completed", 24), true)).toBe(false);
+    expect(isStripColumn(column("todo", "unstarted", 2), false)).toBe(true);
+  });
+
+  it("collects the strips by status id, from the member's choices", () => {
+    const columns = [column("todo", "unstarted", 2), column("done", "completed", 3)];
+    expect([...stripIds(columns, new Map())]).toEqual(["done"]);
+    expect([...stripIds(columns, new Map([["done", true]]))]).toEqual([]);
+  });
+
+  it("passes over a strip with the horizontal arrows", () => {
+    const columns = [
+      column("backlog", "backlog", 1),
+      column("todo", "unstarted", 0),
+      column("done", "completed", 1),
+    ];
+    const lift = startLift(columns, "backlog-0")!;
+    const moved = moveLift(columns, lift, "ArrowRight", true, new Set(["todo"]));
+    expect(moved.statusId).toBe("done");
+    expect(nextFocus(columns, "backlog-0", "ArrowRight", new Set(["todo"]))).toBe("done-0");
   });
 });

@@ -22,7 +22,7 @@ describe("issueActionsDisabledReason", () => {
       "You are not in this team.",
     );
     expect(issueActionsDisabledReason({ ...free, draftMode: true, unsynced: true })).toBe(
-      "Archive and move are live changes. Turn Draft mode off first.",
+      "Archive and move are live changes. Turn off My drafts first.",
     );
     expect(issueActionsDisabledReason({ ...free, unsynced: true })).toBe(
       "This issue is still syncing.",

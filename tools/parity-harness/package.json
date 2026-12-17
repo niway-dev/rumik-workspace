@@ -1,0 +1,34 @@
+{
+  "name": "@rumik/parity-harness",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dev tool: renders the shared web-ui issue screen with the v5 sample data for visual parity checks",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "shoot": "bun shoot.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rumik/sync-react": "workspace:*",
+    "@rumik/tokens": "workspace:*",
+    "@rumik/web-ui": "workspace:*",
+    "@stylexjs/stylex": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/preset-react": "^7.28.5",
+    "@babel/preset-typescript": "^7.28.5",
+    "@stylexjs/babel-plugin": "catalog:",
+    "@stylexjs/postcss-plugin": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "playwright-core": "1.57.0",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-tsconfig-paths": "^5.1.4"
+  }
+}

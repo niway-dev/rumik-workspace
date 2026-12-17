@@ -30,8 +30,35 @@ export * from "./components/markdown-content";
 export { RumikMark } from "./components/rumik/rumik-mark";
 export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { AppShell } from "./components/rumik/app-shell";
-export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
-export type { SidebarSection } from "./components/rumik/sidebar";
+export {
+  RumikSidebar,
+  RumikSidebarBody,
+  RumikSidebarFooter,
+  RumikSidebarHeader,
+  RumikSidebarSearch,
+  RumikSidebarSection,
+  RumikSidebarSwitcher,
+  RumikSidebarThemeToggle,
+} from "./components/rumik/sidebar";
+export type { ThemePreference } from "./components/rumik/sidebar";
+export { RumikSidebarNav } from "./components/rumik/sidebar-nav";
+export type { NavResolver } from "./components/rumik/sidebar-nav";
+export {
+  buildWorkspaceNav,
+  DEFAULT_NAV_COPY,
+  sameTarget,
+  type NavCopy,
+} from "./components/rumik/workspace-nav";
+export type {
+  NavEntry,
+  NavIcon,
+  NavLink,
+  NavSection,
+  NavTarget,
+  NavTeam,
+  NavTeamInput,
+  WorkspaceNavInput,
+} from "./components/rumik/workspace-nav";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
@@ -50,6 +77,8 @@ export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { IssueList } from "./components/rumik/issue-list";
+export type { IssueListGroup, IssueListItem } from "./components/rumik/issue-list";
 export { IssueBoard } from "./components/rumik/issue-board/issue-board";
 export type { IssueBoardProps } from "./components/rumik/issue-board/issue-board";
 export { patchOf } from "./components/rumik/issue-board/board-model";
@@ -137,6 +166,42 @@ export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
 export type { IssuePeekHeaderProps } from "./components/rumik/issue-peek-header";
 export { IssueSubIssues } from "./components/rumik/issue-sub-issues";
 export type { IssueSubIssuesProps, SubIssue } from "./components/rumik/issue-sub-issues";
+export {
+  IssuePeek,
+  IssuePeekActivity,
+  IssuePeekAutoStart,
+  IssuePeekBody,
+  IssuePeekDescription,
+  IssuePeekNote,
+  IssuePeekProperties,
+  IssuePeekSection,
+  IssuePeekTitle,
+} from "./components/rumik/issue-peek/issue-peek";
+export type {
+  IssuePeekActivityRow,
+  IssuePeekField,
+  IssuePeekPropertiesProps,
+} from "./components/rumik/issue-peek/issue-peek";
+export {
+  PEEK_ESTIMATES,
+  PEEK_PRIORITIES,
+  DEFAULT_PEEK_COPY,
+  peekAssigneeOptions,
+  peekEstimateOptions,
+  peekLabelOptions,
+  peekLabelChange,
+  peekLabelValue,
+  peekPriorityOptions,
+  peekProjectOptions,
+  peekStatusOptions,
+} from "./components/rumik/issue-peek/peek-options";
+export type {
+  IssuePeekCopy,
+  PeekLabelRow,
+  PeekMemberRow,
+  PeekProjectRow,
+  PeekStatusRow,
+} from "./components/rumik/issue-peek/peek-options";
 export type {
   IssueActionsMenuLabels,
   IssueActionsMenuProps,
@@ -172,14 +237,36 @@ export type {
 } from "./components/rumik/pull-request-links-section";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
-export { ViewSwitcher } from "./components/rumik/view-switcher";
+export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
 export type {
-  SavedViewSwitcherItem,
-  ViewSwitcherItem,
-  ViewSwitcherProps,
-} from "./components/rumik/view-switcher";
-export { FilterBar } from "./components/rumik/filter-bar";
-export type { FilterBarGroup, FilterBarProps } from "./components/rumik/filter-bar";
+  IssuesScreenContentProps,
+  IssuesScreenHeaderProps,
+  IssuesScreenToolbarProps,
+} from "./components/rumik/issues-screen-layout";
+export { ViewTabs } from "./components/rumik/issues-toolbar/view-tabs";
+export type {
+  ViewTabPreset,
+  ViewTabSaved,
+  ViewTabsProps,
+} from "./components/rumik/issues-toolbar/view-tabs";
+export { ViewActions } from "./components/rumik/issues-toolbar/view-actions";
+export type {
+  ViewActionsProps,
+  ViewActionsView,
+} from "./components/rumik/issues-toolbar/view-actions";
+export { FilterMenu } from "./components/rumik/issues-toolbar/filter-menu";
+export type { FilterMenuProps } from "./components/rumik/issues-toolbar/filter-menu";
+export { ActiveFilterChips } from "./components/rumik/issues-toolbar/active-filter-chips";
+export type { ActiveFilterChipsProps } from "./components/rumik/issues-toolbar/active-filter-chips";
+export { DisplayMenu } from "./components/rumik/issues-toolbar/display-menu";
+export type { DisplayMenuProps } from "./components/rumik/issues-toolbar/display-menu";
+export { LayoutToggle } from "./components/rumik/issues-toolbar/layout-toggle";
+export type { LayoutToggleProps } from "./components/rumik/issues-toolbar/layout-toggle";
+export { DraftsToggle } from "./components/rumik/issues-toolbar/drafts-toggle";
+export type { DraftsToggleProps } from "./components/rumik/issues-toolbar/drafts-toggle";
+export { ScopeChip } from "./components/rumik/issues-toolbar/scope-chip";
+export type { ScopeChipProps } from "./components/rumik/issues-toolbar/scope-chip";
+export type { FilterMenuGroup } from "./components/rumik/issues-toolbar/types";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities

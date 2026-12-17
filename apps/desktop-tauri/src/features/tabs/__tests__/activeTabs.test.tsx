@@ -4,7 +4,13 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { PROFILE, ROWS, renderShell, seedStore } from "@/features/issues/__tests__/harness";
+import {
+  PROFILE,
+  ROWS,
+  renderShell,
+  seedStore,
+  teamIssuesEntry,
+} from "@/features/issues/__tests__/harness";
 import type { DesktopLocation } from "../desktop-location";
 import { clearTabsForProfile, openTabsProfile, tabsStorageKey } from "../tabs-storage";
 
@@ -88,9 +94,7 @@ describe("only the active tab mounts", () => {
     expect(screen.queryByRole("searchbox", { name: "Search issues" })).not.toBeInTheDocument();
     // The sidebar belongs to the shell, so it stays, with no team selected.
     const nav = screen.getByRole("navigation", { name: "Workspace" });
-    expect(within(nav).getByRole("button", { name: /Engineering/ })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(teamIssuesEntry(nav, /Engineering/)).not.toHaveAttribute("aria-current");
   });
 });
 
@@ -106,7 +110,7 @@ describe("tabs are independent", () => {
 
     await send(shell, { type: "activate", tabId: "b" });
     await screen.findByRole("button", { name: "Fix login redirect" });
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument();
     expect(activeLocation(shell)).toEqual(place("t1", null, "list"));
 
@@ -195,7 +199,7 @@ describe("tabs are independent", () => {
     board.scrollLeft = 200;
     fireEvent.scroll(board);
 
-    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(document.body, /Operations/));
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect((await screen.findByRole("region", { name: "Issue board" })).scrollLeft).toBe(0);
     expect(activeLocation(shell)).toMatchObject({ teamId: "t2", layout: "board" });
@@ -237,12 +241,12 @@ describe("tabs are independent", () => {
     const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
     const shell = await renderShell({ store });
     await twoTabs(shell, place("t2"));
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
-    expect(screen.getByRole("switch", { name: "Draft mode" })).toBeChecked();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    expect(screen.getByRole("switch", { name: "My drafts" })).toBeChecked();
 
     await send(shell, { type: "activate", tabId: "b" });
     await screen.findByRole("heading", { name: "Operations" });
-    expect(await screen.findByRole("switch", { name: "Draft mode" })).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "My drafts" })).toBeChecked();
   });
 });
 
@@ -253,7 +257,7 @@ describe("persistence", () => {
     await screen.findByRole("heading", { name: "Engineering" });
     expect(localStorage.getItem(tabsStorageKey(PROFILE))).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(document.body, /Operations/));
     const saved = JSON.parse(localStorage.getItem(tabsStorageKey(PROFILE))!);
     expect(saved.tabs[0].history.at(-1)).toMatchObject({ teamId: "t2" });
     expect(saved.activeTabId).toBe(shell.tabs().state!.activeTabId);
@@ -536,13 +540,10 @@ describe("the sidebar drives the active tab", () => {
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
     expect(shell.tabs().state!.tabs).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(document.body, /Operations/));
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect(shell.tabs().state!.tabs).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Operations/ })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(teamIssuesEntry(document.body, /Operations/)).toHaveAttribute("aria-current", "page");
   });
 
   it("focuses the tab that already shows the team instead of opening a second one", async () => {
@@ -551,7 +552,7 @@ describe("the sidebar drives the active tab", () => {
     await twoTabs(shell, place("t2"));
     const a = firstTab(shell);
 
-    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(document.body, /Operations/));
     await waitFor(() => expect(shell.tabs().state!.activeTabId).toBe("b"));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
     expect(a).not.toBe("b");

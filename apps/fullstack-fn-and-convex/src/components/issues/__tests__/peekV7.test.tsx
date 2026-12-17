@@ -1,9 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_SCOPE, issueRow, renderInSync, row, seedWarmTeam, team } from "./replicaFixtures";
+
+const online = vi.hoisted(() => ({ reachable: true }));
+vi.mock("@/hooks/use-online", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-online")>()),
+  useCanReachServer: () => online.reachable,
+}));
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
@@ -98,7 +104,8 @@ describe("stepping through the peek with J and K", () => {
 describe("Escape in the peek", () => {
   it("closes the peek when nothing else is open", async () => {
     renderInSync(<TeamIssues {...props()} peek="NIW-1" />, await twoIssues());
-    await screen.findByRole("button", { name: "Due date" });
+    // No date is set, so the peek offers Add dates instead of a Dates row: it is open once that shows.
+    await screen.findByRole("button", { name: "Add dates" });
 
     pressOn(document.body, "Escape");
 
@@ -218,6 +225,22 @@ describe("the Estimate picker", () => {
 });
 
 describe("property chips with a value the lists no longer hold", () => {
+  afterEach(() => {
+    online.reachable = true;
+  });
+
+  it("offers no create row for a label while the server cannot be reached", async () => {
+    online.reachable = false;
+    const user = userEvent.setup();
+    renderInSync(<TeamIssues {...props()} peek="NIW-1" />, await twoIssues());
+
+    const labels = await screen.findByRole("combobox", { name: /^Labels:/ });
+    await user.click(labels);
+    await user.type(await screen.findByRole("combobox", { name: /^Search / }), "Fresh");
+
+    expect(screen.queryByRole("option", { name: /Create "Fresh"/ })).not.toBeInTheDocument();
+  });
+
   it("names an archived project and a former member instead of a blank chip", async () => {
     renderInSync(
       <TeamIssues {...props()} peek="NIW-1" />,
@@ -268,7 +291,7 @@ describe("sub-issues", () => {
     renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);
 
     const section = await screen.findByRole("region", { name: "Sub-issues" });
-    expect(within(section).getByText("Sub-issues · 0/1")).toBeVisible();
+    expect(within(section).getByText("Sub-issues · 0 of 1")).toBeVisible();
     expect(within(section).queryByText("Child live title")).toBeNull();
     expect(within(section).queryByText("Not a child")).toBeNull();
 

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -44,9 +45,9 @@ const styles = stylex.create({
     width: "auto",
   },
   triggerSet: { color: v5.ink },
-  // The peek's property button (v7 Pickers `pbtn`): no border, tinted on hover and focus, pulled
-  // left by its padding so the text lines up with the column.
-  triggerProperty: {
+  // The peek's plain value (status, assignee, estimate): no border, tinted on hover and focus,
+  // pulled left by its padding so the text lines up with the column.
+  triggerPlain: {
     backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
     borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
     borderRadius: radii.chip,
@@ -55,13 +56,52 @@ const styles = stylex.create({
     marginInlineStart: "-8px",
     maxWidth: "260px",
   },
+  // The peek's property pill (v5 Main `.chip`): a 22px bordered, tinted chip. The hover keeps the
+  // tint and only draws the border darker, as the design does.
+  triggerPill: {
+    backgroundColor: { ":focus-visible": v5.chip, ":hover": v5.chip, default: v5.chip },
+    borderColor: { ":focus-visible": v5.ink3, ":hover": v5.line2, default: v5.line },
+    borderRadius: "5px",
+    color: v5.ink,
+    height: "22px",
+    maxWidth: "260px",
+    paddingInline: "7px",
+  },
   triggerDisabled: { cursor: "default", opacity: 0.6 },
   empty: { color: v5.ink3 },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
   search: { fontSize: "12.5px" },
   option: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
+  // A square checkbox drawn with spans (no native control), for the multiple picker's rows.
+  checkbox: {
+    alignItems: "center",
+    borderColor: v5.ink3,
+    borderRadius: "3px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ctaInk,
+    display: "inline-flex",
+    flexShrink: 0,
+    fontSize: "9px",
+    height: "12px",
+    justifyContent: "center",
+    width: "12px",
+  },
+  checkboxOn: { backgroundColor: v5.ink, borderColor: v5.ink },
+  createReason: {
+    color: v5.ink3,
+    fontSize: "11px",
+    marginInlineStart: "auto",
+    whiteSpace: "nowrap",
+  },
+  createError: { color: v5.danger, fontSize: "11.5px", paddingBlock: "4px", paddingInline: "8px" },
 });
+
+/** The row that creates the typed name; it is never a real option value. */
+const CREATE_VALUE = "\u0000create";
+const defaultCreateText = (name: string) => `Create "${name}"`;
 
 /** One choice of a chip picker. `value` is unique within the picker; `""` is the "none" choice. */
 export type ChipOption = { value: string; label: string; icon?: ReactNode };
@@ -73,11 +113,21 @@ type Common = {
   /** The search field's placeholder inside the popup. */
   searchPlaceholder?: string;
   /**
-   * `chip` (default) is the bordered chip of the New issue modal; `property` is the borderless
-   * button of the peek's property column.
+   * `chip` (default) is the bordered chip of the New issue modal; `property` is the bordered pill
+   * of the peek's property column (priority, project, labels); `plain` is the borderless button of
+   * the peek's other values (status, assignee, estimate).
    */
-  variant?: "chip" | "property";
+  variant?: "chip" | "property" | "plain";
   disabled?: boolean;
+  /**
+   * Makes the picker creatable: a last row creates the typed name and selects the id that
+   * `onCreate` resolves to. Leave it out and the picker only lists its options.
+   */
+  onCreate?: (name: string) => Promise<string | void>;
+  /** The create row's text for the typed name (`+ Create project "X"`). */
+  createLabel?: (name: string) => string;
+  /** Shown on the create row, which is then disabled (for example "Needs a connection"). */
+  createDisabledReason?: string;
 };
 
 export type ChipPickerProps =
@@ -95,15 +145,55 @@ export type ChipPickerProps =
     });
 
 /**
- * A compact chip that opens a searchable list, for the New issue modal. Built on the vendored
- * Base UI combobox: the chip is the trigger, the search field lives in the popup, arrows move,
- * Enter picks and Esc closes only the popup (the dialog under it stays open).
+ * A compact chip that opens a searchable list, for the New issue modal and the peek. Built on the
+ * vendored Base UI combobox: the chip is the trigger, the search field lives in the popup, arrows
+ * move, Enter picks and Esc closes only the popup (the dialog under it stays open).
+ *
+ * With `onCreate`, a row for a name that matches no option creates it. A multiple picker draws
+ * checkboxes and lists the picked options first.
  */
 export function ChipPicker(props: ChipPickerProps) {
-  const { label, options, searchPlaceholder, variant = "chip", disabled = false } = props;
-  const property = variant === "property";
-  const byValue = new Map(options.map((option) => [option.value, option]));
+  const {
+    label,
+    searchPlaceholder,
+    variant = "chip",
+    disabled = false,
+    onCreate,
+    createLabel = defaultCreateText,
+    createDisabledReason,
+  } = props;
+  // The peek's variants share the text rules: a set value's text, an empty one in muted ink.
+  const inPeek = variant !== "chip";
+  // Options created here stay listed until the caller's `options` carry them too.
+  const [created, setCreated] = useState<ChipOption[]>([]);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  // A create pick closes the popup through Base UI; keep it open so a failure stays visible.
+  const keepOpen = useRef(false);
+
+  const allOptions = [
+    ...props.options,
+    ...created.filter((row) => !props.options.some((option) => option.value === row.value)),
+  ];
+  const byValue = new Map(allOptions.map((option) => [option.value, option]));
   const labelOf = (value: string) => byValue.get(value)?.label ?? value;
+  const selected = new Set(props.multiple ? props.value : [props.value]);
+  // The multiple picker lists its picks first; a single picker keeps the option order.
+  const ordered = props.multiple
+    ? [
+        ...allOptions.filter((option) => selected.has(option.value)),
+        ...allOptions.filter((option) => !selected.has(option.value)),
+      ]
+    : allOptions;
+
+  const name = query.trim();
+  const showCreate =
+    onCreate !== undefined &&
+    name !== "" &&
+    !allOptions.some((option) => option.label.toLowerCase() === name.toLowerCase());
+  const creatable = showCreate && !creating && createDisabledReason === undefined;
 
   let shown: ReactNode;
   let summary: string;
@@ -119,8 +209,8 @@ export function ChipPicker(props: ChipPickerProps) {
           {node}
         </span>
       );
-    // The property button shows the first pick and a count ("sync +1"); the chip, a count only.
-    shown = property ? (
+    // The peek button shows the first pick and a count ("sync +1"); the chip, a count only.
+    shown = inPeek ? (
       <>
         {iconOf(first?.icon)}
         <span {...stylex.props(styles.text, picked.length === 0 && styles.empty)}>
@@ -149,12 +239,44 @@ export function ChipPicker(props: ChipPickerProps) {
             {option.icon}
           </span>
         )}
-        <span {...stylex.props(styles.text, property && props.value === "" && styles.empty)}>
+        <span {...stylex.props(styles.text, inPeek && props.value === "" && styles.empty)}>
           {option?.label ?? ""}
         </span>
       </>
     );
   }
+
+  // Picks an id: appended for a multiple picker, replacing the value for a single one.
+  const select = (id: string) => {
+    if (props.multiple) props.onChange([...props.value, id]);
+    else props.onChange(id);
+  };
+
+  const startCreate = async () => {
+    if (onCreate === undefined || !creatable) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const id = await onCreate(name);
+      if (typeof id === "string") {
+        setCreated((rows) => [
+          ...rows.filter((row) => row.value !== id),
+          { value: id, label: name },
+        ]);
+        select(id);
+      }
+      if (!props.multiple) setOpen(false);
+    } catch (error) {
+      setCreateError(
+        error instanceof Error && error.message !== ""
+          ? error.message
+          : `Could not create "${name}". Try again.`,
+      );
+    } finally {
+      setCreating(false);
+      keepOpen.current = false;
+    }
+  };
 
   const list = (
     <ComboboxContent style={POPUP_STYLE}>
@@ -167,10 +289,30 @@ export function ChipPicker(props: ChipPickerProps) {
       <ComboboxEmpty>No matches</ComboboxEmpty>
       <ComboboxList>
         {(value: string) => {
+          if (value === CREATE_VALUE) {
+            return (
+              <ComboboxItem key={CREATE_VALUE} value={CREATE_VALUE} disabled={!creatable}>
+                <span {...stylex.props(styles.option)}>
+                  <span {...stylex.props(styles.text)}>
+                    {creating ? `Creating "${name}"…` : createLabel(name)}
+                  </span>
+                  {createDisabledReason === undefined ? null : (
+                    <span {...stylex.props(styles.createReason)}>{createDisabledReason}</span>
+                  )}
+                </span>
+              </ComboboxItem>
+            );
+          }
           const option = byValue.get(value);
+          const picked = selected.has(value);
           return (
-            <ComboboxItem key={value} value={value}>
+            <ComboboxItem key={value} value={value} checkIndicator={!props.multiple}>
               <span {...stylex.props(styles.option)}>
+                {props.multiple ? (
+                  <span aria-hidden {...stylex.props(styles.checkbox, picked && styles.checkboxOn)}>
+                    {picked ? "✓" : null}
+                  </span>
+                ) : null}
                 {option?.icon === undefined ? null : (
                   <span aria-hidden {...stylex.props(styles.icon)}>
                     {option.icon}
@@ -182,6 +324,11 @@ export function ChipPicker(props: ChipPickerProps) {
           );
         }}
       </ComboboxList>
+      {createError === null ? null : (
+        <div role="alert" {...stylex.props(styles.createError)}>
+          {createError}
+        </div>
+      )}
     </ComboboxContent>
   );
 
@@ -194,7 +341,8 @@ export function ChipPicker(props: ChipPickerProps) {
         [
           styles.trigger,
           isSet && styles.triggerSet,
-          property && styles.triggerProperty,
+          variant === "property" && styles.triggerPill,
+          variant === "plain" && styles.triggerPlain,
           disabled && styles.triggerDisabled,
         ] as never
       }
@@ -203,7 +351,24 @@ export function ChipPicker(props: ChipPickerProps) {
     </ComboboxTrigger>
   );
 
-  const items = options.map((option) => option.value);
+  // The create row is the last item; it is listed only while the typed name is new.
+  const items = [...ordered.map((option) => option.value), ...(showCreate ? [CREATE_VALUE] : [])];
+  const itemToStringLabel = (value: string) =>
+    value === CREATE_VALUE ? createLabel(name) : labelOf(value);
+  const onInputValueChange = (value: string) => {
+    setQuery(value);
+    setCreateError(null);
+  };
+  const onOpenChange = (next: boolean) => {
+    // The create pick closes the popup through Base UI; keep it open for the in-flight create.
+    if (!next && keepOpen.current) return;
+    setOpen(next);
+  };
+  const onCreatePick = () => {
+    keepOpen.current = true;
+    void startCreate();
+  };
+
   if (props.multiple) {
     return (
       <Combobox
@@ -211,9 +376,19 @@ export function ChipPicker(props: ChipPickerProps) {
         autoHighlight
         disabled={disabled}
         items={items}
+        open={open}
+        onOpenChange={onOpenChange}
         value={props.value}
-        itemToStringLabel={labelOf}
-        onValueChange={(next) => props.onChange((next as string[] | null) ?? [])}
+        itemToStringLabel={itemToStringLabel}
+        onInputValueChange={onInputValueChange}
+        onValueChange={(next) => {
+          const values = (next as string[] | null) ?? [];
+          if (values.includes(CREATE_VALUE)) {
+            onCreatePick();
+            return;
+          }
+          props.onChange(values);
+        }}
       >
         {trigger}
         {list}
@@ -226,9 +401,16 @@ export function ChipPicker(props: ChipPickerProps) {
       autoHighlight
       disabled={disabled}
       items={items}
+      open={open}
+      onOpenChange={onOpenChange}
       value={props.value}
-      itemToStringLabel={labelOf}
+      itemToStringLabel={itemToStringLabel}
+      onInputValueChange={onInputValueChange}
       onValueChange={(next) => {
+        if (next === CREATE_VALUE) {
+          onCreatePick();
+          return;
+        }
         // A click on the picked item again would clear it: a single picker always keeps a value.
         if (typeof next === "string") props.onChange(next);
       }}

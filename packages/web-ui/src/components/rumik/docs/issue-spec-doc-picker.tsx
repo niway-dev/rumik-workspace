@@ -41,7 +41,7 @@ export function IssueSpecDocPicker({
   return (
     <div {...stylex.props(styles.field)}>
       <ChipPicker
-        variant="property"
+        variant="plain"
         label="Spec doc"
         searchPlaceholder="Link a spec…"
         options={options}

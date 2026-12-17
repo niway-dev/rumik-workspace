@@ -1,0 +1,21 @@
+/* Same order as apps/desktop-tauri: desktop tokens, then the web-ui sheet, then StyleX atoms. */
+@import "@rumik/tokens/css/desktop";
+@import "@rumik/web-ui/styles.css";
+
+@layer reset {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+}
+
+@stylex;

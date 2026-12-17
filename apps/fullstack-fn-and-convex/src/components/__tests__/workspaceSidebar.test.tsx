@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -112,12 +112,15 @@ describe("workspace sidebar private drafts (AC16)", () => {
 });
 
 describe("workspace sidebar docs entries (AC9)", () => {
-  it("adds Workspace Docs once and a flat Docs row under each team", async () => {
+  it("adds Workspace Docs once and a Docs row under each team, shown when the team opens", async () => {
     renderInSync(<WorkspaceSidebar {...props} />, await seed([]));
 
     expect(await screen.findByText("Workspace Docs")).toBeInTheDocument();
-    expect(screen.getAllByText("Docs")).toHaveLength(1);
     expect(screen.getAllByText("Workspace Docs")).toHaveLength(1);
+    expect(screen.queryByText("Docs")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Core" }));
+    expect(screen.getAllByText("Docs")).toHaveLength(1);
   });
 });
 

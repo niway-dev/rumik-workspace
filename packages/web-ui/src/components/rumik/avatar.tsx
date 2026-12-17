@@ -14,10 +14,10 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "9.5px",
-    height: "22px",
+    fontSize: "9px",
+    height: "18px",
     justifyContent: "center",
-    width: "22px",
+    width: "18px",
   },
   unassigned: { borderStyle: "dashed", borderColor: v5.line2 },
   plus: { stroke: v5.ink3 },
@@ -32,12 +32,12 @@ export function initialsOf(name: string): string {
 
 export type AvatarProps = { name: string | null };
 
-/** A 22px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
+/** An 18px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
 export function Avatar({ name }: AvatarProps) {
   if (name === null) {
     return (
       <span role="img" aria-label="Unassigned" {...stylex.props(styles.avatar, styles.unassigned)}>
-        <svg width={10} height={10} viewBox="0 0 16 16" aria-hidden fill="none">
+        <svg width={9} height={9} viewBox="0 0 16 16" aria-hidden fill="none">
           <path
             d="M8 3.5v9 M3.5 8h9"
             strokeWidth="1.6"

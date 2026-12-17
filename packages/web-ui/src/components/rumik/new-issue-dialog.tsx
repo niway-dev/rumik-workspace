@@ -195,6 +195,10 @@ export type NewIssueDialogProps = {
   members: NewIssueMember[];
   /** The team's projects; the dialog shows a Project chip only when this is non-empty. */
   projects?: NewIssueProject[];
+  /** Creates a project in the team and resolves to its id; the Project chip then offers it. */
+  onCreateProject?: (name: string) => Promise<string>;
+  /** Creates a label in the team and resolves to its id; the Labels chip then offers it. */
+  onCreateLabel?: (name: string) => Promise<string>;
   /**
    * The page's draft switch: when set, the dialog shows `Save to private draft` starting at this
    * value. Leave it out where there are no private drafts (the desktop today).
@@ -256,6 +260,8 @@ function NewIssueContent({
   labels,
   members,
   projects,
+  onCreateProject,
+  onCreateLabel,
   draftMode,
   imageUploads,
   error,
@@ -504,16 +510,18 @@ function NewIssueContent({
             onChange={setAssignee}
             searchPlaceholder="Assign to…"
           />
-          {projects !== undefined && projects.length > 0 ? (
+          {(projects !== undefined && projects.length > 0) || onCreateProject !== undefined ? (
             <ChipPicker
               label="Project"
               options={projectOptions}
               value={projectId}
               onChange={setProjectId}
               searchPlaceholder="Add to project…"
+              onCreate={onCreateProject}
+              createLabel={(name) => `+ Create project "${name}"`}
             />
           ) : null}
-          {labels.length > 0 ? (
+          {labels.length > 0 || onCreateLabel !== undefined ? (
             <ChipPicker
               multiple
               label="Labels"
@@ -522,6 +530,8 @@ function NewIssueContent({
               value={labelIds}
               onChange={setLabelIds}
               searchPlaceholder="Add labels…"
+              onCreate={onCreateLabel}
+              createLabel={(name) => `+ Create label "${name}"`}
             />
           ) : null}
           <DropdownMenu>

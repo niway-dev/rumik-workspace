@@ -133,6 +133,9 @@ function CardFace({
       createdAt={enters ? item.createdAt : undefined}
       selected={selected}
       lease={item.lease}
+      project={item.project}
+      parentName={item.parentName}
+      subIssues={item.subIssues}
       focusable={false}
       onOpen={onOpen}
       onAuxClick={onAuxClick}

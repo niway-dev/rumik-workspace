@@ -86,7 +86,7 @@ describe("date fields in the desktop peek (AC25)", () => {
       ],
     });
     const { engine } = await renderShell({ store });
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const peek = await openPeek(user, "Write the docs");
 
     pickDay(peek, "Due date", /December 22nd, 2026/);

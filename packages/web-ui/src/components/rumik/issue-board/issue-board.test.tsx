@@ -188,6 +188,7 @@ describe("IssueBoard keyboard", () => {
     const user = userEvent.setup();
     const columns = makeColumns({ done: [card("d", "done", "a0"), card("e", "done", "a1")] });
     const { onMove } = setup({}, columns);
+    await user.click(screen.getByRole("button", { name: "Expand Done" }));
     cardEl("a").focus();
     await user.keyboard(" ");
     expect(screen.getByRole("status")).toHaveTextContent(/Picked up A\. Backlog, position 1 of 1/);
@@ -207,6 +208,7 @@ describe("IssueBoard keyboard", () => {
   it("cancels a lift with Escape and sends no write", async () => {
     const user = userEvent.setup();
     const { onMove } = setup();
+    await user.click(screen.getByRole("button", { name: "Expand Done" }));
     cardEl("b").focus();
     await user.keyboard(" {ArrowRight} ");
     expect(onMove).toHaveBeenCalledTimes(1);
@@ -531,6 +533,7 @@ describe("IssueBoard finished drop", () => {
     const writes: Array<(error: Error) => void> = [];
     const onMove = vi.fn(() => new Promise<void>((_, reject) => writes.push(reject)));
     render(view(makeColumns(), onMove));
+    await user.click(screen.getByRole("button", { name: "Expand Done" }));
     cardEl("a").focus();
     await user.keyboard(" {ArrowRight} ");
     cardEl("a").focus();
@@ -561,5 +564,100 @@ describe("IssueBoard finished drop", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("IssueBoard column count", () => {
+  it("counts issues without draft creates, and shows the drafts apart as '+N draft'", () => {
+    const draft = card("x", "todo", "", { draft: true, issueKey: null });
+    setup({}, makeColumns({ todo: [card("b", "todo", "a0"), card("c", "todo", "a1"), draft] }));
+    const todo = screen.getByRole("region", { name: "Todo" });
+    expect(within(todo).getByText("2")).toBeInTheDocument();
+    expect(within(todo).queryByText("3")).toBeNull();
+    expect(within(todo).getByText("+1 draft")).toBeInTheDocument();
+  });
+});
+
+describe("IssueBoard strips", () => {
+  it("draws an empty column and a completed one as strips, with a + that adds to that status", async () => {
+    const onAdd = vi.fn();
+    setup({ onAdd }, makeColumns({ done: [card("d", "done", "a0")] }));
+    expect(screen.getByRole("button", { name: "Expand Done" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(cardEl("d")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add issue to Done" }));
+    expect(onAdd).toHaveBeenCalledWith("done");
+  });
+
+  it("expands a strip on click, and collapses the column again from its chevron", async () => {
+    setup({}, makeColumns({ done: [card("d", "done", "a0")] }));
+    await userEvent.click(screen.getByRole("button", { name: "Expand Done" }));
+    expect(cardEl("d")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
+    expect(cardEl("d")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Done" })).toBeInTheDocument();
+  });
+
+  it("collapses a non-empty open column to a rail from its chevron, and expands it again", async () => {
+    setup({}, makeColumns());
+    expect(cardEl("b")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Todo" }));
+    expect(cardEl("b")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Todo" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Expand Todo" }));
+    expect(cardEl("b")).not.toBeNull();
+    expect(cardEl("c")).not.toBeNull();
+  });
+
+  it("keeps a strip a drop target: a card dropped on it lands at the end of that column", () => {
+    const { onMove } = setup({}, makeColumns({ done: [card("d", "done", "a0")] }));
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 500, 100);
+    pointer("pointerMove", 500, 105);
+    pointer("pointerUp", 500, 105);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove.mock.calls[0]![0]).toMatchObject({
+      statusId: "done",
+      fromStatusId: "backlog",
+      position: 2,
+      total: 2,
+    });
+  });
+
+  it("passes over a strip with the arrow keys, so a card is never lifted into a hidden column", async () => {
+    const { onMove } = setup();
+    cardEl("c").focus();
+    await userEvent.keyboard(" {ArrowRight} ");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+});
+
+describe("IssueBoard column header", () => {
+  it("adds an issue to its status from the + at the right of an open column", async () => {
+    const onAdd = vi.fn();
+    setup({ onAdd });
+    await userEvent.click(screen.getByRole("button", { name: "Add issue to Todo" }));
+    expect(onAdd).toHaveBeenCalledWith("todo");
+  });
+
+  it("collapses an open column from its title, which is the one collapse control", async () => {
+    setup({}, makeColumns());
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Todo" }));
+    expect(cardEl("b")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Todo" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("marks the peeked card as selected", () => {
+    setup({ selectedId: "b" });
+    expect(cardEl("b").querySelector('[aria-current="true"]')).not.toBeNull();
+    expect(cardEl("c").querySelector('[aria-current="true"]')).toBeNull();
   });
 });

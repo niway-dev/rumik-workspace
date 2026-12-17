@@ -1,7 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROWS, WORKSPACE_ID, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
+import {
+  ROWS,
+  WORKSPACE_ID,
+  headerNewIssueButton,
+  renderShell,
+  row,
+  seedStore,
+  teamIssuesEntry,
+} from "./harness";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 
 // jsdom lacks two pointer APIs the menu primitive calls when it opens.
@@ -64,7 +72,7 @@ describe("the board and the keys", () => {
     const user = userEvent.setup();
     const shell = await renderShell();
     await issueButton("Fix login redirect");
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
 
     await user.keyboard("b");
     const todo = await screen.findByRole("region", { name: "Todo" });
@@ -75,7 +83,7 @@ describe("the board and the keys", () => {
     expect(layoutOf(shell)).toBe("board");
 
     await user.keyboard("l");
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Todo" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Issue board" })).toBeNull());
     expect(layoutOf(shell)).toBe("list");
   });
 
@@ -87,7 +95,7 @@ describe("the board and the keys", () => {
     await user.click(screen.getByRole("searchbox", { name: "Search issues" }));
     await user.keyboard("b");
 
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(layoutOf(shell)).toBe("list");
   });
 
@@ -97,11 +105,11 @@ describe("the board and the keys", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
-    const menu = await screen.findByRole("menu");
-    await user.keyboard("b");
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
+    const menu = await screen.findByRole("listbox");
     // A key that reaches the window from inside the menu (type-ahead) is the menu's.
-    fireEvent.keyDown(within(menu).getAllByRole("menuitem")[0]!, { key: "b" });
+    fireEvent.keyDown(within(menu).getAllByRole("option")[0]!, { key: "b" });
+    await user.keyboard("b");
     expect(layoutOf(view)).toBe("list");
     await user.keyboard("{Escape}");
 
@@ -118,7 +126,7 @@ describe("the board and the keys", () => {
     localStorage.setItem("rumik.desktop.view", "kanban");
     await renderShell();
     await issueButton("Fix login redirect");
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "false");
   });
@@ -130,8 +138,8 @@ describe("the sidebar and the team", () => {
 
     const nav = await screen.findByRole("navigation", { name: "Workspace" });
     expect(within(nav).getByText("Acme")).toBeInTheDocument();
-    const eng = within(nav).getByRole("button", { name: /Engineering/ });
-    const ops = within(nav).getByRole("button", { name: /Operations/ });
+    const eng = teamIssuesEntry(nav, /Engineering/);
+    const ops = teamIssuesEntry(nav, /Operations/);
     // Open: unstarted or started, not archived. Engineering has 3, Operations 1.
     expect(eng).toHaveTextContent("3");
     expect(ops).toHaveTextContent("1");
@@ -146,7 +154,7 @@ describe("the sidebar and the team", () => {
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     await issueButton("Rotate login keys");
 
-    await user.click(screen.getByRole("button", { name: /Engineering/ }));
+    await user.click(teamIssuesEntry(document.body, /Engineering/));
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
     // The selection is the active tab's place; the legacy key is only read, never written.
     expect(shell.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
@@ -201,8 +209,8 @@ describe("the sidebar and the team", () => {
     await store.applyBatch({ upserts: [], deletes: [{ table: "workspaces", id: WORKSPACE_ID }] });
     await refresh();
 
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "Urgent" }));
 
     expect(engine.write).not.toHaveBeenCalled();
     // Not a failed save either: there was nothing to send.
@@ -257,8 +265,8 @@ describe("the peek", () => {
 
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     expect(within(peek).getByText("RUM-8")).toBeInTheDocument();
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
+    await user.click(await screen.findByRole("option", { name: "In Progress" }));
 
     // No server answered: the fake engine's `write` only stored the optimistic row.
     expect(engine.write).toHaveBeenCalledTimes(1);
@@ -271,7 +279,7 @@ describe("the peek", () => {
     );
     expect((await store.getRow("issues", "i2"))?.data.statusId).toBe("s-doing");
     await waitFor(() =>
-      expect(within(peek).getByRole("button", { name: /^Status:/ })).toHaveTextContent(
+      expect(within(peek).getByRole("combobox", { name: /^Status:/ })).toHaveTextContent(
         "In Progress",
       ),
     );
@@ -296,9 +304,9 @@ describe("the peek", () => {
     await user.click(await issueButton("Write the docs"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
 
-    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    const items = (await screen.findAllByRole("option")).map((item) => item.textContent);
     expect(items).toEqual(["In Review", "In Progress", "Todo", "Done"]);
   });
 
@@ -308,12 +316,12 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
-    const menu = await screen.findByRole("menu");
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
+    const menu = await screen.findByRole("listbox");
     // A real menu holds the focus; jsdom leaves it on the trigger, so move it as the browser does.
-    within(menu).getAllByRole("menuitem")[0]!.focus();
+    within(menu).getAllByRole("option")[0]!.focus();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
     expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
 
     within(peek).getByRole("button", { name: "Close peek" }).focus();
@@ -328,8 +336,8 @@ describe("the peek", () => {
     await user.click(await issueButton("Write the docs"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "Urgent" }));
 
     expect(await within(peek).findByRole("alert")).toHaveTextContent("Could not save the change.");
   });
@@ -361,8 +369,8 @@ describe("the peek", () => {
     await user.click(await issueButton("Write the docs"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Done" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
+    await user.click(await screen.findByRole("option", { name: "Done" }));
 
     await waitFor(async () =>
       expect(typeof (await store.getRow("issues", "i2"))?.data.completedAt).toBe("number"),
@@ -375,8 +383,8 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "Urgent" }));
 
     expect(engine.write).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -392,8 +400,8 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Status:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "In Progress" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Status:/ }));
+    await user.click(await screen.findByRole("option", { name: "In Progress" }));
 
     expect(engine.write).not.toHaveBeenCalled();
   });
@@ -404,8 +412,8 @@ describe("the peek", () => {
     await user.click(await issueButton("Fix login redirect"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
 
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "High" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
 
     expect(engine.write).not.toHaveBeenCalled();
   });
@@ -477,7 +485,9 @@ describe("the peek and access", () => {
     const user = userEvent.setup();
     const store = await seedStore();
     const view = await renderShell({ store });
-    await user.click(await screen.findByRole("button", { name: /Operations/ }));
+    await user.click(
+      teamIssuesEntry(await screen.findByRole("navigation", { name: "Workspace" }), /Operations/),
+    );
     await user.click(await issueButton("Rotate login keys"));
     await screen.findByRole("complementary", { name: "Issue peek" });
 
