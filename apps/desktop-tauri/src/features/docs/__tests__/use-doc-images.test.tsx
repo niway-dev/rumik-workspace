@@ -27,7 +27,12 @@ describe("useDocImageUpload (desktop)", () => {
     await expect(result.current(file, "d1")).resolves.toBe("a1");
     const target = { workspaceId: "ws1", rootKind: "doc", rootId: "d1" };
     expect(getFunctionName(mutation.mock.calls[0]![0])).toBe("attachments:generateUploadUrl");
-    expect(mutation.mock.calls[0]![1]).toEqual(target);
+    expect(mutation.mock.calls[0]![1]).toEqual({
+      ...target,
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+    });
     expect(getFunctionName(action.mock.calls[0]![0])).toBe("attachments:finalize");
     expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
   });

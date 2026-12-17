@@ -343,7 +343,14 @@ describe("images in the desktop doc editor", () => {
       ([r]) => getFunctionName(r as never) === getFunctionName(api.attachments.generateUploadUrl),
     ) as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe("attachments:generateUploadUrl");
-    expect(args).toEqual({ workspaceId: WORKSPACE_ID, rootKind: "doc", rootId: "d1" });
+    expect(args).toEqual({
+      workspaceId: WORKSPACE_ID,
+      rootKind: "doc",
+      rootId: "d1",
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+    });
 
     await act(async () => view.setStatus({ state: "offline" }));
     await waitFor(() =>

@@ -31,7 +31,12 @@ describe("useImageUpload (web)", () => {
   it("asks for a URL, posts the bytes, then finalizes against the issue's team (AC16)", async () => {
     const { result } = renderHook(() => useImageUpload("ws1", "t1"));
     await expect(result.current(file, "i1")).resolves.toBe("a1");
-    expect(generateUploadUrl).toHaveBeenCalledWith(target);
+    expect(generateUploadUrl).toHaveBeenCalledWith({
+      ...target,
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+    });
     expect(fetch).toHaveBeenCalledWith(
       "https://up.test/u",
       expect.objectContaining({ method: "POST", body: file }),
