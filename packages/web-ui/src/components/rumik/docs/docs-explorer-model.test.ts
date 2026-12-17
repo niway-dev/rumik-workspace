@@ -58,4 +58,10 @@ describe("docsBreadcrumb", () => {
       "Knowledge bank",
     ]);
   });
+
+  it("ends with the open doc's label when the explorer does not list it", () => {
+    expect(
+      docsBreadcrumb({ root: "RMK", tab: "editor", doc: null, openDocLabel: "Untitled" }),
+    ).toEqual(["RMK", "Docs", "Untitled"]);
+  });
 });

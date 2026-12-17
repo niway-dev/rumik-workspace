@@ -29,15 +29,18 @@ export function locateDoc(sections: DocsExplorerSectionView[], docId: string): L
 
 /**
  * The header breadcrumb: `team / Docs / folder / key` for an open doc, `team / Docs / Knowledge
- * bank` on the table, `team / Docs` otherwise. `root` is the team key, or `Workspace`.
+ * bank` on the table, `team / Docs` otherwise. `root` is the team key, or `Workspace`. An open doc
+ * the explorer does not list (or not yet) ends the trail with `openDocLabel`.
  */
 export function docsBreadcrumb(input: {
   root: string;
   tab: "editor" | "table";
   doc: LocatedDoc | null;
+  openDocLabel?: string;
 }): string[] {
   const base = [input.root, "Docs"];
   if (input.tab === "table") return [...base, "Knowledge bank"];
-  if (input.doc === null) return base;
+  if (input.doc === null)
+    return input.openDocLabel === undefined ? base : [...base, input.openDocLabel];
   return [...base, ...input.doc.folders, input.doc.key];
 }

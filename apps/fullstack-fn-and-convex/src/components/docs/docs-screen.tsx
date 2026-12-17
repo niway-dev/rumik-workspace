@@ -272,6 +272,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       doc && explorer.state === "ready"
         ? locateDoc(explorer.sections as DocsExplorerSectionView[], doc.id)
         : null,
+    ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
   });
 
   return (

@@ -41,7 +41,7 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               // Esc is the dialog's own close; Enter must not also submit an enclosing form.
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 confirm();
               }

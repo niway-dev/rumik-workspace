@@ -205,12 +205,12 @@ export function DocInspectorDrawer({
   linkedIssues,
   onOpenIssue,
 }: DocInspectorDrawerProps) {
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
+    if (copy === "idle") return;
+    const timer = setTimeout(() => setCopy("idle"), 1500);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [copy]);
   const copyText = mirror?.copyText ?? mirror?.path;
 
   return (
@@ -332,11 +332,14 @@ export function DocInspectorDrawer({
               type="button"
               {...stylex.props(styles.copy)}
               onClick={() => {
-                void navigator.clipboard?.writeText(copyText).then(() => setCopied(true));
+                void navigator.clipboard?.writeText(copyText).then(
+                  () => setCopy("copied"),
+                  () => setCopy("failed"),
+                );
               }}
             >
-              {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
-              {copied ? "Copied" : "Copy path"}
+              {copy === "copied" ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+              {copy === "copied" ? "Copied" : copy === "failed" ? "Copy failed" : "Copy path"}
             </button>
           )}
         </section>
