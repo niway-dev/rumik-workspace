@@ -9,6 +9,7 @@ import { emitMeterTag } from "./metering";
 import {
   errorResponse,
   okResponse,
+  MAX_AGENT_BODY_BYTES,
   MAX_AGENT_DOC_BODY_BYTES,
   parseAgentRequest,
   rateLimitedResponse,
@@ -20,9 +21,52 @@ export type AgentRouteScopeSpec = AgentRouteScope | readonly Exclude<AgentRouteS
 type QueryRef = FunctionReference<"query", "internal", any, AgentReadEnvelope>;
 type MutationRef = FunctionReference<"mutation", "internal">;
 
+/** One argument of a route, as `agent.catalog` shows it. `type` is a short human-readable form. */
+export type AgentRouteArg = {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+};
+
+const required = (name: string, type: string, description: string): AgentRouteArg => ({
+  name,
+  type,
+  required: true,
+  description,
+});
+const optional = (name: string, type: string, description: string): AgentRouteArg => ({
+  name,
+  type,
+  required: false,
+  description,
+});
+
+const OPERATION_ID = required(
+  "operationId",
+  "string (UUIDv7)",
+  "You generate it; a retry with the same id returns the first result",
+);
+const BODY_OPERATION_ID =
+  "A second UUIDv7, different from operationId, so the body write replays on its own";
+const LEASE_TOKEN = required(
+  "leaseToken",
+  "string (32+ chars)",
+  "Secret you generate for the lease; only its hash is stored",
+);
+const TEAM_KEY = required("teamKey", "string", "Team key such as RMK");
+const ISSUE_KEY = required("key", "string", "Issue key such as RMK-12");
+const DOC_KEY = required("key", "string", "Document key such as DOC-3");
+const PAGE_CURSOR = optional("cursor", "string", "nextCursor of the previous page");
+const PAGE_LIMIT = optional("limit", "integer 1-100", "Page size, 50 by default");
+
 export type AgentRouteDef = {
   /** `<noun>.<verb>`: the path is `/agent/v1/<name>`. */
   name: string;
+  /** One sentence for `agent.catalog`: what the route does. */
+  summary: string;
+  /** The arguments the route takes, for `agent.catalog`. The handler's validator stays the authority. */
+  args: readonly AgentRouteArg[];
   /** The key scope (or any of several) the route needs (`any`: every valid key). The single source of that fact. */
   scope: AgentRouteScopeSpec;
   /** The request body cap in bytes; 64 KiB when absent (the doc routes carry whole bodies). */
@@ -42,14 +86,46 @@ export type AgentRouteDef = {
 export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "agent.whoami",
+    summary:
+      "Who the key is: agent, delegator, workspace, scopes and teams; optionally every team's statuses, labels and projects in one call.",
+    args: [
+      optional(
+        "includeContext",
+        "boolean",
+        "true adds context (statuses, labels, projects per team); needs the read scope",
+      ),
+    ],
     kind: "read",
     scope: "any",
     handler: internal.agentApi.whoami,
     handlerName: "agentApi:whoami",
+    models: ["model/access:requireKeyScope", "model/agentTracker:listContextForAgent"],
+  },
+  {
+    name: "agent.catalog",
+    summary:
+      "Every route with its summary, arguments, body cap and whether this key's scopes can call it.",
+    args: [],
+    kind: "read",
+    scope: "any",
+    handler: internal.agentApi.catalog,
+    handlerName: "agentApi:catalog",
     models: [],
   },
   {
     name: "issues.list",
+    summary: "A page of a team's live issues in sort-key order.",
+    args: [
+      TEAM_KEY,
+      optional(
+        "statusCategory",
+        "backlog | unstarted | started | review | completed | canceled",
+        "Only issues whose status is in this category",
+      ),
+      optional("text", "string (1-200)", "Title contains this text, or the issue key equals it"),
+      PAGE_CURSOR,
+      PAGE_LIMIT,
+    ],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.issuesList,
@@ -62,6 +138,9 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "issues.get",
+    summary:
+      "One issue with its lease holder, description (ProseMirror JSON with bodyRev) and branch name.",
+    args: [ISSUE_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.issuesGet,
@@ -70,6 +149,20 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "issues.start",
+    summary:
+      "Claims the issue's lease, assigns the delegator if nobody is, moves it to started and returns its branch name.",
+    args: [
+      ISSUE_KEY,
+      OPERATION_ID,
+      LEASE_TOKEN,
+      optional("ttlMinutes", "integer 1-60", "Lease length, 15 by default"),
+      optional("runUrl", "string (https URL)", "Link to the agent run, shown on the lease chip"),
+      optional(
+        "typeOverride",
+        "string",
+        "Branch type prefix instead of the one derived from labels",
+      ),
+    ],
     kind: "write",
     scope: "lease",
     handler: internal.agentApi.issuesStart,
@@ -82,8 +175,38 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "issues.create",
+    summary:
+      "Creates a live issue with the publish scope, else a private draft in the delegator's scope.",
+    args: [
+      OPERATION_ID,
+      required("issueId", "string (UUIDv7)", "Id of the new issue; you generate it"),
+      TEAM_KEY,
+      required("title", "string", "Issue title"),
+      optional("statusId", "string", "Defaults to the team's default status"),
+      optional("priority", "integer 0-4", "0 is no priority"),
+      optional("labelIds", "string[]", "Label ids of the team or the workspace"),
+      optional("assigneeMemberId", "string", "Member id"),
+      optional("projectId", "string", "Project id"),
+      optional("parentIssueId", "string", "Parent issue id"),
+      optional("estimate", "integer >= 0", "Estimate"),
+      optional("startDate", "string (YYYY-MM-DD)", "Start date"),
+      optional("dueDate", "string (YYYY-MM-DD)", "Due date"),
+      optional("sortKey", "string", "Position among the team's issues"),
+      optional(
+        "specDocId",
+        "string",
+        "Id of the document that specifies the issue; not with specDocKey",
+      ),
+      optional("specDocKey", "string", "Key of that document such as DOC-3; not with specDocId"),
+      optional(
+        "descriptionJson",
+        "string (ProseMirror JSON text)",
+        "The description, written with the issue; a draft holds at most 64 KiB and no uploaded image",
+      ),
+    ],
     kind: "write",
     scope: "drafts:write",
+    maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
     handler: internal.agentApi.issuesCreate,
     handlerName: "agentApi:issuesCreate",
     models: [
@@ -94,6 +217,18 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "drafts.create",
+    summary:
+      "Appends one create or update operation to an agent-made changeset, creating it on first use.",
+    args: [
+      OPERATION_ID,
+      required("changesetId", "string (UUIDv7)", "Id of the changeset; you generate it"),
+      optional("name", "string", "Changeset name, used when it is created"),
+      required(
+        "op",
+        "object",
+        "{ opType: create | update, targetKind, targetId, targetScopeKey, baseRev?, unknownBase?, patch }",
+      ),
+    ],
     kind: "write",
     scope: "drafts:write",
     handler: internal.agentApi.draftsCreate,
@@ -106,6 +241,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "drafts.publish",
+    summary: "Publishes a changeset this agent created.",
+    args: [OPERATION_ID, required("changesetId", "string (UUIDv7)", "The changeset to publish")],
     kind: "write",
     scope: "publish",
     handler: internal.agentApi.draftsPublish,
@@ -118,6 +255,14 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "leases.renew",
+    summary: "Extends the lease this agent holds on an issue.",
+    args: [
+      ISSUE_KEY,
+      OPERATION_ID,
+      LEASE_TOKEN,
+      optional("ttlMinutes", "integer 1-60", "New time to live from now, 15 by default"),
+      optional("runUrl", "string (https URL)", "Link to the agent run"),
+    ],
     kind: "write",
     scope: "lease",
     handler: internal.agentApi.leasesRenew,
@@ -131,6 +276,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "leases.release",
+    summary: "Releases the lease this agent holds on an issue.",
+    args: [ISSUE_KEY, OPERATION_ID, LEASE_TOKEN],
     kind: "write",
     scope: "lease",
     handler: internal.agentApi.leasesRelease,
@@ -144,6 +291,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "comments.list",
+    summary: "The comments of an issue, oldest first.",
+    args: [ISSUE_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.commentsList,
@@ -152,6 +301,13 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "comments.create",
+    summary: "Adds a plain-text comment authored by the agent on behalf of its delegator.",
+    args: [
+      ISSUE_KEY,
+      OPERATION_ID,
+      required("body", "string", "Comment text"),
+      optional("parentCommentId", "string", "Id of the comment this replies to"),
+    ],
     kind: "write",
     scope: "publish",
     handler: internal.agentApi.commentsCreate,
@@ -164,6 +320,22 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "issues.update",
+    summary:
+      "Changes issue fields and/or the description in one atomic call; null clears an optional field.",
+    args: [
+      ISSUE_KEY,
+      OPERATION_ID,
+      optional(
+        "patch",
+        "object",
+        "{ title?, statusId?, priority?, labelIds?, projectId? | null, assigneeMemberId? | null, startDate? | null, dueDate? | null, specDocId? | null, specDocKey? | null }; specDocId and specDocKey are mutually exclusive",
+      ),
+      optional(
+        "body",
+        "object",
+        `{ operationId, baseRev, content }: the description as ProseMirror JSON read at baseRev. operationId: ${BODY_OPERATION_ID}`,
+      ),
+    ],
     kind: "write",
     scope: "publish",
     handler: internal.agentApi.issuesUpdate,
@@ -176,6 +348,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "statuses.list",
+    summary: "The statuses of a team.",
+    args: [TEAM_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.statusesList,
@@ -184,6 +358,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "labels.list",
+    summary: "The labels of a team and of the workspace.",
+    args: [TEAM_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.labelsList,
@@ -192,6 +368,8 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "projects.list",
+    summary: "The projects of a team and of the workspace.",
+    args: [TEAM_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.projectsList,
@@ -200,14 +378,31 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "docs.list",
+    summary: "A page of the documents the key can read, in DOC-<number> order.",
+    args: [
+      PAGE_CURSOR,
+      PAGE_LIMIT,
+      optional("teamKey", "string", "Only this team's documents; not with scopeKey"),
+      optional(
+        "scopeKey",
+        "string",
+        "Only this scope (ws, team:<id> or user:<id>); not with teamKey",
+      ),
+    ],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.docsList,
     handlerName: "agentApi:docsList",
-    models: ["model/access:requireKeyScope", "model/agentDocs:listDocsForAgent"],
+    models: [
+      "model/access:requireKeyScope",
+      "model/agentDocs:resolveDocScope",
+      "model/agentDocs:listDocsForAgent",
+    ],
   },
   {
     name: "docs.get",
+    summary: "One document: metadata, body as ProseMirror JSON with bodyRev, and readable links.",
+    args: [DOC_KEY],
     kind: "read",
     scope: "read",
     handler: internal.agentApi.docsGet,
@@ -216,6 +411,24 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "docs.create",
+    summary:
+      "Creates a live team document with the publish scope and a team target, else a private draft the agent owns; never ws.",
+    args: [
+      OPERATION_ID,
+      required("docId", "string (UUIDv7)", "Id of the new document; you generate it"),
+      required("title", "string", "Document title"),
+      optional("teamKey", "string", "Team to create in; not with scopeKey"),
+      optional("scopeKey", "string", "Scope to create in (team:<id>); not with teamKey"),
+      optional("folderId", "string", "Folder of a live document; a draft has none"),
+      optional("icon", "string", "Icon"),
+      optional("tags", "string[]", "Tags"),
+      optional("status", "draft | in_review | published | deprecated", "Document status"),
+      optional(
+        "body",
+        "object",
+        `{ operationId, content }: the body as ProseMirror JSON. operationId: ${BODY_OPERATION_ID}`,
+      ),
+    ],
     kind: "write",
     scope: "drafts:write",
     maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
@@ -224,11 +437,24 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: [
       "model/access:requireKeyScope",
       "model/shared:requireLogicalId",
+      "model/agentDocs:resolveDocScope",
       "model/agentDocs:createDocForAgent",
     ],
   },
   {
     name: "docs.update",
+    summary:
+      "Changes a document's properties and/or body; a body over a live editing session is merged.",
+    args: [
+      DOC_KEY,
+      OPERATION_ID,
+      optional("patch", "object", "{ title?, icon? | null, status?, tags? }"),
+      optional(
+        "body",
+        "object",
+        `{ operationId, baseBodyRev, content, baseContent? }: the body as ProseMirror JSON read at baseBodyRev. operationId: ${BODY_OPERATION_ID}`,
+      ),
+    ],
     kind: "write",
     scope: ["drafts:write", "publish"],
     maxBodyBytes: MAX_AGENT_DOC_BODY_BYTES,
@@ -242,6 +468,22 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   },
   {
     name: "docs.publish",
+    summary: "Publishes a draft this agent created to a team the key writes; never ws.",
+    args: [
+      DOC_KEY,
+      OPERATION_ID,
+      optional(
+        "teamKey",
+        "string",
+        "Team to publish to; send exactly one of teamKey and toScopeKey",
+      ),
+      optional(
+        "toScopeKey",
+        "string",
+        "Scope to publish to (team:<id>); send exactly one of teamKey and toScopeKey",
+      ),
+      optional("folderId", "string", "Folder of the team to put the document in"),
+    ],
     kind: "write",
     scope: "publish",
     handler: internal.agentApi.docsPublish,
@@ -250,10 +492,50 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       "model/access:requireKeyScope",
       "model/shared:requireLogicalId",
       "model/agentDocs:requireDocByKey",
+      "model/agentDocs:resolveDocScope",
       "model/docs:publishAgentDoc",
     ],
   },
 ];
+
+/** Whether a key holding `scopes` may call `route` (`any`: every valid key; a list: any one of them). */
+export function routeCallable(
+  route: Pick<AgentRouteDef, "scope">,
+  scopes: readonly string[],
+): boolean {
+  if (route.scope === "any") return true;
+  if (typeof route.scope === "string") return scopes.includes(route.scope);
+  return route.scope.some((scope) => scopes.includes(scope));
+}
+
+export type AgentCatalogRoute = {
+  name: string;
+  path: string;
+  kind: "read" | "write";
+  scope: AgentRouteScopeSpec;
+  summary: string;
+  args: readonly AgentRouteArg[];
+  maxBodyBytes: number;
+  /** `true` when the asking key's scopes admit the route. */
+  callable: boolean;
+};
+
+/**
+ * `agent.catalog`: the route table as data, built from `AGENT_ROUTES` itself so the catalog cannot
+ * drift from what is registered. Nothing in it depends on the workspace.
+ */
+export function describeAgentRoutes(scopes: readonly string[]): AgentCatalogRoute[] {
+  return AGENT_ROUTES.map((route) => ({
+    name: route.name,
+    path: `/agent/v1/${route.name}`,
+    kind: route.kind,
+    scope: route.scope,
+    summary: route.summary,
+    args: route.args,
+    maxBodyBytes: route.maxBodyBytes ?? MAX_AGENT_BODY_BYTES,
+    callable: routeCallable(route, scopes),
+  }));
+}
 
 /**
  * The first statement of a route handler: the table's scope for `name`, checked on the key. An

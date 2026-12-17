@@ -242,6 +242,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/projects:createProject": "content",
   "model/projects:updateProject": "content",
   "model/issues:createIssue": "content",
+  "model/issues:validateSpecDocId": "content",
   "model/issues:updateIssue": "content",
   "model/issues:archiveIssue": "content",
   "model/issues:listTeamIssues": "content",
@@ -264,6 +265,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agentTracker:listStatusesForAgent": "content",
   "model/agentTracker:listLabelsForAgent": "content",
   "model/agentTracker:listProjectsForAgent": "content",
+  "model/agentTracker:listContextForAgent": "content",
   "model/children:getBody": "content",
   "model/children:saveBody": "content",
   // A helper, not an operation: `saveBody` and the scheduled OT materialization share it.
@@ -341,6 +343,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/docs:getDocRevision": "content",
   "model/agentDocs:listDocsForAgent": "content",
   "model/agentDocs:requireDocByKey": "content",
+  "model/agentDocs:resolveDocScope": "content",
   "model/agentDocs:getDocForAgent": "content",
   "model/agentDocs:createDocForAgent": "content",
   "model/agentDocs:updateDocForAgent": "content",

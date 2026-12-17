@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { flushOtSession, mergeIntoOtSession } from "./docsCollab";
 import { agentMutation, agentQuery } from "./lib/agentGuard";
-import { requireRouteScope } from "./lib/agentRoutes";
+import { describeAgentRoutes, requireRouteScope, type AgentCatalogRoute } from "./lib/agentRoutes";
 import { appError } from "./lib/errors";
 import type { Access } from "./lib/guard";
 import { docStatusValidator, statusCategoryValidator } from "./lib/validators";
@@ -10,6 +10,7 @@ import {
   getDocForAgent,
   listDocsForAgent,
   requireDocByKey,
+  resolveDocScope,
   updateDocForAgent,
   type AgentDocCreateResult,
   type AgentDocDetail,
@@ -34,9 +35,12 @@ import {
   listCommentsForAgent,
   listLabelsForAgent,
   listProjectsForAgent,
+  listContextForAgent,
   listStatusesForAgent,
   updateIssueForAgent,
+  type AgentContext,
 } from "./model/agentTracker";
+import { requireKeyScope } from "./model/access";
 import { getIssueByKey } from "./model/issues";
 import { releaseAgentLease, renewLease, type LeaseView } from "./model/leases";
 import { requireLogicalId, type WriteCtx } from "./model/shared";
@@ -53,13 +57,20 @@ export type WhoAmI = {
   personalScope: boolean;
   teams: { id: string; key: string; name: string }[];
   keyExpiresAt?: number;
+  /** Only with `includeContext`: each team's statuses, labels and projects, and the workspace's labels and projects once. */
+  context?: AgentContext;
 };
 
-/** Who the key is: the agent, its delegator, the workspace, the key's scopes and its teams. Never a key or hash. */
+/**
+ * Who the key is: the agent, its delegator, the workspace, the key's scopes and its teams. Never a
+ * key or hash. With `includeContext` it also returns what the key's teams hold (the `read` scope
+ * is checked first, as `statuses.list`, `labels.list` and `projects.list` would).
+ */
 export const whoami = agentQuery({
-  args: {},
-  handler: async (ctx): Promise<WhoAmI> => {
+  args: { includeContext: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<WhoAmI> => {
     requireRouteScope(ctx.access, "agent.whoami");
+    if (args.includeContext === true) requireKeyScope(ctx.access, "read");
     const { access } = ctx;
     const agentKey = access.agentKey!;
     const workspace = await ctx.db
@@ -82,6 +93,8 @@ export const whoami = agentQuery({
       }
     }
     teams.sort((a, b) => a.key.localeCompare(b.key));
+    const context =
+      args.includeContext === true ? await listContextForAgent(ctx, access, teams) : undefined;
     return {
       agent: { id: access.actor.id, name: agentKey.agentName },
       delegator: { id: access.member.id, displayName: access.member.displayName },
@@ -95,7 +108,17 @@ export const whoami = agentQuery({
       personalScope: agentKey.personalScope,
       teams,
       ...(key?.expiresAt === undefined ? {} : { keyExpiresAt: key.expiresAt }),
+      ...(context === undefined ? {} : { context }),
     };
+  },
+});
+
+/** Every route as data (summary, arguments, body cap) and whether this key's scopes can call it. */
+export const catalog = agentQuery({
+  args: {},
+  handler: async (ctx): Promise<{ routes: AgentCatalogRoute[] }> => {
+    requireRouteScope(ctx.access, "agent.catalog");
+    return { routes: describeAgentRoutes(ctx.access.agentKey!.scopes) };
   },
 });
 
@@ -176,6 +199,9 @@ export const issuesCreate = agentMutation({
     startDate: v.optional(v.string()),
     dueDate: v.optional(v.string()),
     sortKey: v.optional(v.string()),
+    specDocId: v.optional(v.string()),
+    specDocKey: v.optional(v.string()),
+    descriptionJson: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AgentCreateResult> => {
     requireRouteScope(ctx.access, "issues.create");
@@ -294,6 +320,8 @@ const issuePatch = v.object({
   assigneeMemberId: v.optional(nullableString),
   startDate: v.optional(nullableString),
   dueDate: v.optional(nullableString),
+  specDocId: v.optional(nullableString),
+  specDocKey: v.optional(nullableString),
 });
 
 /** Fields and/or the description (ProseMirror JSON with the `baseRev` it was read at), atomically. */
@@ -347,6 +375,7 @@ export const docsList = agentQuery({
     cursor: v.optional(v.string()),
     limit: v.optional(v.number()),
     scopeKey: v.optional(v.string()),
+    teamKey: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AgentDocPage> => {
     requireRouteScope(ctx.access, "docs.list");
@@ -370,6 +399,7 @@ export const docsCreate = agentMutation({
     docId: v.string(),
     title: v.string(),
     scopeKey: v.optional(v.string()),
+    teamKey: v.optional(v.string()),
     folderId: v.optional(v.string()),
     icon: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
@@ -421,12 +451,22 @@ export const docsPublish = agentMutation({
   args: {
     key: v.string(),
     operationId: v.string(),
-    toScopeKey: v.string(),
+    toScopeKey: v.optional(v.string()),
+    teamKey: v.optional(v.string()),
     folderId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ rev: number; otEpoch: number }> => {
     requireRouteScope(ctx.access, "docs.publish");
     requireLogicalId(args.operationId, "operationId");
+    const toScopeKey = (await resolveDocScope(
+      ctx,
+      ctx.access,
+      {
+        ...(args.toScopeKey === undefined ? {} : { scopeKey: args.toScopeKey }),
+        ...(args.teamKey === undefined ? {} : { teamKey: args.teamKey }),
+      },
+      { required: true, scopeField: "toScopeKey" },
+    ))!;
     const doc = await requireDocByKey(ctx, ctx.access, args.key);
     return await publishAgentDoc(
       ctx as WriteCtx,
@@ -434,7 +474,7 @@ export const docsPublish = agentMutation({
       {
         operationId: args.operationId,
         docId: doc.id,
-        toScopeKey: args.toScopeKey,
+        toScopeKey,
         ...(args.folderId === undefined ? {} : { folderId: args.folderId }),
       },
       { beforeWrite: () => flushOtSession(ctx, doc.id, { forPublish: true }) },
