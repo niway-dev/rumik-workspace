@@ -13,6 +13,7 @@
 - **Auth descentralizada:** Better Auth dentro de cada deployment Convex, sin depender del proveedor ni de la BD central de Niway.
 - Agentes nativos: CLI + MCP sobre un núcleo compartido, skills y playbooks; R2 para evaluar después.
 - **Chat fuera del núcleo (app separada):** nunca se incorporará chat tipo Slack dentro de `rumik-workspace` (el workspace conserva solo comentarios en contexto sobre issues/docs/drafts e integraciones/webhooks opcionales). Si en el futuro (post-tracción de Rumik Work) se construye chat, será una app separada del ecosistema (modelo Notion + Notion Calendar/Mail) sobre bases de datos BYOC Convex distribuidas propiedad del cliente, aislando fanout, costos y retención.
+- **Cinco formatos abiertos canónicos y hojas de cálculo nativas (`.md`, `.json`, `.sql`, `.csv`, `.xlsx`):** Rumik no construirá ni mantendrá un clon de Excel ni bases de datos propietarias con fórmulas. `.csv` y `.xlsx` son artefactos COLD inmutables que conservan sus bytes originales (nunca convertir `.xlsx ↔ .csv` internamente): visor virtualizado con recálculo vía **IronCalc** (Rust/WASM MIT/Apache-2.0, solo lectura/recálculo), _"Abrir en Excel / LibreOffice"_ con watcher y recuperación en Tauri, **Draft / Diff celda-a-celda / Publish** + advisory leases, descargas privadas vía tickets de un solo uso y seguridad estricta (sin `.xlsm`/macros, límites anti-ZIP-bomb/XXE, fórmulas de red bloqueadas). Ver [diseño de artefactos tabulares](specs/2026-12-12-tabular-artifacts-design.md) y [plan de ejecución para Sonnet](specs/2026-12-12-tabular-artifacts-execution-plan.md).
 - Nombre del producto: **Rumik** (`rumik-workspace`).
 
 ## Hallazgos verificados en investigación inicial (2026-12-08)
@@ -31,6 +32,7 @@
 - **Precio real y unidad de facturación:** definir tras 2 semanas de dogfooding y metering real en Niway.
 - **Preguntas del modelo de datos** (nombre `sprint`, aprobación de solicitudes de ingreso, carpeta del espejo, entre otras): viven con su valor por defecto en el diseño de datos aprobado.
 - **Hipótesis para una futura app de chat separada (post-tracción de Rumik Work):** validar con benchmark el unit economics de Convex ante fanout de chat masivo (frente a una capa efímera para presencia/typing) y la federación de identidad y búsqueda local-first entre deployments BYOC antes de iniciar desarrollo.
+- **Defaults abiertos de artefactos tabulares (ajustables antes de alpha con 1 constante):** tope inicial de upload en **12 MiB** (subible a 16 MiB tras spike S2), fórmulas de red (`WEBSERVICE`, etc.) marcadas con `#BLOCKED!` en uploads humanos vs. rechazo duro (siempre rechazo duro si las introduce un agente), `publish` y `force` solo para miembros humanos (`governance`), y atributo `Zone.Identifier` (`ZoneId=3`) en Windows para archivos de handoff subidos por otro usuario.
 
 ## Correcciones y cautelas vigentes
 
