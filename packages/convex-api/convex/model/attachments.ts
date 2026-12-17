@@ -20,6 +20,7 @@ import {
   type UploadTicket,
 } from "../lib/fileStorage";
 import { maybeR2Config, r2KeyOf } from "../lib/r2FileStorage";
+import { adjustStorage, releaseStorage, reserveStorage } from "../lib/storagePlans";
 import type { Access, RawLookups } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { rateLimit } from "../lib/rateLimits";
@@ -86,19 +87,21 @@ export type UploadDeclaration = {
   fileName?: string | undefined;
 };
 
-/** What the client needs to send the bytes; an R2 start also names the `pending` row it created. */
+/** What the client needs to send the bytes, and the `pending` row that reserved its quota. */
 export type UploadStart =
-  | Extract<UploadTicket, { store: "convex" }>
+  | (Extract<UploadTicket, { store: "convex" }> & { attachmentId: string })
   | (Extract<UploadTicket, { store: "r2" }> & { attachmentId: string });
 
 const SHA256_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
 
 /**
- * Step 1 of an upload. It checks access, the declared size against the type's limit and the
- * per-root count, then asks the store for a ticket. On Convex that is a one-time POST URL, and the
- * row is written by `finalize` once the file has an id. On R2 the `pending` row is written first,
- * in this same mutation, so an object in the bucket always has a row, and the ticket is a PUT
- * signed for exactly the declared size, type and SHA-256.
+ * Step 1 of an upload. It checks access, the declared size against the type's limit, the per-root
+ * count and (when `STORAGE_QUOTA_ENFORCED` is `"true"`) the workspace's plan quota, then, in this
+ * one mutation, adds the declared bytes to the workspace's counter, writes the `pending` row and
+ * asks the store for a ticket. Two requests for the last free bytes both read and write the counter
+ * row, so Convex runs them one after the other and the second is refused. On Convex the ticket is a
+ * one-time POST URL and the row has no file yet (`finalize` attaches it); on R2 it is a PUT signed
+ * for exactly the declared size, type and SHA-256, and an object in the bucket always has a row.
  */
 export async function generateUploadUrl(
   ctx: AttachmentWriteCtx,
@@ -144,30 +147,23 @@ export async function generateUploadUrl(
       },
     );
   }
-  if (store === "convex") {
-    const ticket = await storage.createUpload(ctx, {
-      attachmentId: "",
-      contentType: input.contentType,
-      size: input.size,
-      sha256: input.sha256 ?? "",
-    });
-    if (ticket.store !== "convex") {
-      throw appError("INTERNAL", "The Convex store returned a ticket of another kind");
-    }
-    return ticket;
-  }
   const attachmentId = newLogicalId();
-  const sha256 = input.sha256 as string;
+  // The quota check and the reservation are one step on the counter row (decision 9); a refusal
+  // throws before anything is written, and a later throw rolls the whole mutation back.
+  await reserveStorage(ctx.sys.db, access.workspaceId, input.size);
+  const sha256 = input.sha256 ?? "";
   await ctx.db.insert("attachments", {
     id: attachmentId,
     workspaceId: access.workspaceId,
     rootKind: input.rootKind,
     rootId: input.rootId,
-    store: "r2",
-    key: r2KeyOf(attachmentId),
+    store,
+    // R2: the key is known now. Convex: the file has no id until the client has POSTed it.
+    ...(store === "r2" ? { key: r2KeyOf(attachmentId) } : {}),
     contentType: input.contentType,
     ...nameOf(input.fileName),
     size: input.size,
+    // Convex records its own digest in `_storage`; `finalize` replaces this declaration with it.
     sha256,
     uploadedBy: access.actor,
     state: "pending",
@@ -179,10 +175,10 @@ export async function generateUploadUrl(
     size: input.size,
     sha256,
   });
-  if (ticket.store !== "r2") {
-    throw appError("INTERNAL", "The R2 store returned a ticket of another kind");
+  if (ticket.store !== store) {
+    throw appError("INTERNAL", `The ${store} store returned a ticket of another kind`);
   }
-  return { ...ticket, attachmentId };
+  return { ...ticket, attachmentId } as UploadStart;
 }
 
 /** The `fileName` field of a row, or nothing when the name cleans to empty. */
@@ -206,34 +202,43 @@ async function liveCount(
 
 export type FinalizeCheck =
   | { verdict: "ok"; size: number }
-  | { verdict: "missing" | "duplicate" | "tooLarge" | "full" };
+  | { verdict: "missing" | "duplicate" | "tooLarge" | "full" | "unreserved" | "mismatch" };
 
 /**
- * First half of `finalize`, before any byte is read: access, the file's size from `_storage`,
+ * First half of a Convex `finalize`, before any byte is read: access, the reservation
+ * `generateUploadUrl` wrote, the file's size from `_storage` (it may not exceed what was reserved),
  * whether another row already holds the file, and the per-root cap. Returns a verdict rather than
  * throwing, because the action deletes a refused file and a thrown query cannot.
  */
 export async function checkUpload(
   ctx: AttachmentReadCtx,
   access: Access,
-  input: UploadTarget & { storageId: Id<"_storage"> },
+  input: UploadTarget & { storageId: Id<"_storage">; attachmentId: string },
 ): Promise<FinalizeCheck> {
   await requireUploadAccess(ctx, access, input);
+  const reservation = await openReservation(ctx, access, input);
+  if (reservation === null) return { verdict: "unreserved" };
   const file = await ctx.sys.storageFile(input.storageId);
   if (file === null) return { verdict: "missing" };
   if (await ctx.sys.storageReferenced(input.storageId)) return { verdict: "duplicate" };
+  // The bytes were reserved at their declared size: a larger file was not paid for.
+  if (file.size > reservation.size) return { verdict: "mismatch" };
   // The bytes have not named a type yet: only the largest limit of the store applies here.
   if (file.size > maxUploadBytes("convex")) return { verdict: "tooLarge" };
-  if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
+  // The reservation is itself a live row, so the root is full only when it holds more than the cap.
+  if ((await liveCount(ctx, input.rootKind, input.rootId)) > MAX_ATTACHMENTS_PER_ROOT)
     return { verdict: "full" };
   return { verdict: "ok", size: file.size };
 }
 
-/** Deletes an upload that failed a check, unless some row holds it (a replayed `storageId`). */
+/**
+ * Deletes an upload that failed a check, unless some row holds it (a replayed `storageId`), and
+ * releases its reservation: the row `generateUploadUrl` wrote goes, and its bytes leave the counter.
+ */
 export async function rejectUpload(
   ctx: AttachmentWriteCtx,
   access: Access,
-  input: UploadTarget & { storageId: Id<"_storage"> },
+  input: UploadTarget & { storageId: Id<"_storage">; attachmentId: string },
 ): Promise<null> {
   await requireUploadAccess(ctx, access, input);
   if (
@@ -242,65 +247,136 @@ export async function rejectUpload(
   ) {
     await ctx.storage.delete(input.storageId);
   }
+  await releaseReservation(ctx, await openReservation(ctx, access, input));
   return null;
 }
 
 export type CommitResult =
   | { status: "committed"; attachmentId: string; contentType: AttachmentType; size: number }
-  | { status: "refused"; reason: "missing" | "duplicate" | "tooLarge" | "full" };
+  | {
+      status: "refused";
+      reason: "missing" | "duplicate" | "tooLarge" | "full" | "unreserved" | "mismatch";
+    };
 
 /**
- * Second half of `finalize`: re-checks everything the first half saw (the action ran between the
- * two), then inserts the `pending` row. A refusal that leaves the file unreferenced deletes it and
- * is returned, not thrown, so the deletion commits.
+ * Second half of a Convex `finalize`: re-checks everything the first half saw (the action ran
+ * between the two), then fills in the `pending` row `generateUploadUrl` wrote: the file, its real
+ * size and digest, and the type the bytes named. The counter moves from the declared size to the
+ * real one. A refusal that leaves the file unreferenced deletes it, releases the reservation and
+ * is returned, not thrown, so both commit.
  */
 export async function commitUpload(
   ctx: AttachmentWriteCtx,
   access: Access,
   input: UploadTarget & {
     storageId: Id<"_storage">;
+    attachmentId: string;
     contentType: AttachmentType;
     fileName?: string | undefined;
   },
 ): Promise<CommitResult> {
   await requireUploadAccess(ctx, access, input);
+  const reservation = await openReservation(ctx, access, input);
+  if (reservation === null) {
+    // Nothing was reserved (or it expired): the bytes are unpaid, so they go unless a row holds them.
+    if (
+      (await ctx.sys.storageFile(input.storageId)) !== null &&
+      !(await ctx.sys.storageReferenced(input.storageId))
+    ) {
+      await ctx.storage.delete(input.storageId);
+    }
+    return { status: "refused", reason: "unreserved" };
+  }
   const file = await ctx.sys.storageFile(input.storageId);
-  if (file === null) return { status: "refused", reason: "missing" };
+  if (file === null) {
+    await releaseReservation(ctx, reservation);
+    return { status: "refused", reason: "missing" };
+  }
   // A held `storageId` is somebody's live file: refuse without deleting it.
   if (await ctx.sys.storageReferenced(input.storageId)) {
+    await releaseReservation(ctx, reservation);
     return { status: "refused", reason: "duplicate" };
   }
-  const refuse = async (reason: "tooLarge" | "full"): Promise<CommitResult> => {
+  const refuse = async (reason: "tooLarge" | "full" | "mismatch"): Promise<CommitResult> => {
     await ctx.storage.delete(input.storageId);
+    await releaseReservation(ctx, reservation);
     return { status: "refused", reason };
   };
+  if (file.size > reservation.size) return await refuse("mismatch");
   if (file.size > maxBytesFor(input.contentType, "convex")) return await refuse("tooLarge");
-  if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
+  if ((await liveCount(ctx, input.rootKind, input.rootId)) > MAX_ATTACHMENTS_PER_ROOT)
     return await refuse("full");
-  const attachmentId = newLogicalId();
-  await ctx.db.insert("attachments", {
-    id: attachmentId,
-    workspaceId: access.workspaceId,
-    rootKind: input.rootKind,
-    rootId: input.rootId,
-    store: "convex",
+  await ctx.db.patch(reservation._id, {
     storageId: input.storageId,
     contentType: input.contentType,
     ...nameOf(input.fileName),
     size: file.size,
     sha256: file.sha256,
-    uploadedBy: access.actor,
-    state: "pending",
-    createdAt: Date.now(),
+    finalizedAt: Date.now(),
   });
-  return { status: "committed", attachmentId, contentType: input.contentType, size: file.size };
+  // The file may be smaller than declared: the counter keeps what the row now holds.
+  await adjustStorage(ctx.sys.db, access.workspaceId, {
+    bytes: file.size - reservation.size,
+    files: 0,
+  });
+  return {
+    status: "committed",
+    attachmentId: reservation.id,
+    contentType: input.contentType,
+    size: file.size,
+  };
 }
 
-/** The caller's own R2 upload row that `finalize` may still check: pending, of this root and store. */
-async function ownR2Upload(
+/**
+ * The client gave up before it had a file (its POST failed): releases the caller's open Convex
+ * reservation at once instead of at the 24-hour collection. Changes nothing else.
+ */
+export async function abortUpload(
+  ctx: AttachmentWriteCtx,
+  access: Access,
+  input: UploadTarget & { attachmentId: string },
+): Promise<null> {
+  await requireUploadAccess(ctx, access, input);
+  await releaseReservation(ctx, await openReservation(ctx, access, input));
+  return null;
+}
+
+/** Deletes the row of a refused or abandoned reservation and gives its bytes back to the workspace. */
+async function releaseReservation(
+  ctx: { db: Writer; sys: { db: Writer } },
+  row: Doc<"attachments"> | null,
+): Promise<void> {
+  if (row === null) return;
+  await ctx.db.delete(row._id);
+  await releaseStorage(ctx.sys.db, row.workspaceId, row.size);
+}
+
+/**
+ * The caller's own `pending` row of this root that `generateUploadUrl` wrote and `finalize` has not
+ * yet filled in: a Convex row with no file. A row that already holds a file is not a reservation.
+ */
+async function openReservation(
   ctx: { db: Reader },
   access: Access,
   input: UploadTarget & { attachmentId: string },
+): Promise<Doc<"attachments"> | null> {
+  const row = await ownUpload(ctx, access, input, "convex");
+  return row !== null && row.storageId === undefined && row.finalizedAt === undefined ? row : null;
+}
+
+/** The caller's own R2 upload row that `finalize` may still check: pending, of this root and store. */
+const ownR2Upload = (
+  ctx: { db: Reader },
+  access: Access,
+  input: UploadTarget & { attachmentId: string },
+) => ownUpload(ctx, access, input, "r2");
+
+/** The caller's own `pending` row of this root and store that `generateUploadUrl` wrote. */
+async function ownUpload(
+  ctx: { db: Reader },
+  access: Access,
+  input: UploadTarget & { attachmentId: string },
+  store: StoreName,
 ): Promise<Doc<"attachments"> | null> {
   if (!isLogicalId(input.attachmentId)) return null;
   const row = await ctx.db
@@ -312,7 +388,7 @@ async function ownR2Upload(
     row.workspaceId !== access.workspaceId ||
     row.rootKind !== input.rootKind ||
     row.rootId !== input.rootId ||
-    storeOf(row) !== "r2" ||
+    storeOf(row) !== store ||
     row.state !== "pending" ||
     row.uploadedBy.kind !== access.actor.kind ||
     row.uploadedBy.id !== access.actor.id
@@ -356,7 +432,7 @@ export async function rejectR2Upload(
   await requireUploadAccess(ctx, access, input);
   const row = await ownR2Upload(ctx, access, input);
   if (row === null || row.key === undefined || row.finalizedAt !== undefined) return null;
-  await ctx.db.delete(row._id);
+  await releaseReservation(ctx, row);
   return { key: row.key };
 }
 
@@ -429,7 +505,7 @@ export async function resolveUrls(
 
 /** An R2 row whose bytes `finalize` has not checked: it may hold anything, so nothing serves or claims it. */
 const isUnverified = (row: Doc<"attachments">): boolean =>
-  storeOf(row) === "r2" && row.finalizedAt === undefined;
+  storeOf(row) === "r2" ? row.finalizedAt === undefined : row.storageId === undefined;
 
 const ATTACHMENT_SCHEME = /^attachment:/i;
 const WEB_SCHEME = /^https?:\/\//i;

@@ -157,6 +157,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   // ---- model/attachments: content operations, each `(ctx, access, input)`.
   "model/attachments:requireUploadAccess": "content",
   "model/attachments:generateUploadUrl": "content",
+  "model/attachments:abortUpload": "content",
   "model/attachments:checkUpload": "content",
   "model/attachments:rejectUpload": "content",
   "model/attachments:commitUpload": "content",

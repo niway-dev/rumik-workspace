@@ -873,7 +873,7 @@ describe("DocsScreen: images", () => {
   });
 
   it("uploads against the doc itself: its id as the root and no team", async () => {
-    const generate = vi.fn(async () => ({ uploadUrl: "https://up.test/u" }));
+    const generate = vi.fn(async () => ({ uploadUrl: "https://up.test/u", attachmentId: "att-1" }));
     h.mutations["attachments:generateUploadUrl"] = generate;
     const action = vi.fn(async (..._args: unknown[]) => ({
       attachmentId: "att-7",
@@ -897,7 +897,11 @@ describe("DocsScreen: images", () => {
         contentType: "image/png",
         sha256: expect.any(String),
       });
-      expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
+      expect(action.mock.calls[0]![1]).toEqual({
+        ...target,
+        attachmentId: "att-1",
+        storageId: "s1",
+      });
     } finally {
       vi.unstubAllGlobals();
     }

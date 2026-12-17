@@ -457,6 +457,7 @@ describe("upload helpers", () => {
     await uploadImageFile(new File([new Uint8Array(8)], "Screen Shot.png", { type: "" }), {
       generateUploadUrl: async () => ({
         store: "convex" as const,
+        attachmentId: "att-c",
         uploadUrl: "https://up.test/upload",
       }),
       finalize: async () => ({ attachmentId: "att-6" }),
@@ -475,6 +476,7 @@ describe("upload helpers", () => {
     const id = await uploadImageFile(png(), {
       generateUploadUrl: async () => ({
         store: "convex" as const,
+        attachmentId: "att-c",
         uploadUrl: "https://up.test/upload?token=t",
       }),
       finalize,
@@ -484,7 +486,7 @@ describe("upload helpers", () => {
       "https://up.test/upload?token=t",
       expect.objectContaining({ method: "POST", headers: { "Content-Type": "image/png" } }),
     );
-    expect(finalize).toHaveBeenCalledWith({ storageId: "st-1" });
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-c", storageId: "st-1" });
     vi.unstubAllGlobals();
   });
 
@@ -563,7 +565,11 @@ describe("upload helpers", () => {
   });
 
   it("does not ask for an upload URL for a refused file", async () => {
-    const generateUploadUrl = vi.fn(async () => ({ store: "convex" as const, uploadUrl: "x" }));
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "convex" as const,
+      attachmentId: "att-c",
+      uploadUrl: "x",
+    }));
     await expect(
       uploadImageFile(new File(["x"], "a.svg", { type: "image/svg+xml" }), {
         generateUploadUrl,
@@ -578,10 +584,32 @@ describe("upload helpers", () => {
       throw new TypeError("Failed to fetch");
     });
     const failure = uploadImageFile(png(), {
-      generateUploadUrl: async () => ({ store: "convex" as const, uploadUrl: "https://up.test/u" }),
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        attachmentId: "att-c",
+        uploadUrl: "https://up.test/u",
+      }),
       finalize: async () => ({ attachmentId: "x" }),
     });
     await expect(failure).rejects.toBeInstanceOf(ImageUploadError);
+    vi.unstubAllGlobals();
+  });
+
+  it("releases the reservation of a Convex upload whose POST failed", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    const finalize = vi.fn(async () => ({ attachmentId: "x" }));
+    await expect(
+      uploadImageFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "convex" as const,
+          attachmentId: "att-c",
+          uploadUrl: "https://up.test/u",
+        }),
+        finalize,
+      }),
+    ).rejects.toBeInstanceOf(ImageUploadError);
+    // No file was named: the server frees the reserved bytes at once.
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-c" });
     vi.unstubAllGlobals();
   });
 
@@ -591,6 +619,7 @@ describe("upload helpers", () => {
       uploadImageFile(png(), {
         generateUploadUrl: async () => ({
           store: "convex" as const,
+          attachmentId: "att-c",
           uploadUrl: "https://up.test/u",
         }),
         finalize: async () => ({ attachmentId: "x" }),

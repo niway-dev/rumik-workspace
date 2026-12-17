@@ -104,13 +104,19 @@ export function checkImageFile(file: File): string | null {
 /** What `generateUploadUrl` is told: the file's size and type, and its SHA-256 (base64). */
 export type UploadDeclaration = { size: number; contentType: string; sha256: string };
 
-/** How to send the bytes: a one-time POST on Convex, a signed PUT on R2. */
+/**
+ * How to send the bytes: a one-time POST on Convex, a signed PUT on R2. Both name the `pending`
+ * row that already reserved the bytes on the workspace's quota.
+ */
 export type UploadStart =
-  | { store: "convex"; uploadUrl: string }
+  | { store: "convex"; attachmentId: string; uploadUrl: string }
   | { store: "r2"; attachmentId: string; url: string; headers: Record<string, string> };
 
-/** How `finalize` names the upload: the Convex file the POST returned, or the R2 attachment. */
-export type UploadRef = { storageId: string } | { attachmentId: string };
+/**
+ * How `finalize` names the upload: always the reservation's `attachmentId`, and on Convex also the
+ * file the POST returned.
+ */
+export type UploadRef = { attachmentId: string; storageId?: string };
 
 /**
  * The image type the first bytes show, or `null`. The server decides the type the same way, so
@@ -173,10 +179,10 @@ export async function uploadImageFile(
     sha256: await sha256Base64(buffer),
   });
   const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
+  // A failed send leaves the reserved row and its quota until garbage collection; `finalize` with
+  // no file answers `missing` and releases both at once.
+  const release = () => io.finalize({ attachmentId: start.attachmentId }).catch(() => undefined);
   if (start.store === "r2") {
-    // A failed PUT leaves the reserved row until garbage collection; `finalize` answers `missing`
-    // and deletes it, so the slot is freed at once.
-    const release = () => io.finalize({ attachmentId: start.attachmentId }).catch(() => undefined);
     const response = await fetch(start.url, {
       method: "PUT",
       headers: start.headers,
@@ -196,13 +202,20 @@ export async function uploadImageFile(
     // The type the bytes are, even when the file arrived without one.
     headers: { "Content-Type": type },
     body: file,
-  }).catch(() => {
+  }).catch(async () => {
+    await release();
     throw failed();
   });
-  if (!response.ok) throw failed();
+  if (!response.ok) {
+    await release();
+    throw failed();
+  }
   const { storageId } = (await response.json().catch(() => ({}))) as { storageId?: unknown };
-  if (typeof storageId !== "string") throw failed();
-  return (await io.finalize({ storageId })).attachmentId;
+  if (typeof storageId !== "string") {
+    await release();
+    throw failed();
+  }
+  return (await io.finalize({ attachmentId: start.attachmentId, storageId })).attachmentId;
 }
 
 /** `floor(now / 1 h)`, refreshed on each hour boundary: the cache key `resolveUrls` asks for. */

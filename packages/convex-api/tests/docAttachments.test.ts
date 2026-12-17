@@ -10,6 +10,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { requireUploadAccess } from "../convex/model/attachments";
 import { runAsAgent, seedAgent } from "./agentHelpers";
 import { identityFor, newTest, seedWorkspace } from "./helpers";
+import { reserve } from "./reservations";
 
 // Layer 7 + the issue attachment pipeline: a doc takes images the same way an issue does (same type
 // check, limits, rate limit and signed URLs); who may upload and who may see follows the doc's
@@ -74,8 +75,14 @@ async function setup(options: { live?: boolean } = {}) {
     });
   const store = (bytes: Uint8Array) =>
     t.run(async (ctx) => await ctx.storage.store(new Blob([bytes as BlobPart])));
-  const finalize = (who: typeof alice, docId: string, storageId: Id<"_storage">) =>
-    who.action(api.attachments.finalize, { ...w, rootKind: "doc", rootId: docId, storageId });
+  const finalize = async (who: typeof alice, docId: string, storageId: Id<"_storage">) => {
+    const root = { ...w, rootKind: "doc" as const, rootId: docId };
+    return who.action(api.attachments.finalize, {
+      ...root,
+      storageId,
+      attachmentId: await reserve(t, who, root, storageId),
+    });
+  };
   let seed = 0;
   const upload = async (who: typeof alice, docId: string) =>
     await finalize(who, docId, await store(bytesOf([...PNG, ++seed], 32))).then(
@@ -246,10 +253,16 @@ describe("doc images: who may upload", () => {
 
   it("limits uploads per member with the same bucket as issues", async () => {
     const x = await setup();
-    const docId = await x.createDoc(x.alice, x.scopeA);
+    // Every call writes a reservation and a doc holds at most 25, so spread them over four docs.
+    const docIds = [
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+    ];
     let refused: unknown = null;
     for (let i = 0; i < 80 && refused === null; i++) {
-      refused = await uploadFailure(x.uploadUrl(x.alice, docId));
+      refused = await uploadFailure(x.uploadUrl(x.alice, docIds[i % docIds.length]!));
     }
     expect(refused).toMatchObject(code("RATE_LIMITED"));
   });
