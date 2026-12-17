@@ -1,27 +1,35 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { specDocCandidates } from "@rumik/domain/docs";
 import { useDocsExplorer, type IssueLeaseView } from "@rumik/sync-react";
 import {
-  Avatar,
   Button,
-  ChipPicker,
   DraftBadge,
   IssueActionsMenu,
-  IssueDateFields,
+  IssuePeek,
+  IssuePeekActivity,
+  IssuePeekAutoStart,
+  IssuePeekBody,
+  IssuePeekDescription,
+  IssuePeekNote,
+  IssuePeekProperties,
+  IssuePeekTitle,
   IssuePeekHeader,
-  IssueSpecDocPicker,
   IssueSubIssues,
   LeaseChip,
-  PriorityIcon,
-  StatusGlyph,
+  peekAssigneeOptions,
+  peekEstimateOptions,
+  peekLabelOptions,
+  peekLabelValue,
+  peekPriorityOptions,
+  peekProjectOptions,
+  peekStatusOptions,
   priorityName,
-  type ChipOption,
+  PEEK_PRIORITIES,
   type IssueMoveTarget,
   type Priority,
   type SubIssue,
@@ -40,87 +48,9 @@ import {
 import { describeMove } from "@/lib/issue-move-activity";
 
 const styles = stylex.create({
-  drawer: {
-    borderLeftColor: v5.line,
-    borderLeftStyle: "solid",
-    borderLeftWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    display: "flex",
-    flex: "0 1 480px",
-    flexDirection: "column",
-    minWidth: "320px",
-    overflowY: "auto",
-  },
-  // While it leaves, the drawer no longer takes the pointer or the focus.
-  leaving: { pointerEvents: "none" },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  labelDot: { borderRadius: "50%", flexShrink: 0, height: "6px", width: "6px" },
-  autoStart: {
-    alignItems: "center",
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12.5px",
-    gap: "8px",
-  },
-  body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
-  titleBlock: { display: "flex", flexDirection: "column", gap: "8px" },
-  titleInput: {
-    backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
-    borderColor: { ":focus": v5.line2, default: "transparent" },
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "18px",
-    fontWeight: 500,
-    padding: "4px 6px",
-    width: "100%",
-  },
-  props: {
-    alignItems: "center",
-    display: "grid",
-    gap: "2px 12px",
-    gridTemplateColumns: "76px minmax(0, 1fr)",
-    margin: 0,
-  },
-  label: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "12.5px", margin: 0 },
-  value: {
-    alignItems: "center",
-    display: "flex",
-    flexWrap: "wrap",
-    fontSize: "13px",
-    gap: "6px",
-    margin: 0,
-    minHeight: "28px",
-  },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   lease: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  sectionTitle: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: "10.5px",
-    letterSpacing: "0.08em",
-    margin: 0,
-    textTransform: "uppercase",
-  },
-  activity: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "6px",
-    listStyle: "none",
-    margin: 0,
-    padding: 0,
-  },
-  activityRow: { color: v5.ink2, fontSize: "12.5px" },
-  seq: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", marginRight: "6px" },
 });
-
-const PRIORITIES = [0, 1, 2, 3, 4] as const;
-/** The points an estimate offers; an estimate outside it (set by an agent or an import) is kept and shown. */
-const ESTIMATES = [1, 2, 3, 5, 8] as const;
 
 type Patch = {
   title?: string;
@@ -193,14 +123,7 @@ type Props = {
 export function PeekDrawer(props: Props) {
   const { issue, onClose, onCopyBranch, motion = [], leaving = false } = props;
   return (
-    <aside
-      aria-label="Issue peek"
-      // While it leaves the drawer is inert: it takes no focus and no pointer, and a screen reader
-      // does not land in a panel that is going away (`aria-hidden` over a focused button is invalid).
-      inert={leaving}
-      onTransitionEnd={props.onTransitionEnd}
-      {...stylex.props(styles.drawer, ...motion, leaving && styles.leaving)}
-    >
+    <IssuePeek motion={motion} leaving={leaving} onTransitionEnd={props.onTransitionEnd}>
       <IssuePeekHeader
         position={props.position}
         {...(props.onPrevious === undefined ? {} : { onPrevious: props.onPrevious })}
@@ -225,13 +148,13 @@ export function PeekDrawer(props: Props) {
         )}
       </IssuePeekHeader>
       {issue === undefined ? null : issue === null ? (
-        <div {...stylex.props(styles.body)}>
+        <IssuePeekBody>
           <p {...stylex.props(styles.muted)}>Issue not found</p>
-        </div>
+        </IssuePeekBody>
       ) : (
         <PeekBody key={issue.id} {...props} issue={issue} />
       )}
-    </aside>
+    </IssuePeek>
   );
 }
 
@@ -258,71 +181,9 @@ function PeekBody({
   onAutoStartChange,
 }: Props & { issue: IssueLike }) {
   const view = { ...issue, ...drafted } as IssueLike & Patch;
-  const priority = (PRIORITIES as readonly number[]).includes(view.priority)
+  const priority = (PEEK_PRIORITIES as readonly number[]).includes(view.priority)
     ? (view.priority as Priority)
     : 0;
-  const statusOptions: ChipOption[] = statuses.map((row) => ({
-    value: row.id,
-    label: row.name,
-    icon: (
-      <StatusGlyph
-        category={row.category}
-        label={row.name}
-        specReview={row.name === "Spec Review"}
-      />
-    ),
-  }));
-  const priorityOptions: ChipOption[] = PRIORITIES.map((value) => ({
-    value: String(value),
-    label: priorityName(value),
-    icon: <PriorityIcon priority={value} />,
-  }));
-  const assigneeOptions: ChipOption[] = [
-    { value: "", label: "Unassigned", icon: <Avatar name={null} /> },
-    ...members
-      .filter((member) => member.status === "active" || member.memberId === view.assigneeMemberId)
-      .map((member) => ({
-        value: member.memberId,
-        label: member.displayName,
-        icon: <Avatar name={member.displayName} />,
-      })),
-    // An assignee the member list no longer has would render a blank chip.
-    ...(view.assigneeMemberId == null ||
-    members.some((member) => member.memberId === view.assigneeMemberId)
-      ? []
-      : [
-          {
-            value: view.assigneeMemberId,
-            label: "Former member",
-            icon: <Avatar name={null} />,
-          },
-        ]),
-  ];
-  const labelOptions: ChipOption[] = labels.map((label) => ({
-    value: label.id,
-    label: label.name,
-    icon: (
-      <span
-        aria-hidden
-        style={{ backgroundColor: label.color }}
-        {...stylex.props(styles.labelDot)}
-      />
-    ),
-  }));
-  const projectOptions: ChipOption[] = [
-    { value: "", label: "No project" },
-    ...projects.map((row) => ({ value: row.id, label: row.name })),
-    // An archived project is not listed any more: keep naming it rather than a blank chip.
-    ...(view.projectId == null || projects.some((row) => row.id === view.projectId)
-      ? []
-      : [{ value: view.projectId, label: "Archived project" }]),
-  ];
-  const estimateOptions: ChipOption[] = [
-    { value: "", label: "No estimate" },
-    ...[...new Set([...ESTIMATES, ...(view.estimate == null ? [] : [view.estimate])])]
-      .sort((a, b) => a - b)
-      .map((points) => ({ value: String(points), label: `${points} pt` })),
-  ];
   // The server does not know an unsynced issue yet: asking for its activity would throw NOT_FOUND.
   const activity = useQuery(
     convexQuery(
@@ -338,191 +199,97 @@ function PeekBody({
       ? specDocCandidates({ docs: docs.docs, grants: docs.grants, teamId: issue.teamId })
       : [];
 
-  const [title, setTitle] = useState(view.title);
-  const [synced, setSynced] = useState(view.title);
-  if (synced !== view.title) {
-    // The live or drafted title changed under us (another tab, a publish): follow it.
-    setSynced(view.title);
-    setTitle(view.title);
-  }
-  const commitTitle = () => {
-    const next = title.trim();
-    if (next === "" || next === view.title) {
-      setTitle(view.title);
-      return;
-    }
-    void onSave(issue, { title: next }).catch(() => setTitle(view.title));
-  };
-
   const save = (patch: Patch) => void onSave(issue, patch).catch(() => {});
 
-  return (
-    <div {...stylex.props(styles.body)}>
-      <div {...stylex.props(styles.titleBlock)}>
-        <span {...stylex.props(styles.key)}>{peekKey}</span>
-        <input
-          aria-label="Title"
-          value={title}
-          maxLength={500}
-          readOnly={readOnly}
-          onChange={(event) => setTitle(event.target.value)}
-          onBlur={commitTitle}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-              event.currentTarget.blur();
-            } else if (event.key === "Escape" && title !== view.title) {
-              // First Esc cancels the edit; a second one (nothing left to cancel) closes the drawer.
-              event.stopPropagation();
-              setTitle(view.title);
-            }
-          }}
-          {...stylex.props(styles.titleInput)}
+  const leaseChip =
+    lease === null ? null : (
+      <div {...stylex.props(styles.lease)}>
+        <LeaseChip
+          agentName={lease.agentName}
+          expiresAt={lease.expiresAt}
+          runUrl={lease.runUrl}
+          runUrlMode="link"
+          expanded
         />
+        {canRelease ? (
+          <Button variant="outline" size="sm" onClick={() => void onRelease()}>
+            Release lease
+          </Button>
+        ) : null}
       </div>
+    );
+
+  return (
+    <IssuePeekBody>
+      <IssuePeekTitle
+        identifier={peekKey}
+        title={view.title}
+        readOnly={readOnly}
+        onCommit={(next) =>
+          onSave(issue, { title: next }).then(
+            () => true,
+            () => false,
+          )
+        }
+      />
       {edited ? <DraftBadge kind="edited" /> : null}
       {readOnly ? (
-        <p {...stylex.props(styles.muted)}>You are not in this team, so you can read it only.</p>
+        <IssuePeekNote>You are not in this team, so you can read it only.</IssuePeekNote>
       ) : null}
-      {draftMode ? <p {...stylex.props(styles.muted)}>Edits go to your private draft.</p> : null}
-      {lease === null ? null : (
-        <div {...stylex.props(styles.lease)}>
-          <LeaseChip
-            agentName={lease.agentName}
-            expiresAt={lease.expiresAt}
-            runUrl={lease.runUrl}
-            runUrlMode="link"
-            expanded
-          />
-          {canRelease ? (
-            <Button variant="outline" size="sm" onClick={() => void onRelease()}>
-              Release lease
-            </Button>
-          ) : null}
-        </div>
-      )}
-      <label {...stylex.props(styles.autoStart)}>
-        <input
-          type="checkbox"
-          checked={autoStart}
-          onChange={(event) => onAutoStartChange(event.target.checked)}
-        />
-        Start the issue when I copy its branch name
-      </label>
-      <dl {...stylex.props(styles.props)}>
-        <dt {...stylex.props(styles.label)}>Status</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            variant="property"
-            label="Status"
-            searchPlaceholder="Change status to…"
-            options={statusOptions}
-            value={view.statusId}
-            disabled={readOnly}
-            onChange={(next) => next !== view.statusId && save({ statusId: next })}
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Priority</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            variant="property"
-            label="Priority"
-            searchPlaceholder="Change priority to…"
-            options={priorityOptions}
-            value={String(priority)}
-            disabled={readOnly}
-            onChange={(next) => Number(next) !== priority && save({ priority: Number(next) })}
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Assignee</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            variant="property"
-            label="Assignee"
-            searchPlaceholder="Assign to…"
-            options={assigneeOptions}
-            value={view.assigneeMemberId ?? ""}
-            disabled={readOnly}
-            onChange={(next) =>
-              next !== (view.assigneeMemberId ?? "") &&
-              save({ assigneeMemberId: next === "" ? null : next })
-            }
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Labels</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            multiple
-            variant="property"
-            label="Labels"
-            emptyText="No labels"
-            searchPlaceholder="Change labels…"
-            options={labelOptions}
-            value={view.labelIds.filter((id) => labels.some((label) => label.id === id))}
-            disabled={readOnly}
-            onChange={(next) => save({ labelIds: next })}
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Project</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            variant="property"
-            label="Project"
-            searchPlaceholder="Move to project…"
-            options={projectOptions}
-            value={view.projectId ?? ""}
-            disabled={readOnly}
-            onChange={(next) =>
-              next !== (view.projectId ?? "") && save({ projectId: next === "" ? null : next })
-            }
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Dates</dt>
-        <dd {...stylex.props(styles.value)}>
-          <IssueDateFields
-            variant="chip"
-            startDate={view.startDate ?? null}
-            dueDate={view.dueDate ?? null}
-            disabled={readOnly}
-            onChange={save}
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Estimate</dt>
-        <dd {...stylex.props(styles.value)}>
-          <ChipPicker
-            variant="property"
-            label="Estimate"
-            searchPlaceholder="Set estimate…"
-            options={estimateOptions}
-            value={view.estimate == null ? "" : String(view.estimate)}
-            disabled={readOnly}
-            onChange={(next) => save({ estimate: next === "" ? null : Number(next) })}
-          />
-        </dd>
-
-        <dt {...stylex.props(styles.label)}>Spec</dt>
-        <dd {...stylex.props(styles.value)}>
-          <IssueSpecDocPicker
-            value={view.specDocId ?? null}
-            candidates={specCandidates}
-            disabled={readOnly || docs.state !== "ready"}
-            onChange={(docId) => save({ specDocId: docId })}
-          />
-        </dd>
-      </dl>
+      {draftMode ? <IssuePeekNote>Edits go to your private draft.</IssuePeekNote> : null}
+      <IssuePeekAutoStart checked={autoStart} onChange={onAutoStartChange} />
+      <IssuePeekProperties
+        readOnly={readOnly}
+        status={{
+          value: view.statusId,
+          options: peekStatusOptions(statuses),
+          onChange: (next) => save({ statusId: next }),
+        }}
+        priority={{
+          value: String(priority),
+          options: peekPriorityOptions(),
+          onChange: (next) => save({ priority: Number(next) }),
+        }}
+        assignee={{
+          value: view.assigneeMemberId ?? "",
+          options: peekAssigneeOptions(members, view.assigneeMemberId ?? null),
+          onChange: (next) => save({ assigneeMemberId: next === "" ? null : next }),
+        }}
+        lease={leaseChip}
+        labels={{
+          value: peekLabelValue(view.labelIds, labels),
+          options: peekLabelOptions(labels),
+          onChange: (next) => save({ labelIds: next }),
+        }}
+        project={{
+          value: view.projectId ?? "",
+          options: peekProjectOptions(projects, view.projectId ?? null),
+          onChange: (next) => save({ projectId: next === "" ? null : next }),
+        }}
+        dates={{
+          startDate: view.startDate ?? null,
+          dueDate: view.dueDate ?? null,
+          onChange: save,
+        }}
+        estimate={{
+          value: view.estimate == null ? "" : String(view.estimate),
+          options: peekEstimateOptions(view.estimate ?? null),
+          onChange: (next) => save({ estimate: next === "" ? null : Number(next) }),
+        }}
+        spec={{
+          value: view.specDocId ?? null,
+          candidates: specCandidates,
+          disabled: docs.state !== "ready",
+          onChange: (docId) => save({ specDocId: docId }),
+        }}
+      />
 
       {issue.unsynced === true ? (
         // The server has no body for an issue it has not accepted: the typed description rides the
         // create and appears once the issue syncs.
-        <>
-          <h2 {...stylex.props(styles.sectionTitle)}>Description</h2>
-          <p {...stylex.props(styles.muted)}>Description saves when the issue syncs.</p>
-        </>
+        <IssuePeekDescription>
+          <IssuePeekNote>Description saves when the issue syncs.</IssuePeekNote>
+        </IssuePeekDescription>
       ) : (
         <DescriptionEditor
           workspaceId={workspaceId}
@@ -548,16 +315,22 @@ function PeekBody({
         readOnly={readOnly}
       />
 
-      <h2 {...stylex.props(styles.sectionTitle)}>Activity</h2>
-      <ul {...stylex.props(styles.activity)}>
-        {(activity.data ?? []).map((entry) => (
-          <li key={entry.rev} {...stylex.props(styles.activityRow)}>
-            <span {...stylex.props(styles.seq)}>{entry.rev}</span>
-            {entry.actor.name} {describeChange(entry.kind, entry.patch, { statuses, members })}
-          </li>
-        ))}
-      </ul>
-    </div>
+      <IssuePeekActivity
+        rows={(activity.data ?? []).map((entry) => ({
+          id: String(entry.rev),
+          actor: entry.actor.name,
+          text: describeChange(entry.kind, entry.patch, { statuses, members }),
+          time: formatActivityTime(entry.createdAt),
+        }))}
+      />
+    </IssuePeekBody>
+  );
+}
+
+/** The clock time of an activity row (`14:05`), in the viewer's locale. */
+function formatActivityTime(ms: number): string {
+  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(
+    new Date(ms),
   );
 }
 

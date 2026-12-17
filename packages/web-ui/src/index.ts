@@ -137,6 +137,41 @@ export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
 export type { IssuePeekHeaderProps } from "./components/rumik/issue-peek-header";
 export { IssueSubIssues } from "./components/rumik/issue-sub-issues";
 export type { IssueSubIssuesProps, SubIssue } from "./components/rumik/issue-sub-issues";
+export {
+  IssuePeek,
+  IssuePeekActivity,
+  IssuePeekAutoStart,
+  IssuePeekBody,
+  IssuePeekDescription,
+  IssuePeekNote,
+  IssuePeekProperties,
+  IssuePeekSection,
+  IssuePeekTitle,
+} from "./components/rumik/issue-peek/issue-peek";
+export type {
+  IssuePeekActivityRow,
+  IssuePeekField,
+  IssuePeekPropertiesProps,
+} from "./components/rumik/issue-peek/issue-peek";
+export {
+  PEEK_ESTIMATES,
+  PEEK_PRIORITIES,
+  DEFAULT_PEEK_COPY,
+  peekAssigneeOptions,
+  peekEstimateOptions,
+  peekLabelOptions,
+  peekLabelValue,
+  peekPriorityOptions,
+  peekProjectOptions,
+  peekStatusOptions,
+} from "./components/rumik/issue-peek/peek-options";
+export type {
+  IssuePeekCopy,
+  PeekLabelRow,
+  PeekMemberRow,
+  PeekProjectRow,
+  PeekStatusRow,
+} from "./components/rumik/issue-peek/peek-options";
 export type {
   IssueActionsMenuLabels,
   IssueActionsMenuProps,
