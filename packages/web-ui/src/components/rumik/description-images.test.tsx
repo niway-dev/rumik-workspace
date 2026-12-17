@@ -455,7 +455,10 @@ describe("upload helpers", () => {
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ storageId: "st-2" })));
     vi.stubGlobal("fetch", fetchSpy);
     await uploadImageFile(new File([new Uint8Array(8)], "Screen Shot.png", { type: "" }), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/upload" }),
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        uploadUrl: "https://up.test/upload",
+      }),
       finalize: async () => ({ attachmentId: "att-6" }),
     });
     expect(fetchSpy).toHaveBeenCalledWith(
