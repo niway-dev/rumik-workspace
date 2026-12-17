@@ -134,6 +134,59 @@ describe("IssuePeekProperties", () => {
     expect(screen.getByText("renews on heartbeat")).toBeInTheDocument();
   });
 
+  it("lists the properties in the design's order", () => {
+    const { container } = render(
+      <IssuePeekProperties
+        {...props({
+          labels: { value: [], options: [], onChange: vi.fn() },
+          estimate: { value: "", options: peekEstimateOptions(null), onChange: vi.fn() },
+          dates: { startDate: "2026-12-01", dueDate: null, onChange: vi.fn() },
+        })}
+      />,
+    );
+    const keys = Array.from(container.querySelectorAll("dt"))
+      .map((term) => term.textContent?.trim() ?? "")
+      .filter((text) => text !== "");
+    expect(keys).toEqual([
+      "Status",
+      "Priority",
+      "Project",
+      "Assignee",
+      "Labels",
+      "Dates",
+      "Estimate",
+      "Spec",
+    ]);
+  });
+
+  it("shows only the lease chip in the Assignee row when nobody is assigned", () => {
+    render(<IssuePeekProperties {...props({ lease: <span>Agent holds it</span> })} />);
+    expect(screen.getByText("Agent holds it")).toBeInTheDocument();
+    expect(screen.getByText("renews on heartbeat")).toBeInTheDocument();
+    expect(screen.queryByText("Unassigned")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Assignee:/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the human assignee and the lease together in the Assignee row", () => {
+    render(
+      <IssuePeekProperties
+        {...props({
+          assignee: {
+            value: "m1",
+            options: [
+              { value: "", label: "Unassigned" },
+              { value: "m1", label: "Ada" },
+            ],
+            onChange: vi.fn(),
+          },
+          lease: <span>Agent holds it</span>,
+        })}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "Assignee: Ada" })).toBeInTheDocument();
+    expect(screen.getByText("Agent holds it")).toBeInTheDocument();
+  });
+
   it("releases the lease from the Release button only when the app passes a handler", async () => {
     const user = userEvent.setup();
     const onReleaseLease = vi.fn();

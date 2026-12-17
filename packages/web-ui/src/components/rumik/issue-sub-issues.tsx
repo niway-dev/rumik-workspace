@@ -4,7 +4,16 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
 const styles = stylex.create({
-  section: { display: "flex", flexDirection: "column", gap: "4px" },
+  // Divided from the block above, as the design's sections are: a rule and 16px of space.
+  section: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    paddingTop: "16px",
+  },
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
