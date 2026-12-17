@@ -62,11 +62,41 @@ type UrlResolver = { urlFor(attachmentId: string): string | undefined };
 const NO_URLS: UrlResolver = { urlFor: () => undefined };
 const ImageUrlsContext = createContext<UrlResolver>(NO_URLS);
 
+export type ImageType = (typeof IMAGE_TYPES)[number];
+
+const TYPE_REFUSAL = "Only PNG, JPEG, GIF and WebP images can be added.";
+
+// Legacy names some platforms still report for the same formats.
+const TYPE_ALIASES: Record<string, ImageType> = {
+  "image/x-png": "image/png",
+  "image/pjpeg": "image/jpeg",
+};
+
+const EXTENSION_TYPES: Record<string, ImageType> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+/**
+ * The image type of a picked, dropped or pasted file, or `null` when it is not one of the four.
+ * A webview can hand over a file with an empty `type` (or the generic `application/octet-stream`),
+ * so then the extension decides. The server checks the bytes either way.
+ */
+export function imageTypeOf(file: File): ImageType | null {
+  const declared = TYPE_ALIASES[file.type] ?? file.type;
+  if ((IMAGE_TYPES as readonly string[]).includes(declared)) return declared as ImageType;
+  if (declared !== "" && declared !== "application/octet-stream") return null;
+  const dot = file.name.lastIndexOf(".");
+  if (dot < 0) return null;
+  return EXTENSION_TYPES[file.name.slice(dot + 1).toLowerCase()] ?? null;
+}
+
 /** The refusal shown for a file that is not one of the four image types or is over the limit. */
 export function checkImageFile(file: File): string | null {
-  if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) {
-    return "Only PNG, JPEG, GIF and WebP images can be added.";
-  }
+  if (imageTypeOf(file) === null) return TYPE_REFUSAL;
   if (file.size > MAX_IMAGE_BYTES) return "An image is at most 10 MB.";
   return null;
 }
@@ -90,13 +120,15 @@ export async function uploadImageFile(
     finalize(storageId: string): Promise<{ attachmentId: string }>;
   },
 ): Promise<string> {
+  const type = imageTypeOf(file);
   const refusal = checkImageFile(file);
-  if (refusal !== null) throw new ImageUploadError(refusal);
+  if (type === null || refusal !== null) throw new ImageUploadError(refusal ?? TYPE_REFUSAL);
   const { uploadUrl } = await io.generateUploadUrl();
   const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
   const response = await fetch(uploadUrl, {
     method: "POST",
-    headers: { "Content-Type": file.type },
+    // The type the bytes are, even when the file arrived without one.
+    headers: { "Content-Type": type },
     body: file,
   }).catch(() => {
     throw failed();
@@ -290,8 +322,12 @@ function findPlaceholder(editor: Editor, id: string): number | null {
   return found === undefined ? null : found.from;
 }
 
+// An image by its declared type, or by its name when the webview left the type empty. A file that
+// is neither (a PDF, say) is ignored, as before.
 const imageFilesOf = (files: FileList | null | undefined): File[] =>
-  Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
+  Array.from(files ?? []).filter(
+    (file) => file.type.startsWith("image/") || imageTypeOf(file) !== null,
+  );
 
 let nextUpload = 0;
 

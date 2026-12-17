@@ -9,6 +9,7 @@ import { DescriptionEditorView } from "./description-editor-view";
 import {
   ImageUploadError,
   checkImageFile,
+  imageTypeOf,
   uploadImageFile,
   type DescriptionImages,
 } from "./description-images";
@@ -147,6 +148,42 @@ describe("images in the composer description (AC16)", () => {
     });
     await waitFor(() => expect(pictureIn(editor)).not.toBeNull());
     expect(images.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a picture that arrives with an empty type, by its extension", async () => {
+    const images = makeImages();
+    const { editor } = await mountComposer(images);
+    document.elementFromPoint = () => editor;
+    (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => {
+      const range = document.createRange();
+      range.setStart(editor.querySelector("p")!, 0);
+      return range;
+    };
+    // A webview can give a dragged Finder file no type at all.
+    const untyped = new File([new Uint8Array(8)], "Screen Shot.png", { type: "" });
+    fireEvent.drop(editor, {
+      dataTransfer: { files: [untyped], types: ["Files"], getData: () => "" },
+    });
+    await waitFor(() => expect(images.upload).toHaveBeenCalledTimes(1));
+    expect(images.upload).toHaveBeenCalledWith(untyped);
+    expect(screen.queryByText(/Only PNG, JPEG, GIF and WebP/)).toBeNull();
+  });
+
+  it("ignores a dropped file with an empty type that is not a picture", async () => {
+    const images = makeImages();
+    const { editor } = await mountComposer(images);
+    document.elementFromPoint = () => editor;
+    fireEvent.drop(editor, {
+      dataTransfer: {
+        files: [new File(["%PDF"], "notes.pdf", { type: "" })],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(images.upload).not.toHaveBeenCalled();
   });
 
   it("keeps pasted text when the clipboard also carries a picture", async () => {
@@ -386,6 +423,35 @@ describe("upload helpers", () => {
     const big = new File([new Uint8Array(1)], "big.png", { type: "image/png" });
     Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
     expect(checkImageFile(big)).toBe("An image is at most 10 MB.");
+  });
+
+  it("takes the image type from the extension when the file has none", () => {
+    const named = (name: string, type: string) => new File(["x"], name, { type });
+    expect(imageTypeOf(named("Shot.PNG", ""))).toBe("image/png");
+    expect(imageTypeOf(named("photo.jpg", ""))).toBe("image/jpeg");
+    expect(imageTypeOf(named("photo.jpeg", "application/octet-stream"))).toBe("image/jpeg");
+    expect(imageTypeOf(named("anim.gif", ""))).toBe("image/gif");
+    expect(imageTypeOf(named("card.webp", ""))).toBe("image/webp");
+    expect(checkImageFile(named("Shot.png", ""))).toBeNull();
+    // Refused: no known extension, or a declared type that is not one of the four.
+    expect(imageTypeOf(named("notes.pdf", ""))).toBeNull();
+    expect(imageTypeOf(named("README", ""))).toBeNull();
+    expect(imageTypeOf(named("vector.png", "image/svg+xml"))).toBeNull();
+    expect(checkImageFile(named("notes.pdf", ""))).toMatch(/Only PNG/);
+  });
+
+  it("uploads an untyped picture with the type its extension names", async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ storageId: "st-2" })));
+    vi.stubGlobal("fetch", fetchSpy);
+    await uploadImageFile(new File([new Uint8Array(8)], "Screen Shot.png", { type: "" }), {
+      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/upload" }),
+      finalize: async () => ({ attachmentId: "att-6" }),
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://up.test/upload",
+      expect.objectContaining({ headers: { "Content-Type": "image/png" } }),
+    );
+    vi.unstubAllGlobals();
   });
 
   it("uploads in three steps and returns the attachment id", async () => {

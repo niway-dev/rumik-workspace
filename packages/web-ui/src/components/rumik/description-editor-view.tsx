@@ -26,7 +26,7 @@ import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
 import {
-  activeHeadingIndex,
+  activeOutlineIndex,
   headingPosition,
   liveOutline,
   type DocOutlineEntry,
@@ -636,7 +636,7 @@ export function DescriptionEditorView({
   const reportActiveHeading = () => {
     const listener = onActiveHeadingRef.current;
     if (editor === null || listener === undefined) return;
-    const index = activeHeadingIndex(editor.state.doc, editor.state.selection.from);
+    const index = activeOutlineIndex(editor);
     if (index === lastActiveHeading.current) return;
     lastActiveHeading.current = index;
     listener(index);
@@ -660,6 +660,21 @@ export function DescriptionEditorView({
     reportActiveHeading();
     reportInlineTags();
   };
+  // The outline follows the section being read, so a scroll of the page or of any element that holds
+  // the editor reports it. A scroll elsewhere in the app is ignored.
+  const scrolled = useRef<() => void>(() => {});
+  scrolled.current = reportActiveHeading;
+  useEffect(() => {
+    if (editor === null) return;
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(editor.view.dom)) {
+        scrolled.current();
+      }
+    };
+    // Scroll events do not bubble, so the listener is on the capture phase, at the document.
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, [editor]);
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
@@ -682,6 +697,7 @@ export function DescriptionEditorView({
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
     reportOutline();
+    reportActiveHeading();
     reportInlineTags();
   };
 

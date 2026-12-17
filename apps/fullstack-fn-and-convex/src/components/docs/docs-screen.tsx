@@ -17,6 +17,7 @@ import {
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
+  DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
   docStatusLabel,
@@ -79,20 +80,6 @@ const styles = stylex.create({
   },
   // One measure for the title, the properties and the page: 78 characters of 16px body text.
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
-  title: {
-    backgroundColor: "transparent",
-    borderStyle: "none",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "32px",
-    fontWeight: 600,
-    lineHeight: 1.25,
-    outline: "none",
-    paddingBlock: "4px",
-    paddingInline: 0,
-    width: "100%",
-  },
   note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
   tagFilter: {
     alignItems: "center",
@@ -657,7 +644,7 @@ function DocEditor({
   }
   const [target, setTarget] = useState("ws");
   // A doc just created from New doc opens with the caret in its (empty) title.
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const docId = doc.id;
   useEffect(() => {
     if (consumeNewDocFocus(docId)) titleRef.current?.focus();
@@ -900,23 +887,19 @@ function DocEditor({
     <div {...stylex.props(styles.split)}>
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
-          <input
+          <DocTitleField
             ref={titleRef}
             aria-label="Doc title"
             placeholder="Untitled"
             value={title}
             readOnly={!canWrite}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={setTitle}
             onBlur={() => {
               const next = title.trim();
               if (next === doc.title) return;
               if (next === "") return setTitle(doc.title);
               void run(() => actions.updateDoc(doc.id, { title: next }));
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") (event.target as HTMLElement).blur();
-            }}
-            {...stylex.props(styles.title)}
           />
           <DocPropertiesStrip
             status={doc.status}

@@ -303,6 +303,8 @@ export type {
 } from "./components/rumik/docs/docs-explorer-sidebar";
 export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
 export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";
+export { DocTitleField } from "./components/rumik/docs/doc-title-field";
+export type { DocTitleFieldProps } from "./components/rumik/docs/doc-title-field";
 export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
 export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
 export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
