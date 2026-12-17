@@ -73,7 +73,9 @@ export function IssueRow({
       onAuxClick={onAuxClick}
       {...stylex.props(styles.row, selected && styles.selected, entering && itemEnterStyle)}
     >
-      <PriorityIcon priority={priority} />
+      <Chip tight>
+        <PriorityIcon priority={priority} />
+      </Chip>
       <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
         {issueKey ?? "DRAFT"}
       </span>

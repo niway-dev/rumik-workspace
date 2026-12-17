@@ -214,7 +214,9 @@ export function IssueCard({
         <span {...stylex.props(styles.titleText)}>{title}</span>
       </button>
       <div {...stylex.props(styles.foot)}>
-        <PriorityIcon priority={priority} />
+        <Chip tight>
+          <PriorityIcon priority={priority} />
+        </Chip>
         {project ? <ProjectChip name={project.name} color={project.color} /> : null}
         {labels.map((label, index) => (
           <Chip key={`${label.name}-${index}`} dotColor={label.color}>
