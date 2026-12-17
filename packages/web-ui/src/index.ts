@@ -426,3 +426,34 @@ export type {
   IssueSpecDocPickerProps,
   SpecDocOption,
 } from "./components/rumik/docs/issue-spec-doc-picker";
+
+// The Workspace and Team pages, the Members settings and the role table (shared by web and desktop).
+export { scopeCopy, scopeKindOf } from "./lib/scope-copy";
+export type { ScopeCopyEntry, ScopeCopyInput, ScopeKind } from "./lib/scope-copy";
+export { RoleCapabilityTable } from "./components/rumik/directory/role-capability-table";
+export type {
+  CapabilityCellView,
+  CapabilityRowView,
+  RoleCapabilityTableProps,
+} from "./components/rumik/directory/role-capability-table";
+export { ScopeCards } from "./components/rumik/directory/scope-cards";
+export type { ScopeCardCounts, ScopeCardsProps } from "./components/rumik/directory/scope-cards";
+export { WorkspacePage } from "./components/rumik/directory/workspace-page";
+export type {
+  WorkspaceMemberRow,
+  WorkspacePageProps,
+  WorkspaceTeamRow,
+} from "./components/rumik/directory/workspace-page";
+export { TeamOverviewPage } from "./components/rumik/directory/team-overview-page";
+export type {
+  TeamOverviewPageProps,
+  TeamOverviewWorkView,
+} from "./components/rumik/directory/team-overview-page";
+export { MembersSettings } from "./components/rumik/directory/members-settings";
+export type {
+  InviteInput,
+  MemberRoleValue,
+  MembersSettingsInvitation,
+  MembersSettingsMember,
+  MembersSettingsProps,
+} from "./components/rumik/directory/members-settings";
