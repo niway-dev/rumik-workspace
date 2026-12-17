@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
+    "@rumik/agent-sdk": "workspace:*",
     "@rumik/application": "workspace:*",
     "@rumik/config": "workspace:*",
     "@rumik/sync-react": "workspace:*",

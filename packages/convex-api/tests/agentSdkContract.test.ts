@@ -1,0 +1,213 @@
+import { RumikApiError, RumikClient, ROUTES } from "@rumik/agent-sdk";
+import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
+import presenceTest from "@convex-dev/presence/test";
+import { describe, expect, it } from "vitest";
+import { AGENT_ROUTES } from "../convex/lib/agentRoutes";
+import { seedAgent } from "./agentHelpers";
+import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+
+// `@rumik/agent-sdk` against the real routes. Part 1 compares the SDK's route manifest with
+// `AGENT_ROUTES`, so a route or argument added on the server fails here until the SDK follows.
+// Part 2 runs the SDK itself through the HTTP transport (`t.fetch`): names, Markdown, ids, typed
+// errors, the lease flow and the docs flow.
+
+describe("the SDK route manifest", () => {
+  it("lists exactly the routes of AGENT_ROUTES, with the same kind and scope", () => {
+    const server = Object.fromEntries(
+      AGENT_ROUTES.map((route) => [route.name, { kind: route.kind, scope: route.scope }]),
+    );
+    const sdk = Object.fromEntries(
+      Object.entries(ROUTES).map(([name, spec]) => [name, { kind: spec.kind, scope: spec.scope }]),
+    );
+    expect(sdk).toEqual(server);
+  });
+
+  it("names the same arguments, with the same required flags, on every route", () => {
+    for (const route of AGENT_ROUTES) {
+      const sdk = (ROUTES as Record<string, { args: Record<string, boolean> }>)[route.name];
+      const server = Object.fromEntries(route.args.map((arg) => [arg.name, arg.required]));
+      expect(sdk?.args, route.name).toEqual(server);
+    }
+  });
+});
+
+type Scope = "read" | "drafts:write" | "publish" | "lease";
+const ALL: Scope[] = ["read", "drafts:write", "publish", "lease"];
+
+/** The SDK's `fetch`, pointed at the Convex test HTTP router. */
+const viaTest = (t: TestConvex, seen: Headers[] = []) =>
+  (async (url: string, init?: RequestInit) => {
+    seen.push(new Headers(init?.headers));
+    return await t.fetch(new URL(url).pathname, init);
+  }) as typeof fetch;
+
+async function setup(scopes: Scope[] = ALL, clientKind?: "cli" | "mcp") {
+  const t = newTest();
+  prosemirrorSyncTest.register(t);
+  presenceTest.register(t);
+  const s = await seedWorkspace(t);
+  const w = { workspaceId: s.workspaceId };
+  const agent = await seedAgent(t, {
+    workspaceId: s.workspaceId,
+    memberId: s.alice.memberId,
+    scopes,
+    teamIds: [s.teamA],
+  });
+  const headers: Headers[] = [];
+  const client = new RumikClient({
+    baseUrl: "https://example.convex.site",
+    apiKey: agent.key,
+    fetch: viaTest(t, headers),
+    ...(clientKind === undefined ? {} : { client: clientKind }),
+  });
+  return { t, s, w, agent, client, headers, olivia: t.withIdentity(s.olivia.identity) };
+}
+
+describe("the SDK against /agent/v1", () => {
+  it("reads who it is, with the context and the catalog", async () => {
+    const x = await setup();
+    const me = await x.client.whoami({ includeContext: true });
+    expect(me).toMatchObject({ workspace: { issuePrefix: "RMK" } });
+    expect(me.teams.map((team) => team.key)).toEqual(["TMA"]);
+    const context = await x.client.context();
+    expect(context.context.teams[0]!.teamKey).toBe("TMA");
+    expect(context.context.teams[0]!.statuses.length).toBeGreaterThan(0);
+    const catalog = await x.client.catalog();
+    expect(catalog.routes.map((route) => route.name).sort()).toEqual(
+      AGENT_ROUTES.map((route) => route.name).sort(),
+    );
+  });
+
+  it("sends the key and the client name on every request", async () => {
+    const x = await setup(ALL, "mcp");
+    await x.client.whoami();
+    expect(x.headers[0]!.get("authorization")).toBe(`Bearer ${x.agent.key}`);
+    expect(x.headers[0]!.get("rumik-client")).toBe("mcp");
+  });
+
+  it("creates, reads, updates and follows an issue with Markdown and names", async () => {
+    const x = await setup();
+    const created = await x.client.issues.create({
+      teamKey: "tma",
+      title: "Import the backlog",
+      description: "Steps:\n\n- one\n- **two**\n",
+    });
+    expect(created).toMatchObject({ draft: false, key: expect.stringMatching(/^RMK-\d+$/) });
+    if (created.draft) throw new Error("expected a live issue");
+    const first = await x.client.issues.get(created.key);
+    expect(first.descriptionMarkdown).toContain("**two**");
+    const bodyRev = first.description!.bodyRev;
+
+    const statuses = (await x.client.context()).context.teams[0]!.statuses;
+    const target = statuses.find((status) => status.category === "started")!;
+    const updated = await x.client.issues.update(created.key, {
+      patch: { title: "Import the whole backlog", status: target.name.toLowerCase() },
+      description: { markdown: "Rewritten.\n", baseRev: bodyRev },
+    });
+    expect(updated.operationId).toBeDefined();
+
+    const after = await x.client.issues.get(created.key);
+    expect(after.issue).toMatchObject({ title: "Import the whole backlog", statusId: target.id });
+    expect(after.descriptionMarkdown?.trim()).toBe("Rewritten.");
+
+    const history = await x.client.issues.activity(created.key);
+    expect(history.activity.length).toBeGreaterThanOrEqual(2);
+    expect(history.truncated).toBe(false);
+    const sinceRev = history.activity[0]!.rev;
+    const later = await x.client.issues.activity(created.key, { sinceRev });
+    expect(later.activity.every((entry) => entry.rev > sinceRev)).toBe(true);
+    const one = await x.client.issues.activity(created.key, { limit: 1 });
+    expect(one).toMatchObject({ truncated: true });
+    expect(one.activity).toHaveLength(1);
+
+    const listed = await x.client.issues.list({ teamKey: "TMA" });
+    expect(listed.issues.map((issue) => issue.key)).toContain(created.key);
+  });
+
+  it("replays a write with the same operationId", async () => {
+    const x = await setup();
+    const first = await x.client.issues.create({ teamKey: "TMA", title: "Once" });
+    const again = await x.client.issues.create({
+      teamKey: "TMA",
+      title: "Once",
+      operationId: first.operationId,
+      issueId: first.issueId,
+    });
+    expect(again).toMatchObject({ key: (first as { key: string }).key });
+    const listed = await x.client.issues.list({ teamKey: "TMA" });
+    expect(listed.issues.filter((issue) => issue.title === "Once")).toHaveLength(1);
+  });
+
+  it("comments, and runs the lease flow with a token the SDK made", async () => {
+    const x = await setup();
+    const created = await x.client.issues.create({ teamKey: "TMA", title: "Work" });
+    if (created.draft) throw new Error("expected a live issue");
+    await x.client.comments.create(created.key, { body: "Looking at it." });
+    expect((await x.client.comments.list(created.key)).comments).toHaveLength(1);
+
+    const started = await x.client.issues.start(created.key, { ttlMinutes: 30 });
+    expect(started.leaseToken.length).toBeGreaterThanOrEqual(32);
+    expect(started.branchName).toBeTruthy();
+    await x.client.leases.renew(created.key, { leaseToken: started.leaseToken });
+    const released = await x.client.leases.release(created.key, { leaseToken: started.leaseToken });
+    expect(released.lease).toBeDefined();
+  });
+
+  it("creates, reads, updates and publishes a doc as Markdown", async () => {
+    const x = await setup();
+    const created = await x.client.docs.create({
+      title: "Plan",
+      teamKey: "TMA",
+      markdown: "# Plan\n\nFirst.\n",
+    });
+    expect(created).toMatchObject({ draft: false, key: expect.stringMatching(/^DOC-\d+$/) });
+    if (created.draft) throw new Error("expected a live doc");
+    const doc = await x.client.docs.get(created.key);
+    expect(doc.markdown).toContain("# Plan");
+    const updated = await x.client.docs.update(created.key, {
+      body: {
+        markdown: "# Plan\n\nFirst.\n\nSecond.\n",
+        baseMarkdown: doc.markdown,
+        baseBodyRev: doc.bodyRev,
+      },
+    });
+    expect(updated.bodyOperationId).toBeDefined();
+    expect((await x.client.docs.get(created.key)).markdown).toContain("Second.");
+    expect((await x.client.docs.list({ teamKey: "TMA" })).docs.map((d) => d.key)).toContain(
+      created.key,
+    );
+  });
+
+  it("raises typed errors the caller can branch on", async () => {
+    const x = await setup(["read"]);
+    const missing = await x.client.issues.get("RMK-9999").catch((e: unknown) => e);
+    expect(missing).toBeInstanceOf(RumikApiError);
+    expect(missing).toMatchObject({ code: "NOT_FOUND", status: 404, origin: "server" });
+
+    const forbidden = await x.client.comments
+      .create("RMK-1", { body: "no" })
+      .catch((e: unknown) => e);
+    expect(forbidden).toMatchObject({ code: "FORBIDDEN", status: 403 });
+
+    const bad = await x.client.issues.activity("RMK-1", { limit: 0 }).catch((e: unknown) => e);
+    expect(bad).toMatchObject({ code: "VALIDATION", field: "limit" });
+  });
+
+  it("returns CONFLICT with currentRev on a stale description write", async () => {
+    const x = await setup();
+    const created = await x.client.issues.create({
+      teamKey: "TMA",
+      title: "Race",
+      description: "v1\n",
+    });
+    if (created.draft) throw new Error("expected a live issue");
+    const seen = (await x.client.issues.get(created.key)).description!.bodyRev;
+    await x.client.issues.update(created.key, { description: { markdown: "v2\n", baseRev: seen } });
+    const stale = await x.client.issues
+      .update(created.key, { description: { markdown: "v3\n", baseRev: seen } })
+      .catch((e: unknown) => e);
+    expect(stale).toBeInstanceOf(RumikApiError);
+    expect(stale).toMatchObject({ code: "CONFLICT", status: 409 });
+    expect((stale as RumikApiError).currentRev).toBeGreaterThan(seen);
+  });
+});
