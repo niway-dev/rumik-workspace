@@ -48,17 +48,18 @@ Anyone can import their Linear workspace with `rumik import linear`, through the
 
 ## What is built, and what is not
 
-| Piece                                                   | State                  | Where                                                                |
-| ------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
-| `/agent/v1` routes (21 before this PR)                  | Shipped                | [agents](../features/agents.md)                                      |
-| `POST /agent/v1/issues.activity`                        | Built in this PR       | `packages/convex-api`, `tests/agentIssueActivity.test.ts`            |
-| `@rumik/agent-sdk`                                      | Built in this PR       | `packages/agent-sdk`, contract test `tests/agentSdkContract.test.ts` |
-| `@rumik/cli`: config, issues, comments, leases          | Built in the next PR   | [cli](../features/cli.md), `packages/cli`                            |
-| `rumik docs checkout`, `status`, `push`                 | Built in the third PR  | [cli](../features/cli.md)                                            |
-| Session snapshot, `issues diff`, `history`              | Built in the next PR   | [cli](../features/cli.md)                                            |
-| `rumik docs list`, `get`, `create`, `update`, `publish` | Built in the next PR   | [cli](../features/cli.md)                                            |
-| `rumik import linear` (through `/agent/v1`, no routes)  | Built in the third PR  | [cli](../features/cli.md), open question 3                           |
-| `@rumik/mcp`                                            | Planned, after the CLI | this page                                                            |
+| Piece                                                                                                                  | State                  | Where                                                                |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
+| `/agent/v1` routes (21 before this PR)                                                                                 | Shipped                | [agents](../features/agents.md)                                      |
+| `POST /agent/v1/issues.activity`                                                                                       | Built in this PR       | `packages/convex-api`, `tests/agentIssueActivity.test.ts`            |
+| `@rumik/agent-sdk`                                                                                                     | Built in this PR       | `packages/agent-sdk`, contract test `tests/agentSdkContract.test.ts` |
+| `@rumik/cli`: config, issues, comments, leases                                                                         | Built in the next PR   | [cli](../features/cli.md), `packages/cli`                            |
+| `rumik docs checkout`, `status`, `push`                                                                                | Built in the third PR  | [cli](../features/cli.md)                                            |
+| Session snapshot, `issues diff`, `history`                                                                             | Built in the next PR   | [cli](../features/cli.md)                                            |
+| `rumik docs list`, `get`, `create`, `update`, `publish`                                                                | Built in the next PR   | [cli](../features/cli.md)                                            |
+| `rumik import linear` (through `/agent/v1`, no routes)                                                                 | Built in the third PR  | [cli](../features/cli.md), open question 3                           |
+| `rumik skill install`, `skill print`, the Connect the CLI blocks in the web and desktop UI, the first-minute benchmark | Built in the fourth PR | [cli](../features/cli.md), [agents](../features/agents.md)           |
+| `@rumik/mcp`                                                                                                           | Planned, after the CLI | this page                                                            |
 
 ## Detail
 
