@@ -34,6 +34,9 @@ import {
   useDocSearch,
   useDocsExplorer,
   useLoadedBodies,
+  mergeReviewCopy,
+  type MergeReviewCopy,
+  useDocProposals,
   useOfflineDocMerge,
   useOfflineDraft,
   useOfflineDraftActions,
@@ -316,7 +319,17 @@ export function DesktopDocsScreen({
     [editorKey],
   );
   const live = editorKey !== null && liveState?.key === editorKey ? liveState : null;
+  const docProposals = useDocProposals(docId ?? "");
   const merge = useOfflineDocMerge({
+    proposal: docProposals[0] ?? null,
+    // A published or rejected proposal is spent: its changeset is discarded so it never opens again.
+    onDiscardProposal: async (changesetId) => {
+      await client.mutation(api.changesets.discardChangeset, {
+        workspaceId,
+        operationId: newLogicalId(),
+        changesetId,
+      });
+    },
     docId: docId ?? "",
     online,
     codec: MERGE_CODEC,
@@ -366,7 +379,8 @@ export function DesktopDocsScreen({
       },
     },
   });
-  const showConflicts = conflictsOpen && merge.conflictCount > 0 && location.tab === "editor";
+  const review = merge.reviewing ? mergeReviewCopy(merge) : null;
+  const showConflicts = conflictsOpen && merge.reviewing && location.tab === "editor";
   const canShare =
     location.tab === "editor" &&
     doc !== undefined &&
@@ -418,6 +432,9 @@ export function DesktopDocsScreen({
         breadcrumb: crumb,
         tab: showConflicts ? "conflicts" : location.tab,
         conflictCount: merge.conflictCount,
+        ...(merge.source === "proposal" && review !== null
+          ? { conflictsLabel: review.tabLabel }
+          : {}),
         onTabChange: (tab) => {
           if (tab === "conflicts") {
             setConflictsOpen(true);
@@ -541,6 +558,9 @@ export function DesktopDocsScreen({
           publishing={merge.publishing}
           publishError={merge.publishError}
           onPublish={() => void merge.publish()}
+          intro={review?.intro}
+          mineTitle={review?.mineTitle}
+          discardLabel={review?.discardLabel}
           onDiscardDraft={() => {
             setConflictsOpen(false);
             void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));
@@ -587,7 +607,7 @@ export function DesktopDocsScreen({
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
           onRetryMerge={() => void merge.reconcile()}
-          conflictCount={merge.conflictCount}
+          review={review}
           onOpenConflicts={() => setConflictsOpen(true)}
         />
       )}
@@ -817,7 +837,7 @@ function DocEditor({
   mergePending,
   mergeError,
   onRetryMerge,
-  conflictCount,
+  review,
   onOpenConflicts,
 }: {
   workspaceId: string;
@@ -847,7 +867,7 @@ function DocEditor({
   /** Why the merge is not moving, when it is not. */
   mergeError: string | undefined;
   onRetryMerge(): void;
-  conflictCount: number;
+  review: MergeReviewCopy | null;
   onOpenConflicts(): void;
 }) {
   const actions = useDocsActions(workspaceId);
@@ -1206,11 +1226,11 @@ function DocEditor({
               Open this doc while online once to edit it offline.
             </p>
           )}
-          {online && conflictCount > 0 ? (
+          {online && review !== null ? (
             <p {...stylex.props(styles.note)}>
-              Your offline edits conflict with changes from your team.{" "}
+              {review.banner}{" "}
               <button type="button" onClick={onOpenConflicts}>
-                Review conflicts
+                {review.action}
               </button>
             </p>
           ) : online && mergePending ? (

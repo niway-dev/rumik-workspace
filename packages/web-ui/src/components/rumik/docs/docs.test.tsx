@@ -381,6 +381,8 @@ describe("DocsHeaderBar", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Offline conflict 2" }));
     expect(base.onTabChange).toHaveBeenCalledWith("conflicts");
     expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute("aria-selected", "true");
+    view.rerender(<DocsHeaderBar {...base} conflictCount={0} conflictsLabel="Agent proposal" />);
+    expect(screen.getByRole("tab", { name: "Agent proposal" })).toBeInTheDocument();
   });
 
   it("shows a New doc button with its C hint, only when the screen can create docs", () => {
@@ -800,6 +802,27 @@ describe("OfflineConflictView", () => {
     render(<OfflineConflictView {...props} />);
     return { onResolve, onPublish };
   }
+
+  it("words the screen for an agent's proposal and lets a conflict-free one be published at once", () => {
+    const { onPublish } = renderView({
+      hunks: [{ kind: "stable", key: "s0", blockCount: 3 }],
+      intro: "An agent proposed this change.",
+      mineTitle: "Proposed change",
+      discardLabel: "Reject proposal",
+      onDiscardDraft: vi.fn(),
+    });
+    expect(screen.getByText("An agent proposed this change.")).toBeTruthy();
+    expect(screen.getByText("No conflicts: publishing applies the merged doc")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reject proposal" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Accept Merge/ }));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("titles the member's column after the proposal", () => {
+    renderView({ mineTitle: "Proposed change" });
+    expect(screen.getAllByText("Proposed change").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Your offline draft")).toBeNull();
+  });
 
   it("shows the three versions of every conflict and the merged context", () => {
     renderView();
