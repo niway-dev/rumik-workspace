@@ -46,3 +46,21 @@ describe("the main window's chrome config", () => {
     ]);
   });
 });
+
+describe("the CSP and an attachment on Cloudflare R2", () => {
+  const directive = (name: string) => {
+    const csp = (read("tauri.conf.json").app as { security: { csp: string } }).security.csp;
+    return csp
+      .split(";")
+      .map((part) => part.trim().split(/\s+/))
+      .find(([first]) => first === name)
+      ?.slice(1);
+  };
+
+  // An R2 object is read from `https://<account>.r2.cloudflarestorage.com`, and uploaded to with a
+  // PUT from the webview. BYOC and R2 hosts are arbitrary, so `https:` is the allowlist for both.
+  it("lets an image load from, and a PUT reach, the R2 host", () => {
+    expect(directive("img-src")).toContain("https:");
+    expect(directive("connect-src")).toContain("https:");
+  });
+});

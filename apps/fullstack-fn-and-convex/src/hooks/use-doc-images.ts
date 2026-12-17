@@ -20,9 +20,9 @@ export function useDocImageUpload(workspaceId: string) {
       const target = { workspaceId, rootKind: "doc" as const, rootId: docId };
       try {
         return await uploadImageFile(file, {
-          generateUploadUrl: () => generateUploadUrl(target),
-          finalize: (storageId) =>
-            convex.action(api.attachments.finalize, { ...target, storageId: storageId as never }),
+          generateUploadUrl: (declared) => generateUploadUrl({ ...target, ...declared } as never),
+          finalize: (ref) =>
+            convex.action(api.attachments.finalize, { ...target, ...ref } as never),
         });
       } catch (error) {
         throw new Error(uploadErrorMessage(error));

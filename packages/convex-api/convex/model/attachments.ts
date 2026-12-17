@@ -82,7 +82,9 @@ export type UploadDeclaration = {
 };
 
 /** What the client needs to send the bytes; an R2 start also names the `pending` row it created. */
-export type UploadStart = UploadTicket & { attachmentId?: string };
+export type UploadStart =
+  | Extract<UploadTicket, { store: "convex" }>
+  | (Extract<UploadTicket, { store: "r2" }> & { attachmentId: string });
 
 const SHA256_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
 

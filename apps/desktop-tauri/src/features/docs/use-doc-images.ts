@@ -20,9 +20,10 @@ export function useDocImageUpload(workspaceId: string | null) {
       const target = { workspaceId, rootKind: "doc" as const, rootId: docId };
       try {
         return await uploadImageFile(file, {
-          generateUploadUrl: () => client.mutation(api.attachments.generateUploadUrl, target),
-          finalize: (storageId) =>
-            client.action(api.attachments.finalize, { ...target, storageId: storageId as never }),
+          generateUploadUrl: (declared) =>
+            client.mutation(api.attachments.generateUploadUrl, { ...target, ...declared } as never),
+          finalize: (ref) =>
+            client.action(api.attachments.finalize, { ...target, ...ref } as never),
         });
       } catch (error) {
         throw new Error(uploadErrorMessage(error));

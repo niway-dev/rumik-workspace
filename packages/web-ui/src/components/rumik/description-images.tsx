@@ -101,10 +101,25 @@ export function checkImageFile(file: File): string | null {
   return null;
 }
 
-/**
- * Uploads one image in the server's three steps: a one-time URL, the bytes, `finalize`. Resolves to
- * the attachment id. The app passes its own Convex calls; both may throw.
- */
+/** What `generateUploadUrl` is told: the file's size and type, and its SHA-256 (base64). */
+export type UploadDeclaration = { size: number; contentType: string; sha256: string };
+
+/** How to send the bytes: a one-time POST on Convex, a signed PUT on R2. */
+export type UploadStart =
+  | { store: "convex"; uploadUrl: string }
+  | { store: "r2"; attachmentId: string; url: string; headers: Record<string, string> };
+
+/** How `finalize` names the upload: the Convex file the POST returned, or the R2 attachment. */
+export type UploadRef = { storageId: string } | { attachmentId: string };
+
+/** The base64 SHA-256 of a file, which R2 verifies on write. */
+async function sha256Base64(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
 /**
  * A refusal or failure whose message is fit to show the member as it is. Any other error from a
  * network or a server call is shown as a generic copy instead of its raw text.
@@ -113,19 +128,38 @@ export class ImageUploadError extends Error {
   override name = "ImageUploadError";
 }
 
+/**
+ * Uploads one image in the server's three steps: declare it and get a ticket, send the bytes,
+ * `finalize`. Resolves to the attachment id. The app passes its own Convex calls; both may throw.
+ */
 export async function uploadImageFile(
   file: File,
   io: {
-    generateUploadUrl(): Promise<{ uploadUrl: string }>;
-    finalize(storageId: string): Promise<{ attachmentId: string }>;
+    generateUploadUrl(declared: UploadDeclaration): Promise<UploadStart>;
+    finalize(ref: UploadRef): Promise<{ attachmentId: string }>;
   },
 ): Promise<string> {
   const type = imageTypeOf(file);
   const refusal = checkImageFile(file);
   if (type === null || refusal !== null) throw new ImageUploadError(refusal ?? TYPE_REFUSAL);
-  const { uploadUrl } = await io.generateUploadUrl();
+  const start = await io.generateUploadUrl({
+    size: file.size,
+    contentType: type,
+    sha256: await sha256Base64(file),
+  });
   const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
-  const response = await fetch(uploadUrl, {
+  if (start.store === "r2") {
+    const response = await fetch(start.url, {
+      method: "PUT",
+      headers: start.headers,
+      body: file,
+    }).catch(() => {
+      throw failed();
+    });
+    if (!response.ok) throw failed();
+    return (await io.finalize({ attachmentId: start.attachmentId })).attachmentId;
+  }
+  const response = await fetch(start.uploadUrl, {
     method: "POST",
     // The type the bytes are, even when the file arrived without one.
     headers: { "Content-Type": type },
@@ -136,7 +170,7 @@ export async function uploadImageFile(
   if (!response.ok) throw failed();
   const { storageId } = (await response.json().catch(() => ({}))) as { storageId?: unknown };
   if (typeof storageId !== "string") throw failed();
-  return (await io.finalize(storageId)).attachmentId;
+  return (await io.finalize({ storageId })).attachmentId;
 }
 
 /** `floor(now / 1 h)`, refreshed on each hour boundary: the cache key `resolveUrls` asks for. */
