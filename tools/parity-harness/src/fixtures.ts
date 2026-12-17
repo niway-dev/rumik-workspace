@@ -3,7 +3,7 @@
 import type { Priority } from "@rumik/web-ui";
 import type { StatusCategory } from "@rumik/web-ui";
 
-export type Column = "Backlog" | "Spec Review" | "In Progress" | "In Review";
+export type Column = "Backlog" | "Todo" | "Spec Review" | "In Progress" | "In Review" | "Done";
 
 export type SampleIssue = {
   id: string;
@@ -40,13 +40,13 @@ export const HUES: Record<string, string> = {
 export const STATUS_CATEGORY: Record<Column | "Todo" | "Done", StatusCategory> = {
   Backlog: "backlog",
   Todo: "unstarted",
-  "Spec Review": "review",
+  "Spec Review": "unstarted",
   "In Progress": "started",
   "In Review": "review",
   Done: "completed",
 };
 
-export const ISSUES: SampleIssue[] = [
+const SAMPLE_ISSUES: SampleIssue[] = [
   {
     col: "Backlog",
     id: "RMK-21",
@@ -234,6 +234,33 @@ export const ISSUES: SampleIssue[] = [
 ];
 
 /** The peeked issue and its sub-issues (v5 mock: RMK-11, 2 of 4 done). Sub-issue keys are invented: the mock shows none. */
+// The mock draws Todo (7) and Done (24) as counts only. These rows give the harness those counts, so the
+// board and the list show the same number of cards as the design. Their titles are placeholders.
+const TODO_ROWS: SampleIssue[] = Array.from({ length: 7 }, (_, n) => ({
+  col: "Todo",
+  id: `RMK-${60 + n}`,
+  title: `Todo placeholder ${n + 1}`,
+  prio: 3,
+  project: "Core Sync",
+  tag: "sync",
+  who: null,
+  est: "1 pt",
+  desc: "Placeholder row for the parity harness.",
+}));
+const DONE_ROWS: SampleIssue[] = Array.from({ length: 24 }, (_, n) => ({
+  col: "Done",
+  id: `RMK-${80 + n}`,
+  title: `Done placeholder ${n + 1}`,
+  prio: 4,
+  project: "Desktop Shell",
+  tag: "ux",
+  who: "CS",
+  est: "1 pt",
+  desc: "Placeholder row for the parity harness.",
+}));
+
+export const ISSUES: SampleIssue[] = [...SAMPLE_ISSUES, ...TODO_ROWS, ...DONE_ROWS];
+
 export const PEEK_ID = "RMK-11";
 export const PEEK_SUBS = [
   { id: "s1", key: "RMK-40", title: "HOT: reactive subscription per open view", done: true },

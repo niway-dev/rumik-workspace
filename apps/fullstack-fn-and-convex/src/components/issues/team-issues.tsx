@@ -1082,8 +1082,7 @@ function TeamIssuesView({
 
       {readOnly ? null : (
         <DraftBar
-          draftMode={draftMode}
-          onDraftModeChange={setDraftMode}
+          name={draft.changeset?.name ?? null}
           summary={summary}
           busy={busy || draft.userScope === null}
           onDiscard={() => void run(() => draft.discard(), "Draft discarded")}

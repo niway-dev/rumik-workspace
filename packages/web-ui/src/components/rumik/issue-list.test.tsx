@@ -34,7 +34,8 @@ describe("IssueList", () => {
     render(<IssueList groups={groups} renderRow={renderRow} />);
     const todo = screen.getByRole("region", { name: "Todo" });
     expect(todo).toHaveTextContent("Todo");
-    expect(todo).toHaveTextContent("2");
+    expect(todo).toHaveTextContent("1");
+    expect(todo).not.toHaveTextContent("2");
     expect(todo).toHaveTextContent("+1 draft");
     expect(screen.getByText("Alpha")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Empty" })).toBeNull();

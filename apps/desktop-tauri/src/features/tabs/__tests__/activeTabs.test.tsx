@@ -241,12 +241,12 @@ describe("tabs are independent", () => {
     const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
     const shell = await renderShell({ store });
     await twoTabs(shell, place("t2"));
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
-    expect(screen.getByRole("switch", { name: "Draft mode" })).toBeChecked();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    expect(screen.getByRole("switch", { name: "My drafts" })).toBeChecked();
 
     await send(shell, { type: "activate", tabId: "b" });
     await screen.findByRole("heading", { name: "Operations" });
-    expect(await screen.findByRole("switch", { name: "Draft mode" })).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "My drafts" })).toBeChecked();
   });
 });
 

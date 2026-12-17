@@ -41,7 +41,7 @@ const op = (id: string, changesetId: string, seq: number, data: Record<string, u
 const seed = (extra: ReturnType<typeof row>[] = []) =>
   seedStore({ scopes: SCOPES, rows: [...ROWS, ...extra] });
 
-const draftSwitch = () => screen.findByRole("switch", { name: "Draft mode" });
+const draftSwitch = () => screen.findByRole("switch", { name: "My drafts" });
 
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Fix login redirect" });
@@ -234,7 +234,8 @@ describe("private drafts on the desktop: reading the replica", () => {
   it("offers no draft controls when the server granted no user scope", async () => {
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
-    expect(screen.queryByRole("switch", { name: "Draft mode" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "My drafts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Publish/ })).not.toBeInTheDocument();
   });
 });
 
@@ -376,7 +377,7 @@ describe("private drafts on the desktop: Publish and Discard", () => {
     const mutation = vi.fn(async () => ({ published: [] }));
     await renderShell({ store: await draftWithOps(), mutation });
 
-    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    await user.click(await screen.findByRole("button", { name: /^Publish/ }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [never, Record<string, unknown>];
@@ -404,7 +405,7 @@ describe("private drafts on the desktop: Publish and Discard", () => {
       status: { state: "offline" },
       mutation,
     });
-    for (const name of ["Publish", "Discard"]) {
+    for (const name of [/^Publish/, "Discard"]) {
       const button = await screen.findByRole("button", { name });
       expect(button).toBeDisabled();
       expect(button.parentElement).toHaveAttribute("title", expect.stringContaining("offline"));
@@ -416,14 +417,14 @@ describe("private drafts on the desktop: Publish and Discard", () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({ published: [] }));
     await renderShell({ store: await draftWithOps(), mutation, connected: false });
-    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    await user.click(await screen.findByRole("button", { name: /^Publish/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You're offline.");
     expect(mutation).not.toHaveBeenCalled();
   });
 
   it("disables both while writes are still waiting to sync", async () => {
     await renderShell({ store: await draftWithOps(), status: { state: "syncing", pending: 2 } });
-    const publish = await screen.findByRole("button", { name: "Publish" });
+    const publish = await screen.findByRole("button", { name: /^Publish/ });
     expect(publish).toBeDisabled();
     expect(publish.parentElement).toHaveAttribute(
       "title",
@@ -442,7 +443,7 @@ describe("private drafts on the desktop: Publish and Discard", () => {
       });
     });
     await renderShell({ store: await draftWithOps(), mutation });
-    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    await user.click(await screen.findByRole("button", { name: /^Publish/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This issue changed after you drafted the change. Change 1",
     );
@@ -454,7 +455,7 @@ describe("private drafts on the desktop: Publish and Discard", () => {
       throw new ConvexError({ code: "ACCESS_LOST", message: "x", opSeq: 2 });
     });
     await renderShell({ store: await draftWithOps(), mutation });
-    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    await user.click(await screen.findByRole("button", { name: /^Publish/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "You lost access to this team. Change 2",
     );

@@ -567,6 +567,17 @@ describe("IssueBoard finished drop", () => {
   });
 });
 
+describe("IssueBoard column count", () => {
+  it("counts issues without draft creates, and shows the drafts apart as '+N draft'", () => {
+    const draft = card("x", "todo", "", { draft: true, issueKey: null });
+    setup({}, makeColumns({ todo: [card("b", "todo", "a0"), card("c", "todo", "a1"), draft] }));
+    const todo = screen.getByRole("region", { name: "Todo" });
+    expect(within(todo).getByText("2")).toBeInTheDocument();
+    expect(within(todo).queryByText("3")).toBeNull();
+    expect(within(todo).getByText("+1 draft")).toBeInTheDocument();
+  });
+});
+
 describe("IssueBoard strips", () => {
   it("draws an empty column and a completed one as strips, with a + that adds to that status", async () => {
     const onAdd = vi.fn();
@@ -587,6 +598,20 @@ describe("IssueBoard strips", () => {
     await userEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
     expect(cardEl("d")).toBeNull();
     expect(screen.getByRole("button", { name: "Expand Done" })).toBeInTheDocument();
+  });
+
+  it("collapses a non-empty open column to a rail from its chevron, and expands it again", async () => {
+    setup({}, makeColumns());
+    expect(cardEl("b")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Todo" }));
+    expect(cardEl("b")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Todo" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Expand Todo" }));
+    expect(cardEl("b")).not.toBeNull();
+    expect(cardEl("c")).not.toBeNull();
   });
 
   it("keeps a strip a drop target: a card dropped on it lands at the end of that column", () => {

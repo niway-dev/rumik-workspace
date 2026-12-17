@@ -613,7 +613,7 @@ export function IssueBoard({
             <BoardColumn
               key={status.id}
               status={status}
-              count={items.length}
+              count={items.filter((item) => !item.draft).length}
               drafts={items.filter((item) => item.draft).length}
               target={isTarget && !neutral && !(ghost?.outside ?? false)}
               columnRef={(el) => {

@@ -137,7 +137,7 @@ describe("web private drafts through the replica (AC16)", () => {
 
     renderInSync(<TeamIssues {...props} peek={undefined} />, store);
 
-    await screen.findByRole("switch", { name: "Draft mode" });
+    await screen.findByRole("switch", { name: "My drafts" });
     expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
   });
 
@@ -147,7 +147,7 @@ describe("web private drafts through the replica (AC16)", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Title"), "Sketch notes");
@@ -170,7 +170,7 @@ describe("web private drafts through the replica (AC16)", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Title"), "Sketch offline");
@@ -208,7 +208,7 @@ describe("web private drafts through the replica (AC16)", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const input = await screen.findByLabelText("Title");
     await user.clear(input);
     await user.type(input, "After");
@@ -232,7 +232,7 @@ describe("web private drafts through the replica (AC16)", () => {
 
     renderInSync(<TeamIssues {...props} peek={undefined} />, store);
 
-    await screen.findByRole("switch", { name: "Draft mode" });
+    await screen.findByRole("switch", { name: "My drafts" });
     expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
   });
 
@@ -255,7 +255,7 @@ describe("web private drafts through the replica (AC16)", () => {
     renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    await user.click(await screen.findByRole("button", { name: /^Publish/ }));
 
     await waitFor(() => expect(convex.mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = convex.mutation.mock.calls[0]!;

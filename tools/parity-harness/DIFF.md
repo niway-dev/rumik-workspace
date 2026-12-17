@@ -7,7 +7,46 @@ viewport, the note says so. Ordered by visual impact.
 
 Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, writes the three PNGs).
 
-## Layout and chrome
+Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, writes the three PNGs).
+
+Owned areas (board, list, draft bar) list only what still differs after the v5 parity pass. Everything
+else is under "Other area", kept from the earlier pass and not re-checked here.
+
+## Board
+
+- **Todo and In Review are full columns; the design draws them as 40px rails in team views.** `Main.dc.html`
+  sets `rail = n === 'In Review' && view.team && !s.openReview` and mocks Todo (7) and Done (24) as rails.
+  `IssueBoard` only starts a column as a rail when it is empty or completed (`isStripColumn` in
+  `issue-board/board-model.ts`). The harness fixture has seven real Todo cards, so Todo is full here.
+  Reproducing the design needs a product rule (team views fold In Review by default), not a style fix.
+- **Harness Done rail is 24 placeholder cards, not the design's count from the mock.** The count matches
+  (24); the cards behind it are placeholders (see Caveats).
+
+## List
+
+- **Todo, Done and In Review start expanded; the design list folds all three as rails.** Same rule as the
+  board above. The apps' list keeps every group open by default (their saved-view tests read Done rows), so
+  Done folds in the design only. Changing that default is a product decision.
+- **Group header chevron is a plain icon at the end of the header, not a 28px ghost button.** The
+  whole header is the toggle (`issue-list.tsx`); the design draws a separate button only on rails. Kept on
+  purpose: the header is the collapse target.
+- **Harness shots show only the first groups.** `list.png` is 866px tall; In Progress and below scroll out
+  of frame in the harness, while the design list shows them all within 1040px.
+
+## Draft bar
+
+- **The design's bar is one row; ours is two rows.** `Main.dc.html` (around line 380, the overlay)
+  draws one row: label, name, summary, "Review diff", "Discard", "Publish 3". The brief asked for the
+  two-row card (name and summary on top, actions below), so the bar follows the brief and differs from
+  the overlay screenshot.
+- **"Review diff" is not drawn.** No app has a diff view or handler for the private draft (only the
+  landing preview has the button), so it is omitted rather than shown dead.
+- **The draft name comes from the changeset.** The harness passes "Auth & sync refactor" as `name`. The
+  apps pass `draft.changeset?.name`; a changeset with no name shows only the label and the summary.
+
+## Other area
+
+### Layout and chrome (other area)
 
 - **Sidebar is 208px, design is 240px.** `packages/web-ui/src/components/rumik/sidebar.tsx`, `styles.nav`:
   `maxWidth: "208px"`. The design (and the `AppShell` doc comment in `app-shell.tsx`, "240px, max 256px")
@@ -26,7 +65,7 @@ Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, wri
 - **Filter trigger has a border when closed.** `issues-toolbar/filter-menu.tsx`, `styles.trigger` (border 1px
   `v5.line`, radius 6px). Design closed state: plain icon and "Filter" text, no border. The bordered look is the open state in `views.png`.
 
-## Issue peek (RMK-11)
+### Issue peek (RMK-11) (other area)
 
 - **Dates row is always shown.** `issue-peek/issue-peek.tsx`, `IssuePeekProperties` renders `dates` (around line 380).
   Design has no Dates row: rows are Status, Priority, Project, Assignee, Labels, Estimate, Spec.
@@ -41,6 +80,7 @@ Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, wri
 - **Peek title is indented and clipped.** `issue-peek/issue-peek.tsx`, `IssuePeekTitle`. The title input starts
   7px right of the key (harness x=1028, key x=1021). Design aligns both at x=1221. At 400px the title is cut
   to "...COLD sub" on one line; the design title fits on one line at 480px.
+- **"New issue" has no shortcut badge.** `apps/desktop-tauri/src/features/issues/team-issues-screen.tsx`. Design shows a "C" kbd hint in the button. Not a web-ui component, and not in the harness.
 - **Peek header lacks the view-mode switch.** `issue-peek-header.tsx`. Design has a two-icon segmented control
   (split / full) between "Full page" and the "10 / 16" stepper. Harness has no equivalent.
 - **Sub-issue heading copy and rows differ.** `issue-sub-issues.tsx`. Design heading "SUB-ISSUES · 2 OF 4", harness
@@ -50,19 +90,7 @@ Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, wri
   "renews on heartbeat", then "Release". Harness passes only `<LeaseChip>`; the Release button is app-provided,
   so this is partly a harness omission (see the caveats).
 
-## Board
-
-- **Column count includes the draft create.** `issue-board/issue-board.tsx`, around line 598:
-  `count={items.length}`. Design Backlog shows "5 +1 draft"; harness shows "6 +1 draft". Count should exclude draft creates.
-- **No collapsed rail for non-empty columns.** `issue-board/board-column.tsx`: only `count === 0` collapses
-  (a 40px strip). Design collapses In Review (3) into a rail in team views by default, and shows Todo (7) and
-  Done (24) as rails. Harness shows In Review as a full column. The fixture has no Todo or Done items, so
-  those two rails show 0 in the harness; the design's 7 and 24 are mock placeholders.
-- **Spec Review glyph colour.** `status-glyph.tsx`: category colours. Design Spec Review is a green half-ring;
-  harness maps Spec Review to the `review` category, which renders purple like In Review. Either the status
-  needs its own colour or the category map needs another value (`STATUS_CATEGORY` in `tools/parity-harness/src/fixtures.ts`).
-
-## Toolbar and filters
+### Toolbar and filters (other area)
 
 - **Filter fields and status options have no icons.** `issues-toolbar/types.ts` (`FilterMenuGroup` has no icon)
   and `issues-toolbar/filter-menu.tsx`. Design: each field has a glyph (status half-ring, person, bars, cube, tag,
@@ -74,24 +102,6 @@ Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, wri
 - **Popover width.** Design popover spans x=252 to 682 (430px); harness spans x=221 to 669 (448px); the top is
   at y=84 in design and y=72 in harness. Measured from the screenshots, so treat as approximate.
 
-## Draft bar and header
-
-- **Draft bar shows a "Draft mode" switch.** `draft-bar.tsx` (around line 158). Design's bar has no switch;
-  "My drafts" appears only in the header row.
-- **Draft bar lacks "Review diff" and the publish count.** `draft-bar.tsx`. Design: "Review diff", "Discard",
-  "Publish 3" in a two-row card (draft name and summary on top). Harness: "Discard", "Publish" in one row.
-  The harness summary text is "+1 new · 2 edited", so the draft name "Auth & sync refactor" is missing too
-  (fixture choice, see caveats).
-- **"New issue" has no shortcut badge.** `apps/desktop-tauri/src/features/issues/team-issues-screen.tsx`, around
-  line 911. Design shows a "C" kbd hint inside the button. Not a web-ui component.
-
-## List layout
-
-- **No shared list component.** web-ui has `IssueRow` but no `IssueList`. The design's list groups are bordered
-  panels with a header bar, a count, a "+" and a collapse chevron for Todo and Done. `list.png` in the harness
-  uses plain headings, so group-container differences cannot be judged from the harness. The group styles live
-  in `apps/desktop-tauri/src/features/issues/team-issues-screen.tsx`, so this needs a look there.
-
 ## Caveats (harness, not product diffs)
 
 - Design screenshots are 1680 wide and the harness is 1400, as the brief asks. Widths that depend on the
@@ -99,7 +109,7 @@ Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, wri
 - The sidebar switcher has no RumikMark logo (design shows it), because `RumikSidebarSwitcher` is given a name only.
 - ViewActions ("Private" visibility chip and the "..." menu, both in the design's toolbar right side) is not composed.
 - The peek's assignee row shows "Unassigned" because the fixture passes an empty value; design shows only the lease chip for RMK-11.
+- The peek has no Release prop: the lease row is a caller node (`lease` in `IssuePeekProperties`), so the harness shows no Release button.
 - Sub-issue keys (RMK-40 to RMK-43) and the spec candidate are invented. The mock shows neither.
-- Todo and Done have no fixture items; the mock's counts (7, 24) are placeholders.
-- The DraftBar summary has no draft name.
+- Todo (7) and Done (24) rows are generated placeholders (`tools/parity-harness/src/fixtures.ts`); the mock gives only their counts.
 - No pixel tool was used; all measurements above are read from the PNGs.
