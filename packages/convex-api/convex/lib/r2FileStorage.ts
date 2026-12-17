@@ -84,6 +84,9 @@ export class CloudflareR2FileStorage implements FileStorage {
       secretAccessKey: config.secretAccessKey,
       region: "auto",
       service: "s3",
+      // aws4fetch retries a 5xx or 429 with backoff (default 10, about a minute). Two retries ride
+      // out a blip; a longer outage is left to the daily sweep.
+      retries: 2,
     });
     this.#endpoint = `https://${config.accountId}.r2.cloudflarestorage.com/${config.bucket}`;
   }
