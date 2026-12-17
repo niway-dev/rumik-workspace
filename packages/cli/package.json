@@ -42,7 +42,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rumik/agent-sdk": "workspace:*"
+    "@rumik/agent-sdk": "workspace:*",
+    "@rumik/domain": "workspace:*",
+    "@rumik/linear-importer": "workspace:*",
+    "@rumik/markdown": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
