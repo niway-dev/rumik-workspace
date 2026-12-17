@@ -13,6 +13,7 @@ import {
   RumikSidebarHeader,
   RumikSidebarNav,
   RumikSidebarSearch,
+  RumikMark,
   RumikSidebarSwitcher,
   buildWorkspaceNav,
   type NavResolver,
@@ -230,7 +231,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       <RumikSidebarHeader
         onCompose={openNewIssue}
         switcher={
-          <RumikSidebarSwitcher name={workspaceName}>
+          <RumikSidebarSwitcher name={workspaceName} mark={<RumikMark size={18} />}>
             <DropdownMenuLabel>{user?.email ?? ""}</DropdownMenuLabel>
             {(workspaces ?? []).map((workspace) => (
               <DropdownMenuItem

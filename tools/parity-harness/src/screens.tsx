@@ -1,7 +1,11 @@
+import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import {
   AppShell,
   Button,
+  SyncFooter,
+  ViewActions,
+  RumikMark,
   DisplayMenu,
   DraftBar,
   DraftsToggle,
@@ -34,8 +38,6 @@ import {
   ViewTabs,
   ActiveFilterChips,
   buildWorkspaceNav,
-  type BoardColumnData,
-  type BoardCardItem,
   type FilterMenuGroup,
   type NavResolver,
   type Priority,
@@ -46,63 +48,27 @@ import {
   PEEK_ACTIVITY,
   PEEK_ID,
   PEEK_SUBS,
-  PEOPLE,
   PROJECTS,
   SAMPLE_PRIORITY_NAMES,
-  STATUS_CATEGORY,
   TEAM,
   type SampleIssue,
 } from "./fixtures";
+import { BOARD_COLUMNS, BOARD_ITEMS, STATUSES } from "./board-model";
 
 const noop = () => {};
 const LEASE_EXPIRES = Date.now() + 14 * 60_000;
 
-/** Column order and the glyph category of each status, as in the v5 board. */
-const STATUSES = [
-  { id: "backlog", name: "Backlog", category: STATUS_CATEGORY.Backlog },
-  { id: "todo", name: "Todo", category: STATUS_CATEGORY.Todo },
-  { id: "spec-review", name: "Spec Review", category: STATUS_CATEGORY["Spec Review"] },
-  { id: "in-progress", name: "In Progress", category: STATUS_CATEGORY["In Progress"] },
-  { id: "in-review", name: "In Review", category: STATUS_CATEGORY["In Review"] },
-  { id: "done", name: "Done", category: STATUS_CATEGORY.Done },
-];
+/** The `C` hint on the New issue button, copied from the web app's markup (harness only). */
+const harnessHint = stylex.create({
+  hint: {
+    fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+    fontSize: "11px",
+    marginLeft: "6px",
+    opacity: 0.7,
+  },
+}).hint;
+
 const statusOf = (col: SampleIssue["col"]) => STATUSES.find((s) => s.name === col)!;
-
-function toItem(issue: SampleIssue, index: number): BoardCardItem {
-  const status = statusOf(issue.col);
-  const isDraft = issue.id === "DRAFT";
-  return {
-    id: issue.id,
-    statusId: status.id,
-    sortKey: `a${index.toString().padStart(2, "0")}`,
-    issueKey: isDraft ? null : issue.id,
-    title: issue.title,
-    statusCategory: status.category,
-    statusName: status.name,
-    priority: issue.prio,
-    labels: issue.tag ? [{ name: issue.tag, color: HUES[issue.tag] ?? "#888" }] : [],
-    assigneeName: issue.who === null ? null : (PEOPLE[issue.who] ?? null),
-    parentName: issue.parent ?? null,
-    project: { name: issue.project, color: PROJECTS[issue.project] ?? "#888" },
-    subIssues: issue.sub ? { done: issue.sub[0], total: issue.sub[1] } : null,
-    draft: issue.draft === "new",
-    edited: issue.draft === "edit",
-    unsynced: false,
-    focusable: false,
-    lease: issue.lease
-      ? { agentName: "Claude", expiresAt: LEASE_EXPIRES, runUrlMode: "text" }
-      : null,
-  } as BoardCardItem;
-}
-
-const ITEMS = ISSUES.map(toItem);
-
-function boardColumns(): BoardColumnData[] {
-  return STATUSES.map((status) => ({
-    status: { id: status.id, name: status.name, category: status.category },
-    items: ITEMS.filter((item) => item.statusId === status.id),
-  }));
-}
 
 const PRESETS = [
   { id: "all", label: "All issues" },
@@ -130,7 +96,11 @@ function Sidebar() {
   return (
     <RumikSidebar>
       <RumikSidebarHeader
-        switcher={<RumikSidebarSwitcher name="Rumik Core">{null}</RumikSidebarSwitcher>}
+        switcher={
+          <RumikSidebarSwitcher name="Rumik Core" mark={<RumikMark size={18} />}>
+            {null}
+          </RumikSidebarSwitcher>
+        }
         onCompose={noop}
       />
       <RumikSidebarSearch onOpen={noop} />
@@ -138,7 +108,13 @@ function Sidebar() {
         <RumikSidebarNav sections={sections} resolve={resolve} />
       </RumikSidebarBody>
       <RumikSidebarFooter trailing={<RumikSidebarThemeToggle theme="dark" onChange={noop} />}>
-        Synced · r5
+        <SyncFooter
+          status={{ state: "idle", pending: 0, rejected: 0 }}
+          items={[]}
+          reasonOf={() => ""}
+          onCopy={() => Promise.resolve()}
+          onDismiss={noop}
+        />
       </RumikSidebarFooter>
     </RumikSidebar>
   );
@@ -223,6 +199,17 @@ function Toolbar({ filters, layout }: { filters: FilterMenuGroup[]; layout: "boa
       }
       end={
         <>
+          <ViewActions
+            views={SAVED}
+            selectedId="all"
+            ready
+            canSave={false}
+            dirty={false}
+            onReset={noop}
+            onSave={() => Promise.resolve()}
+            onRename={() => Promise.resolve()}
+            onArchive={() => Promise.resolve()}
+          />
           <ScopeChip scope="team" teamLabel="Dev team" />
           <LayoutToggle value={layout} boardOffered onChange={noop} />
           <DisplayMenu groupBy="status" orderBy="manual" onChange={noop} />
@@ -252,6 +239,7 @@ function Header({ selected }: { selected: string }) {
           <DraftsToggle checked onChange={noop} />
           <Button size="sm" onClick={noop}>
             New issue
+            <span {...stylex.props(harnessHint)}>C</span>
           </Button>
         </>
       }
@@ -295,6 +283,7 @@ function Peek() {
             onChange: noop,
           }}
           lease={<LeaseChip agentName="Claude" expiresAt={LEASE_EXPIRES} runUrlMode="text" />}
+          onReleaseLease={noop}
           labels={{
             value: [issue.tag],
             options: Object.keys(HUES).map((name) => ({ value: name, label: name })),
@@ -368,7 +357,7 @@ export function BoardScreen() {
         <Toolbar filters={FILTER_GROUPS.map((g) => ({ ...g, selected: [] }))} layout="board" />
         <IssuesScreenLayout.Content peek={<Peek />}>
           <IssueBoard
-            columns={boardColumns()}
+            columns={BOARD_COLUMNS}
             ordering="manual"
             selectedId={PEEK_ID}
             onMove={noop}
@@ -387,7 +376,7 @@ export function ListScreen() {
     label: status.name,
     category: status.category,
     statusId: status.id,
-    items: ITEMS.filter((item) => item.statusId === status.id),
+    items: BOARD_ITEMS.filter((item) => item.statusId === status.id),
   }));
   return (
     <Shell>
@@ -416,7 +405,7 @@ export function FiltersScreen() {
         <Header selected="mine" />
         <Toolbar filters={FILTER_GROUPS} layout="board" />
         <IssuesScreenLayout.Content>
-          <IssueBoard columns={boardColumns()} ordering="manual" onMove={noop} onOpen={noop} />
+          <IssueBoard columns={BOARD_COLUMNS} ordering="manual" onMove={noop} onOpen={noop} />
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>
       <DraftBarSample />

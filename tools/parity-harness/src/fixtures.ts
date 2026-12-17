@@ -159,7 +159,6 @@ const SAMPLE_ISSUES: SampleIssue[] = [
     tag: "sync",
     who: null,
     lease: true,
-    sub: [2, 4],
     est: "5 pt",
     desc: "Split workspace data into HOT, WARM and COLD tiers so a client stays usable offline without subscribing to everything. Only the open view is reactive; the rest is a compact index pulled by cursor.",
   },

@@ -18,6 +18,7 @@ import {
   RumikSidebarHeader,
   RumikSidebarNav,
   RumikSidebarSearch,
+  RumikMark,
   RumikSidebarThemeToggle,
   SyncFooter,
   buildWorkspaceNav,
@@ -345,6 +346,7 @@ function DesktopShellBody() {
                 onCompose={openNewIssue}
                 switcher={
                   <WorkspaceAccountSwitcher
+                    mark={<RumikMark size={18} />}
                     name={
                       typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
                     }

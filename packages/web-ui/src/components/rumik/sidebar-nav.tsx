@@ -33,7 +33,7 @@ const styles = stylex.create({
     fontSize: "13px",
     gap: "8px",
     minHeight: "28px",
-    paddingInline: "10px 8px",
+    paddingInline: "8px",
     textAlign: "left",
     width: "100%",
   },

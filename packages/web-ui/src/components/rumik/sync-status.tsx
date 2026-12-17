@@ -18,7 +18,7 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderWidth: "1.5px",
   },
-  offline: { backgroundColor: v5.ink3 },
+  offline: { backgroundColor: v5.dink },
   conflict: { backgroundColor: v5.danger },
 });
 
