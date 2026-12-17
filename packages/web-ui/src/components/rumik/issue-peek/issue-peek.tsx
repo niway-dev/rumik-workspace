@@ -273,6 +273,10 @@ export type IssuePeekField = {
   value: string;
   options: ChipOption[];
   onChange(value: string): void;
+  /** Creates a new option from the typed name and returns its id (the picker then selects it). */
+  onCreate?: (name: string) => Promise<string | void>;
+  /** Shown on the create row, which is then disabled (for example offline on the desktop). */
+  createDisabledReason?: string;
 };
 
 export type IssuePeekPropertiesProps = {
@@ -285,7 +289,13 @@ export type IssuePeekPropertiesProps = {
   assignee: IssuePeekField;
   /** The lease chip (and a Release button) an agent's hold adds to the Assignee row. */
   lease?: ReactNode;
-  labels: { value: string[]; options: ChipOption[]; onChange(value: string[]): void };
+  labels: {
+    value: string[];
+    options: ChipOption[];
+    onChange(value: string[]): void;
+    onCreate?: (name: string) => Promise<string | void>;
+    createDisabledReason?: string;
+  };
   project: IssuePeekField;
   /** Omitted when the app has no estimates: the row is then not shown. */
   estimate?: IssuePeekField;
@@ -327,6 +337,8 @@ export function IssuePeekProperties({
       value={field.value}
       disabled={readOnly}
       onChange={(next) => next !== field.value && field.onChange(next)}
+      onCreate={readOnly ? undefined : field.onCreate}
+      createDisabledReason={field.createDisabledReason}
     />
   );
   return (
@@ -352,16 +364,18 @@ export function IssuePeekProperties({
           variant="property"
           label={copy.labels}
           emptyText={copy.noLabels}
-          searchPlaceholder="Change labels…"
+          searchPlaceholder="Change or add labels…"
           options={labels.options}
           value={labels.value}
           disabled={readOnly}
           onChange={labels.onChange}
+          onCreate={readOnly ? undefined : labels.onCreate}
+          createDisabledReason={labels.createDisabledReason}
         />
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.project}</dt>
-      <dd {...stylex.props(styles.value)}>{single(copy.project, "Move to project…", project)}</dd>
+      <dd {...stylex.props(styles.value)}>{single(copy.project, "Change project…", project)}</dd>
 
       <dt {...stylex.props(styles.label)}>{copy.dates}</dt>
       <dd {...stylex.props(styles.value)}>

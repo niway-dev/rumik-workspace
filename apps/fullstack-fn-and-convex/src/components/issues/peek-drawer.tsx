@@ -46,6 +46,7 @@ import {
   type StatusRow,
 } from "@/lib/issue-board";
 import { describeMove } from "@/lib/issue-move-activity";
+import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
@@ -181,6 +182,11 @@ function PeekBody({
   onAutoStartChange,
 }: Props & { issue: IssueLike }) {
   const view = { ...issue, ...drafted } as IssueLike & Patch;
+  const creatable = useWebCreatableProjectAndLabel({
+    workspaceId,
+    teamId: issue.teamId,
+    labelCount: labels.length,
+  });
   const priority = (PEEK_PRIORITIES as readonly number[]).includes(view.priority)
     ? (view.priority as Priority)
     : 0;
@@ -260,11 +266,13 @@ function PeekBody({
           value: peekLabelValue(view.labelIds, labels),
           options: peekLabelOptions(labels),
           onChange: (next) => save({ labelIds: next }),
+          onCreate: creatable.onCreateLabel,
         }}
         project={{
           value: view.projectId ?? "",
           options: peekProjectOptions(projects, view.projectId ?? null),
           onChange: (next) => save({ projectId: next === "" ? null : next }),
+          onCreate: creatable.onCreateProject,
         }}
         dates={{
           startDate: view.startDate ?? null,
