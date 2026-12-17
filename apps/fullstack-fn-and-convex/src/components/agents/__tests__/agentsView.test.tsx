@@ -160,6 +160,12 @@ describe("minting a key", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Copy commands" }));
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`--key ${key}`));
 
+    // The MCP setup carries the same key, in a command and in an mcp.json entry.
+    expect(within(dialog).getByLabelText("MCP setup command")).toHaveTextContent(
+      `--env RUMIK_API_KEY=${key}`,
+    );
+    expect(within(dialog).getByLabelText("MCP config")).toHaveTextContent(key);
+
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(key)).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(key);
@@ -197,6 +203,35 @@ describe("connecting the CLI", () => {
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining(`rumik auth login --url ${SITE} --key rmk_...`),
     );
+  });
+});
+
+describe("connecting an MCP client", () => {
+  it("is on the screen, closed, with a placeholder and never a stored key", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    setup();
+    const summary = screen.getByText("Connect an MCP client");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+
+    const command = within(details).getByLabelText("MCP setup command");
+    expect(command).toHaveTextContent("claude mcp add rumik");
+    expect(command).toHaveTextContent(`--env RUMIK_URL=${SITE}`);
+    expect(command).toHaveTextContent("--env RUMIK_API_KEY=rmk_...");
+    expect(command).toHaveTextContent("npx -y @rumik/mcp");
+
+    const config = JSON.parse(within(details).getByLabelText("MCP config").textContent ?? "");
+    expect(config.mcpServers.rumik).toEqual({
+      command: "npx",
+      args: ["-y", "@rumik/mcp"],
+      env: { RUMIK_URL: SITE, RUMIK_API_KEY: "rmk_..." },
+    });
+    expect(details.textContent).not.toMatch(/rmk_[A-Za-z0-9_-]{20,}/);
+
+    await userEvent.click(within(details).getByRole("button", { name: "Copy config" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('"mcpServers"'));
   });
 });
 
