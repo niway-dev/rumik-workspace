@@ -38,7 +38,7 @@ async function usageOf(
 
 /**
  * The operator's view of files and bytes per workspace (decision 10):
- * `npx convex run workspaceStorage:usage` lists every workspace that has stored a file, largest
+ * `npx convex run workspaceStorage:usage` lists every workspace with a counter row (one that has reserved bytes), largest
  * first; `'{"workspaceId":"..."}'` names one (also a workspace that has none). Internal and read
  * only. Whether the cap is enforced is the deployment's `STORAGE_QUOTA_ENFORCED`; the figures are
  * kept either way.
