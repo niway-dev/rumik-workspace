@@ -118,8 +118,9 @@ export function useDocsActions(workspaceId: string) {
         });
       },
       /**
-       * The Scope chip: a private draft leaves through `publishDoc`, every other move (workspace and
-       * team, or into the member's own drafts) through `moveDoc`. Like every doc write it is a live
+       * The Scope chip: a private draft leaves through `publishDoc`, a move between the workspace
+       * and a team through `moveDoc`. A `user:` destination is never sent: `docScopeMove` says
+       * `none`, and the server refuses it too. Like every doc write it is a live
        * mutation, and the replica is asked to pull at once so the explorer and the chip follow.
        */
       async moveDocScope(docId: string, fromScopeKey: string, toScopeKey: string) {

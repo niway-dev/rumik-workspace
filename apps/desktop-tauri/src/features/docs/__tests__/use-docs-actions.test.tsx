@@ -36,10 +36,11 @@ describe("useDocsActions.moveDocScope (desktop)", () => {
     expect(syncOnce).toHaveBeenCalledTimes(1);
   });
 
-  it("hides a published doc through moveDoc into the member's drafts", async () => {
+  it("never sends a published doc into the member's drafts", async () => {
     await move("ws", "user:m1");
-    expect(getFunctionName(mutation.mock.calls[0]![0])).toBe("docs:moveDoc");
-    expect(mutation.mock.calls[0]![1]).toMatchObject({ toScopeKey: "user:m1" });
+    await move("team:t1", "user:m1");
+    expect(mutation).not.toHaveBeenCalled();
+    expect(syncOnce).not.toHaveBeenCalled();
   });
 
   it("publishes a private draft through publishDoc", async () => {

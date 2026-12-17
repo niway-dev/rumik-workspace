@@ -12,7 +12,6 @@ import { docStatusColor } from "./doc-status-chip";
 
 afterEach(cleanup);
 
-const ME = "m1";
 const TEAMS = [
   { id: "t1", key: "DEV", name: "Dev" },
   { id: "t2", key: "DSG", name: "Design" },
@@ -25,8 +24,11 @@ describe("docScopeMove", () => {
     expect(docScopeMove("team:t1", "team:t2")).toBe("move");
     expect(docScopeMove("user:m1", "ws")).toBe("publish");
     expect(docScopeMove("user:m1", "team:t1")).toBe("publish");
-    expect(docScopeMove("ws", "user:m1")).toBe("private");
-    expect(docScopeMove("team:t1", "user:m1")).toBe("private");
+  });
+
+  it("never moves a published doc into Private, not even the member's own drafts", () => {
+    expect(docScopeMove("ws", "user:m1")).toBe("none");
+    expect(docScopeMove("team:t1", "user:m1")).toBe("none");
   });
 
   it("does nothing for the same scope or a move between drafts", () => {
@@ -42,43 +44,20 @@ describe("docScopeMove", () => {
       title: "Publish to Dev?",
       action: "Publish",
     });
-    expect(docScopeConfirmation("private", "Private")).toMatchObject({
-      title: "Make this doc private?",
-      action: "Make private",
-    });
   });
 });
 
 describe("buildDocScopeOptions", () => {
-  it("lists the workspace, every team and Private, in that order", () => {
-    const options = buildDocScopeOptions({ memberId: ME, teams: TEAMS, canMakePrivate: true });
-    expect(options.map((option) => option.scopeKey)).toEqual([
-      "ws",
-      "team:t1",
-      "team:t2",
-      "user:m1",
-    ]);
-    expect(options.map((option) => option.label)).toEqual([
-      "Workspace",
-      "Dev",
-      "Design",
-      "Private",
-    ]);
-    expect(options.every((option) => option.disabled !== true)).toBe(true);
-  });
-
-  it("disables Private for a viewer who does not own the doc", () => {
-    const options = buildDocScopeOptions({ memberId: ME, teams: TEAMS, canMakePrivate: false });
-    expect(options.at(-1)).toMatchObject({ kind: "private", disabled: true });
+  it("lists the workspace and every team, and never Private", () => {
+    const options = buildDocScopeOptions({ teams: TEAMS });
+    expect(options.map((option) => option.scopeKey)).toEqual(["ws", "team:t1", "team:t2"]);
+    expect(options.map((option) => option.label)).toEqual(["Workspace", "Dev", "Design"]);
+    expect(options.some((option) => option.kind === "private")).toBe(false);
   });
 });
 
 describe("DocPropertiesStrip scope chip", () => {
-  const options: DocScopeOption[] = buildDocScopeOptions({
-    memberId: ME,
-    teams: TEAMS,
-    canMakePrivate: true,
-  });
+  const options: DocScopeOption[] = buildDocScopeOptions({ teams: TEAMS });
   const strip = (overrides: Partial<DocPropertiesStripProps> = {}) => {
     const props: DocPropertiesStripProps = {
       status: "published",
@@ -99,7 +78,7 @@ describe("DocPropertiesStrip scope chip", () => {
   const openScope = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
     user.click(screen.getByRole("button", { name: `Scope: ${label}` }));
 
-  it("lists the workspace, the member's teams and Private", async () => {
+  it("lists the workspace and the member's teams, never Private", async () => {
     strip();
     const user = userEvent.setup();
     await openScope(user, "Dev");
@@ -108,7 +87,6 @@ describe("DocPropertiesStrip scope chip", () => {
       expect.stringContaining("Workspace"),
       expect.stringContaining("Dev"),
       expect.stringContaining("Design"),
-      expect.stringContaining("Private"),
     ]);
     expect(screen.getByRole("menuitemradio", { name: /Dev/ })).toHaveAttribute(
       "aria-checked",
@@ -123,19 +101,6 @@ describe("DocPropertiesStrip scope chip", () => {
     await user.click(await screen.findByRole("menuitemradio", { name: /Workspace/ }));
     expect(props.onScopeChange).toHaveBeenCalledWith("ws");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  });
-
-  it("asks before hiding a published doc, and moves only on confirm", async () => {
-    const props = strip();
-    const user = userEvent.setup();
-    await openScope(user, "Dev");
-    await user.click(await screen.findByRole("menuitemradio", { name: /Private/ }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Make this doc private?")).toBeInTheDocument();
-    expect(props.onScopeChange).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "Make private" }));
-    expect(props.onScopeChange).toHaveBeenCalledTimes(1);
-    expect(props.onScopeChange).toHaveBeenCalledWith("user:m1");
   });
 
   it("asks before publishing a private doc, and a cancel moves nothing", async () => {
@@ -158,15 +123,16 @@ describe("DocPropertiesStrip scope chip", () => {
     expect(props.onScopeChange).toHaveBeenCalledWith("ws");
   });
 
-  it("does not offer Private to someone who is not the owner", async () => {
-    const props = strip({
-      scopeOptions: buildDocScopeOptions({ memberId: ME, teams: TEAMS, canMakePrivate: false }),
-    });
+  it("lists the same destinations for a private doc, with no Private entry", async () => {
+    strip({ scopeKey: "user:m1", scopeLabel: "Private", status: "draft" });
     const user = userEvent.setup();
-    await openScope(user, "Dev");
-    await user.click(await screen.findByRole("menuitemradio", { name: /Private/ }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(props.onScopeChange).not.toHaveBeenCalled();
+    await openScope(user, "Private");
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Workspace"),
+      expect.stringContaining("Dev"),
+      expect.stringContaining("Design"),
+    ]);
   });
 
   it("is a plain chip for a viewer or when the app passes no handler", () => {

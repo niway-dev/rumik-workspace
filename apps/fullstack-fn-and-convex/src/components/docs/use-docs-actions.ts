@@ -117,8 +117,9 @@ export function useDocsActions(workspaceId: string) {
         await publishDoc({ workspaceId, operationId: newLogicalId(), docId, toScopeKey });
       },
       /**
-       * The Scope chip: a private draft leaves through `publishDoc`, every other move (workspace and
-       * team, or into the member's own drafts) through `moveDoc`. The replica is asked to pull at
+       * The Scope chip: a private draft leaves through `publishDoc`, a move between the workspace
+       * and a team through `moveDoc`. A `user:` destination is never sent: `docScopeMove` says
+       * `none`, and the server refuses it too. The replica is asked to pull at
        * once, so the explorer and the chip show the new scope without waiting for the next round.
        */
       async moveDocScope(docId: string, fromScopeKey: string, toScopeKey: string) {

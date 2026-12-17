@@ -43,15 +43,16 @@ export type DocScopeChipProps = {
   /** What the chip says; it may name a scope that is not in `options` (a team the viewer left). */
   label: string;
   options: readonly DocScopeOption[];
-  /** Asked once a move is chosen (and confirmed, when it changes who can read the doc). */
+  /** Asked once a move is chosen (and confirmed, when it publishes a private doc). */
   onChange?(toScopeKey: string): void;
   disabled?: boolean;
 };
 
 /**
- * Where the doc lives, as a chip with a menu: the workspace, each team of the member, Private. A
- * move that publishes a private doc, or hides a published one, asks first; the app decides which
- * mutation runs (`docScopeMove`). With no `onChange` the chip only shows the scope.
+ * Where the doc lives, as a chip with a menu: the workspace and each team of the member. Private
+ * is only ever shown as the current scope of a draft, never offered. Publishing a private doc asks
+ * first; the app decides which mutation runs (`docScopeMove`). With no `onChange` the chip only
+ * shows the scope.
  */
 export function DocScopeChip({
   scopeKey,
@@ -86,7 +87,7 @@ export function DocScopeChip({
   }
   const choose = (next: string) => {
     const option = options.find((entry) => entry.scopeKey === next);
-    if (option === undefined || option.disabled) return;
+    if (option === undefined) return;
     const move = docScopeMove(scopeKey, next);
     if (move === "none") return;
     if (docScopeConfirmation(move, option.label) === null) onChange(next);
@@ -110,17 +111,9 @@ export function DocScopeChip({
         <DropdownMenuContent align="start">
           <DropdownMenuRadioGroup value={scopeKey} onValueChange={(next) => choose(String(next))}>
             {options.map((option) => (
-              <DropdownMenuRadioItem
-                key={option.scopeKey}
-                value={option.scopeKey}
-                disabled={option.disabled}
-                title={option.reason}
-              >
+              <DropdownMenuRadioItem key={option.scopeKey} value={option.scopeKey}>
                 <ScopeMark option={option} />
                 {option.label}
-                {option.disabled && option.reason !== undefined ? (
-                  <span {...stylex.props(propStyles.menuReason)}>Owner only</span>
-                ) : null}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

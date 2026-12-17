@@ -54,10 +54,4 @@ export const propStyles = stylex.create({
   /** The private tone: the amber of drafts. */
   privateInk: { color: v5.dink },
   muted: { color: v5.ink3 },
-  menuReason: {
-    color: v5.ink3,
-    fontSize: "11px",
-    marginInlineStart: "auto",
-    paddingInlineStart: "12px",
-  },
 });

@@ -765,15 +765,8 @@ function DocEditor({
             : undefined) ?? "Team");
 
   const scopeOptions = useMemo(
-    () =>
-      explorer.state === "ready"
-        ? buildDocScopeOptions({
-            memberId: explorer.memberId,
-            teams: explorer.memberTeams,
-            canMakePrivate: isDraft || doc.ownerMemberId === explorer.memberId,
-          })
-        : [],
-    [explorer, isDraft, doc.ownerMemberId],
+    () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
+    [explorer],
   );
 
   const linked = useMemo(

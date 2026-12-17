@@ -83,6 +83,7 @@ import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
+import { resolveLiveDoc } from "./resolve-live-doc";
 import { useDocsActions } from "./use-docs-actions";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
@@ -273,10 +274,11 @@ export function DesktopDocsScreen({
   const doc =
     location.tab !== "editor" || docId === null
       ? undefined
-      : (liveDoc ??
-        (isOnline || replicaDoc === undefined
-          ? undefined
-          : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
+      : resolveLiveDoc(liveDoc, () =>
+          isOnline || replicaDoc === undefined
+            ? undefined
+            : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData),
+        );
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
@@ -1024,15 +1026,8 @@ function DocEditor({
             : undefined) ?? "Team");
 
   const scopeOptions = useMemo(
-    () =>
-      explorer.state === "ready"
-        ? buildDocScopeOptions({
-            memberId: explorer.memberId,
-            teams: explorer.memberTeams,
-            canMakePrivate: isDraft || doc.ownerMemberId === explorer.memberId,
-          })
-        : [],
-    [explorer, isDraft, doc.ownerMemberId],
+    () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
+    [explorer],
   );
 
   const linked = useMemo(

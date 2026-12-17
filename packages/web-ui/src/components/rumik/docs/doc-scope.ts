@@ -14,19 +14,16 @@ export type DocScopeOption = {
   kind: DocScopeKind;
   /** The team key (`DEV`), drawn as a two-letter mark. */
   teamKey?: string;
-  /** The destination cannot be chosen now; `reason` says why in the menu. */
-  disabled?: boolean;
-  reason?: string;
 };
 
 /**
  * What a scope change does on the server:
  * - `move`: `docs.moveDoc` between the workspace and a team;
  * - `publish`: `docs.publishDoc`, a private draft goes to the workspace or a team;
- * - `private`: `docs.moveDoc` into the member's own drafts (the owner only);
- * - `none`: nothing to do.
+ * - `none`: nothing to do. Private is never a destination: a published doc does not go back to
+ *   drafts (see the docs-bank decision).
  */
-export type DocScopeMove = "none" | "move" | "publish" | "private";
+export type DocScopeMove = "none" | "move" | "publish";
 
 export const isPrivateScope = (scopeKey: string): boolean => scopeKey.startsWith("user:");
 
@@ -34,10 +31,9 @@ export function docScopeMove(fromScopeKey: string, toScopeKey: string): DocScope
   if (fromScopeKey === toScopeKey) return "none";
   const from = isPrivateScope(fromScopeKey);
   const to = isPrivateScope(toScopeKey);
-  // Another member's drafts are never a destination, and a draft never moves to a draft.
-  if (to && from) return "none";
+  // Drafts are never a destination: only `publishDoc` leaves them, and nothing goes back.
+  if (to) return "none";
   if (from) return "publish";
-  if (to) return "private";
   return "move";
 }
 
@@ -59,29 +55,16 @@ export function docScopeConfirmation(
       action: "Publish",
     };
   }
-  if (move === "private") {
-    return {
-      title: "Make this doc private?",
-      description:
-        "Only you will see it. Everyone else loses access at once, and any cross-team shares are removed. You can publish it again later.",
-      action: "Make private",
-    };
-  }
   return null;
 }
 
 export type DocScopeTeam = { id: string; key: string; name: string };
 
 /**
- * The menu of the Scope chip: the workspace, every team the member belongs to, then Private.
- * Private is offered to the owner of the doc only: the server refuses anyone else.
+ * The menu of the Scope chip: the workspace, then every team the member belongs to. Private is
+ * never listed: a private doc is published from here, and a published doc is not made private.
  */
-export function buildDocScopeOptions(input: {
-  memberId: string;
-  teams: readonly DocScopeTeam[];
-  /** The viewer owns the doc, or it already is one of their drafts. */
-  canMakePrivate: boolean;
-}): DocScopeOption[] {
+export function buildDocScopeOptions(input: { teams: readonly DocScopeTeam[] }): DocScopeOption[] {
   return [
     { scopeKey: "ws", label: "Workspace", kind: "workspace" },
     ...input.teams.map(
@@ -92,13 +75,5 @@ export function buildDocScopeOptions(input: {
         teamKey: team.key,
       }),
     ),
-    {
-      scopeKey: `user:${input.memberId}`,
-      label: "Private",
-      kind: "private",
-      ...(input.canMakePrivate
-        ? {}
-        : { disabled: true, reason: "Only the owner can make a doc private" }),
-    },
   ];
 }

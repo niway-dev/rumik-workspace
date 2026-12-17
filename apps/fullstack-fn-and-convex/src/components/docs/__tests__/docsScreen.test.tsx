@@ -458,7 +458,7 @@ describe("DocsScreen: the Scope chip", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("lists the workspace, the member's team and Private", async () => {
+  it("lists the workspace and the member's team, never Private", async () => {
     const user = userEvent.setup();
     renderScreen(await seeded());
     await user.click(await scopeButton(team.name));
@@ -466,23 +466,8 @@ describe("DocsScreen: the Scope chip", () => {
     expect(items.map((item) => item.textContent)).toEqual([
       expect.stringContaining("Workspace"),
       expect.stringContaining(team.name),
-      expect.stringContaining("Private"),
     ]);
-  });
-
-  it("asks before hiding the doc, and the owner's confirm moves it into their drafts", async () => {
-    const user = userEvent.setup();
-    renderScreen(await seeded());
-    await user.click(await scopeButton(team.name));
-    await user.click(await screen.findByRole("menuitemradio", { name: /Private/ }));
-    const dialog = await screen.findByRole("alertdialog");
     expect(moveDoc).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "Make private" }));
-    await waitFor(() => expect(moveDoc).toHaveBeenCalledTimes(1));
-    expect(moveDoc).toHaveBeenCalledWith(
-      expect.objectContaining({ docId: "d1", toScopeKey: "user:m1" }),
-    );
-    expect(publishDoc).not.toHaveBeenCalled();
   });
 
   it("publishes a private draft through publishDoc, only after the confirmation", async () => {
