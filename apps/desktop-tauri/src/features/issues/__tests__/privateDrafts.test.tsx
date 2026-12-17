@@ -322,8 +322,8 @@ describe("private drafts on the desktop: writing through the outbox", () => {
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
     expect(within(peek).getByText("Edits go to your private draft.")).toBeInTheDocument();
 
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "High" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
 
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
@@ -342,7 +342,7 @@ describe("private drafts on the desktop: writing through the outbox", () => {
       },
     });
     // The peek shows the drafted value and flags the issue.
-    await within(peek).findByRole("button", { name: "Priority: High" });
+    await within(peek).findByRole("combobox", { name: "Priority: High" });
     expect(within(peek).getByText("Edited")).toBeInTheDocument();
   });
 
@@ -351,8 +351,8 @@ describe("private drafts on the desktop: writing through the outbox", () => {
     const { engine } = await renderShell({ store: await seed() });
     await user.click(await screen.findByRole("button", { name: "Write the docs" }));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    await user.click(within(peek).getByRole("button", { name: /^Priority:/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "High" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]!.fn).toBe("issues:updateIssue");
   });
