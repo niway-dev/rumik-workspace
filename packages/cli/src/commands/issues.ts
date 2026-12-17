@@ -1,0 +1,783 @@
+import {
+  RumikApiError,
+  type CommentView,
+  type IssueActivityEntry,
+  type StatusCategory,
+} from "@rumik/agent-sdk";
+import type { Command, Ctx } from "../ctx";
+import { renderHunks } from "../diff";
+import { usageError } from "../errors";
+import { readBodyOption, readTextFile } from "../files";
+import {
+  PRIORITY_NAMES,
+  fmtTime,
+  indent,
+  parsePriority,
+  priorityName,
+  table,
+  truncate,
+} from "../format";
+import { loadNames, type NameBook } from "../names";
+import {
+  readSnapshot,
+  requireSnapshot,
+  sessionPath,
+  sessionRoot,
+  writeSnapshot,
+  type Snapshot,
+  type TrackedField,
+} from "../session";
+import { STATUS_CATEGORIES, requireTeam } from "../suggest";
+import {
+  FIELD_TITLES,
+  describeValue,
+  diffAgainstBaseline,
+  fetchCurrent,
+  newSnapshot,
+  rebaseAfterWrite,
+  type IssueDiff,
+  type IssueRead,
+} from "../tracking";
+import { relative } from "node:path";
+
+const keyArg = (ctx: Ctx) => ctx.client().issueKey(ctx.args[0] ?? "");
+
+function snapshotLabel(ctx: Ctx, key: string): string {
+  return relative(ctx.rt.cwd, sessionPath(ctx.rt, key)) || sessionPath(ctx.rt, key);
+}
+
+function parsePriorityFlag(ctx: Ctx): number | undefined {
+  const raw = ctx.opts.str("priority");
+  if (raw === undefined) return undefined;
+  const value = parsePriority(raw);
+  if (value === undefined) {
+    throw usageError(
+      `--priority "${raw}" is not valid. Valid values: ${PRIORITY_NAMES.join(", ")} (or 0 to 4).`,
+      { field: "priority", options: [...PRIORITY_NAMES] },
+    );
+  }
+  return value;
+}
+
+// ---- list -----------------------------------------------------------------------------------
+
+const list: Command = {
+  path: ["issues", "list"],
+  summary: "List a team's issues, newest numbers first as the server orders them.",
+  usage:
+    "issues list --team <KEY> [--status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
+  example: "rumik issues list --team CORE --status-category started",
+  options: {
+    team: {
+      type: "string",
+      placeholder: "KEY",
+      description: "Team key (required); the error lists the valid ones.",
+    },
+    "status-category": {
+      type: "string",
+      placeholder: "category",
+      description: `One of ${STATUS_CATEGORIES.join(", ")}.`,
+    },
+    text: { type: "string", placeholder: "text", description: "Match title text." },
+    limit: { type: "string", placeholder: "N", description: "Page size, 1 to 100 (default 50)." },
+    cursor: {
+      type: "string",
+      placeholder: "cursor",
+      description: "The nextCursor of the previous page.",
+    },
+    all: { type: "boolean", description: "Follow every page." },
+  },
+  positionals: [],
+  async run(ctx) {
+    const team = await requireTeam(ctx, "rumik issues list --team CORE");
+    const category = ctx.opts.oneOf("status-category", STATUS_CATEGORIES) as
+      | StatusCategory
+      | undefined;
+    const limit = ctx.opts.int("limit", { min: 1, max: 100 });
+    const text = ctx.opts.str("text");
+    if (ctx.opts.bool("all") && ctx.opts.has("cursor")) {
+      throw usageError("Use --all or --cursor, not both.", { field: "cursor" });
+    }
+    const client = ctx.client();
+    const issues = [];
+    let cursor = ctx.opts.str("cursor");
+    let next: string | null = null;
+    do {
+      const page = await client.issues.list({
+        teamKey: team,
+        ...(category === undefined ? {} : { statusCategory: category }),
+        ...(text === undefined ? {} : { text }),
+        ...(limit === undefined ? {} : { limit }),
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      issues.push(...page.issues);
+      next = page.nextCursor;
+      cursor = next ?? undefined;
+    } while (ctx.opts.bool("all") && next !== null);
+    const names = await loadNames(client);
+    const rows = issues.map((issue) => [
+      issue.key,
+      names.status(issue.statusId),
+      priorityName(issue.priority),
+      truncate(issue.title, 80),
+    ]);
+    const lines = [rows.length === 0 ? "No issues match." : table(rows)];
+    if (next !== null) lines.push(`More: rerun with --cursor ${next} (or --all).`);
+    ctx.print({ issues, nextCursor: next }, lines.join("\n"));
+  },
+};
+
+// ---- get ------------------------------------------------------------------------------------
+
+function commentLines(comments: CommentView[]): string {
+  if (comments.length === 0) return "No comments.";
+  return comments
+    .filter((comment) => comment.deletedAt === undefined)
+    .map(
+      (comment) =>
+        `- ${comment.author.kind} ${comment.author.id}, ${fmtTime(comment.createdAt)}${comment.editedAt === undefined ? "" : " (edited)"} [${comment.id}]\n${indent(comment.body, "  ")}`,
+    )
+    .join("\n");
+}
+
+function issueHeader(read: IssueRead, names: NameBook): string {
+  const { issue, lease } = read;
+  const labels = issue.labelIds.map((id) => names.label(id));
+  const lines = [
+    `${issue.key}  ${issue.title}`,
+    `status: ${names.status(issue.statusId)} | priority: ${priorityName(issue.priority)} | rev ${issue.rev} | body rev ${read.description?.bodyRev ?? 0}`,
+    `labels: ${labels.join(", ") || "none"} | project: ${issue.projectId === undefined ? "none" : names.project(issue.projectId)}${issue.assigneeMemberId === undefined ? "" : ` | assignee: ${issue.assigneeMemberId}`}`,
+    `branch: ${read.branchName}`,
+  ];
+  if (issue.specDocId !== undefined) lines.push(`spec doc id: ${issue.specDocId}`);
+  if (issue.archivedAt !== undefined) lines.push("archived");
+  lines.push(
+    lease?.holder
+      ? `lease: ${lease.holder.agentName ?? "a member"} until ${fmtTime(lease.holder.expiresAt)}${lease.holder.runUrl === undefined ? "" : ` (${lease.holder.runUrl})`}`
+      : "lease: none",
+  );
+  return lines.join("\n");
+}
+
+const get: Command = {
+  path: ["issues", "get"],
+  summary: "Show an issue: metadata, then the description as Markdown (never ProseMirror JSON).",
+  usage: "issues get <KEY> [--md | --json] [--comments] [--track]",
+  example: "rumik issues get CORE-11 --comments",
+  options: {
+    md: { type: "boolean", description: "Print only the description Markdown, nothing else." },
+    comments: { type: "boolean", description: "Include the comments." },
+    track: {
+      type: "boolean",
+      description:
+        "Save a session snapshot (or move an existing one's baseline to what you just read).",
+    },
+  },
+  positionals: ["KEY"],
+  async run(ctx) {
+    if (ctx.json && ctx.opts.bool("md")) {
+      throw usageError("Use --md or --json, not both.", { field: "md" });
+    }
+    const client = ctx.client();
+    const key = keyArg(ctx);
+    const read = await client.issues.get(key);
+    const needComments = ctx.opts.bool("comments") || ctx.opts.bool("track");
+    const comments = needComments ? (await client.comments.list(key)).comments : [];
+
+    if (ctx.opts.bool("track")) {
+      const who = await client.context();
+      const existing = readSnapshot(ctx.rt, key);
+      const fresh = newSnapshot({
+        read,
+        comments,
+        agentId: who.agent.id,
+        now: ctx.rt.now(),
+        branchName: read.branchName,
+      });
+      const saved: Snapshot = existing === null ? fresh : { ...existing, synced: fresh.synced };
+      writeSnapshot(ctx.rt, saved);
+      ctx.note(
+        existing === null
+          ? `Tracking ${key}: snapshot saved to ${snapshotLabel(ctx, key)}.`
+          : `Tracking ${key}: baseline of ${snapshotLabel(ctx, key)} moved to rev ${read.issue.rev}.`,
+      );
+    }
+
+    const markdown = read.descriptionMarkdown;
+    if (ctx.opts.bool("md")) {
+      ctx.print({ markdown }, markdown ?? "");
+      return;
+    }
+    const names = await loadNames(client);
+    const value = {
+      issue: read.issue,
+      lease: read.lease,
+      branchName: read.branchName,
+      description:
+        read.description === null ? null : { markdown, bodyRev: read.description.bodyRev },
+      ...(ctx.opts.bool("comments")
+        ? { comments: comments.filter((c) => c.deletedAt === undefined) }
+        : {}),
+    };
+    const parts = [
+      issueHeader(read, names),
+      "",
+      markdown === null ? "(no description)" : markdown.trimEnd(),
+    ];
+    if (ctx.opts.bool("comments")) parts.push("", "Comments", commentLines(comments));
+    ctx.print(value, parts.join("\n"));
+  },
+};
+
+// ---- create ---------------------------------------------------------------------------------
+
+async function readCommentsFile(ctx: Ctx, path: string): Promise<string[]> {
+  const raw = await readTextFile(ctx, path, "comments-file");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw usageError(
+      `--comments-file: ${path} is not valid JSON; expected an array of strings or of {"body": "..."} objects.`,
+      {
+        field: "comments-file",
+      },
+    );
+  }
+  const bodies: string[] = [];
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      const body = typeof item === "string" ? item : (item as { body?: unknown } | null)?.body;
+      if (typeof body !== "string" || body.trim() === "") {
+        throw usageError(
+          `--comments-file: every item must be a non-empty string or an object with a "body" string.`,
+          {
+            field: "comments-file",
+          },
+        );
+      }
+      bodies.push(body);
+    }
+    return bodies;
+  }
+  throw usageError(`--comments-file: ${path} must hold a JSON array.`, { field: "comments-file" });
+}
+
+const create: Command = {
+  path: ["issues", "create"],
+  summary: "Create an issue (a private draft when the key lacks the publish scope).",
+  usage:
+    "issues create --team <KEY> --title <t> [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3] [--body-file f.md | --body t] [--comments-file c.json] [--json]",
+  example:
+    'rumik issues create --team CORE --title "Fix login" --priority high --labels bug --body-file plan.md',
+  options: {
+    team: { type: "string", placeholder: "KEY", description: "Team key (required)." },
+    title: { type: "string", placeholder: "text", description: "Issue title (required)." },
+    status: {
+      type: "string",
+      placeholder: "name",
+      description: "A status of the team; the error lists them.",
+    },
+    priority: {
+      type: "string",
+      placeholder: "p",
+      description: `${PRIORITY_NAMES.join(", ")} or 0 to 4.`,
+    },
+    labels: { type: "string", placeholder: "a,b", description: "Comma-separated label names." },
+    project: { type: "string", placeholder: "name", description: "A project of the team." },
+    spec: { type: "string", placeholder: "DOC-3", description: "Link a spec document." },
+    body: { type: "string", placeholder: "markdown", description: "Description as Markdown." },
+    "body-file": {
+      type: "string",
+      placeholder: "file",
+      description: "Description from a file (- is stdin).",
+    },
+    "comments-file": {
+      type: "string",
+      placeholder: "file",
+      description: 'JSON array of comment strings (or {"body"} objects) to post after creating.',
+    },
+  },
+  positionals: [],
+  async run(ctx) {
+    const team = await requireTeam(ctx, 'rumik issues create --team CORE --title "Fix login"');
+    const title = ctx.opts.str("title");
+    if (title === undefined || title.trim() === "") {
+      throw usageError(
+        'Missing --title. Example: rumik issues create --team CORE --title "Fix login"',
+        {
+          field: "title",
+        },
+      );
+    }
+    const description = await readBodyOption(ctx);
+    const priority = parsePriorityFlag(ctx);
+    const commentsFile = ctx.opts.str("comments-file");
+    const commentBodies =
+      commentsFile === undefined ? [] : await readCommentsFile(ctx, commentsFile);
+    const client = ctx.client();
+    const status = ctx.opts.str("status");
+    const labels = ctx.opts.csv("labels");
+    const project = ctx.opts.str("project");
+    const spec = ctx.opts.str("spec");
+    const result = await client.issues.create({
+      teamKey: team,
+      title: title.trim(),
+      ...(status === undefined ? {} : { status }),
+      ...(priority === undefined ? {} : { priority }),
+      ...(labels === undefined ? {} : { labels }),
+      ...(project === undefined ? {} : { project }),
+      ...(spec === undefined ? {} : { specDocKey: spec }),
+      ...(description === undefined ? {} : { description }),
+    });
+
+    const posted: { commentId: string; operationId: string }[] = [];
+    if (commentBodies.length > 0) {
+      if (result.draft) {
+        ctx.note(
+          `The issue is a draft, so its ${commentBodies.length} comment(s) were not posted. Publish it (rumik drafts publish ${result.changesetId}), then add them with rumik comments add.`,
+        );
+      } else {
+        for (const [index, body] of commentBodies.entries()) {
+          try {
+            const comment = await client.comments.create(result.key, { body });
+            posted.push({ commentId: comment.commentId, operationId: comment.operationId });
+          } catch (error) {
+            ctx.note(
+              `${result.key} was created; comment ${index + 1} of ${commentBodies.length} failed, so ${posted.length} were posted.`,
+            );
+            throw error;
+          }
+        }
+      }
+    }
+    const value = result.draft
+      ? {
+          draft: true,
+          changesetId: result.changesetId,
+          issueId: result.issueId,
+          operationId: result.operationId,
+          comments: posted,
+        }
+      : {
+          draft: false,
+          key: result.key,
+          issueId: result.issueId,
+          number: result.number,
+          operationId: result.operationId,
+          comments: posted,
+        };
+    ctx.print(
+      value,
+      result.draft
+        ? `Created a private draft (changeset ${result.changesetId}); the key lacks the publish scope.\nPublish it with: rumik drafts publish ${result.changesetId}`
+        : `Created ${result.key}${posted.length === 0 ? "" : ` with ${posted.length} comment(s)`}.\nNext: rumik issues start ${result.key}`,
+    );
+  },
+};
+
+// ---- update ---------------------------------------------------------------------------------
+
+const update: Command = {
+  path: ["issues", "update"],
+  summary: "Change fields or the description; refuses when the issue moved since your snapshot.",
+  usage:
+    "issues update <KEY> [--title t] [--status s] [--priority p] [--labels a,b] [--project p] [--spec DOC-3 | --clear-spec] [--body-file f.md | --body t] [--base-rev N] [--force] [--json]",
+  example: 'rumik issues update CORE-11 --status "In Review" --body-file description.md',
+  options: {
+    title: { type: "string", placeholder: "text", description: "New title." },
+    status: {
+      type: "string",
+      placeholder: "name",
+      description: "A status of the issue's team; the error lists them.",
+    },
+    priority: {
+      type: "string",
+      placeholder: "p",
+      description: `${PRIORITY_NAMES.join(", ")} or 0 to 4.`,
+    },
+    labels: { type: "string", placeholder: "a,b", description: "Replace the labels." },
+    project: { type: "string", placeholder: "name", description: "Set the project." },
+    spec: { type: "string", placeholder: "DOC-3", description: "Link a spec document." },
+    "clear-spec": { type: "boolean", description: "Remove the spec link." },
+    body: { type: "string", placeholder: "markdown", description: "New description as Markdown." },
+    "body-file": {
+      type: "string",
+      placeholder: "file",
+      description: "New description from a file (- is stdin).",
+    },
+    "base-rev": {
+      type: "string",
+      placeholder: "N",
+      description:
+        "The description revision you edited from (default: the snapshot's, else the current one).",
+    },
+    force: { type: "boolean", description: "Write even if the issue changed since your snapshot." },
+  },
+  positionals: ["KEY"],
+  async run(ctx) {
+    const client = ctx.client();
+    const key = keyArg(ctx);
+    const description = await readBodyOption(ctx);
+    const priority = parsePriorityFlag(ctx);
+    const title = ctx.opts.str("title");
+    const status = ctx.opts.str("status");
+    const labels = ctx.opts.csv("labels");
+    const project = ctx.opts.str("project");
+    const spec = ctx.opts.str("spec");
+    const clearSpec = ctx.opts.bool("clear-spec");
+    if (spec !== undefined && clearSpec) {
+      throw usageError("Use --spec or --clear-spec, not both.", { field: "spec" });
+    }
+    const patch = {
+      ...(title === undefined ? {} : { title }),
+      ...(status === undefined ? {} : { status }),
+      ...(priority === undefined ? {} : { priority }),
+      ...(labels === undefined ? {} : { labels }),
+      ...(project === undefined ? {} : { project }),
+      ...(spec === undefined ? {} : { specDocKey: spec }),
+      ...(clearSpec ? { specDocKey: null } : {}),
+    };
+    if (Object.keys(patch).length === 0 && description === undefined) {
+      throw usageError(
+        "Nothing to update. Pass at least one of --title, --status, --priority, --labels, --project, --spec, --clear-spec, --body or --body-file.",
+      );
+    }
+
+    const snapshot = readSnapshot(ctx.rt, key);
+    const force = ctx.opts.bool("force");
+    const explicitBase = ctx.opts.int("base-rev", { min: 0 });
+    let baseRev = explicitBase;
+    if (
+      (snapshot !== null && !force) ||
+      (description !== undefined && explicitBase === undefined)
+    ) {
+      const current = await client.issues.get(key);
+      const currentBody = current.description?.bodyRev ?? 0;
+      if (snapshot !== null && !force) {
+        const moved: string[] = [];
+        if (current.issue.rev !== snapshot.synced.rev) {
+          moved.push(`rev ${snapshot.synced.rev} to ${current.issue.rev}`);
+        }
+        if (currentBody !== snapshot.synced.bodyRev) {
+          moved.push(`body rev ${snapshot.synced.bodyRev} to ${currentBody}`);
+        }
+        if (moved.length > 0) {
+          throw new RumikApiError({
+            code: "CONFLICT",
+            status: 0,
+            reason: "stale_snapshot",
+            currentRev: current.issue.rev,
+            message: `${key} changed since your snapshot (${moved.join(", ")}). Run \`rumik issues diff ${key}\` to see what, then repeat with --force to write over it.`,
+          });
+        }
+      }
+      if (description !== undefined && baseRev === undefined) {
+        baseRev = snapshot !== null && !force ? snapshot.synced.bodyRev : currentBody;
+        if (snapshot === null) {
+          ctx.note(
+            `No snapshot for ${key}: the description is written against its current revision ${baseRev}.`,
+          );
+        }
+      }
+    }
+
+    const result = await client.issues.update(key, {
+      ...(Object.keys(patch).length === 0 ? {} : { patch }),
+      ...(description === undefined
+        ? {}
+        : { description: { markdown: description, baseRev: baseRev ?? 0 } }),
+    });
+
+    if (snapshot !== null) {
+      const fresh = await client.issues.get(key);
+      const patched: TrackedField[] = [];
+      if (title !== undefined) patched.push("title");
+      if (status !== undefined) patched.push("statusId");
+      if (priority !== undefined) patched.push("priority");
+      if (labels !== undefined) patched.push("labelIds");
+      if (project !== undefined) patched.push("projectId");
+      if (spec !== undefined || clearSpec) patched.push("specDocId");
+      writeSnapshot(
+        ctx.rt,
+        rebaseAfterWrite(snapshot, {
+          rev: result.rev,
+          bodyRev: result.bodyRev,
+          ...(description === undefined
+            ? {}
+            : { descriptionMd: fresh.descriptionMarkdown ?? description }),
+          patched,
+          issue: fresh.issue,
+          now: ctx.rt.now(),
+        }),
+      );
+    }
+    ctx.print(
+      {
+        key,
+        rev: result.rev,
+        ...(result.bodyRev === undefined ? {} : { bodyRev: result.bodyRev }),
+        operationId: result.operationId,
+        ...(result.bodyOperationId === undefined
+          ? {}
+          : { bodyOperationId: result.bodyOperationId }),
+      },
+      `Updated ${key} (rev ${result.rev}${result.bodyRev === undefined ? "" : `, body rev ${result.bodyRev}`}).`,
+    );
+  },
+};
+
+// ---- start ----------------------------------------------------------------------------------
+
+const start: Command = {
+  path: ["issues", "start"],
+  summary: "Claim the lease, move the issue to started and save the session snapshot.",
+  usage: "issues start <KEY> [--ttl 15] [--run-url <url>] [--json]",
+  example: "rumik issues start CORE-11 --ttl 30 --run-url https://ci.example.com/run/42",
+  options: {
+    ttl: {
+      type: "string",
+      placeholder: "minutes",
+      description: "Lease length, 1 to 60 (default 15).",
+    },
+    "run-url": {
+      type: "string",
+      placeholder: "url",
+      description: "A link to this run, shown on the lease chip.",
+    },
+  },
+  positionals: ["KEY"],
+  async run(ctx) {
+    const client = ctx.client();
+    const key = keyArg(ctx);
+    const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
+    const runUrl = ctx.opts.str("run-url");
+    const started = await client.issues.start(key, {
+      ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
+      ...(runUrl === undefined ? {} : { runUrl }),
+    });
+    // The snapshot is taken after the start, so its baseline already includes the move to started.
+    let read: IssueRead;
+    let comments: CommentView[] = [];
+    let complete = true;
+    try {
+      read = await client.issues.get(key);
+      comments = (await client.comments.list(key)).comments;
+    } catch (error) {
+      if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") throw error;
+      complete = false;
+      read = {
+        issue: started.issue,
+        lease: started.lease,
+        description: null,
+        branchName: started.branchName,
+        descriptionMarkdown: null,
+      };
+    }
+    const agentId = await agentIdOf(ctx);
+    const expiresAt = started.lease.holder?.expiresAt ?? ctx.rt.now() + (ttlMinutes ?? 15) * 60_000;
+    const snapshot = newSnapshot({
+      read,
+      comments,
+      agentId,
+      now: ctx.rt.now(),
+      branchName: started.branchName,
+      leaseToken: started.leaseToken,
+      lease: { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) },
+    });
+    writeSnapshot(ctx.rt, snapshot);
+    if (!complete) {
+      ctx.note(
+        "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
+      );
+    }
+    const names = await loadNames(client);
+    ctx.print(
+      {
+        key,
+        status: names.status(started.issue.statusId),
+        issue: started.issue,
+        branchName: started.branchName,
+        lease: { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) },
+        operationId: started.operationId,
+        snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key)),
+      },
+      [
+        `Started ${key} (${names.status(started.issue.statusId)}). Branch: ${started.branchName}`,
+        `Lease until ${fmtTime(expiresAt)}; renew with: rumik leases renew ${key}`,
+        `Snapshot: ${snapshotLabel(ctx, key)}. Before you write back, run: rumik issues diff ${key}`,
+      ].join("\n"),
+    );
+  },
+};
+
+async function agentIdOf(ctx: Ctx): Promise<string | null> {
+  try {
+    return (await ctx.client().context()).agent.id;
+  } catch {
+    try {
+      return (await ctx.client().whoami()).agent.id;
+    } catch {
+      return null;
+    }
+  }
+}
+
+// ---- diff -----------------------------------------------------------------------------------
+
+function renderDiff(diff: IssueDiff, names: NameBook): string {
+  if (!diff.changed) {
+    return `${diff.key}: no changes since the session baseline (rev ${diff.rev.from}).`;
+  }
+  const lines = [
+    `${diff.key}: changed since the session baseline (rev ${diff.rev.from} to ${diff.rev.to}${diff.bodyRev.from === diff.bodyRev.to ? "" : `, body rev ${diff.bodyRev.from} to ${diff.bodyRev.to}`})`,
+  ];
+  if (diff.fields.length > 0) {
+    lines.push("", "Fields");
+    for (const change of diff.fields) {
+      const who =
+        change.by === undefined || change.at === undefined
+          ? ""
+          : `  by ${change.by.name} (${change.by.kind}) at ${fmtTime(change.at)}`;
+      lines.push(
+        `  ${FIELD_TITLES[change.field]}: ${describeValue(change.field, change.before, names)} -> ${describeValue(change.field, change.after, names)}${who}`,
+      );
+    }
+  }
+  if (diff.description.changed) {
+    lines.push("", "Description", renderHunks(diff.description.hunks));
+  }
+  const visible = [...diff.comments.added, ...diff.comments.edited].filter((c) => !c.own);
+  if (visible.length > 0 || diff.comments.deleted.length > 0) {
+    lines.push("", "Comments");
+    for (const comment of diff.comments.added.filter((c) => !c.own)) {
+      lines.push(
+        `  new, ${comment.author.kind} ${comment.author.id}, ${fmtTime(comment.createdAt)} [${comment.id}]`,
+        indent(comment.body, "    "),
+      );
+    }
+    for (const comment of diff.comments.edited.filter((c) => !c.own)) {
+      lines.push(
+        `  edited, ${comment.author.kind} ${comment.author.id}, ${fmtTime(comment.editedAt ?? comment.createdAt)} [${comment.id}]`,
+        indent(comment.body, "    "),
+      );
+    }
+    for (const id of diff.comments.deleted) lines.push(`  deleted [${id}]`);
+  }
+  if (diff.lease !== null) {
+    lines.push(
+      "",
+      `Lease: ${diff.lease.expired ? "expired" : "held"}, ends ${fmtTime(diff.lease.expiresAt)}`,
+    );
+  }
+  if (diff.activity.truncated) {
+    lines.push(
+      "",
+      "More than 200 operations happened since the baseline; the activity list is the newest 200.",
+    );
+  }
+  return lines.join("\n");
+}
+
+const diff: Command = {
+  path: ["issues", "diff"],
+  summary:
+    "Show what changed on the issue since your session snapshot: fields, description, comments.",
+  usage: "issues diff <KEY> [--accept] [--json]",
+  example: "rumik issues diff CORE-11",
+  options: {
+    accept: {
+      type: "boolean",
+      description: "After showing it, move the baseline to the current state.",
+    },
+  },
+  positionals: ["KEY"],
+  async run(ctx) {
+    const client = ctx.client();
+    const key = keyArg(ctx);
+    const snapshot = requireSnapshot(ctx.rt, key);
+    const current = await fetchCurrent(client, snapshot);
+    const result = diffAgainstBaseline(snapshot, current, ctx.rt.now());
+    const names = await loadNames(client);
+    ctx.print(result, renderDiff(result, names));
+    if (ctx.opts.bool("accept")) {
+      const fresh = newSnapshot({
+        read: current.read,
+        comments: current.comments,
+        agentId: snapshot.agentId,
+        now: ctx.rt.now(),
+        branchName: snapshot.branchName,
+      });
+      writeSnapshot(ctx.rt, { ...snapshot, synced: fresh.synced });
+      ctx.note(`Baseline of ${key} moved to rev ${current.read.issue.rev}.`);
+    }
+  },
+};
+
+// ---- history --------------------------------------------------------------------------------
+
+function describePatch(patch: Record<string, unknown>, names: NameBook): string {
+  return Object.keys(patch)
+    .sort()
+    .map((name) => {
+      const value = patch[name];
+      if (name in FIELD_TITLES) {
+        const field = name as TrackedField;
+        return `${FIELD_TITLES[field]}: ${describeValue(field, value, names)}`;
+      }
+      return `${name}: ${truncate(typeof value === "string" ? value : JSON.stringify(value), 60)}`;
+    })
+    .join("; ");
+}
+
+function historyLine(entry: IssueActivityEntry, names: NameBook): string {
+  const onBehalf = entry.onBehalfOf === undefined ? "" : ` for ${entry.onBehalfOf.name}`;
+  return `r${entry.rev}  ${fmtTime(entry.createdAt)}  ${entry.kind}  ${entry.actor.name} (${entry.actor.kind})${onBehalf}${Object.keys(entry.patch).length === 0 ? "" : `\n    ${describePatch(entry.patch, names)}`}`;
+}
+
+const history: Command = {
+  path: ["issues", "history"],
+  summary: "Recent operations on an issue, newest first, with who did what.",
+  usage: "issues history <KEY> [--since-rev N | --since-snapshot] [--limit 20] [--json]",
+  example: "rumik issues history CORE-11 --limit 10",
+  options: {
+    "since-rev": {
+      type: "string",
+      placeholder: "N",
+      description: "Only operations after this revision.",
+    },
+    "since-snapshot": {
+      type: "boolean",
+      description: "Only operations after your snapshot's baseline revision.",
+    },
+    limit: { type: "string", placeholder: "N", description: "1 to 200 (default 20)." },
+  },
+  positionals: ["KEY"],
+  async run(ctx) {
+    const client = ctx.client();
+    const key = keyArg(ctx);
+    if (ctx.opts.has("since-rev") && ctx.opts.bool("since-snapshot")) {
+      throw usageError("Use --since-rev or --since-snapshot, not both.", { field: "since-rev" });
+    }
+    let sinceRev = ctx.opts.int("since-rev", { min: 0 });
+    if (ctx.opts.bool("since-snapshot")) sinceRev = requireSnapshot(ctx.rt, key).synced.rev;
+    const limit = ctx.opts.int("limit", { min: 1, max: 200 }) ?? 20;
+    const result = await client.issues.activity(key, {
+      ...(sinceRev === undefined ? {} : { sinceRev }),
+      limit,
+    });
+    const names = await loadNames(client);
+    const lines =
+      result.activity.length === 0
+        ? [`No operations on ${key}${sinceRev === undefined ? "" : ` after rev ${sinceRev}`}.`]
+        : result.activity.map((entry) => historyLine(entry, names));
+    if (result.truncated) {
+      lines.push(
+        `More happened than the ${limit} shown (newest first). Raise --limit (up to 200).`,
+      );
+    }
+    ctx.print(result, lines.join("\n"));
+  },
+};
+
+export const issueCommands: Command[] = [list, get, create, update, start, diff, history];
