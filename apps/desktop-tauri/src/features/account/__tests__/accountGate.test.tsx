@@ -29,10 +29,16 @@ import {
   type FakeConvex,
 } from "./harness";
 
-/** Opens the workspace menu and returns one of its rows, as the sidebar's user reaches it. */
+/**
+ * Opens the workspace menu, unless it is already open, and returns one of its rows, as the
+ * sidebar's user reaches it. Clicking the trigger of an open menu closes it, so a second lookup
+ * while the menu stays open (a disabled row does not close it) must not click again.
+ */
 async function menuItem(name: string): Promise<HTMLElement> {
-  await userEvent.setup().click(screen.getByRole("button", { name: "Workspace menu" }));
-  return screen.findByRole("menuitem", { name });
+  if (screen.queryByRole("menu") === null) {
+    await userEvent.setup().click(screen.getByRole("button", { name: "Workspace menu" }));
+  }
+  return screen.findByRole("menuitem", { name }, { timeout: 3000 });
 }
 
 /** What the workspace area is in the app: the workspace menu, plus the sync state as text. */
