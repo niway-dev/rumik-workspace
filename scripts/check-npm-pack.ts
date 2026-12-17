@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * Packs `rumik-cli` and `rumik-mcp`, extracts each tarball into an isolated temp directory with
+ * Packs `rumik-cli` and/or `rumik-mcp`, extracts each tarball into an isolated temp directory with
  * no `node_modules`, and verifies that:
- * 1. Both packages carry the same semver version (and match `--expect-version <v>` when given).
+ * 1. Each selected package carries a valid semver version (and matches `--expect-version <v>` when given).
  * 2. Neither tarball ships any `workspace:` or `catalog:` runtime dependency.
- * 3. `rumik-cli` includes `skills/rumik/SKILL.md` and executes `--help` and `skill print` on Node.
- * 4. `rumik-mcp` starts cleanly on Node (exiting 1 with its env hint when unset, never a module error).
+ * 3. `rumik-cli` includes `README.md` and `skills/rumik/SKILL.md` and executes `--help` and `skill print` on Node.
+ * 4. `rumik-mcp` includes `README.md` and starts cleanly on Node (exiting 1 with its env hint when unset, never a module error).
  *
- * Run: `bun run pack:check [--expect-version 0.1.0]`
+ * Run: `bun run pack:check [--package rumik-cli|rumik-mcp] [--expect-version 0.1.1]`
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,8 +70,18 @@ function parseExpectVersion(argv: string[]): string | undefined {
   const idx = argv.indexOf("--expect-version");
   if (idx === -1) return undefined;
   const value = argv[idx + 1];
-  if (!value) throw new Error("--expect-version requires a version value (e.g. 0.1.0)");
-  return value.replace(/^cli-v/, "").replace(/^v/, "");
+  if (!value) throw new Error("--expect-version requires a version value (e.g. 0.1.1)");
+  return value.replace(/^(rumik-cli|rumik-mcp|cli)-v/, "").replace(/^v/, "");
+}
+
+type TargetPackage = "rumik-cli" | "rumik-mcp";
+
+function parseTargetPackages(argv: string[]): TargetPackage[] {
+  const idx = argv.indexOf("--package");
+  if (idx === -1) return ["rumik-cli", "rumik-mcp"];
+  const value = argv[idx + 1];
+  if (value === "rumik-cli" || value === "rumik-mcp") return [value];
+  throw new Error(`--package must be "rumik-cli" or "rumik-mcp", received "${value ?? "missing"}"`);
 }
 
 function packAndVerify(
@@ -112,54 +122,59 @@ function packAndVerify(
 }
 
 if (import.meta.main) {
-  const expectVersion = parseExpectVersion(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const expectVersion = parseExpectVersion(argv);
+  const targets = parseTargetPackages(argv);
   const tempRoot = mkdtempSync(join(tmpdir(), "rumik-npm-pack-"));
+  const verified: string[] = [];
   try {
-    const cli = packAndVerify(
-      join(ROOT, "packages/cli"),
-      {
-        name: "rumik-cli",
-        binName: "rumik",
-        ...(expectVersion === undefined ? {} : { version: expectVersion }),
-        requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
-      },
-      tempRoot,
-    );
-    const mcp = packAndVerify(
-      join(ROOT, "packages/mcp"),
-      {
-        name: "rumik-mcp",
-        binName: "rumik-mcp",
-        ...(expectVersion === undefined ? {} : { version: expectVersion }),
-        requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs"],
-      },
-      tempRoot,
-    );
-    if (cli.version !== mcp.version) {
-      throw new Error(`Version mismatch: rumik-cli is ${cli.version}, rumik-mcp is ${mcp.version}`);
+    if (targets.includes("rumik-cli")) {
+      const cli = packAndVerify(
+        join(ROOT, "packages/cli"),
+        {
+          name: "rumik-cli",
+          binName: "rumik",
+          ...(expectVersion === undefined ? {} : { version: expectVersion }),
+          requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
+        },
+        tempRoot,
+      );
+      const cliHelp = run("node", [join(cli.dir, "dist/bin.mjs"), "--help"], tempRoot);
+      if (cliHelp.status !== 0 || !cliHelp.stdout.includes(`rumik ${cli.version}`)) {
+        throw new Error(
+          `Isolated Node smoke test failed for rumik-cli --help (exit ${cliHelp.status}):\n${cliHelp.stderr}\n${cliHelp.stdout}`,
+        );
+      }
+      const cliSkill = run("node", [join(cli.dir, "dist/bin.mjs"), "skill", "print"], tempRoot);
+      if (cliSkill.status !== 0 || !cliSkill.stdout.includes("name: rumik")) {
+        throw new Error(
+          `Isolated Node smoke test failed for rumik-cli skill print (exit ${cliSkill.status}):\n${cliSkill.stderr}`,
+        );
+      }
+      verified.push(`rumik-cli@${cli.version}`);
     }
 
-    const cliHelp = run("node", [join(cli.dir, "dist/bin.mjs"), "--help"], tempRoot);
-    if (cliHelp.status !== 0 || !cliHelp.stdout.includes(`rumik ${cli.version}`)) {
-      throw new Error(
-        `Isolated Node smoke test failed for rumik-cli --help (exit ${cliHelp.status}):\n${cliHelp.stderr}\n${cliHelp.stdout}`,
+    if (targets.includes("rumik-mcp")) {
+      const mcp = packAndVerify(
+        join(ROOT, "packages/mcp"),
+        {
+          name: "rumik-mcp",
+          binName: "rumik-mcp",
+          ...(expectVersion === undefined ? {} : { version: expectVersion }),
+          requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs"],
+        },
+        tempRoot,
       );
+      const mcpCheck = run("node", [join(mcp.dir, "dist/bin.mjs")], tempRoot);
+      if (mcpCheck.status !== 1 || !mcpCheck.stderr.includes("RUMIK_URL")) {
+        throw new Error(
+          `Isolated Node smoke test failed for rumik-mcp (exit ${mcpCheck.status}):\n${mcpCheck.stderr}\n${mcpCheck.stdout}`,
+        );
+      }
+      verified.push(`rumik-mcp@${mcp.version}`);
     }
-    const cliSkill = run("node", [join(cli.dir, "dist/bin.mjs"), "skill", "print"], tempRoot);
-    if (cliSkill.status !== 0 || !cliSkill.stdout.includes("name: rumik")) {
-      throw new Error(
-        `Isolated Node smoke test failed for rumik-cli skill print (exit ${cliSkill.status}):\n${cliSkill.stderr}`,
-      );
-    }
-    const mcpCheck = run("node", [join(mcp.dir, "dist/bin.mjs")], tempRoot);
-    if (mcpCheck.status !== 1 || !mcpCheck.stderr.includes("RUMIK_URL")) {
-      throw new Error(
-        `Isolated Node smoke test failed for rumik-mcp (exit ${mcpCheck.status}):\n${mcpCheck.stderr}\n${mcpCheck.stdout}`,
-      );
-    }
-    console.log(
-      `npm pack check OK: rumik-cli@${cli.version} and rumik-mcp@${mcp.version} verified in isolated Node runtime.`,
-    );
+
+    console.log(`npm pack check OK: ${verified.join(" and ")} verified in isolated Node runtime.`);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
