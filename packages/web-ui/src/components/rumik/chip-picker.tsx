@@ -45,9 +45,9 @@ const styles = stylex.create({
     width: "auto",
   },
   triggerSet: { color: v5.ink },
-  // The peek's property button (v7 Pickers `pbtn`): no border, tinted on hover and focus, pulled
-  // left by its padding so the text lines up with the column.
-  triggerProperty: {
+  // The peek's plain value (status, assignee, estimate): no border, tinted on hover and focus,
+  // pulled left by its padding so the text lines up with the column.
+  triggerPlain: {
     backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
     borderColor: { ":focus-visible": v5.ink3, default: "transparent" },
     borderRadius: radii.chip,
@@ -55,6 +55,17 @@ const styles = stylex.create({
     fontSize: "13px",
     marginInlineStart: "-8px",
     maxWidth: "260px",
+  },
+  // The peek's property pill (v5 Main `.chip`): a 22px bordered, tinted chip. The hover keeps the
+  // tint and only draws the border darker, as the design does.
+  triggerPill: {
+    backgroundColor: { ":focus-visible": v5.chip, ":hover": v5.chip, default: v5.chip },
+    borderColor: { ":focus-visible": v5.ink3, ":hover": v5.line2, default: v5.line },
+    borderRadius: "5px",
+    color: v5.ink,
+    height: "22px",
+    maxWidth: "260px",
+    paddingInline: "7px",
   },
   triggerDisabled: { cursor: "default", opacity: 0.6 },
   empty: { color: v5.ink3 },
@@ -102,10 +113,11 @@ type Common = {
   /** The search field's placeholder inside the popup. */
   searchPlaceholder?: string;
   /**
-   * `chip` (default) is the bordered chip of the New issue modal; `property` is the borderless
-   * button of the peek's property column.
+   * `chip` (default) is the bordered chip of the New issue modal; `property` is the bordered pill
+   * of the peek's property column (priority, project, labels); `plain` is the borderless button of
+   * the peek's other values (status, assignee, estimate).
    */
-  variant?: "chip" | "property";
+  variant?: "chip" | "property" | "plain";
   disabled?: boolean;
   /**
    * Makes the picker creatable: a last row creates the typed name and selects the id that
@@ -150,7 +162,8 @@ export function ChipPicker(props: ChipPickerProps) {
     createLabel = defaultCreateText,
     createDisabledReason,
   } = props;
-  const property = variant === "property";
+  // The peek's variants share the text rules: a set value's text, an empty one in muted ink.
+  const inPeek = variant !== "chip";
   // Options created here stay listed until the caller's `options` carry them too.
   const [created, setCreated] = useState<ChipOption[]>([]);
   const [open, setOpen] = useState(false);
@@ -196,8 +209,8 @@ export function ChipPicker(props: ChipPickerProps) {
           {node}
         </span>
       );
-    // The property button shows the first pick and a count ("sync +1"); the chip, a count only.
-    shown = property ? (
+    // The peek button shows the first pick and a count ("sync +1"); the chip, a count only.
+    shown = inPeek ? (
       <>
         {iconOf(first?.icon)}
         <span {...stylex.props(styles.text, picked.length === 0 && styles.empty)}>
@@ -226,7 +239,7 @@ export function ChipPicker(props: ChipPickerProps) {
             {option.icon}
           </span>
         )}
-        <span {...stylex.props(styles.text, property && props.value === "" && styles.empty)}>
+        <span {...stylex.props(styles.text, inPeek && props.value === "" && styles.empty)}>
           {option?.label ?? ""}
         </span>
       </>
@@ -328,7 +341,8 @@ export function ChipPicker(props: ChipPickerProps) {
         [
           styles.trigger,
           isSet && styles.triggerSet,
-          property && styles.triggerProperty,
+          variant === "property" && styles.triggerPill,
+          variant === "plain" && styles.triggerPlain,
           disabled && styles.triggerDisabled,
         ] as never
       }

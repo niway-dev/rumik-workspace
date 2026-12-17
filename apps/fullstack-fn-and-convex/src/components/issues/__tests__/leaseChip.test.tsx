@@ -107,7 +107,7 @@ describe("the lease in the peek", () => {
   it("shows the chip with the run URL and lets an admin force-release", async () => {
     const store = await seed([leaseRow("i1", holder({ runUrl: "https://ci.example.com/run/9" }))]);
     renderInSync(<TeamIssues {...props} isAdmin peek="NIW-1" />, store);
-    const release = await screen.findByRole("button", { name: "Release lease" });
+    const release = await screen.findByRole("button", { name: "Release" });
     expect(screen.getByText("https://ci.example.com/run/9")).toBeInTheDocument();
     await userEvent.click(release);
     expect(mutate).toHaveBeenCalledWith(
@@ -123,14 +123,14 @@ describe("the lease in the peek", () => {
     const store = await seed([leaseRow("i1", holder())]);
     renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
     expect((await screen.findAllByText("Claude Code")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Release lease" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
   });
 
   it("offers Release to the delegating member, and never while the member id is unknown", async () => {
     meMemberId = "m-me";
     const store = await seed([leaseRow("i1", holder({ onBehalfOfMemberId: "m-me" }))]);
     const first = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
-    expect(await screen.findByRole("button", { name: "Release lease" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Release" })).toBeInTheDocument();
     first.unmount();
 
     // A row with no delegator and a member id that has not loaded are both "": they never match.
@@ -138,12 +138,12 @@ describe("the lease in the peek", () => {
     const bare = await seed([leaseRow("i1", holder({ onBehalfOfMemberId: undefined }))]);
     renderInSync(<TeamIssues {...props} peek="NIW-1" />, bare);
     expect((await screen.findAllByText("Claude Code")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Release lease" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
   });
 
   it("offers Release to the team lead", async () => {
     const store = await seed([leaseRow("i1", holder())]);
     renderInSync(<TeamIssues {...props} team={{ ...team, myRole: "lead" }} peek="NIW-1" />, store);
-    expect(await screen.findByRole("button", { name: "Release lease" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Release" })).toBeInTheDocument();
   });
 });

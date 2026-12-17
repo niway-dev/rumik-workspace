@@ -183,7 +183,13 @@ describe("IssueSubIssues", () => {
 
   it("counts only the completed children in the heading", () => {
     render(<IssueSubIssues issues={issues} onOpen={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Sub-issues · 1/3" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sub-issues · 1 of 3" })).toBeInTheDocument();
+  });
+
+  it("lists each child by its status glyph and title, without its key", () => {
+    render(<IssueSubIssues issues={issues} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /Add tests/ })).toBeInTheDocument();
+    expect(screen.queryByText("ENG-3")).not.toBeInTheDocument();
   });
 
   it("opens a child by its token and disables one that cannot open", async () => {

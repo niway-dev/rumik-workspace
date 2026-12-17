@@ -35,6 +35,12 @@ export type IssuePeekCopy = {
   noProject: string;
   archivedProject: string;
   noEstimate: string;
+  /** The action that opens the date fields while no date is set. */
+  addDates?: string;
+  /** The note after a lease chip: the lease renews while the agent heartbeats. */
+  renewsOnHeartbeat?: string;
+  /** The button that releases an agent's lease. */
+  releaseLease?: string;
 };
 
 export const DEFAULT_PEEK_COPY: IssuePeekCopy = {
@@ -53,6 +59,9 @@ export const DEFAULT_PEEK_COPY: IssuePeekCopy = {
   noProject: "No project",
   archivedProject: "Archived project",
   noEstimate: "No estimate",
+  addDates: "Add dates",
+  renewsOnHeartbeat: "renews on heartbeat",
+  releaseLease: "Release",
 };
 
 export const PEEK_PRIORITIES: readonly Priority[] = [0, 1, 2, 3, 4];

@@ -7,7 +7,6 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { specDocCandidates } from "@rumik/domain/docs";
 import { useDocsExplorer, type IssueLeaseView } from "@rumik/sync-react";
 import {
-  Button,
   DraftBadge,
   IssueActionsMenu,
   IssuePeek,
@@ -50,7 +49,6 @@ import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  lease: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });
 
 type Patch = {
@@ -209,20 +207,13 @@ function PeekBody({
 
   const leaseChip =
     lease === null ? null : (
-      <div {...stylex.props(styles.lease)}>
-        <LeaseChip
-          agentName={lease.agentName}
-          expiresAt={lease.expiresAt}
-          runUrl={lease.runUrl}
-          runUrlMode="link"
-          expanded
-        />
-        {canRelease ? (
-          <Button variant="outline" size="sm" onClick={() => void onRelease()}>
-            Release lease
-          </Button>
-        ) : null}
-      </div>
+      <LeaseChip
+        agentName={lease.agentName}
+        expiresAt={lease.expiresAt}
+        runUrl={lease.runUrl}
+        runUrlMode="link"
+        expanded
+      />
     );
 
   return (
@@ -262,6 +253,7 @@ function PeekBody({
           onChange: (next) => save({ assigneeMemberId: next === "" ? null : next }),
         }}
         lease={leaseChip}
+        onReleaseLease={canRelease ? () => void onRelease() : undefined}
         labels={{
           value: peekLabelValue(view.labelIds, labels),
           options: peekLabelOptions(labels),
