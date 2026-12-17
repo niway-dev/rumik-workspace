@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { useState } from "react";
@@ -150,10 +150,10 @@ describe("saved views on the team screen", () => {
     const store = await warm([todo, done], [{ id: "future", data: { filters: { v: 2 } } }]);
     renderInSync(<Screen initialView="future" />, store);
 
-    expect(await screen.findByText(/made by a newer version of Rumik/)).toBeInTheDocument();
+    expect(await screen.findByText(/Made by a newer version of Rumik/)).toBeInTheDocument();
     expect(screen.queryByText("Alpha todo")).toBeNull();
     expect(screen.queryByText("Beta done")).toBeNull();
-    expect(screen.queryByRole("group", { name: "Filters" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
   });
 
   it("tells an empty Agent leases view in the agreed words and does not throw (AC23)", async () => {
@@ -207,9 +207,10 @@ describe("saved views on the team screen", () => {
     await screen.findByText("Alpha todo");
     expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
 
-    const bar = within(screen.getByRole("group", { name: "Filters" }));
-    await user.click(bar.getByText("Priority"));
-    await user.click(bar.getByLabelText("Urgent"));
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("tab", { name: /^Priority/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /^Urgent/ }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Alpha todo")).toBeNull());
     expect(screen.getByText("Beta done")).toBeInTheDocument();
     // Editing the bar never writes a view.

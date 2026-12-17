@@ -58,7 +58,9 @@ const teamTab = (view?: string): DesktopLocation => ({
 /** A tab restored from the device, as after a restart. */
 const restoreTab = (view?: string) => saveTabs(PROFILE, createTabsState(teamTab(view), "tab-1"));
 
-const pill = (name: string) => screen.findByRole("button", { name });
+// A preset pill also carries its live count in the accessible name ("Needs attention 3").
+const pill = (name: string) =>
+  screen.findByRole("button", { name: (accessible) => accessible.startsWith(name) });
 const issue = (title: string) => screen.findByRole("button", { name: title });
 const viewOf = (shell: { tabs(): { active: { location: DesktopLocation } | null } }) => {
   const location = shell.tabs().active?.location;
@@ -133,10 +135,10 @@ describe("saved views in a team tab", () => {
     restoreTab("future");
     await renderShell({ store: await seed([{ id: "future", data: { filters: { v: 2 } } }]) });
 
-    expect(await screen.findByText(/made by a newer version of Rumik/)).toBeInTheDocument();
+    expect(await screen.findByText(/Made by a newer version of Rumik/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fix login redirect" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Write the docs" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Filters" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
   });
 
   it("tells an empty Agent leases view in the agreed words and does not throw (AC23)", async () => {
@@ -182,8 +184,10 @@ describe("saved views in a team tab", () => {
     await issue("Fix login redirect");
     expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
 
-    await user.click(screen.getByText("Priority"));
-    await user.click(await screen.findByLabelText("High"));
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("tab", { name: /^Priority/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /^High/ }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Write the docs")).toBeNull());
     // Editing the bar never writes a view.
     expect(shell.engine.write).not.toHaveBeenCalled();

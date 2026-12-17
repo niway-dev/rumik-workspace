@@ -9,6 +9,7 @@ import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import {
   AGENT_LEASES_EMPTY,
   copyIssueBranch,
+  viewCountsOf,
   isCopyBranchShortcut,
   leasesByIssue,
   useAutoStartOnBranchCopy,
@@ -28,14 +29,20 @@ import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
+  ActiveFilterChips,
   Button,
+  DisplayMenu,
   DraftBar,
-  FilterBar,
+  DraftsToggle,
+  FilterMenu,
   Input,
+  IssuesScreenLayout,
+  LayoutToggle,
   NewIssueDialog,
-  PageHeader,
+  ScopeChip,
   Skeleton,
-  ViewSwitcher,
+  ViewActions,
+  ViewTabs,
   patchOf,
   useSheetPresence,
   type SubIssue,
@@ -145,31 +152,9 @@ type Writes = {
 };
 
 const styles = stylex.create({
-  content: { display: "flex", flex: "1 1 auto", minHeight: 0 },
-  scroll: { flex: "1 1 0", minWidth: 0, overflow: "auto" },
-  tabs: {
-    borderColor: v5.line,
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "flex",
-    gap: "2px",
-    padding: "2px",
-  },
-  tab: {
-    backgroundColor: "transparent",
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "12.5px",
-    height: "24px",
-    paddingInline: "10px",
-  },
-  tabOn: { backgroundColor: v5.hov, color: v5.ink },
-  search: { width: "220px" },
-  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
+  scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
+  search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
+  searchInput: { minWidth: 0, width: "100%" },
   status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
   hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
   accent: { color: v5Accent.acc },
@@ -525,15 +510,14 @@ function TeamIssuesView({
     category: status.category,
     items,
   }));
+  const cardItems = columns.flatMap((column) => column.items);
+  const viewNames = { statuses: data.statuses, members: data.members, projects: data.projects };
   const rows: ViewRows =
     views === null
       ? { status: "ready", groups: statusGroups, count: 0 }
-      : viewRows(
-          columns.flatMap((column) => column.items),
-          views,
-          teamId,
-          { statuses: data.statuses, members: data.members, projects: data.projects },
-        );
+      : viewRows(cardItems, views, teamId, viewNames);
+  const tabCounts =
+    views === null ? undefined : viewCountsOf(cardItems, views.evalState, teamId, viewNames);
   const boardOffered = views === null || views.display.groupBy === "status";
   const effectiveLayout: Layout = boardOffered ? layout : "list";
   // The board keeps every status as a column, with the rows the view matched.
@@ -933,105 +917,133 @@ function TeamIssuesView({
 
   return (
     <>
-      <PageHeader
-        title={`${team.name} · Issues`}
-        actions={
-          <>
-            <Input
-              ref={searchRef}
-              aria-label="Search issues"
-              placeholder="Search issues"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
-                // The box owns this Escape: it must not also close the peek.
-                event.preventDefault();
-                setQuery("");
-                event.currentTarget.blur();
-              }}
-              {...stylex.props(styles.search)}
-            />
-            <span {...stylex.props(styles.hint)}>/</span>
-            <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
-              {(boardOffered ? (["board", "list"] as const) : (["list"] as const)).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={effectiveLayout === value}
-                  onClick={() => setSearch({ layout: value })}
-                  {...stylex.props(styles.tab, effectiveLayout === value && styles.tabOn)}
-                >
-                  {value === "board" ? "Board" : "List"}
-                </button>
-              ))}
-            </div>
-            <Button
-              size="sm"
-              disabled={readOnly || data.loading}
-              title={readOnly ? "Join the team to create issues." : undefined}
-              onClick={() => openNewIssue()}
-            >
-              New issue
-              <span {...stylex.props(styles.hint)}>C</span>
-            </Button>
-          </>
-        }
-      />
-      {views === null ? null : (
-        <div {...stylex.props(styles.bars)}>
-          <ViewSwitcher {...views.switcher} />
-          {views.newer ? null : <FilterBar {...views.filterBar} />}
-        </div>
-      )}
-      <div {...stylex.props(styles.content)}>
-        <div {...stylex.props(styles.scroll)}>
-          {searching ? (
-            <SearchResults results={results} onOpen={openResult} />
-          ) : data.loading ? (
-            <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
-              {[0, 1, 2, 3, 4].map((index) => (
-                <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
-              ))}
-            </div>
-          ) : rows.status === "syncing" ? (
-            <p role="status" {...stylex.props(styles.status)}>
-              Syncing your workspace
-            </p>
-          ) : effectiveLayout === "list" ? (
-            <IssueList
-              groups={rows.groups}
-              leases={data.leases}
-              emptyText={emptyText}
-              selectedKey={peek}
-              onOpen={(key) => setSearch({ peek: key })}
-            />
-          ) : (
-            <Board
-              columns={boardColumns}
-              leases={data.leases}
-              selectedKey={peek}
-              onOpen={(key) => setSearch({ peek: key })}
-              onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
-              ordering={boardOrdering}
-              onMove={canWrite ? moveCard : undefined}
-              moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
-              onRefuse={(reason) => toast.error(reason)}
-              canReleaseLease={boardCanRelease}
-              onReleaseLease={(item) => releaseIssueLease(item.id)}
-              queuedIds={queuedIds}
-            />
-          )}
-        </div>
-        {sheet.mounted && peekToShow !== null ? (
-          <PeekDrawer
-            {...peekToShow}
-            motion={sheet.motion}
-            leaving={peek === undefined}
-            onTransitionEnd={sheet.onTransitionEnd}
-          />
-        ) : null}
-      </div>
+      <IssuesScreenLayout>
+        <IssuesScreenLayout.Header
+          teamName={team.name}
+          teamKey={team.key}
+          tabs={
+            views === null ? undefined : (
+              <ViewTabs
+                {...views.switcher}
+                counts={tabCounts}
+                addDisabled={!views.switcher.ready}
+              />
+            )
+          }
+          actions={
+            <>
+              {readOnly ? null : <DraftsToggle checked={draftMode} onChange={setDraftMode} />}
+              <Button
+                size="sm"
+                disabled={readOnly || data.loading}
+                title={readOnly ? "Join the team to create issues." : undefined}
+                onClick={() => openNewIssue()}
+              >
+                New issue
+                <span {...stylex.props(styles.hint)}>C</span>
+              </Button>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Toolbar
+          start={
+            views === null || views.newer ? null : (
+              <>
+                <FilterMenu {...views.filterMenu} />
+                <ActiveFilterChips
+                  groups={views.filterMenu.groups}
+                  onChange={views.filterMenu.onChange}
+                />
+              </>
+            )
+          }
+          end={
+            <>
+              {views === null ? null : (
+                <>
+                  <ViewActions {...views.switcher} dirty={views.dirty} onReset={views.reset} />
+                  <ScopeChip scope={views.scope} teamLabel={team.name} />
+                  <LayoutToggle
+                    value={effectiveLayout}
+                    boardOffered={boardOffered}
+                    onChange={(value) => setSearch({ layout: value })}
+                  />
+                  {views.newer ? null : <DisplayMenu {...views.displayMenu} />}
+                </>
+              )}
+              <div {...stylex.props(styles.search)}>
+                <Input
+                  ref={searchRef}
+                  aria-label="Search issues"
+                  placeholder="Search issues"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return;
+                    // The box owns this Escape: it must not also close the peek.
+                    event.preventDefault();
+                    setQuery("");
+                    event.currentTarget.blur();
+                  }}
+                  {...stylex.props(styles.searchInput)}
+                />
+                <span {...stylex.props(styles.hint)}>/</span>
+              </div>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Content
+          peek={
+            sheet.mounted && peekToShow !== null ? (
+              <PeekDrawer
+                {...peekToShow}
+                motion={sheet.motion}
+                leaving={peek === undefined}
+                onTransitionEnd={sheet.onTransitionEnd}
+              />
+            ) : undefined
+          }
+        >
+          <div {...stylex.props(styles.scroll)}>
+            {searching ? (
+              <SearchResults results={results} onOpen={openResult} />
+            ) : data.loading ? (
+              <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
+                ))}
+              </div>
+            ) : rows.status === "syncing" ? (
+              <p role="status" {...stylex.props(styles.status)}>
+                Syncing your workspace
+              </p>
+            ) : effectiveLayout === "list" ? (
+              <IssueList
+                groups={rows.groups}
+                leases={data.leases}
+                emptyText={emptyText}
+                selectedKey={peek}
+                onOpen={(key) => setSearch({ peek: key })}
+              />
+            ) : (
+              <Board
+                columns={boardColumns}
+                leases={data.leases}
+                selectedKey={peek}
+                onOpen={(key) => setSearch({ peek: key })}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+                ordering={boardOrdering}
+                onMove={canWrite ? moveCard : undefined}
+                moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
+                onRefuse={(reason) => toast.error(reason)}
+                canReleaseLease={boardCanRelease}
+                onReleaseLease={(item) => releaseIssueLease(item.id)}
+                queuedIds={queuedIds}
+              />
+            )}
+          </div>
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
 
       <NewIssueDialog
         open={dialog.open}
