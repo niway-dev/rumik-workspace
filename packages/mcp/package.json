@@ -1,10 +1,14 @@
 {
   "name": "rumik-mcp",
-  "version": "0.1.0",
-  "description": "The Rumik MCP server: a thin stdio layer over @rumik/agent-sdk that gives a coding agent a few task-shaped tools for issues, comments, leases and documents, all in Markdown",
+  "version": "0.1.1",
+  "description": "Model Context Protocol (MCP) server for Rumik — ten Markdown-first tools for issues, comments, leases, and docs over stdio.",
   "keywords": [
     "agents",
+    "ai-agents",
+    "issue-tracker",
+    "markdown",
     "mcp",
+    "model-context-protocol",
     "rumik"
   ],
   "homepage": "https://github.com/niway-dev/rumik-workspace#readme",

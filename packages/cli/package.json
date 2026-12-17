@@ -1,10 +1,14 @@
 {
   "name": "rumik-cli",
-  "version": "0.1.0",
-  "description": "The rumik command line: issues, comments, leases, drafts and documents over the /agent/v1 API, built first for coding agents",
+  "version": "0.1.1",
+  "description": "Command-line client for Rumik — manage issues, comments, leases, drafts, Markdown docs, and Linear imports from the terminal or coding agents.",
   "keywords": [
     "agents",
+    "ai-agents",
     "cli",
+    "issue-tracker",
+    "linear",
+    "markdown",
     "rumik"
   ],
   "homepage": "https://github.com/niway-dev/rumik-workspace#readme",

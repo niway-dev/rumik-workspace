@@ -121,7 +121,7 @@ if (import.meta.main) {
         name: "rumik-cli",
         binName: "rumik",
         ...(expectVersion === undefined ? {} : { version: expectVersion }),
-        requiredFiles: ["dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
+        requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
       },
       tempRoot,
     );
@@ -131,7 +131,7 @@ if (import.meta.main) {
         name: "rumik-mcp",
         binName: "rumik-mcp",
         ...(expectVersion === undefined ? {} : { version: expectVersion }),
-        requiredFiles: ["dist/bin.mjs", "dist/index.mjs"],
+        requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs"],
       },
       tempRoot,
     );
