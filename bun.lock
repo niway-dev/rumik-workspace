@@ -148,6 +148,20 @@
         "wrangler": "catalog:",
       },
     },
+    "packages/agent-sdk": {
+      "name": "@rumik/agent-sdk",
+      "version": "1.0.0",
+      "dependencies": {
+        "@rumik/domain": "workspace:*",
+        "@rumik/markdown": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/application": {
       "name": "@rumik/application",
       "version": "1.0.0",
@@ -187,6 +201,7 @@
       },
       "devDependencies": {
         "@edge-runtime/vm": "5.0.0",
+        "@rumik/agent-sdk": "workspace:*",
         "@rumik/application": "workspace:*",
         "@rumik/config": "workspace:*",
         "@rumik/sync-react": "workspace:*",
@@ -1002,6 +1017,8 @@
     "@rollup/rollup-win32-x64-gnu": ["@rollup/rollup-win32-x64-gnu@4.57.1", "", { "os": "win32", "cpu": "x64" }, "sha512-VMBH2eOOaKGtIJYleXsi2B8CPVADrh+TyNxJ4mWPnKfLB/DBUmzW+5m1xUrcwWoMfSLagIRpjUFeW5CO5hyciQ=="],
 
     "@rollup/rollup-win32-x64-msvc": ["@rollup/rollup-win32-x64-msvc@4.57.1", "", { "os": "win32", "cpu": "x64" }, "sha512-mxRFDdHIWRxg3UfIIAwCm6NzvxG0jDX/wBN6KsQFTvKFqqg9vTrWUE68qEjHt19A5wwx5X5aUi2zuZT7YR0jrA=="],
+
+    "@rumik/agent-sdk": ["@rumik/agent-sdk@workspace:packages/agent-sdk"],
 
     "@rumik/application": ["@rumik/application@workspace:packages/application"],
 

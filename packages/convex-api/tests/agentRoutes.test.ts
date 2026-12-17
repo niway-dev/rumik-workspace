@@ -274,6 +274,7 @@ describe("AC7: the route table", () => {
 const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "issues.list": () => ({ teamKey: "TMA" }),
   "issues.get": () => ({ key: "RMK-1" }),
+  "issues.activity": () => ({ key: "RMK-1" }),
   "issues.start": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

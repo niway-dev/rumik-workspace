@@ -1,0 +1,154 @@
+import type { ProseMirrorDoc } from "./markdown";
+import type { KeyScope } from "./routes";
+
+// Response shapes of `/agent/v1/*`. They mirror the server's model types, kept to the fields a client
+// relies on; `packages/convex-api/tests/agentSdkContract.test.ts` runs every route and checks the
+// answers still carry them. Extra fields the server adds pass through untouched.
+
+export type StatusCategory =
+  | "backlog"
+  | "unstarted"
+  | "started"
+  | "review"
+  | "completed"
+  | "canceled";
+
+export type IssueView = {
+  id: string;
+  /** `RMK-12`. */
+  key: string;
+  number: number;
+  title: string;
+  scopeKey: string;
+  statusId: string;
+  priority: number;
+  labelIds: string[];
+  rev: number;
+  assigneeMemberId?: string;
+  projectId?: string;
+  parentIssueId?: string;
+  specDocId?: string;
+  archivedAt?: number;
+  [field: string]: unknown;
+};
+
+export type LeaseHolder = {
+  agentId?: string;
+  agentName?: string;
+  expiresAt: number;
+  runUrl?: string;
+  [field: string]: unknown;
+};
+export type LeaseView = { id: string; issueId: string; rev: number; holder: LeaseHolder | null };
+
+export type WhoAmI = {
+  agent: { id: string; name: string };
+  delegator: { id: string; displayName: string };
+  workspace: { id: string; name: string; slug: string; issuePrefix: string };
+  scopes: KeyScope[];
+  personalScope: boolean;
+  teams: { id: string; key: string; name: string }[];
+  keyExpiresAt?: number;
+  context?: AgentContext;
+};
+
+export type NamedRow = { id: string; name: string; [field: string]: unknown };
+export type StatusRow = NamedRow & { category: StatusCategory };
+export type LabelRow = NamedRow & { scopeKey: string };
+export type ProjectRow = NamedRow & { scopeKey: string };
+
+export type AgentTeamContext = {
+  teamKey: string;
+  teamId: string;
+  statuses: StatusRow[];
+  labels: LabelRow[];
+  projects: ProjectRow[];
+};
+
+export type AgentContext = {
+  workspace: { labels: LabelRow[]; projects: ProjectRow[] };
+  teams: AgentTeamContext[];
+};
+
+export type CatalogRoute = {
+  name: string;
+  path: string;
+  kind: "read" | "write";
+  scope: "any" | KeyScope | KeyScope[];
+  summary: string;
+  args: { name: string; type: string; required: boolean; description: string }[];
+  maxBodyBytes: number;
+  callable: boolean;
+};
+
+export type IssuePage = { issues: IssueView[]; nextCursor: string | null };
+
+export type IssueDetail = {
+  issue: IssueView;
+  lease: LeaseView | null;
+  description: { doc: ProseMirrorDoc; bodyRev: number } | null;
+  branchName: string;
+};
+
+export type IssueActivityEntry = {
+  seq: number;
+  rev: number;
+  kind: "create" | "update" | "archive" | "move";
+  actor: { kind: string; id: string; name: string };
+  onBehalfOf?: { kind: string; id: string; name: string };
+  patch: Record<string, unknown>;
+  createdAt: number;
+};
+export type IssueActivity = { activity: IssueActivityEntry[]; truncated: boolean };
+
+export type StartedIssue = { issue: IssueView; branchName: string; lease: LeaseView };
+
+export type CommentView = {
+  id: string;
+  rootId: string;
+  parentCommentId?: string;
+  body: string;
+  author: { kind: string; id: string };
+  createdAt: number;
+  editedAt?: number;
+  deletedAt?: number;
+};
+
+export type DocView = {
+  id: string;
+  /** `DOC-3`. */
+  key: string;
+  number: number;
+  title: string;
+  scopeKey: string;
+  rev: number;
+  status: string;
+  tags: string[];
+  access: string;
+  live: boolean;
+  teamKey?: string;
+  icon?: string;
+  [field: string]: unknown;
+};
+export type DocPage = { docs: DocView[]; nextCursor: string | null };
+export type DocLink = {
+  targetKind: "issue" | "doc" | "ghost";
+  targetKey: string;
+  targetId?: string;
+  label?: string;
+};
+export type DocDetail = {
+  doc: DocView;
+  bodyRev: number;
+  content: ProseMirrorDoc | null;
+  links: DocLink[];
+};
+
+export type DocCreateResult = {
+  draft: boolean;
+  docId: string;
+  number: number;
+  key: string;
+  bodyRev?: number;
+};
+export type DocUpdateResult = { rev: number; bodyRev?: number; merged?: boolean };

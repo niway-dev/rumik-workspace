@@ -32,12 +32,14 @@ import {
 } from "./model/agentIssues";
 import {
   createCommentForAgent,
+  listActivityForAgent,
   listCommentsForAgent,
   listLabelsForAgent,
   listProjectsForAgent,
   listContextForAgent,
   listStatusesForAgent,
   updateIssueForAgent,
+  type AgentActivityEntry,
   type AgentContext,
 } from "./model/agentTracker";
 import { requireKeyScope } from "./model/access";
@@ -151,6 +153,15 @@ export const issuesGet = agentQuery({
   handler: async (ctx, args): Promise<IssueForAgent> => {
     requireRouteScope(ctx.access, "issues.get");
     return await getIssueForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** The history of an issue, newest revision first; `sinceRev` keeps only later operations. */
+export const issuesActivity = agentQuery({
+  args: { key: v.string(), sinceRev: v.optional(v.number()), limit: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ activity: AgentActivityEntry[]; truncated: boolean }> => {
+    requireRouteScope(ctx.access, "issues.activity");
+    return await listActivityForAgent(ctx, ctx.access, args);
   },
 });
 
