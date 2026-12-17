@@ -549,6 +549,65 @@ describe("docs push", () => {
     expect(manifest(dir).docs[1].conflict).toBeUndefined();
   });
 
+  it("uploads an overlapping edit as a proposal with --on-conflict draft, and leaves the file alone", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, SEARCH, read(dir, SEARCH).replace("Rank later.", "Rank by recency."));
+    server.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank by popularity.\n\nShip it.");
+    const before = read(dir, SEARCH);
+    const r = await env.rumik(["docs", "push", "docs", "--on-conflict", "draft", "--json"]);
+    expect(r.code).toBe(0);
+    const [result] = r.json.results;
+    expect(result).toMatchObject({ key: "DOC-4", action: "proposed" });
+    expect(result.note).toContain("both changed it (overlap)");
+    const ops = server.proposals.get(result.changesetId)!;
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({
+      opType: "update",
+      targetKind: "doc",
+      targetScopeKey: "team:team-core",
+      baseRev: 1,
+    });
+    expect(JSON.stringify(JSON.parse(ops[0].patch.contentJson))).toContain("recency");
+    expect(JSON.stringify(JSON.parse(ops[0].patch.baseContentJson))).toContain("Rank later.");
+    // The document is untouched, no report is written and the file stays as it was.
+    expect(JSON.stringify(server.docs.get("DOC-4")!.content)).not.toContain("recency");
+    expect(existsSync(join(dir, ".rumik-conflicts"))).toBe(false);
+    expect(read(dir, SEARCH)).toBe(before);
+    // A retry replays into the same changeset instead of adding another operation.
+    const again = await env.rumik(["docs", "push", "docs", "--on-conflict", "draft", "--json"]);
+    expect(again.json.results[0].changesetId).toBe(result.changesetId);
+    expect(server.proposals.get(result.changesetId)).toHaveLength(1);
+  });
+
+  it("still merges a clean stale edit with --on-conflict draft", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index early."));
+    server.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank later.\n\nShip it now.");
+    const r = await env.rumik(["docs", "push", "docs", "--on-conflict", "draft", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0].action).toBe("merged");
+    expect(server.proposals.size).toBe(0);
+  });
+
+  it("parks every body change as a proposal with --draft, writing nothing", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));
+    const r = await env.rumik(["docs", "push", "docs", "--draft", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0]).toMatchObject({ key: "DOC-3", action: "proposed" });
+    expect(updates(env)).toHaveLength(0);
+    expect(server.proposals.size).toBe(1);
+    const dry = await env.rumik(["docs", "push", "docs", "--draft", "--dry-run", "--json"]);
+    expect(dry.json.results[0].note).toContain("as a proposal");
+  });
+
+  it("refuses an unknown --on-conflict value", async () => {
+    const { env } = await setup();
+    const r = await env.rumik(["docs", "push", "docs", "--on-conflict", "force"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("--on-conflict takes report or draft");
+  });
+
   it("reports a MERGE_CONFLICT from a live editing session and keeps the others going", async () => {
     const { env, server, dir } = await setup();
     server.docs.get("DOC-4")!.doc.live = true;

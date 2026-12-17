@@ -25,6 +25,7 @@ export type PushAction =
   | "updated"
   | "merged"
   | "conflict"
+  | "proposed"
   | "unchanged"
   | "invalid"
   | "failed"
@@ -38,12 +39,23 @@ export type PushResult = {
   key?: string;
   /** A document created as the key's private draft (the key lacks the publish scope). */
   draft?: boolean;
+  /** The changeset a `proposed` change was parked in, for the member to review. */
+  changesetId?: string;
   bodyRev?: number;
   operationId?: string;
   note?: string;
   invalid?: { reason: string; line: number; construct: string };
   conflict?: ConflictReport;
   error?: { code: string; message: string; reason?: string; field?: string };
+};
+
+export type PushOptions = {
+  team?: string;
+  dryRun: boolean;
+  /** What a clash does: write a conflict report (`report`, the default) or upload a proposal (`draft`). */
+  onConflict?: "report" | "draft";
+  /** Park every body change as a proposal instead of writing it. */
+  draft?: boolean;
 };
 
 export type PushOutcome = {
@@ -107,6 +119,7 @@ class PushState {
     readonly deps: Deps,
     readonly root: string,
     public manifest: Manifest,
+    readonly options: PushOptions,
   ) {}
 
   /** Records `detail` as what `path` was last in sync with, and refreshes the file when it was not edited since. */
@@ -175,12 +188,16 @@ async function pushModified(
     return result("unchanged", { note: "only formatting changed; nothing to send" });
   }
   if (dryRun) {
+    const what = bodyChanged ? (hasPatch ? "body and metadata" : "body") : "metadata";
     return result("would-update", {
-      note: bodyChanged ? (hasPatch ? "body and metadata" : "body") : "metadata",
+      note: state.options.draft === true ? `${what}, as a proposal` : what,
     });
   }
 
   const baseRev = base?.rev ?? entry.baseBodyRev;
+  if (state.options.draft === true) {
+    return await propose(state, item, { base, baseRev, patch, why: "sent with --draft" });
+  }
   const send = async (
     content: ProseMirrorDoc,
     rev: number,
@@ -215,7 +232,7 @@ async function pushModified(
     } catch (error) {
       if (!(error instanceof RumikApiError) || error.code !== "CONFLICT" || !bodyChanged)
         throw error;
-      return await resolveConflict(state, item, { error, base, mineHash, send });
+      return await resolveConflict(state, item, { error, base, baseRev, patch, mineHash, send });
     }
     const detail = await state.deps.client.docs.get(entry.key);
     state.refresh(detail, item.path, mineHash);
@@ -229,6 +246,59 @@ async function pushModified(
   }
 }
 
+/**
+ * Parks the file's change as a proposal in one changeset per document (a retry of the same file at
+ * the same base replays). The file and the manifest are left as they are: the member publishes the
+ * proposal, or resolves it in the Offline 3-way merge screen, and `rumik docs checkout` brings the
+ * result back.
+ */
+async function propose(
+  state: PushState,
+  item: ScanItem,
+  ctx: {
+    base: ReturnType<typeof baseOf>;
+    baseRev: number;
+    patch: ReturnType<typeof metaPatch>;
+    why: string;
+  },
+): Promise<PushResult> {
+  const entry = item.entry!;
+  const mine = item.parsed!;
+  const seed = [
+    "rumik-docs-propose",
+    entry.docId,
+    String(ctx.baseRev),
+    hashText(canonicalBlock(mine.content)),
+    JSON.stringify(ctx.patch),
+  ];
+  const changesetId = deriveId(...seed, "changeset");
+  try {
+    const sent = await state.deps.client.drafts.proposeDocUpdate({
+      changesetId,
+      name: `docs push: ${entry.key} ${mine.title}`.slice(0, 120),
+      operationId: deriveId(...seed, "op"),
+      doc: { id: entry.docId, scopeKey: entry.scopeKey },
+      baseBodyRev: ctx.baseRev,
+      content: mine.content,
+      ...(ctx.base === null ? {} : { baseContent: ctx.base.parsed.content }),
+      ...(Object.keys(ctx.patch).length === 0 ? {} : { patch: ctx.patch }),
+    });
+    return {
+      path: item.path,
+      key: entry.key,
+      action: "proposed",
+      changesetId,
+      operationId: sent.operationId,
+      note: `${ctx.why}; the change waits as a proposal for a member to review and publish, the file is untouched`,
+    };
+  } catch (error) {
+    return failure(
+      (action, extra) => ({ path: item.path, key: entry.key, action, ...extra }),
+      error,
+    );
+  }
+}
+
 /** A CONFLICT on a body write: merge locally when only the revision is stale, else report it and keep both sides. */
 async function resolveConflict(
   state: PushState,
@@ -236,6 +306,8 @@ async function resolveConflict(
   ctx: {
     error: RumikApiError;
     base: ReturnType<typeof baseOf>;
+    baseRev: number;
+    patch: ReturnType<typeof metaPatch>;
     mineHash: string;
     send(
       content: ProseMirrorDoc,
@@ -280,6 +352,14 @@ async function resolveConflict(
         reason = error.isMergeConflict ? "MERGE_CONFLICT" : "changed_again";
       }
     }
+  }
+  if (state.options.onConflict === "draft") {
+    return await propose(state, item, {
+      base,
+      baseRev: ctx.baseRev,
+      patch: ctx.patch,
+      why: `both changed it (${reason})`,
+    });
   }
   const report = writeConflictReport(state.root, {
     key: entry.key,
@@ -368,9 +448,9 @@ export async function pushCheckout(
   root: string,
   manifest: Manifest,
   items: readonly ScanItem[],
-  options: { team?: string; dryRun: boolean },
+  options: PushOptions,
 ): Promise<PushOutcome> {
-  const state = new PushState(deps, root, manifest);
+  const state = new PushState(deps, root, manifest, options);
   const team = options.team ?? manifest.teamKey;
   const fresh = items.filter((item) => item.status === "new");
   if (fresh.length > 0 && team === undefined) {

@@ -233,7 +233,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "drafts.create",
     summary:
-      "Appends one create or update operation to an agent-made changeset, creating it on first use.",
+      "Appends one create or update operation (an issue or a document body) to an agent-made changeset, creating it on first use.",
     args: [
       OPERATION_ID,
       required("changesetId", "string (UUIDv7)", "Id of the changeset; you generate it"),
@@ -241,7 +241,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       required(
         "op",
         "object",
-        "{ opType: create | update, targetKind, targetId, targetScopeKey, baseRev?, unknownBase?, patch }",
+        "{ opType: create | update, targetKind: issue | doc, targetId, targetScopeKey, baseRev?, unknownBase?, patch }; a doc update patch holds contentJson and optionally baseContentJson (JSON text)",
       ),
     ],
     kind: "write",

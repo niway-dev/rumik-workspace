@@ -362,3 +362,30 @@ describe("docs writes", () => {
     await expect(s.client.docs.update("DOC-4", {})).rejects.toMatchObject({ reason: "missing" });
   });
 });
+
+describe("drafts.proposeDocUpdate", () => {
+  it("parks a body change as a doc update op carrying the content and the base as JSON text", async () => {
+    const s = setup({ "drafts.create": () => ok({ changesetId: "cs", opCount: 1 }) });
+    const content = { type: "doc", content: [{ type: "paragraph" }] } as never;
+    const result = await s.client.drafts.proposeDocUpdate({
+      changesetId: "cs",
+      doc: { id: "doc-1", scopeKey: "team:t1" },
+      baseBodyRev: 3,
+      content,
+      baseContent: content,
+      patch: { title: "New" },
+    });
+    expect(result.opCount).toBe(1);
+    expect(result.operationId).toMatch(UUID_V7);
+    const body = s.calls.find((c) => c.route === "drafts.create")!.body;
+    expect(body.op).toMatchObject({
+      opType: "update",
+      targetKind: "doc",
+      targetId: "doc-1",
+      targetScopeKey: "team:t1",
+      baseRev: 3,
+      patch: { title: "New", contentJson: JSON.stringify(content) },
+    });
+    expect(body.op.patch.baseContentJson).toBe(JSON.stringify(content));
+  });
+});
