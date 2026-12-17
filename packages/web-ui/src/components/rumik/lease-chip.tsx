@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Bot } from "lucide-react";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { useEffect, useState, type MouseEvent } from "react";
 import { Chip } from "./chip";
 
@@ -121,7 +121,7 @@ export function LeaseChip({
 
   return (
     <span {...stylex.props(styles.wrap)}>
-      <Chip dotColor={v5Accent.acc} icon={<Bot size={12} aria-hidden />}>
+      <Chip tone="agent" icon={<Bot size={12} aria-hidden />}>
         <span title={`Leased by ${agentName}`} {...stylex.props(styles.name)}>
           {agentName}
         </span>

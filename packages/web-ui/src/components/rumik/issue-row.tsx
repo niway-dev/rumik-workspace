@@ -6,6 +6,7 @@ import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip } from "./lease-chip";
 import { UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
+import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
 
@@ -20,7 +21,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     gap: "10px",
-    minHeight: "38px",
+    minHeight: "32px",
     paddingBlock: 0,
     paddingInline: "12px 10px",
   },
@@ -52,6 +53,8 @@ export function IssueRow({
   priority,
   labels,
   assigneeName,
+  project,
+  subIssues,
   specReview,
   draft = false,
   edited = false,
@@ -87,12 +90,14 @@ export function IssueRow({
         {title}
       </button>
       {draft || edited ? <DraftBadge kind={draft ? "draft" : "edited"} /> : null}
-      {lease == null ? null : <LeaseChip {...lease} />}
+      {subIssues ? <SubIssuesChip done={subIssues.done} total={subIssues.total} /> : null}
       {labels.map((label, index) => (
         <Chip key={`${label.name}-${index}`} dotColor={label.color}>
           {label.name}
         </Chip>
       ))}
+      {project ? <ProjectChip name={project.name} color={project.color} /> : null}
+      {lease == null ? null : <LeaseChip {...lease} />}
       <Avatar name={assigneeName} />
     </div>
   );

@@ -23,19 +23,23 @@ const styles = stylex.create({
   },
   tight: { paddingInline: "5px" },
   dot: { borderRadius: "50%", flexShrink: 0, height: "6px", width: "6px" },
+  // The agent tone: the cyan lease chip. Its border is transparent, the fill carries it.
+  agent: { backgroundColor: v5.agentBg, borderColor: "transparent", color: v5.agent },
 });
 
 export type ChipProps = {
+  /** `agent` marks a chip that an agent owns (a lease): cyan on a faint cyan fill. */
+  tone?: "agent";
   dotColor?: string;
   icon?: ReactNode;
   tight?: boolean;
   children?: ReactNode;
 };
 
-/** A 22px chip: an optional 6px colour dot or icon, then text. Colour is the dot, never the pill. */
-export function Chip({ dotColor, icon, tight = false, children }: ChipProps) {
+/** A 22px chip: an optional 6px colour dot or icon, then text. Colour is the dot, never the pill, except the agent tone. */
+export function Chip({ tone, dotColor, icon, tight = false, children }: ChipProps) {
   return (
-    <span {...stylex.props(styles.chip, tight && styles.tight)}>
+    <span {...stylex.props(styles.chip, tight && styles.tight, tone === "agent" && styles.agent)}>
       {dotColor === undefined ? null : (
         <span aria-hidden {...stylex.props(styles.dot)} style={{ backgroundColor: dotColor }} />
       )}
