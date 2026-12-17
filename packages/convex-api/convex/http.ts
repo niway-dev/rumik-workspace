@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
 import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
+import { DESKTOP_AUTH_ROUTES, desktopAuthRoute } from "./lib/desktopRoutes";
 import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { authComponent, createAuth } from "./auth";
 
@@ -21,5 +22,10 @@ for (const route of GITHUB_ROUTES) githubRoute(http, route);
 // The signed file route: `GET /files/v1/<attachmentId>?exp=…&sig=…`. No CORS (an `<img>` needs
 // none) and no platform auth: the HMAC signature is the credential, checked before any read.
 for (const route of FILE_ROUTES) fileRoute(http, route);
+
+// The desktop's sign-in bridge: `GET /auth/desktop/callback`. Better Auth issues the one-time token
+// only to an https origin it trusts, so the browser returns here and the page hands off to the
+// app. No CORS, no platform auth, no database read: it only relays the token to `rumik://`.
+for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
 
 export default http;

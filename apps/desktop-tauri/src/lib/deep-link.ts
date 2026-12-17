@@ -199,11 +199,20 @@ export function createPendingOAuthStore(
 /**
  * The `callbackURL` the server redirects the system browser to after Google sign-in. It is also
  * the `errorCallbackURL`: on failure the server appends `error=<code>` to it.
+ *
+ * It is the sign-in bridge on the profile's own Convex site, not `rumik://auth/callback`: Better
+ * Auth's cross-domain plugin appends the one-time token only to a redirect to an exact `http(s)`
+ * entry of its `trustedOrigins`, never to a custom scheme. The bridge page then forwards the
+ * browser to `rumik://auth/callback?profile=&state=&ott=` (or `&error=`), which `parseDeepLink`
+ * accepts.
  */
-export function buildAuthCallbackUrl(profileId: string, state: string): string {
-  assertValidServerProfileId(profileId);
-  const params = new URLSearchParams({ profile: profileId, state });
-  return `rumik://auth/callback?${params.toString()}`;
+export function buildAuthCallbackUrl(
+  profile: Pick<ServerProfile, "id" | "convexSiteUrl">,
+  state: string,
+): string {
+  assertValidServerProfileId(profile.id);
+  const params = new URLSearchParams({ profile: profile.id, state });
+  return `${profile.convexSiteUrl.replace(/\/+$/, "")}/auth/desktop/callback?${params.toString()}`;
 }
 
 // --- Google sign-in start -----------------------------------------------------------------------
@@ -226,7 +235,8 @@ export interface SocialSignInClient {
 /**
  * Starts the RFC 8252 flow: asks the server for the Google authorization URL (its `state` lives
  * on the server, ours rides in `callbackURL`) and opens it in the system browser, never in the
- * webview. The session arrives later through `rumik://auth/callback`.
+ * webview. The session arrives later through `rumik://auth/callback`, which the server's bridge
+ * page opens after Google.
  *
  * Returns the authorization URL so the sign-in screen can offer it as a copyable link. It is
  * portable between browser profiles because the OAuth state is kept on the server.
@@ -237,13 +247,13 @@ export async function startGoogleSignIn({
   pending,
   openExternal,
 }: {
-  profile: Pick<ServerProfile, "id">;
+  profile: Pick<ServerProfile, "id" | "convexSiteUrl">;
   authClient: SocialSignInClient;
   pending: PendingOAuthStore;
   openExternal: (url: string) => Promise<void>;
 }): Promise<string> {
   const state = pending.begin(profile.id);
-  const callbackUrl = buildAuthCallbackUrl(profile.id, state);
+  const callbackUrl = buildAuthCallbackUrl(profile, state);
   const result = await authClient.signIn.social({
     provider: "google",
     callbackURL: callbackUrl,

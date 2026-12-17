@@ -1,6 +1,7 @@
 import { register } from "@convex-dev/better-auth/test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "../convex/auth";
+import { desktopBridgeOrigin } from "../convex/lib/desktopOrigins";
 import { newTest } from "./helpers";
 
 function preflight(origin: string) {
@@ -41,16 +42,51 @@ describe("auth accepts the desktop origins", () => {
   });
 });
 
-describe("Google sign-in redirect targets for the desktop", () => {
+describe("Google sign-in redirect target for the desktop", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   // Better Auth skips its origin check under NODE_ENV=test, so the HTTP path cannot show a refusal
-  // here. The list is what production enforces: scheme, authority and path of `callbackURL` and
-  // `errorCallbackURL` must match one entry (path-pinned for a custom scheme).
-  it("trusts exactly rumik://auth/callback next to the site and the Tauri origins", () => {
+  // here. The list is what production enforces. The cross-domain plugin issues the one-time token
+  // only to an exact http(s) entry, so the desktop's `callbackURL` is this deployment's own bridge
+  // route and its origin must be listed. `rumik://auth/callback` is not: the plugin would never
+  // append the token to a custom scheme.
+  it("trusts the deployment's own site origin next to the site and the Tauri origins", () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
     const { options } = createAuth({} as never, { optionsOnly: true });
     expect(options.trustedOrigins).toEqual([
       "http://localhost:3004",
       ...TAURI_ORIGINS,
-      "rumik://auth/callback",
+      "https://happy-otter-123.convex.site",
     ]);
   });
+
+  it("trusts no custom scheme", () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
+    const { options } = createAuth({} as never, { optionsOnly: true });
+    expect((options.trustedOrigins as string[]).some((o) => o.startsWith("rumik:"))).toBe(false);
+  });
+
+  it("adds nothing when CONVEX_SITE_URL is unset", () => {
+    vi.stubEnv("CONVEX_SITE_URL", "");
+    const { options } = createAuth({} as never, { optionsOnly: true });
+    expect(options.trustedOrigins).toEqual(["http://localhost:3004", ...TAURI_ORIGINS]);
+  });
+});
+
+describe("desktopBridgeOrigin", () => {
+  it("normalizes to an origin", () => {
+    expect(desktopBridgeOrigin({ CONVEX_SITE_URL: "https://x.convex.site/" })).toBe(
+      "https://x.convex.site",
+    );
+    expect(desktopBridgeOrigin({ CONVEX_SITE_URL: "http://127.0.0.1:3211" })).toBe(
+      "http://127.0.0.1:3211",
+    );
+  });
+
+  it.each([undefined, "", "  ", "not a url", "rumik://auth/callback", "javascript:alert(1)"])(
+    "returns null for %j",
+    (value) => {
+      expect(desktopBridgeOrigin({ CONVEX_SITE_URL: value })).toBeNull();
+    },
+  );
 });
