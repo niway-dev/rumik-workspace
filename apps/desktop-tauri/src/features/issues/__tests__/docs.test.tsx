@@ -155,8 +155,11 @@ describe("Docs on the desktop (AC9, AC10)", () => {
   it("swaps the global sidebar for the one Docs Explorer, and offers one Docs entry per team", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
-    expect(await screen.findByRole("button", { name: "ENG Docs" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "OPS Docs" })).toBeInTheDocument();
+    // Each team is a disclosure row in the tree; its Docs entry sits under it.
+    await user.click(await screen.findByRole("button", { name: /Engineering/ }));
+    expect(screen.getByRole("button", { name: "Docs" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    expect(screen.getAllByRole("button", { name: "Docs" })).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
 
@@ -168,7 +171,8 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
 
-    await user.click(await screen.findByRole("button", { name: "ENG Docs" }));
+    await user.click(await screen.findByRole("button", { name: /Engineering/ }));
+    await user.click(screen.getByRole("button", { name: "Docs" }));
 
     expect(await screen.findByRole("region", { name: "ENG" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "OPS" })).not.toBeInTheDocument();

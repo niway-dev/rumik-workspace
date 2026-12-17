@@ -1,7 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROWS, WORKSPACE_ID, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
+import {
+  ROWS,
+  WORKSPACE_ID,
+  headerNewIssueButton,
+  renderShell,
+  row,
+  seedStore,
+  teamIssuesEntry,
+} from "./harness";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 
 // jsdom lacks two pointer APIs the menu primitive calls when it opens.
@@ -130,8 +138,8 @@ describe("the sidebar and the team", () => {
 
     const nav = await screen.findByRole("navigation", { name: "Workspace" });
     expect(within(nav).getByText("Acme")).toBeInTheDocument();
-    const eng = within(nav).getByRole("button", { name: /Engineering/ });
-    const ops = within(nav).getByRole("button", { name: /Operations/ });
+    const eng = teamIssuesEntry(nav, /Engineering/);
+    const ops = teamIssuesEntry(nav, /Operations/);
     // Open: unstarted or started, not archived. Engineering has 3, Operations 1.
     expect(eng).toHaveTextContent("3");
     expect(ops).toHaveTextContent("1");
@@ -146,7 +154,7 @@ describe("the sidebar and the team", () => {
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     await issueButton("Rotate login keys");
 
-    await user.click(screen.getByRole("button", { name: /Engineering/ }));
+    await user.click(teamIssuesEntry(document.body, /Engineering/));
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
     // The selection is the active tab's place; the legacy key is only read, never written.
     expect(shell.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
@@ -477,7 +485,9 @@ describe("the peek and access", () => {
     const user = userEvent.setup();
     const store = await seedStore();
     const view = await renderShell({ store });
-    await user.click(await screen.findByRole("button", { name: /Operations/ }));
+    await user.click(
+      teamIssuesEntry(await screen.findByRole("navigation", { name: "Workspace" }), /Operations/),
+    );
     await user.click(await issueButton("Rotate login keys"));
     await screen.findByRole("complementary", { name: "Issue peek" });
 

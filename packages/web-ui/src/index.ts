@@ -30,8 +30,30 @@ export * from "./components/markdown-content";
 export { RumikMark } from "./components/rumik/rumik-mark";
 export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { AppShell } from "./components/rumik/app-shell";
-export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
-export type { SidebarSection } from "./components/rumik/sidebar";
+export {
+  RumikSidebar,
+  RumikSidebarBody,
+  RumikSidebarFooter,
+  RumikSidebarHeader,
+  RumikSidebarSearch,
+  RumikSidebarSection,
+  RumikSidebarSwitcher,
+  RumikSidebarThemeToggle,
+} from "./components/rumik/sidebar";
+export type { ThemePreference } from "./components/rumik/sidebar";
+export { RumikSidebarNav } from "./components/rumik/sidebar-nav";
+export type { NavResolver } from "./components/rumik/sidebar-nav";
+export { buildWorkspaceNav, sameTarget } from "./components/rumik/workspace-nav";
+export type {
+  NavEntry,
+  NavIcon,
+  NavLink,
+  NavSection,
+  NavTarget,
+  NavTeam,
+  NavTeamInput,
+  WorkspaceNavInput,
+} from "./components/rumik/workspace-nav";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";

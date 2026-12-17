@@ -1,6 +1,6 @@
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ConvexProvider } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { vi } from "vitest";
@@ -14,6 +14,7 @@ import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tab
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider } from "@/features/tabs/window-chrome";
+import { installFakeApi } from "@/test/fake-api";
 import { DesktopShell } from "../desktop-shell";
 
 export const row = (
@@ -309,6 +310,8 @@ export async function renderShell(
   );
   // The shell reads translated labels, so every render has an i18n provider. The chrome strip
   // brings the app's own (settings-backed) one; the rest use a plain English provider.
+  // The settings provider reads `window.api.settings`; a test that brings none gets the fake one.
+  if (window.api === undefined) installFakeApi();
   const view = render(
     options.chrome === true ? (
       <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
@@ -321,9 +324,11 @@ export async function renderShell(
         </I18nRoot>
       </SettingsProvider>
     ) : (
-      <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
-        {tree}
-      </I18nProvider>
+      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+        <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
+          {tree}
+        </I18nProvider>
+      </SettingsProvider>
     ),
   );
   return {
@@ -362,6 +367,16 @@ function ChromeShortcuts() {
  * The page header's "New issue" button. The sidebar's compose icon has the same accessible name,
  * so this picks the one that shows the text.
  */
+/**
+ * The sidebar team row is a disclosure, so a team's Issues entry is reached by opening the row
+ * first. Returns that team's Issues entry, opening the row when it is closed.
+ */
+export function teamIssuesEntry(scope: HTMLElement, team: RegExp): HTMLElement {
+  const teamRow = within(scope).getByRole("button", { name: team });
+  if (teamRow.getAttribute("aria-expanded") === "false") fireEvent.click(teamRow);
+  return within(teamRow.parentElement as HTMLElement).getByRole("button", { name: /^Issues/ });
+}
+
 export function headerNewIssueButton(): HTMLElement {
   const match = screen
     .getAllByRole("button", { name: "New issue" })
