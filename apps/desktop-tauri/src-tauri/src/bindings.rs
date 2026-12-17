@@ -9,6 +9,7 @@ use crate::auth_session;
 use crate::deep_link;
 use crate::markdown_drop;
 use crate::mirror::commands as mirror;
+use crate::oauth_loopback;
 use crate::replica::commands as replica;
 use crate::settings;
 use crate::window;
@@ -64,6 +65,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
             deep_link::open_external_url,
+            oauth_loopback::oauth_loopback_start,
         ])
         .events(collect_events![
             settings::SettingsChanged,

@@ -7,197 +7,149 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-  settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
-  settingsSetLocale: (locale: Locale) =>
-    __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
-  settingsSetTheme: (theme: ThemePreference) =>
-    __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
-  /**
-   *  Reads the serialized auth session payload for one server profile from OS secure storage.
-   *  Returns `null` when no session is stored for `profile_id`.
-   */
-  authSessionGet: (profileId: string) =>
-    __TAURI_INVOKE<string | null>("auth_session_get", { profileId }),
-  /**  Writes the serialized auth session payload for one server profile to OS secure storage. */
-  authSessionSet: (profileId: string, value: string) =>
-    __TAURI_INVOKE<null>("auth_session_set", { profileId, value }),
-  /**
-   *  Removes the stored auth session payload for one server profile. Clearing an absent profile is a
-   *  no-op and never affects other profiles.
-   */
-  authSessionClear: (profileId: string) =>
-    __TAURI_INVOKE<null>("auth_session_clear", { profileId }),
-  replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) =>
-    __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
-  replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
-  replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
-  replicaGetAccessState: (profileKey: string) =>
-    __TAURI_INVOKE<{
-      accessVersion: number | null;
-      scopes: string[];
-    } | null>("replica_get_access_state", { profileKey }),
-  replicaSetAccessState: (profileKey: string, state: AccessStateDto) =>
-    __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
-  replicaGetCursors: (profileKey: string) =>
-    __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
-  replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) =>
-    __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
-  replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) =>
-    __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
-  replicaGetRow: (profileKey: string, table: string, id: string) =>
-    __TAURI_INVOKE<{
-      table: string;
-      id: string;
-      scopeKey: string;
-      rev: number | null;
-      dataJson: string;
-    } | null>("replica_get_row", { profileKey, table, id }),
-  replicaListRows: (
-    profileKey: string,
-    table: string,
-    filter: {
-      scopeKey: string | null;
-    } | null,
-  ) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
-  replicaSearchIssues: (profileKey: string, text: string) =>
-    __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
-  replicaSearchDocs: (profileKey: string, text: string) =>
-    __TAURI_INVOKE<LocalRowDto[]>("replica_search_docs", { profileKey, text }),
-  replicaEnqueue: (
-    profileKey: string,
-    item: OutboxItemDto,
-    optimistic: {
-      table: string;
-      id: string;
-      scopeKey: string;
-      rev: number | null;
-      dataJson: string;
-    } | null,
-  ) => __TAURI_INVOKE<null>("replica_enqueue", { profileKey, item, optimistic }),
-  replicaListOutbox: (profileKey: string) =>
-    __TAURI_INVOKE<OutboxItemDto[]>("replica_list_outbox", { profileKey }),
-  replicaRemoveOutbox: (profileKey: string, operationId: string) =>
-    __TAURI_INVOKE<null>("replica_remove_outbox", { profileKey, operationId }),
-  replicaBumpAttempts: (profileKey: string, operationId: string) =>
-    __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
-  replicaReject: (
-    profileKey: string,
-    item: OutboxItemDto,
-    code: string,
-    messageText: string,
-    rejectedAt: number | null,
-  ) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
-  replicaListRejected: (profileKey: string) =>
-    __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
-  replicaDismissRejected: (profileKey: string, operationId: string) =>
-    __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
-  replicaListPendingHydration: (profileKey: string) =>
-    __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
-  replicaGetChildHead: (profileKey: string, rootId: string, child: string) =>
-    __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
-  replicaPutOfflineDraft: (profileKey: string, draft: OfflineDraftDto) =>
-    __TAURI_INVOKE<null>("replica_put_offline_draft", { profileKey, draft }),
-  replicaGetOfflineDraft: (profileKey: string, docId: string) =>
-    __TAURI_INVOKE<{
-      docId: string;
-      scopeKey: string;
-      baseBodyRev: number | null;
-      baseContentJson: string;
-      draftContentJson: string;
-      updatedAt: number | null;
-    } | null>("replica_get_offline_draft", { profileKey, docId }),
-  replicaListOfflineDrafts: (
-    profileKey: string,
-    filter: {
-      scopeKey: string | null;
-    } | null,
-  ) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
-  replicaDeleteOfflineDraft: (profileKey: string, docId: string) =>
-    __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
-  mirrorGetConfig: (profile: MirrorProfileDto) =>
-    __TAURI_INVOKE<MirrorConfigDto>("mirror_get_config", { profile }),
-  /**
-   *  Sets or clears the folder. A changed folder starts the manifest over (the files of the old
-   *  one stay where they are), so the new folder is filled from the server instead of being read
-   *  as a folder full of deleted files.
-   */
-  mirrorSetConfig: (profile: MirrorProfileDto, root: string | null) =>
-    __TAURI_INVOKE<MirrorConfigDto>("mirror_set_config", { profile, root }),
-  mirrorScan: (profile: MirrorProfileDto) => __TAURI_INVOKE<Scan>("mirror_scan", { profile }),
-  /**
-   *  Writes one file. `expected_file_hash` is the raw hash the file must have now; `null` means it
-   *  must not exist. A different file is refused, never replaced.
-   */
-  mirrorWrite: (
-    profile: MirrorProfileDto,
-    relPath: string,
-    content: string,
-    expectedFileHash: string | null,
-  ) => __TAURI_INVOKE<WriteResult>("mirror_write", { profile, relPath, content, expectedFileHash }),
-  /**  Deletes one file whose raw hash is `expected_file_hash`; a file already gone is fine. */
-  mirrorRemove: (profile: MirrorProfileDto, relPath: string, expectedFileHash: string) =>
-    __TAURI_INVOKE<null>("mirror_remove", { profile, relPath, expectedFileHash }),
-  /**  Moves one file under `conflicts/` and returns where it went (`null` when it did not exist). */
-  mirrorQuarantine: (profile: MirrorProfileDto, relPath: string) =>
-    __TAURI_INVOKE<string | null>("mirror_quarantine", { profile, relPath }),
-  mirrorWriteTeamHint: (profile: MirrorProfileDto, relPath: string, name: string) =>
-    __TAURI_INVOKE<null>("mirror_write_team_hint", { profile, relPath, name }),
-  mirrorListEntries: (profile: MirrorProfileDto) =>
-    __TAURI_INVOKE<MirrorEntryDto[]>("mirror_list_entries", { profile }),
-  mirrorPutEntry: (profile: MirrorProfileDto, entry: MirrorEntryDto) =>
-    __TAURI_INVOKE<null>("mirror_put_entry", { profile, entry }),
-  mirrorDeleteEntry: (profile: MirrorProfileDto, docId: string) =>
-    __TAURI_INVOKE<null>("mirror_delete_entry", { profile, docId }),
-  adeGetConfig: () => __TAURI_INVOKE<AdeConfig>("ade_get_config"),
-  adeSetConfig: (preset: "claude" | null, binaryPath: string | null) =>
-    __TAURI_INVOKE<AdeConfig>("ade_set_config", { preset, binaryPath }),
-  /**
-   *  Sends `prompt` to the configured CLI and returns what it printed. Blocking work runs off
-   *  the async runtime's workers.
-   */
-  adeRun: (prompt: string) => __TAURI_INVOKE<string>("ade_run", { prompt }),
-  /**
-   *  Hide the main window to the tray, which stays alive. This is what the close
-   *  button does too; the renderer calls it when the last tab is closed.
-   */
-  hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
-  /**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
-  markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
-  /**
-   *  Drain the `rumik://` URLs received before the renderer was listening (a cold launch from a
-   *  browser redirect). Each URL is returned once.
-   */
-  deepLinkTakePending: () => __TAURI_INVOKE<string[]>("deep_link_take_pending"),
-  /**
-   *  Open `url` in the system browser (the OAuth start page). Refuses anything but `https://`
-   *  (or loopback `http://`) without credentials.
-   */
-  openExternalUrl: (url: string) => __TAURI_INVOKE<null>("open_external_url", { url }),
+	settingsGet: () => __TAURI_INVOKE<AppSettings>("settings_get"),
+	settingsSetLocale: (locale: Locale) => __TAURI_INVOKE<AppSettings>("settings_set_locale", { locale }),
+	settingsSetTheme: (theme: ThemePreference) => __TAURI_INVOKE<AppSettings>("settings_set_theme", { theme }),
+	/**
+	 *  Reads the serialized auth session payload for one server profile from OS secure storage.
+	 *  Returns `null` when no session is stored for `profile_id`.
+	 */
+	authSessionGet: (profileId: string) => __TAURI_INVOKE<string | null>("auth_session_get", { profileId }),
+	/**  Writes the serialized auth session payload for one server profile to OS secure storage. */
+	authSessionSet: (profileId: string, value: string) => __TAURI_INVOKE<null>("auth_session_set", { profileId, value }),
+	/**
+	 *  Removes the stored auth session payload for one server profile. Clearing an absent profile is a
+	 *  no-op and never affects other profiles.
+	 */
+	authSessionClear: (profileId: string) => __TAURI_INVOKE<null>("auth_session_clear", { profileId }),
+	replicaOpen: (deploymentUrl: string, userId: string, workspaceId: string) => __TAURI_INVOKE<string>("replica_open", { deploymentUrl, userId, workspaceId }),
+	replicaClose: (profileKey: string) => __TAURI_INVOKE<null>("replica_close", { profileKey }),
+	replicaClear: (profileKey: string) => __TAURI_INVOKE<null>("replica_clear", { profileKey }),
+	replicaGetAccessState: (profileKey: string) => __TAURI_INVOKE<{
+	accessVersion: number | null,
+	scopes: string[],
+} | null>("replica_get_access_state", { profileKey }),
+	replicaSetAccessState: (profileKey: string, state: AccessStateDto) => __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
+	replicaGetCursors: (profileKey: string) => __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
+	replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) => __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
+	replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
+	replicaGetRow: (profileKey: string, table: string, id: string) => __TAURI_INVOKE<{
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
+} | null>("replica_get_row", { profileKey, table, id }),
+	replicaListRows: (profileKey: string, table: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
+	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
+	replicaSearchDocs: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_docs", { profileKey, text }),
+	replicaEnqueue: (profileKey: string, item: OutboxItemDto, optimistic: {
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
+} | null) => __TAURI_INVOKE<null>("replica_enqueue", { profileKey, item, optimistic }),
+	replicaListOutbox: (profileKey: string) => __TAURI_INVOKE<OutboxItemDto[]>("replica_list_outbox", { profileKey }),
+	replicaRemoveOutbox: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_remove_outbox", { profileKey, operationId }),
+	replicaBumpAttempts: (profileKey: string, operationId: string) => __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
+	replicaReject: (profileKey: string, item: OutboxItemDto, code: string, messageText: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
+	replicaListRejected: (profileKey: string) => __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
+	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
+	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
+	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
+	replicaPutOfflineDraft: (profileKey: string, draft: OfflineDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_draft", { profileKey, draft }),
+	replicaGetOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<{
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+} | null>("replica_get_offline_draft", { profileKey, docId }),
+	replicaListOfflineDrafts: (profileKey: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
+	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
+	mirrorGetConfig: (profile: MirrorProfileDto) => __TAURI_INVOKE<MirrorConfigDto>("mirror_get_config", { profile }),
+	/**
+	 *  Sets or clears the folder. A changed folder starts the manifest over (the files of the old
+	 *  one stay where they are), so the new folder is filled from the server instead of being read
+	 *  as a folder full of deleted files.
+	 */
+	mirrorSetConfig: (profile: MirrorProfileDto, root: string | null) => __TAURI_INVOKE<MirrorConfigDto>("mirror_set_config", { profile, root }),
+	mirrorScan: (profile: MirrorProfileDto) => __TAURI_INVOKE<Scan>("mirror_scan", { profile }),
+	/**
+	 *  Writes one file. `expected_file_hash` is the raw hash the file must have now; `null` means it
+	 *  must not exist. A different file is refused, never replaced.
+	 */
+	mirrorWrite: (profile: MirrorProfileDto, relPath: string, content: string, expectedFileHash: string | null) => __TAURI_INVOKE<WriteResult>("mirror_write", { profile, relPath, content, expectedFileHash }),
+	/**  Deletes one file whose raw hash is `expected_file_hash`; a file already gone is fine. */
+	mirrorRemove: (profile: MirrorProfileDto, relPath: string, expectedFileHash: string) => __TAURI_INVOKE<null>("mirror_remove", { profile, relPath, expectedFileHash }),
+	/**  Moves one file under `conflicts/` and returns where it went (`null` when it did not exist). */
+	mirrorQuarantine: (profile: MirrorProfileDto, relPath: string) => __TAURI_INVOKE<string | null>("mirror_quarantine", { profile, relPath }),
+	mirrorWriteTeamHint: (profile: MirrorProfileDto, relPath: string, name: string) => __TAURI_INVOKE<null>("mirror_write_team_hint", { profile, relPath, name }),
+	mirrorListEntries: (profile: MirrorProfileDto) => __TAURI_INVOKE<MirrorEntryDto[]>("mirror_list_entries", { profile }),
+	mirrorPutEntry: (profile: MirrorProfileDto, entry: MirrorEntryDto) => __TAURI_INVOKE<null>("mirror_put_entry", { profile, entry }),
+	mirrorDeleteEntry: (profile: MirrorProfileDto, docId: string) => __TAURI_INVOKE<null>("mirror_delete_entry", { profile, docId }),
+	adeGetConfig: () => __TAURI_INVOKE<AdeConfig>("ade_get_config"),
+	adeSetConfig: (preset: "claude" | null, binaryPath: string | null) => __TAURI_INVOKE<AdeConfig>("ade_set_config", { preset, binaryPath }),
+	/**
+	 *  Sends `prompt` to the configured CLI and returns what it printed. Blocking work runs off
+	 *  the async runtime's workers.
+	 */
+	adeRun: (prompt: string) => __TAURI_INVOKE<string>("ade_run", { prompt }),
+	/**
+	 *  Hide the main window to the tray, which stays alive. This is what the close
+	 *  button does too; the renderer calls it when the last tab is closed.
+	 */
+	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
+	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
+	/**
+	 *  Drain the `rumik://` URLs received before the renderer was listening (a cold launch from a
+	 *  browser redirect). Each URL is returned once.
+	 */
+	deepLinkTakePending: () => __TAURI_INVOKE<string[]>("deep_link_take_pending"),
+	/**
+	 *  Open `url` in the system browser (the OAuth start page). Refuses anything but `https://`
+	 *  (or loopback `http://`) without credentials.
+	 */
+	openExternalUrl: (url: string) => __TAURI_INVOKE<null>("open_external_url", { url }),
+	/**
+	 *  Opens a one-shot listener on `127.0.0.1` for the browser's return from sign-in and returns its
+	 *  port. `state` is the nonce of the sign-in it serves: only a callback carrying it is relayed,
+	 *  after which the listener closes; it also closes after 10 minutes, or when a newer sign-in starts
+	 *  its own listener.
+	 */
+	oauthLoopbackStart: (state: string) => __TAURI_INVOKE<number>("oauth_loopback_start", { state }),
 };
 
 /** Events */
 export const events = {
-  closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
-  deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
-  markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
-  settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
+	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
+	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
+	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
 /* Types */
 export type AccessStateDto = {
-  accessVersion: number | null;
-  scopes: string[];
+	accessVersion: number | null,
+	scopes: string[],
 };
 
 /**  What the member configured: which CLI, and where its binary is. */
 export type AdeConfig = {
-  preset: AdePreset | null;
-  binaryPath: string | null;
+	preset: AdePreset | null,
+	binaryPath: string | null,
 };
 
 /**
  *  The CLIs with a verified tool-disabled preset.
- *
+ * 
  *  `codex` and `opencode` have no preset: `codex exec --sandbox read-only` still lets the model
  *  read any file the user can, and `opencode run` has no flag that turns its tools off, so
  *  neither can keep the "tools disabled" part of the contract. Add one here when a CLI gains a
@@ -206,15 +158,15 @@ export type AdeConfig = {
 export type AdePreset = "claude";
 
 export type AppSettings = {
-  locale: Locale;
-  theme: ThemePreference;
+	locale: Locale,
+	theme: ThemePreference,
 };
 
 export type ChildHeadDto = {
-  rootId: string;
-  child: string;
-  headRev: number | null;
-  scopeKey: string;
+	rootId: string,
+	child: string,
+	headRev: number | null,
+	scopeKey: string,
 };
 
 /**
@@ -224,8 +176,8 @@ export type ChildHeadDto = {
 export type CloseTabRequested = null;
 
 export type CursorDto = {
-  scopeKey: string;
-  seq: number | null;
+	scopeKey: string,
+	seq: number | null,
 };
 
 /**
@@ -233,7 +185,7 @@ export type CursorDto = {
  *  renderer listened is also in the inbox ([`deep_link_take_pending`]).
  */
 export type DeepLinkReceived = {
-  url: string;
+	url: string,
 };
 
 export type DropPhase = 
@@ -252,21 +204,21 @@ export type DroppedFile = {
 
 /**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */
 export type LocalBatchDto = {
-  upserts?: LocalRowDto[];
-  deletes?: RowKeyDto[];
-  cursor?: CursorDto | null;
-  hydrate?: RootRefDto[];
-  hydrated?: RootKeyDto[];
-  childHeads?: ChildHeadDto[];
-  childHeadDeletes?: string[];
+	upserts?: LocalRowDto[],
+	deletes?: RowKeyDto[],
+	cursor?: CursorDto | null,
+	hydrate?: RootRefDto[],
+	hydrated?: RootKeyDto[],
+	childHeads?: ChildHeadDto[],
+	childHeadDeletes?: string[],
 };
 
 export type LocalRowDto = {
-  table: string;
-  id: string;
-  scopeKey: string;
-  rev: number | null;
-  dataJson: string;
+	table: string,
+	id: string,
+	scopeKey: string,
+	rev: number | null,
+	dataJson: string,
 };
 
 /**
@@ -289,29 +241,29 @@ export type MarkdownDrop = {
 };
 
 export type MirrorConfigDto = {
-  /**  The canonical mirror folder, or `null` when the mirror is off. */
-  root: string | null;
+	/**  The canonical mirror folder, or `null` when the mirror is off. */
+	root: string | null,
 };
 
 /**  One mirrored doc. The hashes are SHA-256 hex. */
 export type MirrorEntryDto = {
-  docId: string;
-  scopeKey: string;
-  /**  `/`-separated, relative to the mirror root. */
-  relPath: string;
-  /**  The `bodies.rev` the file was exported from: the base of any edit made to it. */
-  syncedBodyRev: number | null;
-  /**  Hash of the exported content (LF, no BOM). A file that still hashes to it has no edit. */
-  syncedContentHash: string;
-  /**  Hash of the raw bytes last written or last imported as an edit. */
-  lastFileHash: string;
-  lastSyncedAt: number | null;
+	docId: string,
+	scopeKey: string,
+	/**  `/`-separated, relative to the mirror root. */
+	relPath: string,
+	/**  The `bodies.rev` the file was exported from: the base of any edit made to it. */
+	syncedBodyRev: number | null,
+	/**  Hash of the exported content (LF, no BOM). A file that still hashes to it has no edit. */
+	syncedContentHash: string,
+	/**  Hash of the raw bytes last written or last imported as an edit. */
+	lastFileHash: string,
+	lastSyncedAt: number | null,
 };
 
 export type MirrorProfileDto = {
-  deploymentUrl: string;
-  userId: string;
-  workspaceId: string;
+	deploymentUrl: string,
+	userId: string,
+	workspaceId: string,
 };
 
 /**
@@ -319,21 +271,21 @@ export type MirrorProfileDto = {
  *  two bodies travel as JSON text, like a synced row.
  */
 export type OfflineDraftDto = {
-  docId: string;
-  scopeKey: string;
-  baseBodyRev: number | null;
-  baseContentJson: string;
-  draftContentJson: string;
-  updatedAt: number | null;
+	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
 };
 
 export type OutboxItemDto = {
-  operationId: string;
-  fn: string;
-  argsJson: string;
-  scopeKey: string;
-  createdAt: number | null;
-  attempts: number | null;
+	operationId: string,
+	fn: string,
+	argsJson: string,
+	scopeKey: string,
+	createdAt: number | null,
+	attempts: number | null,
 };
 
 /**
@@ -341,15 +293,15 @@ export type OutboxItemDto = {
  *  instead of flattened so the generated TypeScript stays a plain object type.
  */
 export type RejectedItemDto = {
-  operationId: string;
-  fn: string;
-  argsJson: string;
-  scopeKey: string;
-  createdAt: number | null;
-  attempts: number | null;
-  code: string;
-  message: string;
-  rejectedAt: number | null;
+	operationId: string,
+	fn: string,
+	argsJson: string,
+	scopeKey: string,
+	createdAt: number | null,
+	attempts: number | null,
+	code: string,
+	message: string,
+	rejectedAt: number | null,
 };
 
 /**
@@ -357,59 +309,50 @@ export type RejectedItemDto = {
  *  human `message`. SQLite failures the user can act on (a locked or full disk, a damaged
  *  file) get their own code; every other database failure is `DB`.
  */
-export type ReplicaErrorDto =
-  | { code: "NOT_OPEN"; message: string }
-  | { code: "NEWER_SCHEMA"; message: string }
-  | { code: "BUSY"; message: string }
-  | { code: "FULL"; message: string }
-  | { code: "CORRUPT"; message: string }
-  | { code: "DB"; message: string }
-  | { code: "IO"; message: string }
-  | { code: "JSON"; message: string }
-  | { code: "INVALID"; message: string };
+export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "NEWER_SCHEMA"; message: string } | { code: "BUSY"; message: string } | { code: "FULL"; message: string } | { code: "CORRUPT"; message: string } | { code: "DB"; message: string } | { code: "IO"; message: string } | { code: "JSON"; message: string } | { code: "INVALID"; message: string };
 
 /**  A root whose hydration is done (`hydrated`) or still pending. */
 export type RootKeyDto = {
-  rootKind: string;
-  rootId: string;
+	rootKind: string,
+	rootId: string,
 };
 
 /**  A root to fetch later (`hydrate`). */
 export type RootRefDto = {
-  rootKind: string;
-  rootId: string;
-  scopeKey: string;
+	rootKind: string,
+	rootId: string,
+	scopeKey: string,
 };
 
 export type RowFilterDto = {
-  scopeKey: string | null;
+	scopeKey: string | null,
 };
 
 export type RowKeyDto = {
-  table: string;
-  id: string;
+	table: string,
+	id: string,
 };
 
 export type Scan = {
-  files: ScannedFile[];
-  skipped: SkippedFile[];
+	files: ScannedFile[],
+	skipped: SkippedFile[],
 };
 
 export type ScannedFile = {
-  path: string;
-  content: string;
-  /**  SHA-256 of the raw bytes. */
-  fileHash: string;
-  /**  SHA-256 of the normalized content: what `classifyMirrorScan` compares to the manifest. */
-  contentHash: string;
+	path: string,
+	content: string,
+	/**  SHA-256 of the raw bytes. */
+	fileHash: string,
+	/**  SHA-256 of the normalized content: what `classifyMirrorScan` compares to the manifest. */
+	contentHash: string,
 };
 
 /**  Emitted to every window whenever settings change, wherever the change came from. */
 export type SettingsChanged = AppSettings;
 
 export type SkippedFile = {
-  path: string;
-  reason: string;
+	path: string,
+	reason: string,
 };
 
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
@@ -417,38 +360,31 @@ export type ThemePreference = "system" | "light" | "dark";
 
 /**  The hashes of a file just written. */
 export type WriteResult = {
-  /**  SHA-256 of the raw bytes on disk. */
-  fileHash: string;
-  /**  SHA-256 of the normalized content. */
-  contentHash: string;
+	/**  SHA-256 of the raw bytes on disk. */
+	fileHash: string,
+	/**  SHA-256 of the normalized content. */
+	contentHash: string,
 };
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
-function makeEvent<T>(
-  name: string,
-  serialize?: (payload: T) => unknown,
-  deserialize?: (payload: any) => T,
-) {
-  const mapEvent = (cb: __TAURI_EVENT.EventCallback<T>) => (event: __TAURI_EVENT.Event<any>) =>
-    cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
-  const mapPayload = (payload: T) => (serialize ? serialize(payload) : payload);
+function makeEvent<T>(name: string, serialize?: (payload: T) => unknown, deserialize?: (payload: any) => T) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<T>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: T) => serialize ? serialize(payload) : payload;
 
-  const base = {
-    listen: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
-    once: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.once(name, mapEvent(cb)),
-    emit: ((payload: T) =>
-      __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>,
-  };
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<T>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: T) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>
+    };
 
-  const fn = (
-    target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window,
-  ) => ({
-    listen: (cb: __TAURI_EVENT.EventCallback<T>) => target.listen(name, mapEvent(cb)),
-    once: (cb: __TAURI_EVENT.EventCallback<T>) => target.once(name, mapEvent(cb)),
-    emit: ((payload: T) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>,
-  });
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<T>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<T>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: T) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<T>
+    });
 
-  return Object.assign(fn, base);
+    return Object.assign(fn, base);
 }
+
