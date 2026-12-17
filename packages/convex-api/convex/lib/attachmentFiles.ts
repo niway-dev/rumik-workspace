@@ -155,16 +155,23 @@ function detectIsoVideo(bytes: Uint8Array): "video/mp4" | "video/quicktime" | nu
   return major === "qt  " ? "video/quicktime" : "video/mp4";
 }
 
+const trimNul = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 0) end -= 1;
+  return text.slice(0, end);
+};
+
 /** An EBML variable-length integer at `at`: its value (marker bit kept off) and its byte length. */
 function ebmlVint(
   bytes: Uint8Array,
   at: number,
   keepMarker: boolean,
+  maxLength = 4,
 ): { value: number; length: number } | null {
   const first = bytes[at];
   if (first === undefined || first === 0) return null;
   const length = Math.clz32(first) - 23; // leading zero bits of the byte, plus one
-  if (length > 4 || at + length > bytes.length) return null; // an id or a size here is at most 4 bytes
+  if (length > maxLength || at + length > bytes.length) return null;
   let value = keepMarker ? first : first & (0xff >> length);
   for (let i = 1; i < length; i += 1) value = value * 256 + bytes[at + i]!;
   return { value, length };
@@ -176,7 +183,8 @@ function ebmlVint(
  */
 function detectWebm(bytes: Uint8Array): "video/webm" | null {
   if (!startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return null;
-  const size = ebmlVint(bytes, 4, false);
+  // Some writers store the header size in 8 bytes; any value past the bytes read is refused below.
+  const size = ebmlVint(bytes, 4, false, 8);
   if (size === null) return null;
   const start = 4 + size.length;
   const end = start + size.value;
@@ -184,12 +192,13 @@ function detectWebm(bytes: Uint8Array): "video/webm" | null {
   for (let at = start; at < end; ) {
     const id = ebmlVint(bytes, at, true);
     if (id === null) return null;
-    const length = ebmlVint(bytes, at + id.length, false);
+    const length = ebmlVint(bytes, at + id.length, false, 8);
     if (length === null) return null;
     const payload = at + id.length + length.length;
     if (payload + length.value > end) return null;
     if (id.value === 0x4282)
-      return asciiAt(bytes, payload, length.value) === "webm" ? "video/webm" : null;
+      // An EBML string may be padded with trailing NUL bytes.
+      return trimNul(asciiAt(bytes, payload, length.value)) === "webm" ? "video/webm" : null;
     at = payload + length.value;
   }
   return null;
@@ -218,12 +227,21 @@ export function cleanFileName(name: string | undefined): string | undefined {
   if (name === undefined) return undefined;
   // eslint-disable-next-line no-control-regex
   const withoutControls = name.replace(/[\u0000-\u001f\u007f]/g, "");
-  const segment = withoutControls.split(/[\\/]/).pop()?.trim() ?? "";
+  // A lone surrogate (a cut emoji, or one a client sends) would make `encodeURIComponent` throw.
+  const wellFormed = withoutControls.replace(
+    /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+    "\ufffd",
+  );
+  const segment = wellFormed.split(/[\\/]/).pop()?.trim() ?? "";
   if (segment === "" || segment === "." || segment === "..") return undefined;
-  if (segment.length <= MAX_FILE_NAME) return segment;
-  const dot = segment.lastIndexOf(".");
-  const extension = dot > 0 && segment.length - dot <= 16 ? segment.slice(dot) : "";
-  return segment.slice(0, MAX_FILE_NAME - extension.length) + extension;
+  const points = Array.from(segment); // code points, so a cut never lands inside an emoji
+  if (points.length <= MAX_FILE_NAME) return segment;
+  const dot = points.lastIndexOf(".");
+  const extension = dot > 0 && points.length - dot <= 16 ? points.slice(dot) : [];
+  return points
+    .slice(0, MAX_FILE_NAME - extension.length)
+    .concat(extension)
+    .join("");
 }
 
 /** RFC 5987 `attr-char` encoding: `encodeURIComponent` leaves `'()*` alone. */

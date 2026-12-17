@@ -39,11 +39,12 @@ const MiB = 1024 * 1024;
 /** The most bytes one `206` carries (decision 7): a player asks again for the next slice. */
 export const MAX_RANGE_BYTES = 8 * MiB;
 /**
- * The largest file answered whole, as a `200`: what one Convex HTTP response may carry. The Convex
- * store caps every file at 20 MiB (`attachmentFiles.ts`), so every stored file fits; a larger one
- * (the decision 8 branch where video may weigh 100 MiB here) is answered a slice at a time.
+ * The largest file answered whole, as a `200`: what one Convex HTTP response may carry. Convex
+ * documents the limit as "20MB"; the unit is not stated, so the smaller reading (20,000,000 bytes)
+ * is used. A file past it, such as a PDF or video of 20,000,001 bytes to 20 MiB, is answered a
+ * slice at a time, never as a response Convex could cut.
  */
-export const MAX_WHOLE_BYTES = 20 * MiB;
+export const MAX_WHOLE_BYTES = 20_000_000;
 
 /** What a `Range` header asks of a file of a known size. */
 export type RangeAnswer =

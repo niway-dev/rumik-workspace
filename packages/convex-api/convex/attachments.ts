@@ -300,7 +300,6 @@ export const fileForServing = internalQuery({
       : {
           storageId: row.storageId,
           contentType: row.contentType,
-          size: row.size,
           fileName: row.fileName,
         };
   },

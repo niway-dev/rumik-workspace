@@ -133,7 +133,9 @@ export class CloudflareR2FileStorage implements FileStorage {
       allHeaders: headers !== undefined,
       datetime,
     }).sign();
-    return signed.url.toString();
+    // The signer writes a space in a query value as `+` but signs it as `%20`; send `%20` so no
+    // server has to decode a `+`. A literal plus is already `%2B`, so every `+` here is a space.
+    return signed.url.toString().replace(/\+/g, "%20");
   }
 
   /**

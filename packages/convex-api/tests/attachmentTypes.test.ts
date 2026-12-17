@@ -12,6 +12,12 @@ import {
 import { ascii, ebml, ftyp, u32 } from "./fileBytes";
 
 const MiB = 1024 * 1024;
+/** The same EBML header with its size written as an 8-byte vint (`01 00 00 00 00 00 00 nn`). */
+const eightByteSize = (file: Uint8Array): Uint8Array => {
+  const size = file[4]! & 0x7f;
+  return Uint8Array.from([...file.slice(0, 4), 0x01, 0, 0, 0, 0, 0, 0, size, ...file.slice(5)]);
+};
+
 describe("AC7: the type comes from the bytes", () => {
   it("accepts MP4 by an allowed major or compatible brand", () => {
     expect(detectFileType(ftyp("isom", ["isom", "iso2", "avc1", "mp41"]))).toBe("video/mp4");
@@ -57,6 +63,9 @@ describe("AC7: the type comes from the bytes", () => {
     expect(detectFileType(ebml("matroska"))).toBeNull();
     expect(detectFileType(ebml("webmx"))).toBeNull();
     expect(detectFileType(ebml(""))).toBeNull();
+    // A writer may store the header size in 8 bytes, and pad the DocType with a NUL.
+    expect(detectFileType(eightByteSize(ebml("webm")))).toBe("video/webm");
+    expect(detectFileType(ebml("webm\0"))).toBe("video/webm");
   });
 
   it("reads the DocType wherever the header puts it, and refuses a header without one", () => {
@@ -149,6 +158,15 @@ describe("the original file name", () => {
     const long = cleanFileName(`${"a".repeat(400)}.pdf`)!;
     expect(long.length).toBeLessThanOrEqual(200);
     expect(long.endsWith(".pdf")).toBe(true);
+  });
+
+  it("never leaves half an emoji: a cut name and a lone surrogate both encode", () => {
+    const cut = cleanFileName(`${"x".repeat(195)}${"😀".repeat(5)}.pdf`)!;
+    expect(Array.from(cut).length).toBeLessThanOrEqual(200);
+    expect(cut.endsWith(".pdf")).toBe(true);
+    expect(() => contentDisposition(cut)).not.toThrow();
+    expect(cleanFileName("a\ud83dz.pdf")).toBe("a\ufffdz.pdf");
+    expect(() => contentDisposition("bad\ude00.pdf")).not.toThrow();
   });
 
   it("writes an inline Content-Disposition with an ASCII name and the UTF-8 original", () => {

@@ -81,6 +81,8 @@ describe("the original file name on an R2 read", () => {
       `inline; filename="Q3 plan.pdf"; filename*=UTF-8''Q3%20plan.pdf`,
     );
     expect(q(a, "X-Amz-SignedHeaders")).toBe("host");
+    // A space is `%20`, as the signer canonicalizes it, never a `+`.
+    expect(new URL(a).search).not.toContain("+");
     // The name is part of what is signed: another name is another URL.
     expect(await r2.readUrl({ ...file, fileName: "other.pdf" }, now)).not.toBe(
       await r2.readUrl(named, now),
