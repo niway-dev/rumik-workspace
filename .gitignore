@@ -70,3 +70,4 @@ lefthook-local.yml
 # Linear importer bundle: private data fetched from Linear, never commit
 .linear-bundle
 .evidence/
+.evidence/
