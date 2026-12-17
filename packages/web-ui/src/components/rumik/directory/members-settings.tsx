@@ -132,6 +132,8 @@ export function MembersSettings(props: MembersSettingsProps) {
   const { viewerId, viewerRole, members } = props;
   const [inviteOpen, setInviteOpen] = useState(false);
   const isOwner = viewerRole === "owner";
+  // An ordinary member reads the list; managing people is for owners and admins.
+  const canManage = viewerRole === "owner" || viewerRole === "admin";
   const people = `${members.length} ${members.length === 1 ? "person" : "people"}`;
   const hint =
     props.agentCount === undefined
@@ -143,9 +145,11 @@ export function MembersSettings(props: MembersSettingsProps) {
       <PageHeader
         title="Members"
         actions={
-          <Button size="sm" onClick={() => setInviteOpen(true)}>
-            Invite
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={() => setInviteOpen(true)}>
+              Invite
+            </Button>
+          ) : undefined
         }
       />
       <div {...stylex.props(styles.page)}>
@@ -184,7 +188,7 @@ export function MembersSettings(props: MembersSettingsProps) {
               {members.map((member) => {
                 const isSelf = member.id === viewerId;
                 // An admin cannot act on an owner, and nobody acts on themselves from here.
-                const canAct = !isSelf && (member.role !== "owner" || isOwner);
+                const canAct = canManage && !isSelf && (member.role !== "owner" || isOwner);
                 return (
                   <tr key={member.id}>
                     <td {...stylex.props(styles.td)}>
@@ -260,47 +264,54 @@ export function MembersSettings(props: MembersSettingsProps) {
           </table>
         </Section>
 
-        <Section title="Pending invitations" hint={`${props.invitations.length}`}>
-          {props.invitations.length === 0 ? (
-            <p {...stylex.props(styles.muted)}>No pending invitation.</p>
-          ) : (
-            <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-              {props.invitations.map((invitation) => (
-                <li
-                  key={invitation.id}
-                  style={{ alignItems: "center", display: "flex", gap: "8px", paddingBlock: "6px" }}
-                >
-                  <span style={{ flexGrow: 1 }}>{invitation.email}</span>
-                  <Chip>{ROLE_LABEL[invitation.role]}</Chip>
-                  {invitation.teams.map((team) => (
-                    <Chip key={team.id}>{team.key}</Chip>
-                  ))}
-                  {invitation.expired ? (
-                    <Chip>Expired</Chip>
-                  ) : invitation.expiresLabel === undefined ? null : (
-                    <span {...stylex.props(styles.muted)}>{invitation.expiresLabel}</span>
-                  )}
-                  {invitation.link === undefined ? null : (
+        {canManage ? (
+          <Section title="Pending invitations" hint={`${props.invitations.length}`}>
+            {props.invitations.length === 0 ? (
+              <p {...stylex.props(styles.muted)}>No pending invitation.</p>
+            ) : (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {props.invitations.map((invitation) => (
+                  <li
+                    key={invitation.id}
+                    style={{
+                      alignItems: "center",
+                      display: "flex",
+                      gap: "8px",
+                      paddingBlock: "6px",
+                    }}
+                  >
+                    <span style={{ flexGrow: 1 }}>{invitation.email}</span>
+                    <Chip>{ROLE_LABEL[invitation.role]}</Chip>
+                    {invitation.teams.map((team) => (
+                      <Chip key={team.id}>{team.key}</Chip>
+                    ))}
+                    {invitation.expired ? (
+                      <Chip>Expired</Chip>
+                    ) : invitation.expiresLabel === undefined ? null : (
+                      <span {...stylex.props(styles.muted)}>{invitation.expiresLabel}</span>
+                    )}
+                    {invitation.link === undefined ? null : (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => props.onCopyLink(invitation.link!)}
+                      >
+                        Copy link
+                      </Button>
+                    )}
                     <Button
                       size="xs"
-                      variant="outline"
-                      onClick={() => props.onCopyLink(invitation.link!)}
+                      variant="ghost"
+                      onClick={() => props.onRevokeInvitation(invitation.id)}
                     >
-                      Copy link
+                      Revoke
                     </Button>
-                  )}
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => props.onRevokeInvitation(invitation.id)}
-                  >
-                    Revoke
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        ) : null}
       </div>
 
       <InviteDialog

@@ -25,24 +25,29 @@ async function audience(
 const toWeb: DocGrantInput = { granteeTeamId: "T2", role: "view" };
 
 describe("useDocAudience", () => {
-  it("says everyone in the workspace for a ws doc, and only you for Private", async () => {
+  it("reads the scope of a ws doc and of Private", async () => {
     expect(await audience({}, { scopeKey: "ws" }, [])).toMatchObject({
       kind: "workspace",
-      line: "Everyone in Niway",
+      workspaceName: "Niway",
+      team: null,
       sharingUnavailable: false,
     });
     expect(await audience({}, { scopeKey: "user:CS" }, [])).toMatchObject({
       kind: "private",
-      line: "Only you",
+      team: null,
       sharingUnavailable: false,
     });
   });
 
-  it("counts the team's active members and says admins can read", async () => {
+  it("counts the team's active members", async () => {
     const value = await audience({}, { scopeKey: "team:T1" }, []);
-    expect(value).toMatchObject({ kind: "team", sharingUnavailable: false });
     // CS, AR, LM, SP: the suspended and the removed are not counted.
-    expect(value.line).toBe("Members of CORE (4) · admins can read");
+    expect(value).toMatchObject({
+      kind: "team",
+      team: { key: "CORE", memberCount: 4 },
+      sharedWith: [],
+      sharingUnavailable: false,
+    });
   });
 
   it("adds the grants of the doc, each with its role", async () => {
@@ -51,10 +56,10 @@ describe("useDocAudience", () => {
       { granteeTeamId: "T3", role: "edit" },
       { granteeTeamId: "T2", role: "edit", archivedAt: 1 },
     ]);
-    expect(value.line).toBe(
-      "Members of CORE (4) · admins can read · shared with WEB (view), OPS (edit)",
-    );
-    expect(value.parts).toHaveLength(3);
+    expect(value.sharedWith).toEqual([
+      { teamKey: "WEB", role: "view" },
+      { teamKey: "OPS", role: "edit" },
+    ]);
   });
 
   it("is the same line for a viewer in the source team and one in the grantee team", async () => {
@@ -64,13 +69,14 @@ describe("useDocAudience", () => {
     const grantee = await audience({ viewer: "LM", teams: ["T2"] }, { scopeKey: "team:T1" }, [
       toWeb,
     ]);
-    expect(grantee.line).toBe(source.line);
-    expect(source.line).toBe("Members of CORE (4) · admins can read · shared with WEB (view)");
+    expect(grantee).toEqual(source);
+    expect(source.sharedWith).toEqual([{ teamKey: "WEB", role: "view" }]);
   });
 
   it("offline gives the scope part and flags the sharing list as unavailable", async () => {
     const value = await audience({}, { scopeKey: "team:T1" }, undefined);
-    expect(value.line).toBe("Members of CORE (4) · admins can read");
+    expect(value.team).toEqual({ key: "CORE", memberCount: 4 });
+    expect(value.sharedWith).toEqual([]);
     expect(value.sharingUnavailable).toBe(true);
   });
 });

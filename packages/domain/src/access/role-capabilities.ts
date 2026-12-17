@@ -142,7 +142,7 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
       admin: YES,
       member: YES,
       lead: YES,
-      agent: yes("its delegator's, as drafts"),
+      agent: yes("only drafts it creates, in its delegator's"),
     },
   },
 ];

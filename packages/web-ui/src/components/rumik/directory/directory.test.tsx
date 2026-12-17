@@ -322,6 +322,15 @@ describe("MembersSettings", () => {
     expect(props.onSuspend).toHaveBeenCalledWith("m2");
   });
 
+  it("gives an ordinary member the list and nothing to manage", () => {
+    render(<MembersSettings {...membersProps({ viewerRole: "member", viewerId: "m3" })} />);
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    expect(screen.queryByLabelText(/^Role of/)).toBeNull();
+    expect(screen.queryByText("Pending invitations", { exact: false })).toBeNull();
+    expect(screen.getByText("Ana Ruiz")).toBeTruthy();
+  });
+
   it("shows Copy link only for an invitation that has a link, and revokes", async () => {
     const props = membersProps();
     render(<MembersSettings {...props} />);

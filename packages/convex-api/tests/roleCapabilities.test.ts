@@ -13,6 +13,7 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { api } from "../convex/_generated/api";
 import { computeAgentAccess, computeAuth, type Access } from "../convex/lib/guard";
 import type { WriteCtx } from "../convex/model/shared";
+import { createDocForAgent } from "../convex/model/agentDocs";
 import { createInvitation } from "../convex/model/invitations";
 import { suspendMember, updateMemberRole } from "../convex/model/members";
 import { startInstallation } from "../convex/model/github";
@@ -253,8 +254,19 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "use-own-private": {
     places: ["inside"],
+    // An agent writes only drafts it creates, so its probe creates one and checks where it lands.
     probe: async (env, role) =>
-      (await env.accessOf(role)).writable.includes(`user:${env.selfOf(role)}`),
+      role === "agent"
+        ? (
+            await env.asAgent((ctx, access) =>
+              createDocForAgent(ctx, access, {
+                operationId: newLogicalId(),
+                docId: newLogicalId(),
+                title: "Agent draft",
+              }),
+            )
+          ).draft
+        : (await env.accessOf(role)).writable.includes(`user:${env.selfOf(role)}`),
   },
 };
 

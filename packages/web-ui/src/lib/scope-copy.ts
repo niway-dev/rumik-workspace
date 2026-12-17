@@ -47,3 +47,31 @@ export function scopeKindOf(scopeKey: string): Exclude<ScopeKind, "grant"> | nul
   if (scopeKey.startsWith("user:")) return "private";
   return null;
 }
+
+/** What `useDocAudience` returns once ready: the facts, with no wording. */
+export type DocAudienceFacts = {
+  kind: "workspace" | "team" | "private";
+  workspaceName: string;
+  team: { key: string; memberCount: number } | null;
+  sharedWith: { teamKey: string; role: "view" | "edit" }[];
+};
+
+/**
+ * The "Who can see this" line of a doc, for example `Members of CORE (4) · admins can read ·
+ * shared with WEB (view)`. The wording lives here, next to the scope copy, so the two cannot drift.
+ */
+export function describeDocAudience(audience: DocAudienceFacts): { line: string; parts: string[] } {
+  const parts: string[] = [];
+  if (audience.kind === "workspace") parts.push(`Everyone in ${audience.workspaceName}`);
+  else if (audience.kind === "private") parts.push("Only you");
+  else {
+    const team = audience.team ?? { key: "this team", memberCount: 0 };
+    parts.push(`Members of ${team.key} (${team.memberCount})`, "admins can read");
+    if (audience.sharedWith.length > 0) {
+      parts.push(
+        `shared with ${audience.sharedWith.map((grant) => `${grant.teamKey} (${grant.role})`).join(", ")}`,
+      );
+    }
+  }
+  return { line: parts.join(" · "), parts };
+}

@@ -19,11 +19,12 @@ export type DocAudience =
   | {
       state: "ready";
       kind: DocAudienceKind;
-      /** The full line, for example `Members of CORE (4) · admins can read · shared with WEB (view)`. */
-      line: string;
-      /** The line's parts, in order, for a UI that draws them apart. */
-      parts: string[];
-      /** The grants could not be read (offline or still loading): the line has the scope part only. */
+      workspaceName: string;
+      /** The doc's team, with its active member count; `null` for a workspace or Private doc. */
+      team: { key: string; memberCount: number } | null;
+      /** The teams the doc is lent to, with their role. The words come from `scopeCopy` in web-ui. */
+      sharedWith: { teamKey: string; role: "view" | "edit" }[];
+      /** The grants could not be read (offline or still loading): `sharedWith` is empty. */
       sharingUnavailable: boolean;
     };
 
@@ -56,38 +57,32 @@ export function buildDocAudience(input: {
   grants: readonly DocGrantInput[] | undefined;
 }): Extract<DocAudience, { state: "ready" }> {
   const { scopeKey, roster, workspaceName, grants } = input;
-  if (scopeKey === "ws") {
-    const line = `Everyone in ${workspaceName}`;
-    return { state: "ready", kind: "workspace", line, parts: [line], sharingUnavailable: false };
-  }
+  const base = { state: "ready" as const, workspaceName, sharingUnavailable: false };
+  if (scopeKey === "ws") return { ...base, kind: "workspace", team: null, sharedWith: [] };
   if (scopeKey.startsWith("team:")) {
     const teamId = scopeKey.slice("team:".length);
     const team = roster.teams.find((entry) => entry.id === teamId);
     const active = new Set(
       roster.members.filter((member) => member.status === "active").map((member) => member.id),
     );
-    const count = roster.entries.filter(
+    const memberCount = roster.entries.filter(
       (entry) => entry.teamId === teamId && active.has(entry.memberId),
     ).length;
-    const parts = [`Members of ${team?.key ?? "this team"} (${count})`, "admins can read"];
-    const live = (grants ?? []).filter((grant) => grant.archivedAt === undefined);
-    if (live.length > 0) {
-      const lent = live.map((grant) => {
-        const grantee = roster.teams.find((entry) => entry.id === grant.granteeTeamId);
-        return `${grantee?.key ?? "a team"} (${grant.role})`;
-      });
-      parts.push(`shared with ${lent.join(", ")}`);
-    }
+    const sharedWith = (grants ?? [])
+      .filter((grant) => grant.archivedAt === undefined)
+      .map((grant) => ({
+        teamKey: roster.teams.find((entry) => entry.id === grant.granteeTeamId)?.key ?? "a team",
+        role: grant.role,
+      }));
     return {
-      state: "ready",
+      ...base,
       kind: "team",
-      line: parts.join(" · "),
-      parts,
+      team: { key: team?.key ?? "this team", memberCount },
+      sharedWith,
       sharingUnavailable: grants === undefined,
     };
   }
-  const line = "Only you";
-  return { state: "ready", kind: "private", line, parts: [line], sharingUnavailable: false };
+  return { ...base, kind: "private", team: null, sharedWith: [] };
 }
 
 const SYNCING: DocAudience = { state: "syncing" };

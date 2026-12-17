@@ -428,8 +428,8 @@ export type {
 } from "./components/rumik/docs/issue-spec-doc-picker";
 
 // The Workspace and Team pages, the Members settings and the role table (shared by web and desktop).
-export { scopeCopy, scopeKindOf } from "./lib/scope-copy";
-export type { ScopeCopyEntry, ScopeCopyInput, ScopeKind } from "./lib/scope-copy";
+export { describeDocAudience, scopeCopy, scopeKindOf } from "./lib/scope-copy";
+export type { DocAudienceFacts, ScopeCopyEntry, ScopeCopyInput, ScopeKind } from "./lib/scope-copy";
 export { RoleCapabilityTable } from "./components/rumik/directory/role-capability-table";
 export type {
   CapabilityCellView,
