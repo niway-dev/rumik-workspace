@@ -179,6 +179,22 @@
         "vitest": "catalog:",
       },
     },
+    "packages/cli": {
+      "name": "@rumik/cli",
+      "version": "1.0.0",
+      "bin": {
+        "rumik": "./dist/bin.mjs",
+      },
+      "dependencies": {
+        "@rumik/agent-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/config": {
       "name": "@rumik/config",
       "version": "0.0.0",
@@ -1021,6 +1037,8 @@
     "@rumik/agent-sdk": ["@rumik/agent-sdk@workspace:packages/agent-sdk"],
 
     "@rumik/application": ["@rumik/application@workspace:packages/application"],
+
+    "@rumik/cli": ["@rumik/cli@workspace:packages/cli"],
 
     "@rumik/config": ["@rumik/config@workspace:packages/config"],
 
