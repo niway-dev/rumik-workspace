@@ -71,7 +71,8 @@ export const PEEK_ESTIMATES: readonly number[] = [1, 2, 3, 5, 8];
 export type PeekStatusRow = { id: string; name: string; category: StatusCategory };
 export type PeekMemberRow = { memberId: string; displayName: string; status?: string };
 export type PeekLabelRow = { id: string; name: string; color: string };
-export type PeekProjectRow = { id: string; name: string };
+/** A project row; `color` tints its glyph (the design's per-project colour) when the app has one. */
+export type PeekProjectRow = { id: string; name: string; color?: string };
 
 export function peekStatusOptions(statuses: PeekStatusRow[]): ChipOption[] {
   return statuses.map((row) => ({
@@ -143,6 +144,20 @@ export function peekLabelValue(labelIds: string[], labels: PeekLabelRow[]): stri
 }
 
 /** "No project", the live projects, and an archived project the issue still names. */
+/** The project glyph (the hexagon of the design), tinted by the project's colour when it has one. */
+function ProjectGlyph({ color }: { color?: string }) {
+  return (
+    <svg width={12} height={12} viewBox="0 0 16 16" aria-hidden fill="none">
+      <path
+        d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"
+        stroke={color ?? "currentColor"}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function peekProjectOptions(
   projects: PeekProjectRow[],
   current: string | null,
@@ -150,7 +165,11 @@ export function peekProjectOptions(
 ): ChipOption[] {
   return [
     { value: "", label: copy.noProject },
-    ...projects.map((row) => ({ value: row.id, label: row.name })),
+    ...projects.map((row) => ({
+      value: row.id,
+      label: row.name,
+      icon: <ProjectGlyph color={row.color} />,
+    })),
     ...(current == null || projects.some((row) => row.id === current)
       ? []
       : [{ value: current, label: copy.archivedProject }]),

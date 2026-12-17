@@ -29,7 +29,9 @@ const styles = stylex.create({
   },
   // While it leaves, the drawer no longer takes the pointer or the focus.
   leaving: { pointerEvents: "none" },
-  body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
+  // The design's section rhythm (v5 `Main` peek): 18px between the blocks, and each divided block
+  // starts 16px below its rule.
+  body: { display: "flex", flexDirection: "column", gap: "18px", padding: "20px" },
   titleBlock: { display: "flex", flexDirection: "column", gap: "8px" },
   identifier: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   // The title is a textarea that grows to wrap, not a clipped one-line input. Its text starts at the
@@ -75,8 +77,9 @@ const styles = stylex.create({
     margin: 0,
     minHeight: "26px",
   },
-  // The lease's trailing text and Release button; the button sits at the row's end.
-  leaseNote: { color: v5.ink3, fontSize: "12px", whiteSpace: "nowrap" },
+  // The lease's trailing text may wrap to two lines, as in the design; the Release button sits at
+  // the row's end.
+  leaseNote: { color: v5.ink3, fontSize: "12px", minWidth: 0 },
   leaseRelease: {
     borderColor: v5.line,
     borderRadius: radii.chip,
@@ -103,7 +106,18 @@ const styles = stylex.create({
     paddingInline: "8px",
     height: "26px",
   },
-  section: { display: "flex", flexDirection: "column", gap: "8px" },
+  section: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    paddingTop: "16px",
+  },
+  // The description body: the design's 14px text at a 1.6 line height. The editor paints its own
+  // font size; this sets the line height its paragraphs inherit.
+  descriptionBody: { lineHeight: 1.6 },
   sectionTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
@@ -296,7 +310,11 @@ export function IssuePeekSection({ title, children }: { title: string; children:
 
 /** The description section; the app puts its editor (or its unsynced note) inside. */
 export function IssuePeekDescription({ children }: { children: ReactNode }) {
-  return <IssuePeekSection title="Description">{children}</IssuePeekSection>;
+  return (
+    <IssuePeekSection title="Description">
+      <div {...stylex.props(styles.descriptionBody)}>{children}</div>
+    </IssuePeekSection>
+  );
 }
 
 /** The "start the issue when I copy its branch name" switch under the title. */
@@ -422,9 +440,17 @@ export function IssuePeekProperties({
         {single(copy.priority, "Change priority to…", priority, "property")}
       </dd>
 
+      <dt {...stylex.props(styles.label)}>{copy.project}</dt>
+      <dd {...stylex.props(styles.value)}>
+        {single(copy.project, "Change project…", project, "property")}
+      </dd>
+
       <dt {...stylex.props(styles.label)}>{copy.assignee}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.assignee, "Assign to…", assignee, "plain")}
+        {/* A lease with nobody assigned shows only the agent: no "Unassigned" beside it. */}
+        {hasLease && assignee.value === ""
+          ? null
+          : single(copy.assignee, "Assign to…", assignee, "plain")}
         {hasLease ? (
           <>
             {lease}
@@ -453,11 +479,6 @@ export function IssuePeekProperties({
           onCreate={readOnly ? undefined : labels.onCreate}
           createDisabledReason={labels.createDisabledReason}
         />
-      </dd>
-
-      <dt {...stylex.props(styles.label)}>{copy.project}</dt>
-      <dd {...stylex.props(styles.value)}>
-        {single(copy.project, "Change project…", project, "property")}
       </dd>
 
       {hasDates || addingDates ? (
