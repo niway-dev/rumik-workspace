@@ -16,7 +16,6 @@ import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
 import { TAB_PANEL_ID, tabDomId } from "./tab-dom";
-import { useNewTabTeam } from "./use-tab-helpers";
 import {
   canGoBack,
   canGoForward,
@@ -199,6 +198,13 @@ const Sun = () => (
   </Icon>
 );
 
+const House = () => (
+  <Icon>
+    <path d="M2 6.5 7 2l5 4.5" />
+    <path d="M3.5 5.8V12h7V5.8" />
+  </Icon>
+);
+
 const Book = () => (
   <Icon>
     <path d="M3 2.5h6.5a1.5 1.5 0 0 1 1.5 1.5v8H4.5A1.5 1.5 0 0 1 3 10.5v-8Z" />
@@ -206,7 +212,7 @@ const Book = () => (
   </Icon>
 );
 
-/** The mark of a tab: the team's mark, a gear for Settings, a sun for Today and This week, or a book for Docs. */
+/** The mark of a tab: the team's mark, a gear for Settings, a house for Home, a sun for Today and This week, or a book for Docs. */
 function TabMark({
   location,
   teamKeys,
@@ -215,6 +221,7 @@ function TabMark({
   teamKeys: Map<string, string>;
 }) {
   if (location.kind === "settings") return <Gear />;
+  if (location.kind === "home") return <House />;
   if (location.kind === "my-day") return <Sun />;
   if (location.kind === "docs") return <Book />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
@@ -238,7 +245,6 @@ export function DesktopTabBar() {
     () => new Map((teams ?? []).map((team) => [team.id, String(team.data.key ?? "")] as const)),
     [teams],
   );
-  const newTabTeam = useNewTabTeam();
 
   // The tab that gets focus once the menu has unmounted (the acted-on tab, or a new duplicate).
   const focusAfterMenu = useRef<string | null>(null);
@@ -275,12 +281,11 @@ export function DesktopTabBar() {
     dispatch({ type: "close", tabId: tab.id, now: Date.now() });
   };
 
-  const newTabDisabled = newTabTeam === null || isAtTabCap(state);
+  const newTabDisabled = isAtTabCap(state);
   const openNewTab = () => {
-    if (newTabTeam === null) return;
     dispatch({
       type: "new-tab",
-      location: { kind: "team-issues", teamId: newTabTeam, layout: "list", peekIssueId: null },
+      location: { kind: "home" },
       id: createTabId(),
     });
   };

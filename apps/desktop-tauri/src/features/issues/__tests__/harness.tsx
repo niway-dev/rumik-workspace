@@ -11,6 +11,8 @@ import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
+import { createTabsState } from "@/features/tabs/tabs-reducer";
+import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider } from "@/features/tabs/window-chrome";
@@ -260,8 +262,28 @@ export async function renderShell(
     locale?: Locale;
     /** What `comments:listComments` answers. Default: no comments. */
     comments?: FakeComment[];
+    /**
+     * Where the first tab opens when the profile has no saved tabs. A fresh install opens Home;
+     * most screens under test live in a team, so the default is that team's issues (`t1`).
+     */
+    landing?: "home" | { teamId: string };
   } = {},
 ) {
+  if (options.landing !== "home" && localStorage.getItem(tabsStorageKey(PROFILE)) === null) {
+    openTabsProfile(PROFILE);
+    saveTabs(
+      PROFILE,
+      createTabsState(
+        {
+          kind: "team-issues",
+          teamId: options.landing?.teamId ?? "t1",
+          layout: "list",
+          peekIssueId: null,
+        },
+        "seed-tab",
+      ),
+    );
+  }
   const store = options.store ?? (await seedStore());
   const { engine, emit, setStatus } = fakeEngine(store, options);
   let tabsApi: DesktopTabsApi | null = null;

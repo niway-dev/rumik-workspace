@@ -10,7 +10,6 @@ import {
 } from "./shortcuts";
 import { isAtTabCap } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
-import { useNewTabTeam } from "./use-tab-helpers";
 import { useWindowChrome } from "./window-chrome";
 
 /** What the shell does for the shortcuts that are not about tabs. */
@@ -21,7 +20,6 @@ export type ShellShortcutActions = {
 
 type Context = {
   tabs: DesktopTabsApi;
-  newTabTeam: string | null;
   actions: ShellShortcutActions | null;
 };
 
@@ -60,7 +58,7 @@ function closeActiveTab(context: Context) {
 }
 
 function perform(shortcut: Shortcut, context: Context) {
-  const { tabs, newTabTeam, actions } = context;
+  const { tabs, actions } = context;
   const { state, active, dispatch } = tabs;
   if (state === null || active === null) return;
   const go = (tabId: string | undefined) => {
@@ -73,14 +71,7 @@ function perform(shortcut: Shortcut, context: Context) {
         if (active.location.kind === "team-issues") tabs.requestSearchFocus(active.tab.id);
         return;
       }
-      if (newTabTeam === null) return;
-      const id = createTabId();
-      tabs.requestSearchFocus(id);
-      dispatch({
-        type: "new-tab",
-        location: { kind: "team-issues", teamId: newTabTeam, layout: "list", peekIssueId: null },
-        id,
-      });
+      dispatch({ type: "new-tab", location: { kind: "home" }, id: createTabId() });
       return;
     }
     case "reopen":
@@ -137,9 +128,8 @@ let chromeListeners = 0;
  */
 export function useDesktopShortcuts(actions: ShellShortcutActions | null = null) {
   const tabs = useDesktopTabs();
-  const newTabTeam = useNewTabTeam();
-  const latest = useRef<Context>({ tabs, newTabTeam, actions });
-  latest.current = { tabs, newTabTeam, actions };
+  const latest = useRef<Context>({ tabs, actions });
+  latest.current = { tabs, actions };
 
   useEffect(() => {
     // True when a shell took the press: it has tab state to act on and no dialog is open.

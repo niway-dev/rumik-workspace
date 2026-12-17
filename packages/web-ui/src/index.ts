@@ -238,6 +238,24 @@ export type {
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
 export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
+export { HomeView } from "./components/rumik/home-view";
+export type {
+  HomeActionKeys,
+  HomeCopy,
+  HomeIntro,
+  HomeLinks,
+  HomeLinkSlot,
+  HomeViewProps,
+} from "./components/rumik/home-view";
+export type {
+  FormatAgo,
+  HomeViewDoc,
+  HomeViewGroup,
+  HomeViewIssue,
+  HomeViewTeam,
+} from "./components/rumik/home-blocks";
+export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
+export type { GreetingPeriod } from "./components/rumik/home-intro";
 export type {
   IssuesScreenContentProps,
   IssuesScreenHeaderProps,

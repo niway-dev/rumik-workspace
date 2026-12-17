@@ -49,6 +49,7 @@ import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
+import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -185,11 +186,11 @@ function DesktopShellBody() {
   );
 
   // The layout is the member's, not the team's: it carries over to the next team.
-  const teamLocation = (id: string): DesktopLocation => ({
+  const teamLocation = (id: string, peekIssueId: string | null = null): DesktopLocation => ({
     kind: "team-issues",
     teamId: id,
     layout: location?.kind === "team-issues" ? location.layout : "list",
-    peekIssueId: null,
+    peekIssueId,
   });
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
@@ -288,17 +289,19 @@ function DesktopShellBody() {
   const current: NavTarget | null =
     location === null
       ? null
-      : location.kind === "my-day"
-        ? { kind: location.view === "today" ? "today" : "this-week" }
-        : location.kind === "docs"
-          ? location.teamId === undefined
-            ? { kind: "workspace-docs" }
-            : { kind: "team-docs", teamId: location.teamId }
-          : location.kind === "team-issues"
-            ? { kind: "team-issues", teamId: location.teamId }
-            : location.kind === "settings"
-              ? { kind: "settings" }
-              : null;
+      : location.kind === "home"
+        ? { kind: "home" }
+        : location.kind === "my-day"
+          ? { kind: location.view === "today" ? "today" : "this-week" }
+          : location.kind === "docs"
+            ? location.teamId === undefined
+              ? { kind: "workspace-docs" }
+              : { kind: "team-docs", teamId: location.teamId }
+            : location.kind === "team-issues"
+              ? { kind: "team-issues", teamId: location.teamId }
+              : location.kind === "settings"
+                ? { kind: "settings" }
+                : null;
   const tSidebar = useTranslations("sidebar");
   const nav = buildWorkspaceNav({
     copy: {
@@ -327,8 +330,9 @@ function DesktopShellBody() {
         ? null
         : { id: "open", name: changeset.name, count: changeset.ops.length, teamId: draftTeamId },
     current,
-    // Settings is this device's and the account's page; the web-only screens are not here.
-    options: { home: false, settings: true, integrations: false, usage: false },
+    // Home is shared with the web; Settings is this device's and the account's page; the web-only
+    // screens (Integrations, Usage) are not here.
+    options: { home: true, settings: true, integrations: false, usage: false },
   });
 
   // Agents and Preferences are web screens: the desktop opens them in the browser.
@@ -341,6 +345,8 @@ function DesktopShellBody() {
       onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
     });
     switch (target.kind) {
+      case "home":
+        return at({ kind: "home" });
       case "today":
         return at(myDay("today"));
       case "this-week":
@@ -356,7 +362,7 @@ function DesktopShellBody() {
       case "agents":
         return { onClick: () => openExternalUrl(agentsHref) };
       default:
-        // Home, Integrations and Usage are web screens the desktop does not list.
+        // Integrations and Usage are web screens the desktop does not list.
         return {};
     }
   };
@@ -443,9 +449,40 @@ function DesktopShellBody() {
               <AdeSettingsCard />
               <MirrorSettingsCard />
             </div>
+          ) : location?.kind === "home" ? (
+            <DesktopHomeScreen
+              workspaceName={
+                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+              }
+              actions={{
+                newIssue: openNewIssue,
+                newDoc: createDoc,
+                search: toggleCommandMenu,
+                openTeam: (teamId, issueId) =>
+                  dispatch({
+                    type: "go",
+                    location: teamLocation(teamId, issueId ?? null),
+                    id: createTabId(),
+                  }),
+                openDoc: (docId, teamId) =>
+                  dispatch({
+                    type: "go",
+                    location: {
+                      kind: "docs",
+                      docId,
+                      tab: "editor",
+                      ...(teamId === null ? {} : { teamId }),
+                    },
+                    id: createTabId(),
+                  }),
+                openMyDay: () => openPlace(myDay("today")),
+                openDocs: () => openPlace(docsPlace()),
+                openAgents: () => openExternalUrl(agentsHref),
+              }}
+            />
           ) : shellLoading ? (
-            // Settings is checked first on purpose: see "first launch shows skeletons" in
-            // docs/features/desktop-tauri.md.
+            // Settings and Home are checked first on purpose: see "first launch shows skeletons"
+            // in docs/features/desktop-tauri.md.
             <ShellLoading />
           ) : location?.kind === "docs" ? (
             workspace === null ? (

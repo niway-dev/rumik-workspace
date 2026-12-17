@@ -3,7 +3,7 @@
 // Nothing here asks the server: the replica already holds every scope the viewer can read, and the
 // snapshot keeps only what Home draws (the viewer's issues, the ten newest, the leased ones, the
 // five newest docs), so a large team does not grow it.
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { docKey } from "@rumik/domain/docs";
 import { leaseMinutesLeft, leasesFromRows, resolveTimeZone } from "@rumik/domain/views";
@@ -307,6 +307,19 @@ export function formatAgo(updatedAt: number, nowMs: number): string {
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d`;
   return new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/**
+ * The current time, moved every minute. Home's relative times ("6m") and its greeting follow it:
+ * the replica does not re-read when only time passes, so `Home.nowMs` alone would stay frozen.
+ */
+export function useMinuteNow(): number {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return nowMs;
 }
 
 /** The viewer's Home: open issues by status, latest changes, live leases, latest docs, teams. */
