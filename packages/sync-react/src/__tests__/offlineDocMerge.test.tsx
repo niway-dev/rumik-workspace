@@ -344,3 +344,129 @@ describe("useSettledOnline", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 });
+
+describe("useOfflineDocMerge with an agent proposal", () => {
+  const proposal = (over: Record<string, unknown> = {}) => ({
+    changesetId: "cs1",
+    name: "docs push: DOC-4",
+    source: "cli" as const,
+    docId: "d1",
+    scopeKey: "ws",
+    baseRev: 1,
+    content: doc("A", "B proposed"),
+    baseContent: doc("A", "B"),
+    metaKeys: ["title"],
+    updatedAt: 1,
+    ...over,
+  });
+
+  it("opens a clean proposal for review without saving, then publishes and discards it", async () => {
+    const { wrapper } = harness();
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const onDiscardProposal = vi.fn(async () => {});
+    const onPublished = vi.fn();
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          proposal: proposal(),
+          onDiscardProposal,
+          onPublished,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B", "C by a teammate") }),
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.reviewing).toBe(true));
+    expect(result.current.source).toBe("proposal");
+    expect(result.current.proposalName).toBe("docs push: DOC-4");
+    expect(result.current.proposalMetaKeys).toEqual(["title"]);
+    expect(result.current.conflictCount).toBe(0);
+    expect(saveBody).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.publish();
+    });
+    expect(saveBody).toHaveBeenCalledTimes(1);
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(onPublished).toHaveBeenCalledWith(3);
+    // The proposal is spent: it does not open again while its changeset is still in the replica.
+    expect(result.current.reviewing).toBe(false);
+  });
+
+  it("asks for a decision on an overlap and keeps Keep Theirs from saving anything unasked", async () => {
+    const { wrapper } = harness();
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          proposal: proposal(),
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B by a teammate") }),
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    act(() => result.current.resolve(0, { source: "theirs", text: "B by a teammate" }));
+    expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  it("rejecting a proposal discards its changeset and leaves the member's offline draft", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft({ ...draft(doc("A", "B own edit")), docId: "other" });
+    const onDiscardProposal = vi.fn(async () => {});
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          proposal: proposal(),
+          onDiscardProposal,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B by a teammate") }),
+            saveBody: async () => ({ rev: 3 }),
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.reviewing).toBe(true));
+    await act(async () => {
+      await result.current.discardDraft();
+    });
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(result.current.reviewing).toBe(false);
+    expect(await store.getOfflineDraft("other")).not.toBeNull();
+  });
+
+  it("opens a proposal only once the device is online", async () => {
+    const { wrapper } = harness();
+    const loadBody = vi.fn(async () => ({ rev: 2, content: doc("A", "B") }));
+    const { result, rerender } = renderHook(
+      ({ online }: { online: boolean }) =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online,
+          codec,
+          proposal: proposal(),
+          deps: { loadBody, saveBody: async () => ({ rev: 3 }), isConflict: () => false },
+        }),
+      { wrapper, initialProps: { online: false } },
+    );
+    expect(result.current.reviewing).toBe(false);
+    expect(loadBody).not.toHaveBeenCalled();
+    rerender({ online: true });
+    await waitFor(() => expect(result.current.source).toBe("proposal"));
+  });
+});

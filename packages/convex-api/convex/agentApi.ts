@@ -253,7 +253,9 @@ export const draftsPublish = agentMutation({
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "drafts.publish");
     requireLogicalId(args.operationId, "operationId");
-    return await publishAgentDraft(ctx as WriteCtx, ctx.access, args);
+    return await publishAgentDraft(ctx as WriteCtx, ctx.access, args, {
+      mergeIntoOtSession: (doc, input) => mergeIntoOtSession(ctx, doc, input),
+    });
   },
 });
 

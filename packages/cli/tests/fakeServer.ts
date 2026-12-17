@@ -44,6 +44,8 @@ export class FakeServer {
   issues = new Map<string, FakeIssue>();
   docs = new Map<string, FakeDoc>();
   changesets = new Set<string>();
+  /** The operations `drafts.create` appended, by changeset id. */
+  proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();
   /** The answer of every doc write by `operationId`, so a retry replays instead of writing twice. */
@@ -462,6 +464,17 @@ export class FakeServer {
         });
         const answer = { commentId: id };
         this.replays.set(`comment:${body.operationId}`, answer);
+        return answer;
+      }
+      case "drafts.create": {
+        const replay = this.replays.get(`draft:${body.operationId}`);
+        if (replay !== undefined) return replay;
+        this.changesets.add(body.changesetId);
+        const ops = this.proposals.get(body.changesetId) ?? [];
+        ops.push(body.op);
+        this.proposals.set(body.changesetId, ops);
+        const answer = { changesetId: body.changesetId, opCount: ops.length };
+        this.replays.set(`draft:${body.operationId}`, answer);
         return answer;
       }
       case "drafts.publish": {

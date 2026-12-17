@@ -115,6 +115,7 @@ const ACTION_MARK: Record<PushAction, string> = {
   updated: "updated",
   merged: "merged",
   conflict: "CONFLICT",
+  proposed: "proposed",
   unchanged: "unchanged",
   invalid: "invalid",
   failed: "FAILED",
@@ -179,13 +180,25 @@ const push: Command = {
   path: ["docs", "push"],
   summary:
     "Send a checkout's changes, one document at a time; a clash is reported, never overwritten.",
-  usage: "docs push <dir> [--team <KEY>] [--dry-run] [--json]",
-  example: "rumik docs push ./docs --team CORE --dry-run",
+  usage:
+    "docs push <dir> [--team <KEY>] [--on-conflict report|draft] [--draft] [--dry-run] [--json]",
+  example: "rumik docs push ./docs --on-conflict draft",
   options: {
     team: {
       type: "string",
       placeholder: "KEY",
       description: "The team new files are created in (default: the checkout's --team).",
+    },
+    "on-conflict": {
+      type: "string",
+      placeholder: "report|draft",
+      description:
+        "What a clash does: write a conflict report to resolve by hand (report, the default) or upload your change as a proposal a member resolves in the Offline 3-way merge screen (draft).",
+    },
+    draft: {
+      type: "boolean",
+      description:
+        "Park every body change as a proposal for a member to review and publish; nothing is written to the document.",
     },
     "dry-run": { type: "boolean", description: "Show what would be sent; change nothing." },
   },
@@ -195,12 +208,24 @@ const push: Command = {
     const items = scanCheckout(root, manifest);
     const team = ctx.opts.str("team");
     const dryRun = ctx.opts.bool("dry-run");
+    const draft = ctx.opts.bool("draft");
+    const onConflict = ctx.opts.str("on-conflict");
+    if (onConflict !== undefined && onConflict !== "report" && onConflict !== "draft") {
+      throw usageError(`--on-conflict takes report or draft, not "${onConflict}".`, {
+        field: "on-conflict",
+      });
+    }
     const outcome = await pushCheckout(
       { client: ctx.client(), note: ctx.note },
       root,
       manifest,
       items,
-      { ...(team === undefined ? {} : { team }), dryRun },
+      {
+        ...(team === undefined ? {} : { team }),
+        dryRun,
+        ...(draft ? { draft } : {}),
+        ...(onConflict === undefined ? {} : { onConflict }),
+      },
     );
     const counts: Partial<Record<PushAction, number>> = {};
     for (const result of outcome.results) counts[result.action] = (counts[result.action] ?? 0) + 1;

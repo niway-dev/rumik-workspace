@@ -57,21 +57,20 @@ export function connectCliCommands({
   ].join("\n");
 }
 
-/** The copy-ready block: the commands in a code box, with a Copy button. */
-export function ConnectCliBlock({
-  siteUrl,
-  apiKey,
+/** A code box with a Copy button: the shape every setup block on Settings → Agents shares. */
+export function CommandBox({
+  text,
+  ariaLabel,
   label = "Copy commands",
 }: {
-  siteUrl: string;
-  apiKey?: string;
+  text: string;
+  ariaLabel: string;
   label?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const text = connectCliCommands({ siteUrl, ...(apiKey === undefined ? {} : { apiKey }) });
   return (
     <div {...stylex.props(styles.box)}>
-      <pre aria-label="CLI setup commands" {...stylex.props(styles.code)}>
+      <pre aria-label={ariaLabel} {...stylex.props(styles.code)}>
         {text}
       </pre>
       <Actions>
@@ -90,6 +89,20 @@ export function ConnectCliBlock({
       </Actions>
     </div>
   );
+}
+
+/** The copy-ready block: the commands in a code box, with a Copy button. */
+export function ConnectCliBlock({
+  siteUrl,
+  apiKey,
+  label = "Copy commands",
+}: {
+  siteUrl: string;
+  apiKey?: string;
+  label?: string;
+}) {
+  const text = connectCliCommands({ siteUrl, ...(apiKey === undefined ? {} : { apiKey }) });
+  return <CommandBox text={text} ariaLabel="CLI setup commands" label={label} />;
 }
 
 /**

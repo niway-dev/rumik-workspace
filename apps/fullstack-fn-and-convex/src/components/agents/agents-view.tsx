@@ -23,6 +23,7 @@ import {
 
 import { Actions, FormRow, Grow, List, Muted, NativeSelect, Row } from "@/components/page";
 import { ConnectCliBlock, ConnectCliSection } from "./connect-cli";
+import { ConnectMcpBlock, ConnectMcpSection } from "./connect-mcp";
 
 export type AgentScope = "read" | "drafts:write" | "publish" | "lease";
 
@@ -221,6 +222,7 @@ export function AgentsView({
       </div>
 
       <ConnectCliSection siteUrl={siteUrl} />
+      <ConnectMcpSection siteUrl={siteUrl} />
 
       {minting === null ? null : (
         <MintKeyDialog
@@ -479,6 +481,8 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
               already filled in; it is not stored anywhere else.
             </Muted>
             <ConnectCliBlock siteUrl={siteUrl} apiKey={minted.key} />
+            <Muted>Or, to connect an MCP client instead of the CLI:</Muted>
+            <ConnectMcpBlock siteUrl={siteUrl} apiKey={minted.key} />
             <DialogFooter>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>

@@ -539,6 +539,43 @@ export class RumikClient {
       return { ...result, operationId };
     },
 
+    /**
+     * Parks a document change as a proposal in the agent's changeset: a body update measured from
+     * `baseBodyRev`, with the text it was written from (`baseContent`) so the reviewing member's
+     * 3-way merge screen has all three sides. Nothing is published; the member (or a key with the
+     * `publish` scope) does that.
+     */
+    proposeDocUpdate: async (input: {
+      changesetId: string;
+      doc: { id: string; scopeKey: string };
+      baseBodyRev: number;
+      content: ProseMirrorDoc;
+      baseContent?: ProseMirrorDoc;
+      patch?: { title?: string; tags?: string[]; icon?: string; status?: string };
+      name?: string;
+      operationId?: string;
+    }): Promise<{ changesetId: string; opCount: number } & WithRequest> => {
+      return await this.drafts.create({
+        changesetId: input.changesetId,
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
+        op: {
+          opType: "update",
+          targetKind: "doc",
+          targetId: input.doc.id,
+          targetScopeKey: input.doc.scopeKey,
+          baseRev: input.baseBodyRev,
+          patch: {
+            ...input.patch,
+            contentJson: JSON.stringify(input.content),
+            ...(input.baseContent === undefined
+              ? {}
+              : { baseContentJson: JSON.stringify(input.baseContent) }),
+          },
+        },
+      });
+    },
+
     publish: async (input: {
       changesetId: string;
       operationId?: string;

@@ -7,8 +7,8 @@ teams on Convex. Open-source core under the [MIT License](LICENSE).
 > workspaces/teams, issues with workspace-wide keys, private drafts, the scoped sync engine, the
 > desktop SQLite replica, the agents server (keys, `/agent/v1` routes, leases), the docs bank (live
 > editing, offline drafts, agent routes and the desktop `.md` mirror), team moves and the GitHub
-> integration (pull request links and status rules) are built; Layers 5–6 and 8b (views, sprints and
-> CLI/MCP) are specified in the
+> integration (pull request links and status rules) are built; Layers 5–6 (views and sprints) are
+> specified in the
 > [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md).
 
 Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
