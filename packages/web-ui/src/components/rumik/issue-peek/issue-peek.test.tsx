@@ -1,0 +1,182 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  IssuePeek,
+  IssuePeekActivity,
+  IssuePeekProperties,
+  IssuePeekTitle,
+  type IssuePeekPropertiesProps,
+} from "./issue-peek";
+import { peekAssigneeOptions, peekEstimateOptions, peekProjectOptions } from "./peek-options";
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("IssuePeekTitle", () => {
+  it("saves the trimmed title on blur", async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn(() => true);
+    render(<IssuePeekTitle identifier="RMK-11" title="Old" onCommit={onCommit} />);
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await user.clear(input);
+    await user.type(input, "  New title  ");
+    await user.tab();
+    expect(onCommit).toHaveBeenCalledWith("New title");
+    expect(screen.getByText("RMK-11")).toBeInTheDocument();
+  });
+
+  it("puts the saved title back when the save is refused or fails", async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn(() => Promise.reject(new Error("offline")));
+    render(<IssuePeekTitle identifier="RMK-11" title="Old" onCommit={onCommit} />);
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await user.clear(input);
+    await user.type(input, "Changed");
+    await user.tab();
+    await waitFor(() => expect(input).toHaveValue("Old"));
+  });
+
+  it("does not save an empty or unchanged title", async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn(() => true);
+    render(<IssuePeekTitle identifier="RMK-11" title="Same" onCommit={onCommit} />);
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await user.clear(input);
+    await user.tab();
+    expect(input).toHaveValue("Same");
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("cancels the edit on the first Escape and lets a second one reach the peek", async () => {
+    const user = userEvent.setup();
+    const onEscape = vi.fn();
+    render(
+      <IssuePeek onEscape={onEscape}>
+        <IssuePeekTitle identifier="RMK-11" title="Keep" onCommit={vi.fn()} />
+      </IssuePeek>,
+    );
+    const input = screen.getByRole("textbox", { name: "Title" });
+    await user.type(input, " edited");
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue("Keep");
+    expect(onEscape).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onEscape).toHaveBeenCalledTimes(1);
+  });
+
+  it("is read-only when the member cannot edit", () => {
+    render(<IssuePeekTitle identifier="RMK-11" title="Fixed" readOnly onCommit={vi.fn()} />);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("readonly");
+  });
+});
+
+describe("IssuePeekProperties", () => {
+  const statusOptions = [
+    { value: "s1", label: "Todo" },
+    { value: "s2", label: "Done" },
+  ];
+  const props = (over: Partial<IssuePeekPropertiesProps> = {}): IssuePeekPropertiesProps => ({
+    status: { value: "s1", options: statusOptions, onChange: vi.fn() },
+    priority: { value: "0", options: [{ value: "0", label: "No priority" }], onChange: vi.fn() },
+    assignee: { value: "", options: [{ value: "", label: "Unassigned" }], onChange: vi.fn() },
+    labels: { value: [], options: [], onChange: vi.fn() },
+    project: { value: "", options: [{ value: "", label: "No project" }], onChange: vi.fn() },
+    dates: { startDate: null, dueDate: null, onChange: vi.fn() },
+    spec: { value: null, candidates: [], onChange: vi.fn() },
+    ...over,
+  });
+
+  it("picks a status and ignores a pick of the value already shown", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <IssuePeekProperties
+        {...props({ status: { value: "s1", options: statusOptions, onChange } })}
+      />,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Status: Todo" }));
+    await user.click(await screen.findByRole("option", { name: "Done" }));
+    expect(onChange).toHaveBeenCalledWith("s2");
+
+    rerender(
+      <IssuePeekProperties
+        {...props({ status: { value: "s1", options: statusOptions, onChange } })}
+      />,
+    );
+    await user.click(screen.getByRole("combobox", { name: "Status: Todo" }));
+    await user.click(await screen.findByRole("option", { name: "Todo" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the estimate row only when the app has estimates", () => {
+    const { rerender } = render(<IssuePeekProperties {...props()} />);
+    expect(screen.queryByText("Estimate")).not.toBeInTheDocument();
+    rerender(
+      <IssuePeekProperties
+        {...props({
+          estimate: { value: "", options: peekEstimateOptions(null), onChange: vi.fn() },
+        })}
+      />,
+    );
+    expect(screen.getByText("Estimate")).toBeInTheDocument();
+  });
+
+  it("disables every picker when read-only", () => {
+    render(<IssuePeekProperties {...props({ readOnly: true })} />);
+    expect(screen.getByRole("combobox", { name: "Status: Todo" })).toBeDisabled();
+  });
+
+  it("renders the lease slot inside the Assignee row", () => {
+    render(<IssuePeekProperties {...props({ lease: <span>Agent holds it</span> })} />);
+    expect(screen.getByText("Agent holds it")).toBeInTheDocument();
+  });
+});
+
+describe("IssuePeekActivity", () => {
+  it("shows each change with its time", () => {
+    render(
+      <IssuePeekActivity
+        rows={[{ id: "3", actor: "Ada", text: "changed status to Done", time: "14:05" }]}
+      />,
+    );
+    expect(screen.getByText("Activity")).toBeInTheDocument();
+    expect(screen.getByText("Ada changed status to Done")).toBeInTheDocument();
+    expect(screen.getByText("14:05")).toBeInTheDocument();
+  });
+});
+
+describe("peek option builders", () => {
+  it("lists only active members, and names an assignee the list no longer has", () => {
+    const options = peekAssigneeOptions(
+      [
+        { memberId: "m1", displayName: "Ada", status: "active" },
+        { memberId: "m2", displayName: "Left", status: "removed" },
+      ],
+      "m9",
+    );
+    expect(options.map((option) => option.label)).toEqual(["Unassigned", "Ada", "Former member"]);
+  });
+
+  it("names an archived project the issue still points at", () => {
+    const options = peekProjectOptions([{ id: "p1", name: "Core" }], "p9");
+    expect(options.map((option) => option.label)).toEqual([
+      "No project",
+      "Core",
+      "Archived project",
+    ]);
+  });
+
+  it("keeps an off-scale estimate in sorted order", () => {
+    expect(peekEstimateOptions(4).map((option) => option.value)).toEqual([
+      "",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "8",
+    ]);
+  });
+});

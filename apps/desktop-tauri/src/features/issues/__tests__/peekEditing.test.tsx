@@ -113,9 +113,9 @@ describe("the peek assignee, labels and project", () => {
     });
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Assignee: Ada Lovelace" }));
-    expect(screen.queryByRole("menuitem", { name: "Gone Gary" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("menuitem", { name: "Grace Hopper" }));
+    await user.click(within(peek).getByRole("combobox", { name: "Assignee: Ada Lovelace" }));
+    expect(screen.queryByRole("option", { name: "Gone Gary" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "Grace Hopper" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
@@ -123,11 +123,11 @@ describe("the peek assignee, labels and project", () => {
       optimistic: { data: { assigneeMemberId: "m2" } },
     });
 
-    await user.click(await within(peek).findByRole("button", { name: "Assignee: Grace Hopper" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Unassigned" }));
+    await user.click(await within(peek).findByRole("combobox", { name: "Assignee: Grace Hopper" }));
+    await user.click(await screen.findByRole("option", { name: "Unassigned" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(2));
     expect(writes(engine)[1]!.args.patch).toEqual({ assigneeMemberId: null });
-    await within(peek).findByRole("button", { name: "Assignee: Unassigned" });
+    await within(peek).findByRole("combobox", { name: "Assignee: Unassigned" });
   });
 
   it("toggles labels, sending the full set each time", async () => {
@@ -135,14 +135,14 @@ describe("the peek assignee, labels and project", () => {
     const { engine } = await renderShell({ store: await seed() });
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Edit labels" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Docs" }));
+    await user.click(within(peek).getByRole("combobox", { name: /^Labels:/ }));
+    await user.click(await screen.findByRole("option", { name: "Docs" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]!.args.patch).toEqual({ labelIds: ["l1", "l2"] });
-    await within(peek).findByText("Docs");
+    await within(peek).findByRole("combobox", { name: /^Labels: .*Docs/ });
 
-    await user.click(within(peek).getByRole("button", { name: "Edit labels" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Bug/ }));
+    // The multi-select stays open after a pick, so the next pick is made in the same popup.
+    await user.click(await screen.findByRole("option", { name: /Bug/ }));
     await waitFor(() => expect(writes(engine)).toHaveLength(2));
     expect(writes(engine)[1]!.args.patch).toEqual({ labelIds: ["l2"] });
   });
@@ -151,7 +151,7 @@ describe("the peek assignee, labels and project", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seed() });
     const peek = await openPeek(user, "Write the docs");
-    expect(within(peek).getByText("None")).toBeInTheDocument();
+    expect(within(peek).getByRole("combobox", { name: /^Labels: none$/i })).toBeInTheDocument();
   });
 
   it("sets and clears the project, offering the workspace and team projects that are live", async () => {
@@ -159,10 +159,10 @@ describe("the peek assignee, labels and project", () => {
     const { engine } = await renderShell({ store: await seed() });
     const peek = await openPeek(user, "Write the docs");
 
-    await user.click(within(peek).getByRole("button", { name: "Project: No project" }));
-    const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    await user.click(within(peek).getByRole("combobox", { name: "Project: No project" }));
+    const names = (await screen.findAllByRole("option")).map((item) => item.textContent);
     expect(names).toEqual(["No project", "Launch", "Roadmap"]);
-    await user.click(screen.getByRole("menuitem", { name: "Roadmap" }));
+    await user.click(screen.getByRole("option", { name: "Roadmap" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
     expect(writes(engine)[0]).toMatchObject({
       fn: "issues:updateIssue",
@@ -170,11 +170,11 @@ describe("the peek assignee, labels and project", () => {
       optimistic: { data: { projectId: "p2" } },
     });
 
-    await user.click(await within(peek).findByRole("button", { name: "Project: Roadmap" }));
-    await user.click(await screen.findByRole("menuitem", { name: "No project" }));
+    await user.click(await within(peek).findByRole("combobox", { name: "Project: Roadmap" }));
+    await user.click(await screen.findByRole("option", { name: "No project" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(2));
     expect(writes(engine)[1]!.args.patch).toEqual({ projectId: null });
-    await within(peek).findByRole("button", { name: "Project: No project" });
+    await within(peek).findByRole("combobox", { name: "Project: No project" });
   });
 });
 
@@ -201,11 +201,11 @@ describe("the peek edits in draft mode", () => {
     await user.clear(input);
     await user.type(input, "Docs v2{Enter}");
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
-    await user.click(within(peek).getByRole("button", { name: "Assignee: Unassigned" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Grace Hopper" }));
+    await user.click(within(peek).getByRole("combobox", { name: "Assignee: Unassigned" }));
+    await user.click(await screen.findByRole("option", { name: "Grace Hopper" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(2));
-    await user.click(within(peek).getByRole("button", { name: "Project: No project" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Launch" }));
+    await user.click(within(peek).getByRole("combobox", { name: "Project: No project" }));
+    await user.click(await screen.findByRole("option", { name: "Launch" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(3));
 
     expect(writes(engine).map((call) => call.fn)).toEqual([
@@ -226,9 +226,9 @@ describe("the peek edits in draft mode", () => {
     });
     // The peek shows the drafted values, flagged Edited, while the live row is untouched.
     expect(
-      await within(peek).findByRole("button", { name: "Assignee: Grace Hopper" }),
+      await within(peek).findByRole("combobox", { name: "Assignee: Grace Hopper" }),
     ).toBeVisible();
-    expect(within(peek).getByRole("button", { name: "Project: Launch" })).toBeVisible();
+    expect(within(peek).getByRole("combobox", { name: "Project: Launch" })).toBeVisible();
     expect(within(peek).getByRole("textbox", { name: "Title" })).toHaveValue("Docs v2");
     expect(within(peek).getByText("Edited")).toBeInTheDocument();
   });
@@ -302,11 +302,11 @@ describe("the peek in Spanish", () => {
 
     expect(within(peek).getByRole("textbox", { name: "Título" })).toHaveValue("Write the docs");
     expect(within(peek).getByText("Responsable")).toBeInTheDocument();
-    expect(within(peek).getByRole("button", { name: "Responsable: Sin asignar" })).toBeVisible();
+    expect(within(peek).getByRole("combobox", { name: "Responsable: Sin asignar" })).toBeVisible();
     expect(within(peek).getByText("Etiquetas")).toBeInTheDocument();
     expect(within(peek).getByText("Ninguna")).toBeInTheDocument();
-    expect(within(peek).getByRole("button", { name: "Editar etiquetas" })).toBeVisible();
+    expect(within(peek).getByRole("combobox", { name: /^Etiquetas:/ })).toBeVisible();
     expect(within(peek).getByText("Proyecto")).toBeInTheDocument();
-    expect(within(peek).getByRole("button", { name: "Proyecto: Sin proyecto" })).toBeVisible();
+    expect(within(peek).getByRole("combobox", { name: "Proyecto: Sin proyecto" })).toBeVisible();
   });
 });
