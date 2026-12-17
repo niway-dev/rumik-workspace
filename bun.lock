@@ -374,6 +374,31 @@
         "react": "^19",
       },
     },
+    "tools/parity-harness": {
+      "name": "@rumik/parity-harness",
+      "version": "0.0.0",
+      "dependencies": {
+        "@rumik/tokens": "workspace:*",
+        "@rumik/web-ui": "workspace:*",
+        "@stylexjs/stylex": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "devDependencies": {
+        "@babel/core": "^7.28.0",
+        "@babel/preset-react": "^7.28.5",
+        "@babel/preset-typescript": "^7.28.5",
+        "@stylexjs/babel-plugin": "catalog:",
+        "@stylexjs/postcss-plugin": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "playwright-core": "1.57.0",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-tsconfig-paths": "^5.1.4",
+      },
+    },
   },
   "overrides": {
     "@types/react": "19.2.7",
@@ -990,6 +1015,8 @@
     "@rumik/linear-importer": ["@rumik/linear-importer@workspace:packages/linear-importer"],
 
     "@rumik/markdown": ["@rumik/markdown@workspace:packages/markdown"],
+
+    "@rumik/parity-harness": ["@rumik/parity-harness@workspace:tools/parity-harness"],
 
     "@rumik/sync-react": ["@rumik/sync-react@workspace:packages/sync-react"],
 
@@ -2444,6 +2471,8 @@
     "pkg-types": ["pkg-types@2.3.0", "", { "dependencies": { "confbox": "^0.2.2", "exsolve": "^1.0.7", "pathe": "^2.0.3" } }, "sha512-SIqCzDRg0s9npO5XQ3tNZioRY1uK06lA41ynBC1YmFTmnY6FjUjVt6s4LoADmwoig1qqD0oK8h1p/8mlMx8Oig=="],
 
     "pkg-up": ["pkg-up@3.1.0", "", { "dependencies": { "find-up": "^3.0.0" } }, "sha512-nDywThFk1i4BQK4twPQ6TA4RT8bDY96yeuCVBWL3ePARCiEKDRSrNGbFIgUJpLp+XeIR65v8ra7WuJOFUBtkMA=="],
+
+    "playwright-core": ["playwright-core@1.57.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-agTcKlMw/mjBWOnD6kFZttAAGHgi/Nw0CZ2o6JqWSbMlI219lAFLZZCyqByTsvVAJq5XA5H8cA6PrvBRpBWEuQ=="],
 
     "points-on-curve": ["points-on-curve@0.2.0", "", {}, "sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A=="],
 

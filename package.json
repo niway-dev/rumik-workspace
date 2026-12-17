@@ -8,7 +8,8 @@
     "packages": [
       "apps/*",
       "packages/*",
-      "ee/*"
+      "ee/*",
+      "tools/*"
     ],
     "catalog": {
       "zod": "4.6.7",
