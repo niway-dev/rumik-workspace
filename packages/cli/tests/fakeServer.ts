@@ -1,0 +1,505 @@
+import { ROUTES, parseMarkdown, type FetchLike, type RouteName } from "@rumik/agent-sdk";
+
+/* An in-memory `/agent/v1`: just enough of the server's behaviour (scopes, revisions, `baseRev`
+   conflicts, leases, drafts) for the CLI's commands to run end to end through the real SDK. */
+
+type Json = Record<string, any>;
+
+export const KEY = `rmk_${"a".repeat(43)}`;
+export const BASE = "https://fake.convex.site";
+
+export type Call = {
+  route: string;
+  body: Json;
+  authorization: string | null;
+  client: string | null;
+};
+
+type FakeIssue = {
+  issue: Json;
+  description: { doc: Json; bodyRev: number } | null;
+  activity: Json[];
+  comments: Json[];
+  holder: Json | null;
+  leaseToken: string | null;
+};
+
+type FakeDoc = { doc: Json; bodyRev: number; content: Json | null };
+
+const STATUSES = [
+  { id: "st-backlog", name: "Backlog", category: "backlog" },
+  { id: "st-todo", name: "Todo", category: "unstarted" },
+  { id: "st-progress", name: "In Progress", category: "started" },
+  { id: "st-review", name: "In Review", category: "review" },
+  { id: "st-done", name: "Done", category: "completed" },
+];
+
+export class FakeServer {
+  scopes: string[] = ["read", "drafts:write", "publish", "lease"];
+  keyExpiresAt: number | undefined;
+  now = Date.UTC(2026, 11, 17, 10, 0, 0);
+  calls: Call[] = [];
+  agent = { id: "agent-1", name: "Claude" };
+  issues = new Map<string, FakeIssue>();
+  docs = new Map<string, FakeDoc>();
+  changesets = new Set<string>();
+  /** A canned answer for the next call of a route. */
+  failOnce = new Map<string, Response>();
+  private seq = 0;
+  private issueNumber = 10;
+  private docNumber = 2;
+
+  constructor() {
+    this.addIssue({ title: "Fix login", description: "Users cannot log in." });
+    this.addDoc({ title: "Login design", markdown: "# Login\n\nUse OAuth." });
+  }
+
+  readonly fetch: FetchLike = async (url, init) => {
+    const route = url.split("/agent/v1/")[1] ?? "";
+    const headers = new Headers(init.headers as Record<string, string>);
+    const body = init.body === undefined ? {} : (JSON.parse(init.body as string) as Json);
+    this.calls.push({
+      route,
+      body,
+      authorization: headers.get("authorization"),
+      client: headers.get("rumik-client"),
+    });
+    const canned = this.failOnce.get(route);
+    if (canned !== undefined) {
+      this.failOnce.delete(route);
+      return canned;
+    }
+    if (headers.get("authorization") !== `Bearer ${KEY}`) {
+      return this.error(401, "UNAUTHENTICATED", "The API key is not valid.");
+    }
+    const spec = ROUTES[route as RouteName];
+    if (spec === undefined) return this.error(404, "NOT_FOUND", `No route ${route}.`);
+    if (spec.scope !== "any") {
+      const needed = Array.isArray(spec.scope) ? spec.scope : [spec.scope];
+      if (!needed.some((scope) => this.scopes.includes(scope))) {
+        return this.error(403, "FORBIDDEN", `The key needs the ${needed.join(" or ")} scope.`, {
+          reason: "scope",
+        });
+      }
+    }
+    try {
+      return this.ok(this.handle(route, body));
+    } catch (error) {
+      if (error instanceof Response) return error;
+      throw error;
+    }
+  };
+
+  // ---- helpers for tests -----------------------------------------------------------------
+
+  calledRoutes(): string[] {
+    return this.calls.map((call) => call.route);
+  }
+
+  callsTo(route: string): Call[] {
+    return this.calls.filter((call) => call.route === route);
+  }
+
+  addIssue(input: { title: string; description?: string; statusId?: string }): string {
+    const number = ++this.issueNumber;
+    const key = `CORE-${number}`;
+    this.issues.set(key, {
+      issue: {
+        id: `iss-${number}`,
+        key,
+        number,
+        title: input.title,
+        scopeKey: "team:team-core",
+        statusId: input.statusId ?? "st-todo",
+        priority: 0,
+        labelIds: [],
+        rev: 1,
+      },
+      description:
+        input.description === undefined
+          ? null
+          : { doc: parseMarkdown(input.description, "description").content, bodyRev: 1 },
+      activity: [],
+      comments: [],
+      holder: null,
+      leaseToken: null,
+    });
+    return key;
+  }
+
+  addDoc(input: { title: string; markdown?: string; scopeKey?: string }): string {
+    const number = ++this.docNumber;
+    const key = `DOC-${number}`;
+    this.docs.set(key, {
+      doc: this.docView(key, number, input.title, input.scopeKey ?? "team:team-core"),
+      bodyRev: 1,
+      content: input.markdown === undefined ? null : parseMarkdown(input.markdown, "body").content,
+    });
+    return key;
+  }
+
+  /** Somebody else (a person) changes an issue: bumps `rev`, writes an activity entry. */
+  humanEdit(key: string, patch: Json, description?: string): void {
+    const row = this.row(key);
+    this.now += 60_000;
+    Object.assign(row.issue, patch);
+    row.issue.rev += 1;
+    const logged: Json = { ...patch };
+    if (description !== undefined) {
+      row.description = {
+        doc: parseMarkdown(description, "description").content,
+        bodyRev: (row.description?.bodyRev ?? 0) + 1,
+      };
+      logged.bodyRev = row.description.bodyRev;
+    }
+    row.activity.push({
+      seq: ++this.seq,
+      rev: row.issue.rev,
+      kind: "update",
+      actor: { kind: "member", id: "member-bob", name: "Bob" },
+      patch: logged,
+      createdAt: this.now,
+    });
+  }
+
+  humanComment(key: string, body: string): string {
+    const row = this.row(key);
+    this.now += 30_000;
+    const id = `c-${++this.seq}`;
+    row.comments.push({
+      id,
+      rootId: row.issue.id,
+      body,
+      author: { kind: "member", id: "member-bob" },
+      createdAt: this.now,
+    });
+    return id;
+  }
+
+  // ---- routes ----------------------------------------------------------------------------
+
+  private ok(data: unknown): Response {
+    return new Response(JSON.stringify({ data }), { status: 200 });
+  }
+
+  private error(status: number, code: string, message: string, data: Json = {}): Response {
+    return new Response(JSON.stringify({ error: { code, message, data } }), { status });
+  }
+
+  private row(key: string): FakeIssue {
+    const row = this.issues.get(key);
+    if (row === undefined) throw this.error(404, "NOT_FOUND", `No issue ${key}.`);
+    return row;
+  }
+
+  private docRow(key: string): FakeDoc {
+    const row = this.docs.get(key);
+    if (row === undefined) throw this.error(404, "NOT_FOUND", `No document ${key}.`);
+    return row;
+  }
+
+  private docView(key: string, number: number, title: string, scopeKey: string): Json {
+    return {
+      id: `doc-${number}`,
+      key,
+      number,
+      title,
+      scopeKey,
+      rev: 1,
+      status: "draft",
+      tags: [],
+      access: "edit",
+      live: false,
+      ...(scopeKey.startsWith("team:") ? { teamKey: "CORE" } : {}),
+    };
+  }
+
+  private teamCheck(teamKey: unknown): void {
+    if (teamKey !== "CORE" && teamKey !== "WEB")
+      throw this.error(404, "NOT_FOUND", "No such team.");
+  }
+
+  private branch(row: FakeIssue): string {
+    return `${row.issue.key.toLowerCase()}-${row.issue.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  }
+
+  private context(): Json {
+    return {
+      workspace: {
+        labels: [{ id: "lb-customer", name: "Customer", scopeKey: "ws" }],
+        projects: [],
+      },
+      teams: [
+        {
+          teamKey: "CORE",
+          teamId: "team-core",
+          statuses: STATUSES,
+          labels: [
+            { id: "lb-bug", name: "Bug", scopeKey: "team:team-core" },
+            { id: "lb-api", name: "API", scopeKey: "team:team-core" },
+          ],
+          projects: [{ id: "pr-importer", name: "Importer", scopeKey: "team:team-core" }],
+        },
+        { teamKey: "WEB", teamId: "team-web", statuses: [], labels: [], projects: [] },
+      ],
+    };
+  }
+
+  private handle(route: string, body: Json): unknown {
+    switch (route) {
+      case "agent.whoami": {
+        const whoami: Json = {
+          agent: this.agent,
+          delegator: { id: "member-ana", displayName: "Ana" },
+          workspace: { id: "ws-1", name: "Acme", slug: "acme", issuePrefix: "RMK" },
+          scopes: this.scopes,
+          personalScope: false,
+          teams: [
+            { id: "team-core", key: "CORE", name: "Core" },
+            { id: "team-web", key: "WEB", name: "Web" },
+          ],
+          ...(this.keyExpiresAt === undefined ? {} : { keyExpiresAt: this.keyExpiresAt }),
+        };
+        if (body.includeContext === true) {
+          if (!this.scopes.includes("read")) {
+            throw this.error(403, "FORBIDDEN", "Context needs the read scope.", {
+              reason: "scope",
+            });
+          }
+          whoami.context = this.context();
+        }
+        return whoami;
+      }
+      case "issues.list": {
+        this.teamCheck(body.teamKey);
+        const all = [...this.issues.values()].map((row) => row.issue);
+        const statusOf = (id: string) => STATUSES.find((s) => s.id === id)?.category;
+        const filtered = all
+          .filter(
+            (issue) =>
+              body.statusCategory === undefined || statusOf(issue.statusId) === body.statusCategory,
+          )
+          .filter(
+            (issue) =>
+              body.text === undefined ||
+              issue.title.toLowerCase().includes(String(body.text).toLowerCase()),
+          );
+        const limit = (body.limit as number | undefined) ?? 50;
+        const start = body.cursor === undefined ? 0 : Number(body.cursor);
+        const page = filtered.slice(start, start + limit);
+        return {
+          issues: page,
+          nextCursor: start + limit < filtered.length ? String(start + limit) : null,
+        };
+      }
+      case "issues.get": {
+        const row = this.row(body.key);
+        return {
+          issue: row.issue,
+          lease:
+            row.holder === null
+              ? null
+              : { id: `lease-${row.issue.id}`, issueId: row.issue.id, rev: 1, holder: row.holder },
+          description: row.description,
+          branchName: this.branch(row),
+        };
+      }
+      case "issues.activity": {
+        const row = this.row(body.key);
+        const since = (body.sinceRev as number | undefined) ?? -1;
+        const limit = (body.limit as number | undefined) ?? 50;
+        const matching = row.activity
+          .filter((entry) => entry.rev > since)
+          .sort((a, b) => b.rev - a.rev);
+        return { activity: matching.slice(0, limit), truncated: matching.length > limit };
+      }
+      case "issues.create": {
+        this.teamCheck(body.teamKey);
+        if (!this.scopes.includes("publish")) {
+          const changesetId = `cs-${++this.seq}`;
+          this.changesets.add(changesetId);
+          return { draft: true, changesetId };
+        }
+        const key = this.addIssue({ title: body.title, statusId: body.statusId });
+        const row = this.row(key);
+        row.issue.priority = body.priority ?? 0;
+        row.issue.labelIds = body.labelIds ?? [];
+        if (body.projectId !== undefined) row.issue.projectId = body.projectId;
+        if (body.specDocKey !== undefined) row.issue.specDocId = `doc-${body.specDocKey.slice(4)}`;
+        if (body.descriptionJson !== undefined) {
+          row.description = { doc: JSON.parse(body.descriptionJson), bodyRev: 1 };
+        }
+        return { draft: false, issueId: row.issue.id, number: row.issue.number, key };
+      }
+      case "issues.update": {
+        const row = this.row(body.key);
+        const patch = (body.patch ?? {}) as Json;
+        const logged: Json = {};
+        if (body.body !== undefined) {
+          const current = row.description?.bodyRev ?? 0;
+          if (body.body.baseRev !== current) {
+            throw this.error(409, "CONFLICT", "The description changed since you read it.", {
+              currentRev: current,
+            });
+          }
+        }
+        for (const [name, value] of Object.entries(patch)) {
+          if (name === "specDocKey") {
+            row.issue.specDocId = value === null ? undefined : `doc-${String(value).slice(4)}`;
+            logged.specDocId = row.issue.specDocId ?? null;
+          } else {
+            row.issue[name] = value;
+            logged[name] = value;
+          }
+        }
+        let bodyRev: number | undefined;
+        if (body.body !== undefined) {
+          bodyRev = (row.description?.bodyRev ?? 0) + 1;
+          row.description = { doc: body.body.content, bodyRev };
+          logged.bodyRev = bodyRev;
+        }
+        row.issue.rev += 1;
+        this.now += 1_000;
+        row.activity.push({
+          seq: ++this.seq,
+          rev: row.issue.rev,
+          kind: "update",
+          actor: { kind: "agent", id: this.agent.id, name: this.agent.name },
+          patch: logged,
+          createdAt: this.now,
+        });
+        return { rev: row.issue.rev, ...(bodyRev === undefined ? {} : { bodyRev }) };
+      }
+      case "issues.start": {
+        const row = this.row(body.key);
+        if (
+          row.holder !== null &&
+          row.holder.expiresAt > this.now &&
+          row.leaseToken !== body.leaseToken
+        ) {
+          throw this.error(409, "CONFLICT", "Another agent holds the lease.", { reason: "leased" });
+        }
+        const started = STATUSES.find((s) => s.category === "started")!;
+        if (row.issue.statusId !== started.id) {
+          row.issue.statusId = started.id;
+          row.issue.rev += 1;
+          row.activity.push({
+            seq: ++this.seq,
+            rev: row.issue.rev,
+            kind: "update",
+            actor: { kind: "agent", id: this.agent.id, name: this.agent.name },
+            patch: { statusId: started.id },
+            createdAt: this.now,
+          });
+        }
+        row.leaseToken = body.leaseToken;
+        row.holder = {
+          agentId: this.agent.id,
+          agentName: this.agent.name,
+          expiresAt: this.now + ((body.ttlMinutes as number | undefined) ?? 15) * 60_000,
+          ...(body.runUrl === undefined ? {} : { runUrl: body.runUrl }),
+        };
+        return {
+          issue: row.issue,
+          branchName: this.branch(row),
+          lease: { id: `lease-${row.issue.id}`, issueId: row.issue.id, rev: 1, holder: row.holder },
+        };
+      }
+      case "leases.renew":
+      case "leases.release": {
+        const row = this.row(body.key);
+        if (row.leaseToken !== body.leaseToken || row.holder === null) {
+          throw this.error(403, "FORBIDDEN", "This lease token does not hold the lease.", {
+            reason: "lease",
+          });
+        }
+        if (route === "leases.renew") {
+          row.holder.expiresAt =
+            this.now + ((body.ttlMinutes as number | undefined) ?? 15) * 60_000;
+        } else {
+          row.holder = null;
+          row.leaseToken = null;
+        }
+        return {
+          lease: { id: `lease-${row.issue.id}`, issueId: row.issue.id, rev: 2, holder: row.holder },
+        };
+      }
+      case "comments.list": {
+        return { comments: this.row(body.key).comments };
+      }
+      case "comments.create": {
+        const row = this.row(body.key);
+        this.now += 1_000;
+        const id = `c-${++this.seq}`;
+        row.comments.push({
+          id,
+          rootId: row.issue.id,
+          body: body.body,
+          author: { kind: "agent", id: this.agent.id },
+          createdAt: this.now,
+          ...(body.parentCommentId === undefined ? {} : { parentCommentId: body.parentCommentId }),
+        });
+        return { commentId: id };
+      }
+      case "drafts.publish": {
+        if (!this.changesets.has(body.changesetId))
+          throw this.error(404, "NOT_FOUND", "No such changeset.");
+        this.changesets.delete(body.changesetId);
+        return { published: true, changesetId: body.changesetId };
+      }
+      case "docs.list": {
+        const all = [...this.docs.values()].map((row) => row.doc);
+        const docs =
+          body.teamKey === undefined
+            ? all
+            : (this.teamCheck(body.teamKey), all.filter((d) => d.scopeKey === "team:team-core"));
+        return { docs, nextCursor: null };
+      }
+      case "docs.get": {
+        const row = this.docRow(body.key);
+        return { doc: row.doc, bodyRev: row.bodyRev, content: row.content, links: [] };
+      }
+      case "docs.create": {
+        const publishes = this.scopes.includes("publish");
+        const key = this.addDoc({
+          title: body.title,
+          scopeKey: publishes && body.teamKey !== undefined ? "team:team-core" : "user:member-ana",
+        });
+        const row = this.docRow(key);
+        if (body.tags !== undefined) row.doc.tags = body.tags;
+        if (body.body !== undefined) row.content = body.body.content;
+        return {
+          draft: !publishes,
+          docId: row.doc.id,
+          number: row.doc.number,
+          key,
+          bodyRev: row.bodyRev,
+        };
+      }
+      case "docs.update": {
+        const row = this.docRow(body.key);
+        if (body.body !== undefined) {
+          if (body.body.baseBodyRev !== row.bodyRev) {
+            throw this.error(409, "CONFLICT", "The body changed since you read it.", {
+              currentRev: row.bodyRev,
+            });
+          }
+          row.content = body.body.content;
+          row.bodyRev += 1;
+        }
+        Object.assign(row.doc, body.patch ?? {});
+        row.doc.rev += 1;
+        return { rev: row.doc.rev, ...(body.body === undefined ? {} : { bodyRev: row.bodyRev }) };
+      }
+      case "docs.publish": {
+        const row = this.docRow(body.key);
+        row.doc.scopeKey = "team:team-core";
+        row.doc.teamKey = "CORE";
+        row.doc.rev += 1;
+        return { rev: row.doc.rev, otEpoch: 0 };
+      }
+      default:
+        throw this.error(404, "NOT_FOUND", `The fake server has no ${route}.`);
+    }
+  }
+}
