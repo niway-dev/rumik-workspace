@@ -17,6 +17,7 @@
     "@rumik/markdown": "workspace:*",
     "@tiptap/core": "catalog:",
     "@tiptap/pm": "catalog:",
+    "aws4fetch": "1.0.20",
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "catalog:",
