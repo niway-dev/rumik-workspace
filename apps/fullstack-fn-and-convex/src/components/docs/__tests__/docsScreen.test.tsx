@@ -912,7 +912,7 @@ describe("DocsScreen: images", () => {
     h.convexQueries["docs:getDoc"] = () => docView("view");
     renderScreen(await seeded());
     await body();
-    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
   });
 });
 

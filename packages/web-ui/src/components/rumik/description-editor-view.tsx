@@ -58,13 +58,14 @@ import {
 } from "./docs/editor-tag-decorations";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
+import { fileBlockView } from "./file-block-view";
 import {
   attachmentImageView,
   createImageUploadExtension,
   docImageView,
-  ImageFileButton,
+  AttachFileButton,
   ImageUrlsProvider,
-  uploadImages,
+  uploadFiles,
   useDescriptionImages,
   type DescriptionImages,
   type ImageController,
@@ -393,9 +394,12 @@ export type DescriptionEditorViewProps = {
  * Without image support an `attachment:` image still shows its placeholder and an `https:` one a
  * link, so a document's `<img>` never makes the webview fetch a third-party host.
  */
-const linkImageExtensions = createEditorExtensions({ imageView: attachmentImageView });
+const linkImageExtensions = createEditorExtensions({
+  imageView: attachmentImageView,
+  fileBlockView,
+});
 /** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
-const pageImageExtensions = createEditorExtensions({ imageView: docImageView });
+const pageImageExtensions = createEditorExtensions({ imageView: docImageView, fileBlockView });
 
 /**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
@@ -520,7 +524,7 @@ export function DescriptionEditorView({
       images === undefined
         ? [...linkImageExtensions, CodeBlockSnippet]
         : [
-            ...createEditorExtensions({ imageView: attachmentImageView }),
+            ...createEditorExtensions({ imageView: attachmentImageView, fileBlockView }),
             CodeBlockSnippet,
             createImageUploadExtension(() => controllerRef.current),
           ],
@@ -533,7 +537,7 @@ export function DescriptionEditorView({
       images === undefined
         ? pageImageExtensions
         : [
-            ...createEditorExtensions({ imageView: docImageView }),
+            ...createEditorExtensions({ imageView: docImageView, fileBlockView }),
             createImageUploadExtension(() => controllerRef.current),
           ],
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
@@ -1432,13 +1436,13 @@ export function DescriptionEditorView({
   const imageTools =
     images === undefined || readOnly ? null : (
       <div {...stylex.props(styles.tools)}>
-        <ImageFileButton
+        <AttachFileButton
           disabled={!ready}
           refusal={images.unavailable}
           onRefused={images.notify}
           onFiles={(files) => {
             if (editor === null) return;
-            void uploadImages(editor, controller, files, editor.state.selection.to);
+            void uploadFiles(editor, controller, files, editor.state.selection.to);
           }}
         />
       </div>

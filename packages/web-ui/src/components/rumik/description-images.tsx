@@ -1,6 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Paperclip } from "lucide-react";
 import {
@@ -12,32 +13,56 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { attachmentIdOf, attachmentSrc } from "@rumik/markdown";
+import { FILE_BLOCK_NAME, attachmentIdOf, attachmentSrc } from "@rumik/markdown";
 import { Button } from "../ui/button";
 
 /** The image types the server accepts (it checks the bytes; this only filters what is offered). */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export const IMAGE_ACCEPT = IMAGE_TYPES.join(",");
+/** The video and document types a `fileBlock` holds. */
+export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
+export const PDF_TYPE = "application/pdf";
+/** Everything the server accepts: images, MP4, MOV, WebM and PDF. */
+export const ATTACHMENT_TYPES = [...IMAGE_TYPES, ...VIDEO_TYPES, PDF_TYPE] as const;
+export const ATTACHMENT_ACCEPT = ATTACHMENT_TYPES.join(",");
+const MiB = 1024 * 1024;
 /** The server's limit per image; checked here first so a big file is refused before it is sent. */
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * MiB;
+/**
+ * The most a video may be on any store. A Convex-stored video is capped lower (20 MiB); only the
+ * server knows the store, so it refuses the rest with its own message.
+ */
+export const MAX_VIDEO_BYTES = 100 * MiB;
+export const MAX_PDF_BYTES = 20 * MiB;
+
+/** What the view needs of an attachment's row next to its URL (`attachments.resolveUrls`). */
+export type AttachmentFileInfo = { contentType: string; size: number; fileName?: string };
 
 /**
- * What a description editor needs to hold images. The app supplies the Convex calls; the editor
- * owns the placeholder, the node view and the file handling.
+ * What a description editor needs to hold images and files. The app supplies the Convex calls; the
+ * editor owns the placeholder, the node views and the file handling.
  */
 export type DescriptionImages = {
   /**
-   * Why an image cannot be added right now (offline, a private draft), or `null`. A paste, a drop
+   * Why a file cannot be added right now (offline, a private draft), or `null`. A paste, a drop
    * or the attach button shows it as a notice and adds nothing; text editing goes on.
    */
   unavailable: string | null;
   /**
-   * Uploads one image and resolves to its attachment id. A failure throws an `Error` whose message
-   * is fit for the member (the editor shows it as a notice).
+   * Uploads one file and resolves to its attachment id. `onProgress` is called with the share of
+   * the bytes sent, from 0 to 1. A failure throws an `Error` whose message is fit for the member
+   * (the editor shows it as a notice).
    */
-  upload(file: File): Promise<string>;
-  /** The signed URL of each attached image (`attachments.resolveUrls`); `undefined` while loading. */
+  upload(file: File, onProgress?: (fraction: number) => void): Promise<string>;
+  /** The signed URL of each attached file (`attachments.resolveUrls`); `undefined` while loading. */
   urls: Record<string, string> | undefined;
+  /** The type, size and name of each file in `urls`; a file block picks its player from it. */
+  files?: Record<string, AttachmentFileInfo> | undefined;
+  /**
+   * True while the device cannot reach the server: a file block then says it "Needs a connection"
+   * instead of "Loading…", since no URL will arrive.
+   */
+  offline?: boolean;
   /** Shows the member a one-line notice (a refusal or a failed upload). */
   notify(message: string): void;
 };
@@ -48,9 +73,9 @@ export type DescriptionImages = {
  */
 export type ImageController = {
   unavailable(): string | null;
-  upload(file: File): Promise<string>;
+  upload(file: File, onProgress?: (fraction: number) => void): Promise<string>;
   notify(message: string): void;
-  /** An image node was inserted: the host may save. */
+  /** An image or file node was inserted: the host may save. */
   inserted(): void;
   /** `+n` as `n` uploads start, `-1` as each one ends: overlapping batches add up. */
   busy(delta: number): void;
@@ -58,51 +83,96 @@ export type ImageController = {
   knows(attachmentId: string): boolean;
 };
 
-type UrlResolver = { urlFor(attachmentId: string): string | undefined };
-const NO_URLS: UrlResolver = { urlFor: () => undefined };
-const ImageUrlsContext = createContext<UrlResolver>(NO_URLS);
+/** Where a node view finds the URL and the row facts of an attachment. */
+export type UrlResolver = {
+  urlFor(attachmentId: string): string | undefined;
+  fileFor(attachmentId: string): AttachmentFileInfo | undefined;
+  /** No URL will arrive: the device is offline, or this editor has no upload pipeline at all. */
+  offline: boolean;
+  /** The URLs have not arrived yet (and the device is online). */
+  loading: boolean;
+};
+const NO_URLS: UrlResolver = {
+  urlFor: () => undefined,
+  fileFor: () => undefined,
+  offline: true,
+  loading: false,
+};
+export const ImageUrlsContext = createContext<UrlResolver>(NO_URLS);
 
 export type ImageType = (typeof IMAGE_TYPES)[number];
+export type AttachmentType = (typeof ATTACHMENT_TYPES)[number];
 
-const TYPE_REFUSAL = "Only PNG, JPEG, GIF and WebP images can be added.";
+const TYPE_REFUSAL =
+  "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM videos, and PDFs can be added.";
 
 // Legacy names some platforms still report for the same formats.
-const TYPE_ALIASES: Record<string, ImageType> = {
+const TYPE_ALIASES: Record<string, AttachmentType> = {
   "image/x-png": "image/png",
   "image/pjpeg": "image/jpeg",
+  "video/x-m4v": "video/mp4",
+  "video/x-quicktime": "video/quicktime",
+  "application/x-pdf": "application/pdf",
 };
 
-const EXTENSION_TYPES: Record<string, ImageType> = {
+const EXTENSION_TYPES: Record<string, AttachmentType> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  pdf: "application/pdf",
 };
 
 /**
- * The image type of a picked, dropped or pasted file, or `null` when it is not one of the four.
+ * The attachment type of a picked, dropped or pasted file, or `null` when it is none of the eight.
  * A webview can hand over a file with an empty `type` (or the generic `application/octet-stream`),
  * so then the extension decides. The server checks the bytes either way.
  */
-export function imageTypeOf(file: File): ImageType | null {
+export function attachmentTypeOf(file: File): AttachmentType | null {
   const declared = TYPE_ALIASES[file.type] ?? file.type;
-  if ((IMAGE_TYPES as readonly string[]).includes(declared)) return declared as ImageType;
+  if ((ATTACHMENT_TYPES as readonly string[]).includes(declared)) return declared as AttachmentType;
   if (declared !== "" && declared !== "application/octet-stream") return null;
-  const dot = file.name.lastIndexOf(".");
+  return attachmentTypeOfName(file.name);
+}
+
+/** The attachment type a file name's extension says, or `null`. */
+export function attachmentTypeOfName(name: string): AttachmentType | null {
+  const dot = name.lastIndexOf(".");
   if (dot < 0) return null;
-  return EXTENSION_TYPES[file.name.slice(dot + 1).toLowerCase()] ?? null;
+  return EXTENSION_TYPES[name.slice(dot + 1).toLowerCase()] ?? null;
 }
 
-/** The refusal shown for a file that is not one of the four image types or is over the limit. */
-export function checkImageFile(file: File): string | null {
-  if (imageTypeOf(file) === null) return TYPE_REFUSAL;
-  if (file.size > MAX_IMAGE_BYTES) return "An image is at most 10 MB.";
-  return null;
+/** True for the four image types: an image goes in the text, any other file is a block. */
+export const isImageType = (type: string): boolean =>
+  (IMAGE_TYPES as readonly string[]).includes(type);
+
+/** The image type of a file, or `null` when it is not one of the four. */
+export function imageTypeOf(file: File): ImageType | null {
+  const type = attachmentTypeOf(file);
+  return type !== null && isImageType(type) ? (type as ImageType) : null;
 }
 
-/** What `generateUploadUrl` is told: the file's size and type, and its SHA-256 (base64). */
-export type UploadDeclaration = { size: number; contentType: string; sha256: string };
+/** The refusal shown for a file of another type or over the limit of its kind. */
+export function checkAttachmentFile(file: File): string | null {
+  const type = attachmentTypeOf(file);
+  if (type === null) return TYPE_REFUSAL;
+  if (isImageType(type)) return file.size > MAX_IMAGE_BYTES ? "An image is at most 10 MB." : null;
+  if (type === PDF_TYPE) return file.size > MAX_PDF_BYTES ? "A PDF is at most 20 MB." : null;
+  return file.size > MAX_VIDEO_BYTES ? "A video is at most 100 MB." : null;
+}
+
+/** What `generateUploadUrl` is told: the file's type, size, SHA-256 (base64) and name. */
+export type UploadDeclaration = {
+  size: number;
+  contentType: string;
+  sha256: string;
+  fileName?: string;
+};
 
 /**
  * How to send the bytes: a one-time POST on Convex, a signed PUT on R2. Both name the `pending`
@@ -118,28 +188,37 @@ export type UploadStart =
  */
 export type UploadRef = { attachmentId: string; storageId?: string };
 
+const startsWith = (bytes: Uint8Array, signature: readonly number[], offset = 0): boolean =>
+  signature.every((byte, i) => bytes[offset + i] === byte);
+
 /**
- * The image type the first bytes show, or `null`. The server decides the type the same way, so
- * a PNG saved as `photo.jpg` (the browser reports `image/jpeg`) is declared as the PNG it is.
+ * The attachment type the first bytes show, or `null`. The server decides the type the same way,
+ * so a PNG saved as `photo.jpg` (the browser reports `image/jpeg`) is declared as the PNG it is.
+ * A video is told by its `ftyp` box (MP4 or MOV) or its EBML header (WebM); the server tells the
+ * brands (a HEIC picture is an `ftyp` file too) and refuses what is not video.
  */
-export function sniffImageType(bytes: Uint8Array): (typeof IMAGE_TYPES)[number] | null {
-  const at = (i: number) => bytes[i] ?? -1;
-  if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return "image/png";
-  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
-  if (at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x38) return "image/gif";
+export function sniffAttachmentType(bytes: Uint8Array): AttachmentType | null {
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) return "image/png";
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) return "image/gif";
   if (
-    at(0) === 0x52 &&
-    at(1) === 0x49 &&
-    at(2) === 0x46 &&
-    at(3) === 0x46 &&
-    at(8) === 0x57 &&
-    at(9) === 0x45 &&
-    at(10) === 0x42 &&
-    at(11) === 0x50
+    startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)
   ) {
     return "image/webp";
   }
+  if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) return PDF_TYPE;
+  if (startsWith(bytes, [0x66, 0x74, 0x79, 0x70], 4)) {
+    return startsWith(bytes, [0x71, 0x74, 0x20, 0x20], 8) ? "video/quicktime" : "video/mp4";
+  }
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return "video/webm";
   return null;
+}
+
+/** The image type the first bytes show, or `null`. */
+export function sniffImageType(bytes: Uint8Array): ImageType | null {
+  const type = sniffAttachmentType(bytes);
+  return type !== null && isImageType(type) ? (type as ImageType) : null;
 }
 
 /** The base64 SHA-256 of the bytes of a file, which R2 verifies on write. */
@@ -158,57 +237,84 @@ export class ImageUploadError extends Error {
   override name = "ImageUploadError";
 }
 
+type SendResult = { ok: boolean; json(): Promise<unknown> };
+
 /**
- * Uploads one image in the server's three steps: declare it and get a ticket, send the bytes,
- * `finalize`. Resolves to the attachment id. The app passes its own Convex calls; both may throw.
+ * Sends the bytes. `fetch` cannot report how much of a body left, so with a progress callback (and
+ * an `XMLHttpRequest`) the send goes through one; every failure rejects.
  */
-export async function uploadImageFile(
+function sendBytes(
+  method: "POST" | "PUT",
+  url: string,
+  headers: Record<string, string>,
+  file: File,
+  onProgress: ((fraction: number) => void) | undefined,
+): Promise<SendResult> {
+  if (onProgress === undefined || typeof XMLHttpRequest === "undefined") {
+    return fetch(url, { method, headers, body: file });
+  }
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method, url);
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    request.onerror = () => reject(new Error("network"));
+    request.onabort = () => reject(new Error("aborted"));
+    request.onload = () =>
+      resolve({
+        ok: request.status >= 200 && request.status < 300,
+        json: () => Promise.resolve(JSON.parse(request.responseText) as unknown),
+      });
+    request.send(file);
+  });
+}
+
+/**
+ * Uploads one file in the server's three steps: declare it and get a ticket, send the bytes,
+ * `finalize`. Resolves to the attachment id. The app passes its own Convex calls; both may throw.
+ * `onProgress` gets the share of the bytes sent, from 0 to 1.
+ */
+export async function uploadAttachmentFile(
   file: File,
   io: {
     generateUploadUrl(declared: UploadDeclaration): Promise<UploadStart>;
     finalize(ref: UploadRef): Promise<{ attachmentId: string }>;
   },
+  onProgress?: (fraction: number) => void,
 ): Promise<string> {
-  const type = imageTypeOf(file);
-  const refusal = checkImageFile(file);
+  const type = attachmentTypeOf(file);
+  const refusal = checkAttachmentFile(file);
   if (type === null || refusal !== null) throw new ImageUploadError(refusal ?? TYPE_REFUSAL);
   const buffer = await file.arrayBuffer();
+  const contentType =
+    sniffAttachmentType(new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength))) ?? type;
   const start = await io.generateUploadUrl({
     size: file.size,
-    contentType: sniffImageType(new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength))) ?? type,
+    contentType,
     sha256: await sha256Base64(buffer),
+    ...(file.name === "" ? {} : { fileName: file.name }),
   });
-  const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
+  const failed = () => new ImageUploadError("The file could not be uploaded. Try again.");
   // A failed send leaves the reserved row and its quota until garbage collection; `finalize` with
   // no file answers `missing` and releases both at once.
   const release = () => io.finalize({ attachmentId: start.attachmentId }).catch(() => undefined);
-  if (start.store === "r2") {
-    const response = await fetch(start.url, {
-      method: "PUT",
-      headers: start.headers,
-      body: file,
-    }).catch(async () => {
-      await release();
-      throw failed();
-    });
-    if (!response.ok) {
-      await release();
-      throw failed();
-    }
-    return (await io.finalize({ attachmentId: start.attachmentId })).attachmentId;
-  }
-  const response = await fetch(start.uploadUrl, {
-    method: "POST",
-    // The type the bytes are, even when the file arrived without one.
-    headers: { "Content-Type": type },
-    body: file,
-  }).catch(async () => {
+  const send =
+    start.store === "r2"
+      ? sendBytes("PUT", start.url, start.headers, file, onProgress)
+      : // The type the bytes are, even when the file arrived without one.
+        sendBytes("POST", start.uploadUrl, { "Content-Type": contentType }, file, onProgress);
+  const response = await send.catch(async () => {
     await release();
     throw failed();
   });
   if (!response.ok) {
     await release();
     throw failed();
+  }
+  if (start.store === "r2") {
+    return (await io.finalize({ attachmentId: start.attachmentId })).attachmentId;
   }
   const { storageId } = (await response.json().catch(() => ({}))) as { storageId?: unknown };
   if (typeof storageId !== "string") {
@@ -245,7 +351,8 @@ export function useDescriptionImages(
   imagesRef.current = images;
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
-  const [locals, setLocals] = useState<Record<string, string>>({});
+  type Local = { url: string; info: AttachmentFileInfo };
+  const [locals, setLocals] = useState<Record<string, Local>>({});
   const localsRef = useRef(locals);
   const running = useRef(0);
   const urlsRef = useRef<Record<string, string> | undefined>(undefined);
@@ -255,7 +362,7 @@ export function useDescriptionImages(
     mounted.current = true;
     return () => {
       mounted.current = false;
-      for (const url of Object.values(localsRef.current)) URL.revokeObjectURL?.(url);
+      for (const { url } of Object.values(localsRef.current)) URL.revokeObjectURL?.(url);
       // The uploads still running report to nobody: the host's busy flag must not stay set.
       if (running.current > 0) hooksRef.current.onBusyChange?.(false);
       running.current = 0;
@@ -266,7 +373,7 @@ export function useDescriptionImages(
     () => ({
       unavailable: () =>
         imagesRef.current === undefined
-          ? "Images are not available here."
+          ? "Files are not available here."
           : imagesRef.current.unavailable,
       notify: (message) => imagesRef.current?.notify(message),
       inserted: () => hooksRef.current.onInserted?.(),
@@ -277,14 +384,19 @@ export function useDescriptionImages(
         if (was !== running.current > 0) hooksRef.current.onBusyChange?.(running.current > 0);
       },
       knows: (id) => localsRef.current[id] !== undefined || urlsRef.current?.[id] !== undefined,
-      upload: async (file) => {
+      upload: async (file, onProgress) => {
         const current = imagesRef.current;
-        if (current === undefined) throw new Error("Images are not available here.");
-        const id = await current.upload(file);
+        if (current === undefined) throw new Error("Files are not available here.");
+        const id = await current.upload(file, onProgress);
         // A preview made after the editor left would never be revoked.
         if (mounted.current && typeof URL.createObjectURL === "function") {
           const url = URL.createObjectURL(file);
-          localsRef.current = { ...localsRef.current, [id]: url };
+          const info = {
+            contentType: attachmentTypeOf(file) ?? file.type,
+            size: file.size,
+            ...(file.name === "" ? {} : { fileName: file.name }),
+          };
+          localsRef.current = { ...localsRef.current, [id]: { url, info } };
           setLocals(localsRef.current);
         }
         return id;
@@ -294,10 +406,17 @@ export function useDescriptionImages(
   );
 
   const urls = images?.urls;
+  const files = images?.files;
+  const offline = images === undefined || images.offline === true;
   urlsRef.current = urls;
   const resolver = useMemo<UrlResolver>(
-    () => ({ urlFor: (id) => locals[id] ?? urls?.[id] }),
-    [locals, urls],
+    () => ({
+      urlFor: (id) => locals[id]?.url ?? urls?.[id],
+      fileFor: (id) => locals[id]?.info ?? files?.[id],
+      offline,
+      loading: !offline && urls === undefined,
+    }),
+    [locals, urls, files, offline],
   );
   return { controller, resolver };
 }
@@ -382,17 +501,33 @@ export const docImageView = ReactNodeViewRenderer(
   { as: "span" },
 );
 
-type Placeholder = { id: string; label: string };
+type Placeholder = { id: string; label: string; block: boolean };
 type UploadMeta = { add?: { pos: number } & Placeholder; remove?: string };
 const uploadKey = new PluginKey<DecorationSet>("rumikImageUpload");
 
-function placeholderElement(label: string): HTMLElement {
-  const element = document.createElement("span");
-  element.className = "rumik-md-upload";
+// The placeholder elements by upload id, so the progress of a send can reach its element without a
+// transaction per event.
+const placeholders = new Map<string, HTMLElement>();
+
+function placeholderElement({ id, label, block }: Placeholder): HTMLElement {
+  const element = document.createElement(block ? "div" : "span");
+  element.className = block ? "rumik-md-upload rumik-md-upload--block" : "rumik-md-upload";
   element.contentEditable = "false";
   element.setAttribute("role", "status");
+  element.dataset.uploadLabel = label;
   element.textContent = `Uploading ${label}…`;
+  placeholders.set(id, element);
   return element;
+}
+
+/** Shows how much of an upload has been sent in its placeholder, as a percentage. */
+function showProgress(id: string, fraction: number) {
+  const element = placeholders.get(id);
+  if (element === undefined) return;
+  const percent = Math.min(100, Math.max(0, Math.round(fraction * 100)));
+  element.textContent = `Uploading ${element.dataset.uploadLabel ?? "file"}… ${percent}%`;
+  element.style.setProperty("--upload-progress", `${percent}%`);
+  element.setAttribute("aria-valuenow", String(percent));
 }
 
 function findPlaceholder(editor: Editor, id: string): number | null {
@@ -401,21 +536,37 @@ function findPlaceholder(editor: Editor, id: string): number | null {
   return found === undefined ? null : found.from;
 }
 
-// An image by its declared type, or by its name when the webview left the type empty. A file that
-// is neither (a PDF, say) is ignored, as before.
-const imageFilesOf = (files: FileList | null | undefined): File[] =>
+// A supported attachment by its declared type, or by its name when the webview left the type empty.
+// A file of any other type is ignored, as before.
+const attachmentFilesOf = (files: FileList | null | undefined): File[] =>
   Array.from(files ?? []).filter(
-    (file) => file.type.startsWith("image/") || imageTypeOf(file) !== null,
+    (file) => file.type.startsWith("image/") || attachmentTypeOf(file) !== null,
   );
+
+/**
+ * The block boundary a file block lands on for a drop or a paste at `pos`: a `fileBlock` is a
+ * top-level block (the Markdown dialect only reads `[name](attachment:<id>)` alone in a paragraph
+ * of the body as one), so a position inside any block moves to the nearer edge of the top-level
+ * block that holds it.
+ */
+export function blockBoundary(doc: ProseMirrorNode, pos: number): number {
+  const at = Math.min(Math.max(pos, 0), doc.content.size);
+  const $pos = doc.resolve(at);
+  if ($pos.depth === 0) return at;
+  const start = $pos.before(1);
+  const end = $pos.after(1);
+  return at - start <= end - at ? start : end;
+}
 
 let nextUpload = 0;
 
 /**
- * Uploads `files` in order, one placeholder at a time, and inserts each image where its placeholder
- * stands (the text may have moved meanwhile). A refusal or a failed file is shown as a notice and
- * the rest go on. Nothing is inserted for a placeholder the member deleted.
+ * Uploads `files` in order, one placeholder at a time, and inserts each where its placeholder stands
+ * (the text may have moved meanwhile): an image in the text, any other file as a block at the
+ * nearest block boundary. A refusal or a failed file is shown as a notice and the rest go on.
+ * Nothing is inserted for a placeholder the member deleted.
  */
-export async function uploadImages(
+export async function uploadFiles(
   editor: Editor,
   controller: ImageController,
   files: File[],
@@ -438,29 +589,44 @@ export async function uploadImages(
       continue;
     }
     const id = `upload-${(nextUpload += 1)}`;
-    const invalid = checkImageFile(file);
+    const invalid = checkAttachmentFile(file);
+    const type = attachmentTypeOf(file);
+    const block = type !== null && !isImageType(type);
     if (invalid !== null) {
       controller.notify(invalid);
     } else {
       try {
         at = Math.min(at, editor.state.doc.content.size);
+        if (block) at = blockBoundary(editor.state.doc, at);
         editor.view.dispatch(
           editor.state.tr.setMeta(uploadKey, {
-            add: { id, label: file.name || "image", pos: at },
+            add: { id, label: file.name || (block ? "file" : "image"), pos: at, block },
           } satisfies UploadMeta),
         );
-        const attachmentId = await controller.upload(file);
+        const attachmentId = await controller.upload(file, (fraction) =>
+          showProgress(id, fraction),
+        );
         const where = findPlaceholder(editor, id);
         if (where !== null && !editor.isDestroyed) {
-          const alt = (file.name || "image").replace(/\.[^.]+$/, "").slice(0, 100);
           const { state } = editor;
-          const node = state.schema.nodes.image?.create({ src: attachmentSrc(attachmentId), alt });
+          const name = file.name || (block ? "file" : "image");
+          const node = block
+            ? state.schema.nodes[FILE_BLOCK_NAME]?.create({
+                src: attachmentSrc(attachmentId),
+                name,
+              })
+            : state.schema.nodes.image?.create({
+                src: attachmentSrc(attachmentId),
+                alt: name.replace(/\.[^.]+$/, "").slice(0, 100),
+              });
           if (node !== undefined) {
             const tr = state.tr.setMeta(uploadKey, { remove: id } satisfies UploadMeta);
-            tr.insert(where, node);
+            // The placeholder's edge may have become the inside of a block (a paste in the text).
+            const target = block ? blockBoundary(tr.doc, where) : where;
+            tr.insert(target, node);
             editor.view.dispatch(tr);
             // The next file goes after this one, even where the insert had to open a paragraph.
-            at = tr.mapping.map(where, 1);
+            at = tr.mapping.map(target, 1);
             controller.inserted();
           }
         }
@@ -468,7 +634,7 @@ export async function uploadImages(
         controller.notify(
           error instanceof Error && error.message !== ""
             ? error.message
-            : "The image could not be uploaded. Try again.",
+            : "The file could not be uploaded. Try again.",
         );
       } finally {
         if (!editor.isDestroyed && findPlaceholder(editor, id) !== null) {
@@ -499,8 +665,101 @@ function stripUnsafeImages(html: string, knows: (attachmentId: string) => boolea
   return template.innerHTML;
 }
 
+type DropMeta = { at: number | null };
+const dropKey = new PluginKey<number | null>("rumikFileDrop");
+
+function dropIndicatorElement(): HTMLElement {
+  const element = document.createElement("div");
+  element.className = "rumik-file-drop";
+  element.contentEditable = "false";
+  element.setAttribute("aria-hidden", "true");
+  return element;
+}
+
 /**
- * Pasting or dropping image files uploads them. A paste that also carries text keeps the text (a
+ * The drop indicator for a file dragged in from the desktop. ProseMirror's own drop cursor snaps to
+ * block boundaries only for a drag that started in the editor; a file from outside would show it
+ * inside a line of text, though a video or a PDF lands between blocks. So this plugin draws a line
+ * at the boundary the file will land on (the same `blockBoundary` the drop uses) and marks the
+ * editor `data-file-drag`, which the stylesheet uses to hide the drop cursor for that drag (the
+ * drop cursor listens on the editor itself, so a plugin cannot stop it). A drag of images alone is
+ * left to the drop cursor: an image lands in the text.
+ */
+function createFileDropPlugin(getController: () => ImageController | null) {
+  const clear = (view: EditorView) => {
+    if (dropKey.getState(view.state) !== null) {
+      view.dispatch(view.state.tr.setMeta(dropKey, { at: null } satisfies DropMeta));
+    }
+  };
+  return new Plugin<number | null>({
+    key: dropKey,
+    state: {
+      init: () => null,
+      apply(tr, at) {
+        const meta = tr.getMeta(dropKey) as DropMeta | undefined;
+        if (meta !== undefined) return meta.at;
+        return tr.docChanged ? null : at;
+      },
+    },
+    props: {
+      attributes(state) {
+        return dropKey.getState(state) === null ? {} : { "data-file-drag": "" };
+      },
+      decorations(state) {
+        const at = dropKey.getState(state);
+        return at === null || at === undefined
+          ? null
+          : DecorationSet.create(state.doc, [
+              Decoration.widget(at, dropIndicatorElement, { key: "rumik-file-drop", side: -1 }),
+            ]);
+      },
+      handleDOMEvents: {
+        dragover(view, event) {
+          const transfer = event.dataTransfer;
+          if (
+            getController() === null ||
+            !view.editable ||
+            view.dragging !== null ||
+            transfer === null ||
+            !Array.from(transfer.types).includes("Files")
+          ) {
+            return false;
+          }
+          const items = Array.from(transfer.items ?? []).filter((item) => item.kind === "file");
+          if (items.length > 0 && items.every((item) => item.type.startsWith("image/"))) {
+            clear(view);
+            return false;
+          }
+          const where = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (where === null) return false;
+          event.preventDefault();
+          const at = blockBoundary(view.state.doc, where.pos);
+          if (dropKey.getState(view.state) !== at) {
+            view.dispatch(view.state.tr.setMeta(dropKey, { at } satisfies DropMeta));
+          }
+          return false;
+        },
+        dragleave(view, event) {
+          if (!(event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget))) {
+            clear(view);
+          }
+          return false;
+        },
+        drop(view) {
+          clear(view);
+          return false;
+        },
+        dragend(view) {
+          clear(view);
+          return false;
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Pasting or dropping files uploads them. A paste that also carries text keeps the text (a
  * spreadsheet copy brings a picture of its cells); `<img>` tags with sources an issue body refuses
  * are dropped from pasted HTML, so a saved description is never rejected for a stray `data:` image.
  */
@@ -510,6 +769,7 @@ export function createImageUploadExtension(getController: () => ImageController 
     addProseMirrorPlugins() {
       const editor = this.editor;
       return [
+        createFileDropPlugin(getController),
         new Plugin({
           key: uploadKey,
           state: {
@@ -518,12 +778,14 @@ export function createImageUploadExtension(getController: () => ImageController 
               let next = set.map(tr.mapping, tr.doc);
               const meta = tr.getMeta(uploadKey) as UploadMeta | undefined;
               if (meta?.add !== undefined) {
-                const { id, label, pos } = meta.add;
+                const { id, label, pos, block } = meta.add;
                 next = next.add(tr.doc, [
-                  Decoration.widget(pos, () => placeholderElement(label), {
+                  Decoration.widget(pos, () => placeholderElement({ id, label, block }), {
                     id,
                     label,
+                    block,
                     side: 1,
+                    destroy: () => placeholders.delete(id),
                   } as Placeholder),
                 ]);
               }
@@ -544,22 +806,22 @@ export function createImageUploadExtension(getController: () => ImageController 
               stripUnsafeImages(html, (id) => getController()?.knows(id) ?? false),
             handlePaste: (view, event) => {
               const controller = getController();
-              const files = imageFilesOf(event.clipboardData?.files);
+              const files = attachmentFilesOf(event.clipboardData?.files);
               if (controller === null || files.length === 0) return false;
               if ((event.clipboardData?.getData("text/plain") ?? "").trim() !== "") return false;
               event.preventDefault();
-              void uploadImages(editor, controller, files, view.state.selection.to);
+              void uploadFiles(editor, controller, files, view.state.selection.to);
               return true;
             },
             handleDrop: (view, event) => {
               const controller = getController();
-              const files = imageFilesOf(event.dataTransfer?.files);
+              const files = attachmentFilesOf(event.dataTransfer?.files);
               if (controller === null || files.length === 0) return false;
               event.preventDefault();
               const at =
                 view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ??
                 view.state.selection.to;
-              void uploadImages(editor, controller, files, at);
+              void uploadFiles(editor, controller, files, at);
               return true;
             },
           },
@@ -570,10 +832,10 @@ export function createImageUploadExtension(getController: () => ImageController 
 }
 
 /**
- * The attach button: opens the file picker filtered to the four image types and hands the chosen
- * files on. While `refusal` is set it shows that notice instead of opening the picker.
+ * The attach button: opens the file picker filtered to the types the server accepts (images, MP4,
+ * MOV, WebM, PDF) and hands the chosen files on. While `refusal` is set it shows that notice instead of opening the picker.
  */
-export function ImageFileButton({
+export function AttachFileButton({
   onFiles,
   refusal,
   onRefused,
@@ -591,9 +853,9 @@ export function ImageFileButton({
         ref={input}
         type="file"
         multiple
-        accept={IMAGE_ACCEPT}
+        accept={ATTACHMENT_ACCEPT}
         hidden
-        data-testid="image-file-input"
+        data-testid="attach-file-input"
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = "";
@@ -604,8 +866,8 @@ export function ImageFileButton({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Attach images"
-        title="Attach images"
+        aria-label="Attach files"
+        title="Attach files"
         {...(disabled === undefined ? {} : { disabled })}
         onClick={() => (refusal === null ? input.current?.click() : onRefused(refusal))}
       >

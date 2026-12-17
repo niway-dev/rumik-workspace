@@ -938,15 +938,18 @@ function DocEditor({
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
   // Images are a live call (an upload, a signed URL): offline the page says so and shows alt text.
   const uploadImage = useDocImageUpload(workspaceId);
-  const imageUrls = useDocImageUrls(workspaceId, doc.id, !online);
+  const resolvedFiles = useDocImageUrls(workspaceId, doc.id, !online);
   const images = useMemo(
     () => ({
       unavailable: online ? null : "You're offline. Images need a connection.",
-      upload: (file: File) => uploadImage(file, doc.id),
-      urls: imageUrls,
+      upload: (file: File, onProgress?: (fraction: number) => void) =>
+        uploadImage(file, doc.id, onProgress),
+      urls: resolvedFiles?.urls,
+      files: resolvedFiles?.files,
+      offline: !online,
       notify: (text: string) => setMessage(text),
     }),
-    [online, uploadImage, doc.id, imageUrls],
+    [online, uploadImage, doc.id, resolvedFiles],
   );
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.

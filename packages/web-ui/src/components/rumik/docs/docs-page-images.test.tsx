@@ -114,7 +114,9 @@ describe("images on a Docs page", () => {
     const images = makeImages();
     const { editor } = await mount({ images });
 
-    fireEvent.change(screen.getByTestId("image-file-input"), { target: { files: [png("a.png")] } });
+    fireEvent.change(screen.getByTestId("attach-file-input"), {
+      target: { files: [png("a.png")] },
+    });
 
     await waitFor(() => expect(pictureIn(editor)).not.toBeNull());
     expect(images.upload).toHaveBeenCalledTimes(1);
@@ -131,7 +133,7 @@ describe("images on a Docs page", () => {
     expect(pictureIn(editor)).toBeNull();
     expect(screen.queryByText(/^Uploading/)).not.toBeInTheDocument();
     // The attach button gives the same notice instead of opening the picker.
-    fireEvent.click(screen.getByRole("button", { name: "Attach images" }));
+    fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
     expect(images.notify).toHaveBeenCalledTimes(2);
 
     // Text editing goes on: a text paste still reaches the page.
@@ -165,7 +167,7 @@ describe("images on a Docs page", () => {
       images: makeImages({ urls: { a1: url } }),
     });
     await waitFor(() => expect(pictureIn(editor)).toHaveAttribute("src", url));
-    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
     // A reader's paste uploads nothing.
     pasteFiles(editor, [png()]);
     expect(screen.queryByText(/^Uploading/)).not.toBeInTheDocument();
@@ -183,7 +185,7 @@ describe("images on a Docs page", () => {
 
   it("without images the page has no attach button and the hint is unchanged", async () => {
     await mount();
-    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
     expect(await screen.findByTestId("empty-page-hint")).toHaveTextContent(
       /^Type \/ for commands$/,
     );
