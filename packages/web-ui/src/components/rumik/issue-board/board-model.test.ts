@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyPendingMoves,
   autoScrollDelta,
   columnAt,
   dropIndexAt,
+  isMoveSettled,
   moveLift,
   nextFocus,
   patchOf,
@@ -11,6 +13,7 @@ import {
   startLift,
   type BoardCardItem,
   type BoardColumnData,
+  type BoardMove,
 } from "./board-model";
 
 const card = (id: string, statusId: string, sortKey: string): BoardCardItem => ({
@@ -169,5 +172,127 @@ describe("announcements", () => {
     expect(slotText(columns(), { ...lift, statusId: "done", index: 0 }, false, "Moved to")).toBe(
       "Moved to Done.",
     );
+  });
+});
+
+describe("pending moves", () => {
+  const moveOf = (id: string, statusId: string, over: Partial<BoardMove> = {}): BoardMove => {
+    const item = columns()
+      .flatMap((column) => column.items)
+      .find((candidate) => candidate.id === id)!;
+    return { item, fromStatusId: item.statusId, statusId, position: 1, total: 1, ...over };
+  };
+  const ids = (cols: BoardColumnData[], status: string) =>
+    cols.find((column) => column.status.id === status)!.items.map((item) => item.id);
+
+  it("returns the same array when nothing is pending", () => {
+    const cols = columns();
+    expect(applyPendingMoves(cols, new Map(), true)).toBe(cols);
+  });
+
+  it("puts the card in its new column by rank in manual order", () => {
+    const move = moveOf("a", "todo", { sortKey: "a0V" });
+    const result = applyPendingMoves(columns(), new Map([["a", move]]), true);
+    expect(ids(result, "backlog")).toEqual([]);
+    expect(ids(result, "todo")).toEqual(["b", "a", "c", "d"]);
+    const placed = result[1]!.items[1]!;
+    expect(placed).toMatchObject({ statusId: "todo", sortKey: "a0V" });
+  });
+
+  it("places a card at the top or the bottom of the column by its rank", () => {
+    const top = applyPendingMoves(
+      columns(),
+      new Map([["a", moveOf("a", "todo", { sortKey: "Zz" })]]),
+      true,
+    );
+    expect(ids(top, "todo")).toEqual(["a", "b", "c", "d"]);
+    const bottom = applyPendingMoves(
+      columns(),
+      new Map([["a", moveOf("a", "todo", { sortKey: "a3" })]]),
+      true,
+    );
+    expect(ids(bottom, "todo")).toEqual(["b", "c", "d", "a"]);
+  });
+
+  it("keeps draft creates, which have no rank, above the moved card", () => {
+    const cols = columns();
+    cols[1]!.items.unshift(card("x", "todo", ""));
+    const result = applyPendingMoves(
+      cols,
+      new Map([["a", moveOf("a", "todo", { sortKey: "Zz" })]]),
+      true,
+    );
+    expect(ids(result, "todo")).toEqual(["x", "a", "b", "c", "d"]);
+  });
+
+  it("reorders inside the same column", () => {
+    const move = moveOf("d", "todo", { sortKey: "a0V" });
+    const result = applyPendingMoves(columns(), new Map([["d", move]]), true);
+    expect(ids(result, "todo")).toEqual(["b", "d", "c"]);
+  });
+
+  it("uses the move's position in a sorted view, clamped to the column", () => {
+    const middle = applyPendingMoves(
+      columns(),
+      new Map([["a", moveOf("a", "todo", { position: 2 })]]),
+      false,
+    );
+    expect(ids(middle, "todo")).toEqual(["b", "a", "c", "d"]);
+    const far = applyPendingMoves(
+      columns(),
+      new Map([["a", moveOf("a", "todo", { position: 99 })]]),
+      false,
+    );
+    expect(ids(far, "todo")).toEqual(["b", "c", "d", "a"]);
+    expect(far[1]!.items.at(-1)!.sortKey).toBe("a0");
+  });
+
+  it("does not touch columns that are not involved", () => {
+    const cols = columns();
+    const result = applyPendingMoves(
+      cols,
+      new Map([["a", moveOf("a", "todo", { sortKey: "a0V" })]]),
+      true,
+    );
+    expect(result[2]).toBe(cols[2]);
+  });
+
+  it("skips a move the rows already show, so the card is never doubled", () => {
+    const cols = columns();
+    cols[1]!.items.splice(1, 0, card("a", "todo", "a0V"));
+    cols[0]!.items = [];
+    const move = moveOf("a", "todo", { sortKey: "a0V" });
+    expect(isMoveSettled(cols, move, true)).toBe(true);
+    expect(applyPendingMoves(cols, new Map([["a", move]]), true)).toBe(cols);
+  });
+
+  it("is not settled while the card is in the target column with another rank", () => {
+    const cols = columns();
+    const move = moveOf("b", "todo", { sortKey: "a1V" });
+    expect(isMoveSettled(cols, move, true)).toBe(false);
+    expect(isMoveSettled(cols, move, false)).toBe(true);
+  });
+
+  it("ignores a move whose card or column is gone", () => {
+    const cols = columns();
+    const gone = { ...moveOf("a", "todo", { sortKey: "a0V" }), item: card("zzz", "backlog", "a0") };
+    expect(applyPendingMoves(cols, new Map([["zzz", gone]]), true)).toBe(cols);
+    const noColumn = moveOf("a", "nowhere", { sortKey: "a0V" });
+    expect(applyPendingMoves(cols, new Map([["a", noColumn]]), true)).toBe(cols);
+  });
+
+  it("applies two pending moves in turn", () => {
+    const first = moveOf("a", "todo", { sortKey: "a0V" });
+    const second = moveOf("b", "done", { sortKey: "a0" });
+    const result = applyPendingMoves(
+      columns(),
+      new Map([
+        ["a", first],
+        ["b", second],
+      ]),
+      true,
+    );
+    expect(ids(result, "todo")).toEqual(["a", "c", "d"]);
+    expect(ids(result, "done")).toEqual(["b"]);
   });
 });

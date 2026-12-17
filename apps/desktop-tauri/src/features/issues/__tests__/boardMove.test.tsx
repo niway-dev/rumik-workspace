@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
@@ -52,6 +52,23 @@ describe("board drag and drop on the desktop", () => {
     // The card now reads from the target column.
     const doing = screen.getByRole("region", { name: "In Progress" });
     await waitFor(() => expect(within(doing).getByRole("group", { name: /RUM-8/ })).toBeVisible());
+  });
+
+  it("puts the card back in its column when the write fails, beside the error", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({ store: await seedStore() });
+    await openBoard(user);
+    vi.mocked(engine.write).mockRejectedValueOnce(new Error("ipc"));
+    await moveDocsRight(user);
+
+    expect(await screen.findByText("Could not move the issue. Try again.")).toBeInTheDocument();
+    // Well under the board's 5 s hold for a write that never lands: the rejection returns it.
+    const todo = screen.getByRole("region", { name: "Todo" });
+    await waitFor(() => expect(within(todo).getByRole("group", { name: /RUM-8/ })).toBeVisible(), {
+      timeout: 1000,
+    });
+    const doing = screen.getByRole("region", { name: "In Progress" });
+    expect(within(doing).queryByRole("group", { name: /RUM-8/ })).toBeNull();
   });
 
   it("shows a queued badge on the moved card while offline", async () => {

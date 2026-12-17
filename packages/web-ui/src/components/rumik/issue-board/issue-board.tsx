@@ -17,10 +17,12 @@ import { BoardColumn, InsertionLine } from "./board-column";
 import {
   DRAG_THRESHOLD,
   HELP_TEXT,
+  applyPendingMoves,
   autoScrollDelta,
   columnAt,
   droppedText,
   dropIndexAt,
+  isMoveSettled,
   labelOf,
   moveLift,
   nextFocus,
@@ -63,8 +65,14 @@ const styles = stylex.create({
   help: { color: v5.ink3 },
 });
 
+/** How long a finished drop is held on screen while the host's rows have yet to show it. */
+const PENDING_MOVE_TIMEOUT_MS = 5000;
+
 export type IssueBoardProps = {
-  /** One column per status, empty ones included; draft creates first, then the cards in view order. */
+  /**
+   * One column per status, empty ones included; draft creates first, then the cards in view order.
+   * The board lays a finished drop over these until they show it (see `pending` below).
+   */
   columns: BoardColumnData[];
   /**
    * `manual`: the column order is the cards' `sortKey`, so a drop picks a slot, draws the insertion
@@ -74,7 +82,11 @@ export type IssueBoardProps = {
   ordering: "manual" | "sorted";
   /** Why this card cannot move (read-only member, draft create, still syncing), or `null`. */
   moveBlock?: (item: BoardCardItem) => string | null;
-  /** Called once per move, after the lease confirm when the card is leased. */
+  /**
+   * Called once per move, after the lease confirm when the card is leased. It must reject when the
+   * move was not written (the board then puts the card back) and resolve once it was, even if the
+   * rows show it later: the board holds the drop on screen until they do, for at most 5 s.
+   */
   onMove(move: BoardMove): void | Promise<unknown>;
   /** A refusal the app can toast; the board also announces it. */
   onRefuse?: (reason: string) => void;
@@ -106,6 +118,18 @@ type Press = {
   started: boolean;
 };
 
+/** `pending` without the given moves; the same map when none of them is the card's current one. */
+function without(
+  pending: ReadonlyMap<string, BoardMove>,
+  moves: readonly BoardMove[],
+): ReadonlyMap<string, BoardMove> {
+  const mine = moves.filter((move) => pending.get(move.item.id) === move);
+  if (mine.length === 0) return pending;
+  const next = new Map(pending);
+  for (const move of mine) next.delete(move.item.id);
+  return next;
+}
+
 /**
  * The shared kanban board of web and desktop: a column per status, cards moved by the pointer
  * (pointer events, never the HTML5 drag API: Tauri's file-drop handler breaks that on Windows) or
@@ -113,9 +137,13 @@ type Press = {
  *
  * It decides nothing about writing: a finished drop reaches `onMove` as a `BoardMove`, and the
  * screen sends the one `updateIssue` patch.
+ *
+ * The rows reach `columns` through a local replica that applies a write a moment after the drop.
+ * Until then the board keeps the move in memory and renders it over `columns`, so the card lands
+ * in its slot at once instead of snapping back and jumping later.
  */
 export function IssueBoard({
-  columns,
+  columns: sourceColumns,
   ordering,
   moveBlock,
   onMove,
@@ -143,6 +171,15 @@ export function IssueBoard({
   const [menu, setMenu] = useState<{ item: BoardCardItem; x: number; y: number } | null>(null);
   const [confirm, setConfirm] = useState<BoardMove | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Finished drops the rows in `sourceColumns` do not show yet, by card id. A newer move of a card
+  // replaces its older one; an entry leaves when the rows show it, when its write fails, or after
+  // PENDING_MOVE_TIMEOUT_MS so a write that never lands cannot pin a card in a column it is not in.
+  const [pending, setPending] = useState<ReadonlyMap<string, BoardMove>>(() => new Map());
+  const pendingTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const columns = useMemo(
+    () => applyPendingMoves(sourceColumns, pending, manual),
+    [sourceColumns, pending, manual],
+  );
 
   // The handlers below outlive a render (window listeners), so they read the latest props here.
   const latest = useRef({ columns, manual, moveBlock, onMove, onRefuse });
@@ -153,6 +190,20 @@ export function IssueBoard({
   const suppressClick = useRef(false);
   const pendingFocus = useRef<string | null>(null);
   const keepFocus = useRef<{ id: string; until: number } | null>(null);
+
+  // The rows caught up: the card is where the move put it, so the overlay is not needed.
+  useEffect(() => {
+    if (pending.size === 0) return;
+    const settled = [...pending.values()].filter((move) =>
+      isMoveSettled(sourceColumns, move, manual),
+    );
+    if (settled.length > 0) setPending((now) => without(now, settled));
+  }, [sourceColumns, pending, manual]);
+
+  useEffect(() => {
+    const timers = pendingTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   const allItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
   const activeId =
@@ -208,10 +259,23 @@ export function IssueBoard({
     latest.current.onRefuse?.(reason);
   };
 
-  /** Sends the move and keeps focus on the card, which flashes once. */
+  /** Drops a pending move; one that a newer move of the same card replaced is left alone. */
+  const settle = (move: BoardMove) => setPending((now) => without(now, [move]));
+
+  /**
+   * Shows the move at once, sends it and keeps focus on the card, which flashes once. The screen's
+   * write lands in the replica a moment later, so the board holds the move as `pending` until its
+   * `columns` show it (or the write fails, or the timeout passes).
+   */
   const commit = async (move: BoardMove) => {
     const { columns: current, manual: isManual } = latest.current;
     const status = current.find((column) => column.status.id === move.statusId)?.status;
+    setPending((now) => new Map(now).set(move.item.id, move));
+    const timer = setTimeout(() => {
+      pendingTimers.current.delete(timer);
+      settle(move);
+    }, PENDING_MOVE_TIMEOUT_MS);
+    pendingTimers.current.add(timer);
     focusCard(move.item.id);
     keepFocus.current = { id: move.item.id, until: Date.now() + 3000 };
     setFlashId(move.item.id);
@@ -219,7 +283,9 @@ export function IssueBoard({
     try {
       await latest.current.onMove(move);
     } catch {
-      // The screen owns the error (toast); the optimistic row rolls back on its own.
+      // The screen owns the error message. A rejection means the move was not written (that is
+      // the `onMove` contract), so the card goes back to its column.
+      settle(move);
     }
   };
 
