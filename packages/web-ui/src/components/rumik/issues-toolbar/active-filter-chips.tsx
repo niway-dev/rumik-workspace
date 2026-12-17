@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { X } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { filterGroupIcon } from "./field-icons";
 import type { FilterMenuGroup } from "./types";
 
 const styles = stylex.create({
@@ -21,10 +22,12 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "inline-flex",
+    gap: "5px",
     paddingInline: "7px",
     whiteSpace: "nowrap",
   },
   property: { color: v5.ink2 },
+  propertyIcon: { color: v5.ink2, flexShrink: 0 },
   operator: {
     color: v5.ink3,
     borderLeftColor: v5.line,
@@ -70,9 +73,13 @@ export function ActiveFilterChips({ groups, onChange }: ActiveFilterChipsProps) 
         const names = group.selected.map(
           (value) => group.options.find((option) => option.value === value)?.label ?? value,
         );
+        const Icon = filterGroupIcon(group);
         return (
           <div role="listitem" key={group.field} {...stylex.props(styles.chip)}>
-            <span {...stylex.props(styles.segment, styles.property)}>{group.label}</span>
+            <span {...stylex.props(styles.segment, styles.property)}>
+              {Icon ? <Icon size={12} aria-hidden {...stylex.props(styles.propertyIcon)} /> : null}
+              {group.label}
+            </span>
             <span {...stylex.props(styles.segment, styles.operator)}>
               {names.length > 1 ? "is any of" : "is"}
             </span>

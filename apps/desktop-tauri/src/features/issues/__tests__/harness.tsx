@@ -378,9 +378,10 @@ export function teamIssuesEntry(scope: HTMLElement, team: RegExp): HTMLElement {
 }
 
 export function headerNewIssueButton(): HTMLElement {
+  // The accessible name also carries the `C` shortcut hint, so match on the visible text.
   const match = screen
-    .getAllByRole("button", { name: "New issue" })
-    .find((button) => button.textContent === "New issue");
+    .getAllByRole("button", { name: /^New issue/ })
+    .find((button) => button.textContent?.startsWith("New issue"));
   if (match === undefined) throw new Error("the header New issue button is not rendered");
   return match;
 }
