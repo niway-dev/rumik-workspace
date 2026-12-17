@@ -12,6 +12,7 @@ import {
 } from "../agents-view";
 
 const NOW = 1_800_000_000_000;
+const SITE = "https://happy-otter-123.convex.site";
 const DAY = 86_400_000;
 const teams = [
   { teamId: "t1", name: "Platform" },
@@ -38,6 +39,7 @@ function setup(overrides: Partial<Parameters<typeof AgentsView>[0]> = {}) {
     <AgentsView
       agents={[agent]}
       teams={teams}
+      siteUrl={SITE}
       renderKeys={() => <p>keys of the agent</p>}
       onCreate={onCreate}
       onArchive={onArchive}
@@ -145,9 +147,18 @@ describe("minting a key", () => {
 
     const key = "rmk_SECRETSECRETSECRETSECRETSECRETSECRETSEC";
     expect(await screen.findByLabelText("New key")).toHaveTextContent(key);
-    expect(screen.getByText("rumik auth login")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalledWith(key);
+
+    // The setup block holds the key just minted, filled into the login command.
+    const dialog = screen.getByRole("dialog");
+    const block = within(dialog).getByLabelText("CLI setup commands");
+    expect(block).toHaveTextContent("bun add -g @rumik/cli");
+    expect(block).toHaveTextContent(`rumik auth login --url ${SITE} --key ${key}`);
+    expect(block).toHaveTextContent(`export RUMIK_URL=${SITE} RUMIK_API_KEY=${key}`);
+    expect(block).toHaveTextContent("rumik skill install");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Copy commands" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`--key ${key}`));
 
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(key)).not.toBeInTheDocument();
@@ -162,6 +173,30 @@ describe("minting a key", () => {
       within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
     );
     expect(await screen.findByLabelText("Label (optional)")).toBeInTheDocument();
+  });
+});
+
+describe("connecting the CLI", () => {
+  it("is always on the screen, closed, with a placeholder and never a stored key", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    setup();
+    const summary = screen.getByText("Connect the Rumik CLI");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+
+    const block = within(details).getByLabelText("CLI setup commands");
+    expect(block).toHaveTextContent("bun add -g @rumik/cli");
+    expect(block).toHaveTextContent(`rumik auth login --url ${SITE} --key rmk_...`);
+    expect(block).toHaveTextContent("RUMIK_URL");
+    expect(block).toHaveTextContent("rumik skill install");
+    expect(block.textContent).not.toMatch(/rmk_[A-Za-z0-9_-]{20,}/);
+    await userEvent.click(within(details).getByRole("button", { name: "Copy commands" }));
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining(`rumik auth login --url ${SITE} --key rmk_...`),
+    );
   });
 });
 
