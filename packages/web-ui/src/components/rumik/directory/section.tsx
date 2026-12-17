@@ -11,6 +11,8 @@ const styles = stylex.create({
 
 export type SectionProps = {
   title: string;
+  /** The anchor a link (`#where-things-live`) scrolls to. */
+  id?: string;
   /** A short note beside the title, such as a count. */
   hint?: string;
   actions?: ReactNode;
@@ -18,9 +20,9 @@ export type SectionProps = {
 };
 
 /** A titled block of a directory page. */
-export function Section({ title, hint, actions, children }: SectionProps) {
+export function Section({ title, id, hint, actions, children }: SectionProps) {
   return (
-    <section aria-label={title} {...stylex.props(styles.section)}>
+    <section id={id} aria-label={title} {...stylex.props(styles.section)}>
       <div {...stylex.props(styles.head)}>
         <h2 {...stylex.props(styles.title)}>
           {title}

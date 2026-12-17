@@ -3,6 +3,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { ChevronDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../ui/button";
+import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
 const styles = stylex.create({
@@ -50,6 +51,20 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   switcherChevron: { color: v5.ink3, flexShrink: 0 },
+  switcherSplit: { alignItems: "center", display: "flex", gap: "2px", minWidth: 0 },
+  switcherLink: { flex: "1 1 auto", fontWeight: 600, minWidth: 0 },
+  switcherCaret: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    cursor: "pointer",
+    display: "flex",
+    flexShrink: 0,
+    height: "28px",
+    justifyContent: "center",
+    width: "24px",
+  },
   search: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.bg },
@@ -153,12 +168,33 @@ export function RumikSidebarHeader({
 export function RumikSidebarSwitcher({
   name,
   mark,
+  nameLink,
   children,
 }: {
   name: string;
   mark?: ReactNode;
+  /**
+   * When given, the name is a link to the Workspace page and only the chevron opens the menu.
+   * Without it the whole row is the menu trigger, as the desktop's account switcher is today.
+   */
+  nameLink?: Pick<SidebarItemProps, "href" | "onClick" | "onAuxClick" | "render" | "selected">;
   children: ReactNode;
 }) {
+  if (nameLink !== undefined) {
+    return (
+      <DropdownMenu>
+        <div {...stylex.props(styles.switcherSplit)}>
+          <div {...stylex.props(styles.switcherLink)}>
+            <SidebarItem label={name} icon={mark} {...nameLink} />
+          </div>
+          <DropdownMenuTrigger {...stylex.props(styles.switcherCaret)} aria-label="Workspace menu">
+            <ChevronDown size={12} aria-hidden {...stylex.props(styles.switcherChevron)} />
+          </DropdownMenuTrigger>
+        </div>
+        <DropdownMenuContent align="start">{children}</DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger {...stylex.props(styles.switcher)} aria-label="Workspace menu">

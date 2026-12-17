@@ -10,6 +10,7 @@ import {
   FolderPlus,
   Lock,
   Search,
+  CircleHelp,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -269,6 +270,11 @@ export type DocsExplorerSidebarProps = {
   onCreateFolder(target: { scopeKey: string; parentFolderId?: string }, name: string): void;
   /** Opens the `.md` import. Optional: without it the `Import` button is not drawn. */
   onImport?(): void;
+  /**
+   * The `(?)` beside each section title: it opens the page that explains where docs live
+   * (the Workspace page, at "Where things live"). Without it no `(?)` is drawn.
+   */
+  onExplainScopes?(): void;
   /** Extra rows above the trees (the host's own). */
   children?: ReactNode;
 };
@@ -441,6 +447,7 @@ export function DocsExplorerSidebar({
   onNewDoc,
   onCreateFolder,
   onImport,
+  onExplainScopes,
   children,
 }: DocsExplorerSidebarProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -618,7 +625,20 @@ export function DocsExplorerSidebar({
           return (
             <section key={`${section.kind}:${section.scopeKey}`} aria-label={section.title}>
               <div {...stylex.props(styles.sectionHead)}>
-                <span {...stylex.props(styles.sectionTitle)}>{section.title}</span>
+                <span {...stylex.props(styles.sectionTitle)}>
+                  {section.title}
+                  {onExplainScopes === undefined ? null : (
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      title={tag.tip}
+                      aria-label={`What is ${section.title}?`}
+                      onClick={onExplainScopes}
+                    >
+                      <CircleHelp size={12} aria-hidden />
+                    </Button>
+                  )}
+                </span>
                 <span {...stylex.props(styles.tools)}>
                   {writable ? (
                     <>

@@ -157,7 +157,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           )}
         </Section>
 
-        <Section title="Where things live">
+        <Section title="Where things live" id="where-things-live">
           <ScopeCards workspaceName={props.workspaceName} counts={props.counts} />
         </Section>
 
@@ -197,7 +197,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           </ul>
         </Section>
 
-        <Section title="Teams" hint={`${teams.length}`}>
+        <Section title="Teams" id="teams" hint={`${teams.length}`}>
           <ul {...stylex.props(styles.list)}>
             {teams.map((team) => (
               <li key={team.id} {...stylex.props(styles.row)}>
