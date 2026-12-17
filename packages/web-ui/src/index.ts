@@ -43,7 +43,12 @@ export {
 export type { ThemePreference } from "./components/rumik/sidebar";
 export { RumikSidebarNav } from "./components/rumik/sidebar-nav";
 export type { NavResolver } from "./components/rumik/sidebar-nav";
-export { buildWorkspaceNav, sameTarget } from "./components/rumik/workspace-nav";
+export {
+  buildWorkspaceNav,
+  DEFAULT_NAV_COPY,
+  sameTarget,
+  type NavCopy,
+} from "./components/rumik/workspace-nav";
 export type {
   NavEntry,
   NavIcon,

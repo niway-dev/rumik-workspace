@@ -38,6 +38,27 @@ describe("buildWorkspaceNav", () => {
     expect(buildWorkspaceNav(base)).toEqual(buildWorkspaceNav(base));
   });
 
+  it("takes the app's words for the rows and sections, and keeps English for the rest", () => {
+    const sections = labelsOf(
+      buildWorkspaceNav({
+        ...base,
+        options: desktopOptions,
+        copy: { today: "Hoy", teams: "Equipos", issues: "Incidencias", settings: "Ajustes" },
+      }),
+    );
+
+    expect(sections.map((section) => section.label)).toEqual([
+      undefined,
+      "Equipos",
+      "Private drafts",
+      "Workspace",
+    ]);
+    expect(sections[0]?.entries[0]).toEqual({ link: "Hoy", count: undefined });
+    expect(sections[0]?.entries[1]).toEqual({ link: "This week", count: undefined });
+    expect(sections[1]?.entries[0]).toEqual({ team: "Core", children: ["Incidencias", "Docs"] });
+    expect(sections[3]?.entries).toEqual([{ link: "Ajustes", count: undefined }]);
+  });
+
   it("gives the desktop the web's shared rows in the same order, without the web-only screens", () => {
     const web = labelsOf(buildWorkspaceNav(base));
     const desktop = labelsOf(buildWorkspaceNav({ ...base, options: desktopOptions }));

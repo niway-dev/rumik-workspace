@@ -85,6 +85,8 @@ export function IssuePeek({
   subIssues = [],
   onOpenIssue,
   onCopyLink,
+  onCreateProject,
+  onCreateLabel,
 }: {
   /** `null` until the workspace row is on this device: a body save needs its id. */
   workspaceId: string | null;
@@ -129,8 +131,11 @@ export function IssuePeek({
   /** The children of the issue, already joined with their statuses; with `onOpenIssue`, they open here. */
   subIssues?: SubIssue[];
   onOpenIssue?(token: string): void;
-  /** Copies a link to the issue; the desktop has no link route yet, so the action is absent unless given. */
+  /** Copies the web link to the issue; the action is absent unless given. */
   onCopyLink?(): void;
+  /** Creates a project or a label in the issue's team and resolves to its id (the picker selects it). */
+  onCreateProject?(name: string): Promise<string>;
+  onCreateLabel?(name: string): Promise<string>;
 }) {
   const t = useTranslations("issuePeek");
   const online = useSyncStatus().state !== "offline";
@@ -163,6 +168,8 @@ export function IssuePeek({
     noProject: t("noProject"),
   };
   const leaseChip = lease ? <LeaseChip {...lease} runUrlMode="text" expanded /> : undefined;
+  // A create is a live write: offline, its row stays visible and says why it is off.
+  const createReason = online ? undefined : t("createOffline");
 
   return (
     <IssuePeekRoot onEscape={onClose}>
@@ -227,11 +234,15 @@ export function IssuePeek({
             value: peekLabelValue(item.labelIds, labels),
             options: peekLabelOptions(labels),
             onChange: (next) => save({ labelIds: next }),
+            onCreate: onCreateLabel,
+            createDisabledReason: createReason,
           }}
           project={{
             value: item.projectId ?? "",
             options: peekProjectOptions(projects, item.projectId, words),
             onChange: (next) => save({ projectId: next === "" ? null : next }),
+            onCreate: onCreateProject,
+            createDisabledReason: createReason,
           }}
           dates={{
             startDate: item.startDate,

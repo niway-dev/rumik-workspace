@@ -293,7 +293,7 @@ export function ChipPicker(props: ChipPickerProps) {
           const option = byValue.get(value);
           const picked = selected.has(value);
           return (
-            <ComboboxItem key={value} value={value}>
+            <ComboboxItem key={value} value={value} checkIndicator={!props.multiple}>
               <span {...stylex.props(styles.option)}>
                 {props.multiple ? (
                   <span aria-hidden {...stylex.props(styles.checkbox, picked && styles.checkboxOn)}>
