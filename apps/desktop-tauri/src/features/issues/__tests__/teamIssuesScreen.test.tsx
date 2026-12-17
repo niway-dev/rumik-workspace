@@ -147,18 +147,15 @@ describe("the sidebar and the team", () => {
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
   });
 
-  it("opens the team stored for this workspace while it is warm, and keeps a selection in the tab", async () => {
+  it("keeps the team of the active tab and writes a selection into that tab", async () => {
     const user = userEvent.setup();
-    localStorage.setItem(`rumik.lastTeam:${WORKSPACE_ID}`, "t2");
-    const shell = await renderShell();
+    const shell = await renderShell({ landing: { teamId: "t2" } });
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     await issueButton("Rotate login keys");
 
     await user.click(teamIssuesEntry(document.body, /Engineering/));
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
-    // The selection is the active tab's place; the legacy key is only read, never written.
     expect(shell.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
-    expect(localStorage.getItem(`rumik.lastTeam:${WORKSPACE_ID}`)).toBe("t2");
   });
 
   it("orders the teams by key, not by row order", async () => {
@@ -172,19 +169,13 @@ describe("the sidebar and the team", () => {
       ),
     });
     await renderShell({ store });
-    expect(await screen.findByRole("heading", { name: "Abc" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Zed" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Workspace" });
     const names = within(nav)
       .getAllByRole("button", { name: /Abc|Zed/ })
       .map((button) => button.textContent);
     expect(names[0]).toMatch(/Abc/);
     expect(names[1]).toMatch(/Zed/);
-  });
-
-  it("ignores a stored team that is no longer warm", async () => {
-    localStorage.setItem(`rumik.lastTeam:${WORKSPACE_ID}`, "t9");
-    await renderShell();
-    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
   });
 
   it("says access was lost and drops the team from the sidebar when its scope leaves the access state", async () => {
@@ -233,12 +224,6 @@ describe("the sidebar and the team", () => {
     await store.applyBatch({ upserts: ROWS.filter((r) => r.table === "workspaces"), deletes: [] });
     await refresh();
     await waitFor(() => expect(headerNewIssueButton()).toBeEnabled());
-  });
-
-  it("tells a member who is in no team", async () => {
-    const store = await seedStore({ scopes: ["ws"] });
-    await renderShell({ store });
-    expect(await screen.findByText("You are not in any team yet.")).toBeInTheDocument();
   });
 });
 

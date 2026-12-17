@@ -253,8 +253,8 @@ describe("tabs are independent", () => {
 describe("persistence", () => {
   it("writes every committed action in the same turn, and never the legacy keys", async () => {
     const user = userEvent.setup();
-    const shell = await renderShell();
-    await screen.findByRole("heading", { name: "Engineering" });
+    const shell = await renderShell({ landing: "home" });
+    await screen.findByRole("heading", { level: 1, name: "Acme" });
     expect(localStorage.getItem(tabsStorageKey(PROFILE))).toBeNull();
 
     await user.click(teamIssuesEntry(document.body, /Operations/));
@@ -558,15 +558,20 @@ describe("the sidebar drives the active tab", () => {
     expect(a).not.toBe("b");
   });
 
-  it("seeds from the legacy last team while it is warm, else the first warm team", async () => {
+  it("opens Home on a first launch, whatever the old single-view desktop remembered", async () => {
     localStorage.setItem(`rumik.lastTeam:w1`, "t2");
-    const first = await renderShell();
-    expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
-    first.unmount();
+    await renderShell({ landing: "home" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("heading", { name: "Operations" })).toBeNull();
+  });
 
-    localStorage.clear();
-    localStorage.setItem(`rumik.lastTeam:w1`, "t9");
-    await renderShell({ store: await seedStore({ rows: ROWS }) });
-    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+  it("opens Home for a member who is in no team yet", async () => {
+    await renderShell({
+      landing: "home",
+      store: await seedStore({ scopes: ["ws", "user:m1"], rows: ROWS }),
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeInTheDocument();
+    expect(await screen.findByText(/You are not in a team yet/)).toBeInTheDocument();
   });
 });

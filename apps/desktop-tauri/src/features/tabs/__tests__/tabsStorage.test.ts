@@ -68,7 +68,7 @@ describe("save and load", () => {
   it("round-trips the whole state, history and closed stack included", () => {
     const state = sample();
     expect(saveTabs(PROFILE, state)).toBe(true);
-    expect(loadTabs(PROFILE, null)).toEqual(state);
+    expect(loadTabs(PROFILE)).toEqual(state);
   });
 
   it("writes synchronously, with no timer", () => {
@@ -99,71 +99,26 @@ describe("save and load", () => {
 });
 
 describe("first run: seeding one tab", () => {
-  it("uses the legacy last team and layout", () => {
+  it("opens Home, whatever the old single-view desktop remembered", () => {
     localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
     localStorage.setItem("rumik.desktop.view", "board");
-    const state = loadTabs(PROFILE, "warm", () => "seed")!;
+    const state = loadTabs(PROFILE, () => "seed");
     expect(state.tabs).toHaveLength(1);
     expect(state.activeTabId).toBe("seed");
-    expect(state.tabs[0]!.history).toEqual([
-      { kind: "team-issues", teamId: "legacy", layout: "board", peekIssueId: null },
-    ]);
+    expect(state.tabs[0]!.history).toEqual([{ kind: "home" }]);
   });
 
-  it("ignores a legacy last team the caller says is not warm", () => {
-    localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
-    const state = loadTabs(
-      PROFILE,
-      "warm",
-      () => "seed",
-      (teamId) => teamId === "warm",
-    )!;
-    expect(state.tabs[0]!.history[0]).toMatchObject({ teamId: "warm" });
-    expect(
-      loadTabs(
-        PROFILE,
-        null,
-        () => "seed",
-        () => false,
-      ),
-    ).toBeNull();
-  });
-
-  it("never second-guesses a saved state with that check", () => {
+  it("never second-guesses a saved state", () => {
     saveTabs(PROFILE, sample());
-    expect(
-      loadTabs(
-        PROFILE,
-        "warm",
-        () => "seed",
-        () => false,
-      ),
-    ).toEqual(sample());
+    expect(loadTabs(PROFILE, () => "seed")).toEqual(sample());
   });
 
-  it("falls back to the first warm team, in list layout", () => {
-    const state = loadTabs(PROFILE, "warm", () => "seed")!;
-    expect(state.tabs[0]!.history[0]).toEqual({
-      kind: "team-issues",
-      teamId: "warm",
-      layout: "list",
-      peekIssueId: null,
-    });
-  });
-
-  it("treats an unknown legacy layout as list", () => {
-    localStorage.setItem("rumik.desktop.view", "kanban");
-    expect(loadTabs(PROFILE, "warm", () => "seed")!.tabs[0]!.history[0]).toMatchObject({
-      layout: "list",
-    });
-  });
-
-  it("returns null while no team is known, so the caller can wait for the replica", () => {
-    expect(loadTabs(PROFILE, null)).toBeNull();
+  it("needs no team, so a first launch always has a tab to show", () => {
+    expect(loadTabs(PROFILE, () => "seed").tabs[0]!.history[0]).toEqual({ kind: "home" });
   });
 
   it("does not write by loading", () => {
-    loadTabs(PROFILE, "warm");
+    loadTabs(PROFILE);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 });
@@ -182,12 +137,12 @@ describe("the stored envelope: version 2 reads version 1", () => {
     });
     saveTabs(PROFILE, state);
     expect(JSON.parse(localStorage.getItem(KEY)!).v).toBe(2);
-    expect(loadTabs(PROFILE, null)).toEqual(state);
+    expect(loadTabs(PROFILE)).toEqual(state);
   });
 
   it("reads a version 1 envelope kept under the version 1 key when the version 2 key is empty", () => {
     localStorage.setItem(V1_KEY, JSON.stringify(v1Envelope()));
-    const loaded = loadTabs(PROFILE, null)!;
+    const loaded = loadTabs(PROFILE);
     expect(loaded).toEqual(sample());
     // Old team locations have no view: they open on All issues.
     expect(loaded.tabs.every((tab) => tab.history.every((entry) => !("view" in entry)))).toBe(true);
@@ -195,18 +150,18 @@ describe("the stored envelope: version 2 reads version 1", () => {
 
   it("accepts a version 1 envelope under the current key too, and rejects any other version", () => {
     localStorage.setItem(KEY, JSON.stringify(v1Envelope()));
-    expect(loadTabs(PROFILE, null)).toEqual(sample());
+    expect(loadTabs(PROFILE)).toEqual(sample());
     for (const v of [0, 3, "2", null]) {
       localStorage.setItem(KEY, JSON.stringify({ ...v1Envelope(), v }));
       localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
-      expect(loadTabs(PROFILE, null, () => "seed")!.tabs.map((tab) => tab.id)).toEqual(["seed"]);
+      expect(loadTabs(PROFILE, () => "seed").tabs.map((tab) => tab.id)).toEqual(["seed"]);
     }
   });
 
   it("writes version 2 from then on and leaves the version 1 key untouched", () => {
     const old = JSON.stringify(v1Envelope());
     localStorage.setItem(V1_KEY, old);
-    const loaded = loadTabs(PROFILE, null)!;
+    const loaded = loadTabs(PROFILE);
     expect(localStorage.getItem(KEY)).toBeNull();
 
     saveTabs(PROFILE, loaded);
@@ -219,14 +174,14 @@ describe("the stored envelope: version 2 reads version 1", () => {
     localStorage.setItem(V1_KEY, JSON.stringify(v1Envelope()));
     const current = createTabsState(withView("t9", "active"), "only");
     saveTabs(PROFILE, current);
-    expect(loadTabs(PROFILE, null)).toEqual(current);
+    expect(loadTabs(PROFILE)).toEqual(current);
   });
 
   it("does not fall back to the version 1 key when the version 2 state is corrupt", () => {
     localStorage.setItem(V1_KEY, JSON.stringify(v1Envelope()));
     localStorage.setItem(KEY, "{nope");
     localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
-    expect(loadTabs(PROFILE, null, () => "seed")!.tabs.map((tab) => tab.id)).toEqual(["seed"]);
+    expect(loadTabs(PROFILE, () => "seed").tabs.map((tab) => tab.id)).toEqual(["seed"]);
   });
 
   it("keeps a pinned tab through the migration, lets it change view inside its team, and stays local (AC14)", () => {
@@ -248,14 +203,14 @@ describe("the stored envelope: version 2 reads version 1", () => {
     localStorage.setItem(V1_KEY, JSON.stringify(pinnedV1));
     const syncedWrites = vi.fn();
 
-    const loaded = loadTabs(PROFILE, null)!;
+    const loaded = loadTabs(PROFILE);
     expect(loaded.tabs[0]).toMatchObject({ id: "pin", pinned: true });
 
     // The pinned tab picks a view: same root, so it changes in place and stays pinned.
     const next = tabsReducer(loaded, { type: "replace", location: withView("t1", "active") });
     expect(next.tabs[0]).toMatchObject({ id: "pin", pinned: true });
     saveTabs(PROFILE, next);
-    const reloaded = loadTabs(PROFILE, null)!;
+    const reloaded = loadTabs(PROFILE);
     expect(reloaded.tabs[0]).toMatchObject({ id: "pin", pinned: true });
     expect(reloaded.tabs[0]!.history).toEqual([withView("t1", "active")]);
 
@@ -317,10 +272,9 @@ describe("corrupted storage", () => {
   it.each(Object.keys(mutations))("falls back to a single seeded tab on: %s", (name) => {
     const bad = mutations[name]!(good());
     localStorage.setItem(KEY, typeof bad === "string" ? bad : JSON.stringify(bad));
-    localStorage.setItem("rumik.lastTeam:ws-1", "legacy");
-    const state = loadTabs(PROFILE, null, () => "seed")!;
+    const state = loadTabs(PROFILE, () => "seed");
     expect(state.tabs.map((tab) => tab.id)).toEqual(["seed"]);
-    expect(state.tabs[0]!.history[0]).toMatchObject({ teamId: "legacy" });
+    expect(state.tabs[0]!.history[0]).toEqual({ kind: "home" });
   });
 
   it("drops only the unreadable history entries of a tab and keeps the rest", () => {
@@ -329,7 +283,7 @@ describe("corrupted storage", () => {
     target.history = [team("t1"), { kind: "doc", id: "d" }, team("t3"), team("t4")];
     target.historyIndex = 3;
     localStorage.setItem(KEY, JSON.stringify(value));
-    const tab = loadTabs(PROFILE, null)!.tabs.find((entry) => entry.id === target.id)!;
+    const tab = loadTabs(PROFILE).tabs.find((entry) => entry.id === target.id)!;
     expect(tab.history.map((location) => (location as { teamId: string }).teamId)).toEqual([
       "t1",
       "t3",
@@ -344,7 +298,7 @@ describe("corrupted storage", () => {
     target.history = [team("t1"), { kind: "doc", id: "d" }];
     target.historyIndex = 1;
     localStorage.setItem(KEY, JSON.stringify(value));
-    const tab = loadTabs(PROFILE, null)!.tabs.find((entry) => entry.id === target.id)!;
+    const tab = loadTabs(PROFILE).tabs.find((entry) => entry.id === target.id)!;
     expect(tab.history).toEqual([team("t1")]);
     expect(tab.historyIndex).toBe(0);
   });
@@ -356,7 +310,7 @@ describe("corrupted storage", () => {
     pinned.history = [team("other"), team("t2"), { ...team("t2"), layout: "board" }];
     pinned.historyIndex = 2;
     localStorage.setItem(KEY, JSON.stringify(value));
-    const tab = loadTabs(PROFILE, null)!.tabs[0]!;
+    const tab = loadTabs(PROFILE).tabs[0]!;
     expect(tab.history).toEqual([team("t2"), { ...team("t2"), layout: "board" }]);
     expect(tab.historyIndex).toBe(1);
   });
@@ -367,18 +321,18 @@ describe("corrupted storage", () => {
     unpinned.history = [team("a"), team("b")];
     unpinned.historyIndex = 1;
     localStorage.setItem(KEY, JSON.stringify(value));
-    const tabs = loadTabs(PROFILE, null)!.tabs;
+    const tabs = loadTabs(PROFILE).tabs;
     expect(tabs.find((tab) => tab.id === unpinned.id)!.history).toEqual([team("a"), team("b")]);
   });
 
   it("accepts the untouched sample (the mutations start from a valid state)", () => {
     localStorage.setItem(KEY, JSON.stringify(good()));
-    expect(loadTabs(PROFILE, null)).toEqual(sample());
+    expect(loadTabs(PROFILE)).toEqual(sample());
   });
 
-  it("returns null for corrupted storage with no team to seed from", () => {
+  it("opens Home for corrupted storage, which needs no team to seed from", () => {
     localStorage.setItem(KEY, "{nope");
-    expect(loadTabs(PROFILE, null)).toBeNull();
+    expect(loadTabs(PROFILE).tabs[0]!.history).toEqual([{ kind: "home" }]);
   });
 
   it("survives a storage that throws on read", () => {
@@ -386,7 +340,7 @@ describe("corrupted storage", () => {
       throw new Error("denied");
     });
     try {
-      expect(loadTabs(PROFILE, "warm", () => "seed")!.activeTabId).toBe("seed");
+      expect(loadTabs(PROFILE, () => "seed").activeTabId).toBe("seed");
     } finally {
       spy.mockRestore();
     }
@@ -417,7 +371,7 @@ describe("clearTabsForProfile", () => {
     clearTabsForProfile(PROFILE);
 
     expect(localStorage.getItem(V1_KEY)).toBeNull();
-    expect(loadTabs(PROFILE, null)).toBeNull();
+    expect(loadTabs(PROFILE, () => "seed").tabs[0]!.history[0]).toEqual({ kind: "home" });
   });
 
   it("makes a late write a no-op: an unmounting store cannot re-create wiped tabs", () => {
@@ -441,7 +395,7 @@ describe("clearTabsForProfile", () => {
 
   it("reading tabs never lifts the refusal: a late seed cannot undo a wipe", () => {
     clearTabsForProfile(PROFILE);
-    loadTabs(PROFILE, "warm", () => "seed");
+    loadTabs(PROFILE, () => "seed");
     expect(saveTabs(PROFILE, sample())).toBe(false);
     expect(localStorage.getItem(KEY)).toBeNull();
   });

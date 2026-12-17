@@ -18,6 +18,8 @@ export type DesktopLocation =
       view?: string;
     }
   | { kind: "settings" }
+  /** Home: the member's plate across teams, and where a new tab and a first launch open. */
+  | { kind: "home" }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
   | { kind: "my-day"; view: "today" | "this-week" }
   /**
@@ -33,6 +35,7 @@ export type DesktopLocation =
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "home") return "home";
   if (location.kind === "my-day") return `my-day:${location.view}`;
   if (location.kind === "docs") {
     return location.tab === "table" || location.docId === null
@@ -53,6 +56,7 @@ export function dedupKey(location: DesktopLocation): string {
  */
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "home") return "home";
   if (location.kind === "my-day") return `my-day:${location.view}`;
   if (location.kind === "docs") return "docs";
   return `team:${location.teamId}`;
@@ -60,6 +64,7 @@ export function rootKey(location: DesktopLocation): string {
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
+  if (a.kind === "home" || b.kind === "home") return a.kind === b.kind;
   if (a.kind === "my-day") return b.kind === "my-day" && a.view === b.view;
   if (b.kind === "my-day") return false;
   if (a.kind === "docs" || b.kind === "docs") {
@@ -84,6 +89,7 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
+  if (record.kind === "home") return { kind: "home" };
   if (record.kind === "my-day") {
     return record.view === "today" || record.view === "this-week"
       ? { kind: "my-day", view: record.view }

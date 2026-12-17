@@ -228,12 +228,12 @@ describe("history, new tab and the context menu", () => {
     expect(locationOf(shell)).toEqual(place("t2"));
   });
 
-  it("opens a new tab on the active tab's team with +", async () => {
+  it("opens a new tab on Home with +", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.click(screen.getByRole("button", { name: "New tab" }));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
-    expect(locationOf(shell)).toEqual(place("t1"));
+    expect(locationOf(shell)).toEqual({ kind: "home" });
     expect(shell.tabs().state!.activeTabId).toBe(shell.tabs().state!.tabs[1]!.id);
   });
 
@@ -340,14 +340,14 @@ describe("history, new tab and the context menu", () => {
     expect(tab("Engineering")).toHaveFocus();
   });
 
-  it("opens a new tab on a team the member can still reach when the open tab's team is lost", async () => {
+  it("opens a new tab on Home even when the open tab's team is lost", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await send(shell, { type: "navigate", location: place("gone"), id: "x" });
     await screen.findByRole("tab", { name: "Unavailable" });
     await user.click(screen.getByRole("button", { name: "New tab" }));
-    expect(locationOf(shell)).toEqual(place("t1"));
-    expect(await screen.findByRole("tab", { name: "Engineering" })).toBeInTheDocument();
+    expect(locationOf(shell)).toEqual({ kind: "home" });
+    expect(await screen.findByRole("tab", { name: "Home" })).toBeInTheDocument();
   });
 });
 
@@ -493,9 +493,9 @@ describe("Settings as a tab", () => {
 
     // A second tab, then Settings again from the sidebar: the Settings tab is focused.
     await user.click(screen.getByRole("button", { name: "New tab" }));
-    expect(names()).toEqual(["Settings", "Engineering"]);
+    expect(names()).toEqual(["Settings", "Home"]);
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
-    expect(names()).toEqual(["Settings", "Engineering"]);
+    expect(names()).toEqual(["Settings", "Home"]);
     expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
   });
 

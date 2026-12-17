@@ -2,17 +2,68 @@ import * as stylex from "@stylexjs/stylex";
 import { Bot, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import {
-  Avatar,
-  IssueRow,
-  Keys,
-  Skeleton,
-  StatusGlyph,
-  TeamMark,
-  type Priority,
-  type StatusCategory,
-} from "@rumik/web-ui";
-import { formatAgo, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
+import { Skeleton } from "../ui/skeleton";
+import { Avatar } from "./avatar";
+import { Keys } from "./command-menu";
+import { IssueRow } from "./issue-row";
+import type { Priority } from "./priority-icon";
+import { StatusGlyph, type StatusCategory } from "./status-glyph";
+import { TeamMark } from "./team-mark";
+
+/**
+ * What Home draws, as plain data. The shapes match `HomeIssue`, `HomeDoc` and the other types the
+ * replica hook in `@rumik/sync-react` returns, so an app passes them straight through; this package
+ * does not depend on the hook, only on the fields it reads.
+ */
+export type HomeViewIssue = {
+  id: string;
+  /** `RMK-12`; `null` for a create the server has not numbered (the row shows the draft word). */
+  key: string | null;
+  unsynced: boolean;
+  title: string;
+  priority: number;
+  statusName: string;
+  statusCategory: StatusCategory;
+  labels: { name: string; color: string }[];
+  assigneeName: string | null;
+  updatedAt: number;
+  lease: { agentName: string; expiresAt: number; runUrl?: string } | null;
+};
+
+export type HomeViewGroup<I extends HomeViewIssue = HomeViewIssue> = {
+  id: string;
+  name: string;
+  category: StatusCategory;
+  items: I[];
+};
+
+export type HomeViewDoc = {
+  id: string;
+  key: string;
+  title: string;
+  teamKey: string | null;
+  origin: "team" | "workspace" | "draft";
+};
+
+export type HomeViewTeam = { id: string; key: string; name: string; open: number };
+
+/** The words the blocks and rows draw. Each app passes its own translation of every one. */
+export type HomeBlockCopy = {
+  /** The key of an issue or doc that has no number yet. */
+  draftKey: string;
+  untitledDoc: string;
+  /** Where a doc lives, besides its team key. */
+  docOrigin: { workspace: string; draft: string };
+  openCount: (count: number) => string;
+  leasedBy: (agentName: string) => string;
+  /** "14m left" / "2h left". */
+  leaseLeft: (minutes: number) => string;
+  /** The title of a block while it loads. */
+  loading: (title: string) => string;
+};
+
+/** "6m" / "3h" / "Dec 4": the age of a row. Passed in so the app owns how time reads. */
+export type FormatAgo = (updatedAt: number, nowMs: number) => string;
 
 const styles = stylex.create({
   block: { display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 },
@@ -170,9 +221,18 @@ export function EmptyBlock({ icon, children }: { icon: ReactNode; children: Reac
 }
 
 /** The loading state of a block: rows the height of real ones, so nothing jumps when data lands. */
-export function SkeletonBlock({ title, rows }: { title: string; rows: number }) {
+export function SkeletonBlock({
+  title,
+  rows,
+  label,
+}: {
+  title: string;
+  rows: number;
+  /** The accessible name of the loading block. */
+  label: string;
+}) {
   return (
-    <section aria-label={`${title} (loading)`} aria-busy {...stylex.props(styles.block)}>
+    <section aria-label={label} aria-busy {...stylex.props(styles.block)}>
       <div {...stylex.props(styles.blockHead)}>
         <h2 {...stylex.props(styles.blockTitle)}>{title}</h2>
       </div>
@@ -197,7 +257,16 @@ export function ActionKeys({ keys }: { keys: string[] }) {
 }
 
 /** An assigned issue: the shared `IssueRow`, so Home reads like the issue list. */
-export function AssignedRow({ issue, onOpen }: { issue: HomeIssue; onOpen: () => void }) {
+export function AssignedRow({
+  issue,
+  runUrlMode,
+  onOpen,
+}: {
+  issue: HomeViewIssue;
+  /** How an agent run's URL shows in the lease chip: a link on the web, text on the desktop. */
+  runUrlMode: "link" | "text";
+  onOpen: () => void;
+}) {
   return (
     <IssueRow
       issueKey={issue.key}
@@ -208,7 +277,7 @@ export function AssignedRow({ issue, onOpen }: { issue: HomeIssue; onOpen: () =>
       labels={issue.labels}
       assigneeName={issue.assigneeName}
       unsynced={issue.unsynced}
-      lease={issue.lease === null ? null : { ...issue.lease, runUrlMode: "link" }}
+      lease={issue.lease === null ? null : { ...issue.lease, runUrlMode }}
       onOpen={onOpen}
     />
   );
@@ -236,10 +305,14 @@ export function AssignedGroupHead({
 export function RecentRow({
   issue,
   nowMs,
+  formatAgo,
+  draftKey,
   onOpen,
 }: {
-  issue: HomeIssue;
+  issue: HomeViewIssue;
   nowMs: number;
+  formatAgo: FormatAgo;
+  draftKey: string;
   onOpen: () => void;
 }) {
   return (
@@ -249,7 +322,7 @@ export function RecentRow({
         label={issue.statusName}
         specReview={issue.statusName === "Spec Review"}
       />
-      <span {...stylex.props(styles.key)}>{issue.key ?? "DRAFT"}</span>
+      <span {...stylex.props(styles.key)}>{issue.key ?? draftKey}</span>
       <span {...stylex.props(styles.title)}>{issue.title}</span>
       <Avatar name={issue.assigneeName} />
       <span {...stylex.props(styles.ago)}>{formatAgo(issue.updatedAt, nowMs)}</span>
@@ -261,10 +334,12 @@ export function RecentRow({
 export function LeaseRow({
   issue,
   nowMs,
+  copy,
   onOpen,
 }: {
-  issue: HomeIssue;
+  issue: HomeViewIssue;
   nowMs: number;
+  copy: Pick<HomeBlockCopy, "draftKey" | "leasedBy" | "leaseLeft">;
   onOpen: () => void;
 }) {
   const lease = issue.lease;
@@ -272,30 +347,33 @@ export function LeaseRow({
   const minutes = Math.max(1, Math.ceil((lease.expiresAt - nowMs) / 60_000));
   return (
     <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
-      <span {...stylex.props(styles.key)}>{issue.key ?? "DRAFT"}</span>
+      <span {...stylex.props(styles.key)}>{issue.key ?? copy.draftKey}</span>
       <span {...stylex.props(styles.title)}>{issue.title}</span>
-      <span {...stylex.props(styles.agentChip)} title={`Leased by ${lease.agentName}`}>
+      <span {...stylex.props(styles.agentChip)} title={copy.leasedBy(lease.agentName)}>
         <Bot size={12} aria-hidden />
         <span {...stylex.props(styles.agentName)}>{lease.agentName}</span>
-        <span>{minutes < 60 ? `${minutes}m left` : `${Math.floor(minutes / 60)}h left`}</span>
+        <span>{copy.leaseLeft(minutes)}</span>
       </span>
     </button>
   );
 }
 
-const ORIGIN_LABEL: Record<HomeDoc["origin"], (doc: HomeDoc) => string> = {
-  team: (doc) => doc.teamKey ?? "team",
-  workspace: () => "workspace",
-  draft: () => "my drafts",
-};
-
-export function DocRow({ doc, onOpen }: { doc: HomeDoc; onOpen: () => void }) {
+export function DocRow({
+  doc,
+  copy,
+  onOpen,
+}: {
+  doc: HomeViewDoc;
+  copy: Pick<HomeBlockCopy, "untitledDoc" | "docOrigin">;
+  onOpen: () => void;
+}) {
+  const origin = doc.origin === "team" ? (doc.teamKey ?? "team") : copy.docOrigin[doc.origin];
   return (
     <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
       <FileText size={14} aria-hidden color="currentColor" />
       <span {...stylex.props(styles.key)}>{doc.key}</span>
-      <span {...stylex.props(styles.title)}>{doc.title === "" ? "Untitled" : doc.title}</span>
-      <span {...stylex.props(styles.teamKey)}>{ORIGIN_LABEL[doc.origin](doc)}</span>
+      <span {...stylex.props(styles.title)}>{doc.title === "" ? copy.untitledDoc : doc.title}</span>
+      <span {...stylex.props(styles.teamKey)}>{origin}</span>
     </button>
   );
 }
@@ -303,19 +381,20 @@ export function DocRow({ doc, onOpen }: { doc: HomeDoc; onOpen: () => void }) {
 export function TeamRow({
   teamKey,
   name,
-  open,
+  openLabel,
   onOpen,
 }: {
   teamKey: string;
   name: string;
-  open: number;
+  /** "3 open", already worded by the app. */
+  openLabel: string;
   onOpen: () => void;
 }) {
   return (
     <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
       <TeamMark teamKey={teamKey} open />
       <span {...stylex.props(styles.title)}>{name}</span>
-      <span {...stylex.props(styles.open)}>{open} open</span>
+      <span {...stylex.props(styles.open)}>{openLabel}</span>
     </button>
   );
 }
