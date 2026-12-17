@@ -12,7 +12,7 @@ paths:
 
 ## What it does
 
-`rumik` (`@rumik/cli`, MIT) is a command-line client for the `/agent/v1` API, built first for coding agents that have a shell and usable by people. It adds no server: every command is a call of the typed `@rumik/agent-sdk` client (see [agents](agents.md)). It never prompts, never draws a spinner, prints no ANSI, and with `--json` prints exactly one deterministic JSON value on stdout (keys sorted at every depth), with warnings and notes on stderr.
+`rumik` (`rumik-cli`, MIT) is a command-line client for the `/agent/v1` API, built first for coding agents that have a shell and usable by people. It adds no server: every command is a call of the typed `@rumik/agent-sdk` client (see [agents](agents.md)). It never prompts, never draws a spinner, prints no ANSI, and with `--json` prints exactly one deterministic JSON value on stdout (keys sorted at every depth), with warnings and notes on stderr.
 
 What is built:
 
@@ -26,7 +26,7 @@ What is built:
 
 - **The agent skill:** `skill install [--target claude|codex|cursor|agents|all] [--path <dir>] [--force]` copies the packaged `skills/rumik/SKILL.md` (at most 150 lines: the standard flow, the five Markdown dialect rules and the permission rules) into the skills folder of the agent you use; `skill print` writes it to stdout. The web Settings → Agents screen and the desktop mirror card both point people to it (see [agents](agents.md) and [docs-bank](docs-bank.md)).
 
-The MCP server over the same SDK is `@rumik/mcp`, described in [mcp](mcp.md). Until the SDK is published, the binary runs from the workspace with `bun run rumik -- <args>` in `packages/cli` (the built `dist/bin.mjs` imports the SDK through its source export, which Node cannot load).
+The MCP server over the same SDK is `rumik-mcp`, described in [mcp](mcp.md). `bun run build` in `packages/cli` bundles internal `@rumik/*` packages and pure-JS runtime deps into a self-contained `dist/bin.mjs` (Node 20+ and Bun); see [ci-and-release](ci-and-release.md) for npm packaging and release.
 
 ## How it works
 
@@ -53,7 +53,7 @@ The MCP server over the same SDK is `@rumik/mcp`, described in [mcp](mcp.md). Un
 
 ## Decisions
 
-- **The skill ships inside `@rumik/cli` and is installed by the CLI itself:** whoever has the binary can teach their agent in one command, the skill and the commands it names are released together, and a test keeps it honest (it must name only commands and flags that exist, and stay at most 150 lines). _Rejected:_ a skill in a separate repository or a marketplace entry (it would drift from the CLI it describes, and needs a second install step), and writing it from `rumik auth login` (a login must not touch an agent's folders unasked). _Reopen when:_ an agent platform offers a registry that installs a skill and its CLI together.
+- **The skill ships inside `rumik-cli` and is installed by the CLI itself:** whoever has the binary can teach their agent in one command, the skill and the commands it names are released together, and a test keeps it honest (it must name only commands and flags that exist, and stay at most 150 lines). _Rejected:_ a skill in a separate repository or a marketplace entry (it would drift from the CLI it describes, and needs a second install step), and writing it from `rumik auth login` (a login must not touch an agent's folders unasked). _Reopen when:_ an agent platform offers a registry that installs a skill and its CLI together.
 - **`skill install` never overwrites a different skill without `--force`:** a person may have edited it, and a silent overwrite would erase that. A second run with the same text changes nothing, so it is safe in a setup script. _Rejected:_ always overwriting (loses edits), and a version stamp inside the file (the text itself is the version). _Reopen when:_ the skill grows files besides `SKILL.md`.
 - **The first-minute budget is a test, not a claim:** `tests/benchmark.test.ts` runs the real case (an issue with a description and six comments, a spec document whose body holds `[[KEY]]`, and the issue's spec doc pointing at it) once through `issues create` and once through `import linear`, and fails when it takes more than three commands or when any input holds ProseMirror JSON. The fake server cannot judge speed, so what is measured is the command count and the absence of hand-made JSON, the two things the CLI controls. It also checks that the dialect mistakes the skill warns about (raw HTML, `:---:`, bold around code, a lower-case callout) are refused locally with a line number. _Reopen when:_ the real case needs a fourth command (for example a separate link step).
 - **Config in `~/.config/rumik/config.json` (0600), environment first, named profiles:** a key is a secret, and CI and agents set `RUMIK_URL` and `RUMIK_API_KEY` and write nothing to disk. A file readable by others is refused rather than warned about. _Rejected:_ an OS keychain (not on every platform an agent runs on). _Reopen when:_ a keychain is available everywhere the CLI runs.

@@ -46,7 +46,7 @@ export function connectCliCommands({
 }): string {
   return [
     "# 1. Install the CLI",
-    "bun add -g @rumik/cli",
+    "bun add -g rumik-cli",
     "",
     "# 2. Connect it (stored in ~/.config/rumik/config.json, mode 0600)",
     `rumik auth login --url ${siteUrl} --key ${apiKey}`,

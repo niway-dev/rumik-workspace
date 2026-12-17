@@ -8,7 +8,7 @@ import styles from "@/features/settings/settings.module.css";
 import { useMirror } from "./mirror-sync-provider";
 
 /** What the notice copies: install the CLI and its skill, then let `doctor` say what is missing. */
-export const CLI_SETUP_COMMAND = "bun add -g @rumik/cli && rumik skill install && rumik doctor";
+export const CLI_SETUP_COMMAND = "bun add -g rumik-cli && rumik skill install && rumik doctor";
 
 /**
  * The desktop `.md` mirror (Layer 7.6): choose the folder, see what the last pass did, and list

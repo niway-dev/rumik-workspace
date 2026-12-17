@@ -3,7 +3,7 @@ import { validatePackedManifest } from "./check-npm-pack";
 
 describe("validatePackedManifest", () => {
   const valid = {
-    name: "@rumik/cli",
+    name: "rumik-cli",
     version: "0.1.0",
     bin: { rumik: "./dist/bin.mjs" },
     dependencies: {},
@@ -12,7 +12,7 @@ describe("validatePackedManifest", () => {
 
   it("accepts a self-contained public package", () => {
     expect(
-      validatePackedManifest(valid, { name: "@rumik/cli", binName: "rumik", version: "0.1.0" }),
+      validatePackedManifest(valid, { name: "rumik-cli", binName: "rumik", version: "0.1.0" }),
     ).toEqual([]);
   });
 
@@ -22,7 +22,7 @@ describe("validatePackedManifest", () => {
         ...valid,
         dependencies: { "@rumik/agent-sdk": "workspace:*", zod: "catalog:" },
       },
-      { name: "@rumik/cli", binName: "rumik" },
+      { name: "rumik-cli", binName: "rumik" },
     );
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain("workspace:*");
@@ -32,12 +32,12 @@ describe("validatePackedManifest", () => {
   it("rejects mismatched version, missing bin, and non-public access", () => {
     const problems = validatePackedManifest(
       {
-        name: "@rumik/mcp",
+        name: "rumik-mcp",
         version: "0.2.0",
         bin: {},
         publishConfig: { access: "restricted" },
       },
-      { name: "@rumik/mcp", binName: "rumik-mcp", version: "0.1.0" },
+      { name: "rumik-mcp", binName: "rumik-mcp", version: "0.1.0" },
     );
     expect(problems).toHaveLength(3);
   });
