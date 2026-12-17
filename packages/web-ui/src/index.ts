@@ -77,6 +77,8 @@ export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { IssueList } from "./components/rumik/issue-list";
+export type { IssueListGroup, IssueListItem } from "./components/rumik/issue-list";
 export { IssueBoard } from "./components/rumik/issue-board/issue-board";
 export type { IssueBoardProps } from "./components/rumik/issue-board/issue-board";
 export { patchOf } from "./components/rumik/issue-board/board-model";

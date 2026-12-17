@@ -10,6 +10,8 @@ import {
   AGENT_LEASES_EMPTY,
   buildBoard,
   copyIssueBranch,
+  listGroupsOf,
+  type BoardItem,
   viewCountsOf,
   DraftActionError,
   draftSummary,
@@ -39,6 +41,7 @@ import {
   DraftsToggle,
   FilterMenu,
   IssueBoard,
+  IssueList as SharedIssueList,
   IssueRow,
   IssuesScreenLayout,
   LayoutToggle,
@@ -94,7 +97,12 @@ type CardItem = Pick<
   | "specReview"
   | "unsynced"
   | "createdAt"
-> & { draft?: boolean; edited?: boolean };
+> &
+  // A search result has no board relations: its row shows no project, parent or sub-issue chip.
+  Partial<Pick<BoardItem, "project" | "parentName" | "subIssues">> & {
+    draft?: boolean;
+    edited?: boolean;
+  };
 
 /** A drafted edit that cannot be queued, with copy the member can read. */
 class DraftEditError extends Error {}
@@ -123,19 +131,6 @@ const styles = stylex.create({
     overflowY: "auto",
   },
   moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
-  groupTitle: {
-    alignItems: "center",
-    backgroundColor: v5.bg,
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12px",
-    fontWeight: 500,
-    gap: "8px",
-    margin: 0,
-    paddingBlock: "8px",
-    paddingInline: "12px",
-  },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
   skeleton: { height: "30px", width: "100%" },
@@ -265,6 +260,8 @@ export function TeamIssuesScreen({
     open: false,
     error: null,
   });
+  // The status a board column or list section asked for with its `+`; `null` takes the team's default.
+  const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
   const online = useSyncStatus().state !== "offline";
@@ -324,6 +321,17 @@ export function TeamIssuesScreen({
   const teamRow = (teams ?? []).find((row) => row.id === teamId);
   const teamDefaultStatusId =
     typeof teamRow?.data.defaultStatusId === "string" ? teamRow.data.defaultStatusId : null;
+  // The team's own and the workspace's projects: the board's project chips, and the filter bar's choices.
+  const projects = useMemo(
+    () =>
+      (projectRows ?? [])
+        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+        .map((row) => ({
+          id: row.id,
+          name: typeof row.data.name === "string" ? row.data.name : row.id,
+        })),
+    [projectRows, scopeKey],
+  );
   // The cards: live issues with the member's drafted edits laid over them, and their draft creates
   // above. Only the author's replica holds the `user:` scope, so nobody else sees either.
   const cards = useMemo(
@@ -337,9 +345,21 @@ export function TeamIssuesScreen({
           .map((row) => toIssueLike(toItemView(row, workspace, ctx), row.rev)),
         labels: toLabelRows(labels ?? []),
         members: toMemberRows(members ?? []),
+        projects,
         ops,
       }).flatMap((column) => column.items),
-    [teamId, teamDefaultStatusId, teamStatuses, teamIssues, workspace, ctx, labels, members, ops],
+    [
+      teamId,
+      teamDefaultStatusId,
+      teamStatuses,
+      teamIssues,
+      workspace,
+      ctx,
+      labels,
+      members,
+      projects,
+      ops,
+    ],
   );
   // The team's own labels and projects, with the workspace's: what the filter bar can offer.
   const labelRows = useMemo(
@@ -350,16 +370,6 @@ export function TeamIssuesScreen({
     [labels, scopeKey],
   );
   const memberRows = useMemo(() => toMemberRows(members ?? []), [members]);
-  const projects = useMemo(
-    () =>
-      (projectRows ?? [])
-        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
-        .map((row) => ({
-          id: row.id,
-          name: typeof row.data.name === "string" ? row.data.name : row.id,
-        })),
-    [projectRows, scopeKey],
-  );
   const views = useTeamViews({
     team: { teamId },
     statuses: teamStatuses,
@@ -675,8 +685,10 @@ export function TeamIssuesScreen({
   // reject a blank status, and a team the member lost has no scope to write to.
   const newIssueStatuses = useMemo(() => orderStatuses(teamStatuses), [teamStatuses]);
   const canCreate = workspace !== null && warm !== false && newIssueStatuses.length > 0;
-  const openNewIssue = () => {
-    if (canCreate) setNewIssue({ open: true, error: null });
+  const openNewIssue = (statusId?: string) => {
+    if (!canCreate) return;
+    setNewIssueStatusId(statusId ?? null);
+    setNewIssue({ open: true, error: null });
   };
   openNewIssueRef.current = openNewIssue;
   useCommandHandler("new-issue", openNewIssue, canCreate);
@@ -899,6 +911,9 @@ export function TeamIssuesScreen({
     specReview: item.specReview,
     unsynced: item.unsynced,
     createdAt: item.createdAt,
+    project: item.project,
+    parentName: item.parentName,
+    subIssues: item.subIssues,
     draft: item.draft ?? false,
     edited: item.edited ?? false,
     selected: item.id === peekId,
@@ -987,17 +1002,11 @@ export function TeamIssuesScreen({
         onScroll={(event) => scroll.set(tabId, teamId, { top: event.currentTarget.scrollTop })}
         {...stylex.props(styles.scroll)}
       >
-        {shownGroups.map(({ key, label, items: group }) => (
-          <div key={key}>
-            <h2 {...stylex.props(styles.groupTitle)}>
-              {label}
-              <span {...stylex.props(styles.count)}>{group.length}</span>
-            </h2>
-            {group.map((item) => (
-              <IssueRow key={item.id} {...itemProps(item)} />
-            ))}
-          </div>
-        ))}
+        <SharedIssueList
+          groups={listGroupsOf(rows.groups)}
+          onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
+          renderRow={(item) => <IssueRow {...itemProps(item)} />}
+        />
       </div>
     );
   }
@@ -1024,7 +1033,7 @@ export function TeamIssuesScreen({
               {draftAvailable ? (
                 <DraftsToggle checked={draftMode} onChange={onDraftModeChange} />
               ) : null}
-              <Button size="sm" disabled={!canCreate} onClick={openNewIssue}>
+              <Button size="sm" disabled={!canCreate} onClick={() => openNewIssue()}>
                 New issue
               </Button>
             </>
@@ -1124,7 +1133,7 @@ export function TeamIssuesScreen({
         teamName={teamName}
         {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
-        initialStatusId={initialStatusId}
+        initialStatusId={newIssueStatusId ?? initialStatusId}
         labels={dialogLabels}
         members={dialogMembers}
         projects={dialogProjects}

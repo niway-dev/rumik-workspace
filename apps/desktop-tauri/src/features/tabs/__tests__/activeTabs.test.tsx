@@ -110,7 +110,7 @@ describe("tabs are independent", () => {
 
     await send(shell, { type: "activate", tabId: "b" });
     await screen.findByRole("button", { name: "Fix login redirect" });
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument();
     expect(activeLocation(shell)).toEqual(place("t1", null, "list"));
 
