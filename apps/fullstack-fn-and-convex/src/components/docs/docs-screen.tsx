@@ -29,6 +29,7 @@ import {
   type DocumentLinkInput,
   type TagFilter,
   consumeNewDocFocus,
+  describeDocAudience,
   docsInScopes,
   mergeDocTags,
   tagFilterDocIds,
@@ -47,6 +48,7 @@ import {
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
+  useDocAudience,
   useDocsExplorer,
   useLoadedBodies,
   useOfflineDocMerge,
@@ -435,6 +437,20 @@ function ShareHost(props: {
   const [error, setError] = useState<string | null>(null);
   const sourceTeamId = sourceScopeKey.slice("team:".length);
   const active = (grants.data ?? []).filter((grant) => grant.archivedAt === undefined);
+  // The sharing list is only known online and once it has loaded; the scope part needs no server.
+  const audience = useDocAudience(
+    { scopeKey: sourceScopeKey },
+    { grants: online && grants.data !== undefined ? active : undefined },
+  );
+  const audienceCopy =
+    audience.state === "ready"
+      ? {
+          line: describeDocAudience(audience).line,
+          ...(audience.sharingUnavailable && audience.kind === "team"
+            ? { note: "The sharing list needs a connection." }
+            : {}),
+        }
+      : null;
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -453,6 +469,7 @@ function ShareHost(props: {
       busy={busy}
       error={error}
       unavailableReason={online ? undefined : "Sharing needs a connection."}
+      audience={audienceCopy}
       grants={active.map((grant) => ({
         id: grant.id,
         teamId: grant.granteeTeamId,

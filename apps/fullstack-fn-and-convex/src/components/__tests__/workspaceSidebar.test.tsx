@@ -33,7 +33,11 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children }: { children?: ReactNode }) => <a href="/x">{children}</a>,
+  Link: ({ children, to }: { children?: ReactNode; to?: string }) => (
+    <a href="/x" data-to={to}>
+      {children}
+    </a>
+  ),
   useLocation: () => ({ pathname: "/w/acme" }),
   useNavigate: () => vi.fn(),
 }));
@@ -152,5 +156,15 @@ describe("workspace sidebar Usage & Quotas entry (AC25)", () => {
     } finally {
       usageConfigured = false;
     }
+  });
+});
+
+describe("workspace sidebar directory entries (AC12)", () => {
+  it("links the workspace name to the Workspace page, apart from the workspace menu", async () => {
+    renderInSync(<WorkspaceSidebar {...props} />, await seed([]));
+
+    const name = await screen.findByRole("link", { name: /Acme/ });
+    expect(name).toHaveAttribute("data-to", "/w/$slug/workspace");
+    expect(screen.getByRole("button", { name: "Workspace menu" })).toBeInTheDocument();
   });
 });

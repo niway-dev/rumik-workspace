@@ -134,7 +134,7 @@ export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: s
     ),
     // The empty-teams link carries no styling of its own, as before the page was shared.
     browseTeams: ({ children }) => (
-      <Link to="/w/$slug/teams" params={{ slug }}>
+      <Link to="/w/$slug/workspace" params={{ slug }} hash="teams">
         {children}
       </Link>
     ),

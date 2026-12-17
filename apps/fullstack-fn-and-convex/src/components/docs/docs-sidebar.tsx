@@ -165,6 +165,9 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
         agentsCount={agentsCount}
         onOpenInbox={() => void goDocs({ tab: "table" })}
         onOpenAgents={() => void navigate({ to: "/w/$slug/settings/agents", params: { slug } })}
+        onExplainScopes={() =>
+          void navigate({ to: "/w/$slug/workspace", params: { slug }, hash: "where-things-live" })
+        }
         onOpenSearch={() => setSearching(true)}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}

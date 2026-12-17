@@ -87,6 +87,21 @@ describe("Docs Explorer sidebar (AC9)", () => {
     expect(within(shared).getByText("Ops policy")).toBeInTheDocument();
   });
 
+  it("opens the Workspace page at Where things live from a section's (?) (AC13)", async () => {
+    navigate.mockClear();
+    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+
+    const workspace = await screen.findByRole("region", { name: "WORKSPACE" });
+    fireEvent.click(within(workspace).getByRole("button", { name: /^What is /i }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/workspace",
+      params: { slug: "acme" },
+      hash: "where-things-live",
+    });
+    // Every section header carries one.
+    expect(screen.getAllByRole("button", { name: /^What is /i }).length).toBeGreaterThanOrEqual(4);
+  });
+
   it("opens a doc through the URL and creates a doc in a section", async () => {
     navigate.mockClear();
     const { engine } = renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());

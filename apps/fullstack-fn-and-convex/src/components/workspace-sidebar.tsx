@@ -74,16 +74,18 @@ function targetOfPath(
     [`${base}/today`]: { kind: "today" },
     [`${base}/this-week`]: { kind: "this-week" },
     [`${base}/docs`]: { kind: "workspace-docs" },
+    [`${base}/workspace`]: { kind: "workspace" },
     [`${base}/settings/agents`]: { kind: "agents" },
     [`${base}/settings/members`]: { kind: "settings" },
     [`${base}/settings/integrations`]: { kind: "integrations" },
     [`${base}/settings/usage`]: { kind: "usage" },
   };
   if (pathname in fixed) return fixed[pathname] ?? null;
-  const team = /^(.*)\/team\/([^/]+)\/(issues|docs)(\/.*)?$/.exec(pathname);
+  const team = /^(.*)\/team\/([^/]+)(?:\/(issues|docs)(\/.*)?)?\/?$/.exec(pathname);
   if (team === null || team[1] !== base) return null;
   const teamId = teams.find((entry) => entry.key === team[2])?.id;
   if (teamId === undefined) return null;
+  if (team[3] === undefined) return { kind: "team", teamId };
   return team[3] === "issues" ? { kind: "team-issues", teamId } : { kind: "team-docs", teamId };
 }
 
@@ -163,6 +165,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       settings: isAdmin,
       integrations: isAdmin,
       usage: isAdmin && usage?.configured === true,
+      directory: true,
     },
   });
 
@@ -179,6 +182,17 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         return {
           render: (
             <Link to="/w/$slug/docs" params={{ slug }} search={{ doc: undefined, tab: "editor" }} />
+          ),
+        };
+      case "workspace":
+        return { render: <Link to="/w/$slug/workspace" params={{ slug }} /> };
+      case "team":
+        return {
+          render: (
+            <Link
+              to="/w/$slug/team/$teamKey"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+            />
           ),
         };
       case "team-issues":
@@ -231,7 +245,14 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       <RumikSidebarHeader
         onCompose={openNewIssue}
         switcher={
-          <RumikSidebarSwitcher name={workspaceName} mark={<RumikMark size={18} />}>
+          <RumikSidebarSwitcher
+            name={workspaceName}
+            mark={<RumikMark size={18} />}
+            nameLink={{
+              render: <Link to="/w/$slug/workspace" params={{ slug }} />,
+              selected: pathname === `${base}/workspace`,
+            }}
+          >
             <DropdownMenuLabel>{user?.email ?? ""}</DropdownMenuLabel>
             {(workspaces ?? []).map((workspace) => (
               <DropdownMenuItem

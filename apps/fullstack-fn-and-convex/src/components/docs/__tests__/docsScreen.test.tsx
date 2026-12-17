@@ -443,6 +443,10 @@ describe("DocsScreen: sharing and permissions", () => {
     await userEvent.setup().click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog", { name: "Share doc" });
     expect(dialog).toHaveTextContent("Not shared with any other team.");
+    // AC14: the popover tells who can see the doc, from the replica's roster and the grant list.
+    expect(within(dialog).getByRole("region", { name: "Who can see this" })).toHaveTextContent(
+      /Members of CORE \(\d+\) · admins can read/,
+    );
     // The source team is not a candidate; the other one is preselected.
     expect(screen.getByRole("button", { name: "Team: Ops" })).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: /^Access:/ }));

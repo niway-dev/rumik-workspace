@@ -56,8 +56,8 @@ function TeamLoader(props: {
     return (
       <Notice>
         <p>Team not found</p>
-        <Link to="/w/$slug/teams" params={{ slug: props.slug }}>
-          All teams
+        <Link to="/w/$slug/workspace" params={{ slug: props.slug }} hash="teams">
+          Teams
         </Link>
       </Notice>
     );
