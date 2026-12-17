@@ -128,7 +128,7 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  // At most two lines; the rest is cut with no ellipsis-less overflow.
+  // The title is clamped to two lines.
   titleText: {
     display: "-webkit-box",
     minWidth: 0,

@@ -129,6 +129,18 @@ describe("buildWorkspaceNav", () => {
     expect(selected.map((e) => e.kind === "link" && e.label)).toEqual(["Today"]);
   });
 
+  it("selects only the team's Issues row when the drafts row shares that target", () => {
+    const sections = buildWorkspaceNav({
+      ...base,
+      current: { kind: "team-issues", teamId: "t1" },
+    });
+    const selected = sections
+      .flatMap((s) => s.entries)
+      .flatMap((e) => (e.kind === "team" ? e.children : [e]))
+      .filter((e) => e.kind === "link" && e.selected);
+    expect(selected.map((e) => e.kind === "link" && e.id)).toEqual(["t1:issues"]);
+  });
+
   it("compares team targets by team id", () => {
     expect(
       sameTarget({ kind: "team-issues", teamId: "a" }, { kind: "team-issues", teamId: "a" }),

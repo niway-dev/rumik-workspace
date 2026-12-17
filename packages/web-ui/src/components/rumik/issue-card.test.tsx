@@ -36,7 +36,7 @@ describe("IssueCard (v5 layout)", () => {
     expect(screen.getByText("14m left")).toBeInTheDocument();
   });
 
-  it("shows the Draft badge on a draft and the Edited badge on an edit, with a dashed card", () => {
+  it("shows the Draft badge on a draft and the Edited badge on an edit", () => {
     const { rerender } = render(<IssueCard {...props} draft />);
     expect(screen.getByText("Draft")).toBeInTheDocument();
     expect(screen.queryByText("Edited")).not.toBeInTheDocument();

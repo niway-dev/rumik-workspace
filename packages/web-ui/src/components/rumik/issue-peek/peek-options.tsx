@@ -143,7 +143,20 @@ export function peekLabelValue(labelIds: string[], labels: PeekLabelRow[]): stri
   return labelIds.filter((id) => labels.some((label) => label.id === id));
 }
 
-/** "No project", the live projects, and an archived project the issue still names. */
+/**
+ * The label ids to save after the picker reports `next`. The picker only knows the labels the list
+ * holds, so the ids the issue carries that the list does not (an archived label, a row not yet
+ * synced) are kept, not dropped.
+ */
+export function peekLabelChange(
+  labelIds: string[],
+  labels: PeekLabelRow[],
+  next: string[],
+): string[] {
+  const listed = new Set(labels.map((label) => label.id));
+  return [...labelIds.filter((id) => !listed.has(id)), ...next];
+}
+
 /** The project glyph (the hexagon of the design), tinted by the project's colour when it has one. */
 function ProjectGlyph({ color }: { color?: string }) {
   return (
@@ -158,6 +171,7 @@ function ProjectGlyph({ color }: { color?: string }) {
   );
 }
 
+/** "No project", the live projects, and an archived project the issue still names. */
 export function peekProjectOptions(
   projects: PeekProjectRow[],
   current: string | null,

@@ -192,14 +192,19 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
       id: "drafts",
       label: copy.privateDrafts,
       entries: [
-        link(
-          `draft:${input.draft.id}`,
-          input.draft.name,
-          "draft",
-          { kind: "team-issues", teamId: draftTeam.id },
-          current,
-          { count: input.draft.count },
-        ),
+        // The row shares the team's Issues target, so `sameTarget` would also select it next to
+        // that team's own row. It is never marked selected: the Issues row already shows the place.
+        {
+          ...link(
+            `draft:${input.draft.id}`,
+            input.draft.name,
+            "draft",
+            { kind: "team-issues", teamId: draftTeam.id },
+            current,
+            { count: input.draft.count },
+          ),
+          selected: false,
+        },
       ],
     });
   }

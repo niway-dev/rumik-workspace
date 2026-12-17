@@ -232,7 +232,6 @@ const SAMPLE_ISSUES: SampleIssue[] = [
   },
 ];
 
-/** The peeked issue and its sub-issues (v5 mock: RMK-11, 2 of 4 done). Sub-issue keys are invented: the mock shows none. */
 // The mock draws Todo (7) and Done (24) as counts only. These rows give the harness those counts, so the
 // board and the list show the same number of cards as the design. Their titles are placeholders.
 const TODO_ROWS: SampleIssue[] = Array.from({ length: 7 }, (_, n) => ({
@@ -261,6 +260,7 @@ const DONE_ROWS: SampleIssue[] = Array.from({ length: 24 }, (_, n) => ({
 export const ISSUES: SampleIssue[] = [...SAMPLE_ISSUES, ...TODO_ROWS, ...DONE_ROWS];
 
 export const PEEK_ID = "RMK-11";
+/** The peeked issue and its sub-issues (v5 mock: RMK-11, 2 of 4 done). Sub-issue keys are invented: the mock shows none. */
 export const PEEK_SUBS = [
   { id: "s1", key: "RMK-40", title: "HOT: reactive subscription per open view", done: true },
   { id: "s2", key: "RMK-41", title: "WARM: compact index, 80-150 B per item", done: true },

@@ -47,6 +47,23 @@ describe("ViewActions", () => {
     expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
   });
 
+  it("renames the view the form was opened for, even when the selection moves", async () => {
+    const props = base({
+      selectedId: "v1",
+      views: [
+        { id: "v1", label: "Urgent bugs", newer: false },
+        { id: "v3", label: "Backlog", newer: false },
+      ],
+    });
+    const { rerender } = render(<ViewActions {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    rerender(<ViewActions {...props} selectedId="v3" />);
+    fireEvent.change(screen.getByLabelText("View name"), { target: { value: "Bugs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(props.onRename).toHaveBeenCalledWith("v1", "Bugs"));
+    expect(props.onRename).not.toHaveBeenCalledWith("v3", "Bugs");
+  });
+
   it("renames and archives only a saved view, archiving after a confirmation", async () => {
     const props = base({ selectedId: "v1" });
     render(<ViewActions {...props} />);

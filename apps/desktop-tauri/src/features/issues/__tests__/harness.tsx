@@ -364,10 +364,6 @@ function ChromeShortcuts() {
 }
 
 /**
- * The page header's "New issue" button. The sidebar's compose icon has the same accessible name,
- * so this picks the one that shows the text.
- */
-/**
  * The sidebar team row is a disclosure, so a team's Issues entry is reached by opening the row
  * first. Returns that team's Issues entry, opening the row when it is closed.
  */
@@ -377,6 +373,10 @@ export function teamIssuesEntry(scope: HTMLElement, team: RegExp): HTMLElement {
   return within(teamRow.parentElement as HTMLElement).getByRole("button", { name: /^Issues/ });
 }
 
+/**
+ * The page header's "New issue" button. The sidebar's compose icon has the same accessible name,
+ * so this picks the one that shows the text.
+ */
 export function headerNewIssueButton(): HTMLElement {
   // The accessible name also carries the `C` shortcut hint, so match on the visible text.
   const match = screen

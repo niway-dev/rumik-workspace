@@ -7,8 +7,6 @@ viewport, the note says so. Ordered by visual impact.
 
 Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, writes the three PNGs).
 
-Run: `cd tools/parity-harness && bun run shoot` (starts Vite on a free port, writes the three PNGs).
-
 Owned areas (board, list, draft bar) list only what still differs after the v5 parity pass. Everything
 else is under "Other area", kept from the earlier pass and not re-checked here.
 

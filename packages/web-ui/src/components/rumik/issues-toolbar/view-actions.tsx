@@ -27,7 +27,12 @@ export type ViewActionsProps = {
   onArchive(id: string): Promise<void>;
 };
 
-type Mode = { kind: "idle" } | { kind: "save" } | { kind: "rename" } | { kind: "archive" };
+/** `rename` keeps the id of the view it was opened for: the selection can move while it is open. */
+type Mode =
+  | { kind: "idle" }
+  | { kind: "save" }
+  | { kind: "rename"; id: string }
+  | { kind: "archive" };
 
 /**
  * What the member does to the view on screen: reset unsaved edits, save them as a view, rename,
@@ -71,8 +76,7 @@ export function ViewActions({
     }
     setError(null);
     if (mode.kind === "save") void run(() => onSave(cleaned));
-    else if (mode.kind === "rename" && selectedView)
-      void run(() => onRename(selectedView.id, cleaned));
+    else if (mode.kind === "rename") void run(() => onRename(mode.id, cleaned));
   };
 
   if (mode.kind === "save" || mode.kind === "rename") {
@@ -155,7 +159,7 @@ export function ViewActions({
           disabled={!ready}
           onClick={() => {
             setName(selectedView.label);
-            setMode({ kind: "rename" });
+            setMode({ kind: "rename", id: selectedView.id });
           }}
         >
           Rename

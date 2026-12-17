@@ -41,6 +41,7 @@ import {
   type FilterMenuGroup,
   type NavResolver,
   type Priority,
+  type SubIssue,
 } from "@rumik/web-ui";
 import {
   HUES,
@@ -310,16 +311,16 @@ function Peek() {
           <p style={{ margin: 0 }}>{issue.desc}</p>
         </IssuePeekDescription>
         <IssueSubIssues
-          issues={
-            PEEK_SUBS.map((sub) => ({
+          issues={PEEK_SUBS.map(
+            (sub): SubIssue => ({
               id: sub.id,
               token: sub.key,
               key: sub.key,
               title: sub.title,
               statusName: sub.done ? "Done" : "Todo",
               statusCategory: sub.done ? "completed" : "unstarted",
-            })) as never
-          }
+            }),
+          )}
           onOpen={noop}
         />
         <IssuePeekActivity rows={PEEK_ACTIVITY.map((row) => ({ ...row, time: row.time }))} />

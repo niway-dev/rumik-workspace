@@ -17,6 +17,7 @@ import {
   LeaseChip,
   peekAssigneeOptions,
   peekLabelOptions,
+  peekLabelChange,
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
@@ -233,7 +234,7 @@ export function IssuePeek({
           labels={{
             value: peekLabelValue(item.labelIds, labels),
             options: peekLabelOptions(labels),
-            onChange: (next) => save({ labelIds: next }),
+            onChange: (next) => save({ labelIds: peekLabelChange(item.labelIds, labels, next) }),
             onCreate: onCreateLabel,
             createDisabledReason: createReason,
           }}

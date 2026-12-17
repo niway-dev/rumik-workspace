@@ -28,7 +28,7 @@ import {
   type NavResolver,
   type NavTarget,
 } from "@rumik/web-ui";
-import { commands } from "@/bindings";
+import { openExternalUrl } from "@/lib/open-external-url";
 import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
@@ -324,7 +324,7 @@ function DesktopShellBody() {
       case "settings":
         return at({ kind: "settings" });
       case "agents":
-        return { onClick: () => void commands.openExternalUrl(agentsHref) };
+        return { onClick: () => openExternalUrl(agentsHref) };
       default:
         // Home, Integrations and Usage are web screens the desktop does not list.
         return {};

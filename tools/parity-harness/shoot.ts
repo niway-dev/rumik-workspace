@@ -2,16 +2,15 @@
  * Renders the three harness routes at 1400x866 and writes shots/{board,list,filters}.png.
  * Starts its own Vite server on a free port and stops it before exit, so one command does it:
  *   bun run shoot   (from tools/parity-harness)
- * Browser: the Chromium that Playwright already cached (chromium-1259) is used directly.
+ * Browser: Playwright's own Chromium (`npx playwright install chromium`), or the binary named by
+ * the optional CHROMIUM_BIN environment variable.
  */
-import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { chromium, type Browser } from "playwright-core";
 import { createServer } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const chromiumBin = join(homedir(), ".cache/ms-playwright/chromium-1259/chrome-linux64/chrome");
 
 const routes = [
   { name: "board", query: "?view=board", open: false },
@@ -28,8 +27,12 @@ const server = await createServer({
 await server.listen();
 const base = server.resolvedUrls?.local[0] ?? "http://127.0.0.1:5199/";
 
-const browser = await chromium.launch({ executablePath: chromiumBin, headless: true });
+let browser: Browser | undefined;
 try {
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
+  });
   for (const route of routes) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 866 } });
     await page.goto(`${base}${route.query}`, { waitUntil: "networkidle" });
@@ -44,6 +47,6 @@ try {
     await page.close();
   }
 } finally {
-  await browser.close();
+  await browser?.close();
   await server.close();
 }

@@ -151,12 +151,12 @@ const styles = stylex.create({
   resultRow: { flex: "1 1 auto", minWidth: 0 },
 });
 
-/** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
 /** The row's position among its siblings; the same order the server keeps. */
 function sortKeyOf(row: LocalRow): string {
   return typeof row.data.sortKey === "string" ? row.data.sortKey : "";
 }
 
+/** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
@@ -489,10 +489,9 @@ export function TeamIssuesScreen({
             },
       ),
   });
-  const peekProjectsShown = withCreated(peekProjects, createdHere.projects);
-  const peekLabelsShown = withCreated(peekLabels, createdHere.labels);
+  const peekProjectsShown = withCreated(peekProjects, createdHere.projects, projectRows ?? []);
+  const peekLabelsShown = withCreated(peekLabels, createdHere.labels, labels ?? []);
 
-  /** `false` when nothing was written (no workspace row, or the issue is not on this device). */
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
 
   // The children of the peeked issue, joined with their statuses. A child in another team is not
@@ -540,6 +539,7 @@ export function TeamIssuesScreen({
     }
   };
 
+  /** `false` when nothing was written (no workspace row, or the issue is not on this device). */
   const write = async (
     item: Pick<ItemView, "id" | "unsynced" | "teamId">,
     patch: IssuePatch,
@@ -853,22 +853,22 @@ export function TeamIssuesScreen({
       })),
     [cards, teamStatuses, rows, leases, queuedIds],
   );
-  // Rejects whenever the move was not written: the board then puts the card back in its column
-  // (it holds a finished drop over the rows until they show it, see `IssueBoard`).
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
-  const visibleTokens = useMemo(
-    () =>
-      (effectiveLayout === "board"
+  // While a search is shown, the body is its results, not this list: J and K have nothing to step.
+  const searching = found !== null || text.trim() !== "";
+  const visibleTokens = useMemo(() => {
+    const listed = searching
+      ? []
+      : effectiveLayout === "board"
         ? boardData.flatMap((column) => column.items)
         : rows.status === "ready"
           ? rows.groups.flatMap((group) => group.items)
-          : []
-      ).flatMap((item) => {
-        const token = openTokenOf({ ...item, unsynced: item.unsynced === true });
-        return token === null ? [] : [{ id: item.id, token }];
-      }),
-    [boardData, effectiveLayout, rows],
-  );
+          : [];
+    return listed.flatMap((item) => {
+      const token = openTokenOf({ ...item, unsynced: item.unsynced === true });
+      return token === null ? [] : [{ id: item.id, token }];
+    });
+  }, [boardData, effectiveLayout, rows, searching]);
   const peekIndex = peekId === null ? -1 : visibleTokens.findIndex((entry) => entry.id === peekId);
   const peekPosition = peekIndex === -1 ? null : { index: peekIndex, total: visibleTokens.length };
   const hasPrevious = peekIndex > 0;
@@ -881,6 +881,8 @@ export function TeamIssuesScreen({
   };
   stepPeekRef.current = stepPeek;
 
+  // Rejects whenever the move was not written: the board then puts the card back in its column
+  // (it holds a finished drop over the rows until they show it, see `IssueBoard`).
   const moveCard = async (move: BoardMove) => {
     setMoveError(null);
     try {
@@ -1162,10 +1164,18 @@ export function TeamIssuesScreen({
   );
 }
 
-/** The replica's rows, then the rows this screen created that the replica does not hold yet. */
-function withCreated<T extends { id: string }>(replica: T[], created: T[]): T[] {
-  const known = new Set(replica.map((row) => row.id));
-  return [...replica, ...created.filter((row) => !known.has(row.id))];
+/**
+ * The shown rows, then the rows this screen created that the replica does not hold yet. `held` is
+ * every row the replica holds, archived ones included: an archived row is held, so it is not
+ * added back.
+ */
+function withCreated<T extends { id: string }>(
+  shown: T[],
+  created: T[],
+  held: readonly { id: string }[],
+): T[] {
+  const known = new Set(held.map((row) => row.id));
+  return [...shown, ...created.filter((row) => !known.has(row.id))];
 }
 
 function scopeIsWarm(scopes: { warm: string[] } | undefined, scopeKey: string): boolean {

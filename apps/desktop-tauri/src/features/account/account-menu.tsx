@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   RumikSidebarSwitcher,
 } from "@rumik/web-ui";
-import { commands } from "@/bindings";
+import { openExternalUrl } from "@/lib/open-external-url";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
 import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
 import { ServerSwitcherMenuItem } from "@/features/servers/server-switcher";
@@ -63,7 +63,7 @@ export function WorkspaceAccountSwitcher({
       <RumikSidebarSwitcher name={name} mark={mark}>
         <ServerSwitcherMenuItem />
         {preferencesUrl === undefined ? null : (
-          <DropdownMenuItem onClick={() => void commands.openExternalUrl(preferencesUrl)}>
+          <DropdownMenuItem onClick={() => openExternalUrl(preferencesUrl)}>
             Preferences
           </DropdownMenuItem>
         )}

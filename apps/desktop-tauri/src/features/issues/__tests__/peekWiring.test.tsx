@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,10 +23,6 @@ const openPeek = async (user: ReturnType<typeof userEvent.setup>, title = "Fix l
   return screen.findByRole("complementary", { name: "Issue peek" });
 };
 
-/**
- * The team's openable issues in list order: "Fix login redirect" (In Progress), then "Write the
- * docs" and "Offline draft login" (Todo, by sort key). The archived one is not listed.
- */
 const stepper = (peek: HTMLElement) => within(peek).getByLabelText("Position in the list");
 const titleOf = (peek: HTMLElement) => within(peek).getByRole("textbox", { name: "Title" });
 /** The search field of the open picker popup, which mounts after the click. */
@@ -82,6 +78,22 @@ describe("the desktop peek's position and steps", () => {
 });
 
 describe("the desktop peek's sub-issues", () => {
+  it("does not step with J or K while a search is shown, since the list is hidden", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    const peek = await openPeek(user);
+    expect(stepper(peek)).toHaveTextContent("1 / 3");
+
+    await user.type(screen.getByLabelText("Search issues"), "docs");
+    await screen.findByText("Write the docs");
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    await user.keyboard("j");
+    expect(titleOf(screen.getByRole("complementary", { name: "Issue peek" }))).toHaveValue(
+      "Fix login redirect",
+    );
+  });
+
   it("lists the children of the peeked issue and opens one in the peek", async () => {
     const user = userEvent.setup();
     const child = row("issues", "i6", "team:t1", {
@@ -154,6 +166,33 @@ describe("creating a project or a label from the desktop peek", () => {
         within(peek).getByRole("combobox", { name: /^Labels: Bug, Fresh/ }),
       ).toBeInTheDocument(),
     );
+  });
+
+  it("stops listing a label created here once the replica holds it archived", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ labelId: "l9" }));
+    const { store, refresh } = await renderShell({ mutation });
+    const peek = await openPeek(user);
+
+    await user.click(within(peek).getByRole("combobox", { name: /^Labels: Bug/ }));
+    await user.type(await pickerSearch(), "Fresh");
+    await user.click(await screen.findByRole("option", { name: 'Create "Fresh"' }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Escape}");
+
+    await store.applyBatch({
+      upserts: [row("labels", "l9", "team:t1", { name: "Fresh", color: "#6b7280", archivedAt: 9 })],
+      deletes: [],
+    });
+    await refresh();
+
+    // A reopened peek mounts its pickers afresh: the archived label is not offered again.
+    await user.click(within(peek).getByRole("button", { name: "Close peek" }));
+    const reopened = await openPeek(user);
+    await user.click(within(reopened).getByRole("combobox", { name: /^Labels:/ }));
+    await user.type(await pickerSearch(), "Fresh");
+    await screen.findByRole("option", { name: 'Create "Fresh"' });
+    expect(screen.queryByRole("option", { name: "Fresh" })).not.toBeInTheDocument();
   });
 
   it("shows Needs a connection on the create row offline and sends nothing", async () => {

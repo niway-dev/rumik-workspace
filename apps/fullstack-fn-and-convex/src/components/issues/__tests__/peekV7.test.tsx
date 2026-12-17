@@ -5,6 +5,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_SCOPE, issueRow, renderInSync, row, seedWarmTeam, team } from "./replicaFixtures";
 
+const online = vi.hoisted(() => ({ reachable: true }));
+vi.mock("@/hooks/use-online", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-online")>()),
+  useCanReachServer: () => online.reachable,
+}));
+
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
     data:
@@ -219,6 +225,19 @@ describe("the Estimate picker", () => {
 });
 
 describe("property chips with a value the lists no longer hold", () => {
+  it("offers no create row for a label while the server cannot be reached", async () => {
+    online.reachable = false;
+    const user = userEvent.setup();
+    renderInSync(<TeamIssues {...props()} peek="NIW-1" />, await twoIssues());
+
+    const labels = await screen.findByRole("combobox", { name: /^Labels:/ });
+    await user.click(labels);
+    await user.type(await screen.findByRole("combobox", { name: /^Search / }), "Fresh");
+
+    expect(screen.queryByRole("option", { name: /Create "Fresh"/ })).not.toBeInTheDocument();
+    online.reachable = true;
+  });
+
   it("names an archived project and a former member instead of a blank chip", async () => {
     renderInSync(
       <TeamIssues {...props()} peek="NIW-1" />,

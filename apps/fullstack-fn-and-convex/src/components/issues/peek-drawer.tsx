@@ -23,6 +23,7 @@ import {
   peekAssigneeOptions,
   peekEstimateOptions,
   peekLabelOptions,
+  peekLabelChange,
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
@@ -75,6 +76,8 @@ type Props = {
   draftMode: boolean;
   /** An admin outside the team: every property is shown and none is editable. */
   readOnly: boolean;
+  /** Creating a project or label needs the server: false offers no create row while offline. */
+  canCreate: boolean;
   /** The issue is in a team the member is in: its body comes from the sync engine. */
   warm: boolean;
   /** The agent that holds this issue, from the replica's `issueLease` row; `null` when none. */
@@ -167,6 +170,7 @@ function PeekBody({
   edited,
   draftMode,
   readOnly,
+  canCreate,
   warm,
   lease,
   canRelease,
@@ -257,14 +261,14 @@ function PeekBody({
         labels={{
           value: peekLabelValue(view.labelIds, labels),
           options: peekLabelOptions(labels),
-          onChange: (next) => save({ labelIds: next }),
-          onCreate: creatable.onCreateLabel,
+          onChange: (next) => save({ labelIds: peekLabelChange(view.labelIds, labels, next) }),
+          onCreate: canCreate ? creatable.onCreateLabel : undefined,
         }}
         project={{
           value: view.projectId ?? "",
           options: peekProjectOptions(projects, view.projectId ?? null),
           onChange: (next) => save({ projectId: next === "" ? null : next }),
-          onCreate: creatable.onCreateProject,
+          onCreate: canCreate ? creatable.onCreateProject : undefined,
         }}
         dates={{
           startDate: view.startDate ?? null,

@@ -892,6 +892,7 @@ function TeamIssuesView({
           draftMode,
           readOnly,
           warm,
+          canCreate: online,
           lease: peekLease,
           canRelease,
           onRelease: releaseLease,
@@ -1083,8 +1084,8 @@ function TeamIssuesView({
         labels={data.labels}
         members={data.members}
         projects={data.projects}
-        onCreateProject={creatable.onCreateProject}
-        onCreateLabel={creatable.onCreateLabel}
+        onCreateProject={online ? creatable.onCreateProject : undefined}
+        onCreateLabel={online ? creatable.onCreateLabel : undefined}
         draftMode={draftMode}
         newId={newLogicalId}
         imageUploads={imageUploads}

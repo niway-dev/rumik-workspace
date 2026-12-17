@@ -128,7 +128,7 @@ type Props = {
   /** The column a drag would drop into: lighter fill and a stronger border. */
   target: boolean;
   columnRef: Ref<HTMLElement>;
-  /** Drawn as a strip (no cards): the strip expands on click, a full column collapses by its chevron. */
+  /** Drawn as a strip (no cards): the strip expands on click, a full column collapses by its title button. */
   strip: boolean;
   onToggle(): void;
   onAdd?: () => void;
@@ -137,7 +137,7 @@ type Props = {
 };
 
 /**
- * One status: its header with count, `+` and collapse chevron, and the stack of cards. A strip is the
+ * One status: its header with count, `+` and the title button that collapses it, and the stack of cards. A strip is the
  * same column folded to 40px: it keeps its `+` and stays a drop target, so a card can still be
  * dropped on it, and a click on it opens the full column.
  */

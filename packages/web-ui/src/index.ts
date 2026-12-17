@@ -189,6 +189,7 @@ export {
   peekAssigneeOptions,
   peekEstimateOptions,
   peekLabelOptions,
+  peekLabelChange,
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,

@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncStatus } from "@rumik/sync-react";
@@ -34,11 +34,12 @@ import {
  * sidebar's user reaches it. Clicking the trigger of an open menu closes it, so a second lookup
  * while the menu stays open (a disabled row does not close it) must not click again.
  */
-async function menuItem(name: string): Promise<HTMLElement> {
+async function menuItem(user: UserEvent, name: string): Promise<HTMLElement> {
   if (screen.queryByRole("menu") === null) {
-    await userEvent.setup().click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await screen.findByRole("menu", {}, { timeout: 5000 });
   }
-  return screen.findByRole("menuitem", { name }, { timeout: 3000 });
+  return screen.findByRole("menuitem", { name }, { timeout: 5000 });
 }
 
 /** What the workspace area is in the app: the workspace menu, plus the sync state as text. */
@@ -408,7 +409,7 @@ describe("account gate forgets the profile on sign-out", () => {
     const { auth } = setup({ signOutClearsSession: false });
     await screen.findByText("workspace area");
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
 
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(auth.client.signOut).toHaveBeenCalled();
@@ -421,7 +422,7 @@ describe("account gate forgets the profile on sign-out", () => {
     const { store, auth, unmount } = setup({});
     await screen.findByText("workspace area");
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
 
     await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
     expect(localStorage.getItem("rumik.lastProfile")).toBeNull();
@@ -448,10 +449,10 @@ describe("account gate forgets the profile on sign-out", () => {
       () => new Promise<void>((resolve) => (finish = resolve)),
     );
 
-    await user.click(await menuItem("Sign out and remove local data"));
+    await user.click(await menuItem(user, "Sign out and remove local data"));
 
-    expect(await menuItem("Sign out")).toHaveAttribute("aria-disabled", "true");
-    expect(await menuItem("Sign out and remove local data")).toHaveAttribute(
+    expect(await menuItem(user, "Sign out")).toHaveAttribute("aria-disabled", "true");
+    expect(await menuItem(user, "Sign out and remove local data")).toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -478,7 +479,7 @@ describe("account gate forgets the profile on sign-out", () => {
       () => new Promise<void>((resolve) => (finish = resolve)),
     );
 
-    await user.click(await menuItem("Sign out and remove local data"));
+    await user.click(await menuItem(user, "Sign out and remove local data"));
 
     // The wipe is already done while the replica is still being emptied, and writes stay refused.
     await waitFor(() => expect(localStorage.getItem(tabsStorageKey(profile))).toBeNull());
@@ -506,7 +507,7 @@ describe("account gate forgets the profile on sign-out", () => {
     );
     saveTabs(profile, tabs);
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
     await waitFor(() => expect(screen.queryByText("workspace area")).not.toBeInTheDocument());
 
     expect(localStorage.getItem(tabsStorageKey(profile))).not.toBeNull();
@@ -519,7 +520,7 @@ describe("account gate forgets the profile on sign-out", () => {
     await screen.findByText("workspace area");
     vi.mocked(auth.client.signOut).mockRejectedValueOnce(new Error("offline"));
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
 
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(auth.client.signOut).toHaveBeenCalledTimes(1);
@@ -535,7 +536,7 @@ describe("account gate forgets the profile on sign-out", () => {
     setup({ onClearSession });
     await screen.findByText("workspace area");
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/failed to clear your saved session from the OS keychain/i);
@@ -555,7 +556,7 @@ describe("account gate forgets the profile on sign-out", () => {
     setup({ sessionStore });
     await screen.findByText("workspace area");
 
-    await user.click(await menuItem("Sign out"));
+    await user.click(await menuItem(user, "Sign out"));
     await screen.findByRole("button", { name: "Sign in" });
     expect(sessionStore.getSnapshot().sealed).toBe(true);
 
@@ -689,7 +690,7 @@ describe("account gate forgets the profile on sign-out", () => {
     });
     await screen.findByText("Offline");
 
-    await user.click(await menuItem("Sign out and remove local data"));
+    await user.click(await menuItem(user, "Sign out and remove local data"));
     expect(
       await screen.findByText("1 change has not synced and will be lost."),
     ).toBeInTheDocument();

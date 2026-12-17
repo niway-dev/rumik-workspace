@@ -26,7 +26,7 @@ const styles = stylex.create({
   list: { display: "flex", flexDirection: "column", listStyle: "none", margin: 0, padding: 0 },
   row: {
     alignItems: "center",
-    backgroundColor: { ":focus-visible": v5.hov, default: "transparent" },
+    backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
     borderColor: "transparent",
     borderRadius: radii.chip,
     borderStyle: "none",

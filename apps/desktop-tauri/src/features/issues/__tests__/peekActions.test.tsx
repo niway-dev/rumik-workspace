@@ -136,7 +136,7 @@ describe("archive and move from the peek (desktop)", () => {
     );
     expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
       "title",
-      "Archive and move are live changes. Turn Draft mode off first.",
+      "Archive and move are live changes. Turn off My drafts first.",
     );
   });
 
