@@ -460,22 +460,29 @@ describe("DocPropertiesStrip", () => {
     return props;
   };
 
-  it("edits status through a menu and normalizes tags on blur", async () => {
+  it("edits status through a menu and adds and removes tags as chips", async () => {
     const props = strip();
+    const user = userEvent.setup();
     // A web-ui menu, not a native select.
     expect(document.querySelector("select")).toBeNull();
-    await userEvent.setup().click(screen.getByRole("button", { name: /^Status:/ }));
-    await userEvent.setup().click(await screen.findByRole("menuitemradio", { name: /review/i }));
+    await user.click(screen.getByRole("button", { name: /^Status:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /review/i }));
     expect(props.onStatusChange).toHaveBeenCalledWith("in_review");
-    const tags = screen.getByLabelText("Tags");
-    fireEvent.change(tags, { target: { value: "hr, onboarding, hr, " } });
-    fireEvent.blur(tags);
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByLabelText("New tag"), "#onboarding, HR, {Enter}");
+    // `HR` is the same tag as `hr`, and the `#` is dropped.
     expect(props.onTagsChange).toHaveBeenCalledWith(["hr", "onboarding"]);
+    await user.click(screen.getByRole("button", { name: "Remove tag hr" }));
+    expect(props.onTagsChange).toHaveBeenLastCalledWith([]);
   });
 
-  it("does not save unchanged tags and shows the linked ticket", () => {
+  it("does not save an empty or repeated tag entry and shows the linked ticket", async () => {
     const props = strip({ linkedTicket: { key: "RMK-7", title: "Spec me" } });
-    fireEvent.blur(screen.getByLabelText("Tags"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByLabelText("New tag"), "HR{Enter}");
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    fireEvent.blur(screen.getByLabelText("New tag"));
     expect(props.onTagsChange).not.toHaveBeenCalled();
     expect(screen.getByText("RMK-7")).toBeInTheDocument();
   });
@@ -483,7 +490,8 @@ describe("DocPropertiesStrip", () => {
   it("is read-only for a viewer", () => {
     strip({ readOnly: true });
     expect(screen.getByRole("button", { name: /^Status:/ })).toBeDisabled();
-    expect(screen.getByLabelText("Tags")).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Add tag" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove tag/ })).not.toBeInTheDocument();
   });
 
   it("shows derived inline tags separately from manual tags and filters on click", () => {

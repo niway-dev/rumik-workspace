@@ -324,6 +324,19 @@ export {
   docStatusLabel,
 } from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
+export {
+  buildDocScopeOptions,
+  docScopeConfirmation,
+  docScopeMove,
+  isPrivateScope,
+} from "./components/rumik/docs/doc-scope";
+export type {
+  DocScopeConfirmation,
+  DocScopeKind,
+  DocScopeMove,
+  DocScopeOption,
+  DocScopeTeam,
+} from "./components/rumik/docs/doc-scope";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
 export type {
   DocInspectorDrawerProps,

@@ -4,6 +4,7 @@ import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   cleanNewDocTitle,
+  docScopeMove,
   DocumentCreationLedger,
   type DocumentCreateRequest,
   type DocumentCreateResult,
@@ -115,6 +116,22 @@ export function useDocsActions(workspaceId: string) {
           docId,
           toScopeKey,
         });
+      },
+      /**
+       * The Scope chip: a private draft leaves through `publishDoc`, every other move (workspace and
+       * team, or into the member's own drafts) through `moveDoc`. Like every doc write it is a live
+       * mutation, and the replica is asked to pull at once so the explorer and the chip follow.
+       */
+      async moveDocScope(docId: string, fromScopeKey: string, toScopeKey: string) {
+        const kind = docScopeMove(fromScopeKey, toScopeKey);
+        if (kind === "none") return;
+        await client.mutation(kind === "publish" ? api.docs.publishDoc : api.docs.moveDoc, {
+          workspaceId,
+          operationId: newLogicalId(),
+          docId,
+          toScopeKey,
+        });
+        await engine.syncOnce().catch(() => undefined);
       },
       async grant(input: { docId: string; granteeTeamId: string; role: "view" | "edit" }) {
         await client.mutation(api.docGrants.grantToTeam, {

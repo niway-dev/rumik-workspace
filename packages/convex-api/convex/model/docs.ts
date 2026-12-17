@@ -467,9 +467,10 @@ type MoveHooks = {
 };
 
 /**
- * Moves a doc to another folder, and (a member only) to another shared scope (`ws` or a team).
- * Leaving a team scope revokes the doc's grants and clears the `specDocId` links that can no
- * longer read it. `folderId: null` is the scope root; a scope change without a folder lands there.
+ * Moves a doc to another folder, and (a member only) to another shared scope (`ws` or a team), or
+ * (its owner only) into their own private drafts. A `user:` draft leaves through `publishDoc`.
+ * Leaving a team scope, or going private, revokes the doc's grants and clears the `specDocId` links
+ * that can no longer read it; a private doc keeps its revisions and comments, readable by its owner. `folderId: null` is the scope root; a scope change without a folder lands there.
  */
 export async function moveDoc(
   ctx: WriteCtx,
@@ -514,8 +515,15 @@ export async function moveDoc(
 
   if (scopeChanges) {
     requireMemberActor(access);
-    if (doc.scopeKey.startsWith("user:") || toScope.startsWith("user:")) {
+    if (doc.scopeKey.startsWith("user:")) {
       throw appError("VALIDATION", "A draft is published, not moved", { field: "toScopeKey" });
+    }
+    // Making a doc private hides it from everyone else, so only its owner may do it, and only into
+    // their own drafts (`requireDocScope` already refused another member's `user:` scope).
+    if (toScope.startsWith("user:") && doc.ownerMemberId !== access.member.id) {
+      throw appError("FORBIDDEN", "Only the owner can make a doc private", {
+        field: "toScopeKey",
+      });
     }
     docScopeWritable(access, {
       id: doc.id,

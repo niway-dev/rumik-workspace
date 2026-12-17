@@ -594,6 +594,68 @@ describe("publish (AC5)", () => {
   });
 });
 
+describe("docs: making a published doc private", () => {
+  it("lets the owner move a team doc into their drafts: hidden from others, grants revoked, publishable again", async () => {
+    const x = await setup();
+    const mine = `user:${x.s.alice.memberId}`;
+    const id = await x.doc(x.alice, x.scopeA, "Going private");
+    await x.save(x.alice, id, 0, "kept text");
+    await x.grant(x.alice, id, x.s.teamB, "view");
+    expect(await x.get(x.bob, id)).not.toBeNull();
+
+    await x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, toScopeKey: mine });
+    expect(await x.get(x.alice, id)).toMatchObject({ scopeKey: mine, title: "Going private" });
+    expect(await x.get(x.bob, id)).toBeNull();
+    expect(await x.get(x.olivia, id)).toBeNull();
+    const grants = await x.t.run(async (ctx) =>
+      (await ctx.db.query("docGrants").collect()).filter(
+        (row) => row.docId === id && row.archivedAt === undefined,
+      ),
+    );
+    expect(grants).toHaveLength(0);
+
+    // The only way back is a publish, to the workspace or a team.
+    await x.alice.mutation(api.docs.publishDoc, { ...x.op(), docId: id, toScopeKey: "ws" });
+    expect((await x.get(x.bob, id))?.scopeKey).toBe("ws");
+  });
+
+  it("moves a workspace doc into drafts only for its owner, and only into their own", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, "ws", "Shared");
+    // Bob writes the workspace but does not own the doc.
+    await expect(
+      x.bob.mutation(api.docs.moveDoc, {
+        ...x.op(),
+        docId: id,
+        toScopeKey: `user:${x.s.bob.memberId}`,
+      }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    // Nobody moves a doc into another member's drafts.
+    await expect(
+      x.alice.mutation(api.docs.moveDoc, {
+        ...x.op(),
+        docId: id,
+        toScopeKey: `user:${x.s.bob.memberId}`,
+      }),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+    expect((await x.get(x.bob, id))?.scopeKey).toBe("ws");
+    await x.alice.mutation(api.docs.moveDoc, {
+      ...x.op(),
+      docId: id,
+      toScopeKey: `user:${x.s.alice.memberId}`,
+    });
+    expect(await x.get(x.bob, id)).toBeNull();
+  });
+
+  it("still refuses to move a draft out: it is published", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Draft");
+    await expect(
+      x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, toScopeKey: x.scopeA }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+  });
+});
+
 describe("doc revisions and links (AC2)", () => {
   it("keeps the last 50 revisions and serves a payload by id", async () => {
     const x = await setup();
