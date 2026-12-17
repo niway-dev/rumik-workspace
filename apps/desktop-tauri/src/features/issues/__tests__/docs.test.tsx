@@ -350,6 +350,7 @@ describe("images in the desktop doc editor", () => {
       size: 4,
       contentType: "image/png",
       sha256: expect.any(String),
+      fileName: "a.png",
     });
 
     await act(async () => view.setStatus({ state: "offline" }));

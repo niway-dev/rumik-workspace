@@ -38,6 +38,7 @@ describe("useImageUpload (web)", () => {
       size: 4,
       contentType: "image/png",
       sha256: expect.any(String),
+      fileName: "shot.png",
     });
     expect(fetch).toHaveBeenCalledWith(
       "https://up.test/u",

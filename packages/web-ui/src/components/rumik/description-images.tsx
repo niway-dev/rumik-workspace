@@ -702,7 +702,7 @@ function createFileDropPlugin(getController: () => ImageController | null) {
       },
     },
     props: {
-      attributes(state) {
+      attributes(state): Record<string, string> {
         return dropKey.getState(state) === null ? {} : { "data-file-drag": "" };
       },
       decorations(state) {

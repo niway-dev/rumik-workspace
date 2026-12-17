@@ -896,6 +896,7 @@ describe("DocsScreen: images", () => {
         size: 4,
         contentType: "image/png",
         sha256: expect.any(String),
+        fileName: "shot.png",
       });
       expect(action.mock.calls[0]![1]).toEqual({
         ...target,
