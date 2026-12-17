@@ -216,6 +216,24 @@ describe("PriorityIcon", () => {
     };
     expect([lit(2), lit(3), lit(4)]).toEqual([3, 2, 1]);
   });
+
+  it("draws the glyph bare, with no frame of its own", () => {
+    const { container } = render(<PriorityIcon priority={2} />);
+    expect(container.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  });
+
+  it("keeps its frame on a card and a list row, where the caller wraps it", () => {
+    const card = render(<IssueCard {...issueProps} issueKey="RMK-1" />);
+    const cardFrame = screen.getByLabelText("Priority: High").parentElement;
+    expect(cardFrame).toBeInstanceOf(HTMLSpanElement);
+    expect(cardFrame?.children).toHaveLength(1);
+    card.unmount();
+
+    render(<IssueRow {...issueProps} issueKey="RMK-3" />);
+    const rowFrame = screen.getByLabelText("Priority: High").parentElement;
+    expect(rowFrame).toBeInstanceOf(HTMLSpanElement);
+    expect(rowFrame?.children).toHaveLength(1);
+  });
 });
 
 describe("DraftBadge", () => {

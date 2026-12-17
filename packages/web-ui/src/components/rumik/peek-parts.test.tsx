@@ -1,9 +1,10 @@
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChipPicker } from "./chip-picker";
 import { IssueDateFields } from "./issue-date-fields";
 import { IssuePeekHeader } from "./issue-peek-header";
+import { peekPriorityOptions } from "./issue-peek/peek-options";
 import { IssueSubIssues, type SubIssue } from "./issue-sub-issues";
 import { useSheetPresence } from "../ui/sheet-presence";
 
@@ -66,6 +67,22 @@ describe("ChipPicker, property variant", () => {
       />,
     );
     expect(screen.getByRole("combobox", { name: /Labels:/ })).toHaveTextContent("No labels");
+  });
+
+  it("shows the priority glyph bare inside the pill, with no frame of its own", () => {
+    render(
+      <ChipPicker
+        variant="property"
+        label="Priority"
+        value="1"
+        options={peekPriorityOptions()}
+        onChange={vi.fn()}
+      />,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Priority: Urgent" });
+    const glyph = within(trigger).getByLabelText("Priority: Urgent");
+    expect(glyph.parentElement).toHaveAttribute("aria-hidden", "true");
+    expect(glyph.parentElement?.parentElement).toBe(trigger);
   });
 
   it("does not open when disabled", async () => {

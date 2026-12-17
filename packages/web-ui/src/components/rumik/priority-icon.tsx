@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Chip } from "./chip";
 
 const styles = stylex.create({
   lit: { fill: v5.ink2 },
@@ -30,41 +29,39 @@ export function priorityName(priority: Priority): string {
   return NAMES[priority];
 }
 
-/** The priority chip glyph: README section 7 order, `0` No priority to `4` Low. */
+/** The priority glyph alone, with no frame (see "Icons draw no frame" in docs/features/web-ui-and-tokens.md). */
 export function PriorityIcon({ priority }: { priority: Priority }) {
   const litBars = priority === 2 ? 3 : priority === 3 ? 2 : priority === 4 ? 1 : 0;
   return (
-    <Chip tight>
-      <svg
-        role="img"
-        aria-label={`Priority: ${NAMES[priority]}`}
-        width={13}
-        height={13}
-        viewBox="0 0 16 16"
-        {...stylex.props(styles.svg)}
-      >
-        {priority === 0
-          ? DASHES.map((d) => <path key={d} d={d} {...stylex.props(styles.dash)} />)
-          : null}
-        {priority === 1 ? (
-          <>
-            <path d={URGENT_SQUARE} {...stylex.props(styles.urgent)} />
-            {URGENT_MARK.map((d) => (
-              <path key={d} d={d} {...stylex.props(styles.urgentInk)} />
-            ))}
-          </>
-        ) : null}
-        {priority >= 2
-          ? BARS.map((d, index) => (
-              <path
-                key={d}
-                d={d}
-                data-lit={index < litBars}
-                {...stylex.props(index < litBars ? styles.lit : styles.unlit)}
-              />
-            ))
-          : null}
-      </svg>
-    </Chip>
+    <svg
+      role="img"
+      aria-label={`Priority: ${NAMES[priority]}`}
+      width={13}
+      height={13}
+      viewBox="0 0 16 16"
+      {...stylex.props(styles.svg)}
+    >
+      {priority === 0
+        ? DASHES.map((d) => <path key={d} d={d} {...stylex.props(styles.dash)} />)
+        : null}
+      {priority === 1 ? (
+        <>
+          <path d={URGENT_SQUARE} {...stylex.props(styles.urgent)} />
+          {URGENT_MARK.map((d) => (
+            <path key={d} d={d} {...stylex.props(styles.urgentInk)} />
+          ))}
+        </>
+      ) : null}
+      {priority >= 2
+        ? BARS.map((d, index) => (
+            <path
+              key={d}
+              d={d}
+              data-lit={index < litBars}
+              {...stylex.props(index < litBars ? styles.lit : styles.unlit)}
+            />
+          ))
+        : null}
+    </svg>
   );
 }
