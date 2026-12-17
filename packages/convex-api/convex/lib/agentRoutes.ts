@@ -148,6 +148,21 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: ["model/access:requireKeyScope", "model/agentIssues:getIssueForAgent"],
   },
   {
+    name: "issues.activity",
+    summary:
+      "The history of one issue, newest revision first: who changed which fields, with the revision of each change.",
+    args: [
+      ISSUE_KEY,
+      optional("sinceRev", "integer >= 0", "Only operations with rev greater than this"),
+      optional("limit", "integer 1-200", "Most entries to return, 50 by default"),
+    ],
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesActivity,
+    handlerName: "agentApi:issuesActivity",
+    models: ["model/access:requireKeyScope", "model/agentTracker:listActivityForAgent"],
+  },
+  {
     name: "issues.start",
     summary:
       "Claims the issue's lease, assigns the delegator if nobody is, moves it to started and returns its branch name.",

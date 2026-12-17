@@ -260,6 +260,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agentIssues:publishAgentDraft": "content",
   "model/agentTracker:requireTeamByKey": "content",
   "model/agentTracker:listCommentsForAgent": "content",
+  "model/agentTracker:listActivityForAgent": "content",
   "model/agentTracker:createCommentForAgent": "content",
   "model/agentTracker:updateIssueForAgent": "content",
   "model/agentTracker:listStatusesForAgent": "content",
