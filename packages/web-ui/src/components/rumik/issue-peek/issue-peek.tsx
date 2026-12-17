@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
@@ -31,6 +32,9 @@ const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "20px" },
   titleBlock: { display: "flex", flexDirection: "column", gap: "8px" },
   identifier: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  // The title is a textarea that grows to wrap, not a clipped one-line input. Its text starts at the
+  // column's edge (the box's padding is pulled back out), so it lines up with the identifier and
+  // the property keys.
   titleInput: {
     backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
     borderColor: { ":focus": v5.line2, default: "transparent" },
@@ -41,17 +45,24 @@ const styles = stylex.create({
     color: v5.ink,
     fontFamily: "inherit",
     fontSize: "18px",
-    fontWeight: 500,
+    fontWeight: 600,
+    letterSpacing: "-0.015em",
+    lineHeight: 1.3,
+    marginInline: "-6px",
+    overflow: "hidden",
     padding: "4px 6px",
-    width: "100%",
+    resize: "none",
+    width: "calc(100% + 12px)",
   },
   note: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  // The design's property grid (v5 `Main` peek): a 92px label column, 26px rows and 6px gaps, so a
+  // row pitch of 32px.
   props: {
     alignItems: "center",
     display: "grid",
-    gap: "2px 12px",
-    gridTemplateColumns: "84px minmax(0, 1fr)",
+    gap: "6px 12px",
+    gridTemplateColumns: "92px minmax(0, 1fr)",
     margin: 0,
   },
   label: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "12.5px", margin: 0 },
@@ -60,9 +71,37 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     fontSize: "13px",
-    gap: "6px",
+    gap: "8px",
     margin: 0,
-    minHeight: "28px",
+    minHeight: "26px",
+  },
+  // The lease's trailing text and Release button; the button sits at the row's end.
+  leaseNote: { color: v5.ink3, fontSize: "12px", whiteSpace: "nowrap" },
+  leaseRelease: {
+    borderColor: v5.line,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "12px",
+    height: "24px",
+    marginInlineStart: "auto",
+    paddingInline: "8px",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+  },
+  addDates: {
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: radii.chip,
+    borderStyle: "none",
+    color: v5.ink3,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12.5px",
+    marginInlineStart: "-8px",
+    paddingInline: "8px",
+    height: "26px",
   },
   section: { display: "flex", flexDirection: "column", gap: "8px" },
   sectionTitle: {
@@ -159,6 +198,7 @@ export function IssuePeekBody({ children }: { children: ReactNode }) {
  * The identifier (`RMK-11`, or `DRAFT`) above the editable title. The title saves on blur or Enter;
  * Escape first cancels the edit and a second Escape reaches the peek (closes it). `onCommit`
  * resolves `false`, or rejects, when the save did not happen: the saved title is shown again.
+ * The title is one line of text: a newline (Enter, a pasted break) never reaches the value.
  */
 export function IssuePeekTitle({
   identifier,
@@ -176,11 +216,19 @@ export function IssuePeekTitle({
 }) {
   const [draft, setDraft] = useState(title);
   const [synced, setSynced] = useState(title);
+  const field = useRef<HTMLTextAreaElement>(null);
   if (synced !== title) {
     // The live or drafted title changed under us (another tab, a publish): follow it.
     setSynced(title);
     setDraft(title);
   }
+  // Grow with the text so a long title wraps onto more lines instead of scrolling inside the box.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (el === null) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
   const commit = () => {
     const next = draft.trim();
     if (next === "" || next === title) {
@@ -195,15 +243,18 @@ export function IssuePeekTitle({
   return (
     <div {...stylex.props(styles.titleBlock)}>
       <span {...stylex.props(styles.identifier)}>{identifier}</span>
-      <input
+      <textarea
+        ref={field}
         aria-label={label}
         value={draft}
+        rows={1}
         maxLength={500}
         readOnly={readOnly}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => setDraft(event.target.value.replace(/[\r\n]+/g, " "))}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
             event.currentTarget.blur();
           } else if (event.key === "Escape" && draft !== title) {
             event.stopPropagation();
@@ -287,8 +338,13 @@ export type IssuePeekPropertiesProps = {
   status: IssuePeekField;
   priority: IssuePeekField;
   assignee: IssuePeekField;
-  /** The lease chip (and a Release button) an agent's hold adds to the Assignee row. */
+  /**
+   * The agent lease chip an agent's hold adds to the Assignee row. Its "renews on heartbeat" note
+   * and the Release button (when `onReleaseLease` is given) follow it.
+   */
   lease?: ReactNode;
+  /** Releases the lease. Omitted when the app has no release action, and the button is then absent. */
+  onReleaseLease?(): void;
   labels: {
     value: string[];
     options: ChipOption[];
@@ -310,9 +366,13 @@ export type IssuePeekPropertiesProps = {
 };
 
 /**
- * The property grid of the peek (v5): Status, Priority, Assignee, Labels, Project, Dates, Estimate
- * and Spec, as borderless chips that open the shared pickers. A picker that picks the value it
- * already shows does not fire `onChange`.
+ * The property grid of the peek (v5): Status, Priority, Assignee, Labels, Project, Estimate and
+ * Spec, shown as the design shows them. Priority, project and labels are bordered pills; status,
+ * assignee and estimate are plain values. Each one opens the shared picker. A picker that picks
+ * the value it already shows does not fire `onChange`.
+ *
+ * Dates has no row of its own while none is set: an "Add dates" action (not shown read-only) opens
+ * the date fields in its place, and the row stays once a date is set.
  */
 export function IssuePeekProperties({
   readOnly = false,
@@ -321,6 +381,7 @@ export function IssuePeekProperties({
   priority,
   assignee,
   lease,
+  onReleaseLease,
   labels,
   project,
   estimate,
@@ -328,9 +389,17 @@ export function IssuePeekProperties({
   spec,
 }: IssuePeekPropertiesProps) {
   const copy = { ...DEFAULT_PEEK_COPY, ...words };
-  const single = (label: string, search: string, field: IssuePeekField) => (
+  const [addingDates, setAddingDates] = useState(false);
+  const hasDates = dates.startDate !== null || dates.dueDate !== null;
+  const hasLease = lease !== undefined && lease !== null && lease !== false;
+  const single = (
+    label: string,
+    search: string,
+    field: IssuePeekField,
+    variant: "plain" | "property",
+  ) => (
     <ChipPicker
-      variant="property"
+      variant={variant}
       label={label}
       searchPlaceholder={search}
       options={field.options}
@@ -344,17 +413,29 @@ export function IssuePeekProperties({
   return (
     <dl {...stylex.props(styles.props)}>
       <dt {...stylex.props(styles.label)}>{copy.status}</dt>
-      <dd {...stylex.props(styles.value)}>{single(copy.status, "Change status to…", status)}</dd>
+      <dd {...stylex.props(styles.value)}>
+        {single(copy.status, "Change status to…", status, "plain")}
+      </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.priority}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.priority, "Change priority to…", priority)}
+        {single(copy.priority, "Change priority to…", priority, "property")}
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.assignee}</dt>
       <dd {...stylex.props(styles.value)}>
-        {single(copy.assignee, "Assign to…", assignee)}
-        {lease}
+        {single(copy.assignee, "Assign to…", assignee, "plain")}
+        {hasLease ? (
+          <>
+            {lease}
+            <span {...stylex.props(styles.leaseNote)}>{copy.renewsOnHeartbeat}</span>
+            {onReleaseLease === undefined ? null : (
+              <button type="button" onClick={onReleaseLease} {...stylex.props(styles.leaseRelease)}>
+                {copy.releaseLease}
+              </button>
+            )}
+          </>
+        ) : null}
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.labels}</dt>
@@ -375,24 +456,47 @@ export function IssuePeekProperties({
       </dd>
 
       <dt {...stylex.props(styles.label)}>{copy.project}</dt>
-      <dd {...stylex.props(styles.value)}>{single(copy.project, "Change project…", project)}</dd>
-
-      <dt {...stylex.props(styles.label)}>{copy.dates}</dt>
       <dd {...stylex.props(styles.value)}>
-        <IssueDateFields
-          variant="chip"
-          startDate={dates.startDate}
-          dueDate={dates.dueDate}
-          disabled={readOnly}
-          onChange={dates.onChange}
-        />
+        {single(copy.project, "Change project…", project, "property")}
       </dd>
+
+      {hasDates || addingDates ? (
+        <>
+          <dt {...stylex.props(styles.label)}>{copy.dates}</dt>
+          <dd {...stylex.props(styles.value)}>
+            <IssueDateFields
+              variant="chip"
+              startDate={dates.startDate}
+              dueDate={dates.dueDate}
+              disabled={readOnly}
+              // Once the fields are open they stay, even when a clear empties both dates.
+              onChange={(patch) => {
+                setAddingDates(true);
+                dates.onChange(patch);
+              }}
+            />
+          </dd>
+        </>
+      ) : readOnly ? null : (
+        <>
+          <dt aria-hidden="true" {...stylex.props(styles.label)} />
+          <dd {...stylex.props(styles.value)}>
+            <button
+              type="button"
+              onClick={() => setAddingDates(true)}
+              {...stylex.props(styles.addDates)}
+            >
+              {copy.addDates}
+            </button>
+          </dd>
+        </>
+      )}
 
       {estimate === undefined ? null : (
         <>
           <dt {...stylex.props(styles.label)}>{copy.estimate}</dt>
           <dd {...stylex.props(styles.value)}>
-            {single(copy.estimate, "Set estimate…", estimate)}
+            {single(copy.estimate, "Set estimate…", estimate, "plain")}
           </dd>
         </>
       )}

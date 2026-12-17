@@ -131,6 +131,44 @@ describe("IssuePeekProperties", () => {
   it("renders the lease slot inside the Assignee row", () => {
     render(<IssuePeekProperties {...props({ lease: <span>Agent holds it</span> })} />);
     expect(screen.getByText("Agent holds it")).toBeInTheDocument();
+    expect(screen.getByText("renews on heartbeat")).toBeInTheDocument();
+  });
+
+  it("releases the lease from the Release button only when the app passes a handler", async () => {
+    const user = userEvent.setup();
+    const onReleaseLease = vi.fn();
+    const { rerender } = render(
+      <IssuePeekProperties {...props({ lease: <span>Agent holds it</span>, onReleaseLease })} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Release" }));
+    expect(onReleaseLease).toHaveBeenCalledTimes(1);
+
+    rerender(<IssuePeekProperties {...props({ lease: <span>Agent holds it</span> })} />);
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Dates row while no date is set, and offers Add dates instead", async () => {
+    const user = userEvent.setup();
+    render(<IssuePeekProperties {...props()} />);
+    expect(screen.queryByText("Dates")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add dates" }));
+    expect(screen.getByText("Dates")).toBeInTheDocument();
+  });
+
+  it("shows the Dates row when a date is set, and no Add dates action", () => {
+    render(
+      <IssuePeekProperties
+        {...props({ dates: { startDate: "2026-12-01", dueDate: null, onChange: vi.fn() } })}
+      />,
+    );
+    expect(screen.getByText("Dates")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add dates" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Dates row and its action when read-only and no date is set", () => {
+    render(<IssuePeekProperties {...props({ readOnly: true })} />);
+    expect(screen.queryByText("Dates")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add dates" })).not.toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, ChevronUp, ExternalLink, Link2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Link2,
+  Maximize2,
+  PanelRight,
+  X,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -40,6 +48,31 @@ const styles = stylex.create({
     textDecoration: "none",
     whiteSpace: "nowrap",
   },
+  // The design's two-icon segmented control: split (this peek, pressed) and full (the full page).
+  modes: {
+    borderColor: v5.line,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    display: "inline-flex",
+    gap: "2px",
+    padding: "2px",
+  },
+  mode: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "5px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "22px",
+    justifyContent: "center",
+    padding: 0,
+    width: "26px",
+  },
+  modeOn: { backgroundColor: v5.hov, color: v5.ink },
 });
 
 export type IssuePeekHeaderProps = {
@@ -51,6 +84,11 @@ export type IssuePeekHeaderProps = {
   onNext?(): void;
   /** Where the full page of the issue lives; the button is absent when the app has no such route. */
   fullPageHref?: string;
+  /**
+   * Opens the issue's full page from the split/full control. The control shows only when the app
+   * passes this handler, so a peek without a full-page route has no control.
+   */
+  onOpenFullPage?(): void;
   onCopyLink?(): void;
   onClose(): void;
   /** Extra controls before Close (the "…" menu). */
@@ -58,7 +96,7 @@ export type IssuePeekHeaderProps = {
 };
 
 /**
- * The top bar of the issue peek (v7 `Main`): Full page, the `n / m` position with previous and next
+ * The top bar of the issue peek (v5 `Main`): Full page, the split/full control, the `n / m` position with previous and next
  * (`K` and `J` on the web), copy link, the "…" menu, close. Every part but Close is optional, so a
  * peek without a full-page route, a list position or a link to copy shows only what it can do.
  */
@@ -67,6 +105,7 @@ export function IssuePeekHeader({
   onPrevious,
   onNext,
   fullPageHref,
+  onOpenFullPage,
   onCopyLink,
   onClose,
   children,
@@ -80,6 +119,29 @@ export function IssuePeekHeader({
         </a>
       )}
       <span {...stylex.props(styles.grow)} />
+      {onOpenFullPage === undefined ? null : (
+        <div role="group" aria-label="Open as" {...stylex.props(styles.modes)}>
+          <button
+            type="button"
+            aria-label="Split peek"
+            aria-pressed="true"
+            title="Split peek"
+            {...stylex.props(styles.mode, styles.modeOn)}
+          >
+            <PanelRight size={13} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Full page"
+            aria-pressed="false"
+            title="Open full page"
+            onClick={onOpenFullPage}
+            {...stylex.props(styles.mode)}
+          >
+            <Maximize2 size={13} aria-hidden />
+          </button>
+        </div>
+      )}
       {position === null ? null : (
         <span aria-label="Position in the list" {...stylex.props(styles.position)}>
           {position.index + 1} / {position.total}

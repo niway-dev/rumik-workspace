@@ -98,7 +98,8 @@ describe("stepping through the peek with J and K", () => {
 describe("Escape in the peek", () => {
   it("closes the peek when nothing else is open", async () => {
     renderInSync(<TeamIssues {...props()} peek="NIW-1" />, await twoIssues());
-    await screen.findByRole("button", { name: "Due date" });
+    // No date is set, so the peek offers Add dates instead of a Dates row: it is open once that shows.
+    await screen.findByRole("button", { name: "Add dates" });
 
     pressOn(document.body, "Escape");
 
@@ -268,7 +269,7 @@ describe("sub-issues", () => {
     renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);
 
     const section = await screen.findByRole("region", { name: "Sub-issues" });
-    expect(within(section).getByText("Sub-issues · 0/1")).toBeVisible();
+    expect(within(section).getByText("Sub-issues · 0 of 1")).toBeVisible();
     expect(within(section).queryByText("Child live title")).toBeNull();
     expect(within(section).queryByText("Not a child")).toBeNull();
 
