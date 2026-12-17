@@ -1,7 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROFILE, ROWS, renderShell, seedStore } from "@/features/issues/__tests__/harness";
+import {
+  PROFILE,
+  ROWS,
+  renderShell,
+  seedStore,
+  teamIssuesEntry,
+} from "@/features/issues/__tests__/harness";
 import { installFakeApi } from "@/test/fake-api";
 import type { DesktopLocation } from "../desktop-location";
 import { openTabsProfile } from "../tabs-storage";
@@ -387,7 +393,7 @@ describe("pinned tabs", () => {
     const shell = await open();
     fireEvent.contextMenu(tab("Engineering"));
     await user.click(await screen.findByRole("menuitem", { name: "Pin tab" }));
-    await user.click(within(nav()).getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(nav(), /Operations/));
     await waitFor(() => expect(names()).toEqual(["Engineering", "Operations"]));
     expect(shell.tabs().state!.tabs[0]!.history).toEqual([place("t1")]);
     expect(locationOf(shell)).toEqual(place("t2"));
@@ -408,11 +414,11 @@ describe("sidebar, search and issue clicks", () => {
     const user = userEvent.setup();
     const shell = await open();
     await withSecond(shell);
-    await user.click(within(nav()).getByRole("button", { name: /Operations/ }));
+    await user.click(teamIssuesEntry(nav(), /Operations/));
     expect(shell.tabs().state!.activeTabId).toBe("b");
     expect(shell.tabs().state!.tabs).toHaveLength(2);
 
-    await user.click(within(nav()).getByRole("button", { name: /Engineering/ }));
+    await user.click(teamIssuesEntry(nav(), /Engineering/));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
     expect(tab("Engineering")).toHaveAttribute("aria-selected", "true");
   });
@@ -421,12 +427,12 @@ describe("sidebar, search and issue clicks", () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.keyboard("{Control>}");
-    await user.click(within(nav()).getByRole("button", { name: /Engineering/ }));
+    await user.click(teamIssuesEntry(nav(), /Engineering/));
     await user.keyboard("{/Control}");
     await waitFor(() => expect(names()).toEqual(["Engineering", "Engineering"]));
 
     fireEvent(
-      within(nav()).getByRole("button", { name: /Operations/ }),
+      teamIssuesEntry(nav(), /Operations/),
       new MouseEvent("auxclick", { bubbles: true, button: 1 }),
     );
     await waitFor(() => expect(names()).toHaveLength(3));

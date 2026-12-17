@@ -1,0 +1,158 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { SyncStatus } from "./sync-status";
+import { RumikSidebar, RumikSidebarFooter, RumikSidebarThemeToggle } from "./sidebar";
+import { RumikSidebarNav, type NavResolver } from "./sidebar-nav";
+import { buildWorkspaceNav, sameTarget, type WorkspaceNavInput } from "./workspace-nav";
+
+const teams = [
+  { id: "t1", key: "CORE", name: "Core" },
+  { id: "t2", key: "DS", name: "Design" },
+];
+
+const webOptions = { home: true, settings: true, integrations: true, usage: true };
+const desktopOptions = { home: false, settings: true, integrations: false, usage: false };
+
+const base: WorkspaceNavInput = {
+  teams,
+  openIssues: new Map([["t1", 7]]),
+  draft: { id: "d1", name: "Auth refactor", count: 3, teamId: "t1" },
+  current: null,
+  options: webOptions,
+};
+
+/** The model as plain data, so two builds compare by value. */
+const labelsOf = (sections: ReturnType<typeof buildWorkspaceNav>) =>
+  sections.map((section) => ({
+    id: section.id,
+    label: section.label,
+    entries: section.entries.map((entry) =>
+      entry.kind === "team"
+        ? { team: entry.label, children: entry.children.map((child) => child.label) }
+        : { link: entry.label, count: entry.count },
+    ),
+  }));
+
+describe("buildWorkspaceNav", () => {
+  it("returns the same model for the same input", () => {
+    expect(buildWorkspaceNav(base)).toEqual(buildWorkspaceNav(base));
+  });
+
+  it("gives the desktop the web's shared rows in the same order, without the web-only screens", () => {
+    const web = labelsOf(buildWorkspaceNav(base));
+    const desktop = labelsOf(buildWorkspaceNav({ ...base, options: desktopOptions }));
+
+    expect(web.map((section) => section.label)).toEqual([
+      undefined,
+      "Teams",
+      "Private drafts",
+      "Workspace",
+    ]);
+    // The web adds Home at the top and Integrations and Usage under Workspace; the rest is shared.
+    expect(desktop[0]?.entries).toEqual([
+      { link: "Today", count: undefined },
+      { link: "This week", count: undefined },
+      { link: "Workspace Docs", count: undefined },
+      { link: "Agents", count: undefined },
+    ]);
+    expect(web[0]?.entries.slice(1)).toEqual(desktop[0]?.entries);
+    expect(desktop.map((section) => section.label)).toEqual([
+      undefined,
+      "Teams",
+      "Private drafts",
+      "Workspace",
+    ]);
+    expect(desktop[3]?.entries).toEqual([{ link: "Settings", count: undefined }]);
+  });
+
+  it("lists Issues with the open count and Docs under each team", () => {
+    const [, teamsSection] = buildWorkspaceNav(base);
+    const core = teamsSection?.entries[0];
+    expect(
+      core?.kind === "team" && core.children.map((child) => [child.label, child.count]),
+    ).toEqual([
+      ["Issues", 7],
+      ["Docs", undefined],
+    ]);
+    const design = teamsSection?.entries[1];
+    expect(design?.kind === "team" && design.children[0]?.count).toBeUndefined();
+  });
+
+  it("opens the team that holds the current place and selects that row", () => {
+    const sections = buildWorkspaceNav({ ...base, current: { kind: "team-docs", teamId: "t2" } });
+    const [, teamsSection] = sections;
+    const design = teamsSection?.entries[1];
+    expect(design?.kind === "team" && design.open).toBe(true);
+    expect(design?.kind === "team" && design.children[1]?.selected).toBe(true);
+  });
+
+  it("hides the draft when it has no ops or its team is not listed", () => {
+    expect(buildWorkspaceNav({ ...base, draft: null }).map((s) => s.id)).not.toContain("drafts");
+    expect(
+      buildWorkspaceNav({ ...base, draft: { id: "d", name: "x", count: 1, teamId: "gone" } }).map(
+        (s) => s.id,
+      ),
+    ).not.toContain("drafts");
+    expect(
+      buildWorkspaceNav({ ...base, draft: { id: "d", name: "x", count: 0, teamId: "t1" } }).map(
+        (s) => s.id,
+      ),
+    ).not.toContain("drafts");
+  });
+
+  it("marks the one row whose target is the current place", () => {
+    const sections = buildWorkspaceNav({ ...base, current: { kind: "today" } });
+    const selected = sections
+      .flatMap((s) => s.entries)
+      .filter((e) => e.kind === "link" && e.selected);
+    expect(selected.map((e) => e.kind === "link" && e.label)).toEqual(["Today"]);
+  });
+
+  it("compares team targets by team id", () => {
+    expect(
+      sameTarget({ kind: "team-issues", teamId: "a" }, { kind: "team-issues", teamId: "a" }),
+    ).toBe(true);
+    expect(
+      sameTarget({ kind: "team-issues", teamId: "a" }, { kind: "team-issues", teamId: "b" }),
+    ).toBe(false);
+    expect(
+      sameTarget({ kind: "team-issues", teamId: "a" }, { kind: "team-docs", teamId: "a" }),
+    ).toBe(false);
+    expect(sameTarget(null, { kind: "today" })).toBe(false);
+  });
+});
+
+describe("RumikSidebarFooter", () => {
+  it("shows the sync status once, with the theme toggle on the right", () => {
+    const onChange = vi.fn();
+    render(
+      <RumikSidebar>
+        <RumikSidebarFooter
+          trailing={<RumikSidebarThemeToggle theme="system" onChange={onChange} />}
+        >
+          <SyncStatus state="synced" label="Synced · r5 · 0 ms" />
+        </RumikSidebarFooter>
+      </RumikSidebar>,
+    );
+
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByText("Synced · r5 · 0 ms")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Theme: System/ }));
+    expect(onChange).toHaveBeenCalledWith("light");
+  });
+});
+
+describe("RumikSidebarNav", () => {
+  const resolve: NavResolver = () => ({ onClick: () => {} });
+
+  it("collapses and expands a team's children", () => {
+    render(<RumikSidebarNav sections={buildWorkspaceNav(base)} resolve={resolve} />);
+
+    // Nothing is selected, so the teams start closed.
+    expect(screen.queryByText("Issues")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Core" }));
+    expect(screen.getByText("Issues")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Core" }));
+    expect(screen.queryByText("Issues")).not.toBeInTheDocument();
+  });
+});
