@@ -106,10 +106,12 @@ export type MembersSettingsProps = {
   members: MembersSettingsMember[];
   agentCount?: number;
   invitations: MembersSettingsInvitation[];
+  /** `unavailable` when offline: the invitations are a server query, so the section says it needs a connection. */
+  invitationsState?: "ready" | "unavailable";
   teamOptions: { id: string; key: string; name: string }[];
   /** The link of the invitation just created, shown once with a Copy button. */
   createdLink?: string | null;
-  /** The server's refusal of the last action, shown as text. */
+  /** The server's refusal of the last action, shown as text (inside the invite dialog while it is open). */
   error?: string | null;
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
   /** Resolves false when the invitation failed, so the dialog keeps what was typed. */
@@ -154,7 +156,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         }
       />
       <div {...stylex.props(styles.page)}>
-        {props.error ? (
+        {props.error && !inviteOpen ? (
           <p role="alert" {...stylex.props(styles.error)}>
             {props.error}
           </p>
@@ -267,7 +269,9 @@ export function MembersSettings(props: MembersSettingsProps) {
 
         {canManage ? (
           <Section title="Pending invitations" hint={`${props.invitations.length}`}>
-            {props.invitations.length === 0 ? (
+            {props.invitationsState === "unavailable" ? (
+              <p {...stylex.props(styles.muted)}>Invitations need a connection to show here.</p>
+            ) : props.invitations.length === 0 ? (
               <p {...stylex.props(styles.muted)}>No pending invitation.</p>
             ) : (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
@@ -321,6 +325,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
+        error={props.error ?? null}
         onInvite={async (input) => {
           const done = await props.onInvite(input);
           if (done === false) return false;
@@ -338,6 +343,8 @@ type InviteDialogProps = {
   canInviteAdmin: boolean;
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
+  /** The refusal of the last action, shown where the person is looking while the dialog is open. */
+  error: string | null;
   /** Resolves false when the invitation failed, so the dialog keeps what was typed. */
   onInvite: (input: InviteInput) => void | boolean | Promise<boolean | void>;
 };
@@ -414,6 +421,11 @@ function InviteDialog(props: InviteDialogProps) {
             </fieldset>
           ) : null}
           <RoleCapabilityTable {...props.capabilities} collapsible defaultOpen={false} />
+          {props.error ? (
+            <p role="alert" {...stylex.props(styles.error)}>
+              {props.error}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => props.onOpenChange(false)}>
               Cancel

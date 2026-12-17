@@ -417,3 +417,24 @@ describe("MembersSettings", () => {
     expect(props.onCopyLink).toHaveBeenCalledWith("https://x/join/9");
   });
 });
+
+describe("MembersSettings feedback", () => {
+  it("shows a refusal inside the invite dialog while it is open", async () => {
+    render(<MembersSettings {...membersProps({ error: "Seat limit reached" })} />);
+    expect(
+      within(screen.getByRole("table", { name: "Members" }).closest("div")!).queryByRole("alert"),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toBe("Seat limit reached");
+    expect(screen.queryAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("says the invitations need a connection instead of listing none", () => {
+    render(
+      <MembersSettings {...membersProps({ invitations: [], invitationsState: "unavailable" })} />,
+    );
+    expect(screen.getByText("Invitations need a connection to show here.")).toBeTruthy();
+    expect(screen.queryByText("No pending invitation.")).toBeNull();
+  });
+});

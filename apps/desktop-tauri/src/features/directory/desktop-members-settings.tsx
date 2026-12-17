@@ -63,6 +63,7 @@ export function DesktopMembersSettings({
         };
       })}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
+      invitationsState={online ? "ready" : "unavailable"}
       invitations={(invitations ?? []).map((invitation) => ({
         id: invitation.invitationId,
         email: invitation.email,

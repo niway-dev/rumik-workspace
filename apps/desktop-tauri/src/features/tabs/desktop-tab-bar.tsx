@@ -232,8 +232,6 @@ function TabMark({
   if (location.kind === "my-day") return <Sun />;
   if (location.kind === "docs") return <Book />;
   if (location.kind === "workspace") return <Building />;
-  if (location.kind === "team")
-    return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
 

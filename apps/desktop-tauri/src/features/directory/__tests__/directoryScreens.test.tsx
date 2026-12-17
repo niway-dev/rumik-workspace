@@ -216,6 +216,17 @@ describe("a team's overview tab", () => {
     expect(screen.queryByText("What this team shares needs a connection.")).not.toBeInTheDocument();
   });
 
+  it("gives an admin outside the team Join but no link to its issues", async () => {
+    // Ada is an admin who is not in Operations (t2): this device holds no warm scope for its
+    // issues, so the desktop omits the link the web offers.
+    await open({ role: "admin" });
+    await openWorkspacePage();
+    await userEvent.click(screen.getAllByRole("button", { name: "Operations" }).at(-1)!);
+    expect(await screen.findByText("Join to load its work here")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open its issues" })).not.toBeInTheDocument();
+  });
+
   it("lets a member leave, with their own member id", async () => {
     const mutation = vi.fn(async () => ({}));
     await open({ role: "member", mutation });
@@ -254,6 +265,13 @@ describe("Members in Settings", () => {
     const table = screen.getByRole("table", { name: "Members" });
     expect(within(table).getByText("Ada Lovelace (you)")).toBeInTheDocument();
     expect(await within(table).findByText("grace@acme.test")).toBeInTheDocument();
+  });
+
+  it("says the invitations need a connection when offline, not that there are none", async () => {
+    await open({ role: "admin", status: { state: "offline" } });
+    await openSettings();
+    expect(screen.getByText("Invitations need a connection to show here.")).toBeInTheDocument();
+    expect(screen.queryByText("No pending invitation.")).not.toBeInTheDocument();
   });
 
   it("shows an ordinary member the list but no Invite", async () => {
@@ -320,8 +338,10 @@ describe("Members in Settings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
     await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
-    // The dialog is modal, so the page behind it (where the error shows) is hidden from the tree.
-    expect(await screen.findByRole("alert", { hidden: true })).toBeInTheDocument();
+    // The refusal shows inside the dialog, where the person is looking, not on the page behind it.
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Try again.",
+    );
     expect(screen.getByLabelText("Email")).toHaveValue("new@acme.test");
   });
 });

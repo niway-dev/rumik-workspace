@@ -99,7 +99,11 @@ export function DesktopTeamPage({
         {...(onOpenSettings === undefined
           ? {}
           : { onOpenSettings: () => onOpenSettings(team.key) })}
-        onOpenIssues={() => onOpenIssues(team.id)}
+        // An admin outside the team has no warm scope for it on this device, and the desktop's
+        // issues screen reads only warm scopes, so the link would open a "no access" tab.
+        {...(overview.view === "admin-outside"
+          ? {}
+          : { onOpenIssues: () => onOpenIssues(team.id) })}
         onOpenDoc={(docId) => onOpenDoc(team.id, docId)}
       />
     </div>
