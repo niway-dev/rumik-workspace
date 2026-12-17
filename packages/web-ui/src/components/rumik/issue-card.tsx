@@ -7,6 +7,7 @@ import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip, type LeaseChipProps } from "./lease-chip";
+import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -19,6 +20,12 @@ export type IssueItemProps = {
   priority: Priority;
   labels: { name: string; color: string }[];
   assigneeName: string | null;
+  /** The parent issue's title, shown after the key as `› Parent`; absent when there is none. */
+  parentName?: string | null;
+  /** The project chip: its name and the colour of its glyph. Absent when the issue has no project. */
+  project?: { name: string; color: string } | null;
+  /** The sub-issue progress chip (`◔ done/total`); absent when the issue has no sub-issues. */
+  subIssues?: { done: number; total: number } | null;
   specReview?: boolean;
   draft?: boolean;
   edited?: boolean;
@@ -53,7 +60,7 @@ export const UNSYNCED_TITLE = "Waiting to sync. It gets its number when the serv
 
 const styles = stylex.create({
   card: {
-    backgroundColor: v5.surf,
+    backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: v5.line,
     borderRadius: radii.card,
     borderStyle: "solid",
@@ -67,14 +74,9 @@ const styles = stylex.create({
     position: "relative",
   },
   selected: { borderColor: v5Accent.acc, boxShadow: `0 0 0 1px ${v5Accent.acc}` },
+  // A draft and an edit are both private: a dashed amber line, with the corner badge.
   draft: { borderColor: v5.dline, borderStyle: "dashed", marginTop: "6px" },
-  // Tracing paper: a live card with a private edit on it, drawn like a draft.
-  edited: {
-    backgroundColor: v5.dbadge,
-    borderColor: v5.dline,
-    borderStyle: "dashed",
-    marginTop: "6px",
-  },
+  edited: { borderColor: v5.dline, borderStyle: "dashed", marginTop: "6px" },
   queued: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
@@ -87,14 +89,29 @@ const styles = stylex.create({
     paddingBlock: "1px",
     paddingInline: "6px",
   },
-  meta: { alignItems: "center", display: "inline-flex", gap: "8px" },
+  meta: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 auto",
+    gap: "6px",
+    minWidth: 0,
+  },
   head: {
     alignItems: "center",
     display: "flex",
+    gap: "6px",
     justifyContent: "space-between",
     minHeight: "24px",
   },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  key: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "11px" },
+  parent: {
+    color: v5.ink3,
+    fontSize: "12px",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   title: {
     alignItems: "flex-start",
     backgroundColor: "transparent",
@@ -106,16 +123,26 @@ const styles = stylex.create({
     fontSize: "13.5px",
     fontWeight: 500,
     gap: "8px",
+    lineHeight: 1.4,
     padding: 0,
     textAlign: "left",
     width: "100%",
   },
+  // At most two lines; the rest is cut with no ellipsis-less overflow.
+  titleText: {
+    display: "-webkit-box",
+    minWidth: 0,
+    overflow: "hidden",
+    overflowWrap: "anywhere",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+  },
   glyph: { flexShrink: 0, paddingTop: "2px" },
-  foot: { display: "flex", flexWrap: "wrap", gap: "6px" },
+  foot: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "6px" },
   badge: { left: "10px", position: "absolute", top: "-10px" },
 });
 
-/** The v5 board card: key and avatar on top, glyph and title as one button, chips below. */
+/** The v5 board card: key and assignee on top, glyph and title as one button, chips below. */
 export function IssueCard({
   issueKey,
   title,
@@ -124,6 +151,9 @@ export function IssueCard({
   priority,
   labels,
   assigneeName,
+  parentName,
+  project,
+  subIssues,
   specReview,
   draft = false,
   edited = false,
@@ -158,6 +188,7 @@ export function IssueCard({
           <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
             {issueKey ?? "DRAFT"}
           </span>
+          {parentName ? <span {...stylex.props(styles.parent)}>› {parentName}</span> : null}
           {queued ? (
             <span
               title="Waiting to be sent. It goes out when you are back online."
@@ -167,7 +198,7 @@ export function IssueCard({
             </span>
           ) : null}
         </span>
-        <Avatar name={assigneeName} />
+        {lease == null ? <Avatar name={assigneeName} /> : null}
       </div>
       <button
         type="button"
@@ -180,16 +211,18 @@ export function IssueCard({
         <span {...stylex.props(styles.glyph)}>
           <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
         </span>
-        <span>{title}</span>
+        <span {...stylex.props(styles.titleText)}>{title}</span>
       </button>
       <div {...stylex.props(styles.foot)}>
         <PriorityIcon priority={priority} />
-        {lease == null ? null : <LeaseChip {...lease} />}
+        {project ? <ProjectChip name={project.name} color={project.color} /> : null}
         {labels.map((label, index) => (
           <Chip key={`${label.name}-${index}`} dotColor={label.color}>
             {label.name}
           </Chip>
         ))}
+        {subIssues ? <SubIssuesChip done={subIssues.done} total={subIssues.total} /> : null}
+        {lease == null ? null : <LeaseChip {...lease} />}
       </div>
     </div>
   );

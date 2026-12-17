@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import { IssueRow, StatusGlyph } from "@rumik/web-ui";
@@ -26,14 +28,21 @@ const styles = stylex.create({
   },
   header: {
     alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderStyle: "none",
     color: v5.ink,
+    cursor: "pointer",
     display: "flex",
+    fontFamily: "inherit",
     fontSize: "13px",
-    fontWeight: 500,
     gap: "8px",
     height: "36px",
-    paddingInline: "12px",
+    paddingInline: "10px 12px",
+    textAlign: "left",
+    width: "100%",
   },
+  chevron: { color: v5.ink3, flexShrink: 0 },
+  name: { fontWeight: 600 },
   empty: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 4px" },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
@@ -49,9 +58,20 @@ type Props = {
   emptyText?: string | undefined;
 };
 
-/** The rows of a view in its groups (a status group draws its glyph); a group with no rows is hidden. */
+/**
+ * The rows of a view in its groups (a status group draws its glyph); a group with no rows is hidden.
+ * A group header toggles its rows; groups start expanded.
+ */
 export function IssueList({ groups, leases, selectedKey, onOpen, emptyText }: Props) {
   const shown = groups.filter((group) => group.items.length > 0);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   return (
     <div {...stylex.props(styles.list)}>
       {shown.length === 0 && emptyText !== undefined ? (
@@ -61,9 +81,20 @@ export function IssueList({ groups, leases, selectedKey, onOpen, emptyText }: Pr
       ) : null}
       {shown.map(({ key, label, category, items }) => {
         const drafts = items.filter((item) => item.draft).length;
+        const isCollapsed = collapsed.has(key);
         return (
           <section key={key} aria-label={label} {...stylex.props(styles.group)}>
-            <div {...stylex.props(styles.header)}>
+            <button
+              type="button"
+              aria-expanded={!isCollapsed}
+              onClick={() => toggle(key)}
+              {...stylex.props(styles.header)}
+            >
+              {isCollapsed ? (
+                <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
+              ) : (
+                <ChevronDown size={12} aria-hidden {...stylex.props(styles.chevron)} />
+              )}
               {category === undefined ? null : (
                 <StatusGlyph
                   category={category}
@@ -71,35 +102,37 @@ export function IssueList({ groups, leases, selectedKey, onOpen, emptyText }: Pr
                   specReview={label === "Spec Review"}
                 />
               )}
-              <span>{label}</span>
+              <span {...stylex.props(styles.name)}>{label}</span>
               <span {...stylex.props(styles.count)}>{items.length}</span>
               {drafts > 0 ? (
                 <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span>
               ) : null}
-            </div>
-            {items.map((item) => (
-              <IssueRow
-                key={item.id}
-                issueKey={item.issueKey}
-                title={item.title}
-                statusCategory={item.statusCategory}
-                statusName={item.statusName}
-                priority={item.priority}
-                labels={item.labels}
-                assigneeName={item.assigneeName}
-                specReview={item.specReview}
-                draft={item.draft}
-                edited={item.edited}
-                unsynced={item.unsynced}
-                createdAt={item.createdAt}
-                selected={isSelected(item, selectedKey)}
-                lease={leaseChipOf(leases.get(item.id))}
-                onOpen={() => {
-                  const token = openTokenOf(item);
-                  if (token !== null) onOpen(token);
-                }}
-              />
-            ))}
+            </button>
+            {isCollapsed
+              ? null
+              : items.map((item) => (
+                  <IssueRow
+                    key={item.id}
+                    issueKey={item.issueKey}
+                    title={item.title}
+                    statusCategory={item.statusCategory}
+                    statusName={item.statusName}
+                    priority={item.priority}
+                    labels={item.labels}
+                    assigneeName={item.assigneeName}
+                    specReview={item.specReview}
+                    draft={item.draft}
+                    edited={item.edited}
+                    unsynced={item.unsynced}
+                    createdAt={item.createdAt}
+                    selected={isSelected(item, selectedKey)}
+                    lease={leaseChipOf(leases.get(item.id))}
+                    onOpen={() => {
+                      const token = openTokenOf(item);
+                      if (token !== null) onOpen(token);
+                    }}
+                  />
+                ))}
           </section>
         );
       })}

@@ -27,11 +27,25 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     fontSize: "13px",
-    fontWeight: 500,
     gap: "8px",
-    minHeight: "30px",
-    paddingInline: "4px",
+    height: "30px",
+    paddingLeft: "8px",
+    paddingRight: "2px",
   },
+  name: { fontWeight: 600 },
+  // An empty column is a 40px strip: glyph, count and the name written vertically (design README 5.1).
+  rail: {
+    alignItems: "center",
+    backgroundColor: v5.col,
+    flex: "0 0 40px",
+    gap: "10px",
+    maxWidth: "40px",
+    minWidth: "40px",
+    paddingBottom: "12px",
+    paddingTop: "12px",
+    width: "40px",
+  },
+  railName: { color: v5.ink2, fontWeight: 500, writingMode: "vertical-rl" },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
   add: {
@@ -42,10 +56,10 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
-    height: "24px",
+    height: "28px",
     justifyContent: "center",
     marginLeft: "auto",
-    width: "24px",
+    width: "28px",
   },
   cards: { display: "flex", flexDirection: "column", gap: "8px", minHeight: "24px" },
   line: {
@@ -77,8 +91,27 @@ type Props = {
   children: ReactNode;
 };
 
-/** One status: its header with count and `+`, and the stack of cards. */
+/**
+ * One status: its header with count and `+`, and the stack of cards. An empty column is drawn as a
+ * narrow strip, but it stays the same drop target, so a card can still be dropped into it.
+ */
 export function BoardColumn({ status, count, drafts, target, columnRef, onAdd, children }: Props) {
+  const specReview = status.name === "Spec Review";
+  if (count === 0) {
+    return (
+      <section
+        ref={columnRef}
+        data-board-column={status.id}
+        aria-label={status.name}
+        {...stylex.props(styles.rail, target && styles.target)}
+      >
+        <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
+        <span {...stylex.props(styles.count)}>{count}</span>
+        <span {...stylex.props(styles.railName)}>{status.name}</span>
+        {children}
+      </section>
+    );
+  }
   return (
     <section
       ref={columnRef}
@@ -87,12 +120,8 @@ export function BoardColumn({ status, count, drafts, target, columnRef, onAdd, c
       {...stylex.props(styles.column, target && styles.target)}
     >
       <div {...stylex.props(styles.header)}>
-        <StatusGlyph
-          category={status.category}
-          label={status.name}
-          specReview={status.name === "Spec Review"}
-        />
-        <span>{status.name}</span>
+        <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
+        <span {...stylex.props(styles.name)}>{status.name}</span>
         <span {...stylex.props(styles.count)}>{count}</span>
         {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
         {onAdd === undefined ? null : (
