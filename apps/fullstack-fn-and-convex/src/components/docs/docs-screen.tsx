@@ -21,7 +21,6 @@ import {
   docsBreadcrumb,
   docStatusLabel,
   locateDoc,
-  type DocsExplorerSectionView,
   KnowledgeBankTable,
   ChoiceMenu,
   OfflineConflictView,
@@ -268,10 +267,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   const crumb = docsBreadcrumb({
     root: teamKey ?? "Workspace",
     tab: search.tab,
-    doc:
-      doc && explorer.state === "ready"
-        ? locateDoc(explorer.sections as DocsExplorerSectionView[], doc.id)
-        : null,
+    doc: doc && explorer.state === "ready" ? locateDoc(explorer.sections, doc.id) : null,
     ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
   });
 

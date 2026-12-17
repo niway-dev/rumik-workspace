@@ -332,7 +332,11 @@ export function DocInspectorDrawer({
               type="button"
               {...stylex.props(styles.copy)}
               onClick={() => {
-                void navigator.clipboard?.writeText(copyText).then(
+                if (navigator.clipboard === undefined) {
+                  setCopy("failed");
+                  return;
+                }
+                void navigator.clipboard.writeText(copyText).then(
                   () => setCopy("copied"),
                   () => setCopy("failed"),
                 );

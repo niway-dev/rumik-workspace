@@ -55,7 +55,6 @@ import {
   docsBreadcrumb,
   docStatusLabel,
   locateDoc,
-  type DocsExplorerSectionView,
   KnowledgeBankTable,
   MarkdownImportDialog,
   ChoiceMenu,
@@ -396,10 +395,7 @@ export function DesktopDocsScreen({
   const crumb = docsBreadcrumb({
     root: teamKey ?? "Workspace",
     tab: location.tab,
-    doc:
-      doc && explorer.state === "ready"
-        ? locateDoc(explorer.sections as DocsExplorerSectionView[], doc.id)
-        : null,
+    doc: doc && explorer.state === "ready" ? locateDoc(explorer.sections, doc.id) : null,
     ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
   });
 
