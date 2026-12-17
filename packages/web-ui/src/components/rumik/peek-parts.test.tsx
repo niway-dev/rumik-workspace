@@ -81,7 +81,6 @@ describe("ChipPicker, property variant", () => {
     );
     const trigger = screen.getByRole("combobox", { name: "Priority: Urgent" });
     const glyph = within(trigger).getByLabelText("Priority: Urgent");
-    // Only the picker's own icon wrapper sits between the glyph and the pill: no second box.
     expect(glyph.parentElement).toHaveAttribute("aria-hidden", "true");
     expect(glyph.parentElement?.parentElement).toBe(trigger);
   });

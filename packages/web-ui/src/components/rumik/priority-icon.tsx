@@ -29,11 +29,7 @@ export function priorityName(priority: Priority): string {
   return NAMES[priority];
 }
 
-/**
- * The priority glyph alone: README section 7 order, `0` No priority to `4` Low. It draws no frame,
- * because the caller owns the frame: a card or list row wraps it in a `Chip`, and a property pill
- * or picker option shows it bare, so a pill never nests a second box.
- */
+/** The priority glyph alone, with no frame (see "Icons draw no frame" in docs/features/web-ui-and-tokens.md). */
 export function PriorityIcon({ priority }: { priority: Priority }) {
   const litBars = priority === 2 ? 3 : priority === 3 ? 2 : priority === 4 ? 1 : 0;
   return (

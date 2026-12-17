@@ -223,7 +223,6 @@ describe("PriorityIcon", () => {
   });
 
   it("keeps its frame on a card and a list row, where the caller wraps it", () => {
-    // The card's and the row's frame is a Chip whose only child is the glyph.
     const card = render(<IssueCard {...issueProps} issueKey="RMK-1" />);
     const cardFrame = screen.getByLabelText("Priority: High").parentElement;
     expect(cardFrame).toBeInstanceOf(HTMLSpanElement);
