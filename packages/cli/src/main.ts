@@ -6,6 +6,7 @@ import { docCommands } from "./commands/docs";
 import { importCommands } from "./commands/import";
 import { issueCommands } from "./commands/issues";
 import { orientationCommands } from "./commands/orientation";
+import { skillCommands } from "./commands/skill";
 import { workCommands } from "./commands/work";
 import { makeCtx, type Command } from "./ctx";
 import { hintFor, normalizeError, usageError } from "./errors";
@@ -24,6 +25,7 @@ export const COMMANDS: Command[] = [
   ...docCommands,
   ...checkoutCommands,
   ...importCommands,
+  ...skillCommands,
 ];
 
 /** Runs one `rumik` invocation and returns its exit code. Never throws. */
