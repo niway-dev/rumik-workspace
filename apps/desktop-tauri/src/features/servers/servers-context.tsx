@@ -18,6 +18,12 @@ export interface ServersApi {
   openSwitcher(): void;
   /** Starts the system-browser Google sign-in for the active server; returns the sign-in URL. */
   startGoogleSignIn(): Promise<string>;
+  /**
+   * Finishes a browser sign-in from a pasted `rumik://auth/callback` link, for when the browser
+   * cannot hand it to the app (a `tauri dev` build on macOS owns no scheme). Same checks as a
+   * delivered link, the `state` nonce included; a problem shows in the window's notice.
+   */
+  completeSignInFromLink(raw: string): Promise<void>;
   /** Increments whenever a browser sign-in finished and its session was stored. */
   readonly signInSignal: number;
   /** The last browser Google sign-in that failed, for the sign-in screen of that server. */
