@@ -444,8 +444,8 @@ function DesktopShellBody() {
               <MirrorSettingsCard />
             </div>
           ) : shellLoading ? (
-            // Settings stays reachable above: a first download that never finishes still lets the
-            // member switch server or sign out, and the sidebar's sync footer shows its state.
+            // Settings is checked first on purpose: see "first launch shows skeletons" in
+            // docs/features/desktop-tauri.md.
             <ShellLoading />
           ) : location?.kind === "docs" ? (
             workspace === null ? (

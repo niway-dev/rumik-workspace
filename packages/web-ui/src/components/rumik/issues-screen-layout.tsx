@@ -93,8 +93,7 @@ const styles = stylex.create({
     display: "flex",
     maxWidth: "100%",
     minHeight: 0,
-    // The box itself takes no clicks: while the peek slides out (inert, `pointer-events: none`)
-    // the board under it is clickable again. The peek panel turns pointer events back on.
+    // Peek pointer contract: see "The peek floats over the board" in docs/features/issues.md.
     pointerEvents: "none",
     position: "absolute",
     right: 0,

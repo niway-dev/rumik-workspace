@@ -30,7 +30,7 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
     overflowY: "auto",
-    // Its floating box in the layout takes no clicks; the panel does.
+    // Peek pointer contract: see "The peek floats over the board" in docs/features/issues.md.
     pointerEvents: "auto",
   },
   // While it leaves, the drawer no longer takes the pointer or the focus.
