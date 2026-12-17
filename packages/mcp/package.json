@@ -14,7 +14,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/niway-dev/rumik-workspace.git",
+    "url": "git+https://github.com/niway-dev/rumik-workspace.git",
     "directory": "packages/mcp"
   },
   "bin": {
