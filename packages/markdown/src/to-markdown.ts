@@ -362,6 +362,19 @@ function block(node: JSONContent): RootContent {
       return { type: "thematicBreak" };
     case "table":
       return table(node);
+    case "fileBlock":
+      // A paragraph that holds only the link: how the file reads back as a block.
+      return {
+        type: "paragraph",
+        children: [
+          {
+            type: "link",
+            url: String(node.attrs?.src ?? ""),
+            title: null,
+            children: [{ type: "text", value: String(node.attrs?.name ?? "") }],
+          },
+        ],
+      };
     default:
       throw new Error(`Unsupported block node: ${node.type}`);
   }
