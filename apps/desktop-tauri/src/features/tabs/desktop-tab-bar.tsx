@@ -212,6 +212,13 @@ const Book = () => (
   </Icon>
 );
 
+const Building = () => (
+  <Icon>
+    <path d="M3.5 13.5v-10a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v10" />
+    <path d="M9.5 6.5h2a1 1 0 0 1 1 1v6M2.5 13.5h11M6 5h1.5M6 7.5h1.5M6 10h1.5" />
+  </Icon>
+);
+
 /** The mark of a tab: the team's mark, a gear for Settings, a house for Home, a sun for Today and This week, or a book for Docs. */
 function TabMark({
   location,
@@ -224,6 +231,9 @@ function TabMark({
   if (location.kind === "home") return <House />;
   if (location.kind === "my-day") return <Sun />;
   if (location.kind === "docs") return <Book />;
+  if (location.kind === "workspace") return <Building />;
+  if (location.kind === "team")
+    return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
 
