@@ -1126,6 +1126,17 @@ export function TeamIssuesScreen({
           }
         >
           {body}
+          {draftAvailable ? (
+            <DraftBar
+              name={draft.changeset?.name ?? null}
+              summary={ops.length > 0 ? draftSummary(ops) : null}
+              busy={draftBusy}
+              disabledReason={draftBlockedReason}
+              message={draftMessage}
+              onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
+              onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
+            />
+          ) : null}
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>
       <NewIssueDialog
@@ -1147,17 +1158,6 @@ export function TeamIssuesScreen({
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
-      {draftAvailable ? (
-        <DraftBar
-          name={draft.changeset?.name ?? null}
-          summary={ops.length > 0 ? draftSummary(ops) : null}
-          busy={draftBusy}
-          disabledReason={draftBlockedReason}
-          message={draftMessage}
-          onDiscard={() => void runDraftAction(() => draft.discard(), "Draft discarded")}
-          onPublish={() => void runDraftAction(() => draft.publish(), "Draft published")}
-        />
-      ) : null}
     </div>
   );
 }

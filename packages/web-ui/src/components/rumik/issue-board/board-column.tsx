@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "../status-glyph";
@@ -33,6 +33,23 @@ const styles = stylex.create({
     paddingRight: "2px",
   },
   name: { fontWeight: 600 },
+  // The column title, as a button: it collapses the column (the header has no chevron).
+  title: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: v5.ink,
+    cursor: "pointer",
+    display: "flex",
+    flex: "1 1 auto",
+    fontFamily: "inherit",
+    fontSize: "13px",
+    gap: "8px",
+    height: "100%",
+    minWidth: 0,
+    padding: 0,
+    textAlign: "left",
+  },
   // A strip is a 40px column: glyph, count and the name written vertically (design README 5.1).
   rail: {
     alignItems: "center",
@@ -69,19 +86,6 @@ const styles = stylex.create({
     width: "100%",
   },
   railName: { color: v5.ink2, fontWeight: 500, writingMode: "vertical-rl" },
-  chevron: {
-    alignItems: "center",
-    backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.ink2,
-    cursor: "pointer",
-    display: "inline-flex",
-    flexShrink: 0,
-    height: "28px",
-    justifyContent: "center",
-    width: "28px",
-  },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
   add: {
@@ -95,9 +99,9 @@ const styles = stylex.create({
     flexShrink: 0,
     height: "28px",
     justifyContent: "center",
+    marginLeft: "auto",
     width: "28px",
   },
-  headerEnd: { alignItems: "center", display: "flex", gap: "2px", marginLeft: "auto" },
   cards: { display: "flex", flexDirection: "column", gap: "8px", minHeight: "24px" },
   line: {
     backgroundColor: v5Accent.acc,
@@ -191,22 +195,20 @@ export function BoardColumn({
       {...stylex.props(styles.column, target && styles.target)}
     >
       <div {...stylex.props(styles.header)}>
-        <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
-        <span {...stylex.props(styles.name)}>{status.name}</span>
-        <span {...stylex.props(styles.count)}>{count}</span>
-        {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
-        <span {...stylex.props(styles.headerEnd)}>
-          {addButton}
-          <button
-            type="button"
-            aria-label={`Collapse ${status.name}`}
-            aria-expanded
-            onClick={onToggle}
-            {...stylex.props(styles.chevron)}
-          >
-            <ChevronDown size={14} aria-hidden />
-          </button>
-        </span>
+        {/* The title is the collapse control: no chevron at rest, and it stays a keyboard button. */}
+        <button
+          type="button"
+          aria-label={`Collapse ${status.name}`}
+          aria-expanded
+          onClick={onToggle}
+          {...stylex.props(styles.title)}
+        >
+          <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
+          <span {...stylex.props(styles.name)}>{status.name}</span>
+          <span {...stylex.props(styles.count)}>{count}</span>
+          {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
+        </button>
+        {addButton}
       </div>
       <div {...stylex.props(styles.cards)}>{children}</div>
     </section>

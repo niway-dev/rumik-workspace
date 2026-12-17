@@ -101,14 +101,21 @@ const doing = issueRow("i3", 3, { title: "Gamma doing", statusId: "s2", priority
 
 const pill = (name: string) => screen.findByRole("button", { name });
 
+/** Done starts collapsed in the list: opens its section so its rows are drawn. */
+async function expandDone() {
+  const header = await screen.findByRole("button", { name: /^Done\b/ });
+  if (header.getAttribute("aria-expanded") === "false") await userEvent.click(header);
+}
+
 describe("saved views on the team screen", () => {
   it("shows the rows of the selected preset and sends no engine write", async () => {
     const store = await warm([todo, done, doing]);
     const { engine } = renderInSync(<Screen />, store);
     const user = userEvent.setup();
 
+    expect(await screen.findByText("Alpha todo")).toBeInTheDocument();
+    await expandDone();
     expect(await screen.findByText("Beta done")).toBeInTheDocument();
-    expect(screen.getByText("Alpha todo")).toBeInTheDocument();
 
     await user.click(await pill("Active"));
 
@@ -134,6 +141,7 @@ describe("saved views on the team screen", () => {
     const store = await warm([todo, done], [{ id: "gone", data: { archivedAt: 5 } }]);
     const { unmount } = renderInSync(<Screen initialView="never-existed" />, store);
     expect(await screen.findByText("Alpha todo")).toBeInTheDocument();
+    await expandDone();
     expect(screen.getByText("Beta done")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
       "aria-pressed",
@@ -143,6 +151,7 @@ describe("saved views on the team screen", () => {
 
     renderInSync(<Screen initialView="gone" />, store);
     expect(await screen.findByText("Alpha todo")).toBeInTheDocument();
+    await expandDone();
     expect(screen.getByText("Beta done")).toBeInTheDocument();
   });
 
@@ -205,6 +214,7 @@ describe("saved views on the team screen", () => {
     const user = userEvent.setup();
 
     await screen.findByText("Alpha todo");
+    await expandDone();
     expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Filter" }));

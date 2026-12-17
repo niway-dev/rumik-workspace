@@ -1059,6 +1059,17 @@ function TeamIssuesView({
               />
             )}
           </div>
+          {readOnly ? null : (
+            <DraftBar
+              name={draft.changeset?.name ?? null}
+              summary={summary}
+              busy={busy || draft.userScope === null}
+              onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
+              onPublish={() =>
+                void run(() => draft.publish(), "Draft published", publishErrorMessage)
+              }
+            />
+          )}
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>
 
@@ -1079,16 +1090,6 @@ function TeamIssuesView({
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
-
-      {readOnly ? null : (
-        <DraftBar
-          name={draft.changeset?.name ?? null}
-          summary={summary}
-          busy={busy || draft.userScope === null}
-          onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
-          onPublish={() => void run(() => draft.publish(), "Draft published", publishErrorMessage)}
-        />
-      )}
     </>
   );
 }

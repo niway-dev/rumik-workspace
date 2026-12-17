@@ -636,3 +636,28 @@ describe("IssueBoard strips", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 });
+
+describe("IssueBoard column header", () => {
+  it("adds an issue to its status from the + at the right of an open column", async () => {
+    const onAdd = vi.fn();
+    setup({ onAdd });
+    await userEvent.click(screen.getByRole("button", { name: "Add issue to Todo" }));
+    expect(onAdd).toHaveBeenCalledWith("todo");
+  });
+
+  it("collapses an open column from its title, which is the one collapse control", async () => {
+    setup({}, makeColumns());
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Todo" }));
+    expect(cardEl("b")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand Todo" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("marks the peeked card as selected", () => {
+    setup({ selectedId: "b" });
+    expect(cardEl("b").querySelector('[aria-current="true"]')).not.toBeNull();
+    expect(cardEl("c").querySelector('[aria-current="true"]')).toBeNull();
+  });
+});

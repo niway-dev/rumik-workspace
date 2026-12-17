@@ -62,6 +62,11 @@ const restoreTab = (view?: string) => saveTabs(PROFILE, createTabsState(teamTab(
 const pill = (name: string) =>
   screen.findByRole("button", { name: (accessible) => accessible.startsWith(name) });
 const issue = (title: string) => screen.findByRole("button", { name: title });
+/** Done starts collapsed in the list: opens its section so its rows are drawn. */
+async function expandDone() {
+  const header = await screen.findByRole("button", { name: /^Done\b/ });
+  if (header.getAttribute("aria-expanded") === "false") await userEvent.click(header);
+}
 const viewOf = (shell: { tabs(): { active: { location: DesktopLocation } | null } }) => {
   const location = shell.tabs().active?.location;
   return location?.kind === "team-issues" ? location.view : undefined;
@@ -71,6 +76,8 @@ describe("saved views in a team tab", () => {
   it("hides a completed issue under Active and sends no write", async () => {
     const user = userEvent.setup();
     const shell = await renderShell({ store: await seed() });
+    expect(await issue("Fix login redirect")).toBeInTheDocument();
+    await expandDone();
     expect(await issue("Shipped the thing")).toBeInTheDocument();
 
     await user.click(await pill("Active"));
@@ -122,6 +129,7 @@ describe("saved views in a team tab", () => {
         store: await seed([{ id: "gone", data: { archivedAt: 5 } }]),
       });
       expect(await issue("Write the docs")).toBeInTheDocument();
+      await expandDone();
       expect(screen.getByRole("button", { name: "Shipped the thing" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
         "aria-pressed",

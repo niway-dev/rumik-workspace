@@ -119,7 +119,9 @@ describe("private drafts on the desktop: reading the replica", () => {
         .map((b) => b.textContent),
     ).toContain("Plan the migration");
 
-    // The edited issue shows its drafted status (Done), flagged Edited.
+    // The edited issue shows its drafted status (Done), flagged Edited. Done starts collapsed.
+    const doneHeader = await screen.findByRole("button", { name: /^Done\b/ });
+    if (doneHeader.getAttribute("aria-expanded") === "false") await userEvent.click(doneHeader);
     const edited = screen.getByRole("button", { name: "Write the docs" });
     expect(edited.parentElement).toHaveTextContent("Edited");
   });
