@@ -21,6 +21,9 @@ LOCAL    rumik docs checkout ./docs --team CORE   real .md files plus .rumik-che
          rumik docs status ./docs                 modified | new | deleted | invalid (with the line and construct)
          rumik docs push ./docs [--dry-run]       one request per file; exit 4 = conflict, nothing overwritten, see .rumik-conflicts/<KEY>/
 
+IMPORT   LINEAR_API_KEY=lin_api_... rumik import linear NIW2-890 NIW2-891 --team CORE [--dry-run]
+         rumik import linear --from-team ENG --team CORE [--include-closed]   issues + comments; safe to run twice; no publish scope = drafts
+
 MARKDOWN (the editor's dialect; anything else is refused with its line number, nothing is sent)
  1. No raw HTML, footnotes or reference-style links/images: write [text](url).
  2. Tables are GFM without alignment (no :---:), no row longer than the header.

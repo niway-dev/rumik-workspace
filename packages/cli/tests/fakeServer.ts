@@ -325,21 +325,30 @@ export class FakeServer {
       }
       case "issues.create": {
         this.teamCheck(body.teamKey);
+        const replay = this.replays.get(`issue:${body.operationId}`);
+        if (replay !== undefined) return replay;
         if (!this.scopes.includes("publish")) {
           const changesetId = `cs-${++this.seq}`;
           this.changesets.add(changesetId);
-          return { draft: true, changesetId };
+          const draft = { draft: true, changesetId };
+          this.replays.set(`issue:${body.operationId}`, draft);
+          return draft;
         }
         const key = this.addIssue({ title: body.title, statusId: body.statusId });
         const row = this.row(key);
+        if (typeof body.issueId === "string") row.issue.id = body.issueId;
         row.issue.priority = body.priority ?? 0;
         row.issue.labelIds = body.labelIds ?? [];
-        if (body.projectId !== undefined) row.issue.projectId = body.projectId;
+        for (const name of ["projectId", "estimate", "startDate", "dueDate", "parentIssueId"]) {
+          if (body[name] !== undefined) row.issue[name] = body[name];
+        }
         if (body.specDocKey !== undefined) row.issue.specDocId = `doc-${body.specDocKey.slice(4)}`;
         if (body.descriptionJson !== undefined) {
           row.description = { doc: JSON.parse(body.descriptionJson), bodyRev: 1 };
         }
-        return { draft: false, issueId: row.issue.id, number: row.issue.number, key };
+        const answer = { draft: false, issueId: row.issue.id, number: row.issue.number, key };
+        this.replays.set(`issue:${body.operationId}`, answer);
+        return answer;
       }
       case "issues.update": {
         const row = this.row(body.key);
@@ -439,6 +448,8 @@ export class FakeServer {
       }
       case "comments.create": {
         const row = this.row(body.key);
+        const replay = this.replays.get(`comment:${body.operationId}`);
+        if (replay !== undefined) return replay;
         this.now += 1_000;
         const id = `c-${++this.seq}`;
         row.comments.push({
@@ -449,7 +460,9 @@ export class FakeServer {
           createdAt: this.now,
           ...(body.parentCommentId === undefined ? {} : { parentCommentId: body.parentCommentId }),
         });
-        return { commentId: id };
+        const answer = { commentId: id };
+        this.replays.set(`comment:${body.operationId}`, answer);
+        return answer;
       }
       case "drafts.publish": {
         if (!this.changesets.has(body.changesetId))
