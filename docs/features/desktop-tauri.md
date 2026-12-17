@@ -1,7 +1,7 @@
 ---
 title: Desktop app (Tauri)
 description: Local-first Tauri 2 desktop client that runs the shared use cases in the webview over a Rust SQLite core
-lastVerified: 2026-12-16
+lastVerified: 2026-12-17
 paths:
   - apps/desktop-tauri
   - apps/desktop-tauri/src-tauri/src/bindings.rs
@@ -13,6 +13,7 @@ paths:
   - apps/desktop-tauri/src-tauri/src/mirror.rs
   - apps/desktop-tauri/src-tauri/src/mirror
   - apps/desktop-tauri/src/features/mirror
+  - apps/desktop-tauri/src/features/directory
   - apps/desktop-tauri/src/infrastructure/tauri-local-store.ts
   - apps/desktop-tauri/src/lib/server-profile.ts
   - apps/desktop-tauri/src/lib/auth-session-store.ts
@@ -99,6 +100,10 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 - **The folder is typed, not picked.** There is no dialog plugin, so Settings takes an absolute path (as for the ADE binary); the folder must already exist, so the core refuses a relative path, a file, the filesystem root and a folder that overlaps another profile's root.
 - **Purge.** `replica_purge_scope` also removes the scope's mirrored files (clean ones only; an edited one is moved to `conflicts/`), in the same call that moves its outbox to `rejected_outbox`.
 
+## Workspace, Team and Members (`features/directory`)
+
+The sidebar's workspace name opens the Workspace page and each team's `Overview` row opens that team's overview, as two tab kinds (`{ kind: "workspace" }`, `{ kind: "team", teamId }`); both are shared `@rumik/web-ui` pages fed by the replica (see [workspace-and-teams](workspace-and-teams.md)). The overview's `dedupKey` is `overview:<teamId>`, so it is a different place from the team's issues (`team:<teamId>`). Agents, the viewer's join requests and the docs a team lends out are live queries over the sync provider's client (`useLiveQuery`, `watchQuery`); the writes (join, leave, request, description, members) are live mutations through `useAction`, which refuses offline with "This needs a connection." and shows a refusal in an alert above the page. Settings ends with the shared Members screen (invite, role, suspend, restore, remove); an invitation link is `<server web URL>/invite/<token>`. A team's own settings stay on the web: Settings on an overview opens it in the browser.
+
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
@@ -146,6 +151,7 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 - **Removing a server wipes its replica best-effort:** the keychain slot is cleared first and unconditionally (that is the security-relevant part); the SQLite partition is deleted afterwards and a failure is logged, not surfaced, because the data is only readable with that server's session. _Rejected:_ blocking removal until the replica is gone (a locked file would strand a server the member wants gone). _Reopen when:_ replicas become encrypted at rest with a key the removal could drop instead.
 - **The desktop board is the shared `IssueBoard`, writing through its own `write()`:** a move calls the screen's `write` with `patchOf(move)`, so it queues in the outbox offline and stages an `update` op in Draft mode exactly like a peek edit; a refusal shows above the board. The board's horizontal scroll still belongs to the tab (`initialScrollLeft`, `onScrollLeft`). _Rejected:_ a desktop-only board (two implementations of the same drag rules). _Reopen when:_ the desktop needs a gesture the web does not.
 - **The OS file drop is handled in Rust (`markdown_drop.rs`):** the main window's `DragDrop` event is read there and only `.md` text reaches the webview as the `markdown-drop` event, while the import dialog has armed it; see the docs bank decisions. _Rejected:_ a command that takes a path from the webview. _Reopen when:_ another screen needs dropped files.
+- **Team settings stay on the web; Members lives in the Settings tab:** the desktop needs the roster, invitations and role changes (the shared Members screen) but a team's members, join requests and labels are rare admin work that the web already has, so Settings on a team's overview opens it in the browser, as Agents and Preferences do. _Rejected:_ porting team settings to the desktop in this layer. _Reopen when:_ leads ask to manage their team without leaving the app.
 
 ## Gotchas
 

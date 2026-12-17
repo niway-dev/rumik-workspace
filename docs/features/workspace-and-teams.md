@@ -1,7 +1,7 @@
 ---
 title: Workspaces, members and teams
 description: Workspace roles, member status and team membership, and who sees what
-lastVerified: 2026-12-12
+lastVerified: 2026-12-17
 paths:
   - packages/convex-api/convex/model
   - packages/convex-api/convex/workspaces.ts
@@ -12,6 +12,13 @@ paths:
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/onboarding.tsx
   - apps/fullstack-fn-and-convex/src/routes/invite
+  - apps/fullstack-fn-and-convex/src/components/directory
+  - apps/desktop-tauri/src/features/directory
+  - packages/domain/src/access
+  - packages/sync-react/src/roster.ts
+  - packages/sync-react/src/workspace-directory.ts
+  - packages/sync-react/src/team-overview.ts
+  - packages/web-ui/src/components/rumik/directory
 ---
 
 ## What it does
@@ -49,7 +56,7 @@ A member asks to join a team they are not in (`joinRequests.ts`, `model/joinRequ
 
 ## Web screens
 
-The web app (`apps/fullstack-fn-and-convex`) shows this model in seven routes: `/onboarding` (four stone steps: you, workspace, first team, time zone, with a live preview of what will be created; the last step creates the workspace and its first team; every step shows "Signed in as <email>" with Sign out, and a person who already has a workspace sees the title "New workspace" and a link back to their workspaces; a taken slug or team key (`CONFLICT` with a `field`) returns to the step that owns the field and says so under it, any other error is a toast), `/w/$slug` (layout with the v5 sidebar, plus the Home dashboard below), `/w/$slug/teams`, `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
+The web app (`apps/fullstack-fn-and-convex`) shows this model in these routes: `/onboarding` (four stone steps: you, workspace, first team, time zone, with a live preview of what will be created; the last step creates the workspace and its first team; every step shows "Signed in as <email>" with Sign out, and a person who already has a workspace sees the title "New workspace" and a link back to their workspaces; a taken slug or team key (`CONFLICT` with a `field`) returns to the step that owns the field and says so under it, any other error is a toast), `/w/$slug` (layout with the v5 sidebar, plus the Home dashboard below), `/w/$slug/workspace` and `/w/$slug/team/$teamKey` (the pages below; `/w/$slug/teams` redirects to the Workspace page's Teams section), `/w/$slug/team/$teamKey/settings`, `/w/$slug/settings/members` and the public `/invite/$token`. `/` forwards a signed-in user to the first workspace by name, or to `/onboarding` when there is none.
 
 - `useWorkspaceBySlug` and `useTeamByKey` (`hooks/use-workspace.ts`) resolve the URL against the live `listMyWorkspaces` and `listTeams` queries, so a role, team or access change shows without a reload.
 - The layout sends the user to `/` when `listTeams` or `getWorkspace` throws `MEMBER_REVOKED`, or when a workspace it already showed leaves `listMyWorkspaces`.
@@ -69,6 +76,18 @@ The workspace Home is a "My work" dashboard, read entirely from the local replic
 
 Every block has an empty state that names the next step, and the screen shows skeletons until the `ws` and `user:` scopes have a cursor.
 
+## Workspace and Team pages
+
+Two read pages that every active member opens, separate from Settings (where admins and leads edit). They are shared `@rumik/web-ui` components (`components/rumik/directory`) that take data and callbacks only and never call Convex; each app feeds them from the replica through `@rumik/sync-react` (`useWorkspaceDirectory`, `useTeamOverview`) and adds the few live reads and writes the replica cannot hold. `undefined` from a live read means offline or loading: the page then says what needs a connection and renders the rest.
+
+- **Workspace page** (web `/w/$slug/workspace`, desktop tab `{ kind: "workspace" }`): the description (Edit for admins), "Where things live" (four cards from `scopeCopy`: Workspace, a team, Private, shared with a team, with the counts the viewer may read), the members with role, team chips and their agents nested under them, the teams with "You're a member", Join (admin) or Request to join, and "What each role can do".
+- **Team overview** (web `/w/$slug/team/$teamKey`, desktop tab `{ kind: "team", teamId }`): a member sees the lead, description, roster, agents acting in the team, open issue and doc counts, docs shared in (from the replica's grant shells) and out (from `docGrants:listDocGrants`, one query per doc, online only), Leave, and Settings for leads and admins. A non-member sees the roster and "Join to see its work" with no counts or doc titles. An admin outside the team sees "Join to load its work here", Join and a link to its issues.
+- **Members settings** is the same shared component on both apps: invite, role select, suspend, restore, remove, pending invitations and the role summary. The web mounts it at `/w/$slug/settings/members`, the desktop inside the Settings tab. `onInvite` may return a promise; resolving `false` keeps the dialog open with what was typed.
+- **Role table.** `ROLE_CAPABILITIES` in `@rumik/domain/access` is the one table of actions × owner, admin, member, team lead and agent (each cell `yes`, `no` or `yes` with a condition). A test runs one scenario per row through the model entry points, so the copy cannot drift silently from the rules the server enforces.
+- **Counts** come from the replica and only for warm scopes (`ws`, `user:` and the teams the viewer is in); a team the viewer is not in shows no counts.
+- **Navigation.** The sidebar's workspace name opens the Workspace page and each team's `Overview` row its overview, on both apps (`nameLink` and `options.directory` in `workspace-nav.ts`; the desktop resolves the `workspace` and `team` targets to tab kinds). The desktop's Overview tab is a different place from the team's issues (`overview:<teamId>` in `dedupKey`). The desktop has no team settings screen: Settings on a team's overview opens the web's.
+- The desktop's writes (join, leave, request, description, members) are live mutations over the sync provider's client, never outbox items; offline they refuse with "This needs a connection." instead of waiting for a reconnect.
+
 ## Decisions
 
 - **`/onboarding` stays reachable for people who already have a workspace, and always shows the account:** the sidebar's "Create workspace" opens it, and a wrong Google account (no workspace, slug already used by the other account) is the usual way to land there by surprise. So it shows the email and a Sign out on every step. An error that names a `field` (today the `CONFLICT` for a slug or team key, and the slug `VALIDATION`) carries it in `ErrorData.field` (with field-specific copy in `convex/lib/errors.ts` shared by web and desktop), so the wizard jumps back to the step that owns the field instead of toasting on the last step. Sign out from here empties no replica, because none is open on this route. _Rejected:_ redirecting away from onboarding when a workspace exists (breaks Create workspace); keeping the generic "That name or key is already taken." toast. _Reopen when:_ the wizard gains a field the server can reject with a `field` the map in `onboarding-wizard.tsx` does not know, or onboarding moves out of the authenticated area.
@@ -82,3 +101,10 @@ Every block has an empty state that names the next step, and the screen shows sk
 - **Suspending or removing a member revokes their agents' keys, and reactivation brings none back**: suspension is the incident switch, so keys minted before it must not return silently. _Rejected:_ relying on the member-status check at call time (the keys would work again on reactivation). _Reopen when:_ admins need to suspend without revoking (a short leave).
 - **Invitations are shared by link, not emailed**: the admin copies the link, so no email service is required. _Rejected:_ sending the invitation from Convex. _Reopen when:_ the product wires an email provider.
 - **Home reads the replica and keeps only bounded slices:** the dashboard reuses the data every screen already syncs, and `readHomeSnapshot` keeps the viewer's open issues, the 10 newest issues, leased issues and the 5 newest docs, so a large workspace does not grow the screen's memory. _Rejected:_ a `getHome` Convex query or a server index (a second source of truth that would not work offline and would need its own access tests). _Reopen when:_ a block needs data the replica does not carry (for example notifications once an inbox ships).
+- **Two read pages, separate from Settings:** the explanation must reach members who are not admins, as GitHub's team page and team settings do. _Rejected:_ descriptions inside the settings screens (members never see them); a member × team matrix (audits access, explains nothing). _Reopen when:_ members ask to edit from the read pages often enough that the split costs more than it helps.
+- **A team's roster and lead are readable by every active member, so `teamMembers` rows live in `ws`:** Linear, Notion (open and closed teamspaces) and GitHub (visible teams) all show who is in a team, and a roster is not the team's work. In `ws` the replica holds it, so the desktop shows it offline. Every writer (create, revive, role change, archive, through `addTeamMember`, `setTeamMemberRole`, `removeTeamMember`, `removeMember`, `acceptInvitation`, join approval) writes in `ws`, and `teamRosterMigration:moveTeamMembersToWs` moved the existing rows. The guard still derives team access from the member's own active rows, so a non-member reads none of the team's issues, docs, statuses or labels. _Rejected:_ a guarded live query (online only, a second read path); member counts only (does not answer "who"). _Reopen when:_ the workspace needs secret teams whose very membership is private (a `visibility` field).
+- **`description` on `teams` and `workspaces` is optional plain text, trimmed, at most 500 characters, rendered as text:** enough to say what a team is for, and plain text needs no sanitizer. A lead or admin edits a team's (`updateTeam`), an admin the workspace's (`updateWorkspace`); empty clears it. _Rejected:_ an "About" doc linked to the team (depends on that doc's scope and must exist before the page helps). _Reopen when:_ teams ask for formatted or long descriptions.
+- **"What each role can do" is one table in code (`ROLE_CAPABILITIES`), shown on the Workspace page and summarized in the Invite dialog:** the conditions say what three plain values could not (leaving a team vs removing someone, admins and owners, agents and Private). _Rejected:_ copy kept only in the UI; an exhaustive guard-equivalence test (the rules live in the model too, not only in the guard and policy). _Reopen when:_ the rules change faster than the scenarios can follow.
+- **Counts on the pages come from the local replica and only for warm scopes:** no new server query, works offline, and tells a non-member nothing about a team's work. For a team the viewer is not in the page shows the roster and "Join to see its work"; for an admin outside it, "Join to load its work here" and a link to the team's issues (read through the live queries). _Rejected:_ server-side counts for every team (would tell a non-member how much work a team has). _Reopen when:_ admins need counts for teams they have not joined.
+- **The pages, the capability table and Members settings are shared `@rumik/web-ui` components used by both apps:** one implementation and the same look on web and desktop. _Rejected:_ a web-only first version. _Reopen when:_ a screen needs a platform-only capability.
+- **Navigation is the workspace name and the team rows of the sidebar, on both apps:** web `/w/$slug/workspace` and `/w/$slug/team/$teamKey`, desktop tabs `workspace` and `team`; "All teams" became the Teams section of the Workspace page. _Rejected:_ a second entry point per page. _Reopen when:_ the sidebar is redesigned.
