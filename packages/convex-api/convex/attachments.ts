@@ -11,7 +11,12 @@ import { collectAttachmentGarbage } from "./lib/attachmentGc";
 import { SNIFF_BYTES, detectImageType } from "./lib/attachmentFiles";
 import { appError } from "./lib/errors";
 import { fileStorageFor } from "./lib/fileStorage";
-import { CloudflareR2FileStorage, R2_KEY_PREFIX, maybeR2Config } from "./lib/r2FileStorage";
+import {
+  CloudflareR2FileStorage,
+  R2_KEY_PREFIX,
+  isR2Key,
+  maybeR2Config,
+} from "./lib/r2FileStorage";
 import {
   guardedAction,
   guardedInternalMutation,
@@ -364,6 +369,8 @@ export const sweepR2Objects = internalAction({
           keys: keys.slice(i, i + SWEEP_CHUNK),
         });
         for (const key of orphans) {
+          // Only keys this deployment minted: anything else in the bucket is not ours to delete.
+          if (!isR2Key(key)) continue;
           try {
             await r2.delete(ctx, { id: "", key });
             deleted += 1;

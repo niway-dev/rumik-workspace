@@ -278,6 +278,27 @@ describe("AC3: finalize on R2", () => {
   });
 });
 
+describe("a row of R2 with no key", () => {
+  env();
+
+  it("is skipped by resolveUrls instead of failing every image of the root", async () => {
+    const x = await setup();
+    const good = await x.upload();
+    await x.finalize(good);
+    const bad = await x.upload();
+    await x.finalize(bad);
+    await x.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("attachments")
+        .withIndex("by_logical_id", (q) => q.eq("id", bad))
+        .first();
+      if (row) await ctx.db.patch(row._id, { key: undefined });
+    });
+    const { urls } = await x.urls();
+    expect(Object.keys(urls)).toEqual([good]);
+  });
+});
+
 describe("AC4: the hour-signed GET", () => {
   env();
 
@@ -382,7 +403,7 @@ describe("AC20: a missing R2 variable", () => {
   });
 });
 
-describe("AC6: garbage collection through the port", () => {
+describe("AC6: garbage collection of R2 objects", () => {
   env();
 
   const age = (x: Awaited<ReturnType<typeof setup>>, hours: number) =>
@@ -424,6 +445,17 @@ describe("AC6: garbage collection through the port", () => {
     expect(x.r2.objects.has(`files/${stale}`)).toBe(true);
     expect(await x.t.action(internal.attachments.sweepR2Objects, {})).toEqual({ deleted: 1 });
     expect([...x.r2.objects.keys()]).toEqual([`files/${kept}`]);
+  });
+
+  it("sweeps only keys shaped files/<id>: another tenant's object is left alone", async () => {
+    const x = await setup();
+    const kept = await x.upload();
+    await x.r2.put("files/not-an-id?x=1", new Uint8Array([1]));
+    await x.r2.put("files/nested/other", new Uint8Array([1]));
+    expect(await x.t.action(internal.attachments.sweepR2Objects, {})).toEqual({ deleted: 0 });
+    expect(x.r2.objects.has("files/not-an-id?x=1")).toBe(true);
+    expect(x.r2.objects.has("files/nested/other")).toBe(true);
+    expect(x.r2.objects.has(`files/${kept}`)).toBe(true);
   });
 
   it("does nothing when R2 is not configured", async () => {

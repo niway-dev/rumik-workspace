@@ -3,6 +3,7 @@
 declare const process: { env: Record<string, string | undefined> };
 
 import { AwsClient, AwsV4Signer } from "aws4fetch";
+import { isLogicalId } from "@rumik/domain/scope";
 import { appError } from "./errors";
 import type {
   FileHead,
@@ -22,6 +23,10 @@ export const R2_KEY_PREFIX = "files/";
 
 /** `files/<attachmentId>`: one key per attachment, never reused. */
 export const r2KeyOf = (attachmentId: string): string => `${R2_KEY_PREFIX}${attachmentId}`;
+
+/** Whether `key` is exactly `files/<logical id>`: the only shape this deployment writes. */
+export const isR2Key = (key: string): boolean =>
+  key.startsWith(R2_KEY_PREFIX) && isLogicalId(key.slice(R2_KEY_PREFIX.length));
 
 /** Credentials for R2's S3-compatible API (an R2 API token scoped to one bucket). */
 export type R2Config = {

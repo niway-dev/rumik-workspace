@@ -112,9 +112,33 @@ export type UploadStart =
 /** How `finalize` names the upload: the Convex file the POST returned, or the R2 attachment. */
 export type UploadRef = { storageId: string } | { attachmentId: string };
 
-/** The base64 SHA-256 of a file, which R2 verifies on write. */
-async function sha256Base64(file: File): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+/**
+ * The image type the first bytes show, or `null`. The server decides the type the same way, so
+ * a PNG saved as `photo.jpg` (the browser reports `image/jpeg`) is declared as the PNG it is.
+ */
+export function sniffImageType(bytes: Uint8Array): (typeof IMAGE_TYPES)[number] | null {
+  const at = (i: number) => bytes[i] ?? -1;
+  if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return "image/png";
+  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
+  if (at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x38) return "image/gif";
+  if (
+    at(0) === 0x52 &&
+    at(1) === 0x49 &&
+    at(2) === 0x46 &&
+    at(3) === 0x46 &&
+    at(8) === 0x57 &&
+    at(9) === 0x45 &&
+    at(10) === 0x42 &&
+    at(11) === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+/** The base64 SHA-256 of the bytes of a file, which R2 verifies on write. */
+async function sha256Base64(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
   let binary = "";
   for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
   return btoa(binary);
@@ -142,21 +166,29 @@ export async function uploadImageFile(
   const type = imageTypeOf(file);
   const refusal = checkImageFile(file);
   if (type === null || refusal !== null) throw new ImageUploadError(refusal ?? TYPE_REFUSAL);
+  const buffer = await file.arrayBuffer();
   const start = await io.generateUploadUrl({
     size: file.size,
-    contentType: type,
-    sha256: await sha256Base64(file),
+    contentType: sniffImageType(new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength))) ?? type,
+    sha256: await sha256Base64(buffer),
   });
   const failed = () => new ImageUploadError("The image could not be uploaded. Try again.");
   if (start.store === "r2") {
+    // A failed PUT leaves the reserved row until garbage collection; `finalize` answers `missing`
+    // and deletes it, so the slot is freed at once.
+    const release = () => io.finalize({ attachmentId: start.attachmentId }).catch(() => undefined);
     const response = await fetch(start.url, {
       method: "PUT",
       headers: start.headers,
       body: file,
-    }).catch(() => {
+    }).catch(async () => {
+      await release();
       throw failed();
     });
-    if (!response.ok) throw failed();
+    if (!response.ok) {
+      await release();
+      throw failed();
+    }
     return (await io.finalize({ attachmentId: start.attachmentId })).attachmentId;
   }
   const response = await fetch(start.uploadUrl, {

@@ -513,6 +513,52 @@ describe("upload helpers", () => {
     vi.unstubAllGlobals();
   });
 
+  it("declares the type the bytes show, not the one the file name suggests", async () => {
+    const png8 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const renamed = new File([png8], "photo.jpg", { type: "image/jpeg" });
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "r2" as const,
+      attachmentId: "att-1",
+      url: "https://r2.test/files/att-1",
+      headers: {},
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 200 })),
+    );
+    await uploadImageFile(renamed, {
+      generateUploadUrl,
+      finalize: async () => ({ attachmentId: "att-1" }),
+    });
+    expect(generateUploadUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: "image/png" }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("releases the reserved R2 row when the PUT fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 403 })),
+    );
+    const finalize = vi.fn(async () => {
+      throw new Error("missing");
+    });
+    await expect(
+      uploadImageFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "r2" as const,
+          attachmentId: "att-2",
+          url: "https://r2.test/files/att-2",
+          headers: {},
+        }),
+        finalize,
+      }),
+    ).rejects.toBeInstanceOf(ImageUploadError);
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-2" });
+    vi.unstubAllGlobals();
+  });
+
   it("does not ask for an upload URL for a refused file", async () => {
     const generateUploadUrl = vi.fn(async () => ({ store: "convex" as const, uploadUrl: "x" }));
     await expect(

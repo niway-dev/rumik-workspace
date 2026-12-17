@@ -401,6 +401,8 @@ export async function resolveUrls(
   for (const row of rows) {
     if (row.rootKind !== input.rootKind || isUnverified(row)) continue;
     const storage = storageOf(storeOf(row));
+    // A row of R2 with no key cannot be signed: skip it rather than fail every image of the root.
+    if (storeOf(row) === "r2" && row.key === undefined) continue;
     if (storage !== null) urls[row.id] = await storage.readUrl(row, now);
   }
   return { expiresAt, urls };
