@@ -3,7 +3,7 @@
 - **Status:** proposed (2026-12-17). The owner approved the hybrid model below in conversation; this page writes it down.
 - **Parent:** the Layer 8b row and §7 of the approved [scoped data model spec](2026-12-09-scoped-data-model-design.md) (AC12, AC13, AC24). The transport it calls is built: see [agents](../features/agents.md).
 - **Coordinates with:** [docs-bank](../features/docs-bank.md) (the Markdown dialect, the desktop mirror, the three-way merge) and [linear-importer](../features/linear-importer.md) (the two-stage script this CLI will wrap).
-- **Built in the PR that adds this page:** `POST /agent/v1/issues.activity` and `@rumik/agent-sdk`. The CLI and MCP packages are not built.
+- **Built so far:** `POST /agent/v1/issues.activity`, `@rumik/agent-sdk` and, in the next PR of the stack, the `@rumik/cli` core (config, issues, comments, leases, drafts, online documents, the session snapshot). The file checkout, `import linear` and the MCP package are not built. What is built is described in [cli](../features/cli.md); where this page and that one differ, the feature doc is right.
 
 ## Summary (one minute)
 
@@ -48,16 +48,17 @@ Anyone can import their Linear workspace with `rumik import linear`, through the
 
 ## What is built, and what is not
 
-| Piece                                          | State                  | Where                                                                |
-| ---------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
-| `/agent/v1` routes (21 before this PR)         | Shipped                | [agents](../features/agents.md)                                      |
-| `POST /agent/v1/issues.activity`               | Built in this PR       | `packages/convex-api`, `tests/agentIssueActivity.test.ts`            |
-| `@rumik/agent-sdk`                             | Built in this PR       | `packages/agent-sdk`, contract test `tests/agentSdkContract.test.ts` |
-| `@rumik/cli`: config, issues, comments, leases | Planned (next PR)      | this page                                                            |
-| `rumik docs checkout`, `status`, `push`        | Planned                | this page                                                            |
-| Session snapshot, `issues diff`, `history`     | Planned                | this page                                                            |
-| `rumik import linear` and its routes           | Planned                | this page, open question 3                                           |
-| `@rumik/mcp`                                   | Planned, after the CLI | this page                                                            |
+| Piece                                                   | State                  | Where                                                                |
+| ------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
+| `/agent/v1` routes (21 before this PR)                  | Shipped                | [agents](../features/agents.md)                                      |
+| `POST /agent/v1/issues.activity`                        | Built in this PR       | `packages/convex-api`, `tests/agentIssueActivity.test.ts`            |
+| `@rumik/agent-sdk`                                      | Built in this PR       | `packages/agent-sdk`, contract test `tests/agentSdkContract.test.ts` |
+| `@rumik/cli`: config, issues, comments, leases          | Built in the next PR   | [cli](../features/cli.md), `packages/cli`                            |
+| `rumik docs checkout`, `status`, `push`                 | Planned                | this page                                                            |
+| Session snapshot, `issues diff`, `history`              | Built in the next PR   | [cli](../features/cli.md)                                            |
+| `rumik docs list`, `get`, `create`, `update`, `publish` | Built in the next PR   | [cli](../features/cli.md)                                            |
+| `rumik import linear` and its routes                    | Planned                | this page, open question 3                                           |
+| `@rumik/mcp`                                            | Planned, after the CLI | this page                                                            |
 
 ## Detail
 
@@ -125,14 +126,15 @@ A push never aborts on the first conflict: it reports every file, then exits wit
 ### Issues, leases and comments
 
 ```
-rumik issues list --team RMK [--status started] [--text ...]
-rumik issues get RMK-12 [--track]
-rumik issues create --team RMK --title ... [--status ...] [--label ...] [--description-file f.md]
-rumik issues update RMK-12 [--title ...] [--status ...] [--description-file f.md --base-rev N]
+rumik issues list --team RMK [--status-category started] [--text ...] [--all]
+rumik issues get RMK-12 [--md | --json] [--comments] [--track]
+rumik issues create --team RMK --title ... [--status ...] [--labels a,b] [--spec DOC-3] [--body-file f.md] [--comments-file c.json]
+rumik issues update RMK-12 [--title ...] [--status ...] [--spec DOC-3 | --clear-spec] [--body-file f.md] [--base-rev N] [--force]
 rumik issues start RMK-12 [--ttl 30]      # claims the lease, writes the snapshot, prints the branch
+rumik issues diff RMK-12 | issues history RMK-12 [--since-rev N] [--limit N]
 rumik leases renew|release RMK-12
 rumik comments list|add RMK-12
-rumik issues activity RMK-12 [--since-rev N] [--limit N]
+rumik drafts publish <changesetId>
 ```
 
 Names resolve through the SDK's cached context. `issues start` generates the lease token, keeps it in `.rumik/sessions/<KEY>.json` (mode 0600), and `leases renew` and `leases release` read it from there, so an agent does not carry it between commands.
@@ -143,8 +145,8 @@ Names resolve through the SDK's cached context. `issues start` generates the lea
 
 - `rumik issues diff RMK-12` reads the issue again and prints what changed since the snapshot, field by field: the changed fields, a description diff when `bodyRev` moved, and the comments added or edited by someone other than this agent.
 - `rumik issues history RMK-12` prints `issues.activity` with `sinceRev` set to the snapshot's revision, newest first, with who and what. `truncated: true` means more than the `limit` happened; the CLI says so and shows how to page by lowering `sinceRev`.
-- `issues update --description-file` without `--base-rev` takes it from the snapshot, so an agent that edits a stale description meets `CONFLICT` with `currentRev` instead of overwriting a person's change.
-- `issues release` deletes the snapshot after the lease is released. A snapshot whose lease expired is kept and marked, because its diff is still useful.
+- `issues update --body-file` without `--base-rev` takes it from the snapshot, so an agent that edits a stale description meets `CONFLICT` with `currentRev` instead of overwriting a person's change.
+- `leases release` deletes the snapshot after the lease is released (`--keep-snapshot` keeps it). A snapshot whose lease expired is kept, and `issues diff` reports the lease as expired, because its diff is still useful.
 
 ### `rumik import linear`
 

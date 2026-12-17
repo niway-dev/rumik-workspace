@@ -28,6 +28,7 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
   [scoped-sync](docs/features/scoped-sync.md),
   [desktop-tauri](docs/features/desktop-tauri.md),
   [docs-bank](docs/features/docs-bank.md),
+  [cli](docs/features/cli.md),
   [web-ui-and-tokens](docs/features/web-ui-and-tokens.md),
   [env-config](docs/features/env-config.md),
   [ci-and-release](docs/features/ci-and-release.md) and
