@@ -120,10 +120,11 @@ export const commands = {
 	openExternalUrl: (url: string) => __TAURI_INVOKE<null>("open_external_url", { url }),
 	/**
 	 *  Opens a one-shot listener on `127.0.0.1` for the browser's return from sign-in and returns its
-	 *  port. It answers one callback, then closes; it also closes after 10 minutes, or when a newer
-	 *  sign-in starts its own listener.
+	 *  port. `state` is the nonce of the sign-in it serves: only a callback carrying it is relayed,
+	 *  after which the listener closes; it also closes after 10 minutes, or when a newer sign-in starts
+	 *  its own listener.
 	 */
-	oauthLoopbackStart: () => __TAURI_INVOKE<number>("oauth_loopback_start"),
+	oauthLoopbackStart: (state: string) => __TAURI_INVOKE<number>("oauth_loopback_start", { state }),
 };
 
 /** Events */

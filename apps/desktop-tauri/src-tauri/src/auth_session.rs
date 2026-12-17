@@ -252,12 +252,32 @@ impl DevFileBackend {
         format!("{service}/{account}")
     }
 
+    fn error(&self, error: impl std::fmt::Display) -> AuthSessionError {
+        AuthSessionError::Backend(format!("{}: {error}", self.path.display()))
+    }
+
+    /// The stored map. A file that is not a JSON object of strings (a hand edit, an older format)
+    /// is moved aside to `<name>.bad` and read as empty, so the member signs in again instead of
+    /// every operation failing until someone deletes the file.
     fn read(&self) -> Result<std::collections::BTreeMap<String, String>, AuthSessionError> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(text) => serde_json::from_str(&text)
-                .map_err(|e| AuthSessionError::Backend(format!("dev session file: {e}"))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-            Err(error) => Err(AuthSessionError::Backend(error.to_string())),
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Default::default())
+            }
+            Err(error) => return Err(self.error(error)),
+        };
+        match serde_json::from_str(&text) {
+            Ok(map) => Ok(map),
+            Err(parse) => {
+                let aside = self.path.with_extension("json.bad");
+                std::fs::rename(&self.path, &aside).map_err(|e| self.error(e))?;
+                eprintln!(
+                    "the dev session file could not be read ({parse}); moved it to {}",
+                    aside.display()
+                );
+                Ok(Default::default())
+            }
         }
     }
 
@@ -265,12 +285,11 @@ impl DevFileBackend {
         &self,
         map: &std::collections::BTreeMap<String, String>,
     ) -> Result<(), AuthSessionError> {
-        let backend = |e: std::io::Error| AuthSessionError::Backend(e.to_string());
+        let backend = |e: std::io::Error| self.error(e);
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(backend)?;
         }
-        let text = serde_json::to_string_pretty(map)
-            .map_err(|e| AuthSessionError::Backend(e.to_string()))?;
+        let text = serde_json::to_string_pretty(map).map_err(|e| self.error(e))?;
         let temp = self.path.with_extension("json.tmp");
         {
             let mut options = std::fs::OpenOptions::new();
@@ -1060,6 +1079,27 @@ mod tests {
         reopened.clear("default").unwrap();
         assert_eq!(store.get("default").unwrap(), None);
         assert_eq!(store.get("work").unwrap().as_deref(), Some("w"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn dev_file_backend_moves_an_unreadable_file_aside_and_starts_empty() {
+        let dir = std::env::temp_dir().join(format!("rumik-dev-auth-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("auth-sessions.dev.json");
+        std::fs::write(&path, "not json").unwrap();
+        let store = AuthSessionStore::with_backend(
+            SERVICE_NAME,
+            Arc::new(DevFileBackend::new(path.clone())),
+        );
+
+        assert_eq!(store.get("default").unwrap(), None);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("auth-sessions.dev.json.bad")).unwrap(),
+            "not json"
+        );
+        store.set("default", "fresh").unwrap();
+        assert_eq!(store.get("default").unwrap().as_deref(), Some("fresh"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -10,8 +10,10 @@
 //! Like [`crate::deep_link`], this module only relays: it rewrites the request into the matching
 //! `rumik://auth/callback?<query>` URL and hands it to [`crate::deep_link::handle_urls`], so the
 //! renderer applies the same parser, the same `state` check and the same token exchange. Another
-//! local process can reach the port too, but it cannot know the `state` nonce, so a forged request
-//! is refused by the renderer.
+//! local process (or a web page) can reach the port too, but it cannot know the `state` nonce: the
+//! listener relays and closes only on a request that carries the `state` it was started with, and
+//! answers anything else with an error while it keeps waiting, so a forged request can neither
+//! burn the listener nor reach the renderer.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -30,7 +32,7 @@ const LISTEN_FOR: Duration = Duration::from_secs(10 * 60);
 const POLL_EVERY: Duration = Duration::from_millis(150);
 /// Defensive cap on a request head: the callback carries one short token.
 const MAX_REQUEST_BYTES: usize = 8 * 1024;
-/// A browser that connects but sends nothing is dropped after this.
+/// Total time a connection gets to send its request head; a slow or silent one is dropped.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// The only path the listener answers.
 const CALLBACK_PATH: &str = "/callback";
@@ -70,6 +72,14 @@ fn parse_request(head: &str) -> Request {
     Request::Callback(query.to_string())
 }
 
+/// Whether `query` carries exactly one `state`, equal to `expected`.
+fn carries_state(query: &str, expected: &str) -> bool {
+    let mut states = url::form_urlencoded::parse(query.as_bytes())
+        .filter(|(name, _)| name == "state")
+        .map(|(_, value)| value);
+    matches!((states.next(), states.next()), (Some(state), None) if state == expected)
+}
+
 /// The `rumik://` URL the renderer already knows how to complete, or `None` when the query would
 /// not be relayed (too long, control characters).
 fn callback_link(query: &str) -> Option<String> {
@@ -90,13 +100,18 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.flush();
 }
 
-/// Reads the request head (up to the blank line), capped at [`MAX_REQUEST_BYTES`].
-fn read_head(stream: &mut TcpStream) -> Option<String> {
+/// Reads the request head (up to the blank line), capped at [`MAX_REQUEST_BYTES`] and at
+/// `until` in total, so a client that trickles bytes cannot hold the listener.
+fn read_head(stream: &mut TcpStream, until: Instant) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
-    stream.set_read_timeout(Some(READ_TIMEOUT)).ok()?;
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     while buffer.len() < MAX_REQUEST_BYTES {
+        let left = until.checked_duration_since(Instant::now())?;
+        if left.is_zero() {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
         let read = stream.read(&mut chunk).ok()?;
         if read == 0 {
             break;
@@ -109,10 +124,11 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
     String::from_utf8(buffer).ok()
 }
 
-/// Accepts connections until the callback arrives, `deadline` passes or `is_current` turns false.
-/// Hands the callback's `rumik://` URL to `deliver` and returns whether one arrived.
+/// Accepts connections until the callback with `state` arrives, `deadline` passes or `is_current`
+/// turns false. Hands the callback's `rumik://` URL to `deliver` and returns whether one arrived.
 fn serve(
     listener: TcpListener,
+    state: &str,
     deadline: Instant,
     is_current: impl Fn() -> bool,
     deliver: impl Fn(String),
@@ -132,18 +148,22 @@ fn serve(
                 continue;
             }
         };
-        let Some(head) = read_head(&mut stream) else {
+        let until = deadline.min(Instant::now() + READ_TIMEOUT);
+        let Some(head) = read_head(&mut stream, until) else {
             continue;
         };
         match parse_request(&head) {
-            Request::Callback(query) => match callback_link(&query) {
-                Some(link) => {
-                    respond(&mut stream, "200 OK", DONE_PAGE);
-                    deliver(link);
-                    return true;
+            Request::Callback(query) if carries_state(&query, state) => {
+                match callback_link(&query) {
+                    Some(link) => {
+                        respond(&mut stream, "200 OK", DONE_PAGE);
+                        deliver(link);
+                        return true;
+                    }
+                    None => respond(&mut stream, "400 Bad Request", NOT_FOUND_PAGE),
                 }
-                None => respond(&mut stream, "400 Bad Request", NOT_FOUND_PAGE),
-            },
+            }
+            Request::Callback(_) => respond(&mut stream, "400 Bad Request", NOT_FOUND_PAGE),
             Request::Other => respond(&mut stream, "404 Not Found", NOT_FOUND_PAGE),
         }
     }
@@ -151,14 +171,19 @@ fn serve(
 }
 
 /// Opens a one-shot listener on `127.0.0.1` for the browser's return from sign-in and returns its
-/// port. It answers one callback, then closes; it also closes after 10 minutes, or when a newer
-/// sign-in starts its own listener.
+/// port. `state` is the nonce of the sign-in it serves: only a callback carrying it is relayed,
+/// after which the listener closes; it also closes after 10 minutes, or when a newer sign-in starts
+/// its own listener.
 #[tauri::command]
 #[specta::specta]
 pub fn oauth_loopback_start(
     app: AppHandle,
     listeners: State<'_, LoopbackListeners>,
+    state: String,
 ) -> std::result::Result<u16, String> {
+    if state.is_empty() || state.len() > 512 {
+        return Err("invalid sign-in state".to_string());
+    }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let generation = Arc::clone(&listeners.generation);
@@ -166,6 +191,7 @@ pub fn oauth_loopback_start(
     thread::spawn(move || {
         serve(
             listener,
+            &state,
             Instant::now() + LISTEN_FOR,
             || generation.load(Ordering::SeqCst) == mine,
             |link| deep_link::handle_urls(&app, [link]),
@@ -206,6 +232,15 @@ mod tests {
     }
 
     #[test]
+    fn requires_exactly_the_expected_state() {
+        assert!(carries_state("profile=p&state=abc&ott=t", "abc"));
+        assert!(!carries_state("profile=p&state=abd&ott=t", "abc"));
+        assert!(!carries_state("profile=p&ott=t", "abc"));
+        assert!(!carries_state("state=abc&state=abc", "abc"));
+        assert!(!carries_state("a=b", "abc"));
+    }
+
+    #[test]
     fn maps_the_query_onto_the_app_callback() {
         assert_eq!(
             callback_link("profile=p&state=s&ott=t").as_deref(),
@@ -230,6 +265,7 @@ mod tests {
         let server = thread::spawn(move || {
             serve(
                 listener,
+                "abc",
                 Instant::now() + Duration::from_secs(10),
                 || true,
                 move |link| sender.send(link).unwrap(),
@@ -238,6 +274,11 @@ mod tests {
 
         let stray = request(port, "/favicon.ico");
         assert!(stray.starts_with("HTTP/1.1 404"));
+        // A forged callback without the right state neither burns the listener nor is relayed.
+        let forged = request(port, "/callback?profile=default&state=nope&ott=xyz");
+        assert!(forged.starts_with("HTTP/1.1 400"));
+        let no_state = request(port, "/callback?a=b");
+        assert!(no_state.starts_with("HTTP/1.1 400"));
 
         let done = request(port, "/callback?profile=default&state=abc&ott=xyz");
         assert!(done.starts_with("HTTP/1.1 200"));
@@ -258,6 +299,7 @@ mod tests {
         let server = thread::spawn(move || {
             serve(
                 listener,
+                "abc",
                 Instant::now() + Duration::from_secs(10),
                 move || flag.load(Ordering::SeqCst) == 1,
                 |_| panic!("no callback expected"),
@@ -265,5 +307,38 @@ mod tests {
         });
         current.store(2, Ordering::SeqCst);
         assert!(!server.join().unwrap());
+    }
+
+    #[test]
+    fn drops_a_connection_that_trickles_its_request() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            serve(
+                listener,
+                "abc",
+                Instant::now() + Duration::from_secs(20),
+                || true,
+                move |link| sender.send(link).unwrap(),
+            )
+        });
+        // One byte now and then, never a full head: it must not hold the listener.
+        let mut slow = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let trickle = thread::spawn(move || {
+            for _ in 0..8 {
+                if slow.write_all(b"G").is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+        });
+        thread::sleep(Duration::from_millis(100));
+        let started = Instant::now();
+        let done = request(port, "/callback?profile=default&state=abc&ott=xyz");
+        assert!(done.starts_with("HTTP/1.1 200"));
+        assert!(started.elapsed() < Duration::from_secs(3 + 1));
+        assert!(receiver.recv_timeout(Duration::from_secs(5)).is_ok());
+        trickle.join().unwrap();
     }
 }

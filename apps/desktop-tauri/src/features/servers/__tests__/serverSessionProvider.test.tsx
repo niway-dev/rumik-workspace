@@ -132,7 +132,7 @@ function setup(profiles: ServerProfile[] = [personal, company]) {
   });
   const links = fakeDeepLinks();
   const openExternal = vi.fn(async (_url: string) => undefined);
-  const startLoopback = vi.fn(async () => 50123);
+  const startLoopback = vi.fn(async (_state: string) => 50123);
   const pending = createPendingOAuthStore();
   const fetchImpl = vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>

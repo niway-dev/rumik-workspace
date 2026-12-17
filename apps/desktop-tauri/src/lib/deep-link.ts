@@ -264,14 +264,14 @@ export async function startGoogleSignIn({
   authClient: SocialSignInClient;
   pending: PendingOAuthStore;
   openExternal: (url: string) => Promise<void>;
-  /** Opens the app's one-shot `127.0.0.1` listener and returns its port. */
-  startLoopback?: () => Promise<number>;
+  /** Opens the app's one-shot `127.0.0.1` listener for this `state` and returns its port. */
+  startLoopback?: (state: string) => Promise<number>;
 }): Promise<string> {
   const state = pending.begin(profile.id);
   let loopbackPort: number | undefined;
   if (startLoopback) {
     try {
-      loopbackPort = await startLoopback();
+      loopbackPort = await startLoopback(state);
     } catch (error) {
       console.warn("Sign-in loopback listener did not start; using rumik:// instead.", error);
     }

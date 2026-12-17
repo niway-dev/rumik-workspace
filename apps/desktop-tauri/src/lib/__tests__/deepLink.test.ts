@@ -454,15 +454,19 @@ describe("startGoogleSignIn", () => {
       data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=3" },
       error: null,
     }));
+    const startLoopback = vi.fn(async (_state: string) => 49152);
     await startGoogleSignIn({
       profile: PERSONAL,
       authClient: { signIn: { social } },
       pending: createPendingOAuthStore(),
       openExternal: async () => undefined,
-      startLoopback: async () => 49152,
+      startLoopback,
     });
     const input = social.mock.calls[0]![0];
-    expect(new URL(input.callbackURL).searchParams.get("port")).toBe("49152");
+    const callbackUrl = new URL(input.callbackURL);
+    expect(callbackUrl.searchParams.get("port")).toBe("49152");
+    // The listener only relays a callback that carries this sign-in's own state.
+    expect(startLoopback).toHaveBeenCalledWith(callbackUrl.searchParams.get("state"));
     expect(input.errorCallbackURL).toBe(input.callbackURL);
   });
 

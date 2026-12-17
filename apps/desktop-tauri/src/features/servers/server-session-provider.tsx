@@ -45,7 +45,7 @@ export interface ServerSessionProviderProps {
   /** Opens the system browser; defaults to the Rust `open_external_url` command. */
   openExternal?: (url: string) => Promise<void>;
   /** Opens the sign-in loopback listener; defaults to the Rust `oauth_loopback_start` command. */
-  startLoopback?: () => Promise<number>;
+  startLoopback?: (state: string) => Promise<number>;
   deepLinkSource?: DeepLinkSource;
   fetchImpl?: typeof fetch;
 }
@@ -54,7 +54,7 @@ const defaultOpenExternal = async (url: string): Promise<void> => {
   await commands.openExternalUrl(url);
 };
 
-const defaultStartLoopback = (): Promise<number> => commands.oauthLoopbackStart();
+const defaultStartLoopback = (state: string): Promise<number> => commands.oauthLoopbackStart(state);
 
 /** Records which account last signed in on a server, so the switcher can tell accounts apart. */
 function LastEmailRecorder({
