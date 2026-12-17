@@ -301,14 +301,26 @@ export type {
   DocsExplorerSectionView,
   DocsExplorerSidebarProps,
 } from "./components/rumik/docs/docs-explorer-sidebar";
+export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
+export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";
+export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
+export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
+export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
+export type { LocatedDoc } from "./components/rumik/docs/docs-explorer-model";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
-export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-properties-strip";
+export {
+  DOC_STATUSES,
+  DocPropertiesStrip,
+  docStatusLabel,
+} from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
 export type {
   DocInspectorDrawerProps,
+  DocInspectorMirror,
   DocInspectorOutlineEntry,
+  DocInspectorProperties,
 } from "./components/rumik/docs/doc-inspector-drawer";
 export type { DocOutlineEntry } from "./components/rumik/docs/doc-outline";
 export { OrphanedDraftsNotice } from "./components/rumik/docs/orphaned-drafts-notice";

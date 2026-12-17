@@ -25,7 +25,12 @@ import { BlockControls } from "./docs/block-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
-import { headingPosition, liveOutline, type DocOutlineEntry } from "./docs/doc-outline";
+import {
+  activeHeadingIndex,
+  headingPosition,
+  liveOutline,
+  type DocOutlineEntry,
+} from "./docs/doc-outline";
 import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
 import type { DocumentCreateResult, DocumentLinksPort } from "./docs/editor-document-links";
 import { nodeAnchor, trackRange } from "./docs/editor-link-anchor";
@@ -339,6 +344,11 @@ export type DescriptionEditorViewProps = {
    * after every change of the document (typing, undo, a remote step), never for a selection move.
    */
   onOutlineChange?: (outline: DocOutlineEntry[]) => void;
+  /**
+   * Optional. The index (an {@link DocOutlineEntry}'s `index`) of the heading whose section holds
+   * the cursor, told when it changes; `null` before the first heading.
+   */
+  onActiveHeadingChange?: (index: number | null) => void;
   /** Optional, `page` only. Plugs more menus (`@`, `#`, `[[`) into the editor; see {@link DescriptionEditorMenus}. */
   editorMenus?: DescriptionEditorMenus;
   /**
@@ -409,6 +419,7 @@ export function DescriptionEditorView({
   onResolveGhostLink,
   presentation = "field",
   onOutlineChange,
+  onActiveHeadingChange,
   onInlineTagsChange,
   editorMenus,
   documentLinks,
@@ -442,6 +453,7 @@ export function DescriptionEditorView({
   onDirtyChangeRef.current = onDirtyChange;
   // `useEditor` keeps the callbacks of its first render, so it calls through this ref.
   const updated = useRef<() => void>(() => {});
+  const selectionMoved = useRef<() => void>(() => {});
   const [pasteIssue, setPasteIssue] = useState<PasteIssue | null>(null);
   // The paste target of `/` Paste as Markdown: null while closed, else what it last had to say.
   const [pasteTarget, setPasteTarget] = useState<{ message: string | null } | null>(null);
@@ -566,6 +578,7 @@ export function DescriptionEditorView({
       ...(page ? { handleDOMEvents: createMentionDomHandlers() } : {}),
     },
     onUpdate: () => updated.current(),
+    onSelectionUpdate: () => selectionMoved.current(),
   });
 
   const collabRef = useRef(collab);
@@ -617,6 +630,17 @@ export function DescriptionEditorView({
     lastOutline.current = json;
     listener(outline);
   };
+  const onActiveHeadingRef = useRef(onActiveHeadingChange);
+  onActiveHeadingRef.current = onActiveHeadingChange;
+  const lastActiveHeading = useRef<number | null | undefined>(undefined);
+  const reportActiveHeading = () => {
+    const listener = onActiveHeadingRef.current;
+    if (editor === null || listener === undefined) return;
+    const index = activeHeadingIndex(editor.state.doc, editor.state.selection.from);
+    if (index === lastActiveHeading.current) return;
+    lastActiveHeading.current = index;
+    listener(index);
+  };
   const onInlineTagsChangeRef = useRef(onInlineTagsChange);
   onInlineTagsChangeRef.current = onInlineTagsChange;
   const lastInlineTags = useRef<string | null>(null);
@@ -629,9 +653,11 @@ export function DescriptionEditorView({
     lastInlineTags.current = json;
     listener(tags);
   };
+  selectionMoved.current = reportActiveHeading;
   updated.current = () => {
     reportDirty();
     reportOutline();
+    reportActiveHeading();
     reportInlineTags();
   };
 

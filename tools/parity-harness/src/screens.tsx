@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { LONG_DOC } from "./reading-fixture";
 import {
   AppShell,
@@ -11,6 +11,10 @@ import {
   DisplayMenu,
   DraftBar,
   DraftsToggle,
+  DocInspectorDrawer,
+  DocsExplorerSidebar,
+  DocsScreenLayout,
+  type DocsExplorerSectionView,
   FilterMenu,
   IssueBoard,
   IssuePeek,
@@ -458,4 +462,138 @@ export function ReadingDocScreen() {
       />
     </div>
   );
+}
+
+const DOC_SECTIONS: DocsExplorerSectionView[] = [
+  {
+    kind: "workspace",
+    title: "WORKSPACE",
+    scopeKey: "ws",
+    nodes: [
+      {
+        kind: "folder",
+        id: "f-eng",
+        label: "Engineering",
+        children: [
+          {
+            kind: "doc",
+            id: "d-sync",
+            label: "Sync engine: tiered replication",
+            key: "DOC-11",
+            status: "published",
+          },
+          { kind: "doc", id: "d-outbox", label: "Outbox retries", key: "DOC-14", status: "draft" },
+        ],
+      },
+      { kind: "folder", id: "f-ops", label: "Operations", children: [] },
+      { kind: "doc", id: "d-handbook", label: "Handbook", key: "DOC-2", status: "published" },
+    ],
+  },
+  {
+    kind: "team",
+    title: "RMK",
+    scopeKey: "team:rmk",
+    nodes: [
+      { kind: "doc", id: "d-rfc", label: "RFC: scoped sync", key: "DOC-21", status: "in_review" },
+    ],
+  },
+  {
+    kind: "drafts",
+    title: "MY DRAFTS",
+    scopeKey: "user:me",
+    nodes: [
+      { kind: "doc", id: "d-idea", label: "Notes on retries", key: "DOC-30", status: "draft" },
+    ],
+  },
+];
+
+/** The v7 Editor screen: explorer, header, the doc page and the inspector, with sample data. */
+export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
+  const [active, setActive] = useState<number | null>(1);
+  return (
+    <div style={{ height: "100%", width: "100%" }}>
+      <DocsScreenLayout
+        explorer={
+          <DocsExplorerSidebar
+            sections={DOC_SECTIONS}
+            selectedDocId="d-sync"
+            headline={{ detail: "RMK · 5" }}
+            filter=""
+            onFilterChange={noop}
+            compact={false}
+            onCompactChange={noop}
+            backHref="#"
+            inboxCount={2}
+            agentsCount={1}
+            onOpenSearch={noop}
+            onSelectDoc={noop}
+            onNewDoc={noop}
+            onCreateFolder={noop}
+            onImport={noop}
+          />
+        }
+        header={{
+          breadcrumb: ["RMK", "Docs", "Engineering", "DOC-11"],
+          tab: "editor",
+          onTabChange: noop,
+          conflictCount: 0,
+          revision: 12,
+          sync: { label: "HOT · Convex OT · 2 editing", live: true },
+          onShare: noop,
+          onNewDoc: noop,
+          inspectorOpen: true,
+          onToggleInspector: noop,
+        }}
+      >
+        <div style={{ display: "flex", flex: "1 1 0", minHeight: 0 }}>
+          <div style={{ flex: "1 1 0", minWidth: 0, overflow: "auto", padding: "32px 68px" }}>
+            <DescriptionEditorView
+              presentation="page"
+              heading={null}
+              ariaLabel="Document"
+              noun="document"
+              onActiveHeadingChange={setActive}
+              {...editorProps}
+            />
+          </div>
+          <DocInspectorDrawer
+            outline={[
+              { level: 1, text: "Sync engine: tiered replication", index: 0 },
+              { level: 2, text: "Why a second look at the queue", index: 1 },
+              { level: 3, text: "What the outbox keeps", index: 2 },
+              { level: 3, text: "Steps to reproduce a stuck write", index: 3 },
+            ]}
+            activeHeading={active}
+            properties={{
+              status: { label: "Published", published: true },
+              owner: "Ada Reyes",
+              scope: "Workspace",
+            }}
+            revision={12}
+            syncLabel="Online"
+            presenceLabel="2 editing · live"
+            {...(mirror
+              ? {
+                  mirror: {
+                    label: "Mirrored",
+                    active: true,
+                    path: "workspace/Engineering/DOC-11-sync-engine.md",
+                    copyText: "~/Rumik/workspace/Engineering/DOC-11-sync-engine.md",
+                  },
+                }
+              : {})}
+            linkedIssues={[
+              { id: "i1", key: "RMK-41", title: "Backoff on the outbox retry", meta: "spec" },
+              { id: "i2", key: "RMK-57", title: "Show sync state in the status bar", meta: "spec" },
+            ]}
+            onOpenIssue={noop}
+          />
+        </div>
+      </DocsScreenLayout>
+    </div>
+  );
+}
+
+export function DocsDesktopScreen() {
+  return <DocsScreen mirror />;
 }

@@ -149,6 +149,9 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
       <DocsExplorerSidebar
         sections={sections}
         selectedDocId={search.doc ?? null}
+        {...(explorer.state === "ready"
+          ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
+          : {})}
         filter={filter}
         onFilterChange={setFilter}
         compact={compact}
@@ -166,11 +169,7 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
         onNewDoc={createDocAt}
-        onNewFolder={(target) => {
-          const name = window.prompt("Folder name")?.trim();
-          if (name === undefined || name === "") return;
-          void run(() => actions.createFolder({ ...target, name }));
-        }}
+        onCreateFolder={(target, name) => void run(() => actions.createFolder({ ...target, name }))}
         onImport={() => setImporting(true)}
       />
       <MarkdownImportDialog

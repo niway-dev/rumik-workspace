@@ -72,14 +72,14 @@ async function seeded() {
 const props = { slug: "acme", workspaceId: "w1" };
 
 describe("Docs Explorer sidebar (AC9)", () => {
-  it("shows ← Workspace, Search docs, the Inbox badge and the four trees", async () => {
+  it("shows Workspace, Search docs, the Inbox badge and the four trees", async () => {
     renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← Workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Workspace" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc is waiting in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
@@ -111,6 +111,31 @@ describe("Docs Explorer sidebar (AC9)", () => {
       untitled: true,
     });
     await waitFor(() => expect(engine.syncOnce).toHaveBeenCalled());
+  });
+
+  it("names a new folder in an in-app dialog, never with window.prompt", async () => {
+    createDoc.mockClear();
+    const prompt = vi.spyOn(window, "prompt");
+    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+
+    fireEvent.click(await screen.findByRole("button", { name: "New folder in MY DRAFTS" }));
+    const name = screen.getByLabelText("Folder name");
+    // Esc cancels: nothing is created.
+    fireEvent.keyDown(name, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument());
+    expect(createDoc).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder in MY DRAFTS" }));
+    fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: " Specs " } });
+    fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Enter" });
+    await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
+    expect(createDoc.mock.calls[0]?.[0]).toMatchObject({
+      workspaceId: "w1",
+      scopeKey: "user:m1",
+      name: "Specs",
+    });
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
   });
 
   it("creates a doc in the team's section when the new-doc command arrives on a team's docs", async () => {
