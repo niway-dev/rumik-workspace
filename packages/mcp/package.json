@@ -1,5 +1,5 @@
 {
-  "name": "@rumik/mcp",
+  "name": "rumik-mcp",
   "version": "0.1.0",
   "description": "The Rumik MCP server: a thin stdio layer over @rumik/agent-sdk that gives a coding agent a few task-shaped tools for issues, comments, leases and documents, all in Markdown",
   "keywords": [

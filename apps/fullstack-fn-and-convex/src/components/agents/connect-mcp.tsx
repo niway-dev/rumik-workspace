@@ -23,7 +23,7 @@ export function connectMcpCommand({
     "claude mcp add rumik \\",
     `  --env RUMIK_URL=${siteUrl} \\`,
     `  --env RUMIK_API_KEY=${apiKey} \\`,
-    "  -- npx -y @rumik/mcp",
+    "  -- npx -y rumik-mcp",
   ].join("\n");
 }
 
@@ -40,7 +40,7 @@ export function connectMcpJson({
       mcpServers: {
         rumik: {
           command: "npx",
-          args: ["-y", "@rumik/mcp"],
+          args: ["-y", "rumik-mcp"],
           env: { RUMIK_URL: siteUrl, RUMIK_API_KEY: apiKey },
         },
       },

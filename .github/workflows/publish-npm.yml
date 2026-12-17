@@ -1,6 +1,6 @@
 name: Publish CLI & MCP to npm
 
-# Publishes `@rumik/cli` and `@rumik/mcp` to npm as public, self-contained ESM packages.
+# Publishes `rumik-cli` and `rumik-mcp` to npm as public, self-contained ESM packages.
 #
 # Triggers:
 # - Pushing a `cli-v<semver>` tag (e.g. `cli-v0.1.0`), which must match `version` in both
@@ -9,8 +9,8 @@ name: Publish CLI & MCP to npm
 #
 # Authentication:
 # - Preferred: npm Trusted Publishing (OIDC) via `id-token: write` (configure `niway-dev/rumik-workspace`
-#   and `publish-npm.yml` on both `@rumik/cli` and `@rumik/mcp` in npmjs.com).
-# - Fallback: repository secret `NPM_TOKEN` (granular automation token for the `@rumik` org).
+#   and `publish-npm.yml` on both `rumik-cli` and `rumik-mcp` in npmjs.com under your account).
+# - Fallback: repository secret `NPM_TOKEN` (granular automation token for `rumik-cli` and `rumik-mcp`).
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/cli.md, docs/features/mcp.md).
 
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Verify, pack and publish @rumik/cli & @rumik/mcp
+    name: Verify, pack and publish rumik-cli & rumik-mcp
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,7 +77,7 @@ jobs:
             bun scripts/check-npm-pack.ts
           fi
 
-      - name: Publish @rumik/cli and @rumik/mcp
+      - name: Publish rumik-cli and rumik-mcp
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}

@@ -1,5 +1,5 @@
 {
-  "name": "@rumik/cli",
+  "name": "rumik-cli",
   "version": "0.1.0",
   "description": "The rumik command line: issues, comments, leases, drafts and documents over the /agent/v1 API, built first for coding agents",
   "keywords": [
