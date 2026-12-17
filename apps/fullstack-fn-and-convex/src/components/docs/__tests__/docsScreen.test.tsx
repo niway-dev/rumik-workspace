@@ -471,15 +471,16 @@ describe("DocsScreen: sharing and permissions", () => {
 });
 
 describe("DocsScreen: live editing labels", () => {
-  it("shows the Confluence revision and Solo while nobody else is editing", async () => {
+  it("shows the revision and sync badges and Solo while nobody else is editing", async () => {
     renderScreen(await seeded());
     await editableBody();
 
-    expect(await screen.findByText("Confluence · rev 3")).toBeInTheDocument();
+    expect(await screen.findByText("r3")).toBeInTheDocument();
+    expect(screen.getAllByText("Online").length).toBeGreaterThan(0);
     expect(screen.getByText("Solo")).toBeInTheDocument();
   });
 
-  it("shows the live OT pill and how many are editing once the session is active", async () => {
+  it("shows the live OT badge and how many are editing once the session is active", async () => {
     h.collab.active = true;
     h.collab.presence = { members: ["m1", "m2"], sessions: 2 };
     renderScreen(await seeded());
@@ -487,7 +488,7 @@ describe("DocsScreen: live editing labels", () => {
 
     expect(await screen.findByText("HOT · Convex OT · 2 editing")).toBeInTheDocument();
     expect(screen.getByText("2 editing · live")).toBeInTheDocument();
-    expect(screen.queryByText(/^Confluence/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("Sync")).not.toHaveTextContent("Online");
   });
 });
 

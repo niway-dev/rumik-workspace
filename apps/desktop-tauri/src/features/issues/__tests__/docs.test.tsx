@@ -176,7 +176,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
 
     expect(await screen.findByRole("region", { name: "ENG" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "OPS" })).not.toBeInTheDocument();
-    expect(screen.getByText("ENG Docs")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("ENG"),
+    ).toBeInTheDocument();
   });
 
   it("opens a doc in the editor with its live body", async () => {
@@ -196,11 +198,10 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
-    expect(await screen.findByText("Confluence · rev 3")).toBeInTheDocument();
+    expect(await screen.findByTitle("Body revision")).toHaveTextContent("r3");
 
     await user.click(await screen.findByRole("button", { name: /Engineering runbook/ }));
-    expect(await screen.findByText("Confluence · rev 1")).toBeInTheDocument();
-    expect(screen.queryByText("Confluence · rev 3")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTitle("Body revision")).toHaveTextContent("r1"));
   });
 
   it("creates a doc with a live mutation and opens it", async () => {
@@ -222,6 +223,24 @@ describe("Docs on the desktop (AC9, AC10)", () => {
       title: "",
       untitled: true,
     });
+  });
+
+  it("names a new folder in an in-app dialog and creates it with a live mutation", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const prompt = vi.spyOn(window, "prompt");
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: "New folder in WORKSPACE" }));
+    await user.type(await screen.findByRole("textbox", { name: "Folder name" }), "Specs{Enter}");
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docFolders.createDocFolder));
+    expect(args).toMatchObject({ workspaceId: WORKSPACE_ID, scopeKey: "ws", name: "Specs" });
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
   });
 
   it("creates a doc with the New doc button and with C on the docs screen", async () => {

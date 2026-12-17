@@ -36,3 +36,19 @@ export function headingPosition(doc: EditorDoc, index: number): number | null {
   });
   return found;
 }
+
+/**
+ * The index (as in {@link liveOutline}) of the heading whose section holds `pos`: the last heading
+ * that starts at or before it. `null` before the first heading, or in a document without any.
+ */
+export function activeHeadingIndex(doc: EditorDoc, pos: number): number | null {
+  let seen = 0;
+  let active: number | null = null;
+  doc.descendants((node, nodePos) => {
+    if (node.type.name !== "heading") return nodePos <= pos;
+    if (nodePos <= pos && node.textContent.trim() !== "") active = seen;
+    seen += 1;
+    return false;
+  });
+  return active;
+}

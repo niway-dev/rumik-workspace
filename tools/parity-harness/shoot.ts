@@ -18,6 +18,8 @@ const routes = [
   { name: "filters", query: "?view=filters", open: true },
   { name: "reading-peek", query: "?view=reading-peek", open: false },
   { name: "reading-doc", query: "?view=reading-doc", open: false },
+  { name: "docs", query: "?view=docs", open: false },
+  { name: "docs-desktop", query: "?view=docs-desktop", open: false },
 ] as const;
 
 // `bun shoot.ts reading-peek` shoots only the named routes; `SHOTS_DIR` changes where they go
@@ -41,7 +43,9 @@ try {
     ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
   });
   for (const route of routes.filter((r) =>
-    only.length === 0 ? !r.name.startsWith("reading") : only.includes(r.name),
+    only.length === 0
+      ? !r.name.startsWith("reading") && !r.name.startsWith("docs")
+      : only.includes(r.name),
   )) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 866 } });
     // READING="large,serif" shoots with that reading size and font, as the settings screen stores them.
@@ -54,6 +58,11 @@ try {
     }
     await page.goto(`${base}${route.query}`, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
+    if (route.name.startsWith("docs")) {
+      // A caret in the second section: the inspector's Outline marks that section as current.
+      await page.click("text=A write is first applied to the local SQLite replica");
+      await page.waitForSelector('[aria-label="Outline"] [aria-current="location"]');
+    }
     if (route.open) {
       await page.click('button[aria-label="Filter"]');
       await page.waitForSelector('[aria-label="Filter fields"]');

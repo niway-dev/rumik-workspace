@@ -19,6 +19,7 @@ import {
   docKey,
   extractOutline,
   filterTree,
+  mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -50,7 +51,10 @@ import {
   DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
-  DocsHeaderBar,
+  DocsScreenLayout,
+  docsBreadcrumb,
+  docStatusLabel,
+  locateDoc,
   KnowledgeBankTable,
   MarkdownImportDialog,
   ChoiceMenu,
@@ -88,8 +92,6 @@ const COMPACT_KEY = "rumik.docs.compact";
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
 
 const styles = stylex.create({
-  page: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
-  column: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
   split: { display: "flex", flex: "1 1 auto", minHeight: 0 },
   main: {
     boxSizing: "border-box",
@@ -145,7 +147,6 @@ const styles = stylex.create({
     gap: "8px",
     marginBlock: "6px",
   },
-  sidebar: { display: "flex", flex: "0 0 256px", minHeight: 0, width: "256px" },
 });
 
 export type DocsLocation = { docId: string | null; tab: "editor" | "table" };
@@ -192,11 +193,6 @@ export function DesktopDocsScreen({
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
   const [searchText, setSearchText] = useState("");
   const hits = useDocSearch(searchText);
-  const [folderFor, setFolderFor] = useState<{
-    scopeKey: string;
-    parentFolderId?: string;
-  } | null>(null);
-  const [folderName, setFolderName] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -284,7 +280,6 @@ export function DesktopDocsScreen({
     api.docs.getDoc,
     location.tab === "editor" && docId !== null ? { workspaceId, docId } : "skip",
   );
-  const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
   const client = useConvexClient();
   const isOnline = useSyncStatus().state !== "offline";
   // Offline, a doc that was never opened has no live answer: the warm replica still lists it, and
@@ -397,16 +392,21 @@ export function DesktopDocsScreen({
     doc.scopeKey.startsWith("team:") &&
     doc.access === "write";
   const sharing = editorKey !== null && sharingFor === editorKey;
-  const crumb = [
-    rootLabel,
-    ...(location.tab === "table" ? ["Knowledge bank"] : doc ? [doc.title || "Untitled"] : []),
-  ];
+  const crumb = docsBreadcrumb({
+    root: teamKey ?? "Workspace",
+    tab: location.tab,
+    doc: doc && explorer.state === "ready" ? locateDoc(explorer.sections, doc.id) : null,
+    ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
+  });
 
   return (
-    <div {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.sidebar)}>
+    <DocsScreenLayout
+      explorer={
         <DocsExplorerSidebar
           sections={sections}
+          {...(explorer.state === "ready"
+            ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
+            : {})}
           selectedDocId={docId}
           filter={filter}
           onFilterChange={setFilter}
@@ -425,242 +425,191 @@ export function DesktopDocsScreen({
           onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
           {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
           onNewDoc={createDocAt}
-          onNewFolder={(target) => {
-            setFolderName("");
-            setFolderFor(target);
-          }}
+          onCreateFolder={(target, name) =>
+            void run(() => actions.createFolder({ ...target, name }))
+          }
           onImport={() => setImporting(true)}
         />
-      </div>
-      <MarkdownImportDialog
-        open={importing}
-        onOpenChange={setImporting}
-        destinations={importDestinations}
-        online={isOnline}
-        subscribeNativeDrop={subscribeMarkdownDrop}
-        onImportFile={async (item) => {
-          let ids = importIds.current.get(item.entryId);
-          if (ids === undefined) {
-            ids = {
-              docId: newLogicalId(),
-              operationId: newLogicalId(),
-              bodyOperationId: newLogicalId(),
-            };
-            importIds.current.set(item.entryId, ids);
+      }
+      header={{
+        onNewDoc: () => void commands?.request("new-doc", { wait: false }),
+        breadcrumb: crumb,
+        tab: showConflicts ? "conflicts" : location.tab,
+        conflictCount: merge.conflictCount,
+        onTabChange: (tab) => {
+          if (tab === "conflicts") {
+            setConflictsOpen(true);
+            // The tab opens over the editor: from the table, go back to it first.
+            if (location.tab !== "editor") onNavigate({ docId, tab: "editor" });
+            return;
           }
-          try {
-            await actions.importDoc({
-              ids,
-              scopeKey: item.scopeKey,
-              ...(item.folderId === undefined ? {} : { folderId: item.folderId }),
-              title: item.fields.title,
-              ...(item.fields.status === undefined
-                ? {}
-                : {
-                    status: item.fields.status as
-                      | "draft"
-                      | "in_review"
-                      | "published"
-                      | "deprecated",
-                  }),
-              ...(item.fields.tags === undefined ? {} : { tags: item.fields.tags }),
-              content: item.content,
-            });
-          } catch (error) {
-            // The dialog shows the row's reason; keep the ids so a retry replays the same call.
-            throw new Error(errorMessage(error));
-          }
-        }}
-      />
-      <div {...stylex.props(styles.column)}>
-        <DocsHeaderBar
-          onNewDoc={() => void commands?.request("new-doc", { wait: false })}
-          breadcrumb={crumb}
-          tab={showConflicts ? "conflicts" : location.tab}
-          conflictCount={merge.conflictCount}
-          onTabChange={(tab) => {
-            if (tab === "conflicts") {
-              setConflictsOpen(true);
-              // The tab opens over the editor: from the table, go back to it first.
-              if (location.tab !== "editor") onNavigate({ docId, tab: "editor" });
-              return;
+          setConflictsOpen(false);
+          onNavigate({ docId, tab });
+        },
+        ...(location.tab === "editor" && doc
+          ? {
+              revision: rev ?? 0,
+              sync: {
+                label:
+                  live?.active === true
+                    ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
+                    : online
+                      ? "Online"
+                      : "Offline",
+                live: live?.active === true,
+              },
             }
+          : {}),
+        ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
+        inspectorOpen,
+        onToggleInspector: () => setInspectorOpen((open) => !open),
+        sharePanel:
+          doc && canShare && sharing ? (
+            <ShareHost
+              workspaceId={workspaceId}
+              docId={doc.id}
+              sourceScopeKey={doc.scopeKey}
+              teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
+              onClose={() => setSharingFor(null)}
+            />
+          ) : null,
+      }}
+      banner={
+        <>
+          {failure === null ? null : (
+            <p role="alert" {...stylex.props(styles.error)} style={{ paddingInline: 32 }}>
+              {failure}
+            </p>
+          )}
+          <OrphanedDrafts />
+        </>
+      }
+      overlays={
+        <>
+          <MarkdownImportDialog
+            open={importing}
+            onOpenChange={setImporting}
+            destinations={importDestinations}
+            online={isOnline}
+            subscribeNativeDrop={subscribeMarkdownDrop}
+            onImportFile={async (item) => {
+              let ids = importIds.current.get(item.entryId);
+              if (ids === undefined) {
+                ids = {
+                  docId: newLogicalId(),
+                  operationId: newLogicalId(),
+                  bodyOperationId: newLogicalId(),
+                };
+                importIds.current.set(item.entryId, ids);
+              }
+              try {
+                await actions.importDoc({
+                  ids,
+                  scopeKey: item.scopeKey,
+                  ...(item.folderId === undefined ? {} : { folderId: item.folderId }),
+                  title: item.fields.title,
+                  ...(item.fields.status === undefined
+                    ? {}
+                    : {
+                        status: item.fields.status as
+                          | "draft"
+                          | "in_review"
+                          | "published"
+                          | "deprecated",
+                      }),
+                  ...(item.fields.tags === undefined ? {} : { tags: item.fields.tags }),
+                  content: item.content,
+                });
+              } catch (error) {
+                // The dialog shows the row's reason; keep the ids so a retry replays the same call.
+                throw new Error(errorMessage(error));
+              }
+            }}
+          />
+          <DocSearchDialog
+            open={searching}
+            onOpenChange={setSearching}
+            text={searchText}
+            onTextChange={setSearchText}
+            hits={hits}
+            onSelect={(id) => {
+              setSearching(false);
+              onNavigate({ docId: id, tab: "editor" });
+            }}
+          />
+        </>
+      }
+    >
+      {showConflicts ? (
+        <OfflineConflictView
+          hunks={merge.hunks}
+          resolutions={merge.resolutions}
+          errors={merge.errors}
+          resolver={
+            resolver === undefined
+              ? undefined
+              : {
+                  label: resolver.label,
+                  proposals: merge.proposals,
+                  onRun: merge.runResolver,
+                }
+          }
+          onResolve={merge.resolve}
+          onClearResolution={merge.clearResolution}
+          publishing={merge.publishing}
+          publishError={merge.publishError}
+          onPublish={() => void merge.publish()}
+          onDiscardDraft={() => {
             setConflictsOpen(false);
-            onNavigate({ docId, tab });
+            void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));
           }}
-          modePill={
-            location.tab === "editor" && doc
-              ? live?.active === true
-                ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
-                : `Confluence · rev ${rev ?? 0}`
-              : undefined
-          }
-          onShare={canShare ? () => setSharingFor(sharing ? null : editorKey) : undefined}
-          inspectorOpen={inspectorOpen}
-          onToggleInspector={() => setInspectorOpen((open) => !open)}
-          sharePanel={
-            doc && canShare && sharing ? (
-              <ShareHost
-                workspaceId={workspaceId}
-                docId={doc.id}
-                sourceScopeKey={doc.scopeKey}
-                teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
-                onClose={() => setSharingFor(null)}
-              />
-            ) : null
-          }
         />
-        {failure === null ? null : (
-          <p role="alert" {...stylex.props(styles.error)} style={{ paddingInline: 32 }}>
-            {failure}
-          </p>
-        )}
-        <OrphanedDrafts />
-        {showConflicts ? (
-          <OfflineConflictView
-            hunks={merge.hunks}
-            resolutions={merge.resolutions}
-            errors={merge.errors}
-            resolver={
-              resolver === undefined
-                ? undefined
-                : {
-                    label: resolver.label,
-                    proposals: merge.proposals,
-                    onRun: merge.runResolver,
-                  }
-            }
-            onResolve={merge.resolve}
-            onClearResolution={merge.clearResolution}
-            publishing={merge.publishing}
-            publishError={merge.publishError}
-            onPublish={() => void merge.publish()}
-            onDiscardDraft={() => {
-              setConflictsOpen(false);
-              void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));
-            }}
-          />
-        ) : location.tab === "table" ? (
-          <TableHost
-            explorer={explorer}
-            tagFilter={tagFilter}
-            onClearTagFilter={() => setTagFilter(null)}
-            onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
-          />
-        ) : docId === null ? (
-          <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-            Select a doc in the explorer, or create one with New doc (C).
-          </p>
-        ) : doc === undefined ? (
-          <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-            Loading…
-          </p>
-        ) : doc === null ? (
-          <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-            Doc not found, or you cannot read it.
-          </p>
-        ) : (
-          <DocEditor
-            key={`${editorKey}|${mergeEpoch}`}
-            workspaceId={workspaceId}
-            doc={doc}
-            liveServerDoc={doc === liveDoc}
-            explorer={explorer}
-            onOpenDoc={(docId) => onNavigate({ docId, tab: "editor" })}
-            onTagFilter={(filter) => {
-              setTagFilter(filter);
-              onNavigate({ docId, tab: "table" });
-            }}
-            inspectorOpen={inspectorOpen}
-            online={online}
-            rev={rev}
-            onRev={onRev}
-            onLive={onLive}
-            onOpenIssue={onOpenIssue}
-            handleRef={editorHandle}
-            mergePending={merge.hasDraft && online}
-            mergeError={merge.publishError ?? merge.reconcileError}
-            onRetryMerge={() => void merge.reconcile()}
-            conflictCount={merge.conflictCount}
-            onOpenConflicts={() => setConflictsOpen(true)}
-          />
-        )}
-      </div>
-      <DocSearchDialog
-        open={searching}
-        onOpenChange={setSearching}
-        text={searchText}
-        onTextChange={setSearchText}
-        hits={hits}
-        onSelect={(id) => {
-          setSearching(false);
-          onNavigate({ docId: id, tab: "editor" });
-        }}
-      />
-      {folderFor === null ? null : (
-        <FolderNameDialog
-          name={folderName}
-          onName={setFolderName}
-          onCancel={() => setFolderFor(null)}
-          onCreate={() => {
-            const name = folderName.trim();
-            if (name === "") return;
-            const target = folderFor;
-            setFolderFor(null);
-            void run(() => actions.createFolder({ ...target, name }));
+      ) : location.tab === "table" ? (
+        <TableHost
+          explorer={explorer}
+          tagFilter={tagFilter}
+          onClearTagFilter={() => setTagFilter(null)}
+          onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
+        />
+      ) : docId === null ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Select a doc in the explorer, or create one with New doc (C).
+        </p>
+      ) : doc === undefined ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Loading…
+        </p>
+      ) : doc === null ? (
+        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
+          Doc not found, or you cannot read it.
+        </p>
+      ) : (
+        <DocEditor
+          key={`${editorKey}|${mergeEpoch}`}
+          workspaceId={workspaceId}
+          doc={doc}
+          liveServerDoc={doc === liveDoc}
+          explorer={explorer}
+          onOpenDoc={(docId) => onNavigate({ docId, tab: "editor" })}
+          onTagFilter={(filter) => {
+            setTagFilter(filter);
+            onNavigate({ docId, tab: "table" });
           }}
+          inspectorOpen={inspectorOpen}
+          online={online}
+          rev={rev}
+          onRev={onRev}
+          onLive={onLive}
+          onOpenIssue={onOpenIssue}
+          handleRef={editorHandle}
+          mergePending={merge.hasDraft && online}
+          mergeError={merge.publishError ?? merge.reconcileError}
+          onRetryMerge={() => void merge.reconcile()}
+          conflictCount={merge.conflictCount}
+          onOpenConflicts={() => setConflictsOpen(true)}
         />
       )}
-    </div>
-  );
-}
-
-function FolderNameDialog(props: {
-  name: string;
-  onName(name: string): void;
-  onCancel(): void;
-  onCreate(): void;
-}) {
-  return (
-    <div
-      role="dialog"
-      aria-label="New folder"
-      style={{
-        background: "var(--rumik-surface, #fff)",
-        border: "1px solid rgba(0,0,0,0.15)",
-        borderRadius: 8,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-        left: "50%",
-        padding: 16,
-        position: "fixed",
-        top: "30%",
-        transform: "translateX(-50%)",
-        width: 320,
-        zIndex: 50,
-      }}
-    >
-      <label style={{ display: "block", fontSize: 13, marginBottom: 8 }}>
-        Folder name
-        <input
-          autoFocus
-          value={props.name}
-          onChange={(event) => props.onName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") props.onCreate();
-            if (event.key === "Escape") props.onCancel();
-          }}
-          style={{ boxSizing: "border-box", display: "block", font: "inherit", width: "100%" }}
-        />
-      </label>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-        <button type="button" onClick={props.onCancel}>
-          Cancel
-        </button>
-        <button type="button" onClick={props.onCreate}>
-          Create
-        </button>
-      </div>
-    </div>
+    </DocsScreenLayout>
   );
 }
 
@@ -1002,6 +951,7 @@ function DocEditor({
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
   // The headings and inline `#tags` of the text in the editor, as typed.
+  const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
   const [liveInlineTags, setLiveInlineTags] = useState<string[] | null>(null);
   const collabApi = useMemo(
@@ -1072,7 +1022,11 @@ function DocEditor({
   useEffect(() => onLive({ active: collab.active, sessions }), [onLive, collab.active, sessions]);
   // The editor also renders outside the mirror's provider (tests, other shells): then it is off.
   const mirror = useContext(MirrorContext);
-  const mirrorLabel =
+  const mirrorPath =
+    mirror === null || mirror.root === null || explorer.state !== "ready"
+      ? null
+      : mirrorPathOf(doc, explorer.folders);
+  const mirrorState =
     mirror === null || mirror.root === null
       ? "Off"
       : mirror.status === "offline" || mirror.status === "waiting"
@@ -1327,6 +1281,7 @@ function DocEditor({
           ) : (
             <DocsPageEditor
               ref={handle}
+              onActiveHeadingChange={setActiveHeading}
               menus={menus}
               members={members}
               blockMovePlanner={movePlanner}
@@ -1423,19 +1378,39 @@ function DocEditor({
       {inspectorOpen ? (
         <DocInspectorDrawer
           outline={liveOutline ?? extractOutline(bodyData?.content)}
+          activeHeading={activeHeading}
           onSelectHeading={(entry) => {
             if (entry.index !== undefined) handle.current?.revealHeading(entry.index);
+          }}
+          properties={{
+            status: {
+              label: docStatusLabel(doc.status),
+              published: doc.status === "published",
+            },
+            owner: String(ownerName),
+            scope: scopeLabel,
           }}
           revision={rev ?? 0}
           syncLabel={online ? "Online" : "Offline"}
           presenceLabel={
             editing > 1 ? `${editing} editing${collab.active ? " · live" : ""}` : "Solo"
           }
-          mirrorLabel={mirrorLabel}
+          {...(mirror === null || mirror.root === null
+            ? {}
+            : {
+                mirror: {
+                  label: mirrorState,
+                  active: mirrorState === "Mirrored",
+                  ...(mirrorPath === null
+                    ? {}
+                    : { path: mirrorPath, copyText: `${mirror.root}/${mirrorPath}` }),
+                },
+              })}
           linkedIssues={linked.map((issue) => ({
             id: issue.id,
             key: issue.key,
             title: issue.title,
+            meta: "spec",
           }))}
           onOpenIssue={(issueId) => {
             const issue = linked.find((entry) => entry.id === issueId);

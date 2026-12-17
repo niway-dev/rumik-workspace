@@ -80,6 +80,9 @@ const STATUS_LABEL: Record<string, string> = {
   deprecated: "Deprecated",
 };
 
+/** The label of a doc status (`in_review` is `In review`); an unknown status shows as it is. */
+export const docStatusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
+
 export type DocPropertiesStripProps = {
   status: string;
   onStatusChange(status: string): void;

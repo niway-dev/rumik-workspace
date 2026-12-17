@@ -17,7 +17,10 @@ import {
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
-  DocsHeaderBar,
+  DocsScreenLayout,
+  docsBreadcrumb,
+  docStatusLabel,
+  locateDoc,
   KnowledgeBankTable,
   ChoiceMenu,
   OfflineConflictView,
@@ -63,13 +66,6 @@ import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
 
 const styles = stylex.create({
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-    minHeight: 0,
-    position: "relative",
-  },
   split: { display: "flex", flex: "1 1 auto", minHeight: 0 },
   main: {
     boxSizing: "border-box",
@@ -149,7 +145,6 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   const [sharingFor, setSharingFor] = useState<string | null>(null);
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
-  const rootLabel = teamKey === undefined ? "Workspace Docs" : `${teamKey} Docs`;
 
   const docQuery = useQuery(
     convexQuery(
@@ -269,19 +264,21 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     doc.scopeKey.startsWith("team:") &&
     doc.access === "write";
   const sharing = editorKey !== null && sharingFor === editorKey;
-  const crumb = [
-    rootLabel,
-    ...(search.tab === "table" ? ["Knowledge bank"] : doc ? [doc.title || "Untitled"] : []),
-  ];
+  const crumb = docsBreadcrumb({
+    root: teamKey ?? "Workspace",
+    tab: search.tab,
+    doc: doc && explorer.state === "ready" ? locateDoc(explorer.sections, doc.id) : null,
+    ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
+  });
 
   return (
-    <div {...stylex.props(styles.page)}>
-      <DocsHeaderBar
-        breadcrumb={crumb}
-        onNewDoc={() => void commands?.request("new-doc", { wait: false })}
-        tab={showConflicts ? "conflicts" : search.tab}
-        conflictCount={merge.conflictCount}
-        onTabChange={(tab) => {
+    <DocsScreenLayout
+      header={{
+        breadcrumb: crumb,
+        onNewDoc: () => void commands?.request("new-doc", { wait: false }),
+        tab: showConflicts ? "conflicts" : search.tab,
+        conflictCount: merge.conflictCount,
+        onTabChange: (tab) => {
           if (tab === "conflicts") {
             setConflictsOpen(true);
             // The tab opens over the editor: from the table, go back to it first.
@@ -290,18 +287,25 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           }
           setConflictsOpen(false);
           void goDocs({ doc: search.doc, tab });
-        }}
-        modePill={
-          search.tab === "editor" && doc
-            ? live?.active === true
-              ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
-              : `Confluence · rev ${rev ?? 0}`
-            : undefined
-        }
-        onShare={canShare ? () => setSharingFor(sharing ? null : editorKey) : undefined}
-        inspectorOpen={inspectorOpen}
-        onToggleInspector={() => setInspectorOpen((open) => !open)}
-        sharePanel={
+        },
+        ...(search.tab === "editor" && doc
+          ? {
+              revision: rev ?? 0,
+              sync: {
+                label:
+                  live?.active === true
+                    ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
+                    : online
+                      ? "Online"
+                      : "Offline",
+                live: live?.active === true,
+              },
+            }
+          : {}),
+        ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
+        inspectorOpen,
+        onToggleInspector: () => setInspectorOpen((open) => !open),
+        sharePanel:
           doc && canShare && sharing ? (
             <ShareHost
               workspaceId={workspaceId}
@@ -310,10 +314,10 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
               teamNames={explorer.state === "ready" ? explorer.teamNames : {}}
               onClose={() => setSharingFor(null)}
             />
-          ) : null
-        }
-      />
-      <OrphanedDrafts />
+          ) : null,
+      }}
+      banner={<OrphanedDrafts />}
+    >
       {showConflicts ? (
         <OfflineConflictView
           hunks={merge.hunks}
@@ -374,7 +378,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           onOpenConflicts={() => setConflictsOpen(true)}
         />
       )}
-    </div>
+    </DocsScreenLayout>
   );
 }
 
@@ -703,6 +707,7 @@ function DocEditor({
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
   // The headings and inline `#tags` of the text in the editor, as typed.
   const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
+  const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [liveInlineTags, setLiveInlineTags] = useState<string[] | null>(null);
   const collabApi = useMemo(
     () => createConvexDocCollabApi(convexClient, { workspaceId, docId: doc.id }),
@@ -1002,6 +1007,7 @@ function DocEditor({
           ) : null}
           <DocsPageEditor
             onOutlineChange={setLiveOutline}
+            onActiveHeadingChange={setActiveHeading}
             onInlineTagsChange={setLiveInlineTags}
             menus={menus}
             members={members}
@@ -1089,8 +1095,17 @@ function DocEditor({
       {inspectorOpen ? (
         <DocInspectorDrawer
           outline={liveOutline ?? extractOutline(bodyData?.content)}
+          activeHeading={activeHeading}
           onSelectHeading={(entry) => {
             if (entry.index !== undefined) handle.current?.revealHeading(entry.index);
+          }}
+          properties={{
+            status: {
+              label: docStatusLabel(doc.status),
+              published: doc.status === "published",
+            },
+            owner: String(ownerName),
+            scope: scopeLabel,
           }}
           revision={rev ?? 0}
           syncLabel={online ? "Online" : "Offline"}
@@ -1101,6 +1116,7 @@ function DocEditor({
             id: issue.id,
             key: issue.key,
             title: issue.title,
+            meta: "spec",
           }))}
           onOpenIssue={(issueId) => {
             const issue = linked.find((entry) => entry.id === issueId);
