@@ -24,7 +24,8 @@ const styles = stylex.create({
     outlineStyle: { ":focus-visible": "solid", default: "none" },
     outlineWidth: "2px",
     paddingInline: "10px",
-    width: "220px",
+    minWidth: 0,
+    width: "100%",
   },
 });
 

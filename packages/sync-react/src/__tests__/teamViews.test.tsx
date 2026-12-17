@@ -216,7 +216,7 @@ describe("useTeamViews", () => {
     await waitFor(() => expect(result.current.switcher.ready).toBe(true));
     expect(result.current.switcher.canSave).toBe(false);
 
-    act(() => result.current.filterBar.onChange("priority", ["1"]));
+    act(() => result.current.filterMenu.onChange("priority", ["1"]));
     expect(result.current.filters).toMatchObject({ priority: [1] });
     expect(result.current.switcher.canSave).toBe(true);
 
@@ -225,7 +225,7 @@ describe("useTeamViews", () => {
     await waitFor(() => expect(result.current.selection.id).toBe("mine"));
     expect(result.current.switcher.canSave).toBe(false);
 
-    act(() => result.current.filterBar.onClear());
+    act(() => result.current.filterMenu.onClear());
     expect(result.current.filters).toEqual({ v: 1, teams: [TEAM] });
     // A saved view cannot be saved as an empty bar: that is All issues.
     expect(result.current.switcher.canSave).toBe(false);
@@ -237,7 +237,7 @@ describe("useTeamViews", () => {
     const onSelect = vi.fn();
     const { result } = renderHook(() => useTeamViews(input("all-issues", onSelect)), { wrapper });
     await waitFor(() => expect(result.current.switcher.ready).toBe(true));
-    act(() => result.current.filterBar.onChange("priority", ["1"]));
+    act(() => result.current.filterMenu.onChange("priority", ["1"]));
     expect(result.current.switcher.canSave).toBe(true);
     act(() => result.current.switcher.onSelect("all-issues"));
     expect(onSelect).toHaveBeenCalledWith("all-issues");
@@ -251,7 +251,7 @@ describe("useTeamViews", () => {
     const onSelect = vi.fn();
     const { result } = renderHook(() => useTeamViews(input("all-issues", onSelect)), { wrapper });
     await waitFor(() => expect(result.current.switcher.ready).toBe(true));
-    act(() => result.current.filterBar.onChange("priority", ["1"]));
+    act(() => result.current.filterMenu.onChange("priority", ["1"]));
 
     await act(() => result.current.switcher.onSave("Urgent"));
 

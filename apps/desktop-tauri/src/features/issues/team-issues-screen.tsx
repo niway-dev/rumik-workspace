@@ -10,6 +10,7 @@ import {
   AGENT_LEASES_EMPTY,
   buildBoard,
   copyIssueBranch,
+  viewCountsOf,
   DraftActionError,
   draftSummary,
   isCopyBranchShortcut,
@@ -30,16 +31,22 @@ import {
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
+  ActiveFilterChips,
   Button,
+  DisplayMenu,
   DraftBar,
-  FilterBar,
+  DraftsToggle,
+  FilterMenu,
   IssueBoard,
   IssueRow,
+  IssuesScreenLayout,
+  LayoutToggle,
   NewIssueDialog,
+  ScopeChip,
   useCommandHandler,
-  PageHeader,
   Skeleton,
-  ViewSwitcher,
+  ViewActions,
+  ViewTabs,
   patchOf,
   type BoardCardItem,
   type BoardColumnData,
@@ -102,7 +109,7 @@ export type DraftState = {
 
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
-  main: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
+  search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
   scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
   boardHost: {
     display: "flex",
@@ -125,7 +132,6 @@ const styles = stylex.create({
     paddingInline: "12px",
   },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
   skeleton: { height: "30px", width: "100%" },
@@ -143,7 +149,6 @@ const styles = stylex.create({
     maxWidth: "64px",
   },
   resultRow: { flex: "1 1 auto", minWidth: 0 },
-  toggle: { display: "flex", gap: "2px" },
 });
 
 /** `true` when a key press belongs to a text field, not to the screen's shortcuts. */
@@ -346,9 +351,17 @@ export function TeamIssuesScreen({
     // All issues is the absence of a view, so one place has one key.
     onSelect: (id) => onViewChange(id === "all-issues" ? undefined : id),
   });
+  const viewNames = useMemo(
+    () => ({ statuses: teamStatuses, members: memberRows, projects }),
+    [teamStatuses, memberRows, projects],
+  );
   const rows = useMemo(
-    () => viewRows(cards, views, teamId, { statuses: teamStatuses, members: memberRows, projects }),
-    [cards, views, teamId, teamStatuses, memberRows, projects],
+    () => viewRows(cards, views, teamId, viewNames),
+    [cards, views, teamId, viewNames],
+  );
+  const tabCounts = useMemo(
+    () => viewCountsOf(cards, views.evalState, teamId, viewNames),
+    [cards, views.evalState, teamId, viewNames],
   );
   // A board is a column per status, so only a view that groups by status can draw one.
   const boardOffered = views.display.groupBy === "status";
@@ -873,53 +886,110 @@ export function TeamIssuesScreen({
     );
   }
 
+  // The views bar waits for the workspace's warm scope, as it did before the shared layout.
+  const showViews = warm !== false;
   return (
     <div {...stylex.props(styles.frame)}>
-      <div {...stylex.props(styles.main)}>
-        <PageHeader
-          title={teamName}
+      <IssuesScreenLayout>
+        <IssuesScreenLayout.Header
+          teamName={teamName}
+          teamKey={typeof team?.data.key === "string" ? team.data.key : ""}
+          tabs={
+            showViews ? (
+              <ViewTabs
+                {...views.switcher}
+                counts={tabCounts}
+                addDisabled={!views.switcher.ready}
+              />
+            ) : undefined
+          }
           actions={
             <>
-              <div role="group" aria-label="Layout" {...stylex.props(styles.toggle)}>
-                <Button
-                  variant={effectiveLayout === "list" ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-pressed={effectiveLayout === "list"}
-                  onClick={() => onLayoutChange("list")}
-                >
-                  List
-                </Button>
-                {boardOffered ? (
-                  <Button
-                    variant={effectiveLayout === "board" ? "secondary" : "ghost"}
-                    size="sm"
-                    aria-pressed={effectiveLayout === "board"}
-                    onClick={() => onLayoutChange("board")}
-                  >
-                    Board
-                  </Button>
-                ) : null}
-              </div>
-              <SearchField
-                value={text}
-                onChange={setText}
-                autoFocus={focusSearch}
-                onAutoFocused={onSearchFocused}
-              />
+              {draftAvailable ? (
+                <DraftsToggle checked={draftMode} onChange={onDraftModeChange} />
+              ) : null}
               <Button size="sm" disabled={!canCreate} onClick={openNewIssue}>
                 New issue
               </Button>
             </>
           }
         />
-        {warm === false ? null : (
-          <div {...stylex.props(styles.bars)}>
-            <ViewSwitcher {...views.switcher} />
-            {views.newer ? null : <FilterBar {...views.filterBar} />}
-          </div>
-        )}
-        {body}
-      </div>
+        <IssuesScreenLayout.Toolbar
+          start={
+            showViews && !views.newer ? (
+              <>
+                <FilterMenu {...views.filterMenu} />
+                <ActiveFilterChips
+                  groups={views.filterMenu.groups}
+                  onChange={views.filterMenu.onChange}
+                />
+              </>
+            ) : null
+          }
+          end={
+            <>
+              {showViews ? (
+                <>
+                  <ViewActions {...views.switcher} dirty={views.dirty} onReset={views.reset} />
+                  <ScopeChip scope={views.scope} teamLabel={teamName} />
+                  <LayoutToggle
+                    value={effectiveLayout}
+                    boardOffered={boardOffered}
+                    onChange={onLayoutChange}
+                  />
+                  {views.newer ? null : <DisplayMenu {...views.displayMenu} />}
+                </>
+              ) : null}
+              <div {...stylex.props(styles.search)}>
+                <SearchField
+                  value={text}
+                  onChange={setText}
+                  autoFocus={focusSearch}
+                  onAutoFocused={onSearchFocused}
+                />
+              </div>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Content
+          peek={
+            <>
+              {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
+                <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
+              ) : null}
+              {peekItem === null ? null : (
+                <IssuePeek
+                  key={peekItem.id}
+                  workspaceId={workspace?.id ?? null}
+                  item={peekItem}
+                  lease={leaseChipOf(leases.get(peekItem.id))}
+                  statuses={peekStatuses}
+                  members={peekMembers}
+                  labels={peekLabels}
+                  projects={peekProjects}
+                  onChange={(patch) => change(peekItem, patch)}
+                  onCopyBranch={() => void copyBranch()}
+                  moveTargets={moveTargets}
+                  onArchive={() => void archivePeeked()}
+                  onMove={(toTeamId) => void movePeeked(toTeamId)}
+                  autoStart={autoStart}
+                  onAutoStartChange={setAutoStart}
+                  notice={notice}
+                  onClose={() => onPeekChange(null)}
+                  onDescriptionLeave={(text) =>
+                    setLeftDraft(text === null ? null : { id: peekItem.id, text })
+                  }
+                  error={writeError}
+                  edited={peekEdited}
+                  draftMode={draftMode}
+                />
+              )}
+            </>
+          }
+        >
+          {body}
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
       <NewIssueDialog
         draftMode={draftAvailable ? draftMode : undefined}
         open={newIssue.open}
@@ -936,36 +1006,6 @@ export function TeamIssuesScreen({
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
-      {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
-        <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
-      ) : null}
-      {peekItem === null ? null : (
-        <IssuePeek
-          key={peekItem.id}
-          workspaceId={workspace?.id ?? null}
-          item={peekItem}
-          lease={leaseChipOf(leases.get(peekItem.id))}
-          statuses={peekStatuses}
-          members={peekMembers}
-          labels={peekLabels}
-          projects={peekProjects}
-          onChange={(patch) => change(peekItem, patch)}
-          onCopyBranch={() => void copyBranch()}
-          moveTargets={moveTargets}
-          onArchive={() => void archivePeeked()}
-          onMove={(toTeamId) => void movePeeked(toTeamId)}
-          autoStart={autoStart}
-          onAutoStartChange={setAutoStart}
-          notice={notice}
-          onClose={() => onPeekChange(null)}
-          onDescriptionLeave={(text) =>
-            setLeftDraft(text === null ? null : { id: peekItem.id, text })
-          }
-          error={writeError}
-          edited={peekEdited}
-          draftMode={draftMode}
-        />
-      )}
       {draftAvailable ? (
         <DraftBar
           draftMode={draftMode}

@@ -172,14 +172,36 @@ export type {
 } from "./components/rumik/pull-request-links-section";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
-export { ViewSwitcher } from "./components/rumik/view-switcher";
+export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
 export type {
-  SavedViewSwitcherItem,
-  ViewSwitcherItem,
-  ViewSwitcherProps,
-} from "./components/rumik/view-switcher";
-export { FilterBar } from "./components/rumik/filter-bar";
-export type { FilterBarGroup, FilterBarProps } from "./components/rumik/filter-bar";
+  IssuesScreenContentProps,
+  IssuesScreenHeaderProps,
+  IssuesScreenToolbarProps,
+} from "./components/rumik/issues-screen-layout";
+export { ViewTabs } from "./components/rumik/issues-toolbar/view-tabs";
+export type {
+  ViewTabPreset,
+  ViewTabSaved,
+  ViewTabsProps,
+} from "./components/rumik/issues-toolbar/view-tabs";
+export { ViewActions } from "./components/rumik/issues-toolbar/view-actions";
+export type {
+  ViewActionsProps,
+  ViewActionsView,
+} from "./components/rumik/issues-toolbar/view-actions";
+export { FilterMenu } from "./components/rumik/issues-toolbar/filter-menu";
+export type { FilterMenuProps } from "./components/rumik/issues-toolbar/filter-menu";
+export { ActiveFilterChips } from "./components/rumik/issues-toolbar/active-filter-chips";
+export type { ActiveFilterChipsProps } from "./components/rumik/issues-toolbar/active-filter-chips";
+export { DisplayMenu } from "./components/rumik/issues-toolbar/display-menu";
+export type { DisplayMenuProps } from "./components/rumik/issues-toolbar/display-menu";
+export { LayoutToggle } from "./components/rumik/issues-toolbar/layout-toggle";
+export type { LayoutToggleProps } from "./components/rumik/issues-toolbar/layout-toggle";
+export { DraftsToggle } from "./components/rumik/issues-toolbar/drafts-toggle";
+export type { DraftsToggleProps } from "./components/rumik/issues-toolbar/drafts-toggle";
+export { ScopeChip } from "./components/rumik/issues-toolbar/scope-chip";
+export type { ScopeChipProps } from "./components/rumik/issues-toolbar/scope-chip";
+export type { FilterMenuGroup } from "./components/rumik/issues-toolbar/types";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities
