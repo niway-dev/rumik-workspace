@@ -5,6 +5,9 @@ import { signAttachment } from "../convex/lib/attachmentFiles";
 import type { Id } from "../convex/_generated/dataModel";
 import { newTest, seedWorkspace } from "./helpers";
 
+/** What the sized `generateUploadUrl` asks of the client: the declared size and type. */
+const DECL = { size: 64, contentType: "image/png" as const };
+
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0];
 const GIF = [...new TextEncoder().encode("GIF89a")];
@@ -164,7 +167,7 @@ describe("AC10: uploading", () => {
   it("limits generateUploadUrl per member", async () => {
     const x = await setup();
     const ask = (who: typeof x.alice) =>
-      who.mutation(api.attachments.generateUploadUrl, { ...x.w, ...x.target });
+      who.mutation(api.attachments.generateUploadUrl, { ...DECL, ...x.w, ...x.target });
     for (let i = 0; i < 30; i += 1) expect(typeof (await ask(x.alice)).uploadUrl).toBe("string");
     await expect(ask(x.alice)).rejects.toMatchObject(code("RATE_LIMITED"));
     // Another member has a bucket of their own.
@@ -176,6 +179,7 @@ describe("AC10: uploading", () => {
     // Alice is a plain member: the issue-less target names team B, which she is not part of.
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         ...x.target,
         teamId: x.s.teamB,
@@ -196,6 +200,7 @@ describe("AC10: uploading", () => {
     });
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         teamId: x.s.teamA,
         rootKind: "issue",
@@ -208,6 +213,7 @@ describe("AC10: uploading", () => {
     const x = await setup();
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         rootKind: "doc",
         rootId: newLogicalId(),
@@ -219,6 +225,7 @@ describe("AC10: uploading", () => {
     const x = await setup();
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         rootKind: "issue",
         rootId: newLogicalId(),
@@ -761,6 +768,7 @@ describe("review fixes", () => {
     const ask = async (rootId: string) => {
       try {
         await x.alice.mutation(api.attachments.generateUploadUrl, {
+          ...DECL,
           ...x.w,
           teamId: x.s.teamB,
           rootKind: "issue",

@@ -180,12 +180,9 @@ export class CloudflareR2FileStorage implements FileStorage {
     return new Uint8Array(await res.arrayBuffer()).slice(0, length);
   }
 
+  /** R2 answers `404` on a second delete: that is done too. */
   async delete(_ctx: Pick<WriteCtx, "storage">, file: StoredFile): Promise<void> {
-    await this.deleteKey(this.#keyOf(file));
-  }
-
-  /** Deletes an object by key. R2 answers `404` on a second delete: that is done too. */
-  async deleteKey(key: string): Promise<void> {
+    const key = this.#keyOf(file);
     const res = await this.#client.fetch(this.#objectUrl(key), { method: "DELETE" });
     if (!res.ok && res.status !== 404)
       throw new Error(`R2 delete failed for "${key}": ${res.status}`);

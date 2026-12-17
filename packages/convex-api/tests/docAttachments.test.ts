@@ -15,6 +15,9 @@ import { identityFor, newTest, seedWorkspace } from "./helpers";
 // check, limits, rate limit and signed URLs); who may upload and who may see follows the doc's
 // rules (scope, grants), not the issue's.
 
+/** What the sized `generateUploadUrl` asks of the client: the declared size and type. */
+const DECL = { size: 64, contentType: "image/png" as const };
+
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const bytesOf = (head: number[], size = head.length) => {
   const out = new Uint8Array(Math.max(size, head.length));
@@ -79,7 +82,12 @@ async function setup(options: { live?: boolean } = {}) {
       (r) => r.attachmentId,
     );
   const uploadUrl = (who: typeof alice, docId: string) =>
-    who.mutation(api.attachments.generateUploadUrl, { ...w, rootKind: "doc", rootId: docId });
+    who.mutation(api.attachments.generateUploadUrl, {
+      ...DECL,
+      ...w,
+      rootKind: "doc",
+      rootId: docId,
+    });
   const save = (who: typeof alice, docId: string, baseRev: number, content: unknown) =>
     who.mutation(api.bodies.saveBody, {
       ...op(),

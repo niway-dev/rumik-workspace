@@ -2,7 +2,7 @@
 // module-scoped declaration.
 declare const process: { env: Record<string, string | undefined> };
 
-import type { StorageReader, StorageWriter } from "convex/server";
+import type { StorageActionWriter, StorageWriter } from "convex/server";
 import type { Id } from "../_generated/dataModel";
 import { ConvexFileStorage } from "./convexFileStorage";
 import { appError } from "./errors";
@@ -49,7 +49,7 @@ export type FileHead = { size: number; sha256: string | null; contentType: strin
 
 /** The runtime pieces a store may use; each method names the part it needs. */
 export type WriteCtx = { storage: Pick<StorageWriter, "generateUploadUrl" | "delete"> };
-export type ReadCtx = { storage: Pick<StorageReader, "get"> };
+export type ReadCtx = { storage: Pick<StorageActionWriter, "get"> };
 
 /**
  * Where attachment bytes live. Every method works on a row's `StoredFile`, so the caller never
@@ -70,6 +70,14 @@ export interface FileStorage {
   delete(ctx: Pick<WriteCtx, "storage">, file: StoredFile): Promise<void>;
   /** A URL a reader can GET until the end of the next hour after `now`. Pure signing. */
   readUrl(file: StoredFile, now: number): Promise<string>;
+  /**
+   * One page of the object keys under `prefix`, for the sweep of objects that hold no row. A store
+   * whose garbage collection scans its own tables (Convex) leaves it out. Action.
+   */
+  listKeys?(
+    prefix: string,
+    cursor?: string,
+  ): Promise<{ keys: string[]; nextCursor: string | null }>;
 }
 
 /** `ATTACHMENT_STORE`: `convex` (the default) or `r2`; the store of new uploads only. */
