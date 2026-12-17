@@ -485,7 +485,7 @@ function TableHost({
       scopeKey === "ws"
         ? "Workspace"
         : scopeKey.startsWith("user:")
-          ? "My draft"
+          ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
     const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
@@ -800,7 +800,7 @@ function DocEditor({
     scopeKey === "ws"
       ? "Workspace"
       : scopeKey.startsWith("user:")
-        ? "My draft"
+        ? "Private"
         : ((explorer.state === "ready"
             ? explorer.teamNames[scopeKey.slice("team:".length)]
             : undefined) ?? "Team");

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DocPropertiesStrip, type DocPropertiesStripProps } from "./doc-properties-strip";
@@ -207,6 +207,34 @@ describe("DocPropertiesStrip layout pieces", () => {
     await user.click(screen.getByRole("button", { name: "Add tag" }));
     await user.type(screen.getByLabelText("New tag"), "draft{Escape}");
     expect(screen.queryByLabelText("New tag")).not.toBeInTheDocument();
+    expect(props.onTagsChange).not.toHaveBeenCalled();
+  });
+
+  // The input unmounts after Enter or Esc, and a browser blurs a focused input as it goes. Both
+  // events land before React re-renders, so the blur still sees the old entry.
+  it("writes a tag once when Enter is followed by the unmount blur", async () => {
+    const props = strip();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    const input = screen.getByLabelText("New tag");
+    await user.type(input, "beta");
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.blur(input);
+    });
+    expect(props.onTagsChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save a tag cancelled with Escape when the unmount blur follows", async () => {
+    const props = strip();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    const input = screen.getByLabelText("New tag");
+    await user.type(input, "beta");
+    act(() => {
+      fireEvent.keyDown(input, { key: "Escape" });
+      fireEvent.blur(input);
+    });
     expect(props.onTagsChange).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { tagKey } from "./doc-tags";
@@ -94,11 +94,16 @@ export type DocTagChipsProps = {
 export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChipsProps) {
   const [adding, setAdding] = useState(false);
   const [entry, setEntry] = useState("");
+  // Set once Enter or Esc has settled the entry, so the blur the input fires when it unmounts
+  // neither saves a cancelled tag nor writes the same tags twice.
+  const settled = useRef(false);
   const close = () => {
+    settled.current = true;
     setAdding(false);
     setEntry("");
   };
   const commit = () => {
+    if (settled.current) return;
     const known = new Set(tags.map((tag) => tagKey(tag)));
     const added: string[] = [];
     for (const tag of parseTagEntry(entry)) {
@@ -151,7 +156,10 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
         <button
           type="button"
           aria-label="Add tag"
-          onClick={() => setAdding(true)}
+          onClick={() => {
+            settled.current = false;
+            setAdding(true);
+          }}
           {...stylex.props(styles.add)}
         >
           <Plus size={12} aria-hidden />

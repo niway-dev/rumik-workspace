@@ -1,7 +1,7 @@
 /**
  * Where a doc can live, and what changing it means. Pure: no editor, no Convex, no I/O. Both apps
- * use `docScopeMove` to pick the mutation, and the properties strip uses it to decide whether a
- * change needs a confirmation, so the two can never disagree.
+ * use `docScopeMove` to pick the mutation, and the Scope chip passes the same move to
+ * `docScopeConfirmation` to decide whether to ask first, so the two can never disagree.
  */
 
 export type DocScopeKind = "workspace" | "team" | "private";
