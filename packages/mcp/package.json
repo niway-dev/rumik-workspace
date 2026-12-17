@@ -1,19 +1,28 @@
 {
   "name": "@rumik/mcp",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "The Rumik MCP server: a thin stdio layer over @rumik/agent-sdk that gives a coding agent a few task-shaped tools for issues, comments, leases and documents, all in Markdown",
   "keywords": [
     "agents",
     "mcp",
     "rumik"
   ],
+  "homepage": "https://github.com/niway-dev/rumik-workspace#readme",
+  "bugs": {
+    "url": "https://github.com/niway-dev/rumik-workspace/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/niway-dev/rumik-workspace.git",
+    "directory": "packages/mcp"
+  },
   "bin": {
     "rumik-mcp": "./dist/bin.mjs"
   },
   "files": [
-    "dist",
-    "src"
+    "dist/*.d.mts",
+    "dist/*.mjs"
   ],
   "type": "module",
   "main": "./dist/index.mjs",
@@ -25,6 +34,7 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": "./dist/index.mjs",
       "./bin": "./dist/bin.mjs",
@@ -41,15 +51,17 @@
     "lint:fix": "oxlint --fix src tests",
     "test": "vitest run"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@rumik/agent-sdk": "workspace:*",
-    "zod": "catalog:"
-  },
-  "devDependencies": {
     "@types/bun": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

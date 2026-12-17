@@ -181,17 +181,15 @@
     },
     "packages/cli": {
       "name": "@rumik/cli",
-      "version": "1.0.0",
+      "version": "0.1.0",
       "bin": {
         "rumik": "./dist/bin.mjs",
       },
-      "dependencies": {
+      "devDependencies": {
         "@rumik/agent-sdk": "workspace:*",
         "@rumik/domain": "workspace:*",
         "@rumik/linear-importer": "workspace:*",
         "@rumik/markdown": "workspace:*",
-      },
-      "devDependencies": {
         "@types/bun": "catalog:",
         "tsdown": "catalog:",
         "typescript": "catalog:",
@@ -319,20 +317,18 @@
     },
     "packages/mcp": {
       "name": "@rumik/mcp",
-      "version": "1.0.0",
+      "version": "0.1.0",
       "bin": {
         "rumik-mcp": "./dist/bin.mjs",
       },
-      "dependencies": {
+      "devDependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
         "@rumik/agent-sdk": "workspace:*",
-        "zod": "catalog:",
-      },
-      "devDependencies": {
         "@types/bun": "catalog:",
         "tsdown": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
+        "zod": "catalog:",
       },
     },
     "packages/sync-react": {

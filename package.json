@@ -67,7 +67,7 @@
     "build:no-cache": "turbo run build --force",
     "check-types": "turbo run check-types",
     "test": "turbo run test --concurrency=4 -- --maxWorkers=3 && bun run test:scripts",
-    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts scripts/bench-metering-egress.test.ts scripts/check-mit-boundary.test.ts",
+    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts scripts/check-npm-pack.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts scripts/bench-metering-egress.test.ts scripts/check-mit-boundary.test.ts",
     "bench:metering-egress": "bun scripts/bench-metering-egress.ts",
     "bench:docs-ot-gates": "bun packages/sync-react/scripts/bench-docs-ot-gates.ts",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
@@ -82,6 +82,7 @@
     "env:check": "bun scripts/env-check.ts",
     "boundary:check": "bun scripts/check-mit-boundary.ts",
     "deps:check": "bun scripts/check-dependency-singletons.ts",
+    "pack:check": "bun scripts/check-npm-pack.ts",
     "env:sync-convex": "bun scripts/env-sync-convex.ts",
     "env:sync-convex:prod": "bun scripts/env-sync-convex-prod.ts",
     "setup": "bun scripts/setup.ts"

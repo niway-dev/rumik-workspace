@@ -150,8 +150,12 @@ describe("minting a key", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalledWith(key);
 
-    // The setup block holds the key just minted, filled into the login command.
+    // The setup block defaults to CLI, with the key just minted filled into the login command.
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("tab", { name: "CLI" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     const block = within(dialog).getByLabelText("CLI setup commands");
     expect(block).toHaveTextContent("bun add -g @rumik/cli");
     expect(block).toHaveTextContent(`rumik auth login --url ${SITE} --key ${key}`);
@@ -160,7 +164,9 @@ describe("minting a key", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Copy commands" }));
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`--key ${key}`));
 
-    // The MCP setup carries the same key, in a command and in an mcp.json entry.
+    // Switching to the MCP tab shows the same key in the Claude Code command and mcp.json entry.
+    expect(within(dialog).queryByLabelText("MCP setup command")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("tab", { name: "MCP" }));
     expect(within(dialog).getByLabelText("MCP setup command")).toHaveTextContent(
       `--env RUMIK_API_KEY=${key}`,
     );
@@ -168,6 +174,11 @@ describe("minting a key", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText(key)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(key);
+
+    // Reopening Mint key starts a fresh form and never reveals the previous key again.
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    expect(screen.queryByLabelText("New key")).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(key);
   });
 

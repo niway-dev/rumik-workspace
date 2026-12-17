@@ -1,7 +1,7 @@
 ---
 title: Verification, CI and release gates
 description: One definition of green run by the pre-push hook, every non-draft pull request and the release gates; shared dependencies pinned once
-lastVerified: 2026-12-16
+lastVerified: 2026-12-17
 paths:
   - package.json
   - lefthook.yml
@@ -10,6 +10,7 @@ paths:
   - release-please-config.json
   - bun.lock
   - scripts/check-dependency-singletons.ts
+  - scripts/check-npm-pack.ts
   - apps/desktop-tauri/scripts/verify-rust.sh
 ---
 
@@ -28,6 +29,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - `pr-validation.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`) and by dispatch. Its job is skipped while the pull request is a draft, so a draft spends no minutes and marking it "Ready for review" runs it. It runs `bun install --frozen-lockfile`, `bun run verify`, then the web app build with placeholder `VITE_CONVEX_*` values.
 - `ci-desktop-tauri.yml` is `workflow_dispatch` only, for rehearsing a Rust or desktop build change in a clean environment.
 - `release.yml` runs on a push to `main`: release-please keeps a release pull request open as a draft (`draft-pull-request: true`), and merging it creates the `v<version>` tag and calls `deploy-production.yml` as a job. `deploy-production.yml` (callable, or dispatched by hand to redeploy a ref) runs `verify`, deploys Convex, then the Worker. It has no push trigger.
+- `publish-npm.yml` publishes `@rumik/cli` and `@rumik/mcp` to npm on a `cli-v*` tag push or manual `workflow_dispatch` (which defaults to `dry_run: true`). It runs `bun run verify`, verifies the packed tarballs in an isolated Node 22 temp directory with `scripts/check-npm-pack.ts` (zero `workspace:`/`catalog:` runtime dependencies, matching versions, executable `rumik` and `rumik-mcp` binaries), and publishes with `--access public --provenance` using npm Trusted Publishing (OIDC `id-token: write`) or the optional `NPM_TOKEN` repository secret.
 - Callers of the checks: `lefthook.yml` and `release-desktop-tauri.yml` call `verify` and `verify:rust`; `pr-validation.yml` calls `verify` plus the web build; `ci-desktop-tauri.yml` calls `verify:rust` plus the app's own build and test.
 - Workflow headers name their tier; `release-desktop-tauri.yml` has a tier but no reopen condition.
 - Cache keys use inputs (`bun.lock`, `turbo.json`), never the commit SHA. Release jobs only restore. The Rust cache is saved only when `ci-desktop-tauri.yml` runs on `main`, so dispatch it there after a `Cargo.lock` change to warm the release gate.
@@ -41,6 +43,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - **No lifecycle scripts:** there is no `postinstall` anywhere; `prepare` only installs the hooks. A native step needs an explicit script. This follows the hub's native-dependencies rule (determinism, supply-chain shape), not a time saving: the workspace install itself dominates job time. _Rejected:_ a root `postinstall` that fetched a native binary (the earlier Electron setup; hides a download inside every install). _Reopen when:_ a native step must run on every install and cannot be an explicit script.
 - **One script per check, never copied:** `verify` and `verify:rust` are the definitions, so a change is made there, not in one caller. _Rejected:_ commands copied into each workflow; `pr-validation.yml` did this and drifted (it skipped `env:check`) until it was switched to `verify`. _Reopen when:_ a caller needs a strict subset of the checks.
 - **Monorepo `test` caps Turbo concurrency and Vitest workers (`4 × 3 = 12`):** `turbo.json` keeps `concurrency: 20` so `build`, `lint` and `check-types` keep full parallelism, while root `test` runs `turbo run test --concurrency=4 -- --maxWorkers=3`. Without the cap, Turbo started all 13 Vitest suites at once and Vitest's default `forks` pool spawned 50–60+ Node processes (~500 MB each, peaking >17 GB RSS), triggering OOM kills on 32 GB dev hosts and severe CPU starvation on 4-vCPU CI runners. Standalone filtered scripts (`test:unit`, `test:web`, `test:desktop-tauri`) stay uncapped for single-package iteration. _Rejected:_ lowering global `turbo.json` concurrency (throttles light tasks like `lint`/`check-types`); hardcoding `maxWorkers` in all 13 `vitest.config.ts` files (slows single-package local runs and duplicates the knob 13 times). _Reopen when:_ workspace suite count grows enough that `4 × 3` becomes a bottleneck on larger machines or Turborepo adds per-task concurrency.
+- **`@rumik/cli` and `@rumik/mcp` bundle their runtime dependencies and publish on `cli-v*` tags:** bundling `@rumik/*` and pure-JS runtime deps (`noExternal: [/.*/]` in `tsdown.config.ts`) leaves both published manifests with empty `dependencies` (zero `workspace:*` or `catalog:` links), makes `bun link` and `npx`/`bun add -g` work identically on Node 20+ and Bun without publishing internal workspace packages, and keeps the two npm packages versioned together through `cli-v<semver>` tags checked by `scripts/check-npm-pack.ts`. _Rejected:_ publishing 6 separate `@rumik/*` packages in lockstep (more release coordination for no external consumer yet) and leaving `@rumik/*` external (breaks Node 22 on `bun link` because dev `exports` point to `.ts`). _Reopen when:_ external consumers import `@rumik/agent-sdk` directly from npm.
 
 ## Gotchas
 

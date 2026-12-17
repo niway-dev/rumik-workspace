@@ -88,7 +88,27 @@ const styles = stylex.create({
   check: { alignItems: "baseline", display: "flex", fontSize: "13px", gap: "6px" },
   checkHint: { color: v5.ink3, fontSize: "12px" },
   warn: { color: v5.dink },
-  form: { display: "flex", flexDirection: "column", gap: "14px" },
+  form: { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 },
+  dialogShell: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    maxHeight: "calc(100dvh - 2rem)",
+    overflowY: "auto",
+  },
+  revealDialog: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    maxHeight: "calc(100dvh - 2rem)",
+    maxWidth: {
+      "@media (min-width: 640px)": "36rem",
+      default: "calc(100% - 2rem)",
+    },
+    overflowY: "auto",
+  },
+  revealRow: {
+    alignItems: "center",
+    display: "flex",
+    gap: "8px",
+    minWidth: 0,
+  },
   reveal: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
@@ -96,12 +116,42 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
+    flex: "1 1 auto",
     fontFamily: v5.fontMono,
     fontSize: "12px",
+    minWidth: 0,
     overflowWrap: "anywhere",
     padding: "10px 12px",
     userSelect: "all",
   },
+  setupTabs: {
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    display: "flex",
+    gap: "4px",
+    paddingBottom: "8px",
+  },
+  setupTab: {
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderColor: "transparent",
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12.5px",
+    fontWeight: 500,
+    paddingBlock: "5px",
+    paddingInline: "10px",
+  },
+  setupTabActive: {
+    backgroundColor: v5.hov,
+    borderColor: v5.line,
+    color: v5.ink,
+  },
+  setupPanel: { display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 },
 });
 
 /** To the minute, in the reader's locale: `Dec 12, 2026, 7:51 PM`. */
@@ -329,6 +379,7 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
   const [busy, setBusy] = useState(false);
   const [minted, setMinted] = useState<MintedKey | null>(null);
   const [copied, setCopied] = useState(false);
+  const [setupTab, setSetupTab] = useState<"cli" | "mcp">("cli");
 
   const toggle = <T,>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
@@ -356,7 +407,7 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent>
+      <DialogContent style={minted === null ? styles.dialogShell : styles.revealDialog}>
         {minted === null ? (
           <form
             onSubmit={(event) => {
@@ -456,14 +507,16 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
             <DialogHeader>
               <DialogTitle>Key for {agent.name}</DialogTitle>
               <DialogDescription>
-                Copy it now. It is shown once and Rumik keeps only its hash.
+                Copy this key now. Once you close this dialog it is hidden forever — Rumik keeps
+                only its hash.
               </DialogDescription>
             </DialogHeader>
-            <div aria-label="New key" {...stylex.props(styles.reveal)}>
-              {minted.key}
-            </div>
-            <Actions>
+            <div {...stylex.props(styles.revealRow)}>
+              <div aria-label="New key" {...stylex.props(styles.reveal)}>
+                {minted.key}
+              </div>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
@@ -475,16 +528,46 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
               >
                 {copied ? "Copied" : "Copy"}
               </Button>
-            </Actions>
-            <Muted>
-              To use it from a terminal or a coding agent, run these commands. The key above is
-              already filled in; it is not stored anywhere else.
-            </Muted>
-            <ConnectCliBlock siteUrl={siteUrl} apiKey={minted.key} />
-            <Muted>Or, to connect an MCP client instead of the CLI:</Muted>
-            <ConnectMcpBlock siteUrl={siteUrl} apiKey={minted.key} />
+            </div>
+            <div role="tablist" aria-label="Setup method" {...stylex.props(styles.setupTabs)}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={setupTab === "cli"}
+                {...stylex.props(styles.setupTab, setupTab === "cli" && styles.setupTabActive)}
+                onClick={() => setSetupTab("cli")}
+              >
+                CLI
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={setupTab === "mcp"}
+                {...stylex.props(styles.setupTab, setupTab === "mcp" && styles.setupTabActive)}
+                onClick={() => setSetupTab("mcp")}
+              >
+                MCP
+              </button>
+            </div>
+            <div role="tabpanel" {...stylex.props(styles.setupPanel)}>
+              {setupTab === "cli" ? (
+                <>
+                  <Muted>
+                    Run these commands to connect the CLI. The key above is already filled in.
+                  </Muted>
+                  <ConnectCliBlock siteUrl={siteUrl} apiKey={minted.key} />
+                </>
+              ) : (
+                <>
+                  <Muted>Register the MCP server with Claude Code or another MCP client.</Muted>
+                  <ConnectMcpBlock siteUrl={siteUrl} apiKey={minted.key} />
+                </>
+              )}
+            </div>
             <DialogFooter>
-              <Button onClick={onClose}>Done</Button>
+              <Button type="button" onClick={onClose}>
+                Done
+              </Button>
             </DialogFooter>
           </div>
         )}
