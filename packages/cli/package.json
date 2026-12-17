@@ -1,20 +1,29 @@
 {
   "name": "@rumik/cli",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "The rumik command line: issues, comments, leases, drafts and documents over the /agent/v1 API, built first for coding agents",
   "keywords": [
     "agents",
     "cli",
     "rumik"
   ],
+  "homepage": "https://github.com/niway-dev/rumik-workspace#readme",
+  "bugs": {
+    "url": "https://github.com/niway-dev/rumik-workspace/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/niway-dev/rumik-workspace.git",
+    "directory": "packages/cli"
+  },
   "bin": {
     "rumik": "./dist/bin.mjs"
   },
   "files": [
-    "dist",
     "skills",
-    "src"
+    "dist/*.d.mts",
+    "dist/*.mjs"
   ],
   "type": "module",
   "main": "./dist/index.mjs",
@@ -26,6 +35,7 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": "./dist/index.mjs",
       "./bin": "./dist/bin.mjs",
@@ -42,16 +52,18 @@
     "lint:fix": "oxlint --fix src tests",
     "test": "vitest run"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@rumik/agent-sdk": "workspace:*",
     "@rumik/domain": "workspace:*",
     "@rumik/linear-importer": "workspace:*",
-    "@rumik/markdown": "workspace:*"
-  },
-  "devDependencies": {
+    "@rumik/markdown": "workspace:*",
     "@types/bun": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
