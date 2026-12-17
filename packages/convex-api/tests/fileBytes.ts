@@ -11,7 +11,11 @@ export const u32 = (n: number) => [
 /** An ISO-BMFF `ftyp` box followed by `tail` bytes of "file". */
 export const ftyp = (major: string, compatible: string[] = [], tail = 32): Uint8Array => {
   const body = [...ascii("ftyp"), ...ascii(major), ...u32(0), ...compatible.flatMap(ascii)];
-  return Uint8Array.from([...u32(body.length + 4), ...body, ...new Array<number>(tail).fill(0)]);
+  return Uint8Array.from([
+    ...u32(body.length + 4),
+    ...body,
+    ...Array.from({ length: tail }, () => 0),
+  ]);
 };
 
 /** An element: its id bytes, a one-byte size, and the payload. */
