@@ -236,7 +236,7 @@ describe("MarkdownImportDialog", () => {
         onImportFile={x.onImportFile}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Publish 1 to Dev" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish 1 to Dev" }));
     await waitFor(() => expect(x.onImportFile).toHaveBeenCalledTimes(1));
     expect(x.onImportFile.mock.calls[0]?.[0]).not.toHaveProperty("folderId");
   });
