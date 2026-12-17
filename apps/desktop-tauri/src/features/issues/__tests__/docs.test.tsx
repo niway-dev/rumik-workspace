@@ -146,7 +146,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
-    await user.click(await screen.findByRole("button", { name: "New doc in MY DRAFTS" }));
+    await user.click(await screen.findByRole("button", { name: "New doc in PRIVATE" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];

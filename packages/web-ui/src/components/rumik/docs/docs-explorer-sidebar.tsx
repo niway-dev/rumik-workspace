@@ -118,6 +118,7 @@ const styles = stylex.create({
     paddingInline: "6px",
   },
   pillOn: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  pillCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10px", marginLeft: "5px" },
   tools: { alignItems: "center", display: "flex", gap: "4px" },
   toggle: {
     backgroundColor: "transparent",
@@ -228,9 +229,11 @@ export function folderIdsAbove(nodes: DocTreeNodeView[], docId: string): string[
 
 export type DocsExplorerSectionView = {
   kind: "workspace" | "team" | "shared" | "drafts";
-  /** The uppercase label: `WORKSPACE`, a team key, `SHARED WITH <KEY>`, `MY DRAFTS`. */
+  /** The uppercase label: `WORKSPACE`, a team key, `SHARED WITH <KEY>`, `PRIVATE`. */
   title: string;
   scopeKey: string;
+  /** The team's name, on a team section and on a shared section (the grantee team). */
+  teamName?: string;
   nodes: DocTreeNodeView[];
 };
 
@@ -282,24 +285,66 @@ export function countDocs(nodes: DocTreeNodeView[]): number {
   return total;
 }
 
-const SCOPE_TAGS: Record<DocsExplorerSectionView["kind"], { tag: string; tip: string }> = {
-  workspace: { tag: "workspace", tip: "Every member of the workspace can read these docs" },
-  team: { tag: "team", tip: "Docs of this team" },
-  shared: { tag: "grants", tip: "Docs shared with you one by one" },
-  drafts: { tag: "private", tip: "Only you can see your drafts" },
+const SCOPE_TAGS: Record<DocsExplorerSectionView["kind"], string> = {
+  workspace: "workspace",
+  team: "team",
+  shared: "grants",
+  drafts: "private",
 };
 
-type ScopePill = { id: string; label: string };
+/** Who can see the docs of a section: the tooltip of its chip and of its header. */
+function scopeTip(section: DocsExplorerSectionView): string {
+  const team = section.teamName ?? section.title;
+  if (section.kind === "workspace") return "Visible to everyone in the workspace";
+  if (section.kind === "team") return `Visible to team ${team}`;
+  if (section.kind === "shared") return `Shared with ${team} by other teams`;
+  return "Only you";
+}
 
+/** `A`, `A and B`, `A, B and C`. */
+function listNames(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+type ScopePill = { id: string; label: string; count: number; tip?: string };
+
+/**
+ * The scope chips, in section order. Each shows the docs it reveals; the shared sections are one
+ * chip (its tip names every team that shares into this one).
+ */
 function scopePills(sections: DocsExplorerSectionView[]): ScopePill[] {
-  const pills: ScopePill[] = [{ id: "all", label: "All" }];
+  const pills: ScopePill[] = [
+    {
+      id: "all",
+      label: "All",
+      count: sections.reduce((total, section) => total + countDocs(section.nodes), 0),
+    },
+  ];
   for (const section of sections) {
-    const id = sectionId(section);
-    if (section.kind === "workspace") pills.push({ id, label: "Workspace" });
-    else if (section.kind === "team") pills.push({ id, label: section.title });
-    else if (section.kind === "shared" && !pills.some((pill) => pill.id === "shared")) {
-      pills.push({ id: "shared", label: "Shared" });
-    } else if (section.kind === "drafts") pills.push({ id, label: "Drafts" });
+    if (section.kind === "shared") {
+      if (pills.some((pill) => pill.id === "shared")) continue;
+      const shared = sections.filter((entry) => entry.kind === "shared");
+      pills.push({
+        id: "shared",
+        label: "Shared",
+        count: shared.reduce((total, entry) => total + countDocs(entry.nodes), 0),
+        tip: `Shared with ${listNames(shared.map((entry) => entry.teamName ?? entry.title))} by other teams`,
+      });
+      continue;
+    }
+    const label =
+      section.kind === "workspace"
+        ? "Workspace"
+        : section.kind === "team"
+          ? section.title
+          : "Private";
+    pills.push({
+      id: sectionId(section),
+      label,
+      count: countDocs(section.nodes),
+      tip: scopeTip(section),
+    });
   }
   return pills;
 }
@@ -417,7 +462,7 @@ function Tree(props: TreeProps) {
 /**
  * The single 256 px Docs Explorer that replaces the global sidebar inside Docs: `← Workspace`,
  * Inbox and Agents badges, a search field, the `a/b` toggle, `Folder` and `Doc` buttons, scope
- * pills and the trees (`WORKSPACE`, one per team, `SHARED WITH <TEAM>`, `MY DRAFTS`), each with its
+ * pills and the trees (`WORKSPACE`, one per team, `SHARED WITH <TEAM>`, `PRIVATE`), each with its
  * scope tag. It does no I/O: the host passes the trees and handles every action. A new folder is
  * named in an in-app dialog.
  */
@@ -603,10 +648,14 @@ export function DocsExplorerSidebar({
               type="button"
               role="tab"
               aria-selected={activeScope === pill.id}
+              title={pill.tip}
               {...stylex.props(styles.pill, activeScope === pill.id && styles.pillOn)}
               onClick={() => setScope(pill.id)}
             >
               {pill.label}
+              <span aria-hidden {...stylex.props(styles.pillCount)}>
+                {pill.count}
+              </span>
             </button>
           ))}
         </div>
@@ -615,11 +664,13 @@ export function DocsExplorerSidebar({
       <div {...stylex.props(styles.body)}>
         {visible.map((section) => {
           const writable = section.kind !== "shared";
-          const tag = SCOPE_TAGS[section.kind];
+          const tip = scopeTip(section);
           return (
             <section key={`${section.kind}:${section.scopeKey}`} aria-label={section.title}>
               <div {...stylex.props(styles.sectionHead)}>
-                <span {...stylex.props(styles.sectionTitle)}>{section.title}</span>
+                <span title={tip} {...stylex.props(styles.sectionTitle)}>
+                  {section.title}
+                </span>
                 <span {...stylex.props(styles.tools)}>
                   {writable ? (
                     <>
@@ -641,8 +692,8 @@ export function DocsExplorerSidebar({
                       </Button>
                     </>
                   ) : null}
-                  <span title={tag.tip} {...stylex.props(styles.sectionTag)}>
-                    {tag.tag}
+                  <span title={tip} {...stylex.props(styles.sectionTag)}>
+                    {SCOPE_TAGS[section.kind]}
                   </span>
                 </span>
               </div>

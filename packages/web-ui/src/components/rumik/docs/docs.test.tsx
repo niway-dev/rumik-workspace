@@ -52,7 +52,7 @@ const sections: DocsExplorerSectionView[] = [
       },
     ],
   },
-  { kind: "drafts", title: "MY DRAFTS", scopeKey: "user:M", nodes: [] },
+  { kind: "drafts", title: "PRIVATE", scopeKey: "user:M", nodes: [] },
 ];
 
 function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> = {}) {
@@ -111,7 +111,7 @@ describe("DocsExplorerSidebar", () => {
       sections: [
         {
           kind: "drafts",
-          title: "MY DRAFTS",
+          title: "PRIVATE",
           scopeKey: "user:m1",
           nodes: [{ kind: "doc", id: "e", label: "", key: "DOC-3", status: "draft" }],
         },
@@ -160,7 +160,7 @@ describe("DocsExplorerSidebar", () => {
     expect(screen.getByRole("button", { name: "Search docs" })).not.toHaveTextContent("⌘K");
     expect(screen.getByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Compact single-child folders" }));
     expect(props.onCompactChange).toHaveBeenCalledWith(true);
   });
@@ -182,7 +182,7 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onSelectDoc).toHaveBeenCalledWith("d1");
     fireEvent.click(screen.getByRole("button", { name: /Handbook/, expanded: true }));
     expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "New doc in MY DRAFTS" }));
+    fireEvent.click(screen.getByRole("button", { name: "New doc in PRIVATE" }));
     expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
     // A folder is named in an in-app dialog: Enter confirms, Esc cancels, and there is no prompt.
     const prompt = vi.spyOn(window, "prompt");
@@ -223,7 +223,7 @@ describe("DocsExplorerSidebar", () => {
       sections: [
         {
           kind: "drafts",
-          title: "MY DRAFTS",
+          title: "PRIVATE",
           scopeKey: "user:m1",
           nodes: [{ kind: "doc", id: "e", label: "Spec me", key: "DOC-3", status: "draft" }],
         },
@@ -251,15 +251,73 @@ describe("DocsExplorerSidebar", () => {
     expect(screen.getByText("workspace")).toBeInTheDocument();
     expect(screen.getByText("private")).toBeInTheDocument();
     const pills = screen.getByRole("tablist", { name: "Scope" });
-    for (const label of ["All", "Workspace", "WEB", "Shared", "Drafts"]) {
+    for (const label of ["All", "Workspace", "WEB", "Shared", "Private"]) {
       expect(within(pills).getByRole("tab", { name: label })).toBeInTheDocument();
     }
-    fireEvent.click(within(pills).getByRole("tab", { name: "Drafts" }));
+    fireEvent.click(within(pills).getByRole("tab", { name: "Private" }));
     expect(screen.queryByRole("region", { name: "WORKSPACE" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     fireEvent.click(within(pills).getByRole("tab", { name: "Shared" }));
     expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "MY DRAFTS" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "PRIVATE" })).not.toBeInTheDocument();
+  });
+
+  it("shows each scope chip's doc count and says who can see the docs", () => {
+    const doc = (id: string) => ({ kind: "doc" as const, id, label: id, key: id, status: "draft" });
+    const shared = (id: string) => ({
+      kind: "shared" as const,
+      id,
+      label: id,
+      key: id,
+      status: "published",
+      number: 1,
+      role: "view" as const,
+      sourceLabel: "Ops (shared)",
+    });
+    sidebar({
+      sections: [
+        { kind: "workspace", title: "WORKSPACE", scopeKey: "ws", nodes: [doc("a"), doc("b")] },
+        {
+          kind: "team",
+          title: "CORE",
+          scopeKey: "team:C",
+          teamName: "Core",
+          nodes: [doc("c")],
+        },
+        {
+          kind: "shared",
+          title: "SHARED WITH CORE",
+          scopeKey: "team:C",
+          teamName: "Core",
+          nodes: [shared("s1")],
+        },
+        {
+          kind: "shared",
+          title: "SHARED WITH WEB",
+          scopeKey: "team:W",
+          teamName: "Web",
+          nodes: [shared("s2"), shared("s3")],
+        },
+        { kind: "drafts", title: "PRIVATE", scopeKey: "user:M", nodes: [doc("p")] },
+      ],
+    });
+    const pills = screen.getByRole("tablist", { name: "Scope" });
+    const chip = (name: string) => within(pills).getByRole("tab", { name });
+    expect(chip("All")).toHaveTextContent("7");
+    expect(chip("Workspace")).toHaveAttribute("title", "Visible to everyone in the workspace");
+    expect(chip("Workspace")).toHaveTextContent("2");
+    expect(chip("CORE")).toHaveAttribute("title", "Visible to team Core");
+    expect(chip("CORE")).toHaveTextContent("1");
+    expect(chip("Shared")).toHaveAttribute("title", "Shared with Core and Web by other teams");
+    expect(chip("Shared")).toHaveTextContent("3");
+    expect(chip("Private")).toHaveAttribute("title", "Only you");
+    expect(chip("Private")).toHaveTextContent("1");
+    // The header of each section carries the same explanation.
+    const header = (name: string) => screen.getByText(name, { selector: "span[title]" });
+    expect(header("WORKSPACE")).toHaveAttribute("title", "Visible to everyone in the workspace");
+    expect(header("CORE")).toHaveAttribute("title", "Visible to team Core");
+    expect(header("SHARED WITH WEB")).toHaveAttribute("title", "Shared with Web by other teams");
+    expect(header("PRIVATE")).toHaveAttribute("title", "Only you");
   });
 
   it("creates from the top buttons in a team, else in the drafts, never first in WORKSPACE", () => {
