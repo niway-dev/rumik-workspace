@@ -38,6 +38,7 @@ import {
   type StatusRow,
 } from "@/lib/issue-board";
 import { describeMove } from "@/lib/issue-move-activity";
+import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
 const styles = stylex.create({
   drawer: {
@@ -258,6 +259,11 @@ function PeekBody({
   onAutoStartChange,
 }: Props & { issue: IssueLike }) {
   const view = { ...issue, ...drafted } as IssueLike & Patch;
+  const creatable = useWebCreatableProjectAndLabel({
+    workspaceId,
+    teamId: issue.teamId,
+    labelCount: labels.length,
+  });
   const priority = (PRIORITIES as readonly number[]).includes(view.priority)
     ? (view.priority as Priority)
     : 0;
@@ -462,6 +468,8 @@ function PeekBody({
             options={labelOptions}
             value={view.labelIds.filter((id) => labels.some((label) => label.id === id))}
             disabled={readOnly}
+            onCreate={creatable.onCreateLabel}
+            createLabel={(name) => `+ Create label "${name}"`}
             onChange={(next) => save({ labelIds: next })}
           />
         </dd>
@@ -475,6 +483,8 @@ function PeekBody({
             options={projectOptions}
             value={view.projectId ?? ""}
             disabled={readOnly}
+            onCreate={creatable.onCreateProject}
+            createLabel={(name) => `+ Create project "${name}"`}
             onChange={(next) =>
               next !== (view.projectId ?? "") && save({ projectId: next === "" ? null : next })
             }

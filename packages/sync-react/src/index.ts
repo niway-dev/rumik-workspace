@@ -152,3 +152,14 @@ export type {
   SoloMoveResolution,
   SoloMoveTicket,
 } from "./ot/block-move-solo";
+export {
+  LABEL_PALETTE,
+  labelColorAt,
+  useCreatableProjectAndLabel,
+} from "./creatable-project-label";
+export type {
+  CreatableKind,
+  CreatableProjectAndLabel,
+  CreateAdapter,
+  CreateInput,
+} from "./creatable-project-label";

@@ -57,6 +57,7 @@ import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { SearchResults, useIssueSearch, type SearchResult } from "@/components/issues/issue-search";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
+import { useWebCreatableProjectAndLabel } from "@/components/issues/use-creatable-project-label";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
 import { useImageUpload } from "@/hooks/use-issue-images";
@@ -742,6 +743,11 @@ function TeamIssuesView({
 
   const online = useCanReachServer();
   const uploadImage = useImageUpload(workspaceId, team.teamId);
+  const creatable = useWebCreatableProjectAndLabel({
+    workspaceId,
+    teamId: team.teamId,
+    labelCount: data.labels.length,
+  });
   const imageUploads = useMemo(
     () => ({ upload: uploadImage, offline: !online }),
     [uploadImage, online],
@@ -1055,6 +1061,8 @@ function TeamIssuesView({
         labels={data.labels}
         members={data.members}
         projects={data.projects}
+        onCreateProject={creatable.onCreateProject}
+        onCreateLabel={creatable.onCreateLabel}
         draftMode={draftMode}
         newId={newLogicalId}
         imageUploads={imageUploads}
