@@ -195,7 +195,7 @@ describe("archive and move from the peek", () => {
     const trigger = await screen.findByRole("button", { name: "Issue actions" });
     expect(trigger).toBeEnabled();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
 
     // The menu still opens (copying changes nothing); archive and move are what is off.
     await expectArchiveOff(user, "Archive and move are live changes. Turn Draft mode off first.");

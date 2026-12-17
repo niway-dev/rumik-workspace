@@ -112,7 +112,7 @@ describe("board drag and drop on the web", () => {
     });
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await user.click(await screen.findByRole("button", { name: "Expand Done" }));
     await moveRight(user, /NIW-1/);
 

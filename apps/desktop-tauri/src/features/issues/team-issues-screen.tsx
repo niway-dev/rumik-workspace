@@ -1147,8 +1147,7 @@ export function TeamIssuesScreen({
       />
       {draftAvailable ? (
         <DraftBar
-          draftMode={draftMode}
-          onDraftModeChange={onDraftModeChange}
+          name={draft.changeset?.name ?? null}
           summary={ops.length > 0 ? draftSummary(ops) : null}
           busy={draftBusy}
           disabledReason={draftBlockedReason}

@@ -102,7 +102,7 @@ describe("board drag and drop on the desktop", () => {
       }),
     });
     await openBoard(user);
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await moveDocsRight(user);
 
     await waitFor(() => expect(writes(engine)).toHaveLength(1));

@@ -182,7 +182,7 @@ describe("project in the new issue dialog", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     await user.type(await screen.findByLabelText("Title"), "Drafted");
     await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));

@@ -14,6 +14,7 @@ import {
   IssuePeekHeader,
   IssuePeekProperties,
   IssuePeekTitle,
+  IssueList,
   IssueRow,
   IssueSubIssues,
   IssuesScreenLayout,
@@ -341,8 +342,7 @@ function Peek() {
 function DraftBarSample() {
   return (
     <DraftBar
-      draftMode={false}
-      onDraftModeChange={noop}
+      name="Auth & sync refactor"
       summary={{ text: "+1 new · 2 edited", total: 3 }}
       busy={false}
       onDiscard={noop}
@@ -383,7 +383,10 @@ export function BoardScreen() {
 
 export function ListScreen() {
   const groups = STATUSES.map((status) => ({
-    status,
+    key: `status:${status.id}`,
+    label: status.name,
+    category: status.category,
+    statusId: status.id,
     items: ITEMS.filter((item) => item.statusId === status.id),
   }));
   return (
@@ -393,17 +396,11 @@ export function ListScreen() {
         <Toolbar filters={FILTER_GROUPS.map((g) => ({ ...g, selected: [] }))} layout="list" />
         <IssuesScreenLayout.Content>
           <div role="region" aria-label="Issue list" style={{ overflow: "auto", height: "100%" }}>
-            {groups.map(({ status, items }) => (
-              <div key={status.id}>
-                <h2 style={{ fontSize: 12.5, fontWeight: 600, margin: "10px 12px 4px" }}>
-                  {status.name}{" "}
-                  <span style={{ fontWeight: 400, opacity: 0.6 }}>{items.length}</span>
-                </h2>
-                {items.map((item) => (
-                  <IssueRow key={item.id} {...item} onOpen={noop} />
-                ))}
-              </div>
-            ))}
+            <IssueList
+              groups={groups}
+              renderRow={(item) => <IssueRow {...item} onOpen={noop} />}
+              onAdd={noop}
+            />
           </div>
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>

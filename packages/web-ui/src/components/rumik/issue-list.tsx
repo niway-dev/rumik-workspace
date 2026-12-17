@@ -23,8 +23,10 @@ const styles = stylex.create({
   header: {
     alignItems: "center",
     display: "flex",
+    gap: "8px",
     height: "36px",
-    paddingInline: "10px 6px",
+    paddingLeft: "12px",
+    paddingRight: "4px",
   },
   toggle: {
     alignItems: "center",
@@ -42,7 +44,7 @@ const styles = stylex.create({
     paddingLeft: 0,
     textAlign: "left",
   },
-  chevron: { color: v5.ink3, flexShrink: 0 },
+  chevron: { color: v5.ink3, flexShrink: 0, marginLeft: "auto" },
   name: { fontWeight: 600 },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
@@ -57,9 +59,10 @@ const styles = stylex.create({
     flexShrink: 0,
     height: "28px",
     justifyContent: "center",
-    marginLeft: "4px",
     width: "28px",
   },
+  // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
+  item: { display: "grid", minHeight: "38px" },
   empty: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 4px" },
 });
 
@@ -124,7 +127,7 @@ function IssueListSection({
             onClick={onAdd}
             {...stylex.props(styles.add)}
           >
-            <Plus size={14} aria-hidden />
+            <Plus size={13} aria-hidden />
           </button>
         )}
       </div>
@@ -173,7 +176,7 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
             key={group.key}
             label={group.label}
             category={group.category}
-            count={group.items.length}
+            count={group.items.length - drafts}
             drafts={drafts}
             collapsed={collapsed.has(group.key)}
             onToggle={() => toggle(group.key)}
@@ -182,7 +185,9 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
             }
           >
             {group.items.map((item) => (
-              <div key={item.id}>{renderRow(item)}</div>
+              <div key={item.id} {...stylex.props(styles.item)}>
+                {renderRow(item)}
+              </div>
             ))}
           </IssueListSection>
         );

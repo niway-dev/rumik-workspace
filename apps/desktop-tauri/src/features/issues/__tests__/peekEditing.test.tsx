@@ -194,7 +194,7 @@ describe("the peek edits in draft mode", () => {
         }),
       ]),
     });
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const peek = await openPeek(user, "Write the docs");
 
     const input = within(peek).getByRole("textbox", { name: "Title" });
@@ -278,7 +278,7 @@ describe("the new issue dialog project", () => {
         }),
       ]),
     });
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const dialog = await openDialog(user);
     await user.type(within(dialog).getByLabelText("Title"), "Drafted with a project");
     await user.click(within(dialog).getByRole("combobox", { name: /^Project:/ }));

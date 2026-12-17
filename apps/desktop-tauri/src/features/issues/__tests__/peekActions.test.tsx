@@ -126,7 +126,7 @@ describe("archive and move from the peek (desktop)", () => {
     const user = userEvent.setup();
     const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
     await renderShell({ store });
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const peek = await openPeek(user);
 
     await user.click(menuOf(peek));
