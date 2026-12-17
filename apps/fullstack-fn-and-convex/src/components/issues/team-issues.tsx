@@ -496,9 +496,19 @@ function TeamIssuesView({
         issues: data.issues,
         labels: data.labels,
         members: data.members,
+        projects: data.projects,
         ops,
       }),
-    [teamId, team.defaultStatusId, data.statuses, data.issues, data.labels, data.members, ops],
+    [
+      teamId,
+      team.defaultStatusId,
+      data.statuses,
+      data.issues,
+      data.labels,
+      data.members,
+      data.projects,
+      ops,
+    ],
   );
 
   const setSearch = (next: SearchChange) => onSearchChange(next);
@@ -1030,6 +1040,7 @@ function TeamIssuesView({
                 emptyText={emptyText}
                 selectedKey={peek}
                 onOpen={(key) => setSearch({ peek: key })}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
               />
             ) : (
               <Board

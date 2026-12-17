@@ -48,6 +48,7 @@ export {
   mergeOps,
   openChangesetOf,
   openTokenOf,
+  projectColourOf,
   publishFailureCopy,
 } from "./draft-overlay";
 export type {
@@ -60,6 +61,7 @@ export type {
   MemberRow,
   OpenChangeset,
   Priority as DraftPriority,
+  ProjectRow,
   PublishFailure,
   StatusRow,
 } from "./draft-overlay";
@@ -81,7 +83,13 @@ export {
   useViews,
 } from "./views";
 export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
-export { AGENT_LEASES_EMPTY, useTeamViews, viewCountsOf, viewRows } from "./team-views";
+export {
+  AGENT_LEASES_EMPTY,
+  listGroupsOf,
+  useTeamViews,
+  viewCountsOf,
+  viewRows,
+} from "./team-views";
 export type {
   TeamDisplayMenu,
   TeamFilterMenu,

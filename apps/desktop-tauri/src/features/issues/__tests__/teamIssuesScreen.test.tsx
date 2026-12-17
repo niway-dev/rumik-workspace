@@ -72,7 +72,7 @@ describe("the board and the keys", () => {
     const user = userEvent.setup();
     const shell = await renderShell();
     await issueButton("Fix login redirect");
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
 
     await user.keyboard("b");
     const todo = await screen.findByRole("region", { name: "Todo" });
@@ -83,7 +83,7 @@ describe("the board and the keys", () => {
     expect(layoutOf(shell)).toBe("board");
 
     await user.keyboard("l");
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Todo" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Issue board" })).toBeNull());
     expect(layoutOf(shell)).toBe("list");
   });
 
@@ -95,7 +95,7 @@ describe("the board and the keys", () => {
     await user.click(screen.getByRole("searchbox", { name: "Search issues" }));
     await user.keyboard("b");
 
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(layoutOf(shell)).toBe("list");
   });
 
@@ -126,7 +126,7 @@ describe("the board and the keys", () => {
     localStorage.setItem("rumik.desktop.view", "kanban");
     await renderShell();
     await issueButton("Fix login redirect");
-    expect(screen.queryByRole("region", { name: "Todo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Issue board" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "false");
   });

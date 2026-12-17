@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "../status-glyph";
@@ -33,11 +33,18 @@ const styles = stylex.create({
     paddingRight: "2px",
   },
   name: { fontWeight: 600 },
-  // An empty column is a 40px strip: glyph, count and the name written vertically (design README 5.1).
+  // A strip is a 40px column: glyph, count and the name written vertically (design README 5.1).
   rail: {
     alignItems: "center",
     backgroundColor: v5.col,
+    borderColor: "transparent",
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    display: "flex",
     flex: "0 0 40px",
+    flexDirection: "column",
     gap: "10px",
     maxWidth: "40px",
     minWidth: "40px",
@@ -45,7 +52,36 @@ const styles = stylex.create({
     paddingTop: "12px",
     width: "40px",
   },
+  // The strip's expand control fills the strip below its `+`: a click anywhere on it opens the column.
+  railToggle: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    flex: "1 1 auto",
+    flexDirection: "column",
+    fontFamily: "inherit",
+    gap: "10px",
+    paddingBlock: "4px",
+    width: "100%",
+  },
   railName: { color: v5.ink2, fontWeight: 500, writingMode: "vertical-rl" },
+  chevron: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    flexShrink: 0,
+    height: "28px",
+    justifyContent: "center",
+    width: "28px",
+  },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
   add: {
@@ -56,11 +92,12 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
+    flexShrink: 0,
     height: "28px",
     justifyContent: "center",
-    marginLeft: "auto",
     width: "28px",
   },
+  headerEnd: { alignItems: "center", display: "flex", gap: "2px", marginLeft: "auto" },
   cards: { display: "flex", flexDirection: "column", gap: "8px", minHeight: "24px" },
   line: {
     backgroundColor: v5Accent.acc,
@@ -87,17 +124,43 @@ type Props = {
   /** The column a drag would drop into: lighter fill and a stronger border. */
   target: boolean;
   columnRef: Ref<HTMLElement>;
+  /** Drawn as a strip (no cards): the strip expands on click, a full column collapses by its chevron. */
+  strip: boolean;
+  onToggle(): void;
   onAdd?: () => void;
+  /** The cards and the insertion line; not rendered for a strip. */
   children: ReactNode;
 };
 
 /**
- * One status: its header with count and `+`, and the stack of cards. An empty column is drawn as a
- * narrow strip, but it stays the same drop target, so a card can still be dropped into it.
+ * One status: its header with count, `+` and collapse chevron, and the stack of cards. A strip is the
+ * same column folded to 40px: it keeps its `+` and stays a drop target, so a card can still be
+ * dropped on it, and a click on it opens the full column.
  */
-export function BoardColumn({ status, count, drafts, target, columnRef, onAdd, children }: Props) {
+export function BoardColumn({
+  status,
+  count,
+  drafts,
+  target,
+  columnRef,
+  strip,
+  onToggle,
+  onAdd,
+  children,
+}: Props) {
   const specReview = status.name === "Spec Review";
-  if (count === 0) {
+  const addButton =
+    onAdd === undefined ? null : (
+      <button
+        type="button"
+        aria-label={`Add issue to ${status.name}`}
+        onClick={onAdd}
+        {...stylex.props(styles.add)}
+      >
+        <Plus size={14} aria-hidden />
+      </button>
+    );
+  if (strip) {
     return (
       <section
         ref={columnRef}
@@ -105,10 +168,18 @@ export function BoardColumn({ status, count, drafts, target, columnRef, onAdd, c
         aria-label={status.name}
         {...stylex.props(styles.rail, target && styles.target)}
       >
-        <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
-        <span {...stylex.props(styles.count)}>{count}</span>
-        <span {...stylex.props(styles.railName)}>{status.name}</span>
-        {children}
+        {addButton}
+        <button
+          type="button"
+          aria-label={`Expand ${status.name}`}
+          aria-expanded={false}
+          onClick={onToggle}
+          {...stylex.props(styles.railToggle)}
+        >
+          <StatusGlyph category={status.category} label={status.name} specReview={specReview} />
+          <span {...stylex.props(styles.count)}>{count}</span>
+          <span {...stylex.props(styles.railName)}>{status.name}</span>
+        </button>
       </section>
     );
   }
@@ -124,16 +195,18 @@ export function BoardColumn({ status, count, drafts, target, columnRef, onAdd, c
         <span {...stylex.props(styles.name)}>{status.name}</span>
         <span {...stylex.props(styles.count)}>{count}</span>
         {drafts > 0 ? <span {...stylex.props(styles.draftCount)}>+{drafts} draft</span> : null}
-        {onAdd === undefined ? null : (
+        <span {...stylex.props(styles.headerEnd)}>
+          {addButton}
           <button
             type="button"
-            aria-label={`Add issue to ${status.name}`}
-            onClick={onAdd}
-            {...stylex.props(styles.add)}
+            aria-label={`Collapse ${status.name}`}
+            aria-expanded
+            onClick={onToggle}
+            {...stylex.props(styles.chevron)}
           >
-            <Plus size={14} aria-hidden />
+            <ChevronDown size={14} aria-hidden />
           </button>
-        )}
+        </span>
       </div>
       <div {...stylex.props(styles.cards)}>{children}</div>
     </section>
