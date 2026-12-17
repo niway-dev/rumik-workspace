@@ -539,4 +539,17 @@ describe("AC7 and AC8: video and PDF on R2", () => {
     );
     expect(await x.rows()).toHaveLength(0);
   });
+
+  it("signs the original name into the read URL of a finalized file", async () => {
+    const x = await setup();
+    const bytes = pdf();
+    const start = await x.ask(bytes, { contentType: "application/pdf", fileName: "Q3 plan.pdf" });
+    if (start.store !== "r2") throw new Error("expected an r2 start");
+    await x.r2.put(`files/${start.attachmentId}`, bytes);
+    await x.finalize(start.attachmentId);
+    const { urls } = await x.urls();
+    expect(q(urls[start.attachmentId]!, "response-content-disposition")).toBe(
+      `inline; filename="Q3 plan.pdf"; filename*=UTF-8''Q3%20plan.pdf`,
+    );
+  });
 });
