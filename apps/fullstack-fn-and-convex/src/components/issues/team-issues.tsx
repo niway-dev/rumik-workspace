@@ -157,7 +157,7 @@ const styles = stylex.create({
   search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
   searchInput: { minWidth: 0, width: "100%" },
   status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
-  hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
+  hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
   skeletonRow: { height: "36px", width: "100%" },

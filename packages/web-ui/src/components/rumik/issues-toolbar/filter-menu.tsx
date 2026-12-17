@@ -4,13 +4,15 @@ import { useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { filterGroupIcon } from "./field-icons";
 import type { FilterMenuGroup } from "./types";
 
 const styles = stylex.create({
+  // Closed: a plain icon and label. Open: the same button with a border, like the design.
   trigger: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: v5.line,
+    borderColor: "transparent",
     borderRadius: "6px",
     borderStyle: "solid",
     borderWidth: "1px",
@@ -24,6 +26,9 @@ const styles = stylex.create({
     height: "24px",
     paddingInline: "8px",
   },
+  triggerOpen: { borderColor: v5.line },
+  // The popover's own padding is dropped so the panel is the design's 432px.
+  popup: { padding: "0", width: "432px" },
   body: { display: "flex", flexDirection: "column", width: "432px" },
   panes: { display: "flex", minWidth: 0 },
   optionName: { alignItems: "center", display: "inline-flex", minWidth: 0 },
@@ -35,7 +40,7 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: "1px",
     padding: "5px",
-    width: "176px",
+    width: "168px",
   },
   values: {
     display: "flex",
@@ -66,6 +71,8 @@ const styles = stylex.create({
   },
   itemOn: { color: v5.ink, fontWeight: 500 },
   itemLabel: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  itemIcon: { color: v5.ink2, flexShrink: 0 },
+  fieldName: { alignItems: "center", display: "inline-flex", gap: "8px", minWidth: 0 },
   count: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: "11px" },
   box: {
     alignItems: "center",
@@ -124,11 +131,14 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger aria-label="Filter" {...stylex.props(styles.trigger)}>
-        <Filter size={12} aria-hidden />
+      <PopoverTrigger
+        aria-label="Filter"
+        {...stylex.props(styles.trigger, open && styles.triggerOpen)}
+      >
+        <Filter size={14} aria-hidden />
         <span>Filter</span>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label="Filter issues">
+      <PopoverContent align="start" sideOffset={8} aria-label="Filter issues" style={styles.popup}>
         <div {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.panes)}>
             <div
@@ -141,6 +151,7 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
               {groups.map((group) => {
                 const count = group.selected.length;
                 const selected = group.field === active?.field;
+                const Icon = filterGroupIcon(group);
                 return (
                   <button
                     key={group.field}
@@ -153,7 +164,12 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
                     onClick={() => setActiveField(group.field)}
                     {...stylex.props(styles.item, selected && styles.itemOn)}
                   >
-                    <span {...stylex.props(styles.itemLabel)}>{group.label}</span>
+                    <span {...stylex.props(styles.fieldName)}>
+                      {Icon ? (
+                        <Icon size={13} aria-hidden {...stylex.props(styles.itemIcon)} />
+                      ) : null}
+                      <span {...stylex.props(styles.itemLabel)}>{group.label}</span>
+                    </span>
                     {count > 0 ? <span {...stylex.props(styles.count)}>{count}</span> : null}
                   </button>
                 );

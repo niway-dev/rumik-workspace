@@ -20,7 +20,7 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     gap: "10px",
-    minHeight: "36px",
+    minHeight: "44px",
     minWidth: 0,
     paddingInline: "12px",
   },
@@ -49,9 +49,9 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     gap: "8px",
-    minHeight: "34px",
+    minHeight: "38px",
     minWidth: 0,
-    paddingBlock: "4px",
+    paddingBlock: "5px",
     paddingInline: "12px",
   },
   toolbarStart: {
@@ -88,11 +88,12 @@ const styles = stylex.create({
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
     display: "flex",
-    flex: "0 0 400px",
+    // 480px like the design; shrinks on a narrow window instead of squeezing the board to nothing.
+    flex: "0 0 min(480px, 45vw)",
     minHeight: 0,
     minWidth: 0,
     overflow: "hidden",
-    width: "400px",
+    width: "min(480px, 45vw)",
   },
 });
 
