@@ -7,6 +7,9 @@ import { TextField } from "@/ui/text-field";
 import styles from "@/features/settings/settings.module.css";
 import { useMirror } from "./mirror-sync-provider";
 
+/** What the notice copies: install the CLI and its skill, then let `doctor` say what is missing. */
+export const CLI_SETUP_COMMAND = "bun add -g @rumik/cli && rumik skill install && rumik doctor";
+
 /**
  * The desktop `.md` mirror (Layer 7.6): choose the folder, see what the last pass did, and list
  * the files that need a person. The folder is typed as an absolute path, like the AI CLI binary:
@@ -17,6 +20,7 @@ export function MirrorSettingsCard() {
   const mirror = useMirror();
   const [path, setPath] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (mirror.root !== null) setPath(mirror.root);
@@ -101,6 +105,23 @@ export function MirrorSettingsCard() {
         <p role="alert">{t("mirror.error", { message: mirror.error })}</p>
       )}
       {failure === null ? null : <p role="alert">{failure}</p>}
+      <aside className={styles.notice} aria-label={t("mirror.cli.title")}>
+        <h3 className={styles.noticeTitle}>{t("mirror.cli.title")}</h3>
+        <p className={styles.hint}>{t("mirror.cli.body")}</p>
+        <code className={styles.noticeCommand}>{CLI_SETUP_COMMAND}</code>
+        <p className={styles.hint}>{t("mirror.cli.hint")}</p>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            void navigator.clipboard?.writeText(CLI_SETUP_COMMAND).then(
+              () => setCopied(true),
+              () => undefined,
+            );
+          }}
+        >
+          {copied ? t("mirror.cli.copied") : t("mirror.cli.copy")}
+        </Button>
+      </aside>
       {report === null ? null : (
         <p className={styles.hint}>
           {t("mirror.summary", {

@@ -22,6 +22,7 @@ import {
 } from "@rumik/web-ui";
 
 import { Actions, FormRow, Grow, List, Muted, NativeSelect, Row } from "@/components/page";
+import { ConnectCliBlock, ConnectCliSection } from "./connect-cli";
 
 export type AgentScope = "read" | "drafts:write" | "publish" | "lease";
 
@@ -100,7 +101,6 @@ const styles = stylex.create({
     padding: "10px 12px",
     userSelect: "all",
   },
-  login: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "12px", margin: 0 },
 });
 
 /** To the minute, in the reader's locale: `Dec 12, 2026, 7:51 PM`. */
@@ -118,6 +118,8 @@ export function keyState(key: AgentKeyView, now: number): "active" | "revoked" |
 export type AgentsViewProps = {
   agents: AgentView[];
   teams: TeamOption[];
+  /** The Convex site URL the CLI connects to (`https://<deployment>.convex.site`). */
+  siteUrl: string;
   /** Renders the keys of one agent. A slot, so the container owns the per-agent query. */
   renderKeys(agent: AgentView): React.ReactNode;
   onCreate(name: string): Promise<void>;
@@ -129,6 +131,7 @@ export type AgentsViewProps = {
 export function AgentsView({
   agents,
   teams,
+  siteUrl,
   renderKeys,
   onCreate,
   onArchive,
@@ -217,11 +220,14 @@ export function AgentsView({
         ) : null}
       </div>
 
+      <ConnectCliSection siteUrl={siteUrl} />
+
       {minting === null ? null : (
         <MintKeyDialog
           key={minting.id}
           agent={minting}
           teams={teams}
+          siteUrl={siteUrl}
           onMint={(input) => onMint(minting.id, input)}
           onClose={() => setMinting(null)}
         />
@@ -302,6 +308,7 @@ export function KeysTable({ keys, teams, now, onRevoke }: KeysTableProps) {
 type MintDialogProps = {
   agent: AgentView;
   teams: TeamOption[];
+  siteUrl: string;
   onMint(input: MintInput): Promise<MintedKey>;
   onClose(): void;
 };
@@ -310,7 +317,7 @@ type MintDialogProps = {
  * Mint a key, then show it once. The secret lives only in this component's state: closing the
  * dialog unmounts it, and nothing else (no query, no storage) ever holds it.
  */
-export function MintKeyDialog({ agent, teams, onMint, onClose }: MintDialogProps) {
+export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDialogProps) {
   const [label, setLabel] = useState("");
   const [scopes, setScopes] = useState<AgentScope[]>(DEFAULT_SCOPES);
   const [allTeams, setAllTeams] = useState(true);
@@ -467,11 +474,11 @@ export function MintKeyDialog({ agent, teams, onMint, onClose }: MintDialogProps
                 {copied ? "Copied" : "Copy"}
               </Button>
             </Actions>
-            <p {...stylex.props(styles.login)}>rumik auth login</p>
             <Muted>
-              Paste the key when the CLI asks. The CLI and the MCP server arrive with the next
-              layer.
+              To use it from a terminal or a coding agent, run these commands. The key above is
+              already filled in; it is not stored anywhere else.
             </Muted>
+            <ConnectCliBlock siteUrl={siteUrl} apiKey={minted.key} />
             <DialogFooter>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>
