@@ -26,12 +26,13 @@ const styles = stylex.create({
   count: { color: v5.ink, fontSize: "20px", fontWeight: 500 },
   countLabel: { color: v5.ink3, fontSize: "12px" },
   link: {
-    background: "none",
+    backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
     font: "inherit",
     padding: 0,
+    textAlign: "left",
     textDecoration: "underline",
   },
   gate: {

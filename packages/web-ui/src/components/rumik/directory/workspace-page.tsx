@@ -28,7 +28,7 @@ const styles = stylex.create({
   grow: { flexGrow: 1 },
   agentLine: { color: v5.agent, fontSize: "12px", paddingInlineStart: "16px" },
   link: {
-    background: "none",
+    backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",

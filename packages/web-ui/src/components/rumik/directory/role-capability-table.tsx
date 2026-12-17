@@ -27,7 +27,7 @@ const styles = stylex.create({
   condition: { color: v5.ink3, display: "block" },
   note: { color: v5.ink3, fontSize: "12px", margin: "8px 0 0" },
   toggle: {
-    background: "none",
+    backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
