@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useSidebarWidth } from "../../../lib/sidebar-width-preferences";
 import { Button } from "../../ui/button";
+import { SidebarResizeHandle } from "../sidebar-resize-handle";
 import { NewFolderDialog } from "./new-folder-dialog";
 
 const styles = stylex.create({
@@ -21,15 +23,14 @@ const styles = stylex.create({
     backgroundColor: v5.side,
     boxSizing: "border-box",
     display: "flex",
-    flex: "0 0 256px",
+    flex: "0 0 auto",
     flexDirection: "column",
     gap: "6px",
-    maxWidth: "256px",
     minWidth: 0,
     overflow: "hidden",
     paddingBlock: "10px",
     paddingInline: "8px",
-    width: "256px",
+    position: "relative",
   },
   top: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   back: {
@@ -442,6 +443,7 @@ export function DocsExplorerSidebar({
   onImport,
   children,
 }: DocsExplorerSidebarProps) {
+  const width = useSidebarWidth("docs");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [scope, setScope] = useState("all");
   const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null);
@@ -488,7 +490,7 @@ export function DocsExplorerSidebar({
   }, [openedPath]);
 
   return (
-    <nav aria-label="Docs explorer" {...stylex.props(styles.nav)}>
+    <nav aria-label="Docs explorer" {...stylex.props(styles.nav)} style={{ width }}>
       <div {...stylex.props(styles.top)}>
         <a
           href={backHref}
@@ -680,6 +682,7 @@ export function DocsExplorerSidebar({
           if (folderTarget !== null) onCreateFolder(folderTarget, name);
         }}
       />
+      <SidebarResizeHandle id="docs" label="Resize docs explorer" />
     </nav>
   );
 }
