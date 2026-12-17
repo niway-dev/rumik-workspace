@@ -821,9 +821,13 @@ function TeamIssuesView({
   const { queuedIds, markQueued } = useQueuedMoves();
   const canWrite = !readOnly && writes !== null;
   const boardOrdering = views === null || views.display.orderBy === "manual" ? "manual" : "sorted";
+  // Rejects whenever the move was not written, so the board puts the card back in its column.
   const moveCard = async (move: BoardMove) => {
     const issue = data.issues.find((row) => row.id === move.item.id);
-    if (issue === undefined) return;
+    if (issue === undefined) {
+      toast.error("This issue is no longer on this board.");
+      throw new Error("The moved issue is not in the rows.");
+    }
     await saveEdit(issue, patchOf(move));
     if (!draftMode) markQueued(issue.id);
   };

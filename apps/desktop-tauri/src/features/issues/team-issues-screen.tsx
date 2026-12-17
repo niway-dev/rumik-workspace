@@ -425,11 +425,15 @@ export function TeamIssuesScreen({
     [projectRows, peekScopeKey],
   );
 
-  const write = async (item: Pick<ItemView, "id" | "unsynced" | "teamId">, patch: IssuePatch) => {
+  /** `false` when nothing was written (no workspace row, or the issue is not on this device). */
+  const write = async (
+    item: Pick<ItemView, "id" | "unsynced" | "teamId">,
+    patch: IssuePatch,
+  ): Promise<boolean> => {
     // Without the workspace row there is no workspace id to send: the server would reject it.
-    if (workspace === null) return;
+    if (workspace === null) return false;
     const existing = await store.getRow("issues", item.id);
-    if (existing === null) return;
+    if (existing === null) return false;
     if (draftMode) {
       if (item.unsynced)
         throw new DraftEditError("This issue is still syncing. Try again shortly.");
@@ -439,7 +443,7 @@ export function TeamIssuesScreen({
         baseRev: existing.rev,
         patch,
       });
-      return;
+      return true;
     }
     const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
     await engine.write({
@@ -448,6 +452,7 @@ export function TeamIssuesScreen({
       scopeKey: existing.scopeKey,
       optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
     });
+    return true;
   };
   /** `false` when the change could not be saved: the peek puts a typed title back then. */
   const change = async (
@@ -481,7 +486,9 @@ export function TeamIssuesScreen({
         autoStart,
         // An edit in draft mode goes to the private draft, not live: starting is not one of them.
         canWrite: workspace !== null && !draftMode,
-        start: (statusId) => write(peekItem, { statusId }),
+        start: async (statusId) => {
+          await write(peekItem, { statusId });
+        },
       });
       setNotice(
         result.startError !== undefined
@@ -730,18 +737,22 @@ export function TeamIssuesScreen({
       })),
     [cards, teamStatuses, rows, leases, queuedIds],
   );
+  // Rejects whenever the move was not written: the board then puts the card back in its column
+  // (it holds a finished drop over the rows until they show it, see `IssueBoard`).
   const moveCard = async (move: BoardMove) => {
     setMoveError(null);
     try {
-      await write(
+      const saved = await write(
         { id: move.item.id, unsynced: move.item.unsynced === true, teamId },
         patchOf(move),
       );
+      if (!saved) throw new Error("The move was not written.");
       if (!draftMode) markQueued(move.item.id);
     } catch (error) {
       setMoveError(
         error instanceof DraftEditError ? error.message : "Could not move the issue. Try again.",
       );
+      throw error;
     }
   };
 

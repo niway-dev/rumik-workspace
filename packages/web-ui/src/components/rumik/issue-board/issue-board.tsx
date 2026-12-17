@@ -82,7 +82,11 @@ export type IssueBoardProps = {
   ordering: "manual" | "sorted";
   /** Why this card cannot move (read-only member, draft create, still syncing), or `null`. */
   moveBlock?: (item: BoardCardItem) => string | null;
-  /** Called once per move, after the lease confirm when the card is leased. */
+  /**
+   * Called once per move, after the lease confirm when the card is leased. It must reject when the
+   * move was not written (the board then puts the card back) and resolve once it was, even if the
+   * rows show it later: the board holds the drop on screen until they do, for at most 5 s.
+   */
   onMove(move: BoardMove): void | Promise<unknown>;
   /** A refusal the app can toast; the board also announces it. */
   onRefuse?: (reason: string) => void;
@@ -279,7 +283,8 @@ export function IssueBoard({
     try {
       await latest.current.onMove(move);
     } catch {
-      // The screen owns the error (toast). The write did not land, so the card goes back.
+      // The screen owns the error message. A rejection means the move was not written (that is
+      // the `onMove` contract), so the card goes back to its column.
       settle(move);
     }
   };
