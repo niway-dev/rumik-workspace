@@ -15,7 +15,7 @@ Layer 8a (the agents server: keys, `/agent/v1` routes, leases, the Agents screen
 `docs/features/agents.md`) and Layer 9a (branch names and the issue-reference parser), and Layer 7 (the docs bank: documents, live
 editing, offline drafts, agent routes and the desktop `.md` mirror; see `docs/features/docs-bank.md`);
 Layer 9b (the GitHub App, pull request links and status rules; see
-`docs/features/github-integration.md`) is shipped too; the Layer 8b `rumik` CLI core (`packages/cli`: config, issues, comments, leases, online docs and the session snapshot; see `docs/features/cli.md`) is built on its stack branch, while the document file checkout and the MCP server, like Layers 5 and 6, remain planned in `docs/specs/2026-12-09-scoped-data-model-design.md` and `docs/specs/2026-12-17-rumik-cli-design.md`.
+`docs/features/github-integration.md`) is shipped too; the Layer 8b `rumik` CLI (`packages/cli`: config, issues, comments, leases, online docs, the session snapshot, the Git-style document checkout and `import linear`; see `docs/features/cli.md`) is built on its stack branches, while the MCP server, like Layers 5 and 6, remains planned in `docs/specs/2026-12-09-scoped-data-model-design.md` and `docs/specs/2026-12-17-rumik-cli-design.md`.
 
 ## Knowledge lives in the hub, not here
 
