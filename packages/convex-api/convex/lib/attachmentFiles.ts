@@ -53,6 +53,20 @@ export function maxBytesFor(type: AttachmentType, store: Store): number {
   return store === "convex" ? CONVEX_VIDEO_MAX_BYTES : MAX_VIDEO_BYTES;
 }
 
+/**
+ * The refusal text for a file over its limit. With no type (the check before the bytes name one)
+ * it states the largest limit of the store.
+ */
+export function tooLargeMessage(type: AttachmentType | undefined, store: Store): string {
+  if (type === undefined) return `A file is at most ${maxUploadBytes(store) / MiB} MB`;
+  const kind = type.startsWith("image/")
+    ? "An image"
+    : type === "application/pdf"
+      ? "A PDF"
+      : "A video";
+  return `${kind} is at most ${maxBytesFor(type, store) / MiB} MB`;
+}
+
 /** The largest file of any type in a store: the check that runs before a byte names the type. */
 export const maxUploadBytes = (store: Store): number =>
   Math.max(...ATTACHMENT_TYPES.map((type) => maxBytesFor(type, store)));

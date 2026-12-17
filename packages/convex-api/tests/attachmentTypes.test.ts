@@ -9,55 +9,9 @@ import {
   maxBytesFor,
   maxUploadBytes,
 } from "../convex/lib/attachmentFiles";
+import { ascii, ebml, ftyp, u32 } from "./fileBytes";
 
 const MiB = 1024 * 1024;
-const ascii = (text: string) => [...new TextEncoder().encode(text)];
-const u32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
-
-/** An ISO-BMFF `ftyp` box followed by `tail` bytes of "file". */
-const ftyp = (major: string, compatible: string[] = [], tail = 32): Uint8Array => {
-  const body = [...ascii("ftyp"), ...ascii(major), ...u32(0), ...compatible.flatMap(ascii)];
-  return Uint8Array.from([...u32(body.length + 4), ...body, ...new Array<number>(tail).fill(0)]);
-};
-
-/** An element: its id bytes, a one-byte size, and the payload. */
-const el = (id: number[], payload: number[]): number[] => [
-  ...id,
-  0x80 | payload.length,
-  ...payload,
-];
-
-/** An EBML header with the given DocType, then a Segment start. */
-const ebml = (docType: string, extra: number[] = []): Uint8Array => {
-  const header = [
-    ...el([0x42, 0x86], [1]), // EBMLVersion
-    ...el([0x42, 0xf7], [1]), // EBMLReadVersion
-    ...el([0x42, 0x82], ascii(docType)), // DocType
-    ...el([0x42, 0x87], [4]), // DocTypeVersion
-    ...extra,
-  ];
-  return Uint8Array.from([
-    0x1a,
-    0x45,
-    0xdf,
-    0xa3,
-    0x80 | header.length,
-    ...header,
-    0x18,
-    0x53,
-    0x80,
-    0x67,
-    0x01,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-  ]);
-};
-
 describe("AC7: the type comes from the bytes", () => {
   it("accepts MP4 by an allowed major or compatible brand", () => {
     expect(detectFileType(ftyp("isom", ["isom", "iso2", "avc1", "mp41"]))).toBe("video/mp4");

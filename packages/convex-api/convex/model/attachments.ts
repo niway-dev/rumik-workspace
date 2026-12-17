@@ -3,9 +3,12 @@ import type { GenericDatabaseReader, GenericDatabaseWriter, StorageWriter } from
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import {
   MAX_ATTACHMENTS_PER_ROOT,
-  MAX_ATTACHMENT_BYTES,
+  cleanFileName,
+  maxBytesFor,
+  maxUploadBytes,
+  tooLargeMessage,
   urlExpiry,
-  type ImageType,
+  type AttachmentType,
 } from "../lib/attachmentFiles";
 import { appError } from "../lib/errors";
 import {
@@ -77,8 +80,10 @@ export async function requireUploadAccess(
 /** What the client declares before it uploads: the server checks it and, on R2, signs it. */
 export type UploadDeclaration = {
   size: number;
-  contentType: ImageType;
+  contentType: AttachmentType;
   sha256?: string | undefined;
+  /** The member's file name; kept on the row `generateUploadUrl` writes (R2). */
+  fileName?: string | undefined;
 };
 
 /** What the client needs to send the bytes; an R2 start also names the `pending` row it created. */
@@ -104,13 +109,14 @@ export async function generateUploadUrl(
   if (!Number.isSafeInteger(input.size) || input.size < 1) {
     throw appError("VALIDATION", "The file is empty", { field: "size", reason: "empty" });
   }
-  if (input.size > MAX_ATTACHMENT_BYTES) {
-    throw appError("VALIDATION", "An image is at most 10 MB", {
+  const store = configuredStore();
+  // The limit is the declared type's, in the store that will hold the file (decision 8's cap).
+  if (input.size > maxBytesFor(input.contentType, store)) {
+    throw appError("VALIDATION", tooLargeMessage(input.contentType, store), {
       field: "size",
       reason: "tooLarge",
     });
   }
-  const store = configuredStore();
   // A missing R2 variable is a configuration error before a token is spent (AC20).
   const storage = fileStorageFor(store);
   if (store === "r2" && (input.sha256 === undefined || !SHA256_BASE64.test(input.sha256))) {
@@ -160,6 +166,7 @@ export async function generateUploadUrl(
     store: "r2",
     key: r2KeyOf(attachmentId),
     contentType: input.contentType,
+    ...nameOf(input.fileName),
     size: input.size,
     sha256,
     uploadedBy: access.actor,
@@ -177,6 +184,12 @@ export async function generateUploadUrl(
   }
   return { ...ticket, attachmentId };
 }
+
+/** The `fileName` field of a row, or nothing when the name cleans to empty. */
+const nameOf = (fileName: string | undefined): { fileName?: string } => {
+  const name = cleanFileName(fileName);
+  return name === undefined ? {} : { fileName: name };
+};
 
 /** The attached rows and the caller's own pending rows of a root, as the guarded reader shows them. */
 async function liveCount(
@@ -209,7 +222,8 @@ export async function checkUpload(
   const file = await ctx.sys.storageFile(input.storageId);
   if (file === null) return { verdict: "missing" };
   if (await ctx.sys.storageReferenced(input.storageId)) return { verdict: "duplicate" };
-  if (file.size > MAX_ATTACHMENT_BYTES) return { verdict: "tooLarge" };
+  // The bytes have not named a type yet: only the largest limit of the store applies here.
+  if (file.size > maxUploadBytes("convex")) return { verdict: "tooLarge" };
   if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
     return { verdict: "full" };
   return { verdict: "ok", size: file.size };
@@ -232,7 +246,7 @@ export async function rejectUpload(
 }
 
 export type CommitResult =
-  | { status: "committed"; attachmentId: string; contentType: ImageType; size: number }
+  | { status: "committed"; attachmentId: string; contentType: AttachmentType; size: number }
   | { status: "refused"; reason: "missing" | "duplicate" | "tooLarge" | "full" };
 
 /**
@@ -243,7 +257,11 @@ export type CommitResult =
 export async function commitUpload(
   ctx: AttachmentWriteCtx,
   access: Access,
-  input: UploadTarget & { storageId: Id<"_storage">; contentType: ImageType },
+  input: UploadTarget & {
+    storageId: Id<"_storage">;
+    contentType: AttachmentType;
+    fileName?: string | undefined;
+  },
 ): Promise<CommitResult> {
   await requireUploadAccess(ctx, access, input);
   const file = await ctx.sys.storageFile(input.storageId);
@@ -256,7 +274,7 @@ export async function commitUpload(
     await ctx.storage.delete(input.storageId);
     return { status: "refused", reason };
   };
-  if (file.size > MAX_ATTACHMENT_BYTES) return await refuse("tooLarge");
+  if (file.size > maxBytesFor(input.contentType, "convex")) return await refuse("tooLarge");
   if ((await liveCount(ctx, input.rootKind, input.rootId)) >= MAX_ATTACHMENTS_PER_ROOT)
     return await refuse("full");
   const attachmentId = newLogicalId();
@@ -268,6 +286,7 @@ export async function commitUpload(
     store: "convex",
     storageId: input.storageId,
     contentType: input.contentType,
+    ...nameOf(input.fileName),
     size: file.size,
     sha256: file.sha256,
     uploadedBy: access.actor,
@@ -342,7 +361,7 @@ export async function rejectR2Upload(
 }
 
 export type R2CommitResult =
-  | { status: "committed"; attachmentId: string; contentType: ImageType; size: number }
+  | { status: "committed"; attachmentId: string; contentType: AttachmentType; size: number }
   | { status: "refused"; reason: "missing" | "duplicate" };
 
 /** Second half of an R2 `finalize`: marks the row verified. It stays `pending` until a body names it. */
@@ -359,7 +378,7 @@ export async function commitR2Upload(
   return {
     status: "committed",
     attachmentId: row.id,
-    contentType: row.contentType as ImageType,
+    contentType: row.contentType as AttachmentType,
     size: row.size,
   };
 }
