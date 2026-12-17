@@ -154,7 +154,10 @@ export function peekLabelChange(
   next: string[],
 ): string[] {
   const listed = new Set(labels.map((label) => label.id));
-  return [...labelIds.filter((id) => !listed.has(id)), ...next];
+  const chosen = new Set(next);
+  // A label created in the picker is in `next` before the list holds it, so it can be both kept
+  // and chosen: keep only the unlisted ids the member did not just choose again.
+  return [...labelIds.filter((id) => !listed.has(id) && !chosen.has(id)), ...next];
 }
 
 /** The project glyph (the hexagon of the design), tinted by the project's colour when it has one. */
