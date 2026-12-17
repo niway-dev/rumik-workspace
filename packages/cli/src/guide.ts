@@ -17,6 +17,9 @@ WORKFLOW on an issue
 
 DOCS     rumik docs list --team CORE | docs get DOC-3 --md | docs create --team CORE --title T --file f.md [--spec-for CORE-11]
          rumik docs update DOC-3 --file f.md | docs publish DOC-3 --team CORE
+LOCAL    rumik docs checkout ./docs --team CORE   real .md files plus .rumik-checkout.json (edit only the .md files)
+         rumik docs status ./docs                 modified | new | deleted | invalid (with the line and construct)
+         rumik docs push ./docs [--dry-run]       one request per file; exit 4 = conflict, nothing overwritten, see .rumik-conflicts/<KEY>/
 
 MARKDOWN (the editor's dialect; anything else is refused with its line number, nothing is sent)
  1. No raw HTML, footnotes or reference-style links/images: write [text](url).

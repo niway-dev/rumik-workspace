@@ -1,6 +1,7 @@
 import { exitCodeFor, type RumikApiError } from "@rumik/agent-sdk";
 import { Opts, parseCommandLine } from "./args";
 import { authCommands } from "./commands/auth";
+import { checkoutCommands } from "./commands/checkout";
 import { docCommands } from "./commands/docs";
 import { issueCommands } from "./commands/issues";
 import { orientationCommands } from "./commands/orientation";
@@ -20,6 +21,7 @@ export const COMMANDS: Command[] = [
   ...issueCommands,
   ...workCommands,
   ...docCommands,
+  ...checkoutCommands,
 ];
 
 /** Runs one `rumik` invocation and returns its exit code. Never throws. */
@@ -135,13 +137,15 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
     return 0;
   }
   const names = command.positionals;
-  if (parsed.positionals.length < names.length) {
+  const variadic = names.at(-1)?.endsWith("...") === true;
+  const required = names.filter((name) => !name.endsWith("?") && !name.endsWith("...")).length;
+  if (parsed.positionals.length < required) {
     throw usageError(
       `Missing <${names[parsed.positionals.length]}>. Usage: rumik ${command.usage}. Example: ${command.example}`,
       { field: names[parsed.positionals.length] ?? "argument" },
     );
   }
-  if (parsed.positionals.length > names.length) {
+  if (!variadic && parsed.positionals.length > names.length) {
     throw usageError(
       `Unexpected argument "${parsed.positionals[names.length]}". Usage: rumik ${command.usage}.`,
     );
