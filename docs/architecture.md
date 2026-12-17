@@ -6,7 +6,7 @@
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
 > Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
 > shipped too; Layer 9b (the GitHub App, see [github-integration](features/github-integration.md)) is
-> shipped; Layers 5 and 6 and 8b remain planned.
+> shipped; the typed `@rumik/agent-sdk` client of Layer 8b is built, while the CLI and MCP server on top of it, and Layers 5 and 6, remain planned.
 
 ## Invariants
 
@@ -21,7 +21,7 @@ Rules that hold on this branch today.
   letting `infra-*` call use cases. _Reopen when:_ never (it keeps the sync engine and use cases
   shared by the web app, the desktop app and any future adapter).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
-  `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
+  `apps/*` and the Convex functions; the `@rumik/agent-sdk` client is part of it; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
   MIT code never imports commercial code. Convex's self-hosted backend has its own license
   (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
@@ -75,7 +75,7 @@ Rules that hold on this branch today.
   authenticated by a single-use 15-minute `state` that only holds a hash, which verify GitHub's
   answer and park it on that state: only the guarded, member-only `github:confirmFlow` of the user
   the state was minted for commits anything).
-  _Not built yet:_ layer 8b (the CLI and MCP server) and the playbook and skill approval gates the
+  _Not built yet:_ the CLI and MCP server of layer 8b (their shared client, `@rumik/agent-sdk`, is built) and the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
 
@@ -88,7 +88,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round
   trip and file-edit classifier (layer 1) and the desktop file mirror (layer 7.6, `syncMirror`).
-  _Not built yet:_ layer 8b (CLI and MCP, and `rumik docs checkout`). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
+  _Built:_ the SDK both will call (`@rumik/agent-sdk`). _Not built yet:_ layer 8b's CLI and MCP, and `rumik docs checkout` (design: `docs/specs/2026-12-17-rumik-cli-design.md`). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.

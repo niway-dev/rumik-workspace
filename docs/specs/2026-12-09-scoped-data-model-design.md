@@ -76,7 +76,7 @@ Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are
 | 7a  | Shipped | Docs bank in Convex: docs, folders, grants, live OT, offline drafts, agent routes, publish, `specDocId`, UI; see [docs-bank](../features/docs-bank.md)                                                                                                                       | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
 | 7b  | Shipped | Desktop `.md` mirror (`mirror_manifest`, replica step 4); `rumik docs checkout` stays with 8b, see [docs-bank](../features/docs-bank.md)                                                                                                                                     | AC11                | 🔴 High   | 7a         |
 | 8a  | Shipped | Agents server: see [agents](../features/agents.md)                                                                                                                                                                                                                           | AC12, AC13          | 🟡 Medium | 3a         |
-| 8b  | Planned | CLI (`rumik`) and MCP server over the 8a transport (`issue start`, `list`/`get`/`create`, `draft`, `lease`)                                                                                                                                                                  | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
+| 8b  | Partly  | Typed client `@rumik/agent-sdk` and `issues.activity` (built); `rumik` CLI (Git-style docs checkout, issue sessions, Linear import) and `@rumik/mcp` over the 8a transport: [Layer 8b spec](2026-12-17-rumik-cli-design.md)                                                  | AC12, AC13, AC24    | 🟡 Medium | 8a, 9a     |
 | 9a  | Shipped | Branch name generator (`formatBranchName`) + PR key parser (`extractIssueReferences`) in `@rumik/domain`, workspace template, UI copy action, PR #36                                                                                                                         | AC24, AC25          | 🟢 Low    | 3b         |
 | 9b  | Shipped | Read-only GitHub App (env vars or an operator-gated manifest setup in Web Settings), verified OAuth `externalIdentities`, webhook inbox, `pullRequestLinks`, glob status rules, Settings and Issue Peek screens; see [github-integration](../features/github-integration.md) | AC15–AC18, AC25     | 🟡 Medium | 4, 9a      |
 
@@ -504,7 +504,7 @@ deliveries:
 - **7b (Desktop `.md` mirror + CLI checkout):** add SQLite migration v2 (`mirror_manifest` and doc
   FTS). Keep the Rust/TS boundary explicit: Rust handles filesystem watching, path/symlink checks
   and content hashing, while TypeScript (`@rumik/markdown`) handles ProseMirror ↔ Markdown parsing,
-  serialization and edit classification. Add `rumik docs checkout` once CLI (8b) is available.
+  serialization and edit classification. Add `rumik docs checkout` once CLI (8b) is available (designed in the [Layer 8b spec](2026-12-17-rumik-cli-design.md)).
 
 ## 7. Agents
 
@@ -531,8 +531,11 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
 - **Start issue (8a):** a single `startIssue` mutation assigns/claims the issue, moves it forward to
   the team's first `started` status when currently `backlog`/`unstarted`, and returns the canonical
   branch name computed with `@rumik/domain`.
-- **CLI and MCP (8b):** a thin `rumik` CLI and MCP server built over `@rumik/domain` and the 8a
-  transport (`rumik issue start RMK-12`, `issue list/get/create`, `draft`, `lease`).
+- **CLI and MCP (8b):** a thin `rumik` CLI and MCP server over one typed client, `@rumik/agent-sdk`
+  (built), which calls the 8a transport. Documents use a Git-style checkout of `.md` files; issues,
+  leases and comments are commands with a working-session snapshot; `rumik import linear` goes
+  through the same API. The full design, decisions and open questions are in the
+  [Layer 8b spec](2026-12-17-rumik-cli-design.md); the CLI and MCP packages are not built yet.
 - An agent that must outlive any one person is a service account. That is not modeled here.
 
 ## 8. Sprints and the calendar
@@ -760,7 +763,8 @@ As of `9378d44` (2026-12-11), Layers 0 to 3b and the Layer 1 spikes are shipped 
   (branch names and the PR key parser, PR #36) and the sync-schema upgrade guard (PR #38).
 - **Shipped since (continued):** Layer 9b (the GitHub App, links, rules and screens, see
   [github-integration](../features/github-integration.md)).
-- **Not built yet:** Layers 5, 6 and 8b (saved views and Today, sprints, CLI/MCP). The docs bank and the mirror (7a, 7b) are described in [docs-bank](../features/docs-bank.md).
+- **Shipped since (continued):** the 8b base, `issues.activity` and `@rumik/agent-sdk` (see the [Layer 8b spec](2026-12-17-rumik-cli-design.md)).
+- **Not built yet:** Layers 5 and 6 (saved views and Today, sprints) and the CLI and MCP packages of 8b. The docs bank and the mirror (7a, 7b) are described in [docs-bank](../features/docs-bank.md).
 
 ## 12. Recorded decisions this design touches
 
