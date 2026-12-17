@@ -59,6 +59,13 @@ export type {
   NavTeamInput,
   WorkspaceNavInput,
 } from "./components/rumik/workspace-nav";
+export { SidebarResizeHandle } from "./components/rumik/sidebar-resize-handle";
+export {
+  SIDEBAR_LIMITS,
+  clampSidebarWidth,
+  useSidebarWidth,
+} from "./lib/sidebar-width-preferences";
+export type { SidebarId } from "./lib/sidebar-width-preferences";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
