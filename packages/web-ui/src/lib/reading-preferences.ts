@@ -66,11 +66,10 @@ function write(next: ReadingPreferences): void {
   emit();
 }
 
-export const setReadingSize = (size: ReadingSize): void =>
-  write({ ...getReadingPreferences(), size });
+// Merge over storage, not the cache: another window may have changed the other field.
+export const setReadingSize = (size: ReadingSize): void => write({ ...read(), size });
 
-export const setReadingFont = (font: ReadingFont): void =>
-  write({ ...getReadingPreferences(), font });
+export const setReadingFont = (font: ReadingFont): void => write({ ...read(), font });
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -81,6 +80,8 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
     window.removeEventListener("storage", onStorage);
+    // With no listener left, storage events go unseen, so the cache could go stale.
+    if (listeners.size === 0) cache = null;
   };
 }
 

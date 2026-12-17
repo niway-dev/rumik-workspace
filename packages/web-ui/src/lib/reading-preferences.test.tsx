@@ -55,4 +55,23 @@ describe("reading preferences", () => {
     });
     expect(screen.getByTestId("probe")).toHaveTextContent("large/serif");
   });
+
+  it("rereads storage after the last reader unmounts, and keeps another window's field on write", () => {
+    function Probe() {
+      const { size, font } = useReadingPreferences();
+      return <p data-testid="probe">{`${size}/${font}`}</p>;
+    }
+    const first = render(<Probe />);
+    expect(screen.getByTestId("probe")).toHaveTextContent("default/sans");
+    first.unmount();
+    // Another window stores a choice while nothing here listens.
+    localStorage.setItem(READING_STORAGE_KEY, JSON.stringify({ size: "large", font: "sans" }));
+    render(<Probe />);
+    expect(screen.getByTestId("probe")).toHaveTextContent("large/sans");
+    act(() => setReadingFont("serif"));
+    expect(JSON.parse(localStorage.getItem(READING_STORAGE_KEY) ?? "null")).toEqual({
+      size: "large",
+      font: "serif",
+    });
+  });
 });
