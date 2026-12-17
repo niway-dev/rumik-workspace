@@ -139,12 +139,16 @@ export async function generateUploadUrl(
     );
   }
   if (store === "convex") {
-    return await storage.createUpload(ctx, {
+    const ticket = await storage.createUpload(ctx, {
       attachmentId: "",
       contentType: input.contentType,
       size: input.size,
       sha256: input.sha256 ?? "",
     });
+    if (ticket.store !== "convex") {
+      throw appError("INTERNAL", "The Convex store returned a ticket of another kind");
+    }
+    return ticket;
   }
   const attachmentId = newLogicalId();
   const sha256 = input.sha256 as string;
@@ -168,6 +172,9 @@ export async function generateUploadUrl(
     size: input.size,
     sha256,
   });
+  if (ticket.store !== "r2") {
+    throw appError("INTERNAL", "The R2 store returned a ticket of another kind");
+  }
   return { ...ticket, attachmentId };
 }
 
