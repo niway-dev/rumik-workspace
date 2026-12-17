@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
@@ -234,6 +234,44 @@ describe("sign-in screen: Continue with Google", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("This email already has an account");
     expect(screen.queryByText(/Finish signing in in your browser/)).not.toBeInTheDocument();
+  });
+
+  it("finishes the sign-in from a pasted link once the browser is open, for a build the browser cannot open", async () => {
+    const completeSignInFromLink = vi.fn(async (_raw: string) => {});
+    const api = {
+      activeServerId: "personal",
+      googleFailure: null,
+      clearGoogleFailure: vi.fn(),
+      completeSignInFromLink,
+    } as unknown as ServersApi;
+    const user = userEvent.setup();
+    render(
+      <ServersContext.Provider value={api}>
+        <SignInScreen
+          authClient={{ signIn: emailOnly }}
+          webUrl="https://web.example"
+          onSignedIn={vi.fn()}
+          onGoogleSignIn={async () => {}}
+        />
+      </ServersContext.Provider>,
+    );
+    expect(
+      screen.queryByRole("form", { name: "Finish with a pasted link" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    const form = await screen.findByRole("form", { name: "Finish with a pasted link" });
+    const finish = within(form).getByRole("button", { name: "Finish sign-in" });
+    expect(finish).toBeDisabled();
+
+    const link = "rumik://auth/callback?profile=personal&state=s&ott=o";
+    await user.type(within(form).getByRole("textbox", { name: /Rumik did not open/ }), link);
+    await user.click(finish);
+
+    expect(completeSignInFromLink).toHaveBeenCalledWith(link);
+    await waitFor(() =>
+      expect(within(form).getByRole("textbox", { name: /Rumik did not open/ })).toHaveValue(""),
+    );
   });
 
   it("does not show a failure that belongs to another server", () => {

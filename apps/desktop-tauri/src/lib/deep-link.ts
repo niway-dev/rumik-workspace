@@ -1,4 +1,4 @@
-import { getSetCookie } from "@convex-dev/better-auth/client/plugins";
+import { getCookie, getSetCookie } from "@convex-dev/better-auth/client/plugins";
 import { OAUTH_ERROR_CODE_PATTERN, signInErrorMessage } from "./oauth-errors";
 import { assertValidServerProfileId, type ServerProfile } from "./server-profile";
 
@@ -328,10 +328,18 @@ export async function completeAuthCallback({
 
   try {
     session.allowWrites();
+    const cookieKey = `${session.storagePrefix}_cookie`;
     const base = profile.convexSiteUrl.replace(/\/+$/, "");
     const response = await fetchImpl(`${base}/api/auth/cross-domain/one-time-token/verify`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // `Better-Auth-Cookie` (empty when signed out) is what makes the cross-domain plugin return
+      // the session as `Set-Better-Auth-Cookie`. Without it the session comes back only as
+      // `Set-Cookie`, which a browser never lets script read: the exchange succeeds on the server
+      // and the app still gets no session. The official cross-domain client always sends it.
+      headers: {
+        "content-type": "application/json",
+        "Better-Auth-Cookie": getCookie(session.storage.getItem(cookieKey) ?? "{}"),
+      },
       credentials: "omit",
       body: JSON.stringify({ token: link.ott }),
     });
@@ -339,7 +347,6 @@ export async function completeAuthCallback({
     const setCookie = response.headers.get("set-better-auth-cookie");
     if (!setCookie) throw new Error("The server did not return a session.");
 
-    const cookieKey = `${session.storagePrefix}_cookie`;
     await session.storage.setItem(
       cookieKey,
       getSetCookie(setCookie, session.storage.getItem(cookieKey) ?? undefined),

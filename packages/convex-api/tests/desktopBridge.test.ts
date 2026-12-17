@@ -7,9 +7,20 @@ const OTT = "Zx3_k-9.Tt~1";
 
 const bridge = (query: string) => newTest().fetch(`/auth/desktop/callback?${query}`);
 
+const unescapeAttr = (value: string) => value.replaceAll("&amp;", "&");
+
 /** The `rumik://` link the page hands off to, read from its fallback anchor. */
 function handoffLink(html: string): string | null {
-  return /<a id="open" href="([^"]*)"/.exec(html)?.[1] ?? null;
+  const href = /<a id="open" href="([^"]*)"/.exec(html)?.[1];
+  return href === undefined ? null : unescapeAttr(href);
+}
+
+/** The link the page offers to copy, for a browser that could not open the app. */
+function copyableLink(html: string): string | null {
+  const value = /<input id="link" readonly aria-label="Sign-in link" value="([^"]*)"/.exec(
+    html,
+  )?.[1];
+  return value === undefined ? null : unescapeAttr(value);
 }
 
 describe("GET /auth/desktop/callback", () => {
@@ -24,6 +35,17 @@ describe("GET /auth/desktop/callback", () => {
     expect(html).toContain("Opening Rumik");
     expect(html).toContain("You can close this tab");
     expect(html).toContain("Open Rumik");
+  });
+
+  it("offers the same link to copy, for a browser that cannot open the app", async () => {
+    const res = await bridge(`profile=personal&state=${STATE}&ott=${OTT}`);
+    const html = await res.text();
+    expect(copyableLink(html)).toBe(
+      `rumik://auth/callback?profile=personal&state=${STATE}&ott=${OTT}`,
+    );
+    expect(html).toContain("paste it on the Rumik sign-in screen");
+    // Escaped in the attributes, so no `&name` can read as a character reference.
+    expect(html).not.toMatch(/(href|value)="[^"]*&(?!amp;)/);
   });
 
   it("hands a failure code to the app", async () => {

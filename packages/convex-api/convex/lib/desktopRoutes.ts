@@ -64,7 +64,7 @@ function nonce(): string {
 }
 
 const PAGE_STYLE =
-  "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;color:#1a1a1a;background:#fafafa}main{padding:24px}a{color:#2b59ff}";
+  "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;color:#1a1a1a;background:#fafafa}main{padding:24px;max-width:560px}a{color:#2b59ff}.fallback{margin-top:32px;font-size:14px;color:#555}.row{display:flex;gap:8px}input{flex:1;min-width:0;font:13px ui-monospace,monospace;padding:6px 8px;border:1px solid #ccc;border-radius:6px;background:#fff}button{font:inherit;padding:6px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer}";
 
 const SECURITY_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
@@ -73,13 +73,25 @@ const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-/** The page that hands off to the app. `link` has passed `buildDesktopCallbackLink`. */
+/**
+ * The page that hands off to the app. `link` has passed `buildDesktopCallbackLink`, so it holds
+ * only URL-safe characters; its `&` separators are escaped for the HTML attributes.
+ *
+ * It also shows the link with a Copy button: when no installed app owns `rumik://` (a `tauri dev`
+ * build on macOS, where the OS routes custom schemes only to bundled apps), the browser drops the
+ * redirect without a word, and the member pastes the link into the sign-in screen instead. The
+ * link was already in this page's HTML (the anchor), and its token is single use and expires in
+ * 3 minutes; the app still checks its `state` nonce.
+ */
 export function handoffPage(link: string): Response {
   const n = nonce();
+  const attr = link.replaceAll("&", "&amp;");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Opening Rumik…</title><style nonce="${n}">${PAGE_STYLE}</style></head>
-<body><main><h1>Opening Rumik…</h1><p>You can close this tab.</p><p><a id="open" href="${link}">Open Rumik</a></p></main>
-<script nonce="${n}">history.replaceState(null,"",location.pathname);location.replace(${JSON.stringify(link)});</script></body></html>`;
+<body><main><h1>Opening Rumik…</h1><p>You can close this tab.</p><p><a id="open" href="${attr}">Open Rumik</a></p>
+<section class="fallback"><p>Rumik did not open? Copy this link and paste it on the Rumik sign-in screen.</p>
+<div class="row"><input id="link" readonly aria-label="Sign-in link" value="${attr}"><button id="copy" type="button">Copy</button></div></section></main>
+<script nonce="${n}">history.replaceState(null,"",location.pathname);var f=document.getElementById("link"),b=document.getElementById("copy");f.addEventListener("focus",function(){f.select()});b.addEventListener("click",function(){f.select();(navigator.clipboard?navigator.clipboard.writeText(f.value):Promise.reject()).then(function(){b.textContent="Copied"},function(){document.execCommand("copy");b.textContent="Copied"})});location.replace(${JSON.stringify(link)});</script></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {

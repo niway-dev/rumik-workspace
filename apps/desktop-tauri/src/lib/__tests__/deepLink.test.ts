@@ -203,12 +203,16 @@ describe("completeAuthCallback", () => {
     };
     const pending = createPendingOAuthStore();
     const profile = { id: "personal", convexSiteUrl: "https://personal.convex.site/" };
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
+    // Like the server: the cross-domain plugin turns the session's `Set-Cookie` (which a browser
+    // never shows to script) into `Set-Better-Auth-Cookie` only for a request that carries a
+    // `Better-Auth-Cookie` header, even an empty one.
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const marked = new Headers(init?.headers).has("better-auth-cookie");
       return new Response("{}", {
         status: 200,
-        headers: {
-          "set-better-auth-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/",
-        },
+        headers: marked
+          ? { "set-better-auth-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/" }
+          : { "set-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/" },
       });
     });
     return { persistence, store, session, pending, profile, fetchImpl };
@@ -235,6 +239,8 @@ describe("completeAuthCallback", () => {
     expect(url).toBe("https://personal.convex.site/api/auth/cross-domain/one-time-token/verify");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({ token: "ott-1" });
+    // Signed out, so the header is there but empty, as the official cross-domain client sends it.
+    expect(new Headers(init?.headers).get("better-auth-cookie")).toBe("");
     expect(persistence.entries.get("personal")).toContain("tok-123");
     expect(store.getSnapshot().sealed).toBe(false);
     expect(stored).toHaveBeenCalledTimes(1);

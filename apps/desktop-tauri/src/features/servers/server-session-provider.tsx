@@ -265,6 +265,18 @@ export function ServerSessionProvider({
           openExternal,
         });
       },
+      completeSignInFromLink: async (raw: string) => {
+        const parsed = parseDeepLink(raw.trim());
+        if (
+          parsed.ok &&
+          parsed.link.kind !== "auth-callback" &&
+          parsed.link.kind !== "auth-error"
+        ) {
+          setNotice("That is not a sign-in link. Copy the link the browser page shows.");
+          return;
+        }
+        await handleDeepLink(raw.trim());
+      },
       signInSignal,
       googleFailure,
       clearGoogleFailure: () => setGoogleFailure(null),
@@ -278,6 +290,7 @@ export function ServerSessionProvider({
       current,
       pending,
       openExternal,
+      handleDeepLink,
       signInSignal,
       googleFailure,
       pendingInvite,
