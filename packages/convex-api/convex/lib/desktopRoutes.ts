@@ -57,6 +57,30 @@ export function buildDesktopCallbackLink(params: URLSearchParams): string | null
   return `${APP_CALLBACK}?profile=${profile}&state=${state}&error=${error}`;
 }
 
+/** The app's one-shot listener asks for an unprivileged port; the OS hands out such ports. */
+const PORT_PATTERN = /^[1-9][0-9]{3,4}$/;
+
+/**
+ * Where the page sends the browser: `link` (always the `rumik://auth/callback` link, also the one
+ * offered to copy) and `target`, which is `link` itself, or the app's loopback listener
+ * `http://127.0.0.1:<port>/callback?…` when the desktop named one with `port` (RFC 8252 §7.3).
+ * The loopback host and path are fixed and only the validated port varies, so the page is still
+ * not an open redirect. `null` when the request is not valid, including a malformed `port`.
+ */
+export function buildDesktopReturn(
+  params: URLSearchParams,
+): { link: string; target: string } | null {
+  const link = buildDesktopCallbackLink(params);
+  if (link === null) return null;
+  if (!params.has("port")) return { link, target: link };
+  const port = single(params, "port");
+  if (port === null || !PORT_PATTERN.test(port)) return null;
+  const value = Number(port);
+  if (value < 1024 || value > 65535) return null;
+  const query = link.slice(APP_CALLBACK.length); // `?profile=…&state=…&ott=…` (or `&error=…`)
+  return { link, target: `http://127.0.0.1:${value}/callback${query}` };
+}
+
 function nonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -74,8 +98,9 @@ const SECURITY_HEADERS = {
 };
 
 /**
- * The page that hands off to the app. `link` has passed `buildDesktopCallbackLink`, so it holds
- * only URL-safe characters; its `&` separators are escaped for the HTML attributes.
+ * The page that hands off to the app. `link` and `target` come from `buildDesktopReturn`, so they
+ * hold only URL-safe characters; their `&` separators are escaped for the HTML attributes. The
+ * page navigates to `target` (the app's loopback listener, or `link`) and offers `link` to copy.
  *
  * It also shows the link with a Copy button: when no installed app owns `rumik://` (a `tauri dev`
  * build on macOS, where the OS routes custom schemes only to bundled apps), the browser drops the
@@ -83,15 +108,16 @@ const SECURITY_HEADERS = {
  * link was already in this page's HTML (the anchor), and its token is single use and expires in
  * 3 minutes; the app still checks its `state` nonce.
  */
-export function handoffPage(link: string): Response {
+export function handoffPage(link: string, target: string = link): Response {
   const n = nonce();
   const attr = link.replaceAll("&", "&amp;");
+  const targetAttr = target.replaceAll("&", "&amp;");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Opening Rumik…</title><style nonce="${n}">${PAGE_STYLE}</style></head>
-<body><main><h1>Opening Rumik…</h1><p>You can close this tab.</p><p><a id="open" href="${attr}">Open Rumik</a></p>
+<body><main><h1>Opening Rumik…</h1><p>You can close this tab.</p><p><a id="open" href="${targetAttr}">Open Rumik</a></p>
 <section class="fallback"><p>Rumik did not open? Copy this link and paste it on the Rumik sign-in screen.</p>
 <div class="row"><input id="link" readonly aria-label="Sign-in link" value="${attr}"><button id="copy" type="button">Copy</button></div></section></main>
-<script nonce="${n}">history.replaceState(null,"",location.pathname);var f=document.getElementById("link"),b=document.getElementById("copy");f.addEventListener("focus",function(){f.select()});b.addEventListener("click",function(){f.select();(navigator.clipboard?navigator.clipboard.writeText(f.value):Promise.reject()).then(function(){b.textContent="Copied"},function(){document.execCommand("copy");b.textContent="Copied"})});location.replace(${JSON.stringify(link)});</script></body></html>`;
+<script nonce="${n}">history.replaceState(null,"",location.pathname);var f=document.getElementById("link"),b=document.getElementById("copy");f.addEventListener("focus",function(){f.select()});b.addEventListener("click",function(){f.select();(navigator.clipboard?navigator.clipboard.writeText(f.value):Promise.reject()).then(function(){b.textContent="Copied"},function(){document.execCommand("copy");b.textContent="Copied"})});location.replace(${JSON.stringify(target)});</script></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {
@@ -113,21 +139,22 @@ export function invalidLinkPage(): Response {
 }
 
 /**
- * `GET /auth/desktop/callback?profile=<id>&state=<nonce>&ott=<token>` (or `&error=<code>`).
+ * `GET /auth/desktop/callback?profile=<id>&state=<nonce>&ott=<token>` (or `&error=<code>`), with
+ * an optional `&port=<n>` naming the app's loopback listener.
  *
  * Why this exists: Better Auth's cross-domain plugin issues the one-time token only when the
  * redirect target is an exact `http(s)` entry of `trustedOrigins`, never a custom scheme. The
  * desktop therefore names this route (this deployment's own, trusted origin) as `callbackURL`, and
- * the page relays the token to the app over `rumik://auth/callback`. The app checks its `state`
- * nonce before it exchanges the token.
+ * the page relays the token to the app: to its loopback listener when `port` is given, otherwise
+ * over `rumik://auth/callback`. The app checks its `state` nonce before it exchanges the token.
  */
 export function desktopAuthRoute(http: HttpRouter, def: DesktopAuthRouteDef): void {
   http.route({
     path: def.path,
     method: def.method,
     handler: httpAction(async (_ctx, request) => {
-      const link = buildDesktopCallbackLink(new URL(request.url).searchParams);
-      return link === null ? invalidLinkPage() : handoffPage(link);
+      const result = buildDesktopReturn(new URL(request.url).searchParams);
+      return result === null ? invalidLinkPage() : handoffPage(result.link, result.target);
     }),
   });
 }

@@ -48,6 +48,28 @@ describe("GET /auth/desktop/callback", () => {
     expect(html).not.toMatch(/(href|value)="[^"]*&(?!amp;)/);
   });
 
+  it("returns the browser to the app's loopback listener when the desktop names a port", async () => {
+    const res = await bridge(`profile=personal&state=${STATE}&ott=${OTT}&port=51234`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const target = `http://127.0.0.1:51234/callback?profile=personal&state=${STATE}&ott=${OTT}`;
+    expect(handoffLink(html)).toBe(target);
+    expect(html).toContain(`location.replace(${JSON.stringify(target)})`);
+    // The pasteable rumik:// link stays available, without the port.
+    expect(copyableLink(html)).toBe(
+      `rumik://auth/callback?profile=personal&state=${STATE}&ott=${OTT}`,
+    );
+  });
+
+  it("refuses a port that is not a single unprivileged number", async () => {
+    for (const port of ["80", "0", "65536", "99999", "5000x", "1e4", "-1", ""]) {
+      const res = await bridge(`profile=personal&state=${STATE}&ott=${OTT}&port=${port}`);
+      expect(res.status, port).toBe(400);
+    }
+    const twice = await bridge(`profile=personal&state=${STATE}&ott=${OTT}&port=5000&port=5001`);
+    expect(twice.status).toBe(400);
+  });
+
   it("hands a failure code to the app", async () => {
     const res = await bridge(`profile=personal&state=${STATE}&error=account_not_linked`);
     expect(res.status).toBe(200);

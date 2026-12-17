@@ -132,6 +132,7 @@ function setup(profiles: ServerProfile[] = [personal, company]) {
   });
   const links = fakeDeepLinks();
   const openExternal = vi.fn(async (_url: string) => undefined);
+  const startLoopback = vi.fn(async () => 50123);
   const pending = createPendingOAuthStore();
   const fetchImpl = vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>
@@ -146,6 +147,7 @@ function setup(profiles: ServerProfile[] = [personal, company]) {
       manager={manager}
       pending={pending}
       openExternal={openExternal}
+      startLoopback={startLoopback}
       deepLinkSource={links.source}
       fetchImpl={fetchImpl as unknown as typeof fetch}
     >
@@ -269,6 +271,8 @@ describe("browser sign-in callback", () => {
     await waitFor(() => expect(openExternal).toHaveBeenCalledTimes(1));
     const callbackUrl = new URL(social.mock.calls[0]![0].callbackURL);
     expect(callbackUrl.searchParams.get("profile")).toBe("personal");
+    // The bridge returns the browser to this window's own loopback listener.
+    expect(callbackUrl.searchParams.get("port")).toBe("50123");
     const state = callbackUrl.searchParams.get("state")!;
 
     await links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${state}`);

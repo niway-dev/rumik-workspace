@@ -227,6 +227,88 @@ impl SecretBackend for KeyringBackend {
     }
 }
 
+/// Development-only backend: one JSON file under the app data folder, readable only by the user.
+///
+/// Debug builds (`tauri dev`) use it instead of the OS keychain. On macOS a keychain item is bound
+/// to the code signature of the binary that wrote it, and every dev rebuild is a new, unsigned
+/// binary, so the keychain asked for the login password on each launch. Release builds never
+/// compile this type: they keep the keychain.
+#[cfg(any(debug_assertions, test))]
+pub struct DevFileBackend {
+    path: std::path::PathBuf,
+    lock: std::sync::Mutex<()>,
+}
+
+#[cfg(any(debug_assertions, test))]
+impl DevFileBackend {
+    pub fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            path,
+            lock: std::sync::Mutex::new(()),
+        }
+    }
+
+    fn key(service: &str, account: &str) -> String {
+        format!("{service}/{account}")
+    }
+
+    fn read(&self) -> Result<std::collections::BTreeMap<String, String>, AuthSessionError> {
+        match std::fs::read_to_string(&self.path) {
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|e| AuthSessionError::Backend(format!("dev session file: {e}"))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(error) => Err(AuthSessionError::Backend(error.to_string())),
+        }
+    }
+
+    fn write(
+        &self,
+        map: &std::collections::BTreeMap<String, String>,
+    ) -> Result<(), AuthSessionError> {
+        let backend = |e: std::io::Error| AuthSessionError::Backend(e.to_string());
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(backend)?;
+        }
+        let text = serde_json::to_string_pretty(map)
+            .map_err(|e| AuthSessionError::Backend(e.to_string()))?;
+        let temp = self.path.with_extension("json.tmp");
+        {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.open(&temp).map_err(backend)?;
+            std::io::Write::write_all(&mut file, text.as_bytes()).map_err(backend)?;
+            file.sync_all().map_err(backend)?;
+        }
+        std::fs::rename(&temp, &self.path).map_err(backend)
+    }
+}
+
+#[cfg(any(debug_assertions, test))]
+impl SecretBackend for DevFileBackend {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, AuthSessionError> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(self.read()?.get(&Self::key(service, account)).cloned())
+    }
+
+    fn set(&self, service: &str, account: &str, value: &str) -> Result<(), AuthSessionError> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.read()?;
+        map.insert(Self::key(service, account), value.to_string());
+        self.write(&map)
+    }
+
+    fn delete(&self, service: &str, account: &str) -> Result<(), AuthSessionError> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.read()?;
+        if map.remove(&Self::key(service, account)).is_some() {
+            self.write(&map)?;
+        }
+        Ok(())
+    }
+}
+
 /// Managed Tauri state for per-profile auth session persistence.
 #[derive(Clone)]
 pub struct AuthSessionStore {
@@ -235,8 +317,15 @@ pub struct AuthSessionStore {
 }
 
 impl AuthSessionStore {
+    #[cfg_attr(debug_assertions, allow(dead_code))]
     pub fn os_keyring() -> Self {
         Self::with_backend(SERVICE_NAME, Arc::new(KeyringBackend))
+    }
+
+    /// Debug builds only: sessions in a user-only JSON file (see [`DevFileBackend`]).
+    #[cfg(debug_assertions)]
+    pub fn dev_file(path: std::path::PathBuf) -> Self {
+        Self::with_backend(SERVICE_NAME, Arc::new(DevFileBackend::new(path)))
     }
 
     pub fn with_backend(service: impl Into<String>, backend: Arc<dyn SecretBackend>) -> Self {
@@ -934,5 +1023,43 @@ mod tests {
         assert!(store.clear("default").is_err());
         assert!(has_key(&backend.0, "rumik.auth.default"));
         assert!(has_key(&backend.0, "rumik.auth.default:a:2"));
+    }
+
+    #[test]
+    fn dev_file_backend_round_trips_a_chunked_session_through_a_private_file() {
+        let dir = std::env::temp_dir().join(format!("rumik-dev-auth-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("auth-sessions.dev.json");
+        let store = AuthSessionStore::with_backend(
+            SERVICE_NAME,
+            Arc::new(DevFileBackend::new(path.clone())),
+        );
+        assert_eq!(store.get("default").unwrap(), None);
+
+        let session = "s".repeat(2500);
+        store.set("default", &session).unwrap();
+        store.set("work", "w").unwrap();
+
+        // A new backend over the same file sees the sessions: they survive a restart.
+        let reopened = AuthSessionStore::with_backend(
+            SERVICE_NAME,
+            Arc::new(DevFileBackend::new(path.clone())),
+        );
+        assert_eq!(
+            reopened.get("default").unwrap().as_deref(),
+            Some(session.as_str())
+        );
+        assert_eq!(reopened.get("work").unwrap().as_deref(), Some("w"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        reopened.clear("default").unwrap();
+        assert_eq!(store.get("default").unwrap(), None);
+        assert_eq!(store.get("work").unwrap().as_deref(), Some("w"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -380,6 +380,18 @@ describe("buildAuthCallbackUrl", () => {
   it("refuses an invalid profile id", () => {
     expect(() => buildAuthCallbackUrl({ ...PERSONAL, id: "Bad Id" }, "s")).toThrow();
   });
+
+  it("names the app's loopback listener port for the bridge", () => {
+    expect(buildAuthCallbackUrl(PERSONAL, "abc123", 51234)).toBe(
+      "https://personal.convex.site/auth/desktop/callback?profile=personal&state=abc123&port=51234",
+    );
+  });
+
+  it("refuses a port outside the unprivileged range", () => {
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 80)).toThrow();
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 65536)).toThrow();
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 5000.5)).toThrow();
+  });
 });
 
 describe("startGoogleSignIn", () => {
@@ -435,6 +447,45 @@ describe("startGoogleSignIn", () => {
       openExternal: async () => undefined,
     });
     expect(returned).toBe(url);
+  });
+
+  it("asks the bridge to return to the loopback listener when one starts", async () => {
+    const social = vi.fn(async (_input: { callbackURL: string; errorCallbackURL: string }) => ({
+      data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=3" },
+      error: null,
+    }));
+    await startGoogleSignIn({
+      profile: PERSONAL,
+      authClient: { signIn: { social } },
+      pending: createPendingOAuthStore(),
+      openExternal: async () => undefined,
+      startLoopback: async () => 49152,
+    });
+    const input = social.mock.calls[0]![0];
+    expect(new URL(input.callbackURL).searchParams.get("port")).toBe("49152");
+    expect(input.errorCallbackURL).toBe(input.callbackURL);
+  });
+
+  it("falls back to rumik:// when the loopback listener cannot start", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const social = vi.fn(async (_input: { callbackURL: string; errorCallbackURL: string }) => ({
+      data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=4" },
+      error: null,
+    }));
+    const openExternal = vi.fn(async (_url: string) => undefined);
+    await startGoogleSignIn({
+      profile: PERSONAL,
+      authClient: { signIn: { social } },
+      pending: createPendingOAuthStore(),
+      openExternal,
+      startLoopback: async () => {
+        throw new Error("address in use");
+      },
+    });
+    expect(new URL(social.mock.calls[0]![0].callbackURL).searchParams.has("port")).toBe(false);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("fails without opening the browser when the server gives no URL", async () => {
