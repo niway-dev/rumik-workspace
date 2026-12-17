@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { NewFolderDialog } from "./new-folder-dialog";
+import { scopeCopy } from "../../../lib/scope-copy";
 
 const styles = stylex.create({
   nav: {
@@ -282,10 +283,10 @@ export function countDocs(nodes: DocTreeNodeView[]): number {
 }
 
 const SCOPE_TAGS: Record<DocsExplorerSectionView["kind"], { tag: string; tip: string }> = {
-  workspace: { tag: "workspace", tip: "Every member of the workspace can read these docs" },
-  team: { tag: "team", tip: "Docs of this team" },
-  shared: { tag: "grants", tip: "Docs shared with you one by one" },
-  drafts: { tag: "private", tip: "Only you can see your drafts" },
+  workspace: { tag: "workspace", tip: scopeCopy.ws.whoSees() },
+  team: { tag: "team", tip: scopeCopy.team.whoSees() },
+  shared: { tag: "grants", tip: scopeCopy.grant.meaning },
+  drafts: { tag: "private", tip: scopeCopy.private.whoSees() },
 };
 
 type ScopePill = { id: string; label: string };

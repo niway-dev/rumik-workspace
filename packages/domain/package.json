@@ -16,6 +16,7 @@
   ],
   "type": "module",
   "exports": {
+    "./access": "./src/access/index.ts",
     "./constants": "./src/constants/index.ts",
     "./docs": "./src/docs/index.ts",
     "./git": "./src/git/index.ts",
@@ -29,6 +30,7 @@
   },
   "publishConfig": {
     "exports": {
+      "./access": "./dist/access.mjs",
       "./constants": "./dist/constants.mjs",
       "./docs": "./dist/docs.mjs",
       "./git": "./dist/git.mjs",
