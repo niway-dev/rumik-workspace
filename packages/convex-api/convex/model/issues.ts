@@ -249,7 +249,11 @@ export type IssueCreateInput = {
  * or an active grant to the team). A missing, archived or unreadable doc is the same `VALIDATION`,
  * so the field does not tell a caller which docs exist.
  */
-async function validateSpecDocId(ctx: WriteCtx, docId: string, teamId: string): Promise<void> {
+export async function validateSpecDocId(
+  ctx: WriteCtx,
+  docId: string,
+  teamId: string,
+): Promise<void> {
   if (!(await ctx.sys.teamCanReadDoc(docId, teamId))) {
     throw appError("VALIDATION", "specDocId must be a document the whole team can read", {
       field: "specDocId",

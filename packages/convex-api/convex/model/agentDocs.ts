@@ -3,6 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { parseIssueKey } from "../lib/issueKey";
+import { readableTeamByKey } from "../lib/teamByKey";
 import { requireKeyScope } from "./access";
 import { getBody, saveBody } from "./children";
 import { createDoc, getDoc, toDocView, updateDoc, type DocAccessLevel, type DocView } from "./docs";
@@ -105,6 +106,30 @@ async function grantedDocs(ctx: ReadCtx, access: Access): Promise<DocView[]> {
 }
 
 /**
+ * The scope behind `scopeKey` or `teamKey` (never both): `teamKey` becomes `team:<id>` through
+ * `requireTeamByKey`, so an unknown team and one outside the key's cut are the same `NOT_FOUND`.
+ * `required` makes sending neither a `VALIDATION`; otherwise neither answers `undefined`.
+ */
+export async function resolveDocScope(
+  ctx: ReadCtx,
+  access: Access,
+  input: { scopeKey?: string; teamKey?: string },
+  options: { required?: boolean; scopeField?: string } = {},
+): Promise<string | undefined> {
+  const { scopeKey: explicit, teamKey } = input;
+  const scopeField = options.scopeField ?? "scopeKey";
+  if (explicit !== undefined && teamKey !== undefined) {
+    throw appError("VALIDATION", `Send ${scopeField} or teamKey, not both`, { field: "teamKey" });
+  }
+  if (teamKey !== undefined)
+    return scopeKey.team((await readableTeamByKey(ctx, access, teamKey)).id);
+  if (explicit === undefined && options.required === true) {
+    throw appError("VALIDATION", `Send teamKey or ${scopeField}`, { field: "teamKey" });
+  }
+  return explicit;
+}
+
+/**
  * `docs.list`: the live docs the key can read, in `DOC-<number>` order. The sources are the key's
  * readable scopes (`ws`, its teams, and the delegator's drafts) read by the `by_ws_scope` index, and
  * the docs an active grant opens to one of its teams; so the read cost follows what the key can see,
@@ -115,16 +140,13 @@ async function grantedDocs(ctx: ReadCtx, access: Access): Promise<DocView[]> {
 export async function listDocsForAgent(
   ctx: ReadCtx,
   access: Access,
-  input: { cursor?: string; limit?: number; scopeKey?: string },
+  input: { cursor?: string; limit?: number; scopeKey?: string; teamKey?: string },
 ): Promise<AgentDocPage> {
   const limit = validateLimit(input.limit);
   const after = input.cursor === undefined ? 0 : decodeCursor(input.cursor);
+  const only = await resolveDocScope(ctx, access, input);
   const scopes =
-    input.scopeKey === undefined
-      ? [...access.readableScopes]
-      : access.readableScopes.has(input.scopeKey)
-        ? [input.scopeKey]
-        : [];
+    only === undefined ? [...access.readableScopes] : access.readableScopes.has(only) ? [only] : [];
 
   const byId = new Map<string, DocView>();
   for (const scope of scopes) {
@@ -143,7 +165,7 @@ export async function listDocsForAgent(
     }
   }
   for (const view of await grantedDocs(ctx, access)) {
-    if (input.scopeKey === undefined || view.scopeKey === input.scopeKey) byId.set(view.id, view);
+    if (only === undefined || view.scopeKey === only) byId.set(view.id, view);
   }
 
   const rows = [...byId.values()]
@@ -246,7 +268,7 @@ function requirePublishKey(access: Access): boolean {
  * `docs.create`. A key with `publish` and a `team:` target creates the live doc. Every other call
  * creates a private draft in the delegator's `user:` scope that this agent owns: no `publish`
  * scope, no target, or a target of `ws` (an agent never writes `ws` directly, a member publishes
- * the draft). The optional body is saved in the same mutation, on its own `operationId`.
+ * the draft). The target is `scopeKey` or `teamKey` (a team key such as `RMK`), never both. The optional body is saved in the same mutation, on its own `operationId`.
  */
 export async function createDocForAgent(
   ctx: WriteCtx,
@@ -256,6 +278,7 @@ export async function createDocForAgent(
     docId: string;
     title: string;
     scopeKey?: string;
+    teamKey?: string;
     folderId?: string;
     icon?: string;
     tags?: string[];
@@ -263,7 +286,11 @@ export async function createDocForAgent(
     body?: { operationId: string; content: unknown };
   },
 ): Promise<AgentDocCreateResult> {
-  const { scopeKey: target, body, ...fields } = input;
+  const { scopeKey: explicitTarget, teamKey, body, ...fields } = input;
+  const target = await resolveDocScope(ctx, access, {
+    ...(explicitTarget === undefined ? {} : { scopeKey: explicitTarget }),
+    ...(teamKey === undefined ? {} : { teamKey }),
+  });
   if (target !== undefined && !isScopeKey(target)) {
     throw appError("VALIDATION", "scopeKey must be ws, team:<id> or user:<id>", {
       field: "scopeKey",

@@ -15,10 +15,12 @@ import {
   loadIssue,
   operationMeta,
   toIssueView,
+  validateSpecDocId,
   workspaceOf,
   type IssuePatch,
   type IssueView,
 } from "./issues";
+import { requireDocByKey } from "./agentDocs";
 import { requireTeamByKey } from "./agentTracker";
 import { claimLease, findLeaseRow, toLeaseView, type LeaseView } from "./leases";
 import { loadTeam } from "./teams";
@@ -322,6 +324,12 @@ export type AgentIssueFields = {
   startDate?: string;
   dueDate?: string;
   sortKey?: string;
+  /** The document that specifies the issue, by id; every member of the issue's team must be able to read it. */
+  specDocId?: string;
+  /** The same document by key (`DOC-3`); not with `specDocId`. */
+  specDocKey?: string;
+  /** The description as ProseMirror JSON text; a draft holds at most 64 KiB and no uploaded image. */
+  descriptionJson?: string;
 };
 
 export type AgentCreateResult =
@@ -332,6 +340,9 @@ export type AgentCreateResult =
  * `issues.create`. A key with `publish` creates the live issue (a retry returns the first result).
  * Any other key writes a changeset in the delegator's `user:` scope holding one `create` op, and a
  * retry finds that changeset again through the op that carries the caller's `operationId`.
+ * `specDocKey` is resolved to `specDocId` first (`requireDocByKey`: unknown and unreadable docs
+ * look alike); both paths then check that the whole team can read the doc, and the changeset
+ * checks `descriptionJson` as it does for a member's draft.
  */
 export async function createIssueForAgent(
   ctx: WriteCtx,
@@ -343,7 +354,10 @@ export async function createIssueForAgent(
     title: string;
   },
 ): Promise<AgentCreateResult> {
-  const { teamKey, operationId, issueId, title, ...fields } = input;
+  const { teamKey, operationId, issueId, title, specDocKey, ...fields } = input;
+  if (specDocKey !== undefined && fields.specDocId !== undefined) {
+    throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  }
   const team = await ctx.db
     .query("teams")
     .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
@@ -351,6 +365,10 @@ export async function createIssueForAgent(
   if (team === null) throw appError("NOT_FOUND", "Team not found");
   if (!canWrite(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No write access to this team");
+  }
+
+  if (specDocKey !== undefined) {
+    fields.specDocId = (await requireDocByKey(ctx, access, specDocKey)).id;
   }
 
   if (access.agentKey?.scopes.includes("publish") === true) {
@@ -389,6 +407,8 @@ export async function createIssueForAgent(
   }
 
   requireLogicalId(operationId, "operationId");
+  // A draft is published later, but a doc the team cannot read now can only fail then.
+  if (fields.specDocId !== undefined) await validateSpecDocId(ctx, fields.specDocId, team.id);
   const changesetId = newLogicalId();
   await createChangeset(ctx, access, {
     operationId: newLogicalId(),

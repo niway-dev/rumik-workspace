@@ -2,8 +2,10 @@ import { scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
-import { canRead, canWrite } from "../lib/policy";
+import { canWrite } from "../lib/policy";
+import { readableTeamByKey } from "../lib/teamByKey";
 import { addComment, listComments, saveBody, type CommentView } from "./children";
+import { requireDocByKey } from "./agentDocs";
 import { getIssueByKey, updateIssue, type IssuePatch, type IssueView } from "./issues";
 import { listLabels } from "./labels";
 import { listProjects } from "./projects";
@@ -21,14 +23,7 @@ export async function requireTeamByKey(
   access: Access,
   teamKey: string,
 ): Promise<Doc<"teams">> {
-  const team = await ctx.db
-    .query("teams")
-    .withIndex("by_ws_key", (q) => q.eq("workspaceId", access.workspaceId).eq("key", teamKey))
-    .first();
-  if (team === null || team.archivedAt !== undefined || !canRead(access, scopeKey.team(team.id))) {
-    throw appError("NOT_FOUND", "Team not found");
-  }
-  return team;
+  return await readableTeamByKey(ctx, access, teamKey);
 }
 
 /** The issue behind `key` the caller can read, else `NOT_FOUND`. */
@@ -102,7 +97,37 @@ export type AgentIssuePatch = Pick<
   | "assigneeMemberId"
   | "startDate"
   | "dueDate"
->;
+  | "specDocId"
+> & {
+  /** The spec document by key (`DOC-3`), resolved to `specDocId`; `null` clears it. Not with `specDocId`. */
+  specDocKey?: string | null;
+};
+
+/**
+ * The patch `updateIssue` takes: `specDocKey` becomes `specDocId` through `requireDocByKey` (an
+ * unknown or unreadable doc is `NOT_FOUND`, so the field does not tell which docs exist), `null`
+ * clears the link, and sending both `specDocId` and `specDocKey` is `VALIDATION`.
+ */
+async function resolveIssuePatch(
+  ctx: ReadCtx,
+  access: Access,
+  patch: AgentIssuePatch,
+): Promise<IssuePatch> {
+  const { specDocKey, ...rest } = patch;
+  if (specDocKey === undefined) return rest;
+  if (patch.specDocId !== undefined) {
+    throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  }
+  if (specDocKey === null) return { ...rest, specDocId: null };
+  return { ...rest, specDocId: (await requireDocByKey(ctx, access, specDocKey)).id };
+}
+
+/** The `specDocId` and `specDocKey` of one patch are mutually exclusive, checked before any read. */
+function requireOneSpecDoc(patch: AgentIssuePatch | undefined): void {
+  if (patch?.specDocId !== undefined && patch.specDocKey !== undefined) {
+    throw appError("VALIDATION", "Send specDocId or specDocKey, not both", { field: "specDocKey" });
+  }
+}
 
 /**
  * `issues.update`: the patch through `updateIssue`, then the description through `saveBody`, in the
@@ -129,6 +154,7 @@ export async function updateIssueForAgent(
       field: "body",
     });
   }
+  requireOneSpecDoc(input.patch);
   const issue = await writableIssue(ctx, access, input.key);
   // A description is refused on an archived issue like a patch is (`applyIssueUpdate`); `saveBody` alone is not.
   if (input.body !== undefined && issue.archivedAt !== undefined) {
@@ -144,7 +170,7 @@ export async function updateIssueForAgent(
     ({ rev } = await updateIssue(ctx, access, {
       operationId: input.operationId,
       issueId: issue.id,
-      patch: input.patch,
+      patch: await resolveIssuePatch(ctx, access, input.patch),
     }));
   }
   let bodyRev: number | undefined;
@@ -188,4 +214,56 @@ export async function listProjectsForAgent(
   const keep = new Set<string>([scopeKey.ws(), scopeKey.team(team.id)]);
   const projects = (await listProjects(ctx, access)).filter((row) => keep.has(row.scopeKey));
   return { projects };
+}
+
+export type AgentTeamContext = {
+  teamKey: string;
+  teamId: string;
+  statuses: Awaited<ReturnType<typeof listStatuses>>;
+  /** Labels of this team only; the workspace's are in `AgentContext.workspace`. */
+  labels: Awaited<ReturnType<typeof listLabels>>;
+  /** Projects of this team only; the workspace's are in `AgentContext.workspace`. */
+  projects: Awaited<ReturnType<typeof listProjects>>;
+};
+
+export type AgentContext = {
+  /** Labels and projects of the `ws` scope, shared by every team, listed once. */
+  workspace: {
+    labels: Awaited<ReturnType<typeof listLabels>>;
+    projects: Awaited<ReturnType<typeof listProjects>>;
+  };
+  teams: AgentTeamContext[];
+};
+
+/**
+ * `agent.whoami` with `includeContext`: what the three list routes would answer for each of `teams`,
+ * in one read. The labels and projects are read once and split by scope, so a team's lists hold its
+ * own rows only (never another team's, never the workspace's twice); every row still comes through
+ * the caller's policy db. The route checks the `read` scope before it calls this.
+ */
+export async function listContextForAgent(
+  ctx: ReadCtx,
+  access: Access,
+  teams: readonly { id: string; key: string }[],
+): Promise<AgentContext> {
+  const labels = await listLabels(ctx, access);
+  const projects = await listProjects(ctx, access);
+  const result: AgentTeamContext[] = [];
+  for (const team of teams) {
+    const scope = scopeKey.team(team.id);
+    result.push({
+      teamKey: team.key,
+      teamId: team.id,
+      statuses: await listStatuses(ctx, access, { teamId: team.id }),
+      labels: labels.filter((row) => row.scopeKey === scope),
+      projects: projects.filter((row) => row.scopeKey === scope),
+    });
+  }
+  return {
+    workspace: {
+      labels: labels.filter((row) => row.scopeKey === scopeKey.ws()),
+      projects: projects.filter((row) => row.scopeKey === scopeKey.ws()),
+    },
+    teams: result,
+  };
 }
