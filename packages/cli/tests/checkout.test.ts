@@ -601,6 +601,16 @@ describe("docs push", () => {
     expect(dry.json.results[0].note).toContain("as a proposal");
   });
 
+  it("sends a metadata-only edit as a normal update even with --draft", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, LOGIN, read(dir, LOGIN).replace("status: draft", "status: published"));
+    const r = await env.rumik(["docs", "push", "docs", "--draft", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0].action).not.toBe("proposed");
+    expect(server.proposals.size).toBe(0);
+    expect(updates(env)).toHaveLength(1);
+  });
+
   it("refuses an unknown --on-conflict value", async () => {
     const { env } = await setup();
     const r = await env.rumik(["docs", "push", "docs", "--on-conflict", "force"]);

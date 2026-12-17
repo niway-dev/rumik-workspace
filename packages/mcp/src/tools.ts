@@ -4,12 +4,12 @@
 // idempotently and resolves names, and a failure comes back as text that says how to fix it.
 import {
   RumikApiError,
-  newUuidV7,
   localError,
   resolveBodyInput,
   type RumikClient,
   type StatusCategory,
 } from "@rumik/agent-sdk";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   activityMarkdown,
@@ -373,13 +373,20 @@ async function propose(
     ...(args.tags === undefined ? {} : { tags: args.tags }),
     ...(args.status === undefined ? {} : { status: args.status }),
   };
+  const baseBodyRev = args.baseBodyRev ?? doc.bodyRev;
+  // The body the author started from: what they sent, else the current one when they read it now.
+  const base =
+    baseContent ?? (baseBodyRev === doc.bodyRev ? (doc.content ?? undefined) : undefined);
+  const seed = [doc.doc.id, String(baseBodyRev), JSON.stringify(content), JSON.stringify(patch)];
   const sent = await client.drafts.proposeDocUpdate({
-    changesetId: newUuidV7(),
+    // Derived, so a host that retries the call lands in the same changeset.
+    changesetId: deriveId("rumik-mcp-propose", ...seed),
+    operationId: deriveId("rumik-mcp-propose-op", ...seed),
     name: `mcp: ${doc.doc.key} ${doc.doc.title}`.slice(0, 120),
     doc: { id: doc.doc.id, scopeKey: doc.doc.scopeKey },
-    baseBodyRev: args.baseBodyRev ?? doc.bodyRev,
+    baseBodyRev,
     content,
-    ...(baseContent === undefined ? {} : { baseContent }),
+    ...(base === undefined ? {} : { baseContent: base }),
     ...(Object.keys(patch).length === 0 ? {} : { patch }),
   });
   return [
@@ -445,4 +452,15 @@ export async function runTool(
       isError: true,
     };
   }
+}
+
+/** A UUIDv7-shaped id derived from `parts`: the same proposal always gets the same id. */
+function deriveId(...parts: string[]): string {
+  const bytes = Buffer.from(
+    createHash("sha256").update(parts.join("\u0000")).digest().subarray(0, 16),
+  );
+  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

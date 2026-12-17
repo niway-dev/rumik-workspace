@@ -190,12 +190,13 @@ async function pushModified(
   if (dryRun) {
     const what = bodyChanged ? (hasPatch ? "body and metadata" : "body") : "metadata";
     return result("would-update", {
-      note: state.options.draft === true ? `${what}, as a proposal` : what,
+      note: state.options.draft === true && bodyChanged ? `${what}, as a proposal` : what,
     });
   }
 
   const baseRev = base?.rev ?? entry.baseBodyRev;
-  if (state.options.draft === true) {
+  // A proposal is a body review: a metadata-only edit has nothing for the merge screen to show.
+  if (state.options.draft === true && bodyChanged) {
     return await propose(state, item, { base, baseRev, patch, why: "sent with --draft" });
   }
   const send = async (

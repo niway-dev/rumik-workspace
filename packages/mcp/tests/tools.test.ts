@@ -297,6 +297,26 @@ describe("writing documents", () => {
     expect(m.callsTo("docs.update")).toHaveLength(0);
   });
 
+  it("proposes against the body it just read, and a retried proposal lands in the same changeset", async () => {
+    const m = await connect({ "drafts.create": () => ok({ changesetId: "x", opCount: 1 }) });
+    const args = {
+      action: "update",
+      key: "DOC-3",
+      markdown: "Use passkeys.",
+      baseBodyRev: 4,
+      propose: true,
+    };
+    await m.call("rumik_doc_write", args);
+    await m.call("rumik_doc_write", args);
+    const [first, second] = m.callsTo("drafts.create");
+    // baseBodyRev 4 is the revision the doc is at, so the body read now is the base.
+    expect(JSON.stringify(JSON.parse(first!.body.op.patch.baseContentJson))).toContain("OAuth");
+    expect(first!.body.changesetId).toBe(second!.body.changesetId);
+    expect(first!.body.operationId).toBe(second!.body.operationId);
+    await m.call("rumik_doc_write", { ...args, markdown: "Use magic links." });
+    expect(m.callsTo("drafts.create")[2]!.body.changesetId).not.toBe(first!.body.changesetId);
+  });
+
   it("publishes a private document to a team", async () => {
     const m = await connect({ "docs.publish": () => ok({ rev: 7, otEpoch: 1 }) });
     const r = await m.call("rumik_doc_write", { action: "publish", key: "DOC-3", teamKey: "core" });

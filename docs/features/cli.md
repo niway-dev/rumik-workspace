@@ -80,6 +80,7 @@ The MCP server over the same SDK is `@rumik/mcp`, described in [mcp](mcp.md). Un
 - **`dist/bin.mjs` only runs from an npm install:** inside the workspace it imports `@rumik/agent-sdk` through the source export and Node answers `ERR_MODULE_NOT_FOUND`. Use `bun run rumik -- <args>`.
 - **The fake server is hand-written:** it applies scopes from the SDK's `ROUTES`, but its handlers are a simplified copy of the server's. A route that changes shape needs a change in `tests/fakeServer.ts` too.
 - **A document key in a checkout is a file's real name:** a file renamed by hand is `new` plus a `deleted`, so pushing it creates a second document. Move documents in Rumik, not in the folder.
+- **A proposal is idempotent, even after it was rejected:** the changeset id derives from the document, base revision, content and metadata, so pushing the same file again after a member discarded the proposal replays into the discarded changeset and still prints `proposed`. Change the file to propose again. `--draft` sends a metadata-only edit as a normal update: a proposal is a body review.
 - **`LINEAR_API_KEY` is read from the process environment only:** it is never stored in the CLI config or sent to Rumik.
 - **A server that normalizes a body differently from the local parser can make a clean file look modified:** every push re-reads the document it wrote to shrink this, but a fresh checkout is the repair.
 - **`--body` and `--body-file` are exclusive, and `-` reads stdin:** nothing else reads stdin, so a command never waits for input unless the caller asked for it.
