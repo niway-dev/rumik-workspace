@@ -30,6 +30,8 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
     overflowY: "auto",
+    // Its floating box in the layout takes no clicks; the panel does.
+    pointerEvents: "auto",
   },
   // While it leaves, the drawer no longer takes the pointer or the focus.
   leaving: { pointerEvents: "none" },

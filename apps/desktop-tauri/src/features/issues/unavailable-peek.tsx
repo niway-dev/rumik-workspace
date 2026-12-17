@@ -18,6 +18,8 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
     overflowY: "auto",
+    // Its floating box in the layout takes no clicks; the panel does.
+    pointerEvents: "auto",
   },
   head: {
     alignItems: "center",

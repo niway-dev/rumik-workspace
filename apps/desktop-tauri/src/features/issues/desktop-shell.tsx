@@ -426,9 +426,7 @@ function DesktopShellBody() {
             minWidth: 0,
           }}
         >
-          {shellLoading ? (
-            <ShellLoading />
-          ) : location?.kind === "settings" ? (
+          {location?.kind === "settings" ? (
             <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
               <SettingsPage
                 agentsUrl={agentsUrlOf(
@@ -445,6 +443,10 @@ function DesktopShellBody() {
               <AdeSettingsCard />
               <MirrorSettingsCard />
             </div>
+          ) : shellLoading ? (
+            // Settings stays reachable above: a first download that never finishes still lets the
+            // member switch server or sign out, and the sidebar's sync footer shows its state.
+            <ShellLoading />
           ) : location?.kind === "docs" ? (
             workspace === null ? (
               <p style={{ margin: 0, padding: 24 }}>
