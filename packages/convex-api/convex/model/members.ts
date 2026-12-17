@@ -160,7 +160,7 @@ export async function removeMember(
     await ctx.db.patch(row._id, { archivedAt: now, rev, updatedAt: now });
     await ctx.sys.appendOperation({
       kind: "archive",
-      scopeKey: scopeKey.team(row.teamId),
+      scopeKey: scopeKey.ws(),
       rootKind: "teamMember",
       rootId: row.id,
       rootRev: rev,

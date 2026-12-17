@@ -74,7 +74,7 @@ describe("createWorkspace", () => {
       teamId: team.id,
       memberId: member.id,
       role: "lead",
-      scopeKey: `team:${team.id}`,
+      scopeKey: "ws",
     });
 
     // 3 roots + the 7 default statuses of the first team (issue 11).
@@ -86,7 +86,7 @@ describe("createWorkspace", () => {
     expect(ops.map((o) => [o.rootKind, o.scopeKey, o.kind, o.rootId, o.rootRev])).toEqual([
       ["member", "ws", "create", member.id, 1],
       ["team", "ws", "create", team.id, 1],
-      ["teamMember", `team:${team.id}`, "create", teamMember.id, 1],
+      ["teamMember", "ws", "create", teamMember.id, 1],
     ]);
     for (const op of ops) {
       expect(op.actor).toEqual({ kind: "member", id: member.id });

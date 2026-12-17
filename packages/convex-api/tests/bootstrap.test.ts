@@ -52,7 +52,7 @@ describe("bootstrapScope", () => {
     ]);
     // Tables come in the order of BOOTSTRAP_TABLES.ws.
     const order = [...new Set(pages.map((entry) => entry.table).filter((n) => n !== "(empty)"))];
-    expect(order).toEqual(["workspaces", "members", "teams", "labels"]);
+    expect(order).toEqual(["workspaces", "members", "teams", "teamMembers", "labels"]);
 
     const all = await bootstrapAll(alice, "ws");
     expect(all.startSeq).toBe(startSeq);
@@ -126,10 +126,10 @@ describe("bootstrapScope", () => {
     await bad(bootstrap(alice, `team:${s.teamB}`, { tableIndex: 99, cursor: null }), "ACCESS_LOST");
 
     // A warm scope with a bad tableIndex or cursor is VALIDATION.
-    for (const tableIndex of [-1, 10, 11, 1.5, Number.NaN]) {
+    for (const tableIndex of [-1, 9, 10, 1.5, Number.NaN]) {
       await bad(bootstrap(alice, `team:${s.teamA}`, { tableIndex, cursor: null }), "VALIDATION");
     }
-    await bad(bootstrap(alice, "ws", { tableIndex: 8, cursor: null }), "VALIDATION");
+    await bad(bootstrap(alice, "ws", { tableIndex: 9, cursor: null }), "VALIDATION");
     await bad(
       bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 6, cursor: null }),
       "VALIDATION",
@@ -168,9 +168,9 @@ describe("bootstrapScope", () => {
     const issues = team.rows.filter((entry) => entry.table === "issues").map((entry) => entry.row);
     expect(issues.map((row) => row.id).sort()).toEqual([keep, gone].sort());
     expect(issues.find((row) => row.id === gone)).toMatchObject({ archivedAt: expect.any(Number) });
-    // Statuses and team members of A come with it; B's rows do not.
+    // Statuses of A come with it; B's rows do not. The roster is in `ws`, not in a team scope.
     expect(team.rows.filter((entry) => entry.table === "statuses")).toHaveLength(7);
-    expect(team.rows.filter((entry) => entry.table === "teamMembers")).toHaveLength(3);
+    expect(team.rows.some((entry) => entry.table === "teamMembers")).toBe(false);
     expect(team.rows.every((entry) => entry.row.scopeKey === `team:${s.teamA}`)).toBe(true);
 
     // A provider login stays whole: the workspace may read it.
@@ -282,7 +282,7 @@ describe("fetchRoot", () => {
         });
       }
     });
-    const projectsIndex = 7;
+    const projectsIndex = 8; // `docs`, the last ws table
     let page: { tableIndex: number; cursor: string | null } = {
       tableIndex: projectsIndex,
       cursor: null,

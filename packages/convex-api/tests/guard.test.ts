@@ -200,8 +200,14 @@ describe("buildGuardedCtx", () => {
     await insertTeam(t, { id: TEAM_B, key: "TWO" });
     await insertMember(t);
     await insertTeamMember(t);
-    // A row of team B that the caller (not in team B) must not see.
-    await insertTeamMember(t, { id: testId(8), teamId: TEAM_B, memberId: testId(9) });
+    // A row in team B's scope, which the caller (not in team B) must not see. Roster rows now live
+    // in `ws`; this one stands for any row of the team scope, and for a roster row not migrated yet.
+    await insertTeamMember(t, {
+      id: testId(8),
+      teamId: TEAM_B,
+      memberId: testId(9),
+      scopeKey: `team:${TEAM_B}`,
+    });
 
     const result = await t.run(async (ctx) => {
       // A raw row in a serverOnly table.
@@ -323,7 +329,14 @@ describe("buildGuardedCtx", () => {
       dbHasInsert: false,
       sysHasInsert: false,
       teamMemberIds: [TEAM_MEMBER_ID],
-      sysKeys: ["db", "docRoot", "issueScope", "storageFile", "storageReferenced"],
+      sysKeys: [
+        "agentDirectory",
+        "db",
+        "docRoot",
+        "issueScope",
+        "storageFile",
+        "storageReferenced",
+      ],
     });
   });
 });
@@ -1054,7 +1067,14 @@ describe("wrappers at runtime", () => {
       // A real query ctx has a reader without `insert`, and `ctx.sys` is just `{ db }`.
       dbHasInsert: false,
       ctxKeys: expect.arrayContaining(["access", "db", "sys"]),
-      sysKeys: ["db", "docRoot", "issueScope", "storageFile", "storageReferenced"],
+      sysKeys: [
+        "agentDirectory",
+        "db",
+        "docRoot",
+        "issueScope",
+        "storageFile",
+        "storageReferenced",
+      ],
     });
 
     const mutation = await asMember.mutation(fixture.wsMutation, args);
@@ -1062,6 +1082,7 @@ describe("wrappers at runtime", () => {
       argKeys: ["note"],
       dbHasInsert: true,
       sysKeys: [
+        "agentDirectory",
         "allocateDocNumber",
         "allocateIssueNumber",
         "appendOperation",

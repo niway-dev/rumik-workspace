@@ -51,6 +51,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
 
   "agents:createAgent": "governance",
   "agents:listAgents": "governance",
+  // Every member reads the live agents and their effective teams; an agent key is refused.
+  "agents:listWorkspaceAgents": "governance",
   "agents:archiveAgent": "governance",
   "agents:mintAgentKey": "governance",
   "agents:listAgentKeys": "governance",
@@ -170,6 +172,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   // `requireMemberActor(access)`.
   "model/agents:createAgent": "governance",
   "model/agents:listAgents": "governance",
+  "model/agents:listWorkspaceAgents": "governance",
   "model/agents:archiveAgent": "governance",
   "model/agents:mintAgentKey": "governance",
   "model/agents:listAgentKeys": "governance",
@@ -368,6 +371,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/shared:parseContentScope": "content",
   "model/shared:assertNameFree": "content",
   "model/validation:validateName": "content",
+  "model/validation:validateDescription": "content",
   "model/validation:validateSlug": "content",
   "model/validation:validateUppercaseKey": "content",
   "model/validation:validateIssuePrefix": "content",

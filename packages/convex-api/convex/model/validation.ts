@@ -14,6 +14,24 @@ export function validateName(value: string, field: string): string {
   return name;
 }
 
+export const MAX_DESCRIPTION_LENGTH = 500;
+
+/**
+ * A workspace or team description: plain text, trimmed, at most 500 characters. Returns the trimmed
+ * value, `null` for an empty one (the field is cleared). Never parsed: clients render it as text.
+ */
+export function validateDescription(value: string): string | null {
+  const description = value.trim();
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    throw appError(
+      "VALIDATION",
+      `description must be at most ${MAX_DESCRIPTION_LENGTH} characters`,
+      { field: "description" },
+    );
+  }
+  return description === "" ? null : description;
+}
+
 export function validateSlug(value: string): string {
   if (!SLUG.test(value)) {
     throw appError("VALIDATION", "slug must be 3 to 32 characters of a-z, 0-9 and -", {

@@ -158,7 +158,8 @@ describe("bodiesOffFeed", () => {
     const pointer = bOps.find((op) => op.kind === "pointer" && op.entityKind === "body");
     expect(pointer?.seq).toBe(newHead);
     expect(bOps.find((op) => op.kind === "enter")!.seq).toBeLessThan(newHead);
-    expect(oldHead).not.toBe(newHead);
+    // (`oldHead` is a seq of team A's log: it need not differ from `newHead` numerically.)
+    expect(oldHead).toBeGreaterThan(0);
     expect(moved?.headRev).toBe(newHead);
   });
 

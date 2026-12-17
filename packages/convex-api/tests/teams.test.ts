@@ -203,14 +203,9 @@ describe("teams", () => {
     expect(mCreate.patch).not.toHaveProperty("userId");
     const oliviaId = mCreate.rootId;
     const teamOp = await expectOp(byKind(createOps, "team"), "teams", "team", "ws", "create", {});
-    await expectOp(
-      byKind(createOps, "teamMember"),
-      "teamMembers",
-      "teamMember",
-      `team:${teamOp.rootId}`,
-      "create",
-      { role: "lead" },
-    );
+    await expectOp(byKind(createOps, "teamMember"), "teamMembers", "teamMember", "ws", "create", {
+      role: "lead",
+    });
     const teamA = teamOp.rootId;
     const w = { workspaceId };
 
@@ -289,16 +284,9 @@ describe("teams", () => {
     expect(ct).toHaveLength(10);
     expect(ct.filter((o) => o.rootKind === "status")).toHaveLength(7);
     const teamB = (await expectOp(byKind(ct, "team"), "teams", "team", "ws", "create", {})).rootId;
-    await expectOp(
-      byKind(ct, "teamMember"),
-      "teamMembers",
-      "teamMember",
-      `team:${teamB}`,
-      "create",
-      {
-        role: "lead",
-      },
-    );
+    await expectOp(byKind(ct, "teamMember"), "teamMembers", "teamMember", "ws", "create", {
+      role: "lead",
+    });
     const creator = await expectOp(byKind(ct, "member"), "members", "member", "ws", "update", {
       accessVersion: expect.any(Number),
     });
@@ -325,7 +313,7 @@ describe("teams", () => {
         byKind(ops, "teamMember"),
         "teamMembers",
         "teamMember",
-        `team:${teamB}`,
+        "ws",
         kind,
         patch,
       );
@@ -383,7 +371,7 @@ describe("teams", () => {
       expect(row.archivedAt).toEqual(expect.any(Number));
       const op = archives.find((o) => o.rootId === row.id);
       expect(op).toBeDefined();
-      await expectOp(op, "teamMembers", "teamMember", `team:${row.teamId}`, "archive", {
+      await expectOp(op, "teamMembers", "teamMember", "ws", "archive", {
         archivedAt: row.archivedAt,
       });
     }

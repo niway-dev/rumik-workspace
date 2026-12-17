@@ -29,6 +29,7 @@ export const updateWorkspace = guardedMutation({
     name: v.optional(v.string()),
     timezone: v.optional(v.string()),
     branchNameTemplate: v.optional(v.union(v.string(), v.null())),
+    description: v.optional(v.string()),
   },
   handler: (ctx, args) => model.updateWorkspace(ctx, ctx.access, args),
 });
