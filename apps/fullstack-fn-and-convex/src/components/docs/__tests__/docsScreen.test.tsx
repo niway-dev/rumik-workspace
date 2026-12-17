@@ -433,6 +433,85 @@ describe("DocsScreen: ghost links", () => {
   });
 });
 
+describe("DocsScreen: the Scope chip", () => {
+  const moveDoc = vi.fn();
+  const publishDoc = vi.fn();
+  beforeEach(() => {
+    moveDoc.mockImplementation(async () => ({ rev: 4 }));
+    publishDoc.mockImplementation(async () => ({ rev: 4, otEpoch: 1 }));
+    h.mutations["docs:moveDoc"] = (args) => moveDoc(args);
+    h.mutations["docs:publishDoc"] = (args) => publishDoc(args);
+  });
+
+  const scopeButton = (label: string) => screen.findByRole("button", { name: `Scope: ${label}` });
+
+  it("moves a team doc to the workspace through moveDoc, with no question", async () => {
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await scopeButton(team.name));
+    await user.click(await screen.findByRole("menuitemradio", { name: /Workspace/ }));
+    await waitFor(() => expect(moveDoc).toHaveBeenCalledTimes(1));
+    expect(moveDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "w1", docId: "d1", toScopeKey: "ws" }),
+    );
+    expect(publishDoc).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("lists the workspace and the member's team, never Private", async () => {
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+    await user.click(await scopeButton(team.name));
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Workspace"),
+      expect.stringContaining(team.name),
+    ]);
+    expect(moveDoc).not.toHaveBeenCalled();
+  });
+
+  it("publishes a private draft through publishDoc, only after the confirmation", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [], "user:m1");
+    await store.applyBatch({
+      upserts: [
+        row("teams", TEAM_ID, "ws", { key: team.key, name: team.name }),
+        row("docs", "d1", "user:m1", {
+          number: 1,
+          title: "Runbook",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    h.queries["docs:getDoc"] = { ...docView("write"), scopeKey: "user:m1" };
+    h.convexQueries["docs:getDoc"] = () => ({ ...docView("write"), scopeKey: "user:m1" });
+    const user = userEvent.setup();
+    renderScreen(store);
+    await user.click(await scopeButton("Private"));
+    await user.click(await screen.findByRole("menuitemradio", { name: new RegExp(team.name) }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(`Publish to ${team.name}?`)).toBeInTheDocument();
+    expect(publishDoc).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(publishDoc).toHaveBeenCalledTimes(1));
+    expect(publishDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ docId: "d1", toScopeKey: TEAM_SCOPE }),
+    );
+    expect(moveDoc).not.toHaveBeenCalled();
+  });
+
+  it("leaves the chip read-only for a reader", async () => {
+    h.queries["docs:getDoc"] = docView("view");
+    h.convexQueries["docs:getDoc"] = () => docView("view");
+    renderScreen(await seeded());
+    await screen.findByLabelText(`Scope: ${team.name}`);
+    expect(screen.queryByRole("button", { name: /^Scope:/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("DocsScreen: sharing and permissions", () => {
   it("grants another team view or edit access from the Share panel", async () => {
     const grant = vi.fn(async (_args: Record<string, unknown>) => ({}));

@@ -55,10 +55,11 @@ import {
   DocsScreenLayout,
   docsBreadcrumb,
   docStatusLabel,
+  buildDocScopeOptions,
+  docScopeMove,
   locateDoc,
   KnowledgeBankTable,
   MarkdownImportDialog,
-  ChoiceMenu,
   OfflineConflictView,
   consumeNewDocFocus,
   markNewDocFocus,
@@ -82,6 +83,7 @@ import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
+import { resolveLiveDoc } from "./resolve-live-doc";
 import { useDocsActions } from "./use-docs-actions";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
@@ -126,14 +128,6 @@ const styles = stylex.create({
     textDecorationLine: "underline",
   },
   error: { color: v5.ink2, fontSize: "12.5px", margin: "6px 0" },
-  publishRow: {
-    alignItems: "center",
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12.5px",
-    gap: "8px",
-    marginBlock: "6px",
-  },
 });
 
 export type DocsLocation = { docId: string | null; tab: "editor" | "table" };
@@ -280,10 +274,11 @@ export function DesktopDocsScreen({
   const doc =
     location.tab !== "editor" || docId === null
       ? undefined
-      : (liveDoc ??
-        (isOnline || replicaDoc === undefined
-          ? undefined
-          : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
+      : resolveLiveDoc(liveDoc, () =>
+          isOnline || replicaDoc === undefined
+            ? undefined
+            : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData),
+        );
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
@@ -686,7 +681,7 @@ function TableHost({
       scopeKey === "ws"
         ? "Workspace"
         : scopeKey.startsWith("user:")
-          ? "My draft"
+          ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
     const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
@@ -869,7 +864,6 @@ function DocEditor({
     setLastTitle(doc.title);
     setTitle(doc.title);
   }
-  const [target, setTarget] = useState("ws");
   // A doc just created from New doc opens with the caret in its (empty) title.
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const newDocId = doc.id;
@@ -1025,11 +1019,16 @@ function DocEditor({
     doc.scopeKey === "ws"
       ? "Workspace"
       : isDraft
-        ? "My draft"
+        ? "Private"
         : ((explorer.state === "ready"
             ? (explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name ??
               explorer.teamNames[doc.scopeKey.slice("team:".length)])
             : undefined) ?? "Team");
+
+  const scopeOptions = useMemo(
+    () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
+    [explorer],
+  );
 
   const linked = useMemo(
     () =>
@@ -1062,7 +1061,7 @@ function DocEditor({
     scopeKey === "ws"
       ? "Workspace"
       : scopeKey.startsWith("user:")
-        ? "My draft"
+        ? "Private"
         : ((explorer.state === "ready"
             ? explorer.teamNames[scopeKey.slice("team:".length)]
             : undefined) ?? "Team");
@@ -1172,44 +1171,32 @@ function DocEditor({
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
             }
+            onOpenLinkedTicket={
+              linked[0] === undefined
+                ? undefined
+                : () => onOpenIssue(linked[0]!.teamId, linked[0]!.id)
+            }
             scopeLabel={scopeLabel}
+            scopeKey={doc.scopeKey}
+            scopeOptions={scopeOptions}
+            onScopeChange={(toScopeKey) =>
+              void run(
+                async () => {
+                  // A move restarts or re-keys the editor: typed text must be saved first.
+                  if ((await handle.current?.flush()) === "blocked") {
+                    throw new Error("Save or reload your edits before moving this doc.");
+                  }
+                  await actions.moveDocScope(doc.id, doc.scopeKey, toScopeKey);
+                },
+                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
+              )
+            }
             tags={doc.tags}
             onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
-          {isDraft && canWrite ? (
-            <div {...stylex.props(styles.publishRow)}>
-              <span>Publish to</span>
-              <ChoiceMenu
-                label="Publish to"
-                value={target}
-                options={[
-                  { value: "ws", label: "Workspace" },
-                  ...(explorer.state === "ready" ? explorer.teams : []).map((team) => ({
-                    value: `team:${team.id}`,
-                    label: team.name,
-                  })),
-                ]}
-                onChange={setTarget}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    // Publish restarts the body at revision 1: typed text must be saved first.
-                    if ((await handle.current?.flush()) === "blocked") {
-                      throw new Error("Save or reload your edits before publishing.");
-                    }
-                    await actions.publishDoc(doc.id, target);
-                  }, "Published")
-                }
-              >
-                Publish
-              </button>
-            </div>
-          ) : null}
           {online ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.

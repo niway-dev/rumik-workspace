@@ -594,6 +594,33 @@ describe("publish (AC5)", () => {
   });
 });
 
+describe("docs: a published doc never moves into drafts", () => {
+  it("refuses a user: destination from a team or the workspace, even the owner's own drafts", async () => {
+    const x = await setup();
+    const teamDoc = await x.doc(x.alice, x.scopeA, "Team doc");
+    const wsDoc = await x.doc(x.alice, "ws", "Workspace doc");
+    for (const id of [teamDoc, wsDoc]) {
+      await expect(
+        x.alice.mutation(api.docs.moveDoc, {
+          ...x.op(),
+          docId: id,
+          toScopeKey: `user:${x.s.alice.memberId}`,
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
+    expect((await x.get(x.bob, teamDoc))?.scopeKey).toBe(x.scopeA);
+    expect((await x.get(x.bob, wsDoc))?.scopeKey).toBe("ws");
+  });
+
+  it("still refuses to move a draft out: it is published", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Draft");
+    await expect(
+      x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, toScopeKey: x.scopeA }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+  });
+});
+
 describe("doc revisions and links (AC2)", () => {
   it("keeps the last 50 revisions and serves a payload by id", async () => {
     const x = await setup();
