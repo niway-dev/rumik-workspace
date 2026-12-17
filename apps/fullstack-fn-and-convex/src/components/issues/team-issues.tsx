@@ -567,9 +567,9 @@ function TeamIssuesView({
 
   const peekIssue = peek === undefined ? undefined : data.peeked;
 
-  // The drawer slides in and out with the foundation's sheet motion; on the way out it keeps
+  // The drawer slides its whole width in from the right edge and back out; on the way out it keeps
   // showing the issue it had, because `?peek=` is already gone.
-  const sheet = useSheetPresence(peek !== undefined);
+  const sheet = useSheetPresence(peek !== undefined, "panel-right");
   const lastPeekRef = useRef<PeekProps | null>(null);
 
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.

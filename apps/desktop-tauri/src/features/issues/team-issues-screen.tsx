@@ -49,6 +49,7 @@ import {
   ScopeChip,
   useCommandHandler,
   Skeleton,
+  useSheetPresence,
   ViewActions,
   ViewTabs,
   patchOf,
@@ -134,6 +135,7 @@ const styles = stylex.create({
   moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
+  peekMotion: { display: "flex", flex: "1 1 0", minWidth: 0 },
   skeleton: { height: "30px", width: "100%" },
   plain: { listStyle: "none", margin: 0, padding: 0 },
   result: { alignItems: "center", display: "flex" },
@@ -428,6 +430,12 @@ export function TeamIssuesScreen({
     livePeekItem !== null && peekEdited
       ? withDraftedPatch(livePeekItem, mergeOps(updateOps, livePeekItem.id), ctx)
       : livePeekItem;
+  // The peek is open for an issue, or for the unsaved text of one that went away.
+  const peekShown =
+    peekItem !== null || (peekId !== null && leftDraft !== null && leftDraft.id === peekId);
+  // It slides in from the right edge when it opens. Closing unmounts it at once: the screen no
+  // longer has the issue to keep showing while it would slide out.
+  const peekPresence = useSheetPresence(peekShown, "panel-right");
   const peekStatuses = useMemo(
     () =>
       peekRow === undefined
@@ -1082,49 +1090,52 @@ export function TeamIssuesScreen({
         />
         <IssuesScreenLayout.Content
           peek={
-            <>
-              {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
-                <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
-              ) : null}
-              {peekItem === null ? null : (
-                <IssuePeek
-                  key={peekItem.id}
-                  workspaceId={workspace?.id ?? null}
-                  item={peekItem}
-                  lease={leaseChipOf(leases.get(peekItem.id))}
-                  statuses={peekStatuses}
-                  members={peekMembers}
-                  labels={peekLabelsShown}
-                  projects={peekProjectsShown}
-                  onChange={(patch) => change(peekItem, patch)}
-                  onCopyBranch={() => void copyBranch()}
-                  moveTargets={moveTargets}
-                  onArchive={() => void archivePeeked()}
-                  onMove={(toTeamId) => void movePeeked(toTeamId)}
-                  autoStart={autoStart}
-                  onAutoStartChange={setAutoStart}
-                  notice={notice}
-                  onClose={() => onPeekChange(null)}
-                  onDescriptionLeave={(text) =>
-                    setLeftDraft(text === null ? null : { id: peekItem.id, text })
-                  }
-                  error={writeError}
-                  edited={peekEdited}
-                  draftMode={draftMode}
-                  position={peekPosition}
-                  onPrevious={hasPrevious ? () => void stepPeek(-1) : undefined}
-                  onNext={hasNext ? () => void stepPeek(1) : undefined}
-                  subIssues={peekChildren}
-                  onOpenIssue={(token) => {
-                    const child = peekChildren.find((entry) => entry.token === token);
-                    if (child !== undefined) open(child.id);
-                  }}
-                  onCopyLink={peekLink === null ? undefined : () => void copyLink()}
-                  onCreateProject={workspace === null ? undefined : creatable.onCreateProject}
-                  onCreateLabel={workspace === null ? undefined : creatable.onCreateLabel}
-                />
-              )}
-            </>
+            // No selection, no peek: the layout keeps no space for an empty one.
+            peekShown ? (
+              <div {...stylex.props(styles.peekMotion, ...peekPresence.motion)}>
+                {peekItem === null && peekId !== null && leftDraft?.id === peekId ? (
+                  <UnavailablePeek text={leftDraft.text} onClose={() => onPeekChange(null)} />
+                ) : null}
+                {peekItem === null ? null : (
+                  <IssuePeek
+                    key={peekItem.id}
+                    workspaceId={workspace?.id ?? null}
+                    item={peekItem}
+                    lease={leaseChipOf(leases.get(peekItem.id))}
+                    statuses={peekStatuses}
+                    members={peekMembers}
+                    labels={peekLabelsShown}
+                    projects={peekProjectsShown}
+                    onChange={(patch) => change(peekItem, patch)}
+                    onCopyBranch={() => void copyBranch()}
+                    moveTargets={moveTargets}
+                    onArchive={() => void archivePeeked()}
+                    onMove={(toTeamId) => void movePeeked(toTeamId)}
+                    autoStart={autoStart}
+                    onAutoStartChange={setAutoStart}
+                    notice={notice}
+                    onClose={() => onPeekChange(null)}
+                    onDescriptionLeave={(text) =>
+                      setLeftDraft(text === null ? null : { id: peekItem.id, text })
+                    }
+                    error={writeError}
+                    edited={peekEdited}
+                    draftMode={draftMode}
+                    position={peekPosition}
+                    onPrevious={hasPrevious ? () => void stepPeek(-1) : undefined}
+                    onNext={hasNext ? () => void stepPeek(1) : undefined}
+                    subIssues={peekChildren}
+                    onOpenIssue={(token) => {
+                      const child = peekChildren.find((entry) => entry.token === token);
+                      if (child !== undefined) open(child.id);
+                    }}
+                    onCopyLink={peekLink === null ? undefined : () => void copyLink()}
+                    onCreateProject={workspace === null ? undefined : creatable.onCreateProject}
+                    onCreateLabel={workspace === null ? undefined : creatable.onCreateLabel}
+                  />
+                )}
+              </div>
+            ) : null
           }
         >
           {body}
