@@ -40,12 +40,14 @@ export function MembersSettingsPage({
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setError(null);
     try {
       await action();
+      return true;
     } catch (failure) {
       setError(errorMessage(failure));
+      return false;
     }
   };
 
@@ -91,7 +93,7 @@ export function MembersSettingsPage({
       error={error}
       capabilities={CAPABILITIES}
       onInvite={(input: InviteInput) =>
-        void run(async () => {
+        run(async () => {
           const { token } = await create({ workspaceId, ...input });
           setCreatedLink(`${window.location.origin}/invite/${token}`);
         })

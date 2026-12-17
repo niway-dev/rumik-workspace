@@ -446,7 +446,7 @@ function ShareHost(props: {
     audience.state === "ready"
       ? {
           line: describeDocAudience(audience).line,
-          ...(audience.sharingUnavailable && audience.kind === "team"
+          ...(!online && audience.sharingUnavailable && audience.kind === "team"
             ? { note: "The sharing list needs a connection." }
             : {}),
         }

@@ -93,7 +93,7 @@ export type TeamOverviewPageProps = {
 export function TeamOverviewPage(props: TeamOverviewPageProps) {
   const { team, view, viewer, work } = props;
   const isMember = view === "member";
-  const canSettings = isMember && (viewer.isLead || viewer.isAdmin);
+  const canSettings = viewer.isAdmin || (isMember && viewer.isLead);
 
   return (
     <>

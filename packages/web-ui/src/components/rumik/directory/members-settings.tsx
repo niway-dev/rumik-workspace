@@ -112,7 +112,8 @@ export type MembersSettingsProps = {
   /** The server's refusal of the last action, shown as text. */
   error?: string | null;
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
-  onInvite: (input: InviteInput) => void;
+  /** Resolves false when the invitation failed, so the dialog keeps what was typed. */
+  onInvite: (input: InviteInput) => void | boolean | Promise<boolean | void>;
   onChangeRole: (memberId: string, role: MemberRoleValue) => void;
   onSuspend: (memberId: string) => void;
   onReactivate: (memberId: string) => void;
@@ -320,9 +321,11 @@ export function MembersSettings(props: MembersSettingsProps) {
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
-        onInvite={(input) => {
-          props.onInvite(input);
+        onInvite={async (input) => {
+          const done = await props.onInvite(input);
+          if (done === false) return false;
           setInviteOpen(false);
+          return true;
         }}
       />
     </>
@@ -335,18 +338,20 @@ type InviteDialogProps = {
   canInviteAdmin: boolean;
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
-  onInvite: (input: InviteInput) => void;
+  /** Resolves false when the invitation failed, so the dialog keeps what was typed. */
+  onInvite: (input: InviteInput) => void | boolean | Promise<boolean | void>;
 };
 
 function InviteDialog(props: InviteDialogProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [teamIds, setTeamIds] = useState<string[]>([]);
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = email.trim();
     if (trimmed === "") return;
-    props.onInvite({ email: trimmed, role, teamIds });
+    const done = await props.onInvite({ email: trimmed, role, teamIds });
+    if (done === false) return;
     setEmail("");
     setRole("member");
     setTeamIds([]);
@@ -385,27 +390,29 @@ function InviteDialog(props: InviteDialogProps) {
               {props.canInviteAdmin ? <option value="admin">Admin</option> : null}
             </select>
           </div>
-          <fieldset style={{ border: "none", margin: "0 0 12px", padding: 0 }}>
-            <legend {...stylex.props(styles.label)}>Teams to join</legend>
-            <div {...stylex.props(styles.checks)}>
-              {props.teamOptions.map((team) => (
-                <label key={team.id} {...stylex.props(styles.check)}>
-                  <input
-                    type="checkbox"
-                    checked={teamIds.includes(team.id)}
-                    onChange={(event) =>
-                      setTeamIds((current) =>
-                        event.target.checked
-                          ? [...current, team.id]
-                          : current.filter((id) => id !== team.id),
-                      )
-                    }
-                  />
-                  {team.name} ({team.key})
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {props.teamOptions.length > 0 ? (
+            <fieldset style={{ border: "none", margin: "0 0 12px", padding: 0 }}>
+              <legend {...stylex.props(styles.label)}>Teams to join</legend>
+              <div {...stylex.props(styles.checks)}>
+                {props.teamOptions.map((team) => (
+                  <label key={team.id} {...stylex.props(styles.check)}>
+                    <input
+                      type="checkbox"
+                      checked={teamIds.includes(team.id)}
+                      onChange={(event) =>
+                        setTeamIds((current) =>
+                          event.target.checked
+                            ? [...current, team.id]
+                            : current.filter((id) => id !== team.id),
+                        )
+                      }
+                    />
+                    {team.name} ({team.key})
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
           <RoleCapabilityTable {...props.capabilities} collapsible defaultOpen={false} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => props.onOpenChange(false)}>

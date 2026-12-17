@@ -212,6 +212,15 @@ describe("TeamOverviewPage", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
+  it("offers Settings to an admin who is outside the team", () => {
+    render(
+      <TeamOverviewPage
+        {...teamProps({ view: "admin-outside", viewer: { isLead: false, isAdmin: true } })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  });
+
   it("says what shared-out docs need a connection when offline", () => {
     const props = teamProps();
     if (props.work.state !== "ready") throw new Error("fixture");
@@ -380,6 +389,16 @@ describe("MembersSettings", () => {
       role: "admin",
       teamIds: ["t1"],
     });
+  });
+
+  it("keeps the invite dialog and what was typed when the invitation fails", async () => {
+    const props = membersProps({ onInvite: vi.fn(async () => false) });
+    render(<MembersSettings {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
+    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    expect(props.onInvite).toHaveBeenCalled();
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
   });
 
   it("does not offer Admin when the viewer is an admin", async () => {

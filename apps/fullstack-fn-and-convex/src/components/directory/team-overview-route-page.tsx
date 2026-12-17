@@ -13,7 +13,7 @@ import { runAction, useWorkspaceAgents } from "./directory-support";
 /**
  * The docs of the team lent to other teams, asked one doc at a time from `listDocGrants` (grants
  * sync only to the grantee, so the source team's replica does not hold them). `undefined` while
- * any answer is missing or the browser is offline: the page then says it needs a connection.
+ * any answer is still loading or the browser is offline (a failed answer counts as no grants): the page then says it needs a connection.
  */
 function useSharedOut(workspaceId: string, docIds: readonly string[]) {
   const online = useOnline();
@@ -22,7 +22,8 @@ function useSharedOut(workspaceId: string, docIds: readonly string[]) {
       convexQuery(api.docGrants.listDocGrants, online ? { workspaceId, docId } : "skip"),
     ),
   });
-  if (!online || answers.some((answer) => answer.data === undefined)) return undefined;
+  if (!online || answers.some((answer) => answer.data === undefined && !answer.isError))
+    return undefined;
   return answers.flatMap((answer, index): SharedOutGrant[] =>
     (answer.data ?? []).map((grant) => ({
       docId: docIds[index] ?? grant.docId,
