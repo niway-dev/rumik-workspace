@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { ChevronsUpDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
+import { ChevronDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
@@ -12,7 +12,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 240px",
     flexDirection: "column",
-    gap: "4px",
+    gap: "14px",
     maxWidth: "256px",
     minWidth: 0,
     paddingBlock: "10px",
@@ -38,11 +38,18 @@ const styles = stylex.create({
     fontWeight: 600,
     gap: "6px",
     justifyContent: "space-between",
-    minHeight: "28px",
+    minHeight: "32px",
     paddingInline: "6px",
     width: "100%",
   },
-  switcherName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  switcherMain: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
+  switcherName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  switcherChevron: { color: v5.ink3, flexShrink: 0 },
   search: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.bg },
@@ -57,7 +64,7 @@ const styles = stylex.create({
     fontFamily: "inherit",
     fontSize: "12.5px",
     gap: "6px",
-    height: "28px",
+    height: "30px",
     paddingInline: "8px",
     textAlign: "left",
     width: "100%",
@@ -73,7 +80,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 auto",
     flexDirection: "column",
-    gap: "12px",
+    gap: "14px",
     minHeight: 0,
     overflowY: "auto",
   },
@@ -83,7 +90,7 @@ const styles = stylex.create({
     fontFamily: v5.fontMono,
     fontSize: "10.5px",
     letterSpacing: "0.08em",
-    paddingBlock: "4px",
+    paddingBottom: "6px",
     paddingInline: "8px",
     textTransform: "uppercase",
   },
@@ -98,7 +105,7 @@ const styles = stylex.create({
     gap: "8px",
     justifyContent: "space-between",
     paddingBlock: "8px 0",
-    paddingInline: "4px",
+    paddingInline: "8px",
   },
   footerMain: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
 });
@@ -139,15 +146,27 @@ export function RumikSidebarHeader({
 }
 
 /**
- * The workspace name as a menu trigger. The children are the menu's rows (`DropdownMenuItem`,
- * `DropdownMenuSeparator`): this is where server, account and sign-out actions live.
+ * The workspace name as a menu trigger. `mark` is the app's logo, shown before the name when
+ * given. The children are the menu's rows (`DropdownMenuItem`, `DropdownMenuSeparator`): this
+ * is where server, account and sign-out actions live.
  */
-export function RumikSidebarSwitcher({ name, children }: { name: string; children: ReactNode }) {
+export function RumikSidebarSwitcher({
+  name,
+  mark,
+  children,
+}: {
+  name: string;
+  mark?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger {...stylex.props(styles.switcher)} aria-label="Workspace menu">
-        <span {...stylex.props(styles.switcherName)}>{name}</span>
-        <ChevronsUpDown size={14} aria-hidden />
+        <span {...stylex.props(styles.switcherMain)}>
+          {mark}
+          <span {...stylex.props(styles.switcherName)}>{name}</span>
+        </span>
+        <ChevronDown size={12} aria-hidden {...stylex.props(styles.switcherChevron)} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">{children}</DropdownMenuContent>
     </DropdownMenu>

@@ -378,6 +378,7 @@
       "name": "@rumik/parity-harness",
       "version": "0.0.0",
       "dependencies": {
+        "@rumik/sync-react": "workspace:*",
         "@rumik/tokens": "workspace:*",
         "@rumik/web-ui": "workspace:*",
         "@stylexjs/stylex": "catalog:",
