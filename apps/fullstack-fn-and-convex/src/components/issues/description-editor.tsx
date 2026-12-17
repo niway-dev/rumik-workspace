@@ -47,6 +47,8 @@ export function DescriptionEditor({ workspaceId, issueId, teamId, warm, readOnly
       // The editor loads one body for its whole life: a stale copy is shown read-only, and the
       // fresh one mounts a new editor instead of being ignored.
       key={body.stale ? "stale" : "fresh"}
+      // The peek's `IssuePeekDescription` titles the section, as on desktop.
+      heading={null}
       body={body.data}
       readOnly={readOnly || body.stale}
       images={images}

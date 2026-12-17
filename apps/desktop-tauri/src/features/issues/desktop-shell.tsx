@@ -1,3 +1,4 @@
+import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useTranslations } from "@rumik/i18n";
@@ -20,6 +21,7 @@ import {
   RumikSidebarSearch,
   RumikMark,
   RumikSidebarThemeToggle,
+  Skeleton,
   SyncFooter,
   buildWorkspaceNav,
   isNewIssueKey,
@@ -100,6 +102,29 @@ export function DesktopShell() {
   );
 }
 
+/** The canvas while the replica's first download runs: a title bar and a few rows. */
+const loadingStyles = stylex.create({
+  root: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
+  title: { height: "22px", marginBottom: "10px", width: "220px" },
+  row: { height: "34px", width: "100%" },
+});
+
+function ShellLoading() {
+  return (
+    <div
+      aria-label="Loading workspace"
+      aria-busy
+      role="status"
+      {...stylex.props(loadingStyles.root)}
+    >
+      <Skeleton style={loadingStyles.title} />
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <Skeleton key={index} style={loadingStyles.row} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and the active
  * tab's screen. Only the active tab mounts (its team's issues or Settings), so an inactive tab
@@ -143,6 +168,11 @@ function DesktopShellBody() {
   const workspace = workspaces?.[0] ?? null;
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
+
+  // First launch: the replica has no access state yet, or is still downloading the workspace (its
+  // teams). That is loading, never "no teams": the canvas shows skeletons, not a blank screen or
+  // the empty message.
+  const shellLoading = scopes === undefined || teams === undefined || !scopes.ready.includes("ws");
 
   const location = active?.location ?? null;
   // A team the server takes away keeps its tab, which says so, instead of the app jumping to
@@ -396,7 +426,9 @@ function DesktopShellBody() {
             minWidth: 0,
           }}
         >
-          {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
+          {shellLoading ? (
+            <ShellLoading />
+          ) : location?.kind === "settings" ? (
             <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
               <SettingsPage
                 agentsUrl={agentsUrlOf(
@@ -504,7 +536,9 @@ function DesktopShellBody() {
             />
           ) : warmTeams.length === 0 ? (
             <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
-          ) : null}
+          ) : (
+            <ShellLoading />
+          )}
         </div>
       </AppShell>
     </MirrorSyncProvider>

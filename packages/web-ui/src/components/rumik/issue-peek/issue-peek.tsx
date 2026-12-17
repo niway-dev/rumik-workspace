@@ -15,16 +15,20 @@ import { DEFAULT_PEEK_COPY, type IssuePeekCopy } from "./peek-options";
  */
 
 const styles = stylex.create({
+  // It floats over the board or list (see `IssuesScreenLayout.Content`), so it paints its own
+  // background and a shadow on the side it covers.
   drawer: {
+    backgroundColor: v5.bg,
     borderLeftColor: v5.line,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
+    boxShadow: "-16px 0 40px rgba(0,0,0,.45)",
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",
-    flex: "0 1 480px",
+    flex: "1 1 0",
     flexDirection: "column",
-    minWidth: "320px",
+    minWidth: 0,
     overflowY: "auto",
   },
   // While it leaves, the drawer no longer takes the pointer or the focus.

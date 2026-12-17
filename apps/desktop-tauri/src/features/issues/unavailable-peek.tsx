@@ -4,14 +4,17 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "@rumik/web-ui";
 
 const styles = stylex.create({
+  // It floats over the board or list like the issue peek, so it paints its own background.
   drawer: {
+    backgroundColor: v5.bg,
     borderLeftColor: v5.line,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
+    boxShadow: "-16px 0 40px rgba(0,0,0,.45)",
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",
-    flex: "0 0 380px",
+    flex: "1 1 0",
     flexDirection: "column",
     minWidth: 0,
     overflowY: "auto",

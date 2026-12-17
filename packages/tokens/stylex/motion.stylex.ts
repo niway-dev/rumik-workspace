@@ -36,6 +36,8 @@ export const motion = stylex.defineConsts({
   scaleFrom: "0.97",
   dialogRise: "4px",
   sheetSlide: "24px",
+  /** The issue peek enters from off the edge: its own full width. */
+  panelSlide: "100%",
   itemDrop: "4px",
 
   /** The media query every component conditions its transform and duration on. */

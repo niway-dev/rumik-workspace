@@ -141,6 +141,8 @@ export function DescriptionSection({
         // The editor loads one body for its whole life: a stale copy is shown read-only, and the
         // fresh one mounts a new editor instead of being ignored.
         key={stale ? "stale" : "fresh"}
+        // The peek's `IssuePeekDescription` already titles the section.
+        heading={null}
         editorHandleRef={handle}
         onDirtyChange={() => registry?.notify()}
         body={body}

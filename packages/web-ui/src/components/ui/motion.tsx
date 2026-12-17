@@ -117,6 +117,17 @@ const styles = stylex.create({
     transitionDuration: { default: motion.sheetExit, [reduced]: motion.reducedExit },
     transitionTimingFunction: motion.easeExit,
   },
+  // The issue peek: it slides its whole width in from the screen's edge, with no fade (Notion's
+  // side peek). Under reduced motion it does not move: it is simply there.
+  panel: {
+    transform: "none",
+    transitionDuration: { default: motion.sheetEnter, [reduced]: motion.reducedEnter },
+    transitionProperty: "transform",
+    transitionTimingFunction: motion.easeEnter,
+  },
+  panelFromRight: {
+    transform: { default: `translateX(${motion.panelSlide})`, [reduced]: "none" },
+  },
   sheetFromLeft: {
     opacity: 0,
     transform: { default: `translateX(calc(-1 * ${motion.sheetSlide}))`, [reduced]: "none" },
@@ -143,7 +154,8 @@ export type OverlayKind =
   | "sheet-left"
   | "sheet-right"
   | "sheet-top"
-  | "sheet-bottom";
+  | "sheet-bottom"
+  | "panel-right";
 
 /** A Base UI `transitionStatus`: `starting` right after mount, `ending` while it leaves. */
 export type TransitionStatus = "starting" | "ending" | "idle" | undefined;
@@ -159,6 +171,7 @@ const LAYERS: Record<OverlayKind, Layers> = {
   "sheet-right": { rest: styles.sheet, from: styles.sheetFromRight, exit: styles.sheetExit },
   "sheet-top": { rest: styles.sheet, from: styles.sheetFromTop, exit: styles.sheetExit },
   "sheet-bottom": { rest: styles.sheet, from: styles.sheetFromBottom, exit: styles.sheetExit },
+  "panel-right": { rest: styles.panel, from: styles.panelFromRight, exit: styles.sheetExit },
 };
 
 /**

@@ -295,13 +295,15 @@ function PeekBody({
           <IssuePeekNote>Description saves when the issue syncs.</IssuePeekNote>
         </IssuePeekDescription>
       ) : (
-        <DescriptionEditor
-          workspaceId={workspaceId}
-          issueId={issue.id}
-          teamId={issue.teamId}
-          warm={warm}
-          readOnly={readOnly}
-        />
+        <IssuePeekDescription>
+          <DescriptionEditor
+            workspaceId={workspaceId}
+            issueId={issue.id}
+            teamId={issue.teamId}
+            warm={warm}
+            readOnly={readOnly}
+          />
+        </IssuePeekDescription>
       )}
       <IssueSubIssues issues={subIssues} onOpen={onOpenIssue} />
       <PullRequestsSection

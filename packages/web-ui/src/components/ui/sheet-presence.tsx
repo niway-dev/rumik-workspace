@@ -30,7 +30,7 @@ export type SheetPresence = {
  */
 export function useSheetPresence(
   open: boolean,
-  kind: "sheet-right" | "sheet-left" = "sheet-right",
+  kind: "sheet-right" | "sheet-left" | "panel-right" = "sheet-right",
 ) {
   const [status, setStatus] = useState<TransitionStatus | "closed">(open ? "idle" : "closed");
   const first = useRef(true);

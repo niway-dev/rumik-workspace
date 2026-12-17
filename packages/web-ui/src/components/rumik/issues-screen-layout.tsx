@@ -70,11 +70,14 @@ const styles = stylex.create({
     justifyContent: "flex-end",
     minWidth: 0,
   },
+  // The peek floats over this row, so the row is its positioning box and clips the peek's slide.
   content: {
     display: "flex",
     flex: "1 1 0",
     minHeight: 0,
     minWidth: 0,
+    overflow: "hidden",
+    position: "relative",
   },
   main: {
     display: "flex",
@@ -83,17 +86,18 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
   },
+  // Over the board or list, anchored right, full height of the row: opening it never moves or
+  // squeezes what is under it. 480px like the design, never wider than the row.
   peek: {
-    borderLeftColor: v5.line,
-    borderLeftStyle: "solid",
-    borderLeftWidth: "1px",
+    bottom: 0,
     display: "flex",
-    // 480px like the design; shrinks on a narrow window instead of squeezing the board to nothing.
-    flex: "0 0 min(480px, 45vw)",
+    maxWidth: "100%",
     minHeight: 0,
-    minWidth: 0,
-    overflow: "hidden",
-    width: "min(480px, 45vw)",
+    position: "absolute",
+    right: 0,
+    top: 0,
+    width: "480px",
+    zIndex: 2,
   },
 });
 
@@ -147,13 +151,14 @@ function Toolbar({ start, end }: IssuesScreenToolbarProps) {
 export type IssuesScreenContentProps = {
   children: ReactNode;
   /**
-   * The issue peek, or nothing. It sits to the right of the board or list, below both header
-   * rows, in its own column that scrolls by itself.
+   * The issue peek, or nothing (`null`, `undefined` or `false`: no peek, and no space kept for
+   * one). It floats over the right side of the board or list, below both header rows, and scrolls
+   * by itself.
    */
   peek?: ReactNode;
 };
 
-/** The content row: the board or list (min width 0, scrolls) and, when open, the peek column. */
+/** The content row: the board or list (min width 0, scrolls) and, when open, the peek over it. */
 function Content({ children, peek }: IssuesScreenContentProps) {
   return (
     <div {...stylex.props(styles.content)}>
@@ -171,7 +176,7 @@ function IssuesScreenLayoutRoot({ children }: { children: ReactNode }) {
 
 /**
  * The issues screen frame, shared by the web and the desktop: row 1 (`Header`), row 2 (`Toolbar`)
- * spanning full width, then `Content` with the board or list and the peek beside it. The peek
+ * spanning full width, then `Content` with the board or list and the peek over its right side. The peek
  * never draws over the header rows.
  */
 export const IssuesScreenLayout = Object.assign(IssuesScreenLayoutRoot, {
