@@ -567,8 +567,8 @@ describe("docs push", () => {
       targetScopeKey: "team:team-core",
       baseRev: 1,
     });
-    expect(JSON.stringify(JSON.parse(ops[0].patch.contentJson))).toContain("recency");
-    expect(JSON.stringify(JSON.parse(ops[0].patch.baseContentJson))).toContain("Rank later.");
+    expect(JSON.stringify(JSON.parse(ops[0]!.patch.contentJson))).toContain("recency");
+    expect(JSON.stringify(JSON.parse(ops[0]!.patch.baseContentJson))).toContain("Rank later.");
     // The document is untouched, no report is written and the file stays as it was.
     expect(JSON.stringify(server.docs.get("DOC-4")!.content)).not.toContain("recency");
     expect(existsSync(join(dir, ".rumik-conflicts"))).toBe(false);
