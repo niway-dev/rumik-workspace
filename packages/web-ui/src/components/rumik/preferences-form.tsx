@@ -2,7 +2,21 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import {
+  READING_FONTS,
+  READING_FONT_LABEL,
+  READING_SIZES,
+  READING_SIZE_LABEL,
+  isReadingFont,
+  isReadingSize,
+} from "@rumik/tokens/reading";
 import { Input } from "../ui/input";
+import {
+  setReadingFont,
+  setReadingSize,
+  useReadingPreferences,
+} from "../../lib/reading-preferences";
+import { ChoiceMenu } from "./choice-menu";
 import { NativeSelect } from "./native-select";
 
 const styles = stylex.create({
@@ -56,6 +70,45 @@ const zoneNames = (): string[] => {
   }
 };
 
+/**
+ * Appearance, Reading: the size and the font of the text in issue descriptions and docs. Both are
+ * kept on this device (`localStorage`), so this group needs no signed-in member and is shown while
+ * the workspace is still syncing.
+ */
+function ReadingSection() {
+  const { size, font } = useReadingPreferences();
+  return (
+    <section {...stylex.props(styles.section)} aria-labelledby="pref-reading">
+      <h2 id="pref-reading" {...stylex.props(styles.heading)}>
+        Appearance · Reading
+      </h2>
+      <p {...stylex.props(styles.hint)}>
+        The text of issue descriptions and docs. This is kept on this device and applies at once.
+      </p>
+      <div {...stylex.props(styles.row)}>
+        <span {...stylex.props(styles.hint)}>Text size</span>
+        <ChoiceMenu
+          label="Text size"
+          value={size}
+          options={READING_SIZES.map((value) => ({ value, label: READING_SIZE_LABEL[value] }))}
+          onChange={(value) => {
+            if (isReadingSize(value)) setReadingSize(value);
+          }}
+        />
+        <span {...stylex.props(styles.hint)}>Font</span>
+        <ChoiceMenu
+          label="Reading font"
+          value={font}
+          options={READING_FONTS.map((value) => ({ value, label: READING_FONT_LABEL[value] }))}
+          onChange={(value) => {
+            if (isReadingFont(value)) setReadingFont(value);
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
 /** The preferences every member can open: time zone, week start and branch-copy behavior. */
 export function PreferencesForm(props: PreferencesFormProps) {
   const { ready, timezone, weekStartsOn, workspaceTimezone, effectiveZone, deviceZone } = props;
@@ -66,9 +119,12 @@ export function PreferencesForm(props: PreferencesFormProps) {
 
   if (!ready) {
     return (
-      <p role="status" {...stylex.props(styles.hint)}>
-        Syncing your workspace
-      </p>
+      <div {...stylex.props(styles.root)}>
+        <p role="status" {...stylex.props(styles.hint)}>
+          Syncing your workspace
+        </p>
+        <ReadingSection />
+      </div>
     );
   }
 
@@ -174,6 +230,8 @@ export function PreferencesForm(props: PreferencesFormProps) {
           Start the issue when I copy its branch name
         </label>
       </section>
+
+      <ReadingSection />
     </div>
   );
 }

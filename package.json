@@ -50,7 +50,8 @@
       "@tiptap/extension-image": "3.35.2",
       "@tiptap/extension-list": "3.35.2",
       "@tiptap/extension-table": "3.35.2",
-      "use-intl": "4.13.2"
+      "use-intl": "4.13.2",
+      "@fontsource-variable/source-serif-4": "5.3.2"
     }
   },
   "type": "module",

@@ -16,7 +16,14 @@ const routes = [
   { name: "board", query: "?view=board", open: false },
   { name: "list", query: "?view=list", open: false },
   { name: "filters", query: "?view=filters", open: true },
+  { name: "reading-peek", query: "?view=reading-peek", open: false },
+  { name: "reading-doc", query: "?view=reading-doc", open: false },
 ] as const;
+
+// `bun shoot.ts reading-peek` shoots only the named routes; `SHOTS_DIR` changes where they go
+// (for a before and after pair).
+const only = process.argv.slice(2);
+const outDir = process.env.SHOTS_DIR ?? join(here, "shots");
 
 const server = await createServer({
   root: here,
@@ -33,8 +40,18 @@ try {
     headless: true,
     ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
   });
-  for (const route of routes) {
+  for (const route of routes.filter((r) =>
+    only.length === 0 ? !r.name.startsWith("reading") : only.includes(r.name),
+  )) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 866 } });
+    // READING="large,serif" shoots with that reading size and font, as the settings screen stores them.
+    if (process.env.READING) {
+      const [size, font] = process.env.READING.split(",");
+      await page.addInitScript(
+        ([key, value]) => localStorage.setItem(key!, value!),
+        ["rumik.reading", JSON.stringify({ size, font })],
+      );
+    }
     await page.goto(`${base}${route.query}`, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
     if (route.open) {
@@ -42,8 +59,8 @@ try {
       await page.waitForSelector('[aria-label="Filter fields"]');
     }
     await page.waitForTimeout(300);
-    await page.screenshot({ path: join(here, "shots", `${route.name}.png`) });
-    console.log(`wrote shots/${route.name}.png`);
+    await page.screenshot({ path: join(outDir, `${route.name}.png`) });
+    console.log(`wrote ${join(outDir, `${route.name}.png`)}`);
     await page.close();
   }
 } finally {
