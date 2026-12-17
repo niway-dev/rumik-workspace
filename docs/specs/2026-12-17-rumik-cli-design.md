@@ -3,7 +3,7 @@
 - **Status:** proposed (2026-12-17). The owner approved the hybrid model below in conversation; this page writes it down.
 - **Parent:** the Layer 8b row and §7 of the approved [scoped data model spec](2026-12-09-scoped-data-model-design.md) (AC12, AC13, AC24). The transport it calls is built: see [agents](../features/agents.md).
 - **Coordinates with:** [docs-bank](../features/docs-bank.md) (the Markdown dialect, the desktop mirror, the three-way merge) and [linear-importer](../features/linear-importer.md) (the two-stage script this CLI will wrap).
-- **Built so far:** `POST /agent/v1/issues.activity`, `@rumik/agent-sdk` and, in the next PR of the stack, the `@rumik/cli` core (config, issues, comments, leases, drafts, online documents, the session snapshot). The file checkout, `import linear` and the MCP package are not built. What is built is described in [cli](../features/cli.md); where this page and that one differ, the feature doc is right.
+- **Built so far:** `POST /agent/v1/issues.activity`, `@rumik/agent-sdk` and, in the next PR of the stack, the `@rumik/cli` core (config, issues, comments, leases, drafts, online documents, the session snapshot). On the stack branch after it, the file checkout (`docs checkout`, `status`, `push`) and `import linear` are built too; the MCP package is not. What is built is described in [cli](../features/cli.md); where this page and that one differ, the feature doc is right.
 
 ## Summary (one minute)
 
@@ -35,7 +35,7 @@ Anyone can import their Linear workspace with `rumik import linear`, through the
 
 1. **Where the local merge's base comes from for a file checked out before this ships.** A checkout made by the desktop mirror has `synced_body_rev` but no base text. Proposal: the CLI treats such a file as `unknownBase` and asks for a fresh checkout. The alternative, fetching the base from `docRevisions`, needs a new read route and only the latest 50 revisions exist.
 2. **Whether `docs push` may publish a draft.** A key with only `drafts:write` already makes a private draft; with `publish` it writes live. Proposal: the CLI never raises a draft to live by itself, and prints which of the two it did.
-3. **How `import linear` proves ownership of the Linear key.** The key is read on the user's machine and never sent to Rumik, so only converted items cross the wire. The open part is the server cost: an import writes thousands of items, and the 60 writes a minute bucket of a key would take hours. Proposal: an import key class with a larger bucket, minted by an owner or admin. Needs a decision before piece 9 ships.
+3. **How `import linear` proves ownership of the Linear key, and its cost at scale (the command is built; this stays open).** The key is read on the user's machine and never sent to Rumik, so only converted items cross the wire. The open part is the server cost: an import writes thousands of items, and the 60 writes a minute bucket of a key would take hours. Proposal: an import key class with a larger bucket, minted by an owner or admin. As built, `rumik import linear` writes one issue and its comments per call and honors `Retry-After`, so a team of a few hundred issues takes minutes and thousands take hours; that is the signal to build the bulk routes.
 4. **Whether the session snapshot belongs in the repository.** `.rumik/sessions/` holds issue text. Proposal: `rumik init` adds `.rumik/` to `.git/info/exclude`, never to `.gitignore`.
 
 ## Out of scope
@@ -54,10 +54,10 @@ Anyone can import their Linear workspace with `rumik import linear`, through the
 | `POST /agent/v1/issues.activity`                        | Built in this PR       | `packages/convex-api`, `tests/agentIssueActivity.test.ts`            |
 | `@rumik/agent-sdk`                                      | Built in this PR       | `packages/agent-sdk`, contract test `tests/agentSdkContract.test.ts` |
 | `@rumik/cli`: config, issues, comments, leases          | Built in the next PR   | [cli](../features/cli.md), `packages/cli`                            |
-| `rumik docs checkout`, `status`, `push`                 | Planned                | this page                                                            |
+| `rumik docs checkout`, `status`, `push`                 | Built in the third PR  | [cli](../features/cli.md)                                            |
 | Session snapshot, `issues diff`, `history`              | Built in the next PR   | [cli](../features/cli.md)                                            |
 | `rumik docs list`, `get`, `create`, `update`, `publish` | Built in the next PR   | [cli](../features/cli.md)                                            |
-| `rumik import linear` and its routes                    | Planned                | this page, open question 3                                           |
+| `rumik import linear` (through `/agent/v1`, no routes)  | Built in the third PR  | [cli](../features/cli.md), open question 3                           |
 | `@rumik/mcp`                                            | Planned, after the CLI | this page                                                            |
 
 ## Detail
@@ -102,7 +102,7 @@ rumik docs push [PATH ...]                                    # send each change
 rumik docs pull [PATH ...]                                    # fast-forward unmodified files
 ```
 
-A checkout folder holds the files, `.rumik-checkout.json` (the manifest) and `.rumik/base/` (one JSON snapshot per document).
+**As built:** the commands are `docs checkout <dir> [--team KEY] [--doc DOC-KEY]`, `docs status <dir>` and `docs push <dir> [--team KEY] [--dry-run]`; there is no `docs pull` (check out again), no `--scope` and no per-path push. A checkout folder holds the files, `.rumik-checkout.json` (the manifest) and `.rumik-base/<KEY>.md` (the text each file was written from, as Markdown rather than a JSON snapshot); the conflict flow writes `.rumik-conflicts/<KEY>/`. The manifest fields are `docId`, `key`, `scopeKey`, `teamKey`, `path`, `baseBodyRev` and `baseHash`. Where this section and [cli](../features/cli.md) differ, the feature doc is right.
 
 | Field of a manifest entry | Meaning                                        |
 | ------------------------- | ---------------------------------------------- |
@@ -151,8 +151,11 @@ Names resolve through the SDK's cached context. `issues start` generates the lea
 ### `rumik import linear`
 
 ```
-rumik import linear <KEY> [--from-team ENG=RMK ...] [--include-closed] [--dry-run]
+rumik import linear <ISSUE>... --team CORE [--dry-run]
+rumik import linear --from-team ENG --team CORE [--include-closed] [--dry-run]
 ```
+
+**As built**, the command needs no new routes: it reads Linear on the user's machine with `LINEAR_API_KEY` and writes each issue with `issues.create` and each comment with `comments.create`, with ids derived from the Linear ids so a second run replays the first. The paragraph below is the alternative the first design chose for bulk migrations (open question 3); it is not built.
 
 The existing importer has two stages, `prepareBundle` (reads Linear) and `uploadBundle` (writes Rumik). `prepare` stays on the user's machine with their `LINEAR_API_KEY`. `upload` today calls `bunx convex run linearImport:importBatch`, which needs the deployment owner's login. To serve any user, the upload stage calls two new `/agent/v1` routes instead (`import.describe` and `import.batch`, a `publish`-scoped pair that reuse `linearImport:describeTarget` and `importBatch`'s model functions and keep the `linearImportMap` idempotency). Batches stay at 25 items; with the byte cap now the 64 KiB request body rather than a command line, large items split the way they already do. The write-rate question is open question 3.
 

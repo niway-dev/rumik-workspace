@@ -20,6 +20,8 @@ export type Runtime = {
   now: () => number;
   /** Replaces the global `fetch` (tests). */
   fetch?: FetchLike;
+  /** Replaces the global `fetch` for Linear's GraphQL API (tests). */
+  linearFetch?: (url: string, init: RequestInit) => Promise<Response>;
   retry?: RetryOptions;
   sleep?: (ms: number) => Promise<void>;
   version: string;

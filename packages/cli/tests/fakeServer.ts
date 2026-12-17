@@ -1,4 +1,5 @@
 import { ROUTES, parseMarkdown, type FetchLike, type RouteName } from "@rumik/agent-sdk";
+import { mergeDocuments } from "@rumik/domain/docs";
 
 /* An in-memory `/agent/v1`: just enough of the server's behaviour (scopes, revisions, `baseRev`
    conflicts, leases, drafts) for the CLI's commands to run end to end through the real SDK. */
@@ -45,6 +46,8 @@ export class FakeServer {
   changesets = new Set<string>();
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();
+  /** The answer of every doc write by `operationId`, so a retry replays instead of writing twice. */
+  private replays = new Map<string, unknown>();
   private seq = 0;
   private issueNumber = 10;
   private docNumber = 2;
@@ -125,6 +128,13 @@ export class FakeServer {
       leaseToken: null,
     });
     return key;
+  }
+
+  /** Someone else saves a new body: the revision moves on. */
+  editDoc(key: string, markdown: string): void {
+    const row = this.docRow(key);
+    row.content = parseMarkdown(markdown, "body").content;
+    row.bodyRev += 1;
   }
 
   addDoc(input: { title: string; markdown?: string; scopeKey?: string }): string {
@@ -315,21 +325,30 @@ export class FakeServer {
       }
       case "issues.create": {
         this.teamCheck(body.teamKey);
+        const replay = this.replays.get(`issue:${body.operationId}`);
+        if (replay !== undefined) return replay;
         if (!this.scopes.includes("publish")) {
           const changesetId = `cs-${++this.seq}`;
           this.changesets.add(changesetId);
-          return { draft: true, changesetId };
+          const draft = { draft: true, changesetId };
+          this.replays.set(`issue:${body.operationId}`, draft);
+          return draft;
         }
         const key = this.addIssue({ title: body.title, statusId: body.statusId });
         const row = this.row(key);
+        if (typeof body.issueId === "string") row.issue.id = body.issueId;
         row.issue.priority = body.priority ?? 0;
         row.issue.labelIds = body.labelIds ?? [];
-        if (body.projectId !== undefined) row.issue.projectId = body.projectId;
+        for (const name of ["projectId", "estimate", "startDate", "dueDate", "parentIssueId"]) {
+          if (body[name] !== undefined) row.issue[name] = body[name];
+        }
         if (body.specDocKey !== undefined) row.issue.specDocId = `doc-${body.specDocKey.slice(4)}`;
         if (body.descriptionJson !== undefined) {
           row.description = { doc: JSON.parse(body.descriptionJson), bodyRev: 1 };
         }
-        return { draft: false, issueId: row.issue.id, number: row.issue.number, key };
+        const answer = { draft: false, issueId: row.issue.id, number: row.issue.number, key };
+        this.replays.set(`issue:${body.operationId}`, answer);
+        return answer;
       }
       case "issues.update": {
         const row = this.row(body.key);
@@ -429,6 +448,8 @@ export class FakeServer {
       }
       case "comments.create": {
         const row = this.row(body.key);
+        const replay = this.replays.get(`comment:${body.operationId}`);
+        if (replay !== undefined) return replay;
         this.now += 1_000;
         const id = `c-${++this.seq}`;
         row.comments.push({
@@ -439,7 +460,9 @@ export class FakeServer {
           createdAt: this.now,
           ...(body.parentCommentId === undefined ? {} : { parentCommentId: body.parentCommentId }),
         });
-        return { commentId: id };
+        const answer = { commentId: id };
+        this.replays.set(`comment:${body.operationId}`, answer);
+        return answer;
       }
       case "drafts.publish": {
         if (!this.changesets.has(body.changesetId))
@@ -460,36 +483,63 @@ export class FakeServer {
         return { doc: row.doc, bodyRev: row.bodyRev, content: row.content, links: [] };
       }
       case "docs.create": {
+        const replay = this.replays.get(`create:${body.operationId}`);
+        if (replay !== undefined) return replay;
         const publishes = this.scopes.includes("publish");
         const key = this.addDoc({
           title: body.title,
           scopeKey: publishes && body.teamKey !== undefined ? "team:team-core" : "user:member-ana",
         });
         const row = this.docRow(key);
+        if (typeof body.docId === "string") row.doc.id = body.docId;
         if (body.tags !== undefined) row.doc.tags = body.tags;
+        if (body.status !== undefined) row.doc.status = body.status;
         if (body.body !== undefined) row.content = body.body.content;
-        return {
+        const answer = {
           draft: !publishes,
           docId: row.doc.id,
           number: row.doc.number,
           key,
           bodyRev: row.bodyRev,
         };
+        this.replays.set(`create:${body.operationId}`, answer);
+        return answer;
       }
       case "docs.update": {
+        const replay = this.replays.get(`update:${body.operationId}`);
+        if (replay !== undefined) return replay;
         const row = this.docRow(body.key);
+        let merged = false;
         if (body.body !== undefined) {
           if (body.body.baseBodyRev !== row.bodyRev) {
-            throw this.error(409, "CONFLICT", "The body changed since you read it.", {
-              currentRev: row.bodyRev,
-            });
+            if (!row.doc.live) {
+              throw this.error(409, "CONFLICT", "The body changed since you read it.", {
+                currentRev: row.bodyRev,
+              });
+            }
+            // A live editing session: the server merges three ways and refuses a clash.
+            const outcome = mergeDocuments(body.body.baseContent, body.body.content, row.content);
+            if (outcome.status === "conflict") {
+              throw this.error(409, "CONFLICT", "The edit overlaps the live document.", {
+                reason: "MERGE_CONFLICT",
+              });
+            }
+            row.content = outcome.content;
+            merged = true;
+          } else {
+            row.content = body.body.content;
           }
-          row.content = body.body.content;
           row.bodyRev += 1;
         }
         Object.assign(row.doc, body.patch ?? {});
         row.doc.rev += 1;
-        return { rev: row.doc.rev, ...(body.body === undefined ? {} : { bodyRev: row.bodyRev }) };
+        const answer = {
+          rev: row.doc.rev,
+          ...(body.body === undefined || merged ? {} : { bodyRev: row.bodyRev }),
+          ...(merged ? { merged: true } : {}),
+        };
+        this.replays.set(`update:${body.operationId}`, answer);
+        return answer;
       }
       case "docs.publish": {
         const row = this.docRow(body.key);
