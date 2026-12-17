@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_READING_PREFERENCES,
   READING_STORAGE_KEY,
@@ -73,5 +73,23 @@ describe("reading preferences", () => {
       size: "large",
       font: "serif",
     });
+  });
+
+  it("keeps a choice storage refused, across setters and an unmount", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    function Probe() {
+      const { size, font } = useReadingPreferences();
+      return <p data-testid="probe">{`${size}/${font}`}</p>;
+    }
+    const first = render(<Probe />);
+    act(() => setReadingSize("large"));
+    act(() => setReadingFont("serif"));
+    expect(screen.getByTestId("probe")).toHaveTextContent("large/serif");
+    first.unmount();
+    render(<Probe />);
+    expect(screen.getByTestId("probe")).toHaveTextContent("large/serif");
+    setItem.mockRestore();
   });
 });

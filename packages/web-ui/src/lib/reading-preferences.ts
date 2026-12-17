@@ -25,6 +25,7 @@ export const DEFAULT_READING_PREFERENCES: ReadingPreferences = {
 
 const listeners = new Set<() => void>();
 let cache: ReadingPreferences | null = null;
+let unpersisted: ReadingPreferences | null = null;
 
 function read(): ReadingPreferences {
   try {
@@ -43,9 +44,14 @@ function read(): ReadingPreferences {
   }
 }
 
+/** The current choice: one storage refused to keep, else what storage holds. */
+function current(): ReadingPreferences {
+  return unpersisted ?? read();
+}
+
 /** The stored choice. The same object is returned until it changes, as a store snapshot must. */
 export function getReadingPreferences(): ReadingPreferences {
-  cache ??= read();
+  cache ??= current();
   return cache;
 }
 
@@ -57,21 +63,22 @@ function emit(): void {
 function write(next: ReadingPreferences): void {
   try {
     globalThis.localStorage?.setItem(READING_STORAGE_KEY, JSON.stringify(next));
+    unpersisted = null;
   } catch {
     // Storage is full or blocked: the choice still applies until the page closes.
-    cache = next;
-    for (const listener of listeners) listener();
-    return;
+    unpersisted = next;
   }
   emit();
 }
 
-// Merge over storage, not the cache: another window may have changed the other field.
-export const setReadingSize = (size: ReadingSize): void => write({ ...read(), size });
+// Merge over the current choice, not the cache: another window may have changed the other field.
+export const setReadingSize = (size: ReadingSize): void => write({ ...current(), size });
 
-export const setReadingFont = (font: ReadingFont): void => write({ ...read(), font });
+export const setReadingFont = (font: ReadingFont): void => write({ ...current(), font });
 
 function subscribe(listener: () => void): () => void {
+  // Storage events are seen only while someone listens, so the cache is trusted only then.
+  if (listeners.size === 0) cache = null;
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === READING_STORAGE_KEY) emit();
@@ -80,7 +87,6 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
     window.removeEventListener("storage", onStorage);
-    // With no listener left, storage events go unseen, so the cache could go stale.
     if (listeners.size === 0) cache = null;
   };
 }
@@ -96,4 +102,5 @@ export function useReadingPreferences(): ReadingPreferences {
 /** Test seam: forget the cached value so the next read goes to storage. */
 export function resetReadingPreferencesCache(): void {
   cache = null;
+  unpersisted = null;
 }
