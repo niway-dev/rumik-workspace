@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { reading } from "@rumik/tokens/reading.stylex";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import {
   useEffect,
@@ -19,6 +20,7 @@ import { createEditorExtensions } from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
@@ -68,7 +70,7 @@ const styles = stylex.create({
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: reading.labelSize,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -80,7 +82,11 @@ const styles = stylex.create({
     borderRadius: radii.control,
     boxSizing: "border-box",
     color: v5.ink,
-    fontSize: "13.5px",
+    fontFamily: reading.fontFamily,
+    fontSize: reading.size,
+    fontWeight: reading.weight,
+    letterSpacing: reading.letterSpacing,
+    lineHeight: reading.lineHeight,
     marginInline: "-8px",
     minHeight: "64px",
     padding: "6px 8px",
@@ -94,8 +100,11 @@ const styles = stylex.create({
     cursor: "text",
     display: "flex",
     flexDirection: "column",
-    fontSize: "16px",
-    lineHeight: 1.6,
+    fontFamily: reading.fontFamily,
+    fontSize: reading.size,
+    fontWeight: reading.weight,
+    letterSpacing: reading.letterSpacing,
+    lineHeight: reading.lineHeight,
     minHeight: "60vh",
     paddingBottom: "35vh",
     position: "relative",
@@ -138,11 +147,11 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: reading.metaSize,
     gap: "8px",
     margin: 0,
   },
-  saving: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  saving: { color: v5.ink3, fontSize: reading.metaSize, margin: 0 },
   tools: { alignItems: "center", display: "flex", gap: "4px", marginTop: "-4px" },
 });
 
@@ -409,6 +418,7 @@ export function DescriptionEditorView({
   blockMovePlanner,
   images,
 }: DescriptionEditorViewProps) {
+  const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
@@ -1393,7 +1403,7 @@ export function DescriptionEditorView({
     );
 
   return (
-    <section {...stylex.props(styles.section)}>
+    <section {...stylex.props(styles.section, readingRootStyle)} {...readingAttributes}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       {page ? imageTools : null}
       <div

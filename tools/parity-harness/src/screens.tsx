@@ -1,11 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
+import { LONG_DOC } from "./reading-fixture";
 import {
   AppShell,
   Button,
   SyncFooter,
   ViewActions,
   RumikMark,
+  DescriptionEditorView,
   DisplayMenu,
   DraftBar,
   DraftsToggle,
@@ -248,7 +250,7 @@ function Header({ selected }: { selected: string }) {
   );
 }
 
-function Peek() {
+function Peek({ description }: { description?: ReactNode }) {
   const issue = ISSUES.find((i) => i.id === PEEK_ID)!;
   const status = statusOf(issue.col);
   const priorityOptions = SAMPLE_PRIORITY_NAMES.map((name, value) => ({
@@ -308,7 +310,7 @@ function Peek() {
           }}
         />
         <IssuePeekDescription>
-          <p style={{ margin: 0 }}>{issue.desc}</p>
+          {description ?? <p style={{ margin: 0 }}>{issue.desc}</p>}
         </IssuePeekDescription>
         <IssueSubIssues
           issues={PEEK_SUBS.map(
@@ -411,5 +413,49 @@ export function FiltersScreen() {
       </IssuesScreenLayout>
       <DraftBarSample />
     </Shell>
+  );
+}
+
+const editorProps = {
+  body: { rev: 1, content: LONG_DOC },
+  onSave: async () => ({ status: "saved" as const, rev: 2 }),
+  onReload: async () => ({ rev: 2, content: LONG_DOC }),
+  onNotify: noop,
+};
+
+/** The peek with a long migrated description, for the reading typography. */
+export function ReadingPeekScreen() {
+  return (
+    <Shell>
+      <IssuesScreenLayout>
+        <Header selected="all" />
+        <IssuesScreenLayout.Content
+          peek={<Peek description={<DescriptionEditorView heading={null} {...editorProps} />} />}
+        >
+          <IssueBoard
+            columns={BOARD_COLUMNS}
+            ordering="manual"
+            selectedId={PEEK_ID}
+            onMove={noop}
+            onOpen={noop}
+          />
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
+    </Shell>
+  );
+}
+
+/** The Docs page body, in a plain column. */
+export function ReadingDocScreen() {
+  return (
+    <div style={{ height: "100%", overflow: "auto", padding: "40px 68px" }}>
+      <DescriptionEditorView
+        presentation="page"
+        heading={null}
+        ariaLabel="Document"
+        noun="document"
+        {...editorProps}
+      />
+    </div>
   );
 }

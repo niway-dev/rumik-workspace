@@ -1,13 +1,18 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DescriptionEditorView,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DescriptionEditorViewProps,
 } from "./description-editor-view";
+import {
+  resetReadingPreferencesCache,
+  setReadingFont,
+  setReadingSize,
+} from "../../lib/reading-preferences";
 
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
@@ -48,6 +53,30 @@ const editable = async () => {
   await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
   return editor;
 };
+
+describe("DescriptionEditorView reading typography", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetReadingPreferencesCache();
+  });
+
+  it.each(["field", "page"] as const)(
+    "follows the reader's size and font at once in the %s presentation",
+    async (presentation) => {
+      setup({ presentation });
+      const editor = await editable();
+      const wrap = editor.closest("[data-presentation]")?.parentElement as HTMLElement;
+      expect(wrap).toHaveAttribute("data-reading-size", "default");
+      expect(wrap).toHaveAttribute("data-reading-font", "sans");
+      act(() => {
+        setReadingSize("large");
+        setReadingFont("serif");
+      });
+      expect(wrap).toHaveAttribute("data-reading-size", "large");
+      expect(wrap).toHaveAttribute("data-reading-font", "serif");
+    },
+  );
+});
 
 describe("DescriptionEditorView", () => {
   it("stays read-only until the body arrives, then loads it once", async () => {

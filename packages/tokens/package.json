@@ -25,7 +25,10 @@
     "./v5.stylex": "./stylex/v5.stylex.ts",
     "./motion.stylex": "./stylex/motion.stylex.ts",
     "./radii.stylex": "./stylex/radii.stylex.ts",
-    "./css/theme.css": "./css/theme.css"
+    "./reading.stylex": "./stylex/reading.stylex.ts",
+    "./reading": "./src/reading.ts",
+    "./css/theme.css": "./css/theme.css",
+    "./css/reading.css": "./css/reading.css"
   },
   "publishConfig": {
     "exports": {
@@ -38,7 +41,10 @@
       "./v5.stylex": "./stylex/v5.stylex.ts",
       "./motion.stylex": "./stylex/motion.stylex.ts",
       "./radii.stylex": "./stylex/radii.stylex.ts",
-      "./css/theme.css": "./css/theme.css"
+      "./reading.stylex": "./stylex/reading.stylex.ts",
+      "./reading": "./src/reading.ts",
+      "./css/theme.css": "./css/theme.css",
+      "./css/reading.css": "./css/reading.css"
     }
   },
   "scripts": {

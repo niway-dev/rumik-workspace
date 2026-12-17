@@ -1,7 +1,9 @@
+import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { containsAttachmentImage, createComposerExtensions } from "@rumik/markdown";
 import { composerCodeBlockView } from "./composer-code-block";
+import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import {
   attachmentImageView,
   createImageUploadExtension,
@@ -67,6 +69,7 @@ export function ComposerDescriptionEditor({
   ariaLabel = "Description",
   handleRef,
 }: ComposerDescriptionEditorProps) {
+  const readingAttributes = useReadingAttributes();
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const { controller, resolver } = useDescriptionImages(
@@ -117,7 +120,7 @@ export function ComposerDescriptionEditor({
   );
   return (
     <ImageUrlsProvider value={resolver}>
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} {...stylex.props(readingRootStyle)} {...readingAttributes} />
     </ImageUrlsProvider>
   );
 }
