@@ -57,7 +57,10 @@ function find(words: string[]): { command: Command; consumed: number } | null {
 }
 
 async function dispatch(argv: string[], rt: Runtime): Promise<number> {
-  const out = (text: string) => rt.stdout.write(withNewline(text));
+  const json = argv.includes("--json");
+  // Help and version honor --json too: one JSON value on stdout, never plain text.
+  const out = (text: string, key: "help" | "version" = "help") =>
+    rt.stdout.write(json ? `${stableStringify({ [key]: text })}\n` : withNewline(text));
   const first = argv[0];
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
     // `rumik help issues get` and `rumik help` both end here.
@@ -68,7 +71,7 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
     return first === undefined ? 2 : 0;
   }
   if (first === "--version" || first === "-v") {
-    out(rt.version);
+    out(rt.version, "version");
     return 0;
   }
 
@@ -85,8 +88,18 @@ async function dispatch(argv: string[], rt: Runtime): Promise<number> {
       if (words.length === 1) {
         // A group named alone: show what is inside, and exit 2 unless help was asked for.
         const asked = argv.includes("--help") || argv.includes("-h");
-        (asked ? rt.stdout : rt.stderr).write(withNewline(groupHelp(head, members)));
-        return asked ? 0 : 2;
+        if (asked) {
+          out(groupHelp(head, members));
+          return 0;
+        }
+        if (json) {
+          throw usageError(
+            `"rumik ${head}" needs a command: ${members.map((m) => m.path.slice(1).join(" ")).join(", ")}.`,
+            { options: members.map((m) => m.path.join(" ")) },
+          );
+        }
+        rt.stderr.write(withNewline(groupHelp(head, members)));
+        return 2;
       }
       throw usageError(
         `Unknown command "rumik ${words.join(" ")}". ${head} commands: ${members.map((m) => m.path.slice(1).join(" ")).join(", ")}.`,

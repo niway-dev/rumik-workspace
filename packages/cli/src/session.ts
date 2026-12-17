@@ -1,15 +1,8 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
 import type { CommentView, IssueView } from "@rumik/agent-sdk";
 import { usageError } from "./errors";
+import { isSymlink, writePrivateFile } from "./private";
 import { stableStringify } from "./json";
 import type { Runtime } from "./runtime";
 
@@ -63,6 +56,11 @@ export function commentStamp(comment: CommentView): CommentStamp {
 
 /** What `issues diff` and `issues update` compare against: the last state this session saw. */
 export type Baseline = {
+  /**
+   * The revision activity is read from. Absent means `rev`. A write by the CLI moves `rev` but keeps
+   * this cursor, so someone else's edit that landed just before a forced write stays attributable.
+   */
+  activityFrom?: number;
   rev: number;
   bodyRev: number;
   fields: Fields;
@@ -134,11 +132,23 @@ export function readSnapshot(rt: Runtime, key: string): Snapshot | null {
 }
 
 /** Writes the snapshot with mode 0600 (it holds the lease token and issue text). */
+/** Refuses a symbolic link in place of the session folders: the snapshot holds a lease token. */
+export function assertSessionDirSafe(rt: Runtime, key: string): void {
+  const dir = dirname(sessionPath(rt, key));
+  for (const folder of [dirname(dir), dir]) {
+    if (isSymlink(folder)) {
+      throw usageError(
+        `${folder} is a symbolic link; session snapshots hold a lease token, so the CLI will not write through it. Remove the link and retry.`,
+      );
+    }
+  }
+}
+
 export function writeSnapshot(rt: Runtime, snapshot: Snapshot): string {
+  assertSessionDirSafe(rt, snapshot.key);
   const path = sessionPath(rt, snapshot.key);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(sorted(snapshot), null, 2)}\n`, { mode: 0o600 });
-  chmodSync(path, 0o600);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writePrivateFile(path, `${JSON.stringify(sorted(snapshot), null, 2)}\n`);
   return path;
 }
 

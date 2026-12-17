@@ -121,7 +121,7 @@ export async function fetchCurrent(
   const [{ comments }, activity] = await Promise.all([
     client.comments.list(snapshot.key),
     client.issues.activity(snapshot.key, {
-      sinceRev: snapshot.synced.rev,
+      sinceRev: snapshot.synced.activityFrom ?? snapshot.synced.rev,
       limit: options.activityLimit ?? 200,
     }),
   ]);
@@ -136,7 +136,15 @@ export function diffAgainstBaseline(
   const base = snapshot.synced;
   const issue: IssueView = current.read.issue;
   const nowFields = trackedFields(issue);
-  const entries = current.activity.activity;
+  // The CLI's own writes are in the activity too (the cursor stays behind them); they are not news.
+  const entries = current.activity.activity.filter(
+    (entry) =>
+      !(
+        snapshot.agentId !== null &&
+        entry.actor.kind === "agent" &&
+        entry.actor.id === snapshot.agentId
+      ),
+  );
 
   const fields: FieldChange[] = [];
   for (const name of Object.keys(nowFields) as TrackedField[]) {
@@ -260,7 +268,12 @@ export function rebaseAfterWrite(
     now: number;
   },
 ): Snapshot {
-  const synced: Baseline = { ...snapshot.synced, rev: write.rev, at: write.now };
+  const synced: Baseline = {
+    ...snapshot.synced,
+    activityFrom: snapshot.synced.activityFrom ?? snapshot.synced.rev,
+    rev: write.rev,
+    at: write.now,
+  };
   const fresh: Fields = trackedFields(write.issue);
   const fields = { ...synced.fields };
   for (const name of write.patched) fields[name] = fresh[name];

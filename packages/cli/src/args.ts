@@ -59,7 +59,7 @@ export class Opts {
     return value;
   }
 
-  /** `a,b , c` as `["a", "b", "c"]`; an empty list is `undefined`. */
+  /** `a,b , c` as `["a", "b", "c"]`; an absent flag is `undefined`, and `--labels ""` is `[]` (clear the list). */
   csv(name: string): string[] | undefined {
     const raw = this.str(name);
     if (raw === undefined) return undefined;
@@ -67,7 +67,7 @@ export class Opts {
       .split(",")
       .map((item) => item.trim())
       .filter((item) => item !== "");
-    return items.length === 0 ? undefined : items;
+    return items;
   }
 
   /** The value of `name`, which must be one of `allowed` (case-insensitive); the error lists them. */

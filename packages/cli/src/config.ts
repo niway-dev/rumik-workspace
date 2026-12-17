@@ -1,14 +1,7 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { authError, usageError } from "./errors";
+import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
 
 export type Profile = { url: string; apiKey: string };
@@ -77,10 +70,7 @@ export function readConfig(rt: Runtime): ConfigFile | null {
 export function writeConfig(rt: Runtime, config: ConfigFile): string {
   const path = configPath(rt);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(temp, 0o600);
-  renameSync(temp, path);
+  writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
   return path;
 }
 

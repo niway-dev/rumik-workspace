@@ -19,6 +19,7 @@ import {
 } from "../format";
 import { loadNames, type NameBook } from "../names";
 import {
+  assertSessionDirSafe,
   readSnapshot,
   requireSnapshot,
   sessionPath,
@@ -552,40 +553,51 @@ const start: Command = {
     const key = keyArg(ctx);
     const ttlMinutes = ctx.opts.int("ttl", { min: 1, max: 60 });
     const runUrl = ctx.opts.str("run-url");
+    // Check the snapshot folder before claiming: a refused write after the claim would lose the token.
+    assertSessionDirSafe(ctx.rt, key);
     const started = await client.issues.start(key, {
       ...(ttlMinutes === undefined ? {} : { ttlMinutes }),
       ...(runUrl === undefined ? {} : { runUrl }),
     });
-    // The snapshot is taken after the start, so its baseline already includes the move to started.
-    let read: IssueRead;
-    let comments: CommentView[] = [];
+    // Persist the token and the state `start` returned before anything else can fail: a lost
+    // token would leave the lease claimed with no way to renew, release or write under it.
+    const agentId = await agentIdOf(ctx);
+    const expiresAt = started.lease.holder?.expiresAt ?? ctx.rt.now() + (ttlMinutes ?? 15) * 60_000;
+    const leaseInfo = { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) };
+    const snapshotOf = (read: IssueRead, comments: CommentView[]) =>
+      newSnapshot({
+        read,
+        comments,
+        agentId,
+        now: ctx.rt.now(),
+        branchName: started.branchName,
+        leaseToken: started.leaseToken,
+        lease: leaseInfo,
+      });
+    let read: IssueRead = {
+      issue: started.issue,
+      lease: started.lease,
+      description: null,
+      branchName: started.branchName,
+      descriptionMarkdown: null,
+    };
+    writeSnapshot(ctx.rt, snapshotOf(read, []));
+    // The enriched snapshot is taken after the start, so its baseline already includes the move
+    // to started. A failure here leaves the minimal snapshot (and the token) on disk.
     let complete = true;
     try {
       read = await client.issues.get(key);
-      comments = (await client.comments.list(key)).comments;
+      const comments = (await client.comments.list(key)).comments;
+      writeSnapshot(ctx.rt, snapshotOf(read, comments));
     } catch (error) {
-      if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") throw error;
+      if (!(error instanceof RumikApiError) || error.code !== "FORBIDDEN") {
+        ctx.note(
+          `Started ${key} and saved its lease token, but reading it back failed; run \`rumik issues diff ${key} --accept\` to complete the snapshot.`,
+        );
+        throw error;
+      }
       complete = false;
-      read = {
-        issue: started.issue,
-        lease: started.lease,
-        description: null,
-        branchName: started.branchName,
-        descriptionMarkdown: null,
-      };
     }
-    const agentId = await agentIdOf(ctx);
-    const expiresAt = started.lease.holder?.expiresAt ?? ctx.rt.now() + (ttlMinutes ?? 15) * 60_000;
-    const snapshot = newSnapshot({
-      read,
-      comments,
-      agentId,
-      now: ctx.rt.now(),
-      branchName: started.branchName,
-      leaseToken: started.leaseToken,
-      lease: { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) },
-    });
-    writeSnapshot(ctx.rt, snapshot);
     if (!complete) {
       ctx.note(
         "The key cannot read (no read scope), so the snapshot has no description or comments; `issues diff` will be limited.",
@@ -598,7 +610,7 @@ const start: Command = {
         status: names.status(started.issue.statusId),
         issue: started.issue,
         branchName: started.branchName,
-        lease: { expiresAt, ...(runUrl === undefined ? {} : { runUrl }) },
+        lease: leaseInfo,
         operationId: started.operationId,
         snapshot: relative(sessionRoot(ctx.rt), sessionPath(ctx.rt, key)),
       },
@@ -699,7 +711,7 @@ const diff: Command = {
     const current = await fetchCurrent(client, snapshot);
     const result = diffAgainstBaseline(snapshot, current, ctx.rt.now());
     const names = await loadNames(client);
-    ctx.print(result, renderDiff(result, names));
+    // Accept before printing, so a failed write never leaves a printed result behind.
     if (ctx.opts.bool("accept")) {
       const fresh = newSnapshot({
         read: current.read,
@@ -711,6 +723,7 @@ const diff: Command = {
       writeSnapshot(ctx.rt, { ...snapshot, synced: fresh.synced });
       ctx.note(`Baseline of ${key} moved to rev ${current.read.issue.rev}.`);
     }
+    ctx.print(result, renderDiff(result, names));
   },
 };
 

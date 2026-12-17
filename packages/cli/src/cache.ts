@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { CachedContext, ContextStore } from "@rumik/agent-sdk";
 import { cacheDir, type Credentials } from "./config";
+import { writePrivateFile } from "./private";
 import type { Runtime } from "./runtime";
 
 /**
@@ -31,8 +32,7 @@ export function fileContextStore(
     set(value) {
       try {
         mkdirSync(cacheDir(rt), { recursive: true, mode: 0o700 });
-        writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
-        chmodSync(path, 0o600);
+        writePrivateFile(path, JSON.stringify(value));
       } catch {
         // A cache that cannot be written only costs one more request.
       }
