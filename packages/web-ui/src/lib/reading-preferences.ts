@@ -81,7 +81,10 @@ function subscribe(listener: () => void): () => void {
   if (listeners.size === 0) cache = null;
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === READING_STORAGE_KEY) emit();
+    if (event.key !== null && event.key !== READING_STORAGE_KEY) return;
+    // Another window stored a newer choice; it replaces one this window could not keep.
+    unpersisted = null;
+    emit();
   };
   window.addEventListener("storage", onStorage);
   return () => {

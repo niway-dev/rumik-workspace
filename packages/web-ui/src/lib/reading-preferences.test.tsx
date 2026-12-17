@@ -11,6 +11,7 @@ import {
 } from "./reading-preferences";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.clear();
   resetReadingPreferencesCache();
 });
@@ -91,5 +92,10 @@ describe("reading preferences", () => {
     render(<Probe />);
     expect(screen.getByTestId("probe")).toHaveTextContent("large/serif");
     setItem.mockRestore();
+    act(() => {
+      localStorage.setItem(READING_STORAGE_KEY, JSON.stringify({ size: "small", font: "sans" }));
+      window.dispatchEvent(new StorageEvent("storage", { key: READING_STORAGE_KEY }));
+    });
+    expect(screen.getByTestId("probe")).toHaveTextContent("small/sans");
   });
 });
