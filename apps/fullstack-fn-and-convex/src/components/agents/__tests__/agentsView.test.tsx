@@ -157,7 +157,7 @@ describe("minting a key", () => {
       "true",
     );
     const block = within(dialog).getByLabelText("CLI setup commands");
-    expect(block).toHaveTextContent("bun add -g @rumik/cli");
+    expect(block).toHaveTextContent("bun add -g rumik-cli");
     expect(block).toHaveTextContent(`rumik auth login --url ${SITE} --key ${key}`);
     expect(block).toHaveTextContent(`export RUMIK_URL=${SITE} RUMIK_API_KEY=${key}`);
     expect(block).toHaveTextContent("rumik skill install");
@@ -205,7 +205,7 @@ describe("connecting the CLI", () => {
     expect(details).toHaveAttribute("open");
 
     const block = within(details).getByLabelText("CLI setup commands");
-    expect(block).toHaveTextContent("bun add -g @rumik/cli");
+    expect(block).toHaveTextContent("bun add -g rumik-cli");
     expect(block).toHaveTextContent(`rumik auth login --url ${SITE} --key rmk_...`);
     expect(block).toHaveTextContent("RUMIK_URL");
     expect(block).toHaveTextContent("rumik skill install");
@@ -231,12 +231,12 @@ describe("connecting an MCP client", () => {
     expect(command).toHaveTextContent("claude mcp add rumik");
     expect(command).toHaveTextContent(`--env RUMIK_URL=${SITE}`);
     expect(command).toHaveTextContent("--env RUMIK_API_KEY=rmk_...");
-    expect(command).toHaveTextContent("npx -y @rumik/mcp");
+    expect(command).toHaveTextContent("npx -y rumik-mcp");
 
     const config = JSON.parse(within(details).getByLabelText("MCP config").textContent ?? "");
     expect(config.mcpServers.rumik).toEqual({
       command: "npx",
-      args: ["-y", "@rumik/mcp"],
+      args: ["-y", "rumik-mcp"],
       env: { RUMIK_URL: SITE, RUMIK_API_KEY: "rmk_..." },
     });
     expect(details.textContent).not.toMatch(/rmk_[A-Za-z0-9_-]{20,}/);

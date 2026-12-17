@@ -109,7 +109,7 @@ describe("MirrorSettingsCard", () => {
     expect(notice).toHaveTextContent("for your own editing");
     expect(notice).toHaveTextContent("Rumik CLI");
     expect(notice).toHaveTextContent(CLI_SETUP_COMMAND);
-    expect(CLI_SETUP_COMMAND).toBe("bun add -g @rumik/cli && rumik skill install && rumik doctor");
+    expect(CLI_SETUP_COMMAND).toBe("bun add -g rumik-cli && rumik skill install && rumik doctor");
     await user.click(screen.getByRole("button", { name: "Copy install command" }));
     expect(writeText).toHaveBeenCalledWith(CLI_SETUP_COMMAND);
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();

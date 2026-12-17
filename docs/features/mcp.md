@@ -1,6 +1,6 @@
 ---
 title: The Rumik MCP server
-description: The @rumik/mcp stdio server over @rumik/agent-sdk, its ten task-shaped tools, Markdown in and out, the revision a write needs, document proposals, and the Settings → Agents setup block
+description: The rumik-mcp stdio server over @rumik/agent-sdk, its ten task-shaped tools, Markdown in and out, the revision a write needs, document proposals, and the Settings → Agents setup block
 lastVerified: 2026-12-17
 paths:
   - packages/mcp/src
@@ -11,7 +11,7 @@ paths:
 
 ## What it does
 
-`@rumik/mcp` (MIT, binary `rumik-mcp`) is a Model Context Protocol server for agents that have no shell, or whose host prefers tools to a command line. It adds no backend: every tool is a call of the typed `@rumik/agent-sdk` client, sent with `Rumik-Client: mcp` (see [agents](agents.md)), so the key's scopes, teams and rate limit apply as for any agent. It speaks over `stdio` and reads `RUMIK_URL` (the Rumik site) and `RUMIK_API_KEY` (a key from Settings → Agents) from its environment; it writes nothing to disk.
+`rumik-mcp` (MIT, binary `rumik-mcp`) is a Model Context Protocol server for agents that have no shell, or whose host prefers tools to a command line. It adds no backend: every tool is a call of the typed `@rumik/agent-sdk` client, sent with `Rumik-Client: mcp` (see [agents](agents.md)), so the key's scopes, teams and rate limit apply as for any agent. It speaks over `stdio` and reads `RUMIK_URL` (the Rumik site) and `RUMIK_API_KEY` (a key from Settings → Agents) from its environment; it writes nothing to disk.
 
 Ten tools, named for the task and not for the route:
 
@@ -56,7 +56,7 @@ Everything an agent sends or reads is Markdown and readable keys (`CORE-11`, `DO
 
 ## Gotchas
 
-- **The package is built, not published:** `bun run build` in `packages/mcp` produces `dist/bin.mjs`, which imports `@rumik/agent-sdk` through its source export, so, as for the CLI, it runs from the workspace (`bun run rumik-mcp`) until the SDK is published. The `npx -y @rumik/mcp` command in Settings → Agents is the published form.
+- **Packaging and release:** `bun run build` in `packages/mcp` bundles internal `@rumik/*` packages and pure-JS runtime deps into a self-contained `dist/bin.mjs` (Node 20+ and Bun) for `npx -y rumik-mcp` (see [ci-and-release](ci-and-release.md)); inside the workspace it also runs via `bun run rumik-mcp`.
 - **`claude mcp add` needs the `--` before the command**, or its own flags swallow `-y`.
 - **A changed tool list needs the docs and the Settings text to change with it:** the Settings blurb says "ten tools".
 - **A retried proposal lands in the same changeset:** its changeset id and operation id derive from the document, the base revision, the body and the metadata. After a member rejects it, the same call replays into the discarded changeset and still answers "proposed"; change the text to propose again.

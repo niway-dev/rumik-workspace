@@ -1,6 +1,6 @@
 name: Publish CLI & MCP to npm
 
-# Publishes `@rumik/cli` and `@rumik/mcp` to npm as public, self-contained ESM packages.
+# Publishes `rumik-cli` and `rumik-mcp` to npm as public, self-contained ESM packages.
 #
 # Triggers:
 # - Pushing a `cli-v<semver>` tag (e.g. `cli-v0.1.0`), which must match `version` in both
@@ -8,9 +8,13 @@ name: Publish CLI & MCP to npm
 # - Manual `workflow_dispatch` (defaults to `dry_run: true` for safe rehearsal).
 #
 # Authentication:
-# - Preferred: npm Trusted Publishing (OIDC) via `id-token: write` (configure `niway-dev/rumik-workspace`
-#   and `publish-npm.yml` on both `@rumik/cli` and `@rumik/mcp` in npmjs.com).
-# - Fallback: repository secret `NPM_TOKEN` (granular automation token for the `@rumik` org).
+# - Preferred (0.1.1+): npm Trusted Publishing (OIDC) via `id-token: write`. Configure
+#   `niway-dev/rumik-workspace` and `publish-npm.yml` on both `rumik-cli` and `rumik-mcp` in
+#   npmjs.com after their initial `0.1.0` bootstrap publish (npmjs.com only lets you attach a
+#   Trusted Publisher to a package that already exists).
+# - Bootstrap / fallback: repository secret `NPM_TOKEN` (granular automation token with
+#   "All packages: Read and write" + "Bypass 2FA" for a first publish, or package-scoped later).
+#   When `NPM_TOKEN` is unset, no `_authToken` is written to `.npmrc` so npm uses OIDC cleanly.
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/cli.md, docs/features/mcp.md).
 
@@ -37,7 +41,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Verify, pack and publish @rumik/cli & @rumik/mcp
+    name: Verify, pack and publish rumik-cli & rumik-mcp
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -55,7 +59,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Ensure npm supports OIDC Trusted Publishing
         run: npm install -g npm@latest
@@ -77,18 +80,53 @@ jobs:
             bun scripts/check-npm-pack.ts
           fi
 
-      - name: Publish @rumik/cli and @rumik/mcp
+      - name: Publish rumik-cli and rumik-mcp
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            PUBLISH_FLAGS="--access public --tag $DIST_TAG --dry-run"
+          set -euo pipefail
+
+          NPMRC_TMP=""
+          cleanup() {
+            if [ -n "$NPMRC_TMP" ]; then
+              rm -f "$NPMRC_TMP"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            NPMRC_TMP="$(mktemp)"
+            chmod 600 "$NPMRC_TMP"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPMRC_TMP"
+            export NPM_CONFIG_USERCONFIG="$NPMRC_TMP"
+            AUTH_MODE="token"
           else
-            PUBLISH_FLAGS="--access public --provenance --tag $DIST_TAG"
+            AUTH_MODE="oidc"
           fi
+
           for dir in packages/cli packages/mcp; do
-            echo "==> Publishing $dir (tag=$DIST_TAG dry_run=$DRY_RUN)"
-            (cd "$dir" && npm publish $PUBLISH_FLAGS)
+            PKG_NAME="$(node -p "require('./$dir/package.json').name")"
+            PKG_VERSION="$(node -p "require('./$dir/package.json').version")"
+
+            if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+              echo "==> Skipping ${PKG_NAME}@${PKG_VERSION} (already published on npm)"
+              continue
+            fi
+
+            if [ "$DRY_RUN" != "true" ] && [ "$AUTH_MODE" = "oidc" ]; then
+              PKG_CHECK_OUT="$(npm view "${PKG_NAME}" version 2>&1 || true)"
+              if printf '%s' "$PKG_CHECK_OUT" | grep -q 'E404'; then
+                echo "::error::${PKG_NAME} does not exist on npm yet, and OIDC Trusted Publishing cannot create a brand-new package. Bootstrap ${PKG_VERSION} once manually ('npm publish --access public') or add a temporary NPM_TOKEN secret ('All packages: Read and write' + 'Bypass 2FA'), then link Trusted Publisher on npmjs.com for future releases."
+                exit 1
+              fi
+            fi
+
+            echo "==> Publishing ${PKG_NAME}@${PKG_VERSION} from $dir (auth=$AUTH_MODE tag=$DIST_TAG dry_run=$DRY_RUN)"
+            if [ "$DRY_RUN" = "true" ]; then
+              (cd "$dir" && npm publish --access public --tag "$DIST_TAG" --dry-run)
+            else
+              (cd "$dir" && npm publish --access public --provenance --tag "$DIST_TAG")
+            fi
           done
