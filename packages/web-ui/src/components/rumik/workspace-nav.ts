@@ -58,6 +58,39 @@ export type NavSection = { id: string; label?: string; entries: NavEntry[] };
 
 export type NavTeamInput = { id: string; key: string; name: string };
 
+/** The words of the sidebar rows and sections. Each app passes its translations; the rest are English. */
+export type NavCopy = {
+  home: string;
+  today: string;
+  thisWeek: string;
+  workspaceDocs: string;
+  agents: string;
+  teams: string;
+  issues: string;
+  docs: string;
+  privateDrafts: string;
+  workspace: string;
+  settings: string;
+  integrations: string;
+  usageAndQuotas: string;
+};
+
+export const DEFAULT_NAV_COPY: NavCopy = {
+  home: "Home",
+  today: "Today",
+  thisWeek: "This week",
+  workspaceDocs: "Workspace Docs",
+  agents: "Agents",
+  teams: "Teams",
+  issues: "Issues",
+  docs: "Docs",
+  privateDrafts: "Private drafts",
+  workspace: "Workspace",
+  settings: "Settings",
+  integrations: "Integrations",
+  usageAndQuotas: "Usage & Quotas",
+};
+
 export type WorkspaceNavInput = {
   /** The teams the member is in, in sidebar order. */
   teams: readonly NavTeamInput[];
@@ -72,6 +105,8 @@ export type WorkspaceNavInput = {
    * for admins; desktop: `settings` (its own device and account page), never the web-only ones.
    */
   options: { home: boolean; settings: boolean; integrations: boolean; usage: boolean };
+  /** The row and section words; a missing one stays English (`DEFAULT_NAV_COPY`). */
+  copy?: Partial<NavCopy>;
 };
 
 /** Two targets name the same place. Team targets also match on the team id. */
@@ -105,22 +140,23 @@ function link(
 /** Builds the sidebar's sections. Pure: the same input always yields the same model. */
 export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
   const { current, options, openIssues, teams } = input;
+  const copy: NavCopy = { ...DEFAULT_NAV_COPY, ...input.copy };
   const sections: NavSection[] = [];
 
   const top: NavLink[] = [];
-  if (options.home) top.push(link("home", "Home", "home", { kind: "home" }, current));
+  if (options.home) top.push(link("home", copy.home, "home", { kind: "home" }, current));
   top.push(
-    link("today", "Today", "today", { kind: "today" }, current),
-    link("this-week", "This week", "week", { kind: "this-week" }, current),
-    link("workspace-docs", "Workspace Docs", "docs", { kind: "workspace-docs" }, current),
-    link("agents", "Agents", "agents", { kind: "agents" }, current),
+    link("today", copy.today, "today", { kind: "today" }, current),
+    link("this-week", copy.thisWeek, "week", { kind: "this-week" }, current),
+    link("workspace-docs", copy.workspaceDocs, "docs", { kind: "workspace-docs" }, current),
+    link("agents", copy.agents, "agents", { kind: "agents" }, current),
   );
   sections.push({ id: "top", entries: top });
 
   if (teams.length > 0) {
     sections.push({
       id: "teams",
-      label: "Teams",
+      label: copy.teams,
       entries: teams.map((team): NavTeam => {
         const issuesTarget: NavTarget = { kind: "team-issues", teamId: team.id };
         const docsTarget: NavTarget = { kind: "team-docs", teamId: team.id };
@@ -128,13 +164,13 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
         const children = [
           link(
             `${team.id}:issues`,
-            "Issues",
+            copy.issues,
             "issues",
             issuesTarget,
             current,
             count === undefined ? { level: 1 } : { count, level: 1 },
           ),
-          link(`${team.id}:docs`, "Docs", "docs", docsTarget, current, { level: 1 }),
+          link(`${team.id}:docs`, copy.docs, "docs", docsTarget, current, { level: 1 }),
         ];
         return {
           kind: "team",
@@ -154,7 +190,7 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
   if (input.draft !== null && input.draft.count > 0 && draftTeam !== undefined) {
     sections.push({
       id: "drafts",
-      label: "Private drafts",
+      label: copy.privateDrafts,
       entries: [
         link(
           `draft:${input.draft.id}`,
@@ -170,16 +206,16 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
 
   const workspace: NavLink[] = [];
   if (options.settings)
-    workspace.push(link("settings", "Settings", "settings", { kind: "settings" }, current));
+    workspace.push(link("settings", copy.settings, "settings", { kind: "settings" }, current));
   if (options.integrations) {
     workspace.push(
-      link("integrations", "Integrations", "integrations", { kind: "integrations" }, current),
+      link("integrations", copy.integrations, "integrations", { kind: "integrations" }, current),
     );
   }
   if (options.usage)
-    workspace.push(link("usage", "Usage & Quotas", "usage", { kind: "usage" }, current));
+    workspace.push(link("usage", copy.usageAndQuotas, "usage", { kind: "usage" }, current));
   if (workspace.length > 0)
-    sections.push({ id: "workspace", label: "Workspace", entries: workspace });
+    sections.push({ id: "workspace", label: copy.workspace, entries: workspace });
 
   return sections;
 }

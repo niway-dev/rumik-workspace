@@ -140,6 +140,29 @@ describe("ChipPicker multiple", () => {
     expect(names[1]).toContain("Launch");
   });
 
+  it("marks a picked row with its checkbox only, not the vendored check icon", async () => {
+    renderWith(<Multi />);
+    fireEvent.click(screen.getByRole("combobox", { name: /^Labels:/ }));
+    const picked = await screen.findByRole("option", { name: /Billing/ });
+    expect(picked).toHaveTextContent("✓");
+    expect(picked.querySelectorAll("svg")).toHaveLength(0);
+  });
+
+  it("keeps the check icon on the selected row of a single picker", async () => {
+    render(
+      <ChipPicker
+        label="Project"
+        options={PROJECTS}
+        value="p1"
+        onChange={() => {}}
+        searchPlaceholder="Move to project…"
+      />,
+    );
+    fireEvent.click(chip("Project"));
+    const selected = await screen.findByRole("option", { name: /Launch/ });
+    expect(selected.querySelectorAll("svg")).toHaveLength(1);
+  });
+
   it("appends the created id to the picked ids", async () => {
     const onCreate = vi.fn(async () => "l9");
     const user = renderWith(<Multi onCreate={onCreate} />);

@@ -28,6 +28,9 @@ export type CreateInput = { operationId: string; scopeKey: string; name: string;
  */
 export type CreateAdapter = (kind: CreatableKind, input: CreateInput) => Promise<string>;
 
+/** A row the handlers created: its id, its name, and the colour a label got. */
+export type CreatedRow = { kind: CreatableKind; id: string; name: string; color?: string };
+
 export type CreatableProjectAndLabel = {
   onCreateProject(name: string): Promise<string>;
   onCreateLabel(name: string): Promise<string>;
@@ -42,23 +45,35 @@ export function useCreatableProjectAndLabel(options: {
   scopeKey: string;
   labelCount: number;
   create: CreateAdapter;
+  /** Told each row once its create resolved, so a caller can list it before the replica has it. */
+  onCreated?: (row: CreatedRow) => void;
 }): CreatableProjectAndLabel {
-  const { scopeKey, labelCount, create } = options;
+  const { scopeKey, labelCount, create, onCreated } = options;
   // Counts the labels created here, so two creates in a row do not both get the same colour.
   const nextColorIndex = useRef<number | null>(null);
+  // Read at call time, so an inline callback does not rebuild the handlers on every render.
+  const onCreatedRef = useRef(onCreated);
+  onCreatedRef.current = onCreated;
 
   return useMemo(
     () => ({
-      onCreateProject: (name) => create("project", { operationId: newLogicalId(), scopeKey, name }),
-      onCreateLabel: (name) => {
+      onCreateProject: async (name) => {
+        const id = await create("project", { operationId: newLogicalId(), scopeKey, name });
+        onCreatedRef.current?.({ kind: "project", id, name });
+        return id;
+      },
+      onCreateLabel: async (name) => {
         const index = nextColorIndex.current ?? labelCount;
         nextColorIndex.current = index + 1;
-        return create("label", {
+        const color = labelColorAt(index);
+        const id = await create("label", {
           operationId: newLogicalId(),
           scopeKey,
           name,
-          color: labelColorAt(index),
+          color,
         });
+        onCreatedRef.current?.({ kind: "label", id, name, color });
+        return id;
       },
     }),
     [create, scopeKey, labelCount],

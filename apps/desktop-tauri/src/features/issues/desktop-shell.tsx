@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
+import { useTranslations } from "@rumik/i18n";
 import {
   useOpenChangeset,
   useRejected,
@@ -267,7 +268,23 @@ function DesktopShellBody() {
             : location.kind === "settings"
               ? { kind: "settings" }
               : null;
+  const tSidebar = useTranslations("sidebar");
   const nav = buildWorkspaceNav({
+    copy: {
+      home: tSidebar("home"),
+      today: tSidebar("today"),
+      thisWeek: tSidebar("thisWeek"),
+      workspaceDocs: tSidebar("workspaceDocs"),
+      agents: tSidebar("agents"),
+      teams: tSidebar("teams"),
+      issues: tSidebar("issues"),
+      docs: tSidebar("docs"),
+      privateDrafts: tSidebar("privateDrafts"),
+      workspace: tSidebar("workspace"),
+      settings: tSidebar("settings"),
+      integrations: tSidebar("integrations"),
+      usageAndQuotas: tSidebar("usageAndQuotas"),
+    },
     teams: warmTeams.map((team) => ({
       id: team.id,
       key: String(team.data.key ?? ""),
@@ -477,6 +494,7 @@ function DesktopShellBody() {
                 })
               }
               scroll={scroll}
+              webUrl={webUrl}
               workspace={workspace}
               draftState={draft}
               focusSearch={searchFocusTabId === active.tab.id}

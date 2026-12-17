@@ -160,6 +160,7 @@ export {
 export type {
   CreatableKind,
   CreatableProjectAndLabel,
+  CreatedRow,
   CreateAdapter,
   CreateInput,
 } from "./creatable-project-label";

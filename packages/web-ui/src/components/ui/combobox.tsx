@@ -371,9 +371,12 @@ const ComboboxItem = ({
   className,
   style,
   children,
+  checkIndicator = true,
   ...props
 }: Omit<React.ComponentProps<typeof ComboboxPrimitive.Item>, "className"> & {
   className?: string;
+  /** Set to false when the row already shows its own selected state (a checkbox, for one). */
+  checkIndicator?: boolean;
 }) => {
   const indicator = stylex.props(styles.itemIndicator);
   return (
@@ -390,9 +393,11 @@ const ComboboxItem = ({
       {...props}
     >
       {children}
-      <ComboboxPrimitive.ItemIndicator className={indicator.className} style={indicator.style}>
-        <CheckIcon size={16} />
-      </ComboboxPrimitive.ItemIndicator>
+      {checkIndicator ? (
+        <ComboboxPrimitive.ItemIndicator className={indicator.className} style={indicator.style}>
+          <CheckIcon size={16} />
+        </ComboboxPrimitive.ItemIndicator>
+      ) : null}
     </ComboboxPrimitive.Item>
   );
 };
