@@ -1,7 +1,11 @@
 import { newLogicalId } from "@rumik/domain/scope";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import { identityFor, newTest, seedWorkspace } from "./helpers";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const code = (c: string) => ({ data: { code: c } });
 const rateLimited = { data: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) } };
@@ -49,188 +53,198 @@ describe("backend abuse rate limits", () => {
   });
 
   it("rate limits saveBody per actor without blocking replays, failed writes, or other members", async () => {
-    const t = newTest();
-    const s = await seedWorkspace(t);
-    const alice = t.withIdentity(s.alice.identity);
-    const bob = t.withIdentity(s.bob.identity);
-    const w = { workspaceId: s.workspaceId };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const t = newTest();
+      const s = await seedWorkspace(t);
+      const alice = t.withIdentity(s.alice.identity);
+      const bob = t.withIdentity(s.bob.identity);
+      const w = { workspaceId: s.workspaceId };
 
-    const issueId = newLogicalId();
-    await alice.mutation(api.issues.createIssue, {
-      ...w,
-      operationId: newLogicalId(),
-      issueId,
-      teamId: s.teamA,
-      title: "Rate limit body test",
-    });
-
-    // Validation / conflict calls do not spend tokens.
-    for (let i = 0; i < 5; i += 1) {
-      await expect(
-        alice.mutation(api.bodies.saveBody, {
-          ...w,
-          operationId: newLogicalId(),
-          rootKind: "issue",
-          rootId: issueId,
-          baseRev: 99,
-          content: prose("stale"),
-        }),
-      ).rejects.toMatchObject(code("CONFLICT"));
-    }
-
-    // Burst capacity is 60 per actor.
-    const firstOp = newLogicalId();
-    await alice.mutation(api.bodies.saveBody, {
-      ...w,
-      operationId: firstOp,
-      rootKind: "issue",
-      rootId: issueId,
-      baseRev: 0,
-      content: prose("v1"),
-    });
-    for (let rev = 1; rev < 60; rev += 1) {
-      await alice.mutation(api.bodies.saveBody, {
+      const issueId = newLogicalId();
+      await alice.mutation(api.issues.createIssue, {
         ...w,
         operationId: newLogicalId(),
-        rootKind: "issue",
-        rootId: issueId,
-        baseRev: rev,
-        content: prose(`v${rev + 1}`),
+        issueId,
+        teamId: s.teamA,
+        title: "Rate limit body test",
       });
-    }
 
-    // 61st save is refused and does not advance rev.
-    await expect(
-      alice.mutation(api.bodies.saveBody, {
-        ...w,
-        operationId: newLogicalId(),
-        rootKind: "issue",
-        rootId: issueId,
-        baseRev: 60,
-        content: prose("v61"),
-      }),
-    ).rejects.toMatchObject(rateLimited);
+      // Validation / conflict calls do not spend tokens.
+      for (let i = 0; i < 5; i += 1) {
+        await expect(
+          alice.mutation(api.bodies.saveBody, {
+            ...w,
+            operationId: newLogicalId(),
+            rootKind: "issue",
+            rootId: issueId,
+            baseRev: 99,
+            content: prose("stale"),
+          }),
+        ).rejects.toMatchObject(code("CONFLICT"));
+      }
 
-    // Idempotent replay still succeeds when the bucket is empty.
-    await expect(
-      alice.mutation(api.bodies.saveBody, {
+      // Burst capacity is 60 per actor.
+      const firstOp = newLogicalId();
+      await alice.mutation(api.bodies.saveBody, {
         ...w,
         operationId: firstOp,
         rootKind: "issue",
         rootId: issueId,
         baseRev: 0,
         content: prose("v1"),
-      }),
-    ).resolves.toEqual({ rev: 60 });
+      });
+      for (let rev = 1; rev < 60; rev += 1) {
+        await alice.mutation(api.bodies.saveBody, {
+          ...w,
+          operationId: newLogicalId(),
+          rootKind: "issue",
+          rootId: issueId,
+          baseRev: rev,
+          content: prose(`v${rev + 1}`),
+        });
+      }
 
-    // Another member in the same workspace has their own bucket.
-    const bobIssueId = newLogicalId();
-    await bob.mutation(api.issues.createIssue, {
-      ...w,
-      operationId: newLogicalId(),
-      issueId: bobIssueId,
-      teamId: s.teamB,
-      title: "Bob issue",
-    });
-    await expect(
-      bob.mutation(api.bodies.saveBody, {
+      // 61st save is refused and does not advance rev.
+      await expect(
+        alice.mutation(api.bodies.saveBody, {
+          ...w,
+          operationId: newLogicalId(),
+          rootKind: "issue",
+          rootId: issueId,
+          baseRev: 60,
+          content: prose("v61"),
+        }),
+      ).rejects.toMatchObject(rateLimited);
+
+      // Idempotent replay still succeeds when the bucket is empty.
+      await expect(
+        alice.mutation(api.bodies.saveBody, {
+          ...w,
+          operationId: firstOp,
+          rootKind: "issue",
+          rootId: issueId,
+          baseRev: 0,
+          content: prose("v1"),
+        }),
+      ).resolves.toEqual({ rev: 60 });
+
+      // Another member in the same workspace has their own bucket.
+      const bobIssueId = newLogicalId();
+      await bob.mutation(api.issues.createIssue, {
         ...w,
         operationId: newLogicalId(),
-        rootKind: "issue",
-        rootId: bobIssueId,
-        baseRev: 0,
-        content: prose("bob v1"),
-      }),
-    ).resolves.toEqual({ rev: 1 });
+        issueId: bobIssueId,
+        teamId: s.teamB,
+        title: "Bob issue",
+      });
+      await expect(
+        bob.mutation(api.bodies.saveBody, {
+          ...w,
+          operationId: newLogicalId(),
+          rootKind: "issue",
+          rootId: bobIssueId,
+          baseRev: 0,
+          content: prose("bob v1"),
+        }),
+      ).resolves.toEqual({ rev: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rate limits addComment per actor without blocking replays, failed writes, or other members", async () => {
-    const t = newTest();
-    const s = await seedWorkspace(t);
-    const alice = t.withIdentity(s.alice.identity);
-    const olivia = t.withIdentity(s.olivia.identity);
-    const w = { workspaceId: s.workspaceId };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const t = newTest();
+      const s = await seedWorkspace(t);
+      const alice = t.withIdentity(s.alice.identity);
+      const olivia = t.withIdentity(s.olivia.identity);
+      const w = { workspaceId: s.workspaceId };
 
-    const issueId = newLogicalId();
-    await alice.mutation(api.issues.createIssue, {
-      ...w,
-      operationId: newLogicalId(),
-      issueId,
-      teamId: s.teamA,
-      title: "Rate limit comment test",
-    });
+      const issueId = newLogicalId();
+      await alice.mutation(api.issues.createIssue, {
+        ...w,
+        operationId: newLogicalId(),
+        issueId,
+        teamId: s.teamA,
+        title: "Rate limit comment test",
+      });
 
-    // Validation failures do not spend tokens.
-    for (let i = 0; i < 5; i += 1) {
+      // Validation failures do not spend tokens.
+      for (let i = 0; i < 5; i += 1) {
+        await expect(
+          alice.mutation(api.comments.addComment, {
+            ...w,
+            operationId: newLogicalId(),
+            rootKind: "issue",
+            rootId: issueId,
+            body: "   ",
+          }),
+        ).rejects.toMatchObject(code("VALIDATION"));
+      }
+
+      // Burst capacity is 20 per actor.
+      const firstOp = newLogicalId();
+      const first = await alice.mutation(api.comments.addComment, {
+        ...w,
+        operationId: firstOp,
+        rootKind: "issue",
+        rootId: issueId,
+        body: "comment 0",
+      });
+      for (let i = 1; i < 20; i += 1) {
+        await alice.mutation(api.comments.addComment, {
+          ...w,
+          operationId: newLogicalId(),
+          rootKind: "issue",
+          rootId: issueId,
+          body: `comment ${i}`,
+        });
+      }
+
+      // 21st comment is refused and writes no row.
       await expect(
         alice.mutation(api.comments.addComment, {
           ...w,
           operationId: newLogicalId(),
           rootKind: "issue",
           rootId: issueId,
-          body: "   ",
+          body: "comment 20",
         }),
-      ).rejects.toMatchObject(code("VALIDATION"));
-    }
+      ).rejects.toMatchObject(rateLimited);
 
-    // Burst capacity is 20 per actor.
-    const firstOp = newLogicalId();
-    const first = await alice.mutation(api.comments.addComment, {
-      ...w,
-      operationId: firstOp,
-      rootKind: "issue",
-      rootId: issueId,
-      body: "comment 0",
-    });
-    for (let i = 1; i < 20; i += 1) {
-      await alice.mutation(api.comments.addComment, {
+      const comments = await alice.query(api.comments.listComments, {
         ...w,
-        operationId: newLogicalId(),
         rootKind: "issue",
         rootId: issueId,
-        body: `comment ${i}`,
       });
+      expect(comments).toHaveLength(20);
+
+      // Idempotent replay still succeeds when the bucket is empty.
+      await expect(
+        alice.mutation(api.comments.addComment, {
+          ...w,
+          operationId: firstOp,
+          rootKind: "issue",
+          rootId: issueId,
+          body: "comment 0",
+        }),
+      ).resolves.toEqual(first);
+
+      // Another member in the same workspace has their own bucket.
+      await expect(
+        olivia.mutation(api.comments.addComment, {
+          ...w,
+          operationId: newLogicalId(),
+          rootKind: "issue",
+          rootId: issueId,
+          body: "olivia comment",
+        }),
+      ).resolves.toMatchObject({ commentId: expect.any(String) });
+    } finally {
+      vi.useRealTimers();
     }
-
-    // 21st comment is refused and writes no row.
-    await expect(
-      alice.mutation(api.comments.addComment, {
-        ...w,
-        operationId: newLogicalId(),
-        rootKind: "issue",
-        rootId: issueId,
-        body: "comment 20",
-      }),
-    ).rejects.toMatchObject(rateLimited);
-
-    const comments = await alice.query(api.comments.listComments, {
-      ...w,
-      rootKind: "issue",
-      rootId: issueId,
-    });
-    expect(comments).toHaveLength(20);
-
-    // Idempotent replay still succeeds when the bucket is empty.
-    await expect(
-      alice.mutation(api.comments.addComment, {
-        ...w,
-        operationId: firstOp,
-        rootKind: "issue",
-        rootId: issueId,
-        body: "comment 0",
-      }),
-    ).resolves.toEqual(first);
-
-    // Another member in the same workspace has their own bucket.
-    await expect(
-      olivia.mutation(api.comments.addComment, {
-        ...w,
-        operationId: newLogicalId(),
-        rootKind: "issue",
-        rootId: issueId,
-        body: "olivia comment",
-      }),
-    ).resolves.toMatchObject({ commentId: expect.any(String) });
   });
 
   it("rate limits sendTestEmail per workspace without charging non-owner calls or scheduling refused sends", async () => {
