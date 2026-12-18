@@ -5,7 +5,24 @@ import { setFilterValues } from "./view-display";
 
 export type FilterBarField = Exclude<keyof ViewFiltersV1, "v" | "teams">;
 
-export type FilterOption = { value: string; label: string };
+export type StatusCategoryHint =
+  | "backlog"
+  | "unstarted"
+  | "started"
+  | "review"
+  | "completed"
+  | "canceled";
+
+/**
+ * One value the bar offers. `category` and `color` are hints for the glyph the UI draws next to
+ * the name (a status ring, a label dot); the domain stays UI-free and only passes the data on.
+ */
+export type FilterOption = {
+  value: string;
+  label: string;
+  category?: StatusCategoryHint;
+  color?: string;
+};
 export type FilterGroupSpec = {
   field: FilterBarField;
   label: string;
@@ -16,9 +33,9 @@ export type FilterGroupSpec = {
 
 /** Names the bar can offer; the screen fills them from its replica. */
 export type FilterOptions = {
-  statuses: readonly { id: string; name: string }[];
+  statuses: readonly { id: string; name: string; category?: StatusCategoryHint }[];
   members: readonly { id: string; name: string }[];
-  labels: readonly { id: string; name: string }[];
+  labels: readonly { id: string; name: string; color?: string }[];
   projects: readonly { id: string; name: string }[];
 };
 
@@ -51,8 +68,21 @@ const LEASE_LABELS: [string, string][] = [
 
 const asOptions = (pairs: [string, string][]): FilterOption[] =>
   pairs.map(([value, label]) => ({ value, label }));
-const named = (rows: readonly { id: string; name: string }[]): FilterOption[] =>
-  rows.map((row) => ({ value: row.id, label: row.name }));
+const named = (
+  rows: readonly { id: string; name: string; category?: StatusCategoryHint; color?: string }[],
+): FilterOption[] =>
+  rows.map((row) => ({
+    value: row.id,
+    label: row.name,
+    ...(row.category === undefined ? {} : { category: row.category }),
+    ...(row.color === undefined ? {} : { color: row.color }),
+  }));
+const categoryOptions = (): FilterOption[] =>
+  CATEGORY_LABELS.map(([value, label]) => ({
+    value,
+    label,
+    category: value as StatusCategoryHint,
+  }));
 
 /** A selected value with no option (a deleted label) stays listed so it can be unchecked. */
 const withSelected = (options: FilterOption[], selected: string[]): FilterOption[] => {
@@ -75,7 +105,7 @@ export function filterGroupsOf(filters: ViewFiltersV1, names: FilterOptions): Fi
     return { field, label, options: withSelected(options, selected), selected };
   };
   return [
-    group("statusCategory", "Status type", asOptions(CATEGORY_LABELS)),
+    group("statusCategory", "Status type", categoryOptions()),
     group("statusIds", "Status", named(names.statuses)),
     group("assignee", "Assignee", [
       { value: "me", label: "Me" },
