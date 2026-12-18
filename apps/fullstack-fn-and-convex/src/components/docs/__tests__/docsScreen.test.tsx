@@ -891,7 +891,12 @@ describe("DocsScreen: images", () => {
       const file = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
       await expect(imageProps().upload(file)).resolves.toBe("att-7");
       const target = { workspaceId: "w1", rootKind: "doc", rootId: "d1" };
-      expect(generate).toHaveBeenCalledWith(target);
+      expect(generate).toHaveBeenCalledWith({
+        ...target,
+        size: 4,
+        contentType: "image/png",
+        sha256: expect.any(String),
+      });
       expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
     } finally {
       vi.unstubAllGlobals();

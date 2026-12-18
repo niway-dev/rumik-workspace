@@ -15,6 +15,17 @@ import {
 } from "./description-images";
 
 beforeAll(() => {
+  // jsdom's Blob has no `arrayBuffer`; every browser Rumik supports does.
+  if (typeof Blob.prototype.arrayBuffer !== "function") {
+    Blob.prototype.arrayBuffer = function (this: Blob) {
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    };
+  }
   // ProseMirror resolves a click's position with these; jsdom has no layout.
   document.elementFromPoint = () => null;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -444,7 +455,10 @@ describe("upload helpers", () => {
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ storageId: "st-2" })));
     vi.stubGlobal("fetch", fetchSpy);
     await uploadImageFile(new File([new Uint8Array(8)], "Screen Shot.png", { type: "" }), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/upload" }),
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        uploadUrl: "https://up.test/upload",
+      }),
       finalize: async () => ({ attachmentId: "att-6" }),
     });
     expect(fetchSpy).toHaveBeenCalledWith(
@@ -459,7 +473,10 @@ describe("upload helpers", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const finalize = vi.fn(async () => ({ attachmentId: "att-5" }));
     const id = await uploadImageFile(png(), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/upload?token=t" }),
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        uploadUrl: "https://up.test/upload?token=t",
+      }),
       finalize,
     });
     expect(id).toBe("att-5");
@@ -467,12 +484,86 @@ describe("upload helpers", () => {
       "https://up.test/upload?token=t",
       expect.objectContaining({ method: "POST", headers: { "Content-Type": "image/png" } }),
     );
-    expect(finalize).toHaveBeenCalledWith("st-1");
+    expect(finalize).toHaveBeenCalledWith({ storageId: "st-1" });
+    vi.unstubAllGlobals();
+  });
+
+  it("declares the size, type and SHA-256, then PUTs to an R2 ticket and finalizes by attachment id", async () => {
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "r2" as const,
+      attachmentId: "att-9",
+      url: "https://acct.r2.cloudflarestorage.com/b/files/att-9?X-Amz-Signature=s",
+      headers: { "content-type": "image/png", "if-none-match": "*" },
+    }));
+    const finalize = vi.fn(async () => ({ attachmentId: "att-9" }));
+    expect(await uploadImageFile(png("a.png", 8), { generateUploadUrl, finalize })).toBe("att-9");
+    // SHA-256 of eight zero bytes, base64.
+    expect(generateUploadUrl).toHaveBeenCalledWith({
+      size: 8,
+      contentType: "image/png",
+      sha256: "r1Vw9aGBC3r3jK9LxwpmDw31HkK6+R1N5bIyjeDoPfw=",
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/files/att-9"),
+      expect.objectContaining({
+        method: "PUT",
+        headers: { "content-type": "image/png", "if-none-match": "*" },
+      }),
+    );
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-9" });
+    vi.unstubAllGlobals();
+  });
+
+  it("declares the type the bytes show, not the one the file name suggests", async () => {
+    const png8 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const renamed = new File([png8], "photo.jpg", { type: "image/jpeg" });
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "r2" as const,
+      attachmentId: "att-1",
+      url: "https://r2.test/files/att-1",
+      headers: {},
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 200 })),
+    );
+    await uploadImageFile(renamed, {
+      generateUploadUrl,
+      finalize: async () => ({ attachmentId: "att-1" }),
+    });
+    expect(generateUploadUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: "image/png" }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("releases the reserved R2 row when the PUT fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 403 })),
+    );
+    const finalize = vi.fn(async () => {
+      throw new Error("missing");
+    });
+    await expect(
+      uploadImageFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "r2" as const,
+          attachmentId: "att-2",
+          url: "https://r2.test/files/att-2",
+          headers: {},
+        }),
+        finalize,
+      }),
+    ).rejects.toBeInstanceOf(ImageUploadError);
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-2" });
     vi.unstubAllGlobals();
   });
 
   it("does not ask for an upload URL for a refused file", async () => {
-    const generateUploadUrl = vi.fn(async () => ({ uploadUrl: "x" }));
+    const generateUploadUrl = vi.fn(async () => ({ store: "convex" as const, uploadUrl: "x" }));
     await expect(
       uploadImageFile(new File(["x"], "a.svg", { type: "image/svg+xml" }), {
         generateUploadUrl,
@@ -487,7 +578,7 @@ describe("upload helpers", () => {
       throw new TypeError("Failed to fetch");
     });
     const failure = uploadImageFile(png(), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/u" }),
+      generateUploadUrl: async () => ({ store: "convex" as const, uploadUrl: "https://up.test/u" }),
       finalize: async () => ({ attachmentId: "x" }),
     });
     await expect(failure).rejects.toBeInstanceOf(ImageUploadError);
@@ -498,7 +589,10 @@ describe("upload helpers", () => {
     vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
     await expect(
       uploadImageFile(png(), {
-        generateUploadUrl: async () => ({ uploadUrl: "https://up.test/u" }),
+        generateUploadUrl: async () => ({
+          store: "convex" as const,
+          uploadUrl: "https://up.test/u",
+        }),
         finalize: async () => ({ attachmentId: "x" }),
       }),
     ).rejects.toThrow("The image could not be uploaded. Try again.");

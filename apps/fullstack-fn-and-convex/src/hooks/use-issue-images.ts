@@ -19,9 +19,9 @@ export function useImageUpload(workspaceId: string, teamId: string) {
       const target = { workspaceId, teamId, rootKind: "issue" as const, rootId: issueId };
       try {
         return await uploadImageFile(file, {
-          generateUploadUrl: () => generateUploadUrl(target),
-          finalize: (storageId) =>
-            convex.action(api.attachments.finalize, { ...target, storageId: storageId as never }),
+          generateUploadUrl: (declared) => generateUploadUrl({ ...target, ...declared } as never),
+          finalize: (ref) =>
+            convex.action(api.attachments.finalize, { ...target, ...ref } as never),
         });
       } catch (error) {
         throw new Error(uploadErrorMessage(error));

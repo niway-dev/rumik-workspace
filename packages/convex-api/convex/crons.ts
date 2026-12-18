@@ -35,4 +35,13 @@ crons.daily(
   {},
 );
 
+// R2 objects that hold no row (a failed delete, a refused upload), listed under `files/`; skipped
+// when R2 is not configured.
+crons.daily(
+  "sweep unreferenced R2 objects",
+  { hourUTC: 3, minuteUTC: 47 },
+  internal.attachments.sweepR2Objects,
+  {},
+);
+
 export default crons;

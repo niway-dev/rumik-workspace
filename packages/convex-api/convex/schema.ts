@@ -490,11 +490,20 @@ export default defineSchema({
     workspaceId: v.string(),
     rootKind: rootKindValidator,
     rootId: v.string(),
-    storageId: v.id("_storage"),
+    /**
+     * Where the bytes live. A row written before the `FileStorage` port has `storageId` and no
+     * `store`, and reads as `convex`; a Convex row has `storageId`, an R2 row has `key`.
+     */
+    store: v.optional(v.union(v.literal("convex"), v.literal("r2"))),
+    storageId: v.optional(v.id("_storage")),
+    /** The R2 object key, `files/<id>`. */
+    key: v.optional(v.string()),
+    /** R2 rows: when `finalize` verified size, checksum and type. An unverified row is never served or claimed. */
+    finalizedAt: v.optional(v.number()),
     /** The type detected from the stored bytes (PNG, JPEG, GIF or WebP), never the client's header. */
     contentType: v.string(),
     size: v.number(),
-    /** Base64 SHA-256 of the bytes, as Convex stores it in `_storage`. */
+    /** Base64 SHA-256 of the bytes: Convex records it in `_storage`; on R2 the client declares it and R2 checks it on write. */
     sha256: v.string(),
     width: v.optional(v.number()),
     height: v.optional(v.number()),
@@ -508,7 +517,8 @@ export default defineSchema({
     .index("by_root", ["rootId"])
     .index("by_state_created", ["state", "createdAt"])
     .index("by_state_orphaned", ["state", "orphanedAt"])
-    .index("by_storage_id", ["storageId"]),
+    .index("by_storage_id", ["storageId"])
+    .index("by_key", ["key"]),
 
   externalIdentities: defineTable({
     ...rootFields,

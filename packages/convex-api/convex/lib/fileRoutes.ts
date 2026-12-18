@@ -57,7 +57,8 @@ export function fileRoute(http: HttpRouter, def: FileRouteDef): void {
         return notFound();
       }
       const file = await ctx.runQuery(internal.attachments.fileForServing, { attachmentId });
-      if (file === null) return notFound();
+      // An R2 row has no Convex file: it is read through its presigned URL, never this route.
+      if (file === null || file.storageId === undefined) return notFound();
       const blob = await ctx.storage.get(file.storageId);
       if (blob === null) return notFound();
       return new Response(blob, {
