@@ -112,7 +112,7 @@ export type MembersSettingsProps = {
   /** The server's refusal of the last action, shown as text. */
   error?: string | null;
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
-  /** May return a promise: the dialog stays open, with what was typed, until it resolves. */
+  /** A rejection keeps the dialog open and shows its message there. */
   onInvite: (input: InviteInput) => void | Promise<unknown>;
   onChangeRole: (memberId: string, role: MemberRoleValue) => void;
   onSuspend: (memberId: string) => void;
@@ -321,7 +321,6 @@ export function MembersSettings(props: MembersSettingsProps) {
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
-        error={props.error ?? null}
         onInvite={async (input) => {
           await props.onInvite(input);
           setInviteOpen(false);
@@ -337,7 +336,6 @@ type InviteDialogProps = {
   canInviteAdmin: boolean;
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
-  error: string | null;
   onInvite: (input: InviteInput) => void | Promise<unknown>;
 };
 
@@ -346,15 +344,17 @@ function InviteDialog(props: InviteDialogProps) {
   const [role, setRole] = useState<"admin" | "member">("member");
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = email.trim();
     if (trimmed === "" || pending) return;
     setPending(true);
+    setInviteError(null);
     try {
       await props.onInvite({ email: trimmed, role, teamIds });
-    } catch {
-      // The form keeps what was typed; the app shows the refusal through `error`.
+    } catch (cause) {
+      setInviteError(cause instanceof Error ? cause.message : "The invitation was refused");
       return;
     } finally {
       setPending(false);
@@ -370,11 +370,11 @@ function InviteDialog(props: InviteDialogProps) {
           <DialogTitle>Invite someone</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit}>
-          {props.error ? (
+          {inviteError === null ? null : (
             <p role="alert" {...stylex.props(styles.error)}>
-              {props.error}
+              {inviteError}
             </p>
-          ) : null}
+          )}
           <div {...stylex.props(styles.field)}>
             <label htmlFor="invite-email" {...stylex.props(styles.label)}>
               Email

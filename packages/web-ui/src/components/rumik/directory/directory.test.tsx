@@ -385,13 +385,14 @@ describe("MembersSettings", () => {
   it("keeps what was typed when the invite is refused, and closes when it succeeds", async () => {
     const onInvite = vi
       .fn()
-      .mockRejectedValueOnce(new Error("refused"))
+      .mockRejectedValueOnce(new Error("Seats are full"))
       .mockResolvedValueOnce(undefined);
     render(<MembersSettings {...membersProps({ onInvite })} />);
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
     await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
+    expect(screen.getByRole("alert").textContent).toBe("Seats are full");
     await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
     await vi.waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
     expect(onInvite).toHaveBeenCalledTimes(2);
