@@ -37,7 +37,7 @@ export async function getAttachmentForAgent(
     .query("attachments")
     .withIndex("by_logical_id", (q) => q.eq("id", input.attachmentId))
     .first();
-  // The policy already hides pending rows from an agent; this keeps them out whatever it says later.
+  // Agents read only `attached` and `orphaned` files; the same answer as for a row they cannot see.
   if (row === null || row.state === "pending") throw notFound();
   const now = Date.now();
   const signed = await rowSigner()(row, now);
