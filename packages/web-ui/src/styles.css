@@ -218,6 +218,99 @@
     font-size: 0.9em;
     padding: 2px 8px;
   }
+  /* A file lands between blocks, so its placeholder is a block that fills as the bytes go out. */
+  .rumik-md-upload--block {
+    background-image: linear-gradient(
+      to right,
+      color-mix(in srgb, currentColor 16%, transparent) var(--upload-progress, 0%),
+      transparent var(--upload-progress, 0%)
+    );
+    display: block;
+    margin-block: 8px;
+    padding: 8px 12px;
+  }
+  /* The drop indicator for a file dragged in from outside: a line on the block boundary it lands
+     on. It has no height, so the text does not jump as the pointer moves. */
+  .rumik-file-drop {
+    height: 0;
+    pointer-events: none;
+    position: relative;
+  }
+  .rumik-file-drop::before {
+    background: currentColor;
+    border-radius: 1px;
+    content: "";
+    height: 2px;
+    inset-inline: 0;
+    margin-top: -1px;
+    opacity: 0.6;
+    position: absolute;
+  }
+  /* The drop cursor ProseMirror draws for a block dragged inside the editor (and for pictures
+     dragged in, which land in the text). It hangs from the editor's offset parent, so it is
+     hidden from there while a file that lands between blocks is dragged over the editor. */
+  .rumik-dropcursor {
+    background: currentColor;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  :has(.ProseMirror[data-file-drag]) > .rumik-dropcursor {
+    display: none;
+  }
+  .rumik-md-file {
+    margin-block: 8px;
+  }
+  .rumik-md-file--selected {
+    border-radius: 8px;
+    outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: 2px;
+  }
+  .rumik-md-file--video video {
+    background: #000;
+    border-radius: 8px;
+    display: block;
+    max-height: 420px;
+    max-width: 100%;
+  }
+  .rumik-md-file__caption {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    font-size: 0.85em;
+    margin-top: 4px;
+  }
+  .rumik-md-file__card {
+    align-items: center;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    border-radius: 8px;
+    display: flex;
+    gap: 12px;
+    padding: 8px 12px;
+  }
+  .rumik-md-file__icon {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    display: flex;
+    flex: none;
+  }
+  .rumik-md-file__text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .rumik-md-file__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rumik-md-file__details {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    font-size: 0.85em;
+  }
+  .rumik-md-file__actions {
+    display: flex;
+    flex: none;
+    gap: 4px;
+  }
   .rumik-md-code {
     background: color-mix(in srgb, currentColor 6%, transparent);
     border: 1px solid color-mix(in srgb, currentColor 12%, transparent);

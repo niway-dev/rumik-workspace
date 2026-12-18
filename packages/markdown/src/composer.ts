@@ -126,6 +126,8 @@ export function createComposerExtensions(options: {
   codeBlockView?: NodeViewRenderer;
   /** A node view for images; the plain image when omitted. */
   imageView?: NodeViewRenderer;
+  /** A node view for file blocks (a video player or a file card); the bare block when omitted. */
+  fileBlockView?: NodeViewRenderer;
   /** More extensions, placed last (the image upload of the app that has uploads). */
   extra?: Extensions;
 }): Extensions {
@@ -143,6 +145,7 @@ export function createComposerExtensions(options: {
     ...createEditorExtensions({
       codeBlock,
       ...(options.imageView === undefined ? {} : { imageView: options.imageView }),
+      ...(options.fileBlockView === undefined ? {} : { fileBlockView: options.fileBlockView }),
     }),
     MarkdownLink,
     BulletToTask,

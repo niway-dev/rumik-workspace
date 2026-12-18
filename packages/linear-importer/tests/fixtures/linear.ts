@@ -181,6 +181,19 @@ export function fakeLinear(): FakeLinear {
       return respond({ issueLabels: page(labels.slice(2)) });
     }
     if (q.includes("projects(first: 50")) return respond({ projects: page(projects) });
+    if (q.includes("issue(id: $id)") && q.includes("identifier")) {
+      // A lookup by identifier (`rumik import linear ENG-1`).
+      const found = [ISSUE_PARENT, ISSUE_CHILD, ISSUE_CLOSED, ISSUE_OPS].find(
+        (i) => i.identifier === body.variables.id,
+      );
+      if (found === undefined) {
+        return new Response(
+          JSON.stringify({ errors: [{ message: "Entity not found: Issue" }], data: null }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return respond({ issue: found });
+    }
     if (q.includes("issue(id: $id)")) {
       return respond({
         issue: {

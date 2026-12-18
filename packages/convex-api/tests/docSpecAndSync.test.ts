@@ -353,7 +353,7 @@ describe("changeset doc operations (AC2)", () => {
     ).rejects.toMatchObject(code("FORBIDDEN"));
   });
 
-  it("publishing a changeset with doc ops is refused until layer 7.5", async () => {
+  it("publishes a changeset with a doc create op (Layer 8b)", async () => {
     const x = await setup();
     const id = await newChangeset(x);
     const targetId = newLogicalId();
@@ -366,8 +366,8 @@ describe("changeset doc operations (AC2)", () => {
     });
     await expect(
       x.alice.mutation(api.changesets.publishChangeset, { ...x.op(), changesetId: id }),
-    ).rejects.toMatchObject(code("VALIDATION"));
-    expect(await x.t.run((ctx) => ctx.db.query("docs").collect())).toHaveLength(0);
+    ).resolves.toMatchObject({ published: [{ seq: 1, targetId }] });
+    expect(await x.t.run((ctx) => ctx.db.query("docs").collect())).toHaveLength(1);
   });
 });
 

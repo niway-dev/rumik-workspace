@@ -32,6 +32,7 @@ const covers: Record<string, readonly string[]> = {
   "horizontal-rule.md": ["horizontalRule"],
   "table.md": ["table", "tableRow", "tableHeader", "tableCell"],
   "image.md": ["image"],
+  "file-block.md": ["fileBlock", "paragraph", "link"],
   "wiki-link.md": ["wikiLink", "table"],
   "marks.md": ["bold", "italic", "strike", "code", "link"],
   "frontmatter.md": ["paragraph"],

@@ -7,8 +7,11 @@ export {
   ATTACHMENT_SCHEME,
   attachmentIdOf,
   attachmentSrc,
-  containsAttachmentImage,
+  collectAttachmentReferences,
+  containsAttachment,
+  type AttachmentReference,
 } from "./attachments";
+export { FILE_BLOCK_NAME } from "./file-block";
 export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
   classifyMirrorScan,

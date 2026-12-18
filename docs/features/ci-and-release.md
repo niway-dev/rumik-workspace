@@ -1,15 +1,18 @@
 ---
 title: Verification, CI and release gates
 description: One definition of green run by the pre-push hook, every non-draft pull request and the release gates; shared dependencies pinned once
-lastVerified: 2026-12-16
+lastVerified: 2026-12-17
 paths:
   - package.json
   - lefthook.yml
   - turbo.json
   - .github/workflows
   - release-please-config.json
+  - release-please-cli-config.json
+  - .release-please-cli-manifest.json
   - bun.lock
   - scripts/check-dependency-singletons.ts
+  - scripts/check-npm-pack.ts
   - apps/desktop-tauri/scripts/verify-rust.sh
 ---
 
@@ -19,7 +22,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 
 ## How it works
 
-- Root `verify` runs lint, `oxfmt --check`, `env:check`, the package builds (`@rumik/*`), type-check and tests (`turbo run test --concurrency=4 -- --maxWorkers=3` plus the Bun script tests in `scripts/`, which include the MIT-boundary check: no file under `packages/` or `apps/` imports `ee/`). The Lefthook pre-push runs it on every push.
+- Root `verify` runs lint, `oxfmt --check`, `env:check`, the package builds (`./packages/*`), type-check and tests (`turbo run test --concurrency=4 -- --maxWorkers=3` plus the Bun script tests in `scripts/`, which include the MIT-boundary check: no file under `packages/` or `apps/` imports `ee/`). The Lefthook pre-push runs it on every push.
 - `scripts/check-dependency-singletons.ts` (run by `test:scripts`, so by `verify`; also `bun run deps:check`) fails when a package that must be installed once (`react`, `react-dom`, their `@types`, `convex`, `convex-helpers`, `@convex-dev/*`, `better-auth`, `@sqlite.org/sqlite-wasm`, `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, the core `prosemirror-*` packages, `effect`, `use-intl`; `zod` and `vite` once per major) resolves to two versions in `bun.lock`, when a workspace lists one without `"catalog:"`, when a peer singleton lacks a root `overrides` pin equal to the catalog, or when a workflow pins its own `bun-version`.
 - The Bun version lives once, in the root `packageManager`; every workflow's `setup-bun` reads it with `bun-version-file: package.json`.
 - The desktop app adds `verify:rust` (cargo fmt, clippy with warnings denied, cargo test, then a stale-`bindings.ts` check). The pre-push runs it only when a push touches `apps/desktop-tauri/src-tauri/` or `packages/i18n/messages/` (the tray embeds them).
@@ -28,6 +31,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - `pr-validation.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`) and by dispatch. Its job is skipped while the pull request is a draft, so a draft spends no minutes and marking it "Ready for review" runs it. It runs `bun install --frozen-lockfile`, `bun run verify`, then the web app build with placeholder `VITE_CONVEX_*` values.
 - `ci-desktop-tauri.yml` is `workflow_dispatch` only, for rehearsing a Rust or desktop build change in a clean environment.
 - `release.yml` runs on a push to `main`: release-please keeps a release pull request open as a draft (`draft-pull-request: true`), and merging it creates the `v<version>` tag and calls `deploy-production.yml` as a job. `deploy-production.yml` (callable, or dispatched by hand to redeploy a ref) runs `verify`, deploys Convex, then the Worker. It has no push trigger.
+- `publish-npm.yml` runs on every push to `main` (plus manual `workflow_dispatch`, which defaults to `dry_run: true`). Its `release-please` job maintains independent draft release PRs for `rumik-cli` (`packages/cli`) and `rumik-mcp` (`packages/mcp`) via `release-please-cli-config.json` and `.release-please-cli-manifest.json` (`separate-pull-requests: true`, so their branches `release-please--branches--main--components--rumik-{cli,mcp}` never collide with the root web/Convex PR in `release.yml`). Merging either release PR creates its `rumik-{cli,mcp}-v<version>` tag and GitHub Release and immediately runs the `publish` job in the same workflow (matching the Trusted Publisher filename `publish-npm.yml` on npmjs.com): `bun run verify`, isolated Node 22 tarball smoke test via `scripts/check-npm-pack.ts --package <pkg> --expect-version <version>`, skipping any `<name>@<version>` already on npm, and publishing with `--access public --provenance` over OIDC Trusted Publishing (`id-token: write`, no `_authToken` in `.npmrc`) or an optional `NPM_TOKEN` fallback.
 - Callers of the checks: `lefthook.yml` and `release-desktop-tauri.yml` call `verify` and `verify:rust`; `pr-validation.yml` calls `verify` plus the web build; `ci-desktop-tauri.yml` calls `verify:rust` plus the app's own build and test.
 - Workflow headers name their tier; `release-desktop-tauri.yml` has a tier but no reopen condition.
 - Cache keys use inputs (`bun.lock`, `turbo.json`), never the commit SHA. Release jobs only restore. The Rust cache is saved only when `ci-desktop-tauri.yml` runs on `main`, so dispatch it there after a `Cargo.lock` change to warm the release gate.
@@ -41,6 +45,7 @@ Decides where checks run and what blocks a release. The owner's machine runs the
 - **No lifecycle scripts:** there is no `postinstall` anywhere; `prepare` only installs the hooks. A native step needs an explicit script. This follows the hub's native-dependencies rule (determinism, supply-chain shape), not a time saving: the workspace install itself dominates job time. _Rejected:_ a root `postinstall` that fetched a native binary (the earlier Electron setup; hides a download inside every install). _Reopen when:_ a native step must run on every install and cannot be an explicit script.
 - **One script per check, never copied:** `verify` and `verify:rust` are the definitions, so a change is made there, not in one caller. _Rejected:_ commands copied into each workflow; `pr-validation.yml` did this and drifted (it skipped `env:check`) until it was switched to `verify`. _Reopen when:_ a caller needs a strict subset of the checks.
 - **Monorepo `test` caps Turbo concurrency and Vitest workers (`4 × 3 = 12`):** `turbo.json` keeps `concurrency: 20` so `build`, `lint` and `check-types` keep full parallelism, while root `test` runs `turbo run test --concurrency=4 -- --maxWorkers=3`. Without the cap, Turbo started all 13 Vitest suites at once and Vitest's default `forks` pool spawned 50–60+ Node processes (~500 MB each, peaking >17 GB RSS), triggering OOM kills on 32 GB dev hosts and severe CPU starvation on 4-vCPU CI runners. Standalone filtered scripts (`test:unit`, `test:web`, `test:desktop-tauri`) stay uncapped for single-package iteration. _Rejected:_ lowering global `turbo.json` concurrency (throttles light tasks like `lint`/`check-types`); hardcoding `maxWorkers` in all 13 `vitest.config.ts` files (slows single-package local runs and duplicates the knob 13 times). _Reopen when:_ workspace suite count grows enough that `4 × 3` becomes a bottleneck on larger machines or Turborepo adds per-task concurrency.
+- **`rumik-cli` and `rumik-mcp` publish unscoped via `release-please` inside `publish-npm.yml`:** bundling `@rumik/*` and pure-JS runtime deps (`noExternal: [/.*/]` in `tsdown.config.ts`) leaves both published manifests with empty `dependencies` (zero `workspace:*` or `catalog:` links), makes `bun link` and `npx`/`bun add -g` work identically on Node 20+ and Bun without publishing internal workspace packages, and lets the owner publish directly from their personal npm account without creating a separate npm org first. `publish-npm.yml` runs its own `release-please` config (`release-please-cli-config.json`, `separate-pull-requests: true`) and chains `npm publish --provenance` inside the same workflow so releasing either npm package is a Release PR merge on GitHub (no manual tags, no collision with the root web/Convex `release.yml` PR, and matching the `publish-npm.yml` Trusted Publisher registered on npmjs.com). `verify` builds `./packages/*` so unscoped packages stay in the gate, and `scripts/check-npm-pack.ts` verifies each tarball in isolation. _Rejected:_ manual `cli-v*` tags (required local terminal steps on every release); calling `publish-npm.yml` as a reusable workflow from `release.yml` (couples CLI releases to the root PR and breaks npm OIDC entry-point workflow matching); publishing 6 separate `@rumik/*` packages in lockstep. _Reopen when:_ Rumik creates the `@rumik` npm org to migrate `rumik-cli` → `@rumik/cli` and `rumik-mcp` → `@rumik/mcp`, or external consumers import `@rumik/agent-sdk` directly from npm.
 
 ## Gotchas
 

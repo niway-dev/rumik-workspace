@@ -1,10 +1,11 @@
-import { isLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
+import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
+import { collectAttachmentReferences } from "@rumik/markdown/attachments";
 import { ConvexError, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { formatIssueKey } from "../lib/issueKey";
-import { canWrite } from "../lib/policy";
+import { canRead, canWrite, docScopeWritable } from "../lib/policy";
 import {
   applyIssueArchive,
   applyIssueCreate,
@@ -14,8 +15,15 @@ import {
   type IssueCreateInput,
   type IssuePatch,
 } from "./issues";
-import { collectImageSources } from "./attachments";
-import { MAX_BODY_BYTES, MAX_DRAFT_DESCRIPTION_BYTES, parseDescriptionJson } from "./children";
+import {
+  getBody,
+  MAX_BODY_BYTES,
+  MAX_DRAFT_DESCRIPTION_BYTES,
+  parseDescriptionJson,
+  saveBody,
+} from "./children";
+import { requireDocScope } from "./docFolders";
+import { applyDocCreate, archiveDoc, docKey, moveDoc, updateDoc, type DocPatch } from "./docs";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 
@@ -119,7 +127,9 @@ const UPDATE_FIELDS: Record<string, FieldSpec> = {
 };
 
 // A doc op's `contentJson` is the whole ProseMirror document as JSON text (never a nested object:
-// Convex nests at most 16 levels), at most `MAX_BODY_BYTES`. Publishing doc ops is not built.
+// Convex nests at most 16 levels), at most `MAX_BODY_BYTES`. On an update, `baseContentJson` is the
+// text `contentJson` was edited from (the body at `baseRev`): a reviewer's three-way merge needs
+// the common ancestor, and the server keeps only the latest 50 revisions.
 const DOC_CREATE_FIELDS: Record<string, FieldSpec> = {
   title: { type: "string", nullable: false },
   folderId: { type: "string", nullable: false },
@@ -134,22 +144,23 @@ const DOC_CREATE_PATCH_FIELDS: Record<string, FieldSpec> = {
 };
 const DOC_UPDATE_FIELDS: Record<string, FieldSpec> = {
   ...DOC_CREATE_FIELDS,
+  baseContentJson: { type: "string", nullable: false },
   folderId: { type: "string", nullable: true },
   icon: { type: "string", nullable: true },
 };
 
-function checkDocContent(patch: Record<string, unknown>): void {
-  const json = patch.contentJson;
+function checkDocJson(patch: Record<string, unknown>, field: string): void {
+  const json = patch[field];
   if (typeof json !== "string") return;
   if (new TextEncoder().encode(json).length > MAX_BODY_BYTES) {
-    throw appError("VALIDATION", "patch.contentJson is larger than 512 KB", { field: "patch" });
+    throw appError("VALIDATION", `patch.${field} is larger than 512 KB`, { field: "patch" });
   }
   // The text becomes a doc body at publish: it must be a JSON object of `type: "doc"`, not garbage.
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw appError("VALIDATION", "patch.contentJson must be JSON text", { field: "patch" });
+    throw appError("VALIDATION", `patch.${field} must be JSON text`, { field: "patch" });
   }
   if (
     typeof parsed !== "object" ||
@@ -157,10 +168,15 @@ function checkDocContent(patch: Record<string, unknown>): void {
     Array.isArray(parsed) ||
     (parsed as { type?: unknown }).type !== "doc"
   ) {
-    throw appError("VALIDATION", 'patch.contentJson must be a document of type "doc"', {
+    throw appError("VALIDATION", `patch.${field} must be a document of type "doc"`, {
       field: "patch",
     });
   }
+}
+
+function checkDocContent(patch: Record<string, unknown>): void {
+  checkDocJson(patch, "contentJson");
+  checkDocJson(patch, "baseContentJson");
 }
 
 function fieldMatches(value: unknown, spec: FieldSpec): boolean {
@@ -247,6 +263,11 @@ function checkOpShape(op: ChangesetOpInput): Pick<
         });
       }
       checkFields(patch, DOC_UPDATE_FIELDS);
+      if (patch.baseContentJson !== undefined && patch.contentJson === undefined) {
+        throw appError("VALIDATION", "patch.baseContentJson needs patch.contentJson", {
+          field: "patch",
+        });
+      }
     } else if (Object.keys(patch).length !== 0) {
       throw appError("VALIDATION", "An archive patch must be empty", { field: "patch" });
     }
@@ -264,10 +285,12 @@ function checkOpShape(op: ChangesetOpInput): Pick<
         "patch.descriptionJson",
         MAX_DRAFT_DESCRIPTION_BYTES,
       );
-      // An uploaded image is a pending row that expires in a day, while a draft can sit for
+      // An uploaded file is a pending row that expires in a day, while a draft can sit for
       // weeks: a draft holds text only. Publish still claims what a body names (defense in depth).
-      if (collectImageSources(JSON.parse(text)).some((src) => ATTACHMENT_SRC.test(src))) {
-        throw appError("VALIDATION", "A private draft cannot hold an uploaded image", {
+      if (
+        collectAttachmentReferences(JSON.parse(text)).some(({ src }) => ATTACHMENT_SRC.test(src))
+      ) {
+        throw appError("VALIDATION", "A private draft cannot hold an uploaded image or file", {
           field: "patch.descriptionJson",
         });
       }
@@ -324,7 +347,13 @@ async function requireWritableTarget(
     teamId = null;
   }
   if (isWorkspace && targetKind === "doc") {
-    if (!canWrite(access, targetScopeKey)) {
+    // An agent never writes `ws`, but it may park a proposal there: the op sits in its delegator's
+    // private scope and only a member can publish it (`applyDocOp`).
+    if (
+      access.actor.kind === "agent"
+        ? !canRead(access, targetScopeKey)
+        : !canWrite(access, targetScopeKey)
+    ) {
       throw appError("FORBIDDEN", "No write access to the workspace");
     }
     return;
@@ -341,6 +370,32 @@ async function requireWritableTarget(
   const team = await loadTeam(ctx, access, teamId);
   if (!canWrite(access, scopeKey.team(team.id))) {
     throw appError("FORBIDDEN", "No write access to this team");
+  }
+}
+
+/**
+ * An agent proposes a change to a doc it can read: an unknown doc, one the key cannot read and one
+ * in another scope than `targetScopeKey` are the same `NOT_FOUND`, so a proposal never discloses a
+ * doc. A member's own queued op is not checked here: it is revalidated at publish.
+ */
+async function requireReadableDocTarget(
+  ctx: ReadCtx,
+  access: Access,
+  op: ChangesetOpInput,
+): Promise<void> {
+  if (access.actor.kind !== "agent" || op.targetKind !== "doc" || op.opType === "create") return;
+  if (!isLogicalId(op.targetId)) return;
+  const doc = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
+    .first();
+  if (
+    doc === null ||
+    doc.workspaceId !== access.workspaceId ||
+    doc.scopeKey !== op.targetScopeKey ||
+    doc.archivedAt !== undefined
+  ) {
+    throw appError("NOT_FOUND", "Document not found");
   }
 }
 
@@ -422,6 +477,7 @@ export async function appendChangesetOp(
     kind: "update",
     entityKind: "changesetOp",
   });
+  if (replay === null) await requireReadableDocTarget(ctx, access, input.op);
   if (replay !== null) return { seq: (replay.patch as { seq: number }).seq };
 
   requireLogicalId(input.operationId, "operationId");
@@ -595,6 +651,203 @@ function withOpSeq(error: unknown, opSeq: number, extra: Record<string, Value> =
   return appError(code, message ?? "", { ...rest, ...extra, opSeq });
 }
 
+/** Hooks of the caller's own module: `docsCollab` imports the model, so the model cannot import it. */
+export type PublishHooks = {
+  /** Three-way merges `content` into a doc's live editing session (`docsCollab.mergeIntoOtSession`). */
+  mergeIntoOtSession?: (
+    doc: Doc<"docs">,
+    input: { baseBodyRev: number; content: unknown; baseContent?: unknown },
+  ) => Promise<unknown>;
+};
+
+const DOC_META_KEYS = ["title", "icon", "status", "tags"] as const;
+
+function appCodeOf(error: unknown): { code: string; reason?: unknown } | null {
+  if (!(error instanceof ConvexError)) return null;
+  const data = error.data as Partial<AppErrorData> | undefined;
+  if (data === undefined || typeof data !== "object" || typeof data.code !== "string") return null;
+  return { code: data.code, reason: (data as { reason?: unknown }).reason };
+}
+
+/**
+ * One doc op at publish, in the publisher's own access: `create` makes the doc (and its first body),
+ * `update` applies the properties and, with `contentJson`, the body over `baseRev` (the body's
+ * revision; without a body `baseRev` is the doc's own `rev`), `archive` archives. A body over a
+ * live editing session merges three-way into it; any other stale base is `CONFLICT` (`stale`).
+ * An agent never writes the workspace scope: a member publishes that proposal.
+ */
+async function applyDocOp(
+  ctx: WriteCtx,
+  access: Access,
+  changeset: Changeset,
+  op: ChangesetOp,
+  publishOperationId: string,
+  startRevs: Map<string, number>,
+  hooks: PublishHooks,
+): Promise<void> {
+  if (op.targetScopeKey === "ws" && access.actor.kind === "agent") {
+    throw appError(
+      "FORBIDDEN",
+      "An agent never writes the workspace scope directly; a member publishes this proposal",
+      { reason: "agent" },
+    );
+  }
+  if (!canWrite(access, op.targetScopeKey)) {
+    throw appError("ACCESS_LOST", "You no longer have access to this item's team");
+  }
+  const patch = op.patch as Record<string, unknown>;
+  const meta = operationMeta(access, `${publishOperationId}:${op.seq}`, changeset.source);
+  const content = (field: string): unknown =>
+    typeof patch[field] === "string" ? JSON.parse(patch[field] as string) : undefined;
+
+  if (op.opType === "create") {
+    const scope = await requireDocScope(ctx, access, op.targetScopeKey, "targetScopeKey");
+    docScopeWritable(access, {
+      id: op.targetId,
+      workspaceId: access.workspaceId,
+      scopeKey: scope,
+      createdBy: access.actor,
+    });
+    try {
+      await applyDocCreate(
+        ctx,
+        access,
+        {
+          docId: op.targetId,
+          scopeKey: scope,
+          title: patch.title as string,
+          ...(typeof patch.folderId === "string" ? { folderId: patch.folderId } : {}),
+          ...(typeof patch.icon === "string" ? { icon: patch.icon } : {}),
+          ...(Array.isArray(patch.tags) ? { tags: patch.tags as string[] } : {}),
+          ...(typeof patch.status === "string" ? { status: patch.status } : {}),
+        },
+        meta,
+      );
+    } catch (error) {
+      if (appCodeOf(error)?.code === "CONFLICT")
+        throw withOpSeq(error, op.seq, { reason: "exists" });
+      throw error;
+    }
+    const first = content("contentJson");
+    if (first !== undefined) {
+      await saveBody(ctx, access, {
+        operationId: newLogicalId(),
+        rootKind: "doc",
+        rootId: op.targetId,
+        baseRev: 0,
+        content: first,
+      });
+    }
+    return;
+  }
+
+  const row = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
+    .first();
+  if (
+    row === null ||
+    row.workspaceId !== access.workspaceId ||
+    row.scopeKey !== op.targetScopeKey
+  ) {
+    throw appError("ACCESS_LOST", "You no longer have access to this item's team");
+  }
+  if (row.archivedAt !== undefined) {
+    throw appError("CONFLICT", "The document is archived", { reason: "archived" });
+  }
+  if (op.unknownBase === true) {
+    throw appError("CONFLICT", "The document's base revision is unknown", {
+      reason: "unknownBase",
+    });
+  }
+  if (op.opType === "archive") {
+    const startRev = startRevs.get(`doc:${row.id}`) ?? row.rev;
+    startRevs.set(`doc:${row.id}`, startRev);
+    if (op.baseRev !== startRev) {
+      throw appError("CONFLICT", "The document changed since the draft was made", {
+        reason: "stale",
+        currentRev: row.rev,
+      });
+    }
+    await archiveDoc(ctx, access, { operationId: newLogicalId(), docId: row.id });
+    return;
+  }
+
+  const body = content("contentJson");
+  const docPatch: DocPatch = {};
+  for (const key of DOC_META_KEYS) {
+    if (patch[key] !== undefined) (docPatch as Record<string, unknown>)[key] = patch[key];
+  }
+  const hasMeta = Object.keys(docPatch).length > 0;
+  const hasFolder = patch.folderId !== undefined;
+  if ((hasMeta || hasFolder) && body === undefined) {
+    // Without a body, `baseRev` is the doc's own revision (as for an issue).
+    const startRev = startRevs.get(`doc:${row.id}`) ?? row.rev;
+    startRevs.set(`doc:${row.id}`, startRev);
+    if (op.baseRev !== startRev) {
+      throw appError("CONFLICT", "The document changed since the draft was made", {
+        reason: "stale",
+        currentRev: row.rev,
+      });
+    }
+  }
+  if (hasMeta) {
+    await updateDoc(ctx, access, { operationId: newLogicalId(), docId: row.id, patch: docPatch });
+  }
+  if (hasFolder) {
+    await moveDoc(ctx, access, {
+      operationId: newLogicalId(),
+      docId: row.id,
+      folderId: patch.folderId as string | null,
+    });
+  }
+  if (body === undefined) return;
+
+  if (row.otSession !== undefined) {
+    if (hooks.mergeIntoOtSession === undefined) {
+      throw appError("CONFLICT", "No live OT session merge is available", {
+        reason: "OT_INACTIVE",
+      });
+    }
+    const baseContent = content("baseContentJson");
+    await hooks.mergeIntoOtSession(row, {
+      baseBodyRev: op.baseRev as number,
+      content: body,
+      ...(baseContent === undefined ? {} : { baseContent }),
+    });
+    return;
+  }
+  // Several ops on one doc carry the same `baseRev`: compare with the revision the publish started
+  // from, then write over the current one (the later op wins, as a second file edit does).
+  const current = await getBody(ctx, access, { rootKind: "doc", rootId: row.id });
+  const currentRev = current?.rev ?? 0;
+  const startKey = `doc-body:${row.id}`;
+  const startBodyRev = startRevs.get(startKey) ?? currentRev;
+  startRevs.set(startKey, startBodyRev);
+  if (op.baseRev !== startBodyRev) {
+    throw appError("CONFLICT", "The document changed since the draft was made", {
+      reason: "stale",
+      currentRev,
+    });
+  }
+  try {
+    await saveBody(ctx, access, {
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: row.id,
+      baseRev: currentRev,
+      content: body,
+    });
+  } catch (error) {
+    if (appCodeOf(error)?.code === "CONFLICT" && appCodeOf(error)?.reason === "OT_ACTIVE") {
+      throw appError("CONFLICT", "A live editing session owns this document", {
+        reason: "OT_ACTIVE",
+      });
+    }
+    throw error;
+  }
+}
+
 async function applyChangesetOp(
   ctx: WriteCtx,
   access: Access,
@@ -602,7 +855,12 @@ async function applyChangesetOp(
   op: ChangesetOp,
   publishOperationId: string,
   startRevs: Map<string, number>,
+  hooks: PublishHooks,
 ): Promise<void> {
+  if (op.targetKind === "doc") {
+    await applyDocOp(ctx, access, changeset, op, publishOperationId, startRevs, hooks);
+    return;
+  }
   if (!canWrite(access, op.targetScopeKey)) {
     throw appError("ACCESS_LOST", "You no longer have access to this item's team");
   }
@@ -656,6 +914,18 @@ async function publishedResult(ctx: ReadCtx, access: Access, ops: ChangesetOp[])
   const workspace = await workspaceOf(ctx, access);
   const published = [];
   for (const op of ops) {
+    if (op.targetKind === "doc") {
+      const doc = await ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
+        .first();
+      published.push({
+        seq: op.seq,
+        targetId: op.targetId,
+        key: doc === null || doc.workspaceId !== access.workspaceId ? null : docKey(doc.number),
+      });
+      continue;
+    }
     const issue = await ctx.db
       .query("issues")
       .withIndex("by_logical_id", (q) => q.eq("id", op.targetId))
@@ -673,6 +943,7 @@ export async function publishChangeset(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; changesetId: string },
+  hooks: PublishHooks = {},
 ) {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
   const ops = await opsOf(ctx, changeset.id);
@@ -688,20 +959,11 @@ export async function publishChangeset(
   }
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
-  // A doc op is stored and shown, but publishing one is not built.
-  if (ops.some((op) => op.targetKind === "doc")) {
-    throw appError(
-      "VALIDATION",
-      "Publishing a changeset with document operations is not available yet",
-      { field: "op" },
-    );
-  }
-
   // Any throw below rolls the whole mutation back, so nothing is published.
   const startRevs = new Map<string, number>();
   for (const op of ops) {
     try {
-      await applyChangesetOp(ctx, access, changeset, op, input.operationId, startRevs);
+      await applyChangesetOp(ctx, access, changeset, op, input.operationId, startRevs, hooks);
     } catch (error) {
       throw withOpSeq(error, op.seq);
     }

@@ -1,0 +1,71 @@
+{
+  "name": "rumik-mcp",
+  "version": "0.1.1",
+  "description": "Model Context Protocol (MCP) server for Rumik — ten Markdown-first tools for issues, comments, leases, and docs over stdio.",
+  "keywords": [
+    "agents",
+    "ai-agents",
+    "issue-tracker",
+    "markdown",
+    "mcp",
+    "model-context-protocol",
+    "rumik"
+  ],
+  "homepage": "https://github.com/niway-dev/rumik-workspace#readme",
+  "bugs": {
+    "url": "https://github.com/niway-dev/rumik-workspace/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/niway-dev/rumik-workspace.git",
+    "directory": "packages/mcp"
+  },
+  "bin": {
+    "rumik-mcp": "./dist/bin.mjs"
+  },
+  "files": [
+    "dist/*.d.mts",
+    "dist/*.mjs"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./bin": "./src/bin.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./bin": "./dist/bin.mjs",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "rumik-mcp": "bun src/bin.ts",
+    "build": "tsdown",
+    "dev:watch": "tsdown --watch",
+    "clean": "rm -rf dist",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint src tests",
+    "lint:fix": "oxlint --fix src tests",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@rumik/agent-sdk": "workspace:*",
+    "@types/bun": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

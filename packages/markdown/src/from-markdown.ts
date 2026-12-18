@@ -1,9 +1,19 @@
 import type { JSONContent } from "@tiptap/core";
-import type { ListItem, List, PhrasingContent, Root, RootContent, Table, TableRow } from "mdast";
+import type {
+  ListItem,
+  List,
+  Paragraph,
+  PhrasingContent,
+  Root,
+  RootContent,
+  Table,
+  TableRow,
+} from "mdast";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { attachmentIdOf } from "./attachments";
 import { CALLOUT_KINDS } from "./callout";
 import { UnsupportedMarkdownError } from "./errors";
 import type { Callout } from "./mdast";
@@ -154,15 +164,37 @@ function withContent(node: JSONContent, content: JSONContent[] | undefined): JSO
   return content ? { ...node, content } : node;
 }
 
-function blocks(nodes: readonly RootContent[]): JSONContent[] {
-  return nodes.map(block);
+/**
+ * `[name](attachment:<id>)` alone in a paragraph is a `fileBlock`. The paragraph must hold exactly
+ * that link, its text plain and non-empty and with no title: anything else would lose text, a
+ * title or a mark on the way back, so it stays an ordinary paragraph with a link.
+ */
+function fileBlockOf(node: Paragraph): JSONContent | null {
+  const [link, ...rest] = node.children;
+  if (link?.type !== "link" || rest.length > 0 || link.title) return null;
+  if (attachmentIdOf(link.url) === null || link.url !== link.url.trim()) return null;
+  if (link.children.length === 0 || !link.children.every((child) => child.type === "text")) {
+    return null;
+  }
+  const name = link.children.map((child) => (child.type === "text" ? child.value : "")).join("");
+  return name === "" ? null : { type: "fileBlock", attrs: { src: link.url, name } };
+}
+
+/** Where a block may sit decides whether a lone attachment link can become a `fileBlock`. */
+type Place = "body" | "item-first" | "callout";
+
+function blocks(nodes: readonly RootContent[], place: Place = "body"): JSONContent[] {
+  return nodes.map((node, index) =>
+    block(node, place === "item-first" && index > 0 ? "body" : place),
+  );
 }
 
 function listItemBlocks(item: ListItem): JSONContent[] {
   const first = item.children[0];
   // `paragraph block*`: an item may not start with another block.
   if (first && first.type !== "paragraph") fail("listItemStart", first);
-  return atLeastOneBlock(blocks(item.children));
+  // The item's first paragraph stays a paragraph: the item needs one to open with.
+  return atLeastOneBlock(blocks(item.children, "item-first"));
 }
 
 function list(node: List): JSONContent {
@@ -226,16 +258,20 @@ function callout(node: Callout): JSONContent {
         // The callout schema holds neither a table nor another callout.
         if (child.type === "table") fail("tableInCallout", child);
         if (child.type === "callout") fail("calloutInCallout", child);
-        return block(child);
+        // A callout's content list holds no file block.
+        return block(child, "callout");
       }),
     ),
   };
 }
 
-function block(node: RootContent): JSONContent {
+function block(node: RootContent, place: Place = "body"): JSONContent {
   switch (node.type) {
     case "paragraph":
-      return withContent({ type: "paragraph" }, inlineContent(node.children));
+      return (
+        (place === "body" ? fileBlockOf(node) : null) ??
+        withContent({ type: "paragraph" }, inlineContent(node.children))
+      );
     case "heading":
       return withContent(
         { type: "heading", attrs: { level: node.depth } },

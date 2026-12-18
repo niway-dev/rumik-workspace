@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
-import { MirrorSettingsCard } from "./mirror-settings-card";
+import { CLI_SETUP_COMMAND, MirrorSettingsCard } from "./mirror-settings-card";
 import { MirrorContext, type MirrorController } from "./mirror-sync-provider";
 
 function controller(over: Partial<MirrorController> = {}): MirrorController {
@@ -98,5 +98,20 @@ describe("MirrorSettingsCard", () => {
     expect(section).toHaveTextContent("It is in your draft");
     expect(section).toHaveTextContent("cannot be imported (line 3: html)");
     expect(section).toHaveTextContent("Creating a doc from a file is not available yet");
+  });
+
+  it("tells people to use the Rumik CLI for AI agents and copies the setup command", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    renderCard(controller());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const notice = screen.getByRole("complementary", { name: "Working with AI agents?" });
+    expect(notice).toHaveTextContent("for your own editing");
+    expect(notice).toHaveTextContent("Rumik CLI");
+    expect(notice).toHaveTextContent(CLI_SETUP_COMMAND);
+    expect(CLI_SETUP_COMMAND).toBe("bun add -g rumik-cli && rumik skill install && rumik doctor");
+    await user.click(screen.getByRole("button", { name: "Copy install command" }));
+    expect(writeText).toHaveBeenCalledWith(CLI_SETUP_COMMAND);
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 });

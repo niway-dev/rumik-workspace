@@ -126,7 +126,8 @@ export function errorMessage(error: unknown): string {
 
 /**
  * The copy for a failed image upload. An upload refusal (`attachments.finalize`: too large, not an
- * image, a full issue) is a `VALIDATION` error carrying a `reason`, and its own message says which;
+ * image, a full issue) is a `VALIDATION` error carrying a `reason`, and its own message says which; a
+ * workspace out of storage is `QUOTA_EXCEEDED` with `reason: "storage"` and names its limit;
  * an `ImageUploadError` (the client's own check, a failed POST) already has copy fit to show.
  * Any other error (a network failure, a server fault) is shown as the generic copy, never raw.
  */
@@ -137,7 +138,8 @@ export function uploadErrorMessage(error: unknown): string {
       ? error.message
       : FALLBACK_COPY;
   }
-  return data.code === "VALIDATION" && data.reason !== undefined
-    ? data.message
-    : errorCopy(data.code, data.message);
+  // A refusal that carries a `reason` states its own limit: a size, a count, or the plan's storage.
+  const ownMessage =
+    data.reason !== undefined && (data.code === "VALIDATION" || data.code === "QUOTA_EXCEEDED");
+  return ownMessage ? data.message : errorCopy(data.code, data.message);
 }

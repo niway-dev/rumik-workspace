@@ -16,6 +16,7 @@ import {
   blocksOfDoc,
   canonicalBlock,
   docOfBlocks,
+  mergeBlocks,
   mergeDocuments,
   resolveMerge,
   type Block,
@@ -132,6 +133,42 @@ export async function reconcileOfflineDraft(
   throw new Error("The doc keeps changing; try again in a moment.");
 }
 
+/** A change an agent parked for review: the text it was written from and the text it proposes. */
+export type DocProposal = {
+  docId: string;
+  scopeKey: string;
+  baseContent: unknown;
+  content: unknown;
+};
+
+/**
+ * Opens a proposal for review as the same three-version merge an offline draft gets after a
+ * reconnect. Unlike {@link reconcileOfflineDraft} it never saves anything, even when the merge is
+ * clean (a member always looks before a proposal is published), so the result may hold no
+ * conflict: the member then only confirms. `theirs` is the server's body right now, and a
+ * proposal measured from an older revision is merged against it the same way.
+ */
+export async function openProposal(
+  deps: Pick<OfflineMergeDeps, "loadBody">,
+  proposal: DocProposal,
+): Promise<OfflineConflict> {
+  const remote = await deps.loadBody(proposal.docId);
+  const theirs = remote?.content ?? EMPTY_DOC;
+  return {
+    docId: proposal.docId,
+    scopeKey: proposal.scopeKey,
+    theirsRev: remote?.rev ?? 0,
+    base: proposal.baseContent,
+    mine: proposal.content,
+    theirs,
+    result: mergeBlocks(
+      blocksOfDoc(proposal.baseContent),
+      blocksOfDoc(proposal.content),
+      blocksOfDoc(theirs),
+    ),
+  };
+}
+
 function conflictOf(
   draft: OfflineDocDraft,
   theirsRev: number,
@@ -202,6 +239,8 @@ export async function publishResolvedMerge(
   deps: OfflineMergeDeps,
   conflict: OfflineConflict,
   resolutions: Readonly<Record<number, Block[]>>,
+  /** `keepOfflineDraft`: the conflict came from a proposal, so the member's own draft is not its. */
+  options: { keepOfflineDraft?: boolean } = {},
 ): Promise<PublishResolved> {
   const outcome = resolveMerge(conflict.result, resolutions);
   if (outcome.status === "unresolved") {
@@ -215,6 +254,6 @@ export async function publishResolvedMerge(
     conflict.theirs,
   );
   if (saved === "lost") return { status: "stale" };
-  await deps.store.deleteOfflineDraft(conflict.docId);
+  if (options.keepOfflineDraft !== true) await deps.store.deleteOfflineDraft(conflict.docId);
   return { status: "published", rev: saved.rev };
 }

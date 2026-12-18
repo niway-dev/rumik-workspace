@@ -148,6 +148,20 @@
         "wrangler": "catalog:",
       },
     },
+    "packages/agent-sdk": {
+      "name": "@rumik/agent-sdk",
+      "version": "1.0.0",
+      "dependencies": {
+        "@rumik/domain": "workspace:*",
+        "@rumik/markdown": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/application": {
       "name": "@rumik/application",
       "version": "1.0.0",
@@ -160,6 +174,23 @@
         "@rumik/markdown": "workspace:*",
         "@sqlite.org/sqlite-wasm": "catalog:",
         "@types/node": "^22.14.1",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/cli": {
+      "name": "rumik-cli",
+      "version": "0.1.0",
+      "bin": {
+        "rumik": "./dist/bin.mjs",
+      },
+      "devDependencies": {
+        "@rumik/agent-sdk": "workspace:*",
+        "@rumik/domain": "workspace:*",
+        "@rumik/linear-importer": "workspace:*",
+        "@rumik/markdown": "workspace:*",
+        "@types/bun": "catalog:",
         "tsdown": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -180,6 +211,7 @@
         "@rumik/markdown": "workspace:*",
         "@tiptap/core": "catalog:",
         "@tiptap/pm": "catalog:",
+        "aws4fetch": "1.0.20",
         "better-auth": "catalog:",
         "convex": "catalog:",
         "convex-helpers": "catalog:",
@@ -187,6 +219,7 @@
       },
       "devDependencies": {
         "@edge-runtime/vm": "5.0.0",
+        "@rumik/agent-sdk": "workspace:*",
         "@rumik/application": "workspace:*",
         "@rumik/config": "workspace:*",
         "@rumik/sync-react": "workspace:*",
@@ -281,6 +314,22 @@
         "tsdown": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
+      },
+    },
+    "packages/mcp": {
+      "name": "rumik-mcp",
+      "version": "0.1.0",
+      "bin": {
+        "rumik-mcp": "./dist/bin.mjs",
+      },
+      "devDependencies": {
+        "@modelcontextprotocol/sdk": "1.32.2",
+        "@rumik/agent-sdk": "workspace:*",
+        "@types/bun": "catalog:",
+        "tsdown": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+        "zod": "catalog:",
       },
     },
     "packages/sync-react": {
@@ -1003,6 +1052,8 @@
 
     "@rollup/rollup-win32-x64-msvc": ["@rollup/rollup-win32-x64-msvc@4.57.1", "", { "os": "win32", "cpu": "x64" }, "sha512-mxRFDdHIWRxg3UfIIAwCm6NzvxG0jDX/wBN6KsQFTvKFqqg9vTrWUE68qEjHt19A5wwx5X5aUi2zuZT7YR0jrA=="],
 
+    "@rumik/agent-sdk": ["@rumik/agent-sdk@workspace:packages/agent-sdk"],
+
     "@rumik/application": ["@rumik/application@workspace:packages/application"],
 
     "@rumik/config": ["@rumik/config@workspace:packages/config"],
@@ -1446,6 +1497,8 @@
     "astro-mermaid": ["astro-mermaid@1.3.1", "", { "dependencies": { "import-meta-resolve": "^4.2.0", "mdast-util-to-string": "^4.0.0", "unist-util-visit": "^5.0.0" }, "peerDependencies": { "@mermaid-js/layout-elk": "^0.2.0", "astro": "^4.0.0 || ^5.0.0", "mermaid": "^10.0.0 || ^11.0.0" }, "optionalPeers": ["@mermaid-js/layout-elk"] }, "sha512-1+FjwayMSZLtFd+ofdu1+v8a902nN5wmPmjY2qb8tLiO96YlL65LbskiuUcyH6q9h0CdZCrkc5FimlaHZsMJsg=="],
 
     "atomically": ["atomically@1.7.0", "", {}, "sha512-Xcz9l0z7y9yQ9rdDaxlmaI4uJHf/T8g9hOEzJcsEqX2SjCj4J20uK7+ldkDHMbpJDK76wF7xEIgxc/vSlsfw5w=="],
+
+    "aws4fetch": ["aws4fetch@1.0.20", "", {}, "sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g=="],
 
     "axobject-query": ["axobject-query@4.1.0", "", {}, "sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ=="],
 
@@ -2656,6 +2709,10 @@
     "router": ["router@2.3.0", "", { "dependencies": { "debug": "^4.4.0", "depd": "^2.0.0", "is-promise": "^4.0.0", "parseurl": "^1.3.3", "path-to-regexp": "^8.0.0" } }, "sha512-bpowRfGjEPe8t9R6fJIzhwmyCGAXwKvxBUsgJm+bJukwdcWmUXbMo7p22w7aYmQBPQTUMNqMV39YX0kMou3z8w=="],
 
     "rrweb-cssom": ["rrweb-cssom@0.8.0", "", {}, "sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw=="],
+
+    "rumik-cli": ["rumik-cli@workspace:packages/cli"],
+
+    "rumik-mcp": ["rumik-mcp@workspace:packages/mcp"],
 
     "run-applescript": ["run-applescript@7.1.0", "", {}, "sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q=="],
 

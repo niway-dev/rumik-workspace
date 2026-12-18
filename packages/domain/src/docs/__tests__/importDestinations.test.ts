@@ -45,7 +45,7 @@ const sections: ExplorerSection[] = [
       },
     ],
   },
-  { kind: "drafts", title: "MY DRAFTS", scopeKey: "user:me", nodes: [doc("d", "Scratch")] },
+  { kind: "drafts", title: "PRIVATE", scopeKey: "user:me", nodes: [doc("d", "Scratch")] },
 ];
 
 describe("buildImportDestinations", () => {
@@ -74,7 +74,7 @@ describe("buildImportDestinations", () => {
 
   it("returns the drafts destination even with no draft section content", () => {
     const only = buildImportDestinations([
-      { kind: "drafts", title: "MY DRAFTS", scopeKey: "user:x", nodes: [] },
+      { kind: "drafts", title: "PRIVATE", scopeKey: "user:x", nodes: [] },
     ]);
     expect(only).toEqual([
       { scopeKey: "user:x", kind: "drafts", label: "Drafts", folders: [], existingTitles: [] },

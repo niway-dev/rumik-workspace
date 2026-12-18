@@ -95,7 +95,7 @@ describe("buildExplorerSections", () => {
       ["workspace", "WORKSPACE"],
       ["team", "DEV"],
       ["shared", "SHARED WITH DEV"],
-      ["drafts", "MY DRAFTS"],
+      ["drafts", "PRIVATE"],
     ]);
   });
 
