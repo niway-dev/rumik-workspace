@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import { authComponent, createAuth } from "../convex/auth";
 import http from "../convex/http";
 import { AGENT_ROUTES, type AgentRouteDef } from "../convex/lib/agentRoutes";
+import { DESKTOP_AUTH_ROUTES } from "../convex/lib/desktopRoutes";
+import { FILE_ROUTES, type FileRouteDef } from "../convex/lib/fileRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
+import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace } from "./helpers";
 
@@ -39,6 +42,9 @@ const TRANSPORT_FILES = [
   "lib/agentTransport.ts",
   "lib/agentRoutes.ts",
   "lib/agentGuard.ts",
+  "lib/githubRoutes.ts",
+  "lib/fileRoutes.ts",
+  "lib/desktopRoutes.ts",
 ];
 
 describe("AC6: no auth context in the agent transport", () => {
@@ -83,16 +89,27 @@ function betterAuthRoutes(): Set<string> {
   return new Set(router.getRoutes().map(([path, method]) => `${method} ${path}`));
 }
 
-/** Routes that are neither Better Auth's nor `POST /agent/v1/<name>` of a table entry. */
+/**
+ * Routes that are neither Better Auth's, nor `POST /agent/v1/<name>` of a table entry, nor a
+ * `GITHUB_ROUTES` entry (GitHub calls those, authenticated by its own signature, never by a key).
+ */
 export function unregisteredRoutes(
   routes: readonly (readonly [string, string])[],
   baseline: ReadonlySet<string>,
   table: readonly Pick<AgentRouteDef, "name">[],
+  githubTable: readonly { method: string; path: string }[] = [],
+  files: readonly Pick<FileRouteDef, "method" | "pathPrefix">[] = [],
+  desktopTable: readonly { method: string; path: string }[] = [],
 ): string[] {
-  const agentPaths = new Set(table.map((route) => `POST /agent/v1/${route.name}`));
+  const known = new Set([
+    ...table.map((route) => `POST /agent/v1/${route.name}`),
+    ...githubTable.map((route) => `${route.method} ${route.path}`),
+    ...files.map((route) => `${route.method} ${route.pathPrefix}*`),
+    ...desktopTable.map((route) => `${route.method} ${route.path}`),
+  ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
-    .filter((route) => !baseline.has(route) && !agentPaths.has(route));
+    .filter((route) => !baseline.has(route) && !known.has(route));
 }
 
 /** `module:export` of every function stamped `__rumikGuard: "agent"` that no table entry names. */
@@ -126,16 +143,55 @@ describe("AC7: the route table", () => {
   ) as Record<string, Record<string, unknown>>;
   const mods = Object.fromEntries(Object.entries(loaded).map(([k, v]) => [moduleOf(k), v]));
 
-  it("registers only Better Auth routes and AGENT_ROUTES entries", () => {
+  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES and DESKTOP_AUTH_ROUTES entries", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
     const routes = http.getRoutes();
-    expect(unregisteredRoutes(routes, baseline, AGENT_ROUTES)).toEqual([]);
+    expect(
+      unregisteredRoutes(
+        routes,
+        baseline,
+        AGENT_ROUTES,
+        GITHUB_ROUTES,
+        FILE_ROUTES,
+        DESKTOP_AUTH_ROUTES,
+      ),
+    ).toEqual([]);
+    for (const route of DESKTOP_AUTH_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.path}`,
+      );
+    }
+    for (const route of FILE_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.pathPrefix}*`,
+      );
+    }
+    for (const route of GITHUB_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.path}`,
+      );
+    }
     for (const route of AGENT_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
         `POST /agent/v1/${route.name}`,
       );
     }
+  });
+
+  it("keeps GITHUB_ROUTES out of the agent namespace, and flags a GitHub route that is not listed", () => {
+    for (const route of GITHUB_ROUTES) expect(route.path.startsWith("/agent/")).toBe(false);
+    expect(
+      unregisteredRoutes(
+        [
+          ["/webhooks/github", "POST"],
+          ["/webhooks/other", "POST"],
+        ],
+        new Set(),
+        [],
+        [{ method: "POST", path: "/webhooks/github" }],
+      ),
+    ).toEqual(["POST /webhooks/other"]);
   });
 
   it("the checker flags a stray route", () => {
@@ -154,6 +210,23 @@ describe("AC7: the route table", () => {
         table,
       ),
     ).toEqual(["POST /agent/v1/issues.nuke", "GET /agent/v1/agent.whoami", "GET /debug"]);
+  });
+
+  it("the checker accepts a FILE_ROUTES entry and flags another file route", () => {
+    const files = [{ method: "GET" as const, pathPrefix: "/files/v1/" }];
+    expect(
+      unregisteredRoutes(
+        [
+          ["/files/v1/*", "GET"],
+          ["/files/v1/*", "POST"],
+          ["/files/v2/*", "GET"],
+        ],
+        new Set(),
+        [],
+        [],
+        files,
+      ),
+    ).toEqual(["POST /files/v1/*", "GET /files/v2/*"]);
   });
 
   it("has unique names and handlers, and each handler is the one it names", () => {
@@ -201,6 +274,8 @@ describe("AC7: the route table", () => {
 const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "issues.list": () => ({ teamKey: "TMA" }),
   "issues.get": () => ({ key: "RMK-1" }),
+  "issues.activity": () => ({ key: "RMK-1" }),
+  "attachments.get": () => ({ attachmentId: newLogicalId() }),
   "issues.start": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

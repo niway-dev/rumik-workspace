@@ -1,29 +1,28 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, redirect } from "@tanstack/react-router";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { LandingPage } from "@/components/landing/landing-page";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       {
-        title: "Rumik — Every piece in its place",
+        title: "Rumik — Workspace",
       },
       {
         name: "description",
         content:
-          "An open-source, local-first, keyboard-first workspace for docs, specs, and issues — built for human and AI agent teams on Convex.",
+          "Local-first, keyboard-first workspace for docs, specs, and issues — built for human and AI agent teams on Convex.",
       },
     ],
   }),
-  component: HomePage,
+  beforeLoad: ({ context }) => {
+    if (!context.isAuthenticated) {
+      throw redirect({ to: "/auth/login" });
+    }
+  },
+  component: WorkspaceRedirect,
 });
-
-function HomePage() {
-  const { isAuthenticated } = Route.useRouteContext();
-  return isAuthenticated ? <WorkspaceRedirect /> : <LandingPage />;
-}
 
 /** Signed in: forward to the first workspace by name, or to onboarding when there is none. */
 function WorkspaceRedirect() {

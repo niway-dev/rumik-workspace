@@ -58,8 +58,15 @@ const teamTab = (view?: string): DesktopLocation => ({
 /** A tab restored from the device, as after a restart. */
 const restoreTab = (view?: string) => saveTabs(PROFILE, createTabsState(teamTab(view), "tab-1"));
 
-const pill = (name: string) => screen.findByRole("button", { name });
+// A preset pill also carries its live count in the accessible name ("Needs attention 3").
+const pill = (name: string) =>
+  screen.findByRole("button", { name: (accessible) => accessible.startsWith(name) });
 const issue = (title: string) => screen.findByRole("button", { name: title });
+/** Done starts collapsed in the list: opens its section so its rows are drawn. */
+async function expandDone() {
+  const header = await screen.findByRole("button", { name: /^Done\b/ });
+  if (header.getAttribute("aria-expanded") === "false") await userEvent.click(header);
+}
 const viewOf = (shell: { tabs(): { active: { location: DesktopLocation } | null } }) => {
   const location = shell.tabs().active?.location;
   return location?.kind === "team-issues" ? location.view : undefined;
@@ -69,6 +76,8 @@ describe("saved views in a team tab", () => {
   it("hides a completed issue under Active and sends no write", async () => {
     const user = userEvent.setup();
     const shell = await renderShell({ store: await seed() });
+    expect(await issue("Fix login redirect")).toBeInTheDocument();
+    await expandDone();
     expect(await issue("Shipped the thing")).toBeInTheDocument();
 
     await user.click(await pill("Active"));
@@ -120,6 +129,7 @@ describe("saved views in a team tab", () => {
         store: await seed([{ id: "gone", data: { archivedAt: 5 } }]),
       });
       expect(await issue("Write the docs")).toBeInTheDocument();
+      await expandDone();
       expect(screen.getByRole("button", { name: "Shipped the thing" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
         "aria-pressed",
@@ -133,10 +143,10 @@ describe("saved views in a team tab", () => {
     restoreTab("future");
     await renderShell({ store: await seed([{ id: "future", data: { filters: { v: 2 } } }]) });
 
-    expect(await screen.findByText(/made by a newer version of Rumik/)).toBeInTheDocument();
+    expect(await screen.findByText(/Made by a newer version of Rumik/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fix login redirect" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Write the docs" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Filters" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
   });
 
   it("tells an empty Agent leases view in the agreed words and does not throw (AC23)", async () => {
@@ -182,8 +192,10 @@ describe("saved views in a team tab", () => {
     await issue("Fix login redirect");
     expect(screen.queryByRole("button", { name: "Save as view" })).toBeNull();
 
-    await user.click(screen.getByText("Priority"));
-    await user.click(await screen.findByLabelText("High"));
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("tab", { name: /^Priority/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /^High/ }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByText("Write the docs")).toBeNull());
     // Editing the bar never writes a view.
     expect(shell.engine.write).not.toHaveBeenCalled();

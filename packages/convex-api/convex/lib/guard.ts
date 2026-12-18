@@ -9,15 +9,22 @@ import {
   type ScopeKey,
 } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
-import { customMutation, customQuery } from "convex-helpers/server/customFunctions";
+import { customAction, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import { wrapDatabaseReader, wrapDatabaseWriter } from "convex-helpers/server/rowLevelSecurity";
 import { v } from "convex/values";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
+import { readAgentDirectory, effectiveTeamIds, type AgentDirectoryEntry } from "./agentDirectory";
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { refreshGrantSnapshots, revokeGrants } from "./docGrants";
+import {
+  archiveOwnExternalIdentity,
+  installationBindings,
+  upsertExternalIdentity,
+} from "./externalIdentities";
+import { emitMeterTag } from "./metering";
 import { canWriteDoc, policy, serverOnlyRules, teamCanReadDoc, toRules } from "./policy";
 import { isRootKind, type RootKind } from "./rootKinds";
 
@@ -40,11 +47,25 @@ export type Access = {
   isAdmin: boolean;
   /** An agent call only: the delegating member the agent acts for (`actor` is the agent). */
   onBehalfOf?: Actor;
-  /** An agent call only: the key's scopes and whether it also reads the delegator's other drafts. */
-  agentKey?: { id: string; agentName: string; scopes: readonly string[]; personalScope: boolean };
+  /** An agent call only: the key's scopes, `lastUsedAt` and whether it also reads the delegator's other drafts. */
+  agentKey?: {
+    id: string;
+    agentName: string;
+    scopes: readonly string[];
+    personalScope: boolean;
+    lastUsedAt?: number;
+  };
   /** An agent call only: where the request came from; `ctx.sys.appendOperation` defaults to it. */
   source?: OperationSource;
 };
+
+/** `lastUsedAt` is refreshed at most this often per key: a read writes at most one row a minute. */
+export const AGENT_KEY_TOUCH_INTERVAL_MS = 60_000;
+
+/** Pure. True when a key has never been touched or its `lastUsedAt` is at least one interval old. */
+export function shouldTouchAgentKey(lastUsedAt: number | undefined, now: number): boolean {
+  return lastUsedAt === undefined || now - lastUsedAt >= AGENT_KEY_TOUCH_INTERVAL_MS;
+}
 
 /** A suspended or removed member is `MEMBER_REVOKED`; shared by the member and the agent paths. */
 function requireActiveMember(member: Doc<"members">): Doc<"members"> {
@@ -176,9 +197,11 @@ export async function computeAgentAccess(
   }
   const memberships = await loadMemberships(db, key.workspaceId, requireActiveMember(member));
 
-  const allowed = key.teamIds === undefined ? null : new Set(key.teamIds);
   const teamIds = new Set(
-    memberships.map((row) => row.teamId).filter((id) => allowed === null || allowed.has(id)),
+    effectiveTeamIds(
+      memberships.map((row) => row.teamId),
+      key.teamIds,
+    ),
   );
   const writableScopes = new Set<string>([
     scopeKey.user(member.id),
@@ -203,6 +226,7 @@ export async function computeAgentAccess(
       agentName: agent.name,
       scopes: key.scopes,
       personalScope: key.personalScope,
+      ...(key.lastUsedAt === undefined ? {} : { lastUsedAt: key.lastUsedAt }),
     },
     source,
   };
@@ -224,10 +248,51 @@ export type AppendOperationInput = Omit<
   onBehalfOf?: Actor;
   /** The root's `rev` after the write; every writer sets it (a static test enforces that). */
   rootRev: number;
+  /** The automation rule that caused the write (`source: "integration"` only). */
+  ruleId?: string;
+};
+
+/**
+ * Raw-database lookups for the attachment checks, on `ctx.sys` of a query and of a mutation. The
+ * guarded `ctx.db` hides a row the caller cannot read, which here would make an unreadable issue of
+ * another team look absent (and let any member upload against it) or a held `storageId` look free.
+ */
+export type RawLookups = {
+  /**
+   * Where the issue with this logical id lives, as seen from `workspaceId`: `absent` when no issue
+   * has the id, `foreign` when it belongs to another workspace (nothing else about it leaves here),
+   * else its scope.
+   */
+  issueScope(
+    rootId: string,
+    workspaceId: string,
+  ): Promise<{ kind: "absent" } | { kind: "foreign" } | { kind: "own"; scopeKey: string }>;
+  /**
+   * The doc with this logical id, as seen from the caller's workspace: `absent` when none has the
+   * id, `foreign` when it belongs to another workspace (nothing else about it leaves here), else
+   * whether the caller may change its body (scope rule or an `edit` grant) and whether it is archived.
+   */
+  docRoot(
+    rootId: string,
+  ): Promise<
+    { kind: "absent" } | { kind: "foreign" } | { kind: "own"; writable: boolean; archived: boolean }
+  >;
+  /** Convex's own record of an uploaded file (`_storage`), or `null` when there is none. */
+  storageFile(
+    storageId: Id<"_storage">,
+  ): Promise<{ size: number; sha256: string; contentType?: string } | null>;
+  /** Does any `attachments` row, whoever owns it, hold this file? */
+  storageReferenced(storageId: Id<"_storage">): Promise<boolean>;
+  /**
+   * The live agents of the caller's workspace with the teams they can act in, as the only thing
+   * that leaves `agents` and `agentKeys` for a reader who is not their delegator (the policy of
+   * both tables stays as it is). See `readAgentDirectory`.
+   */
+  agentDirectory(): Promise<AgentDirectoryEntry[]>;
 };
 
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
-export type Sys = {
+export type Sys = RawLookups & {
   /** Wrapped: only the `serverOnly` tables are allowed, everything else is denied. */
   db: GenericDatabaseWriter<DataModel>;
   appendOperation(op: AppendOperationInput): Promise<{ seq: number }>;
@@ -288,6 +353,21 @@ export type Sys = {
    * status) and returns how many it revoked. The raw db: `agents` reads are delegator-only.
    */
   revokeAgentKeysOfMember(memberId: string): Promise<number>;
+  /**
+   * Links the caller's member to a GitHub account the OAuth callback verified (raw db: the policy
+   * denies every client write to `externalIdentities`). Appends a `ws` operation. `CONFLICT` when
+   * another active member of the workspace holds that account.
+   */
+  upsertExternalIdentity(input: {
+    externalUserId: string;
+    login: string;
+  }): Promise<{ id: string; created: boolean }>;
+  /** Archives the caller's own GitHub identity (never another member's); `true` when one was linked. */
+  archiveOwnExternalIdentity(): Promise<boolean>;
+  /** Every workspace's `githubInstallations` row for a GitHub installation id (raw db). */
+  githubInstallationBindings(
+    installationId: string,
+  ): Promise<{ id: string; workspaceId: string; status: Doc<"githubInstallations">["status"] }[]>;
 };
 
 const deny = { defaultPolicy: "deny" } as const;
@@ -309,7 +389,7 @@ export async function buildGuardedCtx(
 ): Promise<{
   access: Access;
   db: GenericDatabaseReader<DataModel>;
-  sys: { db: GenericDatabaseReader<DataModel> };
+  sys: RawLookups & { db: GenericDatabaseReader<DataModel> };
 }>;
 export async function buildGuardedCtx(
   ctx: QueryCtx | MutationCtx,
@@ -335,7 +415,7 @@ export async function buildAgentCtx(
 ): Promise<{
   access: Access;
   db: GenericDatabaseReader<DataModel>;
-  sys: { db: GenericDatabaseReader<DataModel> };
+  sys: RawLookups & { db: GenericDatabaseReader<DataModel> };
 }>;
 export async function buildAgentCtx(
   ctx: QueryCtx | MutationCtx,
@@ -343,6 +423,51 @@ export async function buildAgentCtx(
   source?: "cli" | "mcp",
 ): Promise<{ access: Access; db: GenericDatabaseReader<DataModel>; sys: object }> {
   return wrapCtx(ctx, await computeAgentAccess(ctx.db, keyHash, Date.now(), source));
+}
+
+/** The raw-database lookups of `RawLookups`, over the call's unwrapped reader. */
+function rawLookups(db: DatabaseReader, access: Access): RawLookups {
+  return {
+    issueScope: async (rootId, workspaceId) => {
+      const row = await db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", rootId))
+        .first();
+      if (row === null) return { kind: "absent" };
+      return row.workspaceId === workspaceId
+        ? { kind: "own", scopeKey: row.scopeKey }
+        : { kind: "foreign" };
+    },
+    docRoot: async (rootId) => {
+      const row = await db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", rootId))
+        .first();
+      if (row === null) return { kind: "absent" };
+      if (row.workspaceId !== access.workspaceId) return { kind: "foreign" };
+      return {
+        kind: "own",
+        writable: await canWriteDoc(db, access, row),
+        archived: row.archivedAt !== undefined,
+      };
+    },
+    storageFile: async (storageId) => {
+      const file = await db.system.get(storageId);
+      return file === null
+        ? null
+        : {
+            size: file.size,
+            sha256: file.sha256,
+            ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
+          };
+    },
+    agentDirectory: () => readAgentDirectory(db, access.workspaceId, Date.now()),
+    storageReferenced: async (storageId) =>
+      (await db
+        .query("attachments")
+        .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
+        .first()) !== null,
+  };
 }
 
 function wrapCtx(
@@ -356,6 +481,7 @@ function wrapCtx(
       access,
       db: wrapDatabaseWriter(access, db, toRules(policy, db), deny),
       sys: {
+        ...rawLookups(db, access),
         db: sysDb,
         appendOperation: (op) =>
           appendOperationWith(sysDb, access.workspaceId, access.actor, {
@@ -450,13 +576,28 @@ function wrapCtx(
           requireMemberSys(access);
           return revokeAgentKeysOfMember(db, access.workspaceId, memberId);
         },
+        upsertExternalIdentity: (input) => {
+          requireMemberSys(access);
+          return upsertExternalIdentity(db, sysDb, access, input);
+        },
+        archiveOwnExternalIdentity: () => {
+          requireMemberSys(access);
+          return archiveOwnExternalIdentity(db, sysDb, access);
+        },
+        githubInstallationBindings: (installationId) => {
+          requireMemberSys(access);
+          return installationBindings(db, installationId);
+        },
       } satisfies Sys,
     };
   }
   return {
     access,
     db: wrapDatabaseReader(access, ctx.db, toRules(policy, ctx.db), deny),
-    sys: { db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny) },
+    sys: {
+      ...rawLookups(ctx.db, access),
+      db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny),
+    },
   };
 }
 
@@ -665,15 +806,46 @@ async function revokeAgentKeysOfMember(
 const forWs = { args: { workspaceId: v.string() } }; // added to every guarded function's client args
 const rawGuardedQuery = customQuery(query, {
   ...forWs,
+  input: async (ctx, { workspaceId }) => {
+    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "read" });
+    return { ctx: guarded, args: {} };
+  },
+});
+const rawGuardedMutation = customMutation(mutation, {
+  ...forWs,
+  input: async (ctx, { workspaceId }) => {
+    const guarded = await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId);
+    emitMeterTag({ ws: guarded.access.workspaceId, act: "member", op: "write" });
+    return { ctx: guarded, args: {} };
+  },
+});
+/** The same guarded ctx for an internal function an action calls (`ctx.runQuery` keeps the caller's identity). */
+const rawGuardedInternalQuery = customQuery(internalQuery, {
+  ...forWs,
   input: async (ctx, { workspaceId }) => ({
     ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
     args: {},
   }),
 });
-const rawGuardedMutation = customMutation(mutation, {
+const rawGuardedInternalMutation = customMutation(internalMutation, {
   ...forWs,
   input: async (ctx, { workspaceId }) => ({
     ctx: await buildGuardedCtx(ctx, await requireVerifiedIdentity(ctx), workspaceId),
+    args: {},
+  }),
+});
+/**
+ * An action has no database: it checks that the caller is signed in with a verified email and hands
+ * `workspaceId` on, and every check of who may do what runs in the guarded internal query or
+ * mutation it calls (membership is resolved there, never here). Because the wrapper itself checks
+ * no membership, it is stamped `"identity"`: each public action must be reviewed in
+ * `PUBLIC_ALLOWLIST`, which names the guarded internal function that does check.
+ */
+const rawGuardedAction = customAction(action, {
+  ...forWs,
+  input: async (ctx, { workspaceId }) => ({
+    ctx: { identity: await requireVerifiedIdentity(ctx), workspaceId },
     args: {},
   }),
 });
@@ -696,10 +868,15 @@ export const markGuard = <F extends (...a: any[]) => object>(
   raw: F,
   kind: "workspace" | "identity" | "agent",
 ): F => ((...a: Parameters<F>) => Object.assign(raw(...a), { __rumikGuard: kind })) as F;
-/** ctx `{ access, db (wrapped reader), sys: { db } }` */
+/** ctx `{ access, db (wrapped reader), sys: RawLookups & { db } }` */
 export const guardedQuery = markGuard(rawGuardedQuery, "workspace");
 /** ctx `{ access, db (wrapped writer), sys: Sys }` */
 export const guardedMutation = markGuard(rawGuardedMutation, "workspace");
+/** Like `guardedQuery` and `guardedMutation`, for an internal function an action calls with the caller's identity. */
+export const guardedInternalQuery = markGuard(rawGuardedInternalQuery, "workspace");
+export const guardedInternalMutation = markGuard(rawGuardedInternalMutation, "workspace");
+/** ctx `{ identity: VerifiedIdentity, workspaceId }`, plus the `workspaceId` client arg; no `db`. */
+export const guardedAction = markGuard(rawGuardedAction, "identity");
 /** ctx `{ identity: VerifiedIdentity, db (raw) }`; must be allowlisted (issue 07b) */
 export const identityQuery = markGuard(rawIdentityQuery, "identity");
 export const identityMutation = markGuard(rawIdentityMutation, "identity");

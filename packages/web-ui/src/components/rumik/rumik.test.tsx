@@ -216,6 +216,24 @@ describe("PriorityIcon", () => {
     };
     expect([lit(2), lit(3), lit(4)]).toEqual([3, 2, 1]);
   });
+
+  it("draws the glyph bare, with no frame of its own", () => {
+    const { container } = render(<PriorityIcon priority={2} />);
+    expect(container.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  });
+
+  it("keeps its frame on a card and a list row, where the caller wraps it", () => {
+    const card = render(<IssueCard {...issueProps} issueKey="RMK-1" />);
+    const cardFrame = screen.getByLabelText("Priority: High").parentElement;
+    expect(cardFrame).toBeInstanceOf(HTMLSpanElement);
+    expect(cardFrame?.children).toHaveLength(1);
+    card.unmount();
+
+    render(<IssueRow {...issueProps} issueKey="RMK-3" />);
+    const rowFrame = screen.getByLabelText("Priority: High").parentElement;
+    expect(rowFrame).toBeInstanceOf(HTMLSpanElement);
+    expect(rowFrame?.children).toHaveLength(1);
+  });
 });
 
 describe("DraftBadge", () => {
@@ -252,8 +270,6 @@ describe("Avatar", () => {
 describe("DraftBar", () => {
   const bar = (over: Partial<Parameters<typeof DraftBar>[0]> = {}) => (
     <DraftBar
-      draftMode={false}
-      onDraftModeChange={() => {}}
       summary={{ text: "2 changes (1 new, 1 edited)", total: 2 }}
       busy={false}
       onDiscard={() => {}}
@@ -262,9 +278,9 @@ describe("DraftBar", () => {
     />
   );
 
-  it("shows the draft group only when the draft has ops, and always the switch", () => {
+  it("shows the draft group only when the draft has ops, and no draft-mode switch", () => {
     const { rerender } = render(bar({ summary: null }));
-    expect(screen.getByRole("switch", { name: "Draft mode" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Draft mode" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Private draft" })).not.toBeInTheDocument();
     rerender(bar());
     expect(screen.getByRole("group", { name: "Private draft" })).toHaveTextContent(
@@ -272,15 +288,23 @@ describe("DraftBar", () => {
     );
   });
 
+  it("names the draft and puts the change count on Publish", () => {
+    render(bar({ name: "Auth & sync refactor", summary: { text: "+1 new · 2 edited", total: 3 } }));
+    const group = screen.getByRole("group", { name: "Private draft" });
+    expect(group).toHaveTextContent("Auth & sync refactor");
+    expect(group).toHaveTextContent("+1 new · 2 edited");
+    expect(screen.getByRole("button", { name: "Publish 3" })).toBeEnabled();
+  });
+
   it("disables Publish and Discard with the reason as their tooltip", () => {
     const onPublish = vi.fn();
     render(bar({ disabledReason: "You're offline.", onPublish }));
-    for (const name of ["Publish", "Discard"]) {
+    for (const name of [/^Publish/, "Discard"]) {
       const button = screen.getByRole("button", { name });
       expect(button).toBeDisabled();
       expect(button.parentElement).toHaveAttribute("title", "You're offline.");
     }
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Publish/ }));
     expect(onPublish).not.toHaveBeenCalled();
   });
 
@@ -303,6 +327,36 @@ describe("rejected draft writes", () => {
         },
       }),
     ).toBe("title: Fix the importer\npriority: 2");
+  });
+
+  it("typedText gives a rejected create's description back as plain text", () => {
+    const doc = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Steps" }] },
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "open it" }] }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(typedText({ args: { title: "Crash", descriptionJson: doc } })).toBe(
+      "title: Crash\ndescription: Steps\nopen it",
+    );
+    expect(typedText({ args: { op: { patch: { title: "Crash", descriptionJson: doc } } } })).toBe(
+      "title: Crash\ndescription: Steps\nopen it",
+    );
+    const long = JSON.stringify({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(2000) }] }],
+    });
+    expect(typedText({ args: { descriptionJson: long } }).length).toBeLessThan(700);
+    expect(typedText({ args: { descriptionJson: "not json" } })).toBe("description: not json");
   });
 });
 

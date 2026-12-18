@@ -1,24 +1,25 @@
 import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { computeAgentAccess } from "./lib/guard";
+import { computeAgentAccess, shouldTouchAgentKey } from "./lib/guard";
+import { emitMeterTag } from "./lib/metering";
 import { rateLimit } from "./lib/rateLimits";
+import { quotaTierFor } from "./lib/usagePolicy";
 
-/** `lastUsedAt` is refreshed at most this often per key: a read writes at most one row a minute. */
-const TOUCH_INTERVAL_MS = 60_000;
-
-/** Patches `lastUsedAt` when it is unset or a minute old. */
+/** Patches `lastUsedAt` when it is unset or at least `AGENT_KEY_TOUCH_INTERVAL_MS` old; returns `workspaceId` if found. */
 async function touchKeyRow(
   ctx: Pick<MutationCtx, "db">,
   keyHash: string,
   now: number,
-): Promise<void> {
+): Promise<string | null> {
   const key = await ctx.db
     .query("agentKeys")
     .withIndex("by_key_hash", (q) => q.eq("keyHash", keyHash))
     .first();
-  if (key !== null && (key.lastUsedAt === undefined || now - key.lastUsedAt >= TOUCH_INTERVAL_MS)) {
+  if (key === null) return null;
+  if (shouldTouchAgentKey(key.lastUsedAt, now)) {
     await ctx.db.patch(key._id, { lastUsedAt: now });
   }
+  return key.workspaceId;
 }
 
 /**
@@ -33,17 +34,36 @@ export const debitWrite = internalMutation({
   handler: async (
     ctx,
     { keyHash },
-  ): Promise<{ ok: true } | { ok: false; retryAfterMs: number }> => {
+  ): Promise<
+    | { ok: true; workspaceId: string }
+    | { ok: false; retryAfterMs: number; workspaceId: string; reason?: "quota"; hardCap?: true }
+  > => {
     const now = Date.now();
     const access = await computeAgentAccess(ctx.db, keyHash, now);
+    emitMeterTag({ ws: access.workspaceId, act: "agent", op: "rate_limit" });
+    // No database read and no tier unless the deployment enforces degradation (`usagePolicy`). At
+    // the hard cap the write is refused before it takes a token (the debit would be wasted). It is
+    // returned, not thrown, so the route still tags the call with its workspace before refusing.
+    const tier = await quotaTierFor(ctx.db, access.workspaceId);
+    if (tier === "hard_cap") {
+      return { ok: false, retryAfterMs: 0, workspaceId: access.workspaceId, hardCap: true };
+    }
     const result = await rateLimit(ctx, {
-      name: "agentKeyWrites",
+      name: tier === "soft_cap" ? "agentKeyWritesSoftCap" : "agentKeyWrites",
       key: access.agentKey!.id,
       throws: false,
     });
-    await touchKeyRow(ctx, keyHash, now);
-    if (result.ok) return { ok: true };
-    return { ok: false, retryAfterMs: Math.max(0, (result.retryAt ?? now) - now) };
+    // `computeAgentAccess` already loaded `lastUsedAt`; skip the redundant lookup when still fresh.
+    if (shouldTouchAgentKey(access.agentKey!.lastUsedAt, now)) {
+      await touchKeyRow(ctx, keyHash, now);
+    }
+    if (result.ok) return { ok: true, workspaceId: access.workspaceId };
+    return {
+      ok: false,
+      retryAfterMs: Math.max(0, (result.retryAt ?? now) - now),
+      workspaceId: access.workspaceId,
+      ...(tier === "soft_cap" ? { reason: "quota" as const } : {}),
+    };
   },
 });
 
@@ -51,7 +71,10 @@ export const debitWrite = internalMutation({
 export const touchKey = internalMutation({
   args: { keyHash: v.string() },
   handler: async (ctx, { keyHash }): Promise<null> => {
-    await touchKeyRow(ctx, keyHash, Date.now());
+    const workspaceId = await touchKeyRow(ctx, keyHash, Date.now());
+    if (workspaceId !== null) {
+      emitMeterTag({ ws: workspaceId, act: "agent", op: "key_touch" });
+    }
     return null;
   },
 });

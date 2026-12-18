@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Niway settings, members (admin): roles, invitations, invite dialog</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.rk{font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4}
+.rk *{box-sizing:border-box}
+.rk button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.rk a{color:inherit;text-decoration:none}
+.rk .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.rk svg{flex:none}
+.rk .row{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:6px;color:var(--ink2)}
+.rk a.row:hover{background:var(--hov)}
+.rk .ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--chip);color:var(--ink);white-space:nowrap}
+.rk .cta{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--cta);color:var(--cta-ink);font-weight:500;white-space:nowrap}
+.rk .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--chip);font-size:12px;color:var(--ink2);white-space:nowrap}
+.rk .cap{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.rk .card{border:1px solid var(--line);border-radius:10px;background:var(--surf);display:flex;flex-direction:column}
+.rk .av{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--hov);border:1px solid var(--line);font-size:9.5px;color:var(--ink2)}
+.rk table{border-collapse:collapse;width:100%}
+.rk td,.rk th{text-align:left;padding:9px 12px;border-top:1px solid var(--line);vertical-align:middle}
+.rk th{font-weight:400;color:var(--ink3);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;border-top:0}
+.rk select{height:28px;padding:0 8px;border:1px solid var(--line2);border-radius:6px;background:var(--surf);color:var(--ink);font:inherit}
+.rk input.fld{width:100%;height:32px;padding:0 10px;border:1px solid var(--line2);border-radius:6px;background:var(--surf);color:var(--ink);font:inherit}
+.rk :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.t-obsidian{--chrome:#080808;--side:#050505;--bg:#0A0A09;--col:#0E0E0D;--surf:#131312;--hov:#1C1C1B;--chip:#191918;--line:rgba(255,255,250,.08);--line2:rgba(255,255,250,.16);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--cta:#E6E6E3;--cta-ink:#0A0A09;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.04);--shadow:0 18px 48px rgba(0,0,0,.7)}
+.a-slate{--acc:#6C8EEF;--acc-soft:rgba(108,142,239,.14)}
+</style>
+</helmet>
+<div class="rk t-obsidian a-slate" style="display: flex; min-height: 1200px; background: var(--bg); color: var(--ink); position: relative">
+<nav aria-label="Workspace" style="flex: 0 0 256px; width: 256px; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; background: var(--side); border-right: 1px solid var(--line)">
+  <a class="row" href="WorkspaceTeams-Workspace.dc.html" aria-label="Niway workspace page" style="height: 32px; color: var(--ink)"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2.5 8 2l1 1.5L15 3l1 4-1.5 1 1 6L11 15.5 10 14l-6 1.5L2 11l1.5-2z" style="fill: var(--acc)"></path></svg><span style="font-weight: 600">Niway</span></a>
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <a class="row" href="Home.dc.html"><span>Home</span></a>
+    <a class="row" href="Editor.dc.html"><span>Docs</span></a>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 1px"><div class="cap" style="padding: 0 8px 6px">Teams</div>
+    <a class="row" href="WorkspaceTeams-TeamMember.dc.html"><span style="color: #6E93C4; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 10px">CO</span><span>Core</span></a>
+    <a class="row" href="WorkspaceTeams-TeamOutsider.dc.html"><span style="color: #C9A45C; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 10px">WB</span><span>Web</span></a>
+    <a class="row" href="#"><span style="color: #6FA888; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 10px">OP</span><span>Ops</span></a>
+  </div>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--line)">
+    <span style="color: var(--ink2)">Niway</span><span aria-hidden="true" style="color: var(--ink3)">/</span><span style="color: var(--ink2)">Settings</span><span aria-hidden="true" style="color: var(--ink3)">/</span><span style="font-weight: 600">Members</span>
+  </header>
+  <main style="width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 32px 40px; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em">Members</h1>
+      <span class="mono" style="font-size: 11px; color: var(--ink3)">6 people · 2 agents</span>
+      <button class="cta" style="margin-left: auto">Invite</button>
+    </div>
+    <div role="tablist" aria-label="Settings sections" style="display: flex; gap: 4px; border-bottom: 1px solid var(--line)">
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">General</a>
+      <button role="tab" aria-selected="true" style="height: 32px; padding: 0 10px; border: 0; border-bottom: 2px solid var(--acc); background: transparent; color: var(--ink)">Members</button>
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">Teams</a>
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">GitHub</a>
+    </div>
+
+    <div class="card" style="overflow: visible">
+      <table aria-label="Workspace members">
+        <thead><tr><th style="width: 30%">Member</th><th>Role</th><th>Teams</th><th>Status</th><th style="width: 48px"><span style="position: absolute; left: -9999px">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">CS</span>Cristian S.</span></td><td><select aria-label="Role for Cristian S."><option selected>owner</option></select></td><td><span style="display: inline-flex; gap: 4px"><span class="chip">CORE</span><span class="chip">WEB</span></span></td><td class="mono" style="font-size: 11.5px; color: var(--live)">active</td><td></td></tr>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">AR</span>Ana R.</span></td><td><select aria-label="Role for Ana R."><option selected>admin</option><option>member</option></select></td><td><span style="display: inline-flex; gap: 4px"><span class="chip">CORE · lead</span></span></td><td class="mono" style="font-size: 11.5px; color: var(--live)">active</td><td><button class="ghost" aria-label="Actions for Ana R.">⋯</button></td></tr>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">LM</span>Luis M.</span></td><td><select aria-label="Role for Luis M."><option>admin</option><option selected>member</option></select></td><td><span style="display: inline-flex; gap: 4px"><span class="chip">WEB · lead</span><span class="chip">CORE</span></span></td><td class="mono" style="font-size: 11.5px; color: var(--live)">active</td><td><button class="ghost" aria-label="Actions for Luis M.">⋯</button></td></tr>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">SP</span>Sofía P.</span></td><td><select aria-label="Role for Sofía P."><option>admin</option><option selected>member</option></select></td><td><span style="display: inline-flex; gap: 4px"><span class="chip">CORE</span><span class="chip">OPS</span></span></td><td class="mono" style="font-size: 11.5px; color: var(--live)">active</td><td><button class="ghost" aria-label="Actions for Sofía P.">⋯</button></td></tr>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">DT</span>Diego T.</span></td><td><select aria-label="Role for Diego T."><option>admin</option><option selected>member</option></select></td><td><span style="display: inline-flex; gap: 4px"><span class="chip">OPS · lead</span></span></td><td class="mono" style="font-size: 11.5px; color: var(--live)">active</td><td><button class="ghost" aria-label="Actions for Diego T.">⋯</button></td></tr>
+          <tr><td><span style="display: inline-flex; align-items: center; gap: 10px"><span class="av">MV</span>Marta V.</span></td><td><select aria-label="Role for Marta V."><option>admin</option><option selected>member</option></select></td><td><span style="color: var(--ink3)">none</span></td><td class="mono" style="font-size: 11.5px; color: var(--danger)">suspended</td><td style="position: relative"><button class="ghost" aria-label="Actions for Marta V." aria-expanded="true">⋯</button>
+            <div role="menu" aria-label="Actions for Marta V." style="position: absolute; right: 12px; top: 40px; z-index: 20; width: 200px; display: flex; flex-direction: column; gap: 1px; padding: 5px; border-radius: 10px; background: var(--surf); border: 1px solid var(--line2); box-shadow: var(--sheen), var(--shadow)">
+              <button role="menuitem" class="row" style="height: 30px; border: 0; background: transparent; color: var(--ink); text-align: left">Restore access</button>
+              <button role="menuitem" class="row" style="height: 30px; border: 0; background: transparent; color: var(--danger); text-align: left">Remove from workspace</button>
+            </div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <section aria-labelledby="pending-h" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 id="pending-h" class="cap" style="margin: 0; font-weight: 400">Pending invitations · 2</h2>
+      <div class="card" style="padding: 0">
+        <div style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-top: 0"><span class="chip">member</span><span style="color: var(--ink2)">Teams: WEB</span><span class="mono" style="font-size: 11px; color: var(--ink3)">expires in 6 days</span><span style="margin-left: auto; display: inline-flex; gap: 6px"><button class="ghost">Copy link</button><button class="ghost">Revoke</button></span></div>
+        <div style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-top: 1px solid var(--line)"><span class="chip">admin</span><span style="color: var(--ink2)">Teams: CORE, OPS</span><span class="mono" style="font-size: 11px; color: var(--ink3)">expires in 2 days</span><span style="margin-left: auto; display: inline-flex; gap: 6px"><button class="ghost">Copy link</button><button class="ghost">Revoke</button></span></div>
+      </div>
+    </section>
+  </main>
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0,0,0,.45)"></div>
+  <div role="dialog" aria-modal="true" aria-labelledby="inv-h" style="position: absolute; top: 96px; left: 50%; transform: translateX(-50%); width: 480px; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 12px; background: var(--surf); border: 1px solid var(--line2); box-shadow: var(--sheen), var(--shadow)">
+    <h2 id="inv-h" style="margin: 0; font-size: 16px; font-weight: 600">Invite to Niway</h2>
+    <label style="display: flex; flex-direction: column; gap: 6px; color: var(--ink2)">Email<input class="fld" type="email" placeholder="name@company.example"></label>
+    <label style="display: flex; flex-direction: column; gap: 6px; color: var(--ink2)">Role<select aria-label="Role"><option selected>member</option><option>admin</option></select></label>
+    <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+      <legend class="cap" style="padding: 0; margin-bottom: 8px">Teams to join</legend>
+      <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked> Core <span class="mono" style="font-size: 11px; color: var(--ink3)">CORE</span></label>
+      <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox"> Web <span class="mono" style="font-size: 11px; color: var(--ink3)">WEB</span></label>
+      <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox"> Ops <span class="mono" style="font-size: 11px; color: var(--ink3)">OPS</span></label>
+    </fieldset>
+    <details style="border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px">
+      <summary style="color: var(--ink2)">What each role can do</summary>
+      <p style="margin: 8px 0 0; color: var(--ink3); font-size: 12px">Owner and admin manage members; a team lead manages its own team; agents act with their delegator's access only. Full table on the Workspace page.</p>
+    </details>
+    <div style="display: flex; justify-content: flex-end; gap: 8px">
+      <button class="ghost">Cancel</button>
+      <button class="cta">Create invite</button>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

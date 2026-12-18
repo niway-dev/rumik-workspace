@@ -16,7 +16,6 @@ const KEY_PREFIX = "rumik.desktop.tabs:v2:";
 /** Where builds before the team location's `view` field kept the tabs; read once, never deleted. */
 const V1_KEY_PREFIX = "rumik.desktop.tabs:v1:";
 const LAST_TEAM_PREFIX = "rumik.lastTeam:";
-const VIEW_KEY = "rumik.desktop.view";
 /** The envelope written now. Version 1 (a team location with no `view`) is still read. */
 const VERSION = 2;
 const READABLE_VERSIONS: readonly unknown[] = [1, 2];
@@ -149,28 +148,15 @@ function parseTabs(raw: string | null): TabsState | null {
 }
 
 /**
- * The tabs to open this profile with: its saved state, else one tab seeded from what the
- * single-view desktop kept (`rumik.lastTeam:<workspace>` and `rumik.desktop.view`), else from
- * `fallbackTeamId`, the first warm team. Corrupted or unknown state counts as no state. `null`
- * means no team is known yet, so the caller seeds once the replica has one. Reading never writes.
- * `isWarmTeam` only judges the legacy last team (a saved state keeps its teams, so a team the
- * member lost still shows its "no access" screen): a legacy team that is not warm is skipped.
+ * The tabs to open this profile with: its saved state, else one Home tab. Corrupted or unknown
+ * state counts as no state. Home needs no team, so a first launch always has a tab to show, and the
+ * member picks a team from the sidebar. Reading never writes.
  */
-export function loadTabs(
-  profile: DesktopProfile,
-  fallbackTeamId: string | null,
-  newId: () => string = createTabId,
-  isWarmTeam: (teamId: string) => boolean = () => true,
-): TabsState | null {
+export function loadTabs(profile: DesktopProfile, newId: () => string = createTabId): TabsState {
   // The version 2 key wins; only while it holds nothing at all does the version 1 key seed it.
   const current = readItem(tabsStorageKey(profile));
   const saved = parseTabs(current ?? readItem(v1StorageKey(profile)));
-  if (saved !== null) return saved;
-  const legacy = readItem(`${LAST_TEAM_PREFIX}${profile.workspaceId}`);
-  const teamId = legacy && isWarmTeam(legacy) ? legacy : fallbackTeamId;
-  if (teamId === null || teamId === "") return null;
-  const layout = readItem(VIEW_KEY) === "board" ? "board" : "list";
-  return createTabsState({ kind: "team-issues", teamId, layout, peekIssueId: null }, newId());
+  return saved ?? createTabsState({ kind: "home" }, newId());
 }
 
 /**

@@ -1,0 +1,76 @@
+import * as stylex from "@stylexjs/stylex";
+import { ChevronDown } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../../ui/dropdown-menu";
+import { propStyles } from "./doc-prop-styles";
+
+export const DOC_STATUSES = ["draft", "in_review", "published", "deprecated"] as const;
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: "Draft",
+  in_review: "In review",
+  published: "Published",
+  deprecated: "Deprecated",
+};
+
+// The dot is the colour; the chip around it stays neutral. Literals: no token names a doc status.
+const STATUS_DOT: Record<string, string> = {
+  draft: "#85857D",
+  in_review: "#968AC9",
+  published: "#3FB984",
+  deprecated: "#E07A7A",
+};
+
+/** The label of a doc status (`in_review` is `In review`); an unknown status shows as it is. */
+export const docStatusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
+
+/** The colour of a doc status dot; an unknown status is grey. */
+export const docStatusColor = (status: string): string => STATUS_DOT[status] ?? STATUS_DOT.draft!;
+
+export type DocStatusChipProps = {
+  status: string;
+  onChange(status: string): void;
+  disabled?: boolean;
+};
+
+/** The doc status as a chip with a coloured dot; it opens a menu of the four statuses. */
+export function DocStatusChip({ status, onChange, disabled = false }: DocStatusChipProps) {
+  const label = docStatusLabel(status);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        aria-label={`Status: ${label}`}
+        {...stylex.props(propStyles.chip)}
+      >
+        <span
+          aria-hidden
+          data-testid="doc-status-dot"
+          {...stylex.props(propStyles.dot)}
+          style={{ backgroundColor: docStatusColor(status) }}
+        />
+        <span>{label}</span>
+        <ChevronDown size={12} aria-hidden {...stylex.props(propStyles.chevron)} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup value={status} onValueChange={(next) => onChange(String(next))}>
+          {DOC_STATUSES.map((entry) => (
+            <DropdownMenuRadioItem key={entry} value={entry}>
+              <span
+                aria-hidden
+                {...stylex.props(propStyles.dot)}
+                style={{ backgroundColor: docStatusColor(entry) }}
+              />
+              {docStatusLabel(entry)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

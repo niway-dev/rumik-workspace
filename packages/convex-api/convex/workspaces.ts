@@ -78,6 +78,7 @@ export const updateWorkspace = guardedMutation({
     name: v.optional(v.string()),
     timezone: v.optional(v.string()),
     branchNameTemplate: v.optional(v.union(v.string(), v.null())),
+    description: v.optional(v.string()),
   },
   handler: (ctx, args) => model.updateWorkspace(ctx, ctx.access, args),
 });
@@ -138,14 +139,40 @@ export const setWorkspaceQuota = internalMutation({
       next.maxDocs !== undefined ||
       next.allowAgentKeys !== undefined;
 
+    const preserved =
+      existing === null
+        ? {}
+        : {
+            ...(existing.tier === undefined ? {} : { tier: existing.tier }),
+            ...(existing.alertThresholds === undefined
+              ? {}
+              : { alertThresholds: existing.alertThresholds }),
+            ...(existing.budgetUsedPct === undefined
+              ? {}
+              : { budgetUsedPct: existing.budgetUsedPct }),
+            ...(existing.plan === undefined ? {} : { plan: existing.plan }),
+          };
+    const hasPreserved = Object.keys(preserved).length > 0;
+
     if (!hasOverride) {
-      if (existing !== null) await ctx.db.delete(existing._id);
+      if (existing !== null) {
+        if (hasPreserved) {
+          await ctx.db.replace(existing._id, {
+            workspaceId,
+            ...preserved,
+            updatedAt: Date.now(),
+          });
+        } else {
+          await ctx.db.delete(existing._id);
+        }
+      }
       return null;
     }
 
     const updatedAt = Date.now();
     const record = {
       workspaceId,
+      ...preserved,
       ...(next.maxMembers === undefined ? {} : { maxMembers: next.maxMembers }),
       ...(next.maxIssues === undefined ? {} : { maxIssues: next.maxIssues }),
       ...(next.maxDocs === undefined ? {} : { maxDocs: next.maxDocs }),
@@ -164,7 +191,8 @@ export const setWorkspaceQuota = internalMutation({
 
 /**
  * Operator-only (`bunx convex run workspaces:clearWorkspaceQuota ...`, never public). Removes any
- * per-workspace quota override row so the workspace returns to deployment defaults. Idempotent.
+ * per-workspace trial quota overrides so the workspace returns to deployment defaults, while
+ * preserving any usage degradation tier or storage plan on the same row. Idempotent.
  */
 export const clearWorkspaceQuota = internalMutation({
   args: {
@@ -177,7 +205,34 @@ export const clearWorkspaceQuota = internalMutation({
       .query("workspaceQuotas")
       .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
       .collect();
-    for (const row of rows) await ctx.db.delete(row._id);
-    return { workspaceId, cleared: rows.length > 0 };
+    let cleared = false;
+    for (const row of rows) {
+      const hasTrial =
+        row.maxMembers !== undefined ||
+        row.maxIssues !== undefined ||
+        row.maxDocs !== undefined ||
+        row.allowAgentKeys !== undefined ||
+        row.note !== undefined;
+      const preserved = {
+        ...(row.tier === undefined ? {} : { tier: row.tier }),
+        ...(row.alertThresholds === undefined ? {} : { alertThresholds: row.alertThresholds }),
+        ...(row.budgetUsedPct === undefined ? {} : { budgetUsedPct: row.budgetUsedPct }),
+        ...(row.plan === undefined ? {} : { plan: row.plan }),
+      };
+      if (Object.keys(preserved).length > 0) {
+        if (hasTrial) {
+          await ctx.db.replace(row._id, {
+            workspaceId,
+            ...preserved,
+            updatedAt: Date.now(),
+          });
+          cleared = true;
+        }
+      } else {
+        await ctx.db.delete(row._id);
+        cleared = true;
+      }
+    }
+    return { workspaceId, cleared };
   },
 });

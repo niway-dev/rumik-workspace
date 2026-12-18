@@ -64,7 +64,7 @@ function bearerKey(header: string | null): string | null {
 }
 
 /** The body bytes, or `null` once they pass the limit (the stream is cancelled at that point). */
-async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
+export async function readLimited(request: Request, limit: number): Promise<Uint8Array | null> {
   if (request.body === null) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -166,6 +166,7 @@ export function statusForCode(code: ErrorCode): number {
     case "FORBIDDEN":
     case "ACCESS_LOST":
     case "TRIAL_LIMIT_REACHED":
+    case "QUOTA_EXCEEDED":
       return 403;
     case "NOT_FOUND":
       return 404;
@@ -206,9 +207,95 @@ function isArgumentValidationFailure(error: unknown): boolean {
   );
 }
 
+const GENERIC_ARGUMENT_MESSAGE = "The request arguments are invalid.";
+/** Arguments the transport adds itself: a caller never sent them, so a message never names them. */
+const HIDDEN_ARGUMENT_NAMES: ReadonlySet<string> = new Set(["keyHash", "source"]);
+/** The only type words a message may repeat; the validator's own text is never echoed. */
+const EXPECTED_TYPES = new Set([
+  "string",
+  "number",
+  "boolean",
+  "null",
+  "int64",
+  "bytes",
+  "array",
+  "object",
+  "id",
+  "literal",
+]);
+const ARGUMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const ARGUMENT_PATH = /^[A-Za-z0-9_.[\]]{1,128}$/;
+
+/** A path or name safe to show, or `null`. `leaseTokenHash` is what `leaseToken` becomes in the action. */
+function safeArgumentPath(path: string): string | null {
+  const trimmed = path.startsWith(".") ? path.slice(1) : path;
+  if (!ARGUMENT_PATH.test(trimmed)) return null;
+  const segments = trimmed.split(/[.[\]]+/).filter((segment) => segment !== "");
+  if (segments.some((segment) => HIDDEN_ARGUMENT_NAMES.has(segment))) return null;
+  return trimmed.replace(/\bleaseTokenHash\b/g, "leaseToken");
+}
+
+function argumentName(name: string | undefined): string | null {
+  if (name === undefined || !ARGUMENT_NAME.test(name)) return null;
+  return safeArgumentPath(name);
+}
+
+function joinPath(path: string | null, name: string | null): string | null {
+  if (name === null) return null;
+  return path === null ? name : `${path}.${name}`;
+}
+
+/**
+ * What a failed Convex argument validation tells the caller: which argument and why, in a fixed
+ * vocabulary. The raw message carries the offending value, the validator source and (in the
+ * backend's text) the whole arguments object, including `keyHash` and `source`, so nothing in it is
+ * copied: only a sanitised argument path and a type word from a closed list.
+ */
+export function describeArgumentFailure(message: string): {
+  message: string;
+  field?: string;
+  reason: "unknown_field" | "missing_field" | "wrong_type" | "invalid";
+} {
+  const pathMatch = /Path: (\S+)/.exec(message);
+  const path = pathMatch === null ? null : safeArgumentPath(pathMatch[1]!);
+  const extra = /(?:extra|Unexpected) field `([^`]*)`/.exec(message);
+  if (extra !== null) {
+    const field = joinPath(path, argumentName(extra[1]));
+    return {
+      message: field === null ? "An unknown argument was sent." : `Unknown argument "${field}".`,
+      reason: "unknown_field",
+      ...(field === null ? {} : { field }),
+    };
+  }
+  const missing = /[Mm]issing (?:the )?required field `([^`]*)`/.exec(message);
+  if (missing !== null) {
+    const field = joinPath(path, argumentName(missing[1]));
+    return {
+      message:
+        field === null
+          ? "A required argument is missing."
+          : `Missing required argument "${field}".`,
+      reason: "missing_field",
+      ...(field === null ? {} : { field }),
+    };
+  }
+  const expectedWord =
+    /Expected `(\w+)`/.exec(message)?.[1] ?? /Validator: v\.(\w+)\(/.exec(message)?.[1] ?? null;
+  const expected = expectedWord !== null && EXPECTED_TYPES.has(expectedWord) ? expectedWord : null;
+  if (path !== null || expected !== null) {
+    const subject = path === null ? "An argument" : `Argument "${path}"`;
+    return {
+      message: `${subject} has the wrong type${expected === null ? "" : `; expected ${expected}`}.`,
+      reason: "wrong_type",
+      ...(path === null ? {} : { field: path }),
+    };
+  }
+  return { message: GENERIC_ARGUMENT_MESSAGE, reason: "invalid" };
+}
+
 /**
  * An application error keeps its code, its message and `reason`, `field`, `opSeq` and `currentRev`; a failed
- * argument validation is a generic 400; everything else is a 500 with a fixed message, never a
+ * argument validation is a 400 that names the argument and why (`describeArgumentFailure`); everything else is a 500 with a fixed message, never a
  * detail of what broke.
  */
 export function errorResponse(error: unknown): Response {
@@ -243,16 +330,33 @@ export function errorResponse(error: unknown): Response {
     );
   }
   if (app === null && isArgumentValidationFailure(error)) {
-    return invalid("The request arguments are invalid.");
+    const { message, field, reason } = describeArgumentFailure((error as Error).message);
+    return json(400, {
+      error: {
+        code: "VALIDATION",
+        message,
+        data: { reason, ...(field === undefined ? {} : { field }) },
+      },
+    });
   }
   return failure(500, "INTERNAL", INTERNAL_MESSAGE);
 }
 
-export function rateLimitedResponse(retryAfterMs: number): Response {
+/** `reason: "quota"` marks the tightened bucket of a workspace at its soft cap (the usage ladder). */
+export function rateLimitedResponse(retryAfterMs: number, reason?: "quota"): Response {
   const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
   return json(
     429,
-    { error: { code: "RATE_LIMITED", message: "Too many writes. Retry later." } },
+    {
+      error: {
+        code: "RATE_LIMITED",
+        message:
+          reason === "quota"
+            ? "This workspace is at its usage soft cap, so agent writes are slowed. Retry later."
+            : "Too many writes. Retry later.",
+        ...(reason === undefined ? {} : { data: { reason } }),
+      },
+    },
     { "retry-after": String(seconds) },
   );
 }

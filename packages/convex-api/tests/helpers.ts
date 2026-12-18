@@ -110,7 +110,7 @@ export function insertTeamMember(t: TestConvex, overrides: Overrides<"teamMember
     ...root,
     id: TEAM_MEMBER_ID,
     workspaceId: WORKSPACE_ID,
-    scopeKey: `team:${teamId}`,
+    scopeKey: "ws",
     teamId,
     memberId: MEMBER_ID,
     role: "member",

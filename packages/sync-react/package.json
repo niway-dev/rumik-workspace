@@ -19,11 +19,13 @@
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
+    "./block-move": "./src/ot/block-move.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
+      "./block-move": "./dist/block-move.mjs",
       "./package.json": "./package.json"
     }
   },

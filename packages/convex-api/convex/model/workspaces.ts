@@ -11,6 +11,7 @@ import { requireAdmin, requireMemberActor } from "./access";
 import { createTeamRows } from "./teams";
 import {
   validateBranchNameTemplate,
+  validateDescription,
   validateName,
   validateSlug,
   validateTimezone,
@@ -190,13 +191,23 @@ export async function updateWorkspace(
     sys: { appendOperation: (op: Parameters<typeof appendOperationWith>[3]) => Promise<unknown> };
   },
   access: Access,
-  input: { name?: string; timezone?: string; branchNameTemplate?: string | null },
+  input: {
+    name?: string;
+    timezone?: string;
+    branchNameTemplate?: string | null;
+    description?: string;
+  },
 ): Promise<null> {
   requireMemberActor(access);
   requireAdmin(access);
   const workspace = await loadWorkspace(ctx, access.workspaceId);
 
-  const patch: { name?: string; timezone?: string; branchNameTemplate?: string | null } = {};
+  const patch: {
+    name?: string;
+    timezone?: string;
+    branchNameTemplate?: string | null;
+    description?: string | null;
+  } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");
     if (name !== workspace.name) patch.name = name;
@@ -213,6 +224,10 @@ export async function updateWorkspace(
         : validateBranchNameTemplate(input.branchNameTemplate);
     if (template !== (workspace.branchNameTemplate ?? null)) patch.branchNameTemplate = template;
   }
+  if (input.description !== undefined) {
+    const description = validateDescription(input.description);
+    if (description !== (workspace.description ?? null)) patch.description = description;
+  }
   if (Object.keys(patch).length === 0) return null;
 
   const rev = workspace.rev + 1;
@@ -220,6 +235,7 @@ export async function updateWorkspace(
     ...patch,
     // A `null` template removes the stored field (patching with `undefined` unsets it).
     ...(patch.branchNameTemplate === null ? { branchNameTemplate: undefined } : {}),
+    ...(patch.description === null ? { description: undefined } : {}),
     rev,
     updatedAt: Date.now(),
   } as Parameters<typeof ctx.db.patch<"workspaces">>[1]);

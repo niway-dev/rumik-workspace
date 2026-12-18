@@ -12,7 +12,7 @@ export function issueActionsDisabledReason(state: {
   unsynced: boolean;
 }): string | null {
   if (state.readOnly) return "You are not in this team.";
-  if (state.draftMode) return "Archive and move are live changes. Turn Draft mode off first.";
+  if (state.draftMode) return "Archive and move are live changes. Turn off My drafts first.";
   if (state.unsynced) return "This issue is still syncing.";
   return null;
 }

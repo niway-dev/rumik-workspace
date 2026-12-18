@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -62,14 +63,15 @@ describe("Issue.specDocId picker in the web peek (AC10)", () => {
   it("offers only docs the whole team can read and sends the pick through the issue update", async () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, await seeded());
 
-    const picker = await screen.findByLabelText("Spec doc");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("combobox", { name: /^Spec doc:/ }));
     await waitFor(() => expect(screen.getByRole("option", { name: /DOC-1/ })).toBeInTheDocument());
     const options = screen.getAllByRole("option").map((option) => option.textContent);
     expect(options).toContain("DOC-1 · Onboarding");
     expect(options).toContain("DOC-2 · Team runbook");
     expect(options.join("|")).not.toMatch(/Private notes|Other team doc|Archived/);
 
-    fireEvent.change(picker, { target: { value: "d-ws" } });
+    await user.click(screen.getByRole("option", { name: /DOC-1/ }));
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const call = engine.write.mock.calls[0]![0] as { fn: string; args: { patch: unknown } };
     expect(call.fn).toBe("issues:updateIssue");
@@ -82,9 +84,11 @@ describe("Issue.specDocId picker in the web peek (AC10)", () => {
       await seeded({ specDocId: "d-team" }),
     );
 
-    const picker = await screen.findByLabelText("Spec doc");
-    await waitFor(() => expect(picker).toHaveValue("d-team"));
-    fireEvent.change(picker, { target: { value: "" } });
+    const user = userEvent.setup();
+    const picker = await screen.findByRole("combobox", { name: /^Spec doc:/ });
+    await waitFor(() => expect(picker).toHaveTextContent("Team runbook"));
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: "No spec" }));
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     expect((engine.write.mock.calls[0]![0] as { args: { patch: unknown } }).args.patch).toEqual({
       specDocId: null,

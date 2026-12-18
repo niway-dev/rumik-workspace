@@ -16,7 +16,7 @@ const styles = create({
   base: {
     alignItems: "center",
     backgroundClip: "padding-box",
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderStyle: "none",
     borderWidth: 0,
     boxShadow: {

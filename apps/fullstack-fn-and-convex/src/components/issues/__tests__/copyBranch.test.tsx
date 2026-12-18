@@ -68,13 +68,22 @@ async function warmTeam(issues = [issueRow("i1", 1, { title: "Sign in on desktop
   return store;
 }
 
+/** Copy branch name is an item of the peek's "…" menu. */
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole("button", { name: "Issue actions" }));
+  return screen.findByRole("menuitem", { name: "Copy branch name" });
+};
+const copyFromMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await openMenu(user));
+};
+
 describe("copy branch name (web peek)", () => {
   it("copies the branch of the peeked issue and leaves its status alone by default", async () => {
     const store = await warmTeam();
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Copy branch name" }));
+    await copyFromMenu(user);
 
     await waitFor(async () => expect(await copied()).toBe("feat/niw-1-sign-in-on-desktop"));
     expect(engine.write).not.toHaveBeenCalled();
@@ -99,7 +108,7 @@ describe("copy branch name (web peek)", () => {
     });
     renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
 
-    await user.click(await screen.findByRole("button", { name: "Copy branch name" }));
+    await copyFromMenu(user);
 
     await waitFor(async () => expect(await copied()).toBe("core/NIW-1-sign-in-on-desktop"));
   });
@@ -111,7 +120,7 @@ describe("copy branch name (web peek)", () => {
 
     await user.click(await screen.findByLabelText(/start the issue when i copy/i));
     expect(localStorage.getItem("rumik.autoStartOnBranchCopy")).toBe("true");
-    await user.click(screen.getByRole("button", { name: "Copy branch name" }));
+    await copyFromMenu(user);
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const item = engine.write.mock.calls[0]![0] as { fn: string; args: Record<string, unknown> };
@@ -126,7 +135,7 @@ describe("copy branch name (web peek)", () => {
     localStorage.setItem("rumik.autoStartOnBranchCopy", "true");
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
 
-    await user.click(await screen.findByRole("button", { name: "Copy branch name" }));
+    await copyFromMenu(user);
 
     await waitFor(async () => expect(await copied()).not.toBe(""));
     expect(engine.write).not.toHaveBeenCalled();
@@ -136,7 +145,7 @@ describe("copy branch name (web peek)", () => {
     userEvent.setup();
     const store = await warmTeam();
     renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
-    await screen.findByRole("button", { name: "Copy branch name" });
+    await screen.findByRole("button", { name: "Issue actions" });
 
     fireEvent.keyDown(document, { key: ">", code: "Period", shiftKey: true, ctrlKey: true });
     await waitFor(async () => expect(await copied()).toBe("feat/niw-1-sign-in-on-desktop"));
@@ -157,12 +166,13 @@ describe("copy branch name (web peek)", () => {
   });
 
   it("is disabled on a DRAFT issue that has no number", async () => {
-    userEvent.setup();
+    const user = userEvent.setup();
     const store = await warmTeam([issueRow("i9", null, { title: "Offline thing" })]);
     renderInSync(<TeamIssues {...props} peek="i9" />, store);
 
-    const button = await screen.findByRole("button", { name: "Copy branch name" });
-    expect(button).toBeDisabled();
+    const item = await openMenu(user);
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
     fireEvent.keyDown(document, { key: ">", code: "Period", shiftKey: true, ctrlKey: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await copied()).toBe("");
@@ -200,7 +210,7 @@ describe("copy branch name (admin outside the team, read-only)", () => {
     };
     const { engine } = renderInSync(<TeamIssues {...props} isAdmin peek="NIW-1" />, store);
 
-    await user.click(await screen.findByRole("button", { name: "Copy branch name" }));
+    await copyFromMenu(user);
 
     await waitFor(async () => expect(await copied()).toBe("feat/niw-1-sign-in-on-desktop"));
     expect(engine.write).not.toHaveBeenCalled();

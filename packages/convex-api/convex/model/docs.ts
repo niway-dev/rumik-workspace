@@ -6,10 +6,12 @@ import { appendOperationWith, type Access } from "../lib/guard";
 import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
+import { saveBody } from "./children";
 import { loadFolder, requireDocScope } from "./docFolders";
-import { rebuildDocLinks, recordDocRevision } from "./docBodies";
+import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { releaseStorage } from "../lib/storagePlans";
 import { requireTrialDocQuota } from "../lib/trialQuotas";
 
 const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
@@ -121,6 +123,8 @@ export type DocCreateInput = {
   scopeKey: string;
   folderId?: string;
   title: string;
+  /** Only the interactive create sets it: the title is stored empty and the UI shows a placeholder. */
+  untitled?: boolean;
   icon?: string;
   tags?: string[];
   status?: string;
@@ -153,6 +157,33 @@ export async function createDoc(
   return await applyDocCreate(ctx, access, input, operationMeta(access, input.operationId));
 }
 
+/**
+ * The `.md` import write: the document and its first body revision in one mutation. Convex rolls a
+ * mutation back whole, so a refused body (not a ProseMirror document, over the size cap) never
+ * leaves an empty document behind, and a retry of the same two operation ids replays both writes.
+ */
+export async function createDocWithBody(
+  ctx: WriteCtx,
+  access: Access,
+  input: DocCreateInput & { operationId: string; bodyOperationId: string; content: unknown },
+): Promise<{ docId: string; number: number; key: string; rev: number; bodyRev: number }> {
+  const { bodyOperationId, content, ...fields } = input;
+  if (bodyOperationId === input.operationId) {
+    throw appError("VALIDATION", "bodyOperationId must differ from operationId", {
+      field: "bodyOperationId",
+    });
+  }
+  const created = await createDoc(ctx, access, fields);
+  const { rev: bodyRev } = await saveBody(ctx, access, {
+    operationId: bodyOperationId,
+    rootKind: "doc",
+    rootId: created.docId,
+    baseRev: 0,
+    content,
+  });
+  return { ...created, bodyRev };
+}
+
 export async function applyDocCreate(
   ctx: WriteCtx,
   access: Access,
@@ -161,7 +192,7 @@ export async function applyDocCreate(
 ): Promise<{ docId: string; number: number; key: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   await requireTrialDocQuota(ctx.sys.db, access.workspaceId);
-  const title = validateDocTitle(input.title);
+  const title = input.untitled === true ? "" : validateDocTitle(input.title);
   const icon = input.icon === undefined ? undefined : validateDocIcon(input.icon);
   const tags = validateDocTags(input.tags ?? []);
   const status = requireStatus(input.status ?? "draft");
@@ -352,7 +383,24 @@ async function moveDocScope(
   const fromScope = doc.scopeKey as ScopeKey;
   const rev = doc.rev + 1;
   const now = Date.now();
-  const set: Record<string, unknown> = { ...options.set, scopeKey: toScope, rev, updatedAt: now };
+  // The one read of the body row: the pointer below reuses it. A live session was flushed right
+  // before this write, and that flush saved the body without projecting its tags (see
+  // `commitBody`), so only then is the body parsed; any other body was projected when it was saved.
+  const stored = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  const inlineTags =
+    stored === null || doc.otSession === undefined
+      ? null
+      : nextInlineTags(doc.inlineTags, JSON.parse(stored.contentJson) as unknown);
+  const set: Record<string, unknown> = {
+    ...options.set,
+    ...(inlineTags === null ? {} : { inlineTags }),
+    scopeKey: toScope,
+    rev,
+    updatedAt: now,
+  };
   for (const field of options.cleared) set[field] = undefined;
   await ctx.db.patch(doc._id, set);
 
@@ -390,11 +438,7 @@ async function moveDocScope(
     entityId: doc.id,
     patch: enterPatch,
   });
-  const body = await ctx.db
-    .query("bodies")
-    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
-    .first();
-  if (body !== null) {
+  if (stored !== null) {
     const { seq } = await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
       source: meta.source,
       onBehalfOf: meta.onBehalfOf,
@@ -407,7 +451,7 @@ async function moveDocScope(
       entityId: doc.id,
       patch: { child: "body" },
     });
-    await ctx.db.patch(body._id, {
+    await ctx.db.patch(stored._id, {
       headRev: seq,
       ...(options.bodyRev === undefined ? {} : { rev: options.bodyRev }),
     });
@@ -658,6 +702,18 @@ async function runPublish(
     .withIndex("by_root_created", (q) => q.eq("rootId", doc.id))
     .collect()) {
     await ctx.db.delete(row._id);
+  }
+
+  // Images the draft deleted would otherwise stay readable (as `orphaned` rows) to the whole
+  // destination scope: the draft era goes, and the bytes follow with the daily collector.
+  for (const row of await ctx.db
+    .query("attachments")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .collect()) {
+    if (row.rootKind === "doc" && row.state === "orphaned") {
+      await ctx.db.delete(row._id);
+      await releaseStorage(ctx.sys.db, row.workspaceId, row.size);
+    }
   }
 
   // 2. A new epoch, the new scope, `bodies.rev = 1`.

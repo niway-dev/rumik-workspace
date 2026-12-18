@@ -1,0 +1,226 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let live: Record<string, unknown> = {};
+const mutations = vi.hoisted(() => new Map<string, ReturnType<typeof import("vitest").vi.fn>>());
+const toastError = vi.hoisted(() => vi.fn());
+const nav = vi.hoisted(() => ({ goToGitHub: vi.fn(), postManifestToGitHub: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock("../navigation", () => nav);
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[] }) => ({
+    data: live[getFunctionName(options.queryKey[1] as never)],
+  }),
+}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName: nameOf } = await import("convex/server");
+  const { vi: viMock } = await import("vitest");
+  return {
+    useMutation: (ref: never) => {
+      const name = nameOf(ref);
+      if (!mutations.has(name))
+        mutations.set(
+          name,
+          viMock.fn(async () => undefined),
+        );
+      return mutations.get(name);
+    },
+  };
+});
+
+import { IntegrationsSettings } from "../integrations-settings";
+
+const status = (overrides: Record<string, unknown> = {}) => ({
+  configured: false,
+  source: null,
+  appSlug: null,
+  appHtmlUrl: null,
+  manifestSetupAllowed: false,
+  problem: null,
+  installation: null,
+  ...overrides,
+});
+const mutation = (name: string) => {
+  const fn = mutations.get(name);
+  if (fn === undefined) throw new Error(`${name} was never requested`);
+  return fn;
+};
+const props = { workspaceId: "w1", slug: "acme", isOwner: true };
+
+beforeEach(() => {
+  mutations.clear();
+  live = { "github:getSetupStatus": status() };
+});
+afterEach(() => vi.clearAllMocks());
+
+describe("Settings → Integrations (AC15)", () => {
+  it("renders nothing until the status loads", () => {
+    live = {};
+    const { container } = render(<IntegrationsSettings {...props} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("starts the Manifest Flow for an allowed operator with the org and the public choice", async () => {
+    live = { "github:getSetupStatus": status({ manifestSetupAllowed: true }) };
+    mutations.set(
+      "github:startManifestSetup",
+      vi.fn(async () => ({
+        formActionUrl: "https://github.com/organizations/acme/settings/apps/new?state=s",
+        manifestJson: "{}",
+      })),
+    );
+    const user = userEvent.setup();
+    render(<IntegrationsSettings {...props} />);
+    await user.type(screen.getByLabelText(/GitHub organization/), "acme");
+    await user.click(screen.getByLabelText(/Public App/));
+    await user.click(screen.getByRole("button", { name: "Create GitHub App" }));
+    await waitFor(() =>
+      expect(nav.postManifestToGitHub).toHaveBeenCalledWith(
+        "https://github.com/organizations/acme/settings/apps/new?state=s",
+        "{}",
+      ),
+    );
+    expect(mutation("github:startManifestSetup")).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      returnPath: "/w/acme/settings/integrations",
+      orgLogin: "acme",
+      isPublic: true,
+    });
+  });
+
+  it("sends neither org nor public flag when the App is created under the personal account", async () => {
+    live = { "github:getSetupStatus": status({ manifestSetupAllowed: true }) };
+    mutations.set(
+      "github:startManifestSetup",
+      vi.fn(async () => ({
+        formActionUrl: "https://github.com/settings/apps/new?state=s",
+        manifestJson: "{}",
+      })),
+    );
+    const user = userEvent.setup();
+    render(<IntegrationsSettings {...props} />);
+    expect(screen.queryByLabelText(/Public App/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Create GitHub App" }));
+    await waitFor(() =>
+      expect(mutation("github:startManifestSetup")).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        returnPath: "/w/acme/settings/integrations",
+      }),
+    );
+  });
+
+  it("offers no form when the manifest setup is not allowed", () => {
+    render(<IntegrationsSettings {...props} />);
+    expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
+    expect(screen.getByText(/instance operator/)).toBeInTheDocument();
+  });
+
+  it("explains a half-set environment instead of offering a setup", () => {
+    live = { "github:getSetupStatus": status({ problem: "PARTIAL_ENV_CONFIG" }) };
+    render(<IntegrationsSettings {...props} />);
+    expect(screen.getByText(/only some of the GitHub App variables/)).toBeInTheDocument();
+    expect(screen.queryByText("Organization")).toBeNull();
+  });
+
+  it("lets the owner install a configured App, and sends the browser to the URL the server minted", async () => {
+    live = {
+      "github:getSetupStatus": status({
+        configured: true,
+        source: "env",
+        appSlug: "rumik",
+        appHtmlUrl: "https://github.com/apps/rumik",
+      }),
+    };
+    mutations.set(
+      "github:startInstallation",
+      vi.fn(async () => ({
+        installUrl: "https://github.com/apps/rumik/installations/new?state=s",
+      })),
+    );
+    const user = userEvent.setup();
+    render(<IntegrationsSettings {...props} />);
+    expect(screen.getByText("Environment")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "rumik" })).toHaveAttribute(
+      "href",
+      "https://github.com/apps/rumik",
+    );
+    await user.click(screen.getByRole("button", { name: "Install on GitHub" }));
+    await waitFor(() =>
+      expect(nav.goToGitHub).toHaveBeenCalledWith(
+        "https://github.com/apps/rumik/installations/new?state=s",
+      ),
+    );
+    expect(mutation("github:startInstallation")).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      returnPath: "/w/acme/settings/integrations",
+    });
+  });
+
+  it("tells an admin who is not the owner that only the owner installs", () => {
+    live = {
+      "github:getSetupStatus": status({
+        configured: true,
+        source: "manifest",
+        appSlug: "rumik",
+        appHtmlUrl: "javascript:alert(1)",
+      }),
+    };
+    render(<IntegrationsSettings {...props} isOwner={false} />);
+    expect(screen.queryByRole("button", { name: "Install on GitHub" })).toBeNull();
+    expect(screen.getByText("Only the workspace owner can install it.")).toBeInTheDocument();
+    // An unsafe App URL never becomes a link.
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows the installation, its degraded state and message, and lets only the owner disconnect", async () => {
+    live = {
+      "github:getSetupStatus": status({
+        configured: true,
+        source: "env",
+        appSlug: "rumik",
+        appHtmlUrl: "https://github.com/apps/rumik",
+        installation: {
+          installationId: "9",
+          accountLogin: "acme",
+          accountType: "Organization",
+          status: "degraded",
+          statusMessage: "GitHub refused the last request",
+        },
+      }),
+    };
+    const user = userEvent.setup();
+    const { rerender } = render(<IntegrationsSettings {...props} />);
+    expect(screen.getByText("Degraded")).toBeInTheDocument();
+    expect(screen.getByText("GitHub refused the last request")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() =>
+      expect(mutation("github:disconnectInstallation")).toHaveBeenCalledWith({ workspaceId: "w1" }),
+    );
+    rerender(<IntegrationsSettings {...props} isOwner={false} />);
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
+
+  it("toasts a server refusal", async () => {
+    live = {
+      "github:getSetupStatus": status({
+        configured: true,
+        source: "env",
+        appSlug: "r",
+        appHtmlUrl: null,
+      }),
+    };
+    mutations.set(
+      "github:startInstallation",
+      vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    );
+    const user = userEvent.setup();
+    render(<IntegrationsSettings {...props} />);
+    await user.click(screen.getByRole("button", { name: "Install on GitHub" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(nav.goToGitHub).not.toHaveBeenCalled();
+  });
+});

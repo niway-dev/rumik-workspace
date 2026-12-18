@@ -108,51 +108,59 @@ describe("IssueDateFields", () => {
     );
     return onChange;
   };
+  const open = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const pickDay = (text: RegExp) => fireEvent.click(screen.getByRole("button", { name: text }));
+
+  it("has no native date input (decision 3)", () => {
+    const { container } = render(
+      <IssueDateFields startDate={null} dueDate={null} onChange={vi.fn()} />,
+    );
+    expect(container.querySelector('input[type="date"]')).toBeNull();
+  });
 
   it("sets and changes the start and due dates (AC25)", () => {
     const onChange = setup(null, "2026-12-20");
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-15" } });
+    open("Start date");
+    pickDay(/December 15th, 2026/);
     expect(onChange).toHaveBeenLastCalledWith({ startDate: "2026-12-15" });
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2026-12-22" } });
+    open("Due date");
+    pickDay(/December 22nd, 2026/);
     expect(onChange).toHaveBeenLastCalledWith({ dueDate: "2026-12-22" });
   });
 
-  it("clears a date only with its clear button (AC25)", () => {
+  it("clears a date with the Clear preset (AC25)", () => {
     const onChange = setup("2026-12-15", "2026-12-20");
-    fireEvent.click(screen.getByRole("button", { name: "Clear start date" }));
+    open("Start date");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onChange).toHaveBeenLastCalledWith({ startDate: null });
   });
 
-  it("does not save a half-typed date as a cleared one", () => {
-    const onChange = setup("2026-12-15", "2026-12-20");
-    // A browser reports "" while the day segment is being retyped.
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "" } });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("hides the clear button of an empty date", () => {
+  it("offers nothing to clear on an empty date", () => {
     setup(null, null);
-    expect(screen.queryByRole("button", { name: /Clear/ })).toBeNull();
+    open("Due date");
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
   });
 
   it("shows an inline error and sends nothing for an out-of-order pair (AC25)", () => {
     const onChange = setup("2026-12-15", "2026-12-20");
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-25" } });
+    open("Start date");
+    pickDay(/December 25th, 2026/);
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Start date must be on or before");
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2026-12-10" } });
+    open("Due date");
+    pickDay(/December 10th, 2026/);
     expect(onChange).not.toHaveBeenCalled();
     // A valid change clears the error.
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2026-12-30" } });
+    open("Due date");
+    pickDay(/December 30th, 2026/);
     expect(onChange).toHaveBeenCalledWith({ dueDate: "2026-12-30" });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("disables the inputs and the clear buttons", () => {
+  it("disables both triggers", () => {
     setup("2026-12-15", "2026-12-20", true);
-    expect(screen.getByLabelText("Start date")).toBeDisabled();
-    expect(screen.getByLabelText("Due date")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Clear due date" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Start date" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Due date" })).toBeDisabled();
   });
 });
 

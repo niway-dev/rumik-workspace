@@ -72,8 +72,8 @@ describe("project in the peek", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Project" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Roadmap" }));
+    await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const item = engine.write.mock.calls[0]![0] as {
@@ -91,10 +91,10 @@ describe("project in the peek", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
     const user = userEvent.setup();
 
-    const trigger = await screen.findByRole("button", { name: "Project" });
+    const trigger = await screen.findByRole("combobox", { name: /^Project:/ });
     await waitFor(() => expect(trigger).toHaveTextContent("Roadmap"));
     await user.click(trigger);
-    await user.click(await screen.findByRole("menuitem", { name: "No project" }));
+    await user.click(await screen.findByRole("option", { name: "No project" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const item = engine.write.mock.calls[0]![0] as {
@@ -132,7 +132,7 @@ describe("project in the peek", () => {
     await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
     renderInSync(<TeamIssues {...props} isAdmin peek="NIW-1" />, store);
 
-    expect(await screen.findByRole("button", { name: "Project" })).toBeDisabled();
+    expect(await screen.findByRole("combobox", { name: /^Project:/ })).toBeDisabled();
   });
 });
 
@@ -144,7 +144,8 @@ describe("project in the new issue dialog", () => {
 
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     await user.type(await screen.findByLabelText("Title"), "With a project");
-    await user.selectOptions(await screen.findByLabelText("Project"), "p1");
+    await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
     await user.click(screen.getByRole("button", { name: "Create issue" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
@@ -181,10 +182,11 @@ describe("project in the new issue dialog", () => {
     const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     await user.click(await screen.findByRole("button", { name: /new issue/i }));
     await user.type(await screen.findByLabelText("Title"), "Drafted");
-    await user.selectOptions(await screen.findByLabelText("Project"), "p1");
+    await user.click(await screen.findByRole("combobox", { name: /^Project:/ }));
+    await user.click(await screen.findByRole("option", { name: "Roadmap" }));
     await user.click(screen.getByRole("button", { name: /add to draft/i }));
 
     await waitFor(() =>

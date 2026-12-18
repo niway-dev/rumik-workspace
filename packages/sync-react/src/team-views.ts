@@ -16,15 +16,17 @@ import {
   type FilterBarField,
   type FilterGroupSpec,
   type ViewDisplay,
+  type ViewGroupBy,
+  type ViewOrderBy,
   type ViewFiltersV1,
   type ViewGroup,
   type ViewSelection,
 } from "@rumik/domain/views";
 
 /**
- * What the view switcher draws. These two shapes are the props of `ViewSwitcher` and `FilterBar`
- * in `@rumik/web-ui`, which this package must not import; the apps spread them into the
- * components, and the type-check of each app proves the two stay equal.
+ * What the view tabs and view actions draw. These shapes are the props of `ViewTabs` and
+ * `ViewActions` in `@rumik/web-ui`, which this package must not import; the apps spread them into
+ * the components, and the type-check of each app proves the two stay equal.
  */
 export type TeamViewSwitcher = {
   presets: readonly { id: string; label: string }[];
@@ -33,16 +35,48 @@ export type TeamViewSwitcher = {
   ready: boolean;
   canSave: boolean;
   onSelect(id: string): void;
+  /** The `+` after the tabs: forks the current filters into a new private view, then opens it. */
+  onAdd(): Promise<void>;
   onSave(name: string): Promise<void>;
   onRename(id: string, name: string): Promise<void>;
   onArchive(id: string): Promise<void>;
 };
 
-export type TeamFilterBar = {
+export type TeamFilterMenu = {
   groups: readonly FilterGroupSpec[];
   onChange(field: string, selected: string[]): void;
   onClear(): void;
 };
+
+export type TeamDisplayMenu = {
+  groupBy: ViewGroupBy;
+  orderBy: ViewOrderBy;
+  onChange(patch: { groupBy?: ViewGroupBy; orderBy?: ViewOrderBy }): void;
+};
+
+/** Built-in presets whose tab shows a live count of the rows it matches. */
+export const COUNTED_PRESETS = ["needs-attention", "agent-leases", "my-active-work"] as const;
+
+/** Tab labels a team screen shows where the preset's own label reads differently. */
+export const TAB_LABEL_OVERRIDES: Partial<Record<string, string>> = {
+  "agent-leases": "Ready for agents",
+};
+
+/** The key prefix of a status group, as `groupViewItems` builds it: `status:<statusId>`. */
+const STATUS_GROUP_PREFIX = "status:";
+
+/**
+ * A view's groups as the shared list draws them. A status group also carries its status id, so
+ * its section gets a `+` that opens a new issue in that status; other groups get none.
+ */
+export function listGroupsOf<T>(groups: readonly ViewGroup<T>[]) {
+  return groups.map((group) => ({
+    ...group,
+    ...(group.key.startsWith(STATUS_GROUP_PREFIX)
+      ? { statusId: group.key.slice(STATUS_GROUP_PREFIX.length) }
+      : {}),
+  }));
+}
 
 export const AGENT_LEASES_EMPTY = "No issue is held by an agent right now.";
 
@@ -57,20 +91,30 @@ export type TeamViewsInput = {
   onSelect(view: string): void;
 };
 
-/** What the team screen needs from the views layer: the selection, its filters and the two bars. */
+/** What the team screen needs from the views layer: the selection, its filters and the toolbar menus. */
 export type TeamViewsState = {
   selection: ViewSelection;
-  /** The selection's filters with the member's unsaved edits from the filter bar. */
+  /** The selection's filters with the member's unsaved edits from the filter menu. */
   filters: ViewFiltersV1;
+  /** The selection's display with the member's unsaved edits from the display menu. */
   display: ViewDisplay;
   /** A saved view made by a newer version: no rows, no edits. */
   newer: boolean;
+  /** Filters or display differ from the stored selection: show Reset and Save. */
+  dirty: boolean;
+  /** Who the selection is for: the team, or only the member. */
+  scope: "team" | "private";
   evalState: ViewEvalState;
   switcher: TeamViewSwitcher;
-  filterBar: TeamFilterBar;
+  filterMenu: TeamFilterMenu;
+  displayMenu: TeamDisplayMenu;
+  reset(): void;
 };
 
 const BAR_KEEPS = new Set(["v", "teams"]);
+
+const displayEqual = (a: ViewDisplay, b: ViewDisplay) =>
+  a.layout === b.layout && a.groupBy === b.groupBy && a.orderBy === b.orderBy;
 
 const isEmptyDraft = (filters: ViewFiltersV1) => isTeamOnlyFilter(filters);
 
@@ -92,7 +136,7 @@ function selectionContent(
   return { filters: preset.filters, display: preset.display, newer: false };
 }
 
-/** The saved-views layer of a team screen on the replica: switcher, filter bar and the selection. */
+/** The saved-views layer of a team screen on the replica: switcher, filter menu, display and the selection. */
 export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   const { team, statuses, labels, members, projects, view, onSelect } = input;
   const { views, ready: viewsReady } = useViews(team.teamId);
@@ -101,22 +145,44 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
 
   const selection = resolveSelection([view], new Set(views.map((row) => row.id)));
   const base = selectionContent(selection, team.teamId, views);
-  // The edits belong to the selection they were made on: another selection starts from its own filters.
-  const [edits, setEdits] = useState<{ selectionId: string; filters: ViewFiltersV1 } | null>(null);
-  const filters =
-    edits !== null && edits.selectionId === selection.id ? edits.filters : base.filters;
-  const edit = (next: ViewFiltersV1) => setEdits({ selectionId: selection.id, filters: next });
-  // Moving to any view, or back to this one later, starts from the stored filters, never from old edits.
+  // The edits belong to the selection they were made on: another selection starts from its own content.
+  const [edits, setEdits] = useState<{
+    selectionId: string;
+    filters: ViewFiltersV1;
+    display: ViewDisplay;
+  } | null>(null);
+  const current = edits !== null && edits.selectionId === selection.id ? edits : null;
+  const filters = current?.filters ?? base.filters;
+  const display = current?.display ?? base.display;
+  const editTo = (next: { filters?: ViewFiltersV1; display?: ViewDisplay }) =>
+    setEdits({
+      selectionId: selection.id,
+      filters: next.filters ?? filters,
+      display: next.display ?? display,
+    });
+  // Moving to any view, or back to this one later, starts from the stored content, never from old edits.
   const select = (id: string) => {
     setEdits(null);
     onSelect(id);
   };
 
-  const differs = !base.newer && !filtersEqual(filters, base.filters);
+  const differs =
+    !base.newer && (!filtersEqual(filters, base.filters) || !displayEqual(display, base.display));
   const canSave = differs && (selection.kind === "preset" || !isEmptyDraft(filters));
+  const scope: "team" | "private" =
+    selection.kind === "preset"
+      ? selection.id === "my-active-work"
+        ? "private"
+        : "team"
+      : views.find((row) => row.id === selection.id)?.teamId == null
+        ? "private"
+        : "team";
 
   const switcher: TeamViewSwitcher = {
-    presets: TEAM_SCREEN_PRESET_IDS.map((id) => ({ id, label: PRESET_LABELS[id] })),
+    presets: TEAM_SCREEN_PRESET_IDS.map((id) => ({
+      id,
+      label: TAB_LABEL_OVERRIDES[id] ?? PRESET_LABELS[id],
+    })),
     views: views.map((row) => ({
       id: row.id,
       label: row.name,
@@ -128,8 +194,12 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     ready: actions.ready && viewsReady,
     canSave,
     onSelect: select,
+    onAdd: async () => {
+      const id = await actions.createView({ name: "Untitled view", filters, display });
+      select(id);
+    },
     onSave: async (name) => {
-      const id = await actions.createView({ name, filters, display: base.display });
+      const id = await actions.createView({ name, filters, display });
       select(id);
     },
     onRename: (id, name) => actions.renameView(id, name),
@@ -139,7 +209,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     },
   };
 
-  const filterBar: TeamFilterBar = {
+  const filterMenu: TeamFilterMenu = {
     groups: filterGroupsOf(filters, {
       statuses,
       members: members.map((member) => ({ id: member.memberId, name: member.displayName })),
@@ -147,24 +217,63 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       projects,
     }),
     onChange: (field, selected) =>
-      edit(applyFilterGroup(filters, field as FilterBarField, selected)),
+      editTo({ filters: applyFilterGroup(filters, field as FilterBarField, selected) }),
     onClear: () =>
-      edit(
-        Object.fromEntries(
+      editTo({
+        filters: Object.fromEntries(
           Object.entries(filters).filter(([key]) => BAR_KEEPS.has(key)),
         ) as ViewFiltersV1,
-      ),
+      }),
+  };
+
+  const displayMenu: TeamDisplayMenu = {
+    groupBy: display.groupBy,
+    orderBy: display.orderBy,
+    onChange: (patch) => {
+      const next: ViewDisplay = { ...display, ...patch };
+      // The board needs groups by status; any other grouping is a list, as the schema requires.
+      if (next.groupBy !== "status" && next.layout === "board") next.layout = "list";
+      editTo({ display: next });
+    },
   };
 
   return {
     selection,
     filters,
-    display: base.display,
+    display,
     newer: base.newer,
+    dirty: differs,
+    scope,
     evalState,
     switcher,
-    filterBar,
+    filterMenu,
+    displayMenu,
+    reset: () => setEdits(null),
   };
+}
+
+/**
+ * The live count of each counted preset's tab, from the rows the screen already has. `null` while
+ * the member's scope is still syncing (the count would be wrong, not just late).
+ */
+export function viewCountsOf(
+  items: readonly BoardItem[],
+  evalState: ViewEvalState,
+  teamId: string,
+  names: Parameters<typeof viewRows>[3],
+): Record<string, number | null> {
+  return Object.fromEntries(
+    COUNTED_PRESETS.map((id) => {
+      const preset = presetOf(id, teamId)!;
+      const rows = viewRows(
+        items,
+        { filters: preset.filters, display: preset.display, newer: false, evalState },
+        teamId,
+        names,
+      );
+      return [id, rows.status === "ready" ? rows.count : null];
+    }),
+  );
 }
 
 export type ViewRows =

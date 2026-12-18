@@ -1,37 +1,153 @@
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { Field, FieldLabel } from "../ui/field";
-import { Input } from "../ui/input";
-import { NativeSelect } from "./native-select";
-import { priorityName, type Priority } from "./priority-icon";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
+import { Avatar } from "./avatar";
+import { ChipPicker, type ChipOption } from "./chip-picker";
+import { Keys } from "./command-menu";
+import {
+  ComposerDescriptionEditor,
+  type ComposerDescriptionHandle,
+} from "./composer-description-editor";
+import { AttachFileButton, type DescriptionImages } from "./description-images";
+import { PriorityIcon, priorityName, type Priority } from "./priority-icon";
+import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
 const styles = stylex.create({
-  form: { display: "flex", flexDirection: "column", gap: "12px" },
-  chips: { display: "flex", flexWrap: "wrap", gap: "6px" },
-  chip: {
+  content: {
+    gap: 0,
+    maxWidth: { default: "calc(100% - 2rem)", "@media (min-width: 640px)": "640px" },
+    padding: 0,
+  },
+  expanded: {
+    maxWidth: { default: "calc(100% - 2rem)", "@media (min-width: 640px)": "880px" },
+  },
+  header: {
+    alignItems: "center",
+    display: "flex",
+    gap: "8px",
+    paddingBlock: "12px 4px",
+    paddingInline: "16px 10px",
+  },
+  crumbs: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    flex: "1 1 auto",
+    fontSize: "12.5px",
+    fontWeight: 500,
+    gap: "4px",
+    margin: 0,
+    minWidth: 0,
+  },
+  teamKey: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink,
+    fontFamily: v5.fontMono,
+    fontSize: "11px",
+    lineHeight: "18px",
+    paddingInline: "6px",
+  },
+  crumbIcon: { color: v5.ink3, flexShrink: 0 },
+  headerActions: { display: "flex", gap: "2px" },
+  form: { display: "flex", flexDirection: "column" },
+  fields: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    paddingBlock: "8px 12px",
+    paddingInline: "16px",
+  },
+  title: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "19px",
+    fontWeight: 600,
+    letterSpacing: "-0.01em",
+    lineHeight: "28px",
+    outline: "none",
+    padding: 0,
+    width: "100%",
+    "::placeholder": { color: v5.ink3 },
+  },
+  descriptionSlot: {
+    color: v5.ink,
+    maxHeight: "45vh",
+    minHeight: "120px",
+    overflowY: "auto",
+  },
+  expandedSlot: { maxHeight: "60vh", minHeight: "min(320px, 60vh)" },
+  chips: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "6px",
+    paddingBlock: "0 12px",
+    paddingInline: "16px",
+  },
+  overflow: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderColor: v5.line,
+    borderRadius: "6px",
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "12px",
-    height: "22px",
-    paddingInline: "7px",
+    display: "inline-flex",
+    height: "26px",
+    justifyContent: "center",
+    width: "28px",
   },
-  chipOn: { borderColor: v5Accent.acc, color: v5.ink },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
-  switchRow: { alignItems: "center", display: "flex", gap: "8px", fontSize: "13px" },
+  error: { color: v5.danger, fontSize: "12.5px", margin: 0, paddingInline: "16px" },
+  footer: {
+    alignItems: "center",
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    gap: "12px",
+    paddingBlock: "10px",
+    paddingInline: "12px 16px",
+  },
+  footerStart: { alignItems: "center", display: "flex", flex: "1 1 auto", gap: "12px" },
+  toggle: {
+    alignItems: "center",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    fontSize: "12.5px",
+    gap: "8px",
+    userSelect: "none",
+  },
+  switchInput: {
+    accentColor: v5Accent.acc,
+    cursor: "pointer",
+    height: "14px",
+    margin: 0,
+    width: "14px",
+  },
+  submitKeys: { marginInlineStart: "8px", opacity: 0.8 },
+  dot: { borderRadius: "50%", display: "inline-block", height: "8px", width: "8px" },
 });
 
 /** What the dialog reads of a team's status, label and member rows. */
-export type NewIssueStatus = { id: string; name: string };
-export type NewIssueLabel = { id: string; name: string };
+export type NewIssueStatus = { id: string; name: string; category?: StatusCategory };
+export type NewIssueLabel = { id: string; name: string; color?: string };
 export type NewIssueMember = { memberId: string; displayName: string; status: string };
 export type NewIssueProject = { id: string; name: string };
 
@@ -43,33 +159,86 @@ export type NewIssueValues = {
   priority: Priority;
   assigneeMemberId: string | null;
   labelIds: string[];
-  /** The chosen project; null when none (always present, also when no project select is shown). */
+  /** The chosen project; null when none (always present, also when no project chip is shown). */
   projectId: string | null;
+  /**
+   * The description as ProseMirror JSON text, the form `createIssue` and a draft op take; null
+   * while it is blank (always present).
+   */
+  descriptionJson: string | null;
+};
+
+/**
+ * What a private draft carries of a description (`appendChangesetOp` refuses more). A longer one
+ * needs a live create; the dialog says so instead of letting the draft fail.
+ */
+export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
+
+/** What the dialog needs of an app that can upload images and files. */
+export type NewIssueImageUploads = {
+  /** Uploads one file against the issue id the dialog minted; resolves to the attachment id. */
+  upload(file: File, issueId: string, onProgress?: (fraction: number) => void): Promise<string>;
+  /** There is no connection: images cannot be added, and a description holding one is not sent. */
+  offline: boolean;
 };
 
 export type NewIssueDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
   teamName: string;
+  /** The team's key for the breadcrumb (`RMK`); the team name stands in when it is left out. */
+  teamKey?: string;
   statuses: NewIssueStatus[];
   /** The status the dialog opens on. */
   initialStatusId: string;
   labels: NewIssueLabel[];
   members: NewIssueMember[];
-  /** The team's projects; the dialog shows a Project select only when this is non-empty. */
+  /** The team's projects; the dialog shows a Project chip only when this is non-empty. */
   projects?: NewIssueProject[];
+  /** Creates a project in the team and resolves to its id; the Project chip then offers it. */
+  onCreateProject?: (name: string) => Promise<string>;
+  /** Creates a label in the team and resolves to its id; the Labels chip then offers it. */
+  onCreateLabel?: (name: string) => Promise<string>;
   /**
    * The page's draft switch: when set, the dialog shows `Save to private draft` starting at this
    * value. Leave it out where there are no private drafts (the desktop today).
    */
   draftMode?: boolean;
-  /** A new logical id (UUIDv7); called twice per open (once for the operation, once for the issue); both stay the same across retries. */
+  /**
+   * A new logical id (UUIDv7); called twice per open and twice again after each create made with
+   * Create more on (once for the operation, once for the issue); both stay the same across retries.
+   */
   newId(): string;
+  /**
+   * Turns on images in the description (paste, drop and the attach button). Leave it out where
+   * there are no uploads: the attach button is then hidden.
+   */
+  imageUploads?: NewIssueImageUploads;
   /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
   error?: string | null;
-  /** Resolves when the issue (or the draft op) was saved; the dialog closes then. */
+  /** Resolves when the issue (or the draft op) was saved; the dialog closes or resets then. */
   onSubmit(values: NewIssueValues, asDraft: boolean): Promise<void>;
 };
+
+/** The device-wide memory of the Create more toggle. */
+export const CREATE_MORE_KEY = "rumik.newIssue.createMore";
+
+function readCreateMore(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CREATE_MORE_KEY) === "1";
+  } catch {
+    // Storage can throw (disabled cookies, a sandboxed frame): the toggle just starts off.
+    return false;
+  }
+}
+
+function writeCreateMore(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(CREATE_MORE_KEY, on ? "1" : "0");
+  } catch {
+    // Not remembered on this device; the toggle still works for this open.
+  }
+}
 
 /** The dialog mounts only while open, so ids are generated once per open and a double click reuses them. */
 export function NewIssueDialog(props: NewIssueDialogProps) {
@@ -80,20 +249,26 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
   );
 }
 
+const PRIORITIES = [0, 4, 3, 2, 1] as const;
+
 function NewIssueContent({
   onOpenChange,
   teamName,
+  teamKey,
   statuses,
   initialStatusId,
   labels,
   members,
   projects,
+  onCreateProject,
+  onCreateLabel,
   draftMode,
+  imageUploads,
   error,
   newId,
   onSubmit,
 }: NewIssueDialogProps) {
-  const [ids] = useState(() => ({ operationId: newId(), issueId: newId() }));
+  const [ids, setIds] = useState(() => ({ operationId: newId(), issueId: newId() }));
   const [title, setTitle] = useState("");
   const [statusId, setStatusId] = useState(initialStatusId);
   const [priority, setPriority] = useState<Priority>(0);
@@ -101,14 +276,59 @@ function NewIssueContent({
   const [projectId, setProjectId] = useState("");
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
+  const [createMore, setCreateMore] = useState(readCreateMore);
+  const [expanded, setExpanded] = useState(false);
+  const [description, setDescription] = useState<string | null>(null);
+  // The description names an uploaded image, and an upload is still running.
+  const [hasImage, setHasImage] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const descriptionRef = useRef<ComposerDescriptionHandle>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
   // State lags a render: two submits in the same tick would both read `busy` as false.
   const submitting = useRef(false);
 
+  const draftTooLong =
+    asDraft &&
+    description !== null &&
+    new TextEncoder().encode(description).length > MAX_DRAFT_DESCRIPTION_BYTES;
+
+  const offline = imageUploads?.offline === true;
+  // Images need a connection and a live create (a draft would outlive the upload's 24 hours).
+  const imagesUnavailable = offline
+    ? "You're offline. Images need a connection."
+    : asDraft
+      ? "Images can't be added to a private draft. Turn off Save to private draft first."
+      : null;
+  const images: DescriptionImages | undefined =
+    imageUploads === undefined
+      ? undefined
+      : {
+          unavailable: imagesUnavailable,
+          upload: (file, onProgress) => imageUploads.upload(file, ids.issueId, onProgress),
+          urls: undefined,
+          offline,
+          notify: setImageNotice,
+        };
+  // A notice about a state that no longer holds (back online, the draft switch off) goes away.
+  useEffect(() => {
+    if (imagesUnavailable === null) setImageNotice(null);
+  }, [imagesUnavailable]);
+
   const submit = async () => {
-    if (title.trim() === "" || submitting.current) return;
+    if (title.trim() === "" || draftTooLong || submitting.current || uploading) return;
+    if (hasImage && imagesUnavailable !== null) {
+      setImageNotice(
+        offline
+          ? "You're offline. Reconnect to create an issue with images."
+          : "A description with images can't go to a private draft.",
+      );
+      return;
+    }
     submitting.current = true;
     setBusy(true);
+    let saved = false;
     try {
       await onSubmit(
         {
@@ -119,23 +339,121 @@ function NewIssueContent({
           assigneeMemberId: assignee === "" ? null : assignee,
           labelIds,
           projectId: projectId === "" ? null : projectId,
+          descriptionJson: description,
         },
         asDraft,
       );
-      onOpenChange(false);
+      saved = true;
     } catch {
-      // The caller already showed the error; the dialog stays open for a retry.
+      // The caller already showed the error; the dialog stays open for a retry with the same ids.
     } finally {
       submitting.current = false;
       setBusy(false);
     }
+    if (!saved) return;
+    if (!createMore) {
+      onOpenChange(false);
+      return;
+    }
+    // A new issue needs new ids: reusing them would replay the create that just succeeded.
+    setIds({ operationId: newId(), issueId: newId() });
+    setTitle("");
+    setDescription(null);
+    setHasImage(false);
+    setUploading(false);
+    setImageNotice(null);
+    titleRef.current?.focus();
   };
 
+  // Cmd/Ctrl+Enter submits from any field, including a picker's search box. It is read in the
+  // capture phase, before the editor's own keymaps (task item, list item, code block) or a node
+  // view can take the event, and ends there so the editor never adds a line break for it.
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      void submit();
+    }
+  };
+
+  const statusOptions: ChipOption[] = statuses.map((status) => ({
+    value: status.id,
+    label: status.name,
+    ...(status.category === undefined
+      ? {}
+      : {
+          icon: (
+            <StatusGlyph
+              category={status.category}
+              label={status.name}
+              specReview={status.name === "Spec Review"}
+            />
+          ),
+        }),
+  }));
+  const priorityOptions: ChipOption[] = PRIORITIES.map((value) => ({
+    value: String(value),
+    label: priorityName(value),
+    icon: <PriorityIcon priority={value} />,
+  }));
+  const memberOptions: ChipOption[] = [
+    { value: "", label: "No assignee", icon: <Avatar name={null} /> },
+    ...members
+      .filter((member) => member.status === "active")
+      .map((member) => ({
+        value: member.memberId,
+        label: member.displayName,
+        icon: <Avatar name={member.displayName} />,
+      })),
+  ];
+  const projectOptions: ChipOption[] = [
+    { value: "", label: "No project" },
+    ...(projects ?? []).map((project) => ({ value: project.id, label: project.name })),
+  ];
+  const labelOptions: ChipOption[] = labels.map((label) => ({
+    value: label.id,
+    label: label.name,
+    ...(label.color === undefined
+      ? {}
+      : { icon: <span {...stylex.props(styles.dot)} style={{ backgroundColor: label.color }} /> }),
+  }));
+
   return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>New issue in {teamName}</DialogTitle>
-      </DialogHeader>
+    <DialogContent
+      showCloseButton={false}
+      style={[styles.content, expanded && styles.expanded]}
+      onKeyDownCapture={onKeyDownCapture}
+    >
+      <div {...stylex.props(styles.header)}>
+        <DialogTitle style={styles.crumbs}>
+          <span {...stylex.props(styles.teamKey)}>{teamKey ?? teamName}</span>
+          <ChevronRight aria-hidden size={14} {...stylex.props(styles.crumbIcon)} />
+          New issue
+        </DialogTitle>
+        <div {...stylex.props(styles.headerActions)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Expand"
+            aria-pressed={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </Button>
+          <DialogClose
+            render={
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Close">
+                <X size={15} />
+              </Button>
+            }
+          />
+        </div>
+      </div>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -143,128 +461,176 @@ function NewIssueContent({
         }}
         {...stylex.props(styles.form)}
       >
-        <Field>
-          <FieldLabel htmlFor="new-issue-title">Title</FieldLabel>
-          <Input
-            id="new-issue-title"
+        <div {...stylex.props(styles.fields)}>
+          <input
+            ref={titleRef}
+            aria-label="Title"
             autoFocus
+            placeholder="Issue title"
             value={title}
             maxLength={500}
             onChange={(event) => setTitle(event.target.value)}
+            {...stylex.props(styles.title)}
           />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="new-issue-status">Status</FieldLabel>
-          <NativeSelect
-            id="new-issue-status"
+          <div
+            data-slot="new-issue-description"
+            {...stylex.props(styles.descriptionSlot, expanded && styles.expandedSlot)}
+          >
+            {/* A new key per issue: Create more starts the next one with an empty editor. */}
+            <ComposerDescriptionEditor
+              key={ids.issueId}
+              handleRef={descriptionRef}
+              {...(images === undefined ? {} : { images })}
+              onUploadingChange={setUploading}
+              onChange={(content, withImage) => {
+                setDescription(content === null ? null : JSON.stringify(content));
+                setHasImage(withImage);
+              }}
+            />
+          </div>
+        </div>
+        <div role="group" aria-label="Issue properties" {...stylex.props(styles.chips)}>
+          <ChipPicker
+            label="Status"
+            options={statusOptions}
             value={statusId}
-            onChange={(event) => setStatusId(event.target.value)}
-          >
-            {statuses.map((status) => (
-              <option key={status.id} value={status.id}>
-                {status.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="new-issue-priority">Priority</FieldLabel>
-          <NativeSelect
-            id="new-issue-priority"
-            value={priority}
-            onChange={(event) => setPriority(Number(event.target.value) as Priority)}
-          >
-            {([0, 1, 2, 3, 4] as const).map((value) => (
-              <option key={value} value={value}>
-                {priorityName(value)}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="new-issue-assignee">Assignee</FieldLabel>
-          <NativeSelect
-            id="new-issue-assignee"
+            onChange={setStatusId}
+            searchPlaceholder="Change status…"
+          />
+          <ChipPicker
+            label="Priority"
+            options={priorityOptions}
+            value={String(priority)}
+            onChange={(value) => setPriority(Number(value) as Priority)}
+            searchPlaceholder="Set priority…"
+          />
+          <ChipPicker
+            label="Assignee"
+            options={memberOptions}
             value={assignee}
-            onChange={(event) => setAssignee(event.target.value)}
-          >
-            <option value="">Unassigned</option>
-            {members
-              .filter((member) => member.status === "active")
-              .map((member) => (
-                <option key={member.memberId} value={member.memberId}>
-                  {member.displayName}
-                </option>
-              ))}
-          </NativeSelect>
-        </Field>
-        {projects !== undefined && projects.length > 0 ? (
-          <Field>
-            <FieldLabel htmlFor="new-issue-project">Project</FieldLabel>
-            <NativeSelect
-              id="new-issue-project"
+            onChange={setAssignee}
+            searchPlaceholder="Assign to…"
+          />
+          {(projects !== undefined && projects.length > 0) || onCreateProject !== undefined ? (
+            <ChipPicker
+              label="Project"
+              options={projectOptions}
               value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
+              onChange={setProjectId}
+              searchPlaceholder="Add to project…"
+              onCreate={onCreateProject}
+              createLabel={(name) => `+ Create project "${name}"`}
+            />
+          ) : null}
+          {labels.length > 0 || onCreateLabel !== undefined ? (
+            <ChipPicker
+              multiple
+              label="Labels"
+              emptyText="Labels"
+              options={labelOptions}
+              value={labelIds}
+              onChange={setLabelIds}
+              searchPlaceholder="Add labels…"
+              onCreate={onCreateLabel}
+              createLabel={(name) => `+ Create label "${name}"`}
+            />
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="More options"
+                  {...stylex.props(styles.overflow)}
+                />
+              }
             >
-              <option value="">No project</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
+              <Ellipsis size={14} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => setExpanded((value) => !value)}>
+                {expanded ? "Collapse" : "Expand"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setStatusId(initialStatusId);
+                  setPriority(0);
+                  setAssignee("");
+                  setProjectId("");
+                  setLabelIds([]);
+                }}
+              >
+                Reset properties
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {imageNotice !== null ? (
+          <p role="status" {...stylex.props(styles.error)}>
+            {imageNotice}
+          </p>
         ) : null}
-        {labels.length > 0 ? (
-          <Field>
-            <FieldLabel>Labels</FieldLabel>
-            <div {...stylex.props(styles.chips)}>
-              {labels.map((label) => {
-                const on = labelIds.includes(label.id);
-                return (
-                  <button
-                    key={label.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() =>
-                      setLabelIds(
-                        on ? labelIds.filter((id) => id !== label.id) : [...labelIds, label.id],
-                      )
-                    }
-                    {...stylex.props(styles.chip, on && styles.chipOn)}
-                  >
-                    {label.name}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-        ) : null}
-        {error ? (
+        {draftTooLong ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            This description is too long for a private draft (64 KB). Shorten it, or turn off Save
+            to private draft to create the issue now.
+          </p>
+        ) : error ? (
           <p role="alert" {...stylex.props(styles.error)}>
             {error}
           </p>
         ) : null}
-        {draftMode === undefined ? null : (
-          <label {...stylex.props(styles.switchRow)}>
+        <div {...stylex.props(styles.footer)}>
+          <div {...stylex.props(styles.footerStart)}>
+            {imageUploads === undefined ? null : (
+              <AttachFileButton
+                refusal={imagesUnavailable}
+                onRefused={setImageNotice}
+                onFiles={(files) => descriptionRef.current?.attach(files)}
+              />
+            )}
+            {draftMode === undefined ? null : (
+              <label {...stylex.props(styles.toggle)}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={asDraft}
+                  disabled={hasImage || uploading}
+                  title={
+                    hasImage ? "A description with images can't go to a private draft." : undefined
+                  }
+                  onChange={(event) => setAsDraft(event.target.checked)}
+                  {...stylex.props(styles.switchInput)}
+                />
+                Save to private draft
+              </label>
+            )}
+          </div>
+          <label {...stylex.props(styles.toggle)}>
             <input
               type="checkbox"
               role="switch"
-              checked={asDraft}
-              onChange={(event) => setAsDraft(event.target.checked)}
+              checked={createMore}
+              onChange={(event) => {
+                setCreateMore(event.target.checked);
+                writeCreateMore(event.target.checked);
+              }}
+              {...stylex.props(styles.switchInput)}
             />
-            Save to private draft
+            Create more
           </label>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy || title.trim() === ""}>
+          <Button type="submit" disabled={busy || uploading || title.trim() === "" || draftTooLong}>
             {asDraft ? "Add to draft" : "Create issue"}
+            <span aria-hidden {...stylex.props(styles.submitKeys)}>
+              <Keys keys={[isMac() ? "⌘" : "Ctrl", "↵"]} />
+            </span>
           </Button>
-        </DialogFooter>
+        </div>
       </form>
     </DialogContent>
   );
+}
+
+function isMac(): boolean {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 }

@@ -56,6 +56,23 @@ function fakeDeepLinks() {
   return { source, emit: (url: string) => act(() => handler?.(url)) };
 }
 
+/** Stands in for the sign-in screen's pasted-link field. */
+function PasteProbe() {
+  const servers = useServers();
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const field = event.currentTarget.elements.namedItem("link") as HTMLInputElement;
+        void servers?.completeSignInFromLink(field.value);
+      }}
+    >
+      <input name="link" aria-label="pasted link" />
+      <button type="submit">finish from link</button>
+    </form>
+  );
+}
+
 /** The pieces `ServerSessionProvider` shows for the active server. */
 function Probe() {
   const servers = useServers();
@@ -75,6 +92,7 @@ function Probe() {
       <button type="button" onClick={() => void servers?.startGoogleSignIn()}>
         start google
       </button>
+      <PasteProbe />
     </>
   );
 }
@@ -114,6 +132,7 @@ function setup(profiles: ServerProfile[] = [personal, company]) {
   });
   const links = fakeDeepLinks();
   const openExternal = vi.fn(async (_url: string) => undefined);
+  const startLoopback = vi.fn(async (_state: string) => 50123);
   const pending = createPendingOAuthStore();
   const fetchImpl = vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>
@@ -128,6 +147,7 @@ function setup(profiles: ServerProfile[] = [personal, company]) {
       manager={manager}
       pending={pending}
       openExternal={openExternal}
+      startLoopback={startLoopback}
       deepLinkSource={links.source}
       fetchImpl={fetchImpl as unknown as typeof fetch}
     >
@@ -251,6 +271,8 @@ describe("browser sign-in callback", () => {
     await waitFor(() => expect(openExternal).toHaveBeenCalledTimes(1));
     const callbackUrl = new URL(social.mock.calls[0]![0].callbackURL);
     expect(callbackUrl.searchParams.get("profile")).toBe("personal");
+    // The bridge returns the browser to this window's own loopback listener.
+    expect(callbackUrl.searchParams.get("port")).toBe("50123");
     const state = callbackUrl.searchParams.get("state")!;
 
     await links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${state}`);
@@ -282,6 +304,53 @@ describe("browser sign-in callback", () => {
     await links.emit(`rumik://auth/callback?profile=personal&ott=o&state=${state}`);
 
     await waitFor(() => expect(screen.getByTestId("active")).toHaveTextContent("personal"));
+  });
+});
+
+describe("browser sign-in from a pasted link", () => {
+  const paste = async (user: ReturnType<typeof userEvent.setup>, link: string) => {
+    await user.type(screen.getByRole("textbox", { name: "pasted link" }), link);
+    await user.click(screen.getByRole("button", { name: "finish from link" }));
+  };
+
+  it("completes a sign-in this window started, like a delivered link, and only once", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl, social, persistence } = setup();
+    await screen.findByTestId("active");
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(social).toHaveBeenCalled());
+    const state = new URL(social.mock.calls[0]![0].callbackURL).searchParams.get("state")!;
+
+    // Copied with the surrounding blanks a selection often carries.
+    await paste(user, `  rumik://auth/callback?profile=personal&state=${state}&ott=good-ott `);
+
+    await waitFor(() => expect(screen.getByTestId("signal")).toHaveTextContent("1"));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(persistence.entries.get("personal")).toContain("session_token");
+
+    await user.clear(screen.getByRole("textbox", { name: "pasted link" }));
+    await paste(user, `rumik://auth/callback?profile=personal&state=${state}&ott=good-ott`);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a pasted link this window did not start, without contacting the server", async () => {
+    const user = userEvent.setup();
+    const { fetchImpl, persistence } = setup();
+    await screen.findByTestId("active");
+    await paste(user, "rumik://auth/callback?profile=personal&state=attacker&ott=stolen");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(persistence.entries.size).toBe(0);
+  });
+
+  it("does not treat a pasted invite as a sign-in", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByTestId("active");
+    await paste(user, "rumik://join?server=https%3A%2F%2Facme-new.convex.site&token=invite-abc");
+    expect(await screen.findByRole("alert")).toHaveTextContent("That is not a sign-in link");
+    expect(screen.queryByText("acme-new.convex.site")).not.toBeInTheDocument();
   });
 });
 

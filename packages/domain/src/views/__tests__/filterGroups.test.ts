@@ -45,6 +45,26 @@ describe("filter groups", () => {
     expect(labels?.options.map((o) => o.value)).toContain("gone");
   });
 
+  it("passes each status's category and each label's color on as glyph hints", () => {
+    const groups = filterGroupsOf(
+      { v: 1 },
+      {
+        ...options,
+        statuses: [{ id: "s1", name: "Todo", category: "unstarted" }],
+        labels: [{ id: "l1", name: "bug", color: "#ff0000" }],
+      },
+    );
+    expect(groups.find((group) => group.field === "statusIds")?.options[0]).toEqual({
+      value: "s1",
+      label: "Todo",
+      category: "unstarted",
+    });
+    expect(groups.find((group) => group.field === "labels")?.options[0]?.color).toBe("#ff0000");
+    expect(
+      groups.find((group) => group.field === "statusCategory")?.options.map((o) => o.category),
+    ).toEqual(["backlog", "unstarted", "started", "review", "completed", "canceled"]);
+  });
+
   it("writes priorities as numbers and removes a field that is emptied", () => {
     const next = applyFilterGroup({ v: 1, teams: ["T"] }, "priority", ["1", "3"]);
     expect(next).toEqual({ v: 1, teams: ["T"], priority: [1, 3] });

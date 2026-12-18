@@ -124,9 +124,31 @@ describe("docs tab titles", () => {
     expect(tabTitle({ kind: "docs", docId: "d1", tab: "editor" }, withDocs)).toBe("Handbook");
     expect(tabTitle({ kind: "docs", docId: null, tab: "table" }, withDocs)).toBe("Knowledge bank");
   });
-  it("falls back to Docs for no doc, an untitled doc or a doc that is not on this device", () => {
+  it("calls a doc with no title Untitled, as the editor does", () => {
+    expect(tabTitle({ kind: "docs", docId: "d2", tab: "editor" }, withDocs)).toBe("Untitled");
+  });
+  it("falls back to Docs for no doc or a doc that is not on this device", () => {
     expect(tabTitle({ kind: "docs", docId: null, tab: "editor" }, withDocs)).toBe("Docs");
-    expect(tabTitle({ kind: "docs", docId: "d2", tab: "editor" }, withDocs)).toBe("Docs");
     expect(tabTitle({ kind: "docs", docId: "gone", tab: "editor" }, rows)).toBe("Docs");
+  });
+});
+
+describe("tabTitle of the directory pages", () => {
+  it("names the Workspace page", () => {
+    expect(tabTitle({ kind: "workspace" }, rows)).toBe("Workspace");
+  });
+
+  it("names a team's overview apart from its issues", () => {
+    expect(tabTitle({ kind: "team", teamId: "t1" }, rows)).toBe("Engineering · Overview");
+  });
+
+  it("does not need the team's scope: the roster is in the workspace scope", () => {
+    expect(tabTitle({ kind: "team", teamId: "t1" }, { ...rows, warm: new Set(["ws"]) })).toBe(
+      "Engineering · Overview",
+    );
+  });
+
+  it("reads Unavailable for a team that is gone", () => {
+    expect(tabTitle({ kind: "team", teamId: "gone" }, rows)).toBe("Unavailable");
   });
 });

@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   "ALREADY_MEMBER",
   "TRIAL_LIMIT_REACHED",
   "RATE_LIMITED",
+  "QUOTA_EXCEEDED",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -34,6 +35,8 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   TRIAL_LIMIT_REACHED:
     "This workspace reached a Rumik Cloud Early Access limit. Contact us for higher limits.",
   RATE_LIMITED: "Too many requests. Wait a moment and try again.",
+  QUOTA_EXCEEDED:
+    "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume.",
 };
 
 /**
@@ -44,6 +47,12 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   CONFLICT: {
     slug: "This URL is already in use.",
     key: "That team key is already in use.",
+    githubApp: "A GitHub App is already set up on this deployment.",
+    githubInstallation: "This GitHub installation is already connected to another workspace.",
+    githubWorkspaceInstallation:
+      "This workspace already has a GitHub installation. Disconnect it first.",
+    githubAccount: "This GitHub account is already linked to another member.",
+    githubRepo: "This repository is already linked to the team.",
   },
 };
 
@@ -171,4 +180,24 @@ export function errorMessage(error: unknown): string {
   const data = errorData(error);
   if (data === null) return FALLBACK_COPY;
   return errorCopy(data.code, data.message, data.field, data.resource, data.limit);
+}
+
+/**
+ * The copy for a failed image upload. An upload refusal (`attachments.finalize`: too large, not an
+ * image, a full issue) is a `VALIDATION` error carrying a `reason`, and its own message says which; a
+ * workspace out of storage is `QUOTA_EXCEEDED` with `reason: "storage"` and names its limit;
+ * an `ImageUploadError` (the client's own check, a failed POST) already has copy fit to show.
+ * Any other error (a network failure, a server fault) is shown as the generic copy, never raw.
+ */
+export function uploadErrorMessage(error: unknown): string {
+  const data = errorData(error);
+  if (data === null) {
+    return error instanceof Error && error.name === "ImageUploadError"
+      ? error.message
+      : FALLBACK_COPY;
+  }
+  // A refusal that carries a `reason` states its own limit: a size, a count, or the plan's storage.
+  const ownMessage =
+    data.reason !== undefined && (data.code === "VALIDATION" || data.code === "QUOTA_EXCEEDED");
+  return ownMessage ? data.message : errorCopy(data.code, data.message);
 }

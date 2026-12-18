@@ -17,6 +17,7 @@
     "@rumik/markdown": "workspace:*",
     "@tiptap/core": "catalog:",
     "@tiptap/pm": "catalog:",
+    "aws4fetch": "1.0.20",
     "better-auth": "catalog:",
     "convex": "catalog:",
     "convex-helpers": "catalog:",
@@ -24,8 +25,10 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
+    "@rumik/agent-sdk": "workspace:*",
     "@rumik/application": "workspace:*",
     "@rumik/config": "workspace:*",
+    "@rumik/sync-react": "workspace:*",
     "convex-test": "0.0.76",
     "typescript": "catalog:",
     "vitest": "catalog:"

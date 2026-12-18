@@ -2,7 +2,7 @@
  * `bun run env:check`: fails when an app's committed `src/env.generated.ts` no longer matches its
  * `.env.schema`.
  *
- * For every `apps/<name>` that has a `.env.schema`, it runs that app's `env:generate` script
+ * For every `apps/<name>` and `ee/<name>` that has a `.env.schema`, it runs that app's `env:generate` script
  * (`varlock codegen`) and compares the result with the file on disk. `varlock codegen` reads the
  * schema only, never the values, so this needs no dotenv file and no secret: it is safe in
  * `bun run verify` on a fresh clone. A stale file is put back as it was (a missing one stays generated), so the check does not dirty
@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const GENERATED_FILE = "src/env.generated.ts";
+const SCHEMA_FILE = ".env.schema";
 
 export type RunResult = { exitCode: number; stdout: string; stderr: string };
 export type Runner = (cmd: string[], cwd: string) => RunResult;
@@ -25,14 +26,22 @@ export type CheckOptions = {
   log: (line: string) => void;
 };
 
-/** The `apps/<name>` folders that declare a `.env.schema`, sorted. */
+/** Folders whose children may declare a schema: the MIT apps and the commercial workers. */
+export const SCHEMA_GROUPS = ["apps", "ee"] as const;
+
+/** The `apps/<name>` and `ee/<name>` folders that declare a schema, as relative paths, sorted. */
 export function findSchemaApps(repoRoot: string): string[] {
-  const appsDir = join(repoRoot, "apps");
-  if (!existsSync(appsDir)) return [];
-  return readdirSync(appsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(appsDir, entry.name, ".env.schema")))
-    .map((entry) => entry.name)
-    .sort();
+  const found: string[] = [];
+  for (const group of SCHEMA_GROUPS) {
+    const groupDir = join(repoRoot, group);
+    if (!existsSync(groupDir)) continue;
+    for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && existsSync(join(groupDir, entry.name, SCHEMA_FILE))) {
+        found.push(`${group}/${entry.name}`);
+      }
+    }
+  }
+  return found.sort();
 }
 
 /** Returns the process exit code: 0 when every generated file is current and tracked. */
@@ -46,9 +55,9 @@ export function check(options: CheckOptions): number {
 
   const problems: string[] = [];
   for (const app of apps) {
-    const appDir = join(repoRoot, "apps", app);
+    const appDir = join(repoRoot, app);
     const file = join(appDir, GENERATED_FILE);
-    const relative = `apps/${app}/${GENERATED_FILE}`;
+    const relative = `${app}/${GENERATED_FILE}`;
     const before = existsSync(file) ? readFileSync(file, "utf8") : null;
 
     const result = run(["bun", "run", "env:generate"], appDir);

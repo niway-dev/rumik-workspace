@@ -5,7 +5,8 @@
 > (with the desktop SQLite replica), Layer 8a (the agents server, see
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
 > Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
-> shipped too; Layers 5 and 6, 8b and 9b remain planned.
+> shipped too; Layer 9b (the GitHub App, see [github-integration](features/github-integration.md)) is
+> shipped; Layer 8b (the typed `@rumik/agent-sdk` client, the `rumik` CLI and the `@rumik/mcp` server, see [cli](features/cli.md) and [mcp](features/mcp.md)) is built, and publishing a changeset that holds a document edit is too; Layers 5 and 6 remain planned.
 
 ## Invariants
 
@@ -20,11 +21,11 @@ Rules that hold on this branch today.
   letting `infra-*` call use cases. _Reopen when:_ never (it keeps the sync engine and use cases
   shared by the web app, the desktop app and any future adapter).
 - **An MIT core, with commercial services outside it:** the open-source core (`packages/*`,
-  `apps/*` and the Convex functions; a CLI and an MCP server will join it, neither exists yet) is MIT. Commercial services (managed cloud, managed
+  `apps/*` and the Convex functions; the `@rumik/agent-sdk` client is part of it; the `rumik` CLI and the `@rumik/mcp` server are part of it) is MIT. Commercial services (managed cloud, managed
   BYOC, an optional enterprise pack in `ee/` or a separate repository) stay outside the core, and
   MIT code never imports commercial code. Convex's self-hosted backend has its own license
   (FSL-1.1-Apache-2.0), which the core does not change. _Enforced by:_ `LICENSE` and the `license`
-  field of `package.json` (the boundary itself is a rule for reviewers; no `ee/` exists yet).
+  field of `package.json`, and `scripts/check-mit-boundary.ts` (run by `bun run verify` through `test:scripts`), which fails when a source file or `package.json` under `packages/` or `apps/` reaches `ee/`. The first commercial service is `ee/metering-worker` (the Convex Log Streams ingestion Worker).
   _Rejected:_ a source-available or copyleft core, which would block forks and sponsors. _Reopen
   when:_ never for the core; the commercial pack's license is open.
 - **No mandatory Niway service:** the core runs on a self-hosted or customer-owned Convex
@@ -65,8 +66,16 @@ Rules that hold on this branch today.
   and `requireMemberActor` through `model/access.ts`), `convex/lib/functionClasses.ts` with
   `tests/functionClasses.test.ts` (every public and `model/*` function is classified, and each
   governance one refuses an agent first), and `tests/agentRoutes.test.ts` (every `http.getRoutes()`
-  entry is a Better Auth route or an `AGENT_ROUTES` entry that calls only `content` functions).
-  _Not built yet:_ layer 8b (the CLI and MCP server) and the playbook and skill approval gates the
+  entry is a Better Auth route, an `AGENT_ROUTES` entry that calls only `content` functions, the
+  one `FILE_ROUTES` entry, `GET /files/v1/*`, which verifies an HMAC-signed URL before it reads
+  `attachments` and file storage and never calls `ctx.auth`, or a `GITHUB_ROUTES` entry: the webhook
+  GitHub calls, authenticated by its HMAC signature and never by a key, so it carries no `Access` and
+  writes only the `externalEvents` inbox, and the two setup callbacks
+  (`/integrations/github/manifest/callback` and `/integrations/github/oauth/callback`),
+  authenticated by a single-use 15-minute `state` that only holds a hash, which verify GitHub's
+  answer and park it on that state: only the guarded, member-only `github:confirmFlow` of the user
+  the state was minted for commits anything).
+  _Not built yet:_ the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
 
@@ -79,7 +88,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round
   trip and file-edit classifier (layer 1) and the desktop file mirror (layer 7.6, `syncMirror`).
-  _Not built yet:_ layer 8b (CLI and MCP, and `rumik docs checkout`). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
+  _Built:_ the SDK both call (`@rumik/agent-sdk`), the `rumik` CLI with `docs checkout` and the `@rumik/mcp` server (see [cli](features/cli.md) and [mcp](features/mcp.md)). _Rejected:_ a cloud-only context silo. _Reopen when:_ never.
 - **Stable logical IDs:** every entity (workspace, member, team, project, issue, doc, view,
   sprint, changeset) has a portable UUIDv7 independent of Convex's `_id`, and every operation
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
@@ -91,11 +100,12 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   syncs across their devices and agents, and is visible to nobody else until an explicit publish
   passes server revalidation. _Enforced by:_ `convex/lib/policy.ts` (user scope) and
   `convex/model/changesets.ts` (publish re-check) for issue changesets, and `publishDoc` for a doc
-  draft (it deletes the draft-era revisions and comments). _Not built yet:_ publishing a changeset
-  that holds a doc operation. _Rejected:_ device-local drafts, and auto-publishing agent changes.
+  draft (it deletes the draft-era revisions and comments). _Also enforced:_ a changeset that holds a doc `update` op
+  publishes through the same merge as `docs.update` (`applyDocOp`). _Rejected:_ device-local drafts, and auto-publishing agent changes.
   _Reopen when:_ shared draft rooms are needed (`reviewerIds` stays deferred).
 - **Metering without write amplification:** usage per tenant and actor comes from Convex Log
   Streams plus a compact correlation tag, reconciled against the provider invoice, never from a
-  counter write per read. _Not built yet:_ no layer of the design covers it; the plan is in
-  [usage metering](09-usage-metering.md). _Rejected:_ a counter row per query. _Reopen when:_ Convex
+  counter write per read. _Built:_ correlation tags and the ingestion, reconciliation and read API of
+  `ee/metering-worker`, plus the opt-in degradation ladder ([usage and quotas](features/usage-and-quotas.md));
+  no live Convex Pro spike result is recorded in the repository. The plan is in [usage metering](09-usage-metering.md). _Rejected:_ a counter row per query. _Reopen when:_ Convex
   ships native per-tenant attribution, or Log Stream egress exceeds 2% of a tenant's Convex spend.

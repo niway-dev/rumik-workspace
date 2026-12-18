@@ -168,23 +168,57 @@ describe("AC8 over HTTP", () => {
     expect(json.error.code).toBe("UNAUTHENTICATED");
   });
 
-  it("maps a failed argument validation to 400 VALIDATION without detail", async () => {
+  it("maps a failed argument validation to 400 VALIDATION that names the argument and why", async () => {
     const x = await setup();
-    const { status, json } = await call(x.t, "leases.release", x.agent.key, {
+    const extra = await call(x.t, "leases.release", x.agent.key, {
       key: x.issueKey,
       operationId: newLogicalId(),
       leaseToken: TOKEN,
       unexpected: true,
     });
-    expect(status).toBe(400);
-    expect(json.error.code).toBe("VALIDATION");
-    expect(JSON.stringify(json)).not.toContain("unexpected");
+    expect(extra.status).toBe(400);
+    expect(extra.json.error).toEqual({
+      code: "VALIDATION",
+      message: 'Unknown argument "unexpected".',
+      data: { reason: "unknown_field", field: "unexpected" },
+    });
     const wrongType = await call(x.t, "leases.release", x.agent.key, {
       key: 12,
       operationId: newLogicalId(),
       leaseToken: TOKEN,
     });
     expect(wrongType.status).toBe(400);
+    expect(wrongType.json.error.code).toBe("VALIDATION");
+    expect(wrongType.json.error.data.reason).toBe("wrong_type");
+    expect(wrongType.json.error.message).toContain("string");
+    const missing = await call(x.t, "leases.release", x.agent.key, { key: x.issueKey });
+    expect(missing.status).toBe(400);
+    expect(missing.json.error).toMatchObject({
+      message: 'Missing required argument "operationId".',
+      data: { reason: "missing_field", field: "operationId" },
+    });
+  });
+
+  it("never leaks the value, the key hash, the source or the lease token hash in a validation error", async () => {
+    const x = await setup();
+    const secretValue = "super-secret-value-123";
+    // A route with no lease argument: the action's `leaseTokenHash` is an unknown argument there.
+    const lease = await call(x.t, "issues.get", x.agent.key, {
+      key: x.issueKey,
+      leaseToken: TOKEN,
+    });
+    expect(lease.status).toBe(400);
+    expect(lease.json.error.data).toEqual({ reason: "unknown_field", field: "leaseToken" });
+    const wrong = await call(x.t, "issues.get", x.agent.key, { key: { nested: secretValue } });
+    expect(wrong.status).toBe(400);
+    for (const text of [JSON.stringify(lease.json), JSON.stringify(wrong.json)]) {
+      expect(text).not.toContain(secretValue);
+      expect(text).not.toContain(x.agent.keyHash);
+      expect(text).not.toContain(await hashToken(TOKEN));
+      expect(text).not.toContain("leaseTokenHash");
+      expect(text).not.toContain("keyHash");
+      expect(text).not.toContain("Validator");
+    }
   });
 
   it("maps application errors: 404 unknown issue, 400 bad operationId, 409 no lease held", async () => {

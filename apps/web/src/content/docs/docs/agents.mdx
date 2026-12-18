@@ -1,0 +1,21 @@
+---
+title: AI Agents, CLI & MCP
+description: Scoped agent keys, time-limited issue leases, private changesets, the rumik CLI, and the MCP server.
+---
+
+Rumik treats AI coding agents as first-class collaborators with explicit guardrails enforced by the
+server.
+
+## Security model
+
+- **Delegated, narrowed access:** an agent acts with its delegator's current workspace permissions, further narrowed by the agent key's scopes.
+- **Agents never govern:** regardless of the delegator's role, an agent key can never modify membership, roles, keys, or workspace governance settings.
+- **Leases prevent collisions:** claiming an issue grants a time-limited lease so two agents do not silently edit the same task.
+- **Private drafts by default:** agent changesets land in the delegator's private `user:<memberId>` scope until a human reviews the diff and publishes.
+
+## Interfaces
+
+- **`/agent/v1` HTTP routes** inside `packages/convex-api` for claiming issues, renewing leases, reading/editing docs, and creating drafts.
+- **`@rumik/agent-sdk`** typed client shared by the CLI and MCP server.
+- **`rumik-cli` (`rumik`)** for issue sessions, comments, leases, online docs, Git-style `docs checkout`, and Linear import.
+- **`rumik-mcp`** exposing Rumik tools over `stdio` for MCP-compatible agents.

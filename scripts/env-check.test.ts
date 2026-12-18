@@ -10,8 +10,11 @@ let lines: string[];
 
 const log = (line: string) => lines.push(line);
 
-function makeApp(name: string, opts: { schema?: boolean; generated?: string } = {}) {
-  const dir = join(root, "apps", name);
+function makeApp(
+  name: string,
+  opts: { schema?: boolean; generated?: string; group?: "apps" | "ee" } = {},
+) {
+  const dir = join(root, opts.group ?? "apps", name);
   mkdirSync(join(dir, "src"), { recursive: true });
   if (opts.schema !== false) writeFileSync(join(dir, ".env.schema"), "# schema\n");
   if (opts.generated !== undefined) writeFileSync(join(dir, GENERATED_FILE), opts.generated);
@@ -40,7 +43,14 @@ describe("findSchemaApps", () => {
     makeApp("web-b");
     makeApp("mobile", { schema: false });
     makeApp("server-a");
-    expect(findSchemaApps(root)).toEqual(["server-a", "web-b"]);
+    expect(findSchemaApps(root)).toEqual(["apps/server-a", "apps/web-b"]);
+  });
+
+  test("also lists commercial workers under ee/", () => {
+    makeApp("web-b");
+    makeApp("metering-worker", { group: "ee" });
+    makeApp("docs-only", { group: "ee", schema: false });
+    expect(findSchemaApps(root)).toEqual(["apps/web-b", "ee/metering-worker"]);
   });
 
   test("returns nothing without an apps folder", () => {
@@ -59,14 +69,14 @@ describe("check", () => {
     const code = check({ repoRoot: root, run: generating("new\n"), isTracked: () => true, log });
     expect(code).toBe(1);
     expect(readFileSync(join(dir, GENERATED_FILE), "utf8")).toBe("old\n");
-    expect(lines.join("\n")).toContain("server-a: src/env.generated.ts is stale");
+    expect(lines.join("\n")).toContain("apps/server-a: src/env.generated.ts is stale");
   });
 
   test("fails when the generated file is missing and leaves the regenerated file in place", () => {
     const dir = makeApp("server-a");
     const code = check({ repoRoot: root, run: generating("new\n"), isTracked: () => true, log });
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("server-a: src/env.generated.ts is missing");
+    expect(lines.join("\n")).toContain("apps/server-a: src/env.generated.ts is missing");
     expect(readFileSync(join(dir, GENERATED_FILE), "utf8")).toBe("new\n");
   });
 
@@ -81,7 +91,14 @@ describe("check", () => {
     makeApp("server-a", { generated: "v1\n" });
     const code = check({ repoRoot: root, run: generating("", 1), isTracked: () => true, log });
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("server-a: env:generate failed");
+    expect(lines.join("\n")).toContain("apps/server-a: env:generate failed");
+  });
+
+  test("checks and names an ee/ worker like an app", () => {
+    makeApp("metering-worker", { group: "ee", generated: "old\n" });
+    const code = check({ repoRoot: root, run: generating("new\n"), isTracked: () => true, log });
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain("ee/metering-worker: src/env.generated.ts is stale");
   });
 
   test("passes with nothing to check", () => {

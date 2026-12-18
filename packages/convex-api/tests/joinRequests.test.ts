@@ -106,7 +106,7 @@ describe("join requests", () => {
     expect(after!.accessVersion).toBe(before!.accessVersion + 1);
     expect(after!.rev).toBe(before!.rev + 1);
     const [row] = await teamRows(t, s.teamB, s.alice.memberId);
-    expect(row).toMatchObject({ role: "member", scopeKey: `team:${s.teamB}` });
+    expect(row).toMatchObject({ role: "member", scopeKey: "ws" });
     expect(await opCount(t)).toBe(opsBefore + 2);
 
     const decided = await alice.query(api.joinRequests.listMyJoinRequests, w);
@@ -351,7 +351,7 @@ describe("join requests", () => {
       kind: "update",
       rootId: archived.id,
       rootRev: archived.rev + 1,
-      scopeKey: `team:${s.teamB}`,
+      scopeKey: "ws",
       patch: { archivedAt: null, role: "member" },
     });
     const memberOp = fresh.find((op) => op.rootKind === "member")!;

@@ -1,0 +1,213 @@
+name: Publish CLI & MCP to npm
+
+# Maintains independent release-please draft PRs for `rumik-cli` (`packages/cli`) and
+# `rumik-mcp` (`packages/mcp`) on every push to `main`, and publishes whichever package(s)
+# were released directly from this workflow using npm OIDC Trusted Publishing (`id-token: write`).
+#
+# Why release-please and publish live in this workflow:
+# - Uses `separate-pull-requests: true` with `release-please-cli-config.json` so release PR
+#   branches (`release-please--branches--main--components--rumik-{cli,mcp}`) never collide with
+#   the root web/Convex release PR (`release-please--branches--main` in `release.yml`).
+# - Keeping `npm publish` directly inside `publish-npm.yml` matches the entry-point workflow
+#   filename registered in npmjs.com Trusted Publisher for both `rumik-cli` and `rumik-mcp`.
+#
+# Triggers:
+# - `push` to `main`: runs release-please; if a release PR was merged, verifies and publishes.
+# - Manual `workflow_dispatch`: defaults to `dry_run: true` for safe rehearsal.
+#
+# Authentication:
+# - Preferred: npm Trusted Publishing (OIDC) via `id-token: write` (configure `niway-dev`,
+#   `rumik-workspace`, `publish-npm.yml` on both `rumik-cli` and `rumik-mcp` in npmjs.com).
+# - Fallback: optional repository secret `NPM_TOKEN`. When unset, no `_authToken` is written
+#   to `.npmrc` so npm 11+ uses OIDC cleanly.
+#
+# Tier: release (docs/features/ci-and-release.md, docs/features/cli.md, docs/features/mcp.md).
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package(s) to check/publish"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - rumik-cli
+          - rumik-mcp
+      dist_tag:
+        description: "npm dist-tag (e.g. latest, beta, next)"
+        required: true
+        default: "latest"
+        type: string
+      dry_run:
+        description: "Run npm publish --dry-run without uploading to npm"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR and tag (rumik-cli & rumik-mcp)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      cli_released: ${{ steps.release.outputs['packages/cli--release_created'] }}
+      cli_version: ${{ steps.release.outputs['packages/cli--version'] }}
+      mcp_released: ${{ steps.release.outputs['packages/mcp--release_created'] }}
+      mcp_version: ${{ steps.release.outputs['packages/mcp--version'] }}
+    steps:
+      - name: Run release-please for npm packages
+        id: release
+        uses: googleapis/release-please-action@v4.4.1
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-cli-config.json
+          manifest-file: .release-please-cli-manifest.json
+
+  publish:
+    name: Verify, pack and publish rumik-cli & rumik-mcp
+    needs: release-please
+    if: >-
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          needs.release-please.result == 'success' &&
+          (
+            needs.release-please.outputs.cli_released == 'true' ||
+            needs.release-please.outputs.mcp_released == 'true'
+          )
+        )
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Ensure npm supports OIDC Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run full verification suite
+        run: bun run verify
+
+      - name: Pack and smoke-test isolated Node tarballs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+          CLI_RELEASED: ${{ needs.release-please.outputs.cli_released }}
+          CLI_VERSION: ${{ needs.release-please.outputs.cli_version }}
+          MCP_RELEASED: ${{ needs.release-please.outputs.mcp_released }}
+          MCP_VERSION: ${{ needs.release-please.outputs.mcp_version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_PACKAGE" = "both" ]; then
+              bun scripts/check-npm-pack.ts
+            else
+              bun scripts/check-npm-pack.ts --package "$INPUT_PACKAGE"
+            fi
+          else
+            if [ "${CLI_RELEASED:-}" = "true" ]; then
+              bun scripts/check-npm-pack.ts --package rumik-cli --expect-version "$CLI_VERSION"
+            fi
+            if [ "${MCP_RELEASED:-}" = "true" ]; then
+              bun scripts/check-npm-pack.ts --package rumik-mcp --expect-version "$MCP_VERSION"
+            fi
+          fi
+
+      - name: Publish released npm package(s)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+          CLI_RELEASED: ${{ needs.release-please.outputs.cli_released }}
+          MCP_RELEASED: ${{ needs.release-please.outputs.mcp_released }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          NPMRC_TMP=""
+          cleanup() {
+            if [ -n "$NPMRC_TMP" ]; then
+              rm -f "$NPMRC_TMP"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            NPMRC_TMP="$(mktemp)"
+            chmod 600 "$NPMRC_TMP"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPMRC_TMP"
+            export NPM_CONFIG_USERCONFIG="$NPMRC_TMP"
+            AUTH_MODE="token"
+          else
+            AUTH_MODE="oidc"
+          fi
+
+          PUBLISH_DIRS=()
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            case "$INPUT_PACKAGE" in
+              both) PUBLISH_DIRS=(packages/cli packages/mcp) ;;
+              rumik-cli) PUBLISH_DIRS=(packages/cli) ;;
+              rumik-mcp) PUBLISH_DIRS=(packages/mcp) ;;
+            esac
+          else
+            if [ "${CLI_RELEASED:-}" = "true" ]; then
+              PUBLISH_DIRS+=(packages/cli)
+            fi
+            if [ "${MCP_RELEASED:-}" = "true" ]; then
+              PUBLISH_DIRS+=(packages/mcp)
+            fi
+          fi
+
+          for dir in "${PUBLISH_DIRS[@]}"; do
+            PKG_NAME="$(node -p "require('./$dir/package.json').name")"
+            PKG_VERSION="$(node -p "require('./$dir/package.json').version")"
+
+            if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+              echo "==> Skipping ${PKG_NAME}@${PKG_VERSION} (already published on npm)"
+              continue
+            fi
+
+            if [ "$DRY_RUN" != "true" ] && [ "$AUTH_MODE" = "oidc" ]; then
+              PKG_CHECK_OUT="$(npm view "${PKG_NAME}" version 2>&1 || true)"
+              if printf '%s' "$PKG_CHECK_OUT" | grep -q 'E404'; then
+                echo "::error::${PKG_NAME} does not exist on npm yet, and OIDC Trusted Publishing cannot create a brand-new package. Bootstrap ${PKG_VERSION} once manually ('npm publish --access public') or add a temporary NPM_TOKEN secret ('All packages: Read and write' + 'Bypass 2FA'), then link Trusted Publisher on npmjs.com for future releases."
+                exit 1
+              fi
+            fi
+
+            echo "==> Publishing ${PKG_NAME}@${PKG_VERSION} from $dir (auth=$AUTH_MODE tag=$DIST_TAG dry_run=$DRY_RUN)"
+            if [ "$DRY_RUN" = "true" ]; then
+              (cd "$dir" && npm publish --access public --tag "$DIST_TAG" --dry-run)
+            else
+              (cd "$dir" && npm publish --access public --provenance --tag "$DIST_TAG")
+            fi
+          done

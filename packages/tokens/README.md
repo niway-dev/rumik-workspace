@@ -20,6 +20,8 @@ palette is separate from the web one above.
 | ----------------------------- | ------------------------------------ |
 | `@rumik/tokens/tokens.stylex` | `stylex/tokens.stylex.ts`            |
 | `@rumik/tokens/stylex`        | same file as above                   |
+| `@rumik/tokens/motion.stylex` | `motion` consts: durations, easings  |
+| `@rumik/tokens/radii.stylex`  | `radii` consts: radius per surface   |
 | `@rumik/tokens/css/theme.css` | shadcn variables (light + `.dark`)   |
 | `@rumik/tokens/css`           | `--mt-*` stylesheet (generated)      |
 | `@rumik/tokens/css/desktop`   | unprefixed desktop sheet (generated) |

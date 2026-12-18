@@ -753,12 +753,22 @@ describe("agent wrappers", () => {
 
     const query = await t.query(fixture.whoQuery, { keyHash, source: "mcp", note: "n" });
     expect(query).toEqual({
-      argKeys: ["note"],
-      actor: { kind: "agent", id: agentId },
-      onBehalfOf: { kind: "member", id: s.alice.memberId },
-      source: "mcp",
-      dbHasInsert: false,
-      sysKeys: ["db"],
+      data: {
+        argKeys: ["note"],
+        actor: { kind: "agent", id: agentId },
+        onBehalfOf: { kind: "member", id: s.alice.memberId },
+        source: "mcp",
+        dbHasInsert: false,
+        sysKeys: [
+          "agentDirectory",
+          "db",
+          "docRoot",
+          "issueScope",
+          "storageFile",
+          "storageReferenced",
+        ],
+      },
+      _agentMeta: { ws: s.workspaceId },
     });
 
     const mutation = await t.mutation(fixture.whoMutation, { keyHash });

@@ -10,9 +10,19 @@ export const DESKTOP_ORIGINS = [
 ] as const;
 
 /**
- * Where the system browser may send the desktop after Google sign-in, for `callbackURL` and
- * `errorCallbackURL` (RFC 8252). A custom scheme is matched by Better Auth on scheme, authority
- * and path, so the pattern pins `rumik://auth/callback`; any other `rumik://` target is refused.
- * Not a CORS origin: no browser sends it as `Origin`.
+ * This deployment's own site origin (`CONVEX_SITE_URL`, built into Convex), where the desktop's
+ * sign-in bridge (`GET /auth/desktop/callback`) lives. Better Auth's cross-domain plugin issues the
+ * one-time token only for a redirect to an exact `http(s)` entry of `trustedOrigins`, so the
+ * desktop names the bridge as `callbackURL` and this origin must be trusted. `null` when the
+ * variable is unset or not an http(s) origin.
  */
-export const DESKTOP_REDIRECT_URLS = ["rumik://auth/callback"] as const;
+export function desktopBridgeOrigin(env: { CONVEX_SITE_URL?: string | undefined }): string | null {
+  const raw = env.CONVEX_SITE_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}

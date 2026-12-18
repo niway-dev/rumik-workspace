@@ -5,18 +5,24 @@ lastVerified: 2026-12-16
 paths:
   - release-please-config.json
   - .release-please-manifest.json
+  - release-please-web-config.json
+  - .release-please-web-manifest.json
   - .github/workflows/release.yml
   - .github/workflows/deploy-production.yml
+  - .github/workflows/release-web.yml
   - scripts/env-sync-convex-prod.ts
   - apps/fullstack-fn-and-convex/wrangler.jsonc
+  - apps/web/wrangler.jsonc
   - packages/convex-api
 ---
 
 ## What it does
 
-Turns commits on `main` into a versioned production release. release-please keeps a release pull request open as a draft; merging it creates the `v<version>` tag, the GitHub Release and `CHANGELOG.md`. The same workflow then runs the production deploy: `bun run verify`, then Convex functions, then the web app on Cloudflare at `https://rumik.dev`. The deploy can also be started by hand to redeploy any ref.
+Turns commits on `main` into a versioned production release. release-please keeps a release pull request open as a draft; merging it creates the `v<version>` tag, the GitHub Release and `CHANGELOG.md`. The same workflow then runs the production deploy: `bun run verify`, then Convex functions, then the authenticated web app on Cloudflare at `https://app.rumik.dev`. The deploy can also be started by hand to redeploy any ref.
 
-Scope is the root product only (web app and Convex). The desktop app is released separately by `release-desktop-tauri.yml` on a `desktop-tauri-v*` tag.
+The public marketing site, documentation (`/docs/*`) and blog (`/blog/*`) live in `apps/web` (Astro + Starlight + React/StyleX islands) and have their own independent release-please pipeline (`release-please-web-config.json`, `.release-please-web-manifest.json`, and `release-web.yml`). It watches only `apps/web/**`, maintains a separate draft Release PR (`web-v<version>`), and deploys to Cloudflare Workers Static Assets at `https://rumik.dev` only when that Release PR is merged or dispatched manually.
+
+Scope of `release.yml` is the root product (web app and Convex). The desktop app is released separately by `release-desktop-tauri.yml` on a `desktop-tauri-v*` tag.
 
 ## How it works
 
@@ -36,6 +42,7 @@ Scope is the root product only (web app and Convex). The desktop app is released
 - **The release pull request is a draft until it is ready for review:** the v0.1.0 failure (a duplicate `convex` instance on a clean install) surfaced only in `deploy-production.yml`, after the tag and GitHub Release existed. With `draft-pull-request: true`, release-please's updates spend no CI minutes, and the "Ready for review" click runs the same `verify` the deploy runs, before the merge cuts the tag. _Rejected:_ a non-draft release pull request (re-verified on every release-please update, which bills each push to `main` twice); relying on the deploy job's `verify` (fails after the tag, so the release must be cut again). _Reopen when:_ branch protection makes `pr-validation.yml` a required check, which would block the merge by itself.
 - **`simple` release type:** see How it works. _Rejected:_ `node` (edits a version field no one reads). _Reopen when:_ the root `package.json` version becomes meaningful.
 - **Start at `0.1.0` and stay pre-1.0 (`initial-version: "0.1.0"`, `bump-minor-pre-major: true`):** the first production release should be `0.1.0` (matching desktop's `0.1.0`) and breaking changes during early iteration should not jump straight to `1.0.0`. _Rejected:_ leaving release-please's default initial version (`1.0.0` when `.release-please-manifest.json` is `0.0.0` with no prior `v*` tag). _Reopen when:_ Rumik is ready to cut a stable `1.0.0` via `Release-As: 1.0.0`.
+- **Split public site (`rumik.dev`, `apps/web`) from the authenticated app (`app.rumik.dev`, `apps/fullstack-fn-and-convex`):** keeping landing, `/docs/*`, and `/blog/*` on an Astro + Starlight static site keeps Better Auth `HttpOnly` cookies strictly scoped to `app.rumik.dev`, lets signed-in users read the landing page, docs, and blog without session redirects, avoids SSR auth roundtrips on public pages, and decouples content releases (`release-web.yml`, `web-v*` tags, scoped strictly to `apps/web/**`) from product/Convex releases (`release.yml`, `v*` tags). _Rejected:_ serving the landing page from `/` of `apps/fullstack-fn-and-convex` (logged-in users were immediately redirected into their workspace, self-hosters inherited marketing copy, and every content edit coupled to a product release); auto-deploying `rumik.dev` on every push touching shared UI packages (too many unrelated deploys). _Reopen when:_ the public site needs server-rendered per-user content.
 
 ## Variables and secrets
 
@@ -43,48 +50,48 @@ Every variable and secret the deploy reads, with its Infisical folder and tag, i
 
 ## Abuse protection & Cloudflare WAF rate limiting
 
-Authenticated Convex mutations enforce token-bucket limits in `packages/convex-api/convex/lib/rateLimits.ts` (`workspaceCreates` 5/hr per user, `invitationCreates` 30/hr burst 20 per workspace, `testEmailSends` 5/hr burst 3 per workspace, `bodySaves` 60/min per actor, `commentCreates` 30/min burst 20 per actor, and `agentKeyWrites` 60/min per agent key).
+Authenticated Convex mutations enforce token-bucket limits in `packages/convex-api/convex/lib/rateLimits.ts` (`workspaceCreates` 5/hr per user, `invitationCreates` 30/hr burst 20 per workspace, `testEmailSends` 5/hr burst 3 per workspace, `bodySaves` 60/min per actor, `commentCreates` 30/min burst 20 per actor, `agentKeyWrites` 60/min per agent key, `agentKeyWritesSoftCap` 10/min at the usage soft cap, `githubRepoRefresh` 10/hr burst 5 per installation, and `attachmentUploads` 120/hr burst 30 per member).
 
-Before enabling Cloud signups on `rumik.dev`, set `TRIAL_SANDBOX_MODE=true` (and optional `TRIAL_MAX_*` / `TRIAL_ALLOW_AGENT_KEYS=false`) in GitHub Environment `production` so deploys sync caps deterministically.
+Before enabling Cloud signups on `app.rumik.dev`, set `TRIAL_SANDBOX_MODE=true` (and optional `TRIAL_MAX_*` / `TRIAL_ALLOW_AGENT_KEYS=false`) in GitHub Environment `production` so deploys sync caps deterministically.
 
-Unauthenticated web auth endpoints on `rumik.dev/api/auth/*` should be rate-limited at the Cloudflare edge (Zone `rumik.dev` → Security → WAF → Rate limiting rules) so automated sign-ups, verification-email bombing, password-reset floods, and email/password credential stuffing are blocked before invoking the Worker.
+Unauthenticated web auth endpoints on `app.rumik.dev/api/auth/*` should be rate-limited at the Cloudflare edge (Zone `rumik.dev` → Security → WAF → Rate limiting rules) so automated sign-ups, verification-email bombing, password-reset floods, and email/password credential stuffing are blocked before invoking the Worker.
 
-> **Direct `*.convex.site` bypass (known limitation):** `packages/convex-api/convex/http.ts` also registers Better Auth routes directly on `<deployment>.convex.site/api/auth/*` (`VITE_CONVEX_SITE_URL`, `cors: true`) so the desktop app can authenticate cross-origin. WAF rules on `rumik.dev` protect the web proxy only and can be bypassed by calling `*.convex.site/api/auth/*` directly. Track backend auth rate limiting (e.g., Better Auth `rateLimit` backed by database storage — its default in-memory limiter does not persist across Convex isolates) as a follow-up.
+> **Direct `*.convex.site` bypass (known limitation):** `packages/convex-api/convex/http.ts` also registers Better Auth routes directly on `<deployment>.convex.site/api/auth/*` (`VITE_CONVEX_SITE_URL`, `cors: true`) so the desktop app can authenticate cross-origin. WAF rules on `app.rumik.dev` protect the web proxy only and can be bypassed by calling `*.convex.site/api/auth/*` directly. Track backend auth rate limiting (e.g., Better Auth `rateLimit` backed by database storage — its default in-memory limiter does not persist across Convex isolates) as a follow-up.
 
 Cloudflare WAF Rate Limiting capabilities depend on the zone's plan (characteristic: **IP**, action: **Block** with HTTP `429`):
 
 ### Business plan (5 rules, up to 10-minute period) — target configuration
 
-| Rule name                      | Cloudflare filter expression                                                                                                    | Threshold   | Period     | Mitigation timeout |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- | ------------------ |
-| `auth-sign-up`                 | `(http.host eq "rumik.dev" and http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/auth/sign-up"))`      | 5 requests  | 10 minutes | 10 minutes         |
-| `auth-send-verification-email` | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/send-verification-email")` | 3 requests  | 10 minutes | 10 minutes         |
-| `auth-request-password-reset`  | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/request-password-reset")`  | 3 requests  | 10 minutes | 10 minutes         |
-| `auth-sign-in-email`           | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/sign-in/email")`           | 10 requests | 5 minutes  | 5 minutes          |
+| Rule name                      | Cloudflare filter expression                                                                                                        | Threshold   | Period     | Mitigation timeout |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------- | ------------------ |
+| `auth-sign-up`                 | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and starts_with(http.request.uri.path, "/api/auth/sign-up"))`      | 5 requests  | 10 minutes | 10 minutes         |
+| `auth-send-verification-email` | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/send-verification-email")` | 3 requests  | 10 minutes | 10 minutes         |
+| `auth-request-password-reset`  | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/request-password-reset")`  | 3 requests  | 10 minutes | 10 minutes         |
+| `auth-sign-in-email`           | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/sign-in/email")`           | 10 requests | 5 minutes  | 5 minutes          |
 
 (`auth-sign-in-email` scopes to `/api/auth/sign-in/email` rather than `starts_with("/api/auth/sign-in")` so shared office NATs using Google OAuth on `/api/auth/sign-in/social` are not locked out.)
 
 ### Pro plan (2 rules, up to 1-minute period)
 
-| Rule name            | Cloudflare filter expression                                                                                                                                                                                                                                | Threshold   | Period   | Mitigation timeout |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | ------------------ |
-| `auth-email-actions` | `(http.host eq "rumik.dev" and http.request.method eq "POST" and (starts_with(http.request.uri.path, "/api/auth/sign-up") or http.request.uri.path eq "/api/auth/send-verification-email" or http.request.uri.path eq "/api/auth/request-password-reset"))` | 3 requests  | 1 minute | 10 minutes         |
-| `auth-sign-in-email` | `(http.host eq "rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/sign-in/email")`                                                                                                                                       | 10 requests | 1 minute | 5 minutes          |
+| Rule name            | Cloudflare filter expression                                                                                                                                                                                                                                    | Threshold   | Period   | Mitigation timeout |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | ------------------ |
+| `auth-email-actions` | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and (starts_with(http.request.uri.path, "/api/auth/sign-up") or http.request.uri.path eq "/api/auth/send-verification-email" or http.request.uri.path eq "/api/auth/request-password-reset"))` | 3 requests  | 1 minute | 10 minutes         |
+| `auth-sign-in-email` | `(http.host eq "app.rumik.dev" and http.request.method eq "POST" and http.request.uri.path eq "/api/auth/sign-in/email")`                                                                                                                                       | 10 requests | 1 minute | 5 minutes          |
 
 ### Free plan (1 rule, fixed 10-second period, path-only expression)
 
 Cloudflare Free allows 1 WAF Rate Limiting rule with a fixed 10-second period and 10-second mitigation timeout, and does not allow `http.request.method` in rate-limiting expressions:
 
-| Rule name              | Cloudflare filter expression                                                                                                                                                                                                                                                    | Threshold  | Period     | Mitigation timeout |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------- | ------------------ |
-| `auth-endpoints-burst` | `(http.host eq "rumik.dev" and (starts_with(http.request.uri.path, "/api/auth/sign-up") or http.request.uri.path eq "/api/auth/send-verification-email" or http.request.uri.path eq "/api/auth/request-password-reset" or http.request.uri.path eq "/api/auth/sign-in/email"))` | 5 requests | 10 seconds | 10 seconds         |
+| Rule name              | Cloudflare filter expression                                                                                                                                                                                                                                                        | Threshold  | Period     | Mitigation timeout |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------- | ------------------ |
+| `auth-endpoints-burst` | `(http.host eq "app.rumik.dev" and (starts_with(http.request.uri.path, "/api/auth/sign-up") or http.request.uri.path eq "/api/auth/send-verification-email" or http.request.uri.path eq "/api/auth/request-password-reset" or http.request.uri.path eq "/api/auth/sign-in/email"))` | 5 requests | 10 seconds | 10 seconds         |
 
 ## Gotchas
 
 - A release pull request merged without marking it "Ready for review" was never verified on a clean install: the deploy's own `verify` is then the first check, and it runs after the tag exists. A failed deploy leaves the tag and release in place; fix forward with a `fix:` commit, which makes release-please prepare the next patch.
 - The first release needs `main` to contain a releasable commit (`feat` or `fix`) after the manifest's `0.0.0`; release-please opens the release pull request, and nothing deploys until it is merged. Because `release-please` ignores `"0.0.0"` in the manifest when no prior `v*` tag exists and defaults to `1.0.0`, `initial-version: "0.1.0"` is required in `release-please-config.json` to make the first release `0.1.0`.
 - `Convex` deploy keys are per deployment: `CONVEX_DEPLOY_KEY` must be the production key, or the deploy updates the wrong deployment.
-- `SITE_URL` in Convex production must equal the Worker's public URL, `https://rumik.dev`: Better Auth trusts only that origin (plus the desktop ones), so sign-in from any other host fails. Changing the domain means updating `routes` in `wrangler.jsonc`, `SITE_URL` in Convex production and the `VITE_WEB_URL` repository variable together (inventory in [env-config](env-config.md#inventory)).
-- The Worker answers only on the custom domain `rumik.dev` (`routes` with `custom_domain: true`, `workers_dev: false`). The zone is on the same Cloudflare account, and the deploy creates the DNS record and certificate, which needs `CLOUDFLARE_API_TOKEN` to be allowed to edit Workers routes on that zone. Not yet verified: if the token covers only Workers scripts, the first deploy can upload the script and then fail on the domain; widen the token and re-run the deploy.
+- `SITE_URL` in Convex production must equal the web app Worker's public URL, `https://app.rumik.dev`: Better Auth trusts only that origin (plus the desktop ones), so sign-in from any other host fails. Changing the domain means updating `routes` in `apps/fullstack-fn-and-convex/wrangler.jsonc`, `SITE_URL` in Convex production, the `VITE_WEB_URL` repository variable, and the Google OAuth Authorized Redirect URI (`https://app.rumik.dev/api/auth/callback/google`) together (inventory in [env-config](env-config.md#inventory)).
+- The authenticated app Worker answers only on `app.rumik.dev`, and the public Astro site (`apps/web`) answers on `rumik.dev` and `www.rumik.dev` (`routes` with `custom_domain: true`, `workers_dev: false`). Both live on the `rumik.dev` zone in the same Cloudflare account; the deploy creates the DNS records and certificates, which needs `CLOUDFLARE_API_TOKEN` to be allowed to edit Workers routes on that zone.
 - A first workflow run on a repository needs the `production` environment to exist and, if it has required reviewers, someone to approve each deploy.
 - See also [ci-and-release](ci-and-release.md), [env-config](env-config.md) and [desktop-tauri](desktop-tauri.md).

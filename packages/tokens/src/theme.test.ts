@@ -62,7 +62,8 @@ describe("theme.css", () => {
     expect(valueOf(light, "--background")).toBe("#f7f6f3");
     expect(valueOf(light, "--foreground")).toBe("#181816");
     expect(valueOf(light, "--destructive")).toBe("#b93a3a");
-    expect(valueOf(light, "--radius")).toBe("6px");
+    expect(valueOf(light, "--radius")).toBe("8px");
+    expect(valueOf(dark, "--radius")).toBe("8px");
     expect(valueOf(dark, "--background")).toBe("#0a0a09");
     expect(valueOf(dark, "--foreground")).toBe("#e6e6e3");
   });

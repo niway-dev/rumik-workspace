@@ -55,8 +55,8 @@ export const tokens = stylex.defineVars({
 
   // Radius scale
   radiusControl: "8px",
-  radiusCard: "12px",
-  radiusOverlay: "16px",
+  radiusCard: "10px",
+  radiusOverlay: "14px",
   radiusPill: "999px",
 
   // Font families

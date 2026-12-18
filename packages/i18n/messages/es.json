@@ -68,6 +68,13 @@
     "turnOff": "Desactivar",
     "syncNow": "Sincronizar ahora",
     "saveFailed": "No se pudo guardar la carpeta del espejo.",
+    "cli": {
+      "title": "¿Trabajas con agentes de IA?",
+      "body": "Esta carpeta es para tu edición personal. Para dar a un agente de IA el contexto completo (issues, docs y la posibilidad de crear archivos nuevos), usa la CLI de Rumik: lee y escribe por la API, con control de revisiones, en vez de tocar estos archivos.",
+      "hint": "Crea una clave en Settings → Agents en la web y ejecuta el comando; rumik doctor te dice qué falta.",
+      "copy": "Copiar comando de instalación",
+      "copied": "Copiado"
+    },
     "status": {
       "loading": "Cargando…",
       "off": "El espejo está desactivado.",
@@ -115,12 +122,12 @@
       "menu": "Acciones de la incidencia",
       "archive": "Archivar incidencia",
       "moveTo": "Mover a {name} ({key})",
-      "noTeams": "No hay otro equipo al que mover",
       "draftMode": "Archivar y mover son cambios en vivo. Desactiva primero el modo borrador.",
       "unsynced": "Esta incidencia aún se está sincronizando.",
       "noWorkspace": "El espacio de trabajo no está disponible ahora.",
       "offline": "Estás sin conexión. Archivar y mover necesitan conexión."
-    }
+    },
+    "createOffline": "Necesita conexión"
   },
   "comments": {
     "title": "Comentarios",
@@ -129,6 +136,13 @@
     "send": "Comentar",
     "deleted": "Este comentario fue eliminado.",
     "edited": "editado",
+    "edit": "Editar",
+    "editPlaceholder": "Editar comentario",
+    "editHint": "Ctrl/⌘ + Intro para guardar, Esc para cancelar",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "delete": "Eliminar",
+    "deleteConfirm": "¿Eliminar este comentario?",
     "justNow": "justo ahora",
     "formerMember": "Antiguo miembro",
     "agent": "Agente",
@@ -136,6 +150,33 @@
     "system": "Sistema",
     "offline": "Estás sin conexión. Los comentarios necesitan conexión.",
     "noWorkspace": "El espacio de trabajo no está disponible ahora. Los comentarios son de solo lectura hasta que vuelva."
+  },
+  "github": {
+    "pullRequests": {
+      "title": "Pull requests",
+      "empty": "No hay pull requests vinculados.",
+      "offline": "Estás sin conexión. Los pull requests necesitan conexión.",
+      "external": "Fork externo",
+      "state": {
+        "draft": "Borrador",
+        "open": "Abierto",
+        "merged": "Fusionado",
+        "closed": "Cerrado"
+      },
+      "review": {
+        "requested": "Revisión solicitada",
+        "changes_requested": "Cambios solicitados",
+        "approved": "Aprobado"
+      }
+    },
+    "account": {
+      "label": "Cuenta de GitHub",
+      "connected": "Conectada como @{login}",
+      "notConnected": "Sin conectar",
+      "loading": "Cargando…",
+      "hint": "Conéctala o desconéctala en la web, en Preferencias. El escritorio solo la muestra.",
+      "copyLabel": "Copiar enlace"
+    }
   },
   "tabs": {
     "back": "Atrás en esta pestaña",
@@ -159,5 +200,54 @@
     "view": "Visualización",
     "window": "Ventana",
     "closeTab": "Cerrar pestaña"
+  },
+  "sidebar": {
+    "home": "Inicio",
+    "today": "Hoy",
+    "thisWeek": "Esta semana",
+    "workspaceDocs": "Docs del espacio de trabajo",
+    "agents": "Agentes",
+    "teams": "Equipos",
+    "overview": "Resumen",
+    "issues": "Incidencias",
+    "docs": "Docs",
+    "privateDrafts": "Borradores privados",
+    "workspace": "Espacio de trabajo",
+    "settings": "Ajustes",
+    "integrations": "Integraciones",
+    "usageAndQuotas": "Uso y cuotas"
+  },
+  "home": {
+    "welcomeBack": "Te damos la bienvenida",
+    "quickActions": "Acciones rápidas",
+    "newIssue": "Nueva incidencia",
+    "newDoc": "Nuevo doc",
+    "search": "Buscar",
+    "assignedTitle": "Asignadas a mí",
+    "recentTitle": "Actualizadas recientemente en mis equipos",
+    "leasesTitle": "Arrendamientos de agentes",
+    "docsTitle": "Docs recientes",
+    "teamsTitle": "Tus equipos",
+    "myDay": "Mi día",
+    "agents": "Agentes",
+    "docs": "Docs",
+    "browseTeams": "Ver todos los equipos",
+    "assignedEmpty": "No tienes nada asignado. Pulsa {key} para crear una incidencia.",
+    "recentEmpty": "Aún no ha cambiado nada en tus equipos. Pulsa {key} para crear la primera incidencia.",
+    "teamsEmpty": "Todavía no estás en ningún equipo.",
+    "draftKey": "BORRADOR",
+    "untitledDoc": "Sin título",
+    "docWorkspace": "espacio de trabajo",
+    "docDraft": "mis borradores",
+    "openCount": "{count} abiertas",
+    "leasedBy": "Arrendada por {agent}",
+    "leaseMinutes": "quedan {count} min",
+    "leaseHours": "quedan {count} h",
+    "loading": "{title} (cargando)",
+    "greetingMorning": "{hasName, select, yes {Buenos días, {name}} other {Buenos días}}",
+    "greetingAfternoon": "{hasName, select, yes {Buenas tardes, {name}} other {Buenas tardes}}",
+    "greetingEvening": "{hasName, select, yes {Buenas noches, {name}} other {Buenas noches}}",
+    "summaryAssigned": "{count, plural, =0 {Ninguna incidencia asignada a ti} one {# incidencia asignada a ti} other {# incidencias asignadas a ti}}",
+    "summaryLeases": "{count, plural, one {# arrendamiento de agente en curso} other {# arrendamientos de agente en curso}}"
   }
 }

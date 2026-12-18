@@ -23,7 +23,13 @@ export type DocRow = {
   icon?: string;
   status: DocStatus | string;
   ownerMemberId: string;
+  /** The manual tags: what a person set on the doc. Nothing derived from the body is written here. */
   tags: string[];
+  /**
+   * The `#tags` of the saved body, as the server projected them (comparison keys). Absent on a row
+   * from before the projection or from an older server: read it as none. Never merged into `tags`.
+   */
+  inlineTags?: string[];
   updatedAt?: number;
   publishedAt?: number;
   archivedAt?: number;
@@ -63,10 +69,12 @@ export type ExplorerSectionKind = "workspace" | "team" | "shared" | "drafts";
 
 export type ExplorerSection = {
   kind: ExplorerSectionKind;
-  /** The uppercase section label: `WORKSPACE`, the team key, `SHARED WITH <KEY>`, `MY DRAFTS`. */
+  /** The uppercase section label: `WORKSPACE`, the team key, `SHARED WITH <KEY>`, `PRIVATE`. */
   title: string;
   /** The scope the section lists (`ws`, `team:<id>`, `user:<id>`); a shared section has the grantee team's. */
   scopeKey: string;
+  /** The team's name, on a team section and on a shared section (the grantee team). Absent otherwise. */
+  teamName?: string;
   nodes: TreeNode[];
 };
 
@@ -133,7 +141,7 @@ export type ExplorerInput = {
 
 /**
  * The four explorer trees: `WORKSPACE` (`ws`), one `<TEAM>` per team, `SHARED WITH <TEAM>`
- * (active grants, minimal shell only) and `MY DRAFTS` (`user:<member>`). Archived rows are hidden;
+ * (active grants, minimal shell only) and `PRIVATE` (`user:<member>`). Archived rows are hidden;
  * a draft of another member never appears.
  */
 export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
@@ -152,6 +160,7 @@ export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
       kind: "team",
       title: team.key.toUpperCase(),
       scopeKey: `team:${team.id}`,
+      teamName: team.name,
       nodes: scoped(`team:${team.id}`),
     });
   }
@@ -180,12 +189,13 @@ export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
       kind: "shared",
       title: `SHARED WITH ${team.key.toUpperCase()}`,
       scopeKey: `team:${team.id}`,
+      teamName: team.name,
       nodes,
     });
   }
   sections.push({
     kind: "drafts",
-    title: "MY DRAFTS",
+    title: "PRIVATE",
     scopeKey: `user:${memberId}`,
     nodes: scoped(`user:${memberId}`),
   });
@@ -210,6 +220,22 @@ export function compactTree(nodes: TreeNode[]): TreeNode[] {
     }
     return { ...current, label, children: compactTree(current.children) };
   });
+}
+
+/**
+ * Where a doc made with no explicit target goes. On a team's Docs it is that team's section; on
+ * Workspace Docs (every joined team has a section) it is the member's own drafts, so nothing is
+ * filed in a team by accident. Without drafts it falls back to the workspace. Only an admin may
+ * write `WORKSPACE`, so it comes last; a shared section is read-only and is never chosen.
+ */
+export function defaultNewDocSection(
+  sections: ExplorerSection[],
+  options: { inTeam: boolean },
+): ExplorerSection | undefined {
+  const team = sections.find((section) => section.kind === "team");
+  const drafts = sections.find((section) => section.kind === "drafts");
+  const workspace = sections.find((section) => section.kind === "workspace");
+  return options.inTeam ? (team ?? drafts ?? workspace) : (drafts ?? workspace ?? team);
 }
 
 const fold = (text: string) => titleWords(text).join(" ");
@@ -305,4 +331,70 @@ export function specDocCandidates(input: {
       }),
     );
   return [...own, ...shared];
+}
+
+/** One place a `.md` import can write: the structural shape of the web-ui `ImportDestination`. */
+export type ImportDestinationView = {
+  scopeKey: string;
+  kind: "drafts" | "workspace" | "team";
+  label: string;
+  folders: { id: string; label: string }[];
+  existingTitles: string[];
+};
+
+function collect(
+  nodes: TreeNode[],
+  path: string[],
+  out: { folders: { id: string; label: string }[]; titles: string[] },
+): void {
+  for (const node of nodes) {
+    if (node.kind === "doc") {
+      out.titles.push(node.label);
+    } else if (node.kind === "folder") {
+      const next = [...path, node.label];
+      out.folders.push({ id: node.id, label: next.join(" / ") });
+      collect(node.children, next, out);
+    }
+  }
+}
+
+/**
+ * Where a `.md` import may write, from the explorer sections: the member's private drafts first (the
+ * default), then the workspace (any active member writes `ws` docs), then each team they belong to (named by
+ * `teams`, else by the section title). Shared sections are left out (read-only shells). Each destination
+ * carries its folders (by path) and the titles already there, for the same-title choice.
+ */
+export function buildImportDestinations(
+  sections: ExplorerSection[],
+  teams: { id: string; name: string }[] = [],
+): ImportDestinationView[] {
+  const make = (
+    section: ExplorerSection,
+    kind: "drafts" | "workspace" | "team",
+    label: string,
+  ): ImportDestinationView => {
+    const out = { folders: [] as { id: string; label: string }[], titles: [] as string[] };
+    collect(section.nodes, [], out);
+    return {
+      scopeKey: section.scopeKey,
+      kind,
+      label,
+      folders: out.folders,
+      existingTitles: out.titles,
+    };
+  };
+  const drafts = sections.filter((section) => section.kind === "drafts");
+  const workspace = sections.filter((section) => section.kind === "workspace");
+  const teamSections = sections.filter((section) => section.kind === "team");
+  return [
+    ...drafts.map((section) => make(section, "drafts", "Drafts")),
+    ...workspace.map((section) => make(section, "workspace", "Workspace")),
+    ...teamSections.map((section) =>
+      make(
+        section,
+        "team",
+        teams.find((team) => `team:${team.id}` === section.scopeKey)?.name ?? section.title,
+      ),
+    ),
+  ];
 }

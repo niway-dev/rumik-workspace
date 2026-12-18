@@ -1,11 +1,43 @@
-import { useMemo, useState, type MouseEvent } from "react";
-import { useTranslations } from "@rumik/i18n";
+import * as stylex from "@stylexjs/stylex";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
-import { useRejected, useReplicaRows, useReplicaScopes, useSyncStatus } from "@rumik/sync-react";
-import { AppShell, RumikSidebar, SyncFooter, TeamMark, type SidebarSection } from "@rumik/web-ui";
-import { AccountMenu } from "@/features/account/account-menu";
+import { useTranslations } from "@rumik/i18n";
+import {
+  useOpenChangeset,
+  useRejected,
+  useReplicaRows,
+  useReplicaScopes,
+  useSyncStatus,
+} from "@rumik/sync-react";
+import {
+  AppShell,
+  CommandMenu,
+  CommandRegistryProvider,
+  RumikSidebar,
+  RumikSidebarBody,
+  RumikSidebarFooter,
+  RumikSidebarHeader,
+  RumikSidebarNav,
+  RumikSidebarSearch,
+  RumikMark,
+  RumikSidebarThemeToggle,
+  Skeleton,
+  SyncFooter,
+  buildWorkspaceNav,
+  isNewIssueKey,
+  useCommandRegistry,
+  type MenuShortcut,
+  type NavResolver,
+  type NavTarget,
+} from "@rumik/web-ui";
+import { openExternalUrl } from "@/lib/open-external-url";
+import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
-import { agentsUrlOf } from "@/features/settings/agents-url";
+import { useSettings } from "@/app/settings-context";
+import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
+import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
+import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
+import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -15,11 +47,14 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { LeaveBar } from "@/features/tabs/leave-bar";
+import { isMac } from "@/features/tabs/native-window";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
+import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { MyDayScreen } from "./my-day-screen";
+import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
 import { countOpen, lookups, warmTeamsOf } from "./replica-view";
 
@@ -38,16 +73,71 @@ function DesktopSyncFooter() {
   );
 }
 
+/** Every shortcut the desktop handles, for the command menu's list. */
+function desktopShortcuts(): MenuShortcut[] {
+  const mod = isMac() ? "⌘" : "Ctrl";
+  return [
+    { label: "Command menu", keys: [mod, "K"] },
+    { label: "New issue", keys: [mod, "N"] },
+    { label: "New issue (outside fields; on docs: New doc)", keys: ["C"] },
+    { label: "New tab", keys: [mod, "T"] },
+    { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
+    { label: "Close the tab", keys: [mod, "W"] },
+    { label: "Switch to tab 1 to 8", keys: [mod, "1-8"] },
+    { label: "Switch to the last tab", keys: [mod, "9"] },
+    { label: "Next tab", keys: ["Ctrl", "Tab"] },
+    { label: "Previous tab", keys: ["Ctrl", "⇧", "Tab"] },
+    { label: "Back", keys: [mod, "["] },
+    { label: "Forward", keys: [mod, "]"] },
+    { label: "Settings", keys: [mod, ","] },
+    { label: "Board layout (on a team's issues)", keys: ["B"] },
+    { label: "List layout (on a team's issues)", keys: ["L"] },
+    { label: "Submit the new issue", keys: [mod, "↵"] },
+    { label: "Close", keys: ["Esc"] },
+  ];
+}
+
+/** The signed-in desktop screen, inside the command registry its screens register handlers in. */
+export function DesktopShell() {
+  return (
+    <CommandRegistryProvider>
+      <DesktopShellBody />
+    </CommandRegistryProvider>
+  );
+}
+
+/** The canvas while the replica's first download runs: a title bar and a few rows. */
+const loadingStyles = stylex.create({
+  root: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
+  title: { height: "22px", marginBottom: "10px", width: "220px" },
+  row: { height: "34px", width: "100%" },
+});
+
+function ShellLoading() {
+  return (
+    <div
+      aria-label="Loading workspace"
+      aria-busy
+      role="status"
+      {...stylex.props(loadingStyles.root)}
+    >
+      <Skeleton style={loadingStyles.title} />
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <Skeleton key={index} style={loadingStyles.row} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * The signed-in desktop screen: the v5 sidebar over the replica's warm teams, and the active
  * tab's screen. Only the active tab mounts (its team's issues or Settings), so an inactive tab
  * holds no editor, body reader or subscription. Where a tab is lives in the tab state; what the
  * whole workspace shares (draft mode) lives here.
  */
-export function DesktopShell() {
+function DesktopShellBody() {
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
-  const t = useTranslations();
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
@@ -61,7 +151,8 @@ export function DesktopShell() {
     searchFocusTabId,
     clearSearchFocus,
   } = useDesktopTabs();
-  useDesktopShortcuts();
+  const registry = useCommandRegistry();
+  const [menuOpen, setMenuOpen] = useState(false);
   // Workspace-wide: switching tabs must never turn a member's private edits into live writes.
   const [draftMode, setDraftMode] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -82,6 +173,11 @@ export function DesktopShell() {
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
 
+  // First launch: the replica has no access state yet, or is still downloading the workspace (its
+  // teams). That is loading, never "no teams": the canvas shows skeletons, not a blank screen or
+  // the empty message.
+  const shellLoading = scopes === undefined || teams === undefined || !scopes.ready.includes("ws");
+
   const location = active?.location ?? null;
   // A team the server takes away keeps its tab, which says so, instead of the app jumping to
   // another team under the member's hands.
@@ -93,11 +189,11 @@ export function DesktopShell() {
   );
 
   // The layout is the member's, not the team's: it carries over to the next team.
-  const teamLocation = (id: string): DesktopLocation => ({
+  const teamLocation = (id: string, peekIssueId: string | null = null): DesktopLocation => ({
     kind: "team-issues",
     teamId: id,
     layout: location?.kind === "team-issues" ? location.layout : "list",
-    peekIssueId: null,
+    peekIssueId,
   });
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
@@ -111,6 +207,56 @@ export function DesktopShell() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
+  // The team the new issue goes to when no issues screen is mounted: the one on screen, else the
+  // first warm team. The screen registers its handler on mount and runs the pending request.
+  const newIssueTeamId = currentId ?? warmTeams[0]?.id ?? null;
+  const openNewIssue = useCallback(() => {
+    if (registry?.request("new-issue", { wait: newIssueTeamId !== null }) === true) return;
+    if (newIssueTeamId === null) return;
+    // Already on that team's issues (still loading): the request runs when its handler mounts.
+    if (currentId !== null) return;
+    dispatch({
+      type: "go",
+      location: { kind: "team-issues", teamId: newIssueTeamId, layout: "list", peekIssueId: null },
+      id: createTabId(),
+    });
+  }, [registry, newIssueTeamId, currentId, dispatch]);
+  const searchDocs = useCallback(() => {
+    if (registry?.request("search-docs") === true) return;
+    dispatch({
+      type: "go",
+      location: { kind: "docs", docId: null, tab: "editor" },
+      id: createTabId(),
+    });
+  }, [registry, dispatch]);
+  // "Create new doc" from anywhere: the docs explorer takes the request once it is mounted.
+  const createDoc = useCallback(() => {
+    if (registry?.request("new-doc") === true) return;
+    dispatch({
+      type: "go",
+      location: { kind: "docs", docId: null, tab: "editor" },
+      id: createTabId(),
+    });
+  }, [registry, dispatch]);
+  const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
+  useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
+  // `C` from any screen; the team issues screen claims it first with its own handler.
+  const openNewIssueRef = useRef(openNewIssue);
+  openNewIssueRef.current = openNewIssue;
+  const registryRef = useRef(registry);
+  registryRef.current = registry;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!isNewIssueKey(event)) return;
+      event.preventDefault();
+      // On a docs screen `C` means New doc: the explorer registered a handler for it.
+      if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
+      openNewIssueRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",
     docId: null,
@@ -122,70 +268,114 @@ export function DesktopShell() {
       ? String(warmTeams.find((team) => team.id === location.teamId)?.data.key ?? "")
       : undefined;
   const myDay = (view: "today" | "this-week"): DesktopLocation => ({ kind: "my-day", view });
-  const sections: SidebarSection[] = [
-    {
-      items: [
-        {
-          label: t("myDay.today"),
-          selected: location?.kind === "my-day" && location.view === "today",
-          onClick: (event) => openPlace(myDay("today"), event),
-          onAuxClick: (event) => openInNewTab(myDay("today"), event),
-        },
-        {
-          label: t("myDay.thisWeek"),
-          selected: location?.kind === "my-day" && location.view === "this-week",
-          onClick: (event) => openPlace(myDay("this-week"), event),
-          onAuxClick: (event) => openInNewTab(myDay("this-week"), event),
-        },
-      ],
+
+  // The sidebar's model: the same builder as the web sidebar, fed with the replica's teams,
+  // open-issue counts and open draft, and the place on screen.
+  const { changeset } = useOpenChangeset();
+  const { settings, setTheme } = useSettings();
+  const openIssues = useMemo(
+    () =>
+      new Map(
+        warmTeams.map((team) => [
+          team.id,
+          countOpen(
+            (issues ?? []).filter((row) => row.scopeKey === `team:${team.id}`),
+            ctx.statusesById,
+          ),
+        ]),
+      ),
+    [warmTeams, issues, ctx],
+  );
+  const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
+    ? changeset.ops[0].targetScopeKey.slice("team:".length)
+    : null;
+  const current: NavTarget | null =
+    location === null
+      ? null
+      : location.kind === "home"
+        ? { kind: "home" }
+        : location.kind === "my-day"
+          ? { kind: location.view === "today" ? "today" : "this-week" }
+          : location.kind === "docs"
+            ? location.teamId === undefined
+              ? { kind: "workspace-docs" }
+              : { kind: "team-docs", teamId: location.teamId }
+            : location.kind === "team-issues"
+              ? { kind: "team-issues", teamId: location.teamId }
+              : location.kind === "settings"
+                ? { kind: "settings" }
+                : location.kind === "workspace"
+                  ? { kind: "workspace" }
+                  : { kind: "team", teamId: location.teamId };
+  const tSidebar = useTranslations("sidebar");
+  const nav = buildWorkspaceNav({
+    copy: {
+      home: tSidebar("home"),
+      overview: tSidebar("overview"),
+      today: tSidebar("today"),
+      thisWeek: tSidebar("thisWeek"),
+      workspaceDocs: tSidebar("workspaceDocs"),
+      agents: tSidebar("agents"),
+      teams: tSidebar("teams"),
+      issues: tSidebar("issues"),
+      docs: tSidebar("docs"),
+      privateDrafts: tSidebar("privateDrafts"),
+      workspace: tSidebar("workspace"),
+      settings: tSidebar("settings"),
+      integrations: tSidebar("integrations"),
+      usageAndQuotas: tSidebar("usageAndQuotas"),
     },
-    {
-      label: "My teams",
-      items: warmTeams.map((team) => {
-        const open = countOpen(
-          (issues ?? []).filter((row) => row.scopeKey === `team:${team.id}`),
-          ctx.statusesById,
-        );
-        return {
-          label: String(team.data.name ?? team.id),
-          icon: <TeamMark teamKey={String(team.data.key ?? "")} open={open > 0} />,
-          count: open,
-          selected: team.id === currentId,
-          onClick: (event) => openPlace(teamLocation(team.id), event),
-          onAuxClick: (event) => openInNewTab(teamLocation(team.id), event),
-        };
-      }),
-    },
-    {
-      items: [
-        {
-          label: "Workspace Docs",
-          selected: location?.kind === "docs" && location.teamId === undefined,
-          onClick: (event) => openPlace(docsPlace(), event),
-          onAuxClick: (event) => openInNewTab(docsPlace(), event),
-        },
-        // A team's Docs is one flat entry per team, as on the web: the explorer shows that team.
-        ...warmTeams.map((team): SidebarSection["items"][number] => ({
-          label: `${String(team.data.key ?? team.id)} Docs`,
-          selected: location?.kind === "docs" && location.teamId === team.id,
-          onClick: (event) => openPlace(docsPlace(team.id), event),
-          onAuxClick: (event) => openInNewTab(docsPlace(team.id), event),
-        })),
-      ],
-    },
-    {
-      // Its own section: the team entries above arrive after the first render, and an item's key
-      // includes its position, so Settings after them would be remounted under a click.
-      items: [
-        {
-          label: t("settings.title"),
-          selected: location?.kind === "settings",
-          onClick: (event) => openPlace({ kind: "settings" }, event),
-          onAuxClick: (event) => openInNewTab({ kind: "settings" }, event),
-        },
-      ],
-    },
-  ];
+    teams: warmTeams.map((team) => ({
+      id: team.id,
+      key: String(team.data.key ?? ""),
+      name: String(team.data.name ?? team.id),
+    })),
+    openIssues,
+    draft:
+      changeset === null || changeset.ops.length === 0 || draftTeamId === null
+        ? null
+        : { id: "open", name: changeset.name, count: changeset.ops.length, teamId: draftTeamId },
+    current,
+    // Home is shared with the web; Settings is this device's and the account's page; the web-only
+    // screens (Integrations, Usage) are not here.
+    options: { home: true, settings: true, integrations: false, usage: false, directory: true },
+  });
+
+  // Agents and Preferences are web screens: the desktop opens them in the browser.
+  const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL;
+  const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
+  const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
+  const resolve: NavResolver = (target) => {
+    const at = (place: DesktopLocation) => ({
+      onClick: (event?: MouseEvent) => openPlace(place, event),
+      onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
+    });
+    switch (target.kind) {
+      case "home":
+        return at({ kind: "home" });
+      case "today":
+        return at(myDay("today"));
+      case "this-week":
+        return at(myDay("this-week"));
+      case "workspace-docs":
+        return at(docsPlace());
+      case "team-docs":
+        return at(docsPlace(target.teamId));
+      case "team-issues":
+        return at(teamLocation(target.teamId));
+      case "settings":
+        return at({ kind: "settings" });
+      case "workspace":
+        return at({ kind: "workspace" });
+      case "team":
+        return at({ kind: "team", teamId: target.teamId });
+      case "agents":
+        return { onClick: () => openExternalUrl(agentsHref) };
+      default:
+        // Integrations and Usage are web screens the desktop does not list.
+        return {};
+    }
+  };
 
   return (
     <MirrorSyncProvider>
@@ -197,21 +387,52 @@ export function DesktopShell() {
         // Docs swaps the global sidebar for its own Docs Explorer, which the screen renders.
         sidebar={
           location?.kind === "docs" ? null : (
-            <RumikSidebar
-              workspaceName={
-                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-              }
-              sections={sections}
-              footer={
-                <>
-                  <DesktopSyncFooter />
-                  <AccountMenu />
-                </>
-              }
-            />
+            <RumikSidebar>
+              <RumikSidebarHeader
+                onCompose={openNewIssue}
+                switcher={
+                  <WorkspaceAccountSwitcher
+                    mark={<RumikMark size={18} />}
+                    name={
+                      typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+                    }
+                    preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
+                    nameLink={{
+                      ...resolve({ kind: "workspace" }),
+                      selected: location?.kind === "workspace",
+                    }}
+                  />
+                }
+              />
+              <RumikSidebarSearch onOpen={toggleCommandMenu} />
+              <RumikSidebarBody>
+                <RumikSidebarNav sections={nav} resolve={resolve} />
+              </RumikSidebarBody>
+              <RumikSidebarFooter
+                trailing={
+                  <RumikSidebarThemeToggle
+                    theme={settings.theme}
+                    onChange={(next) => void setTheme(next)}
+                  />
+                }
+              >
+                <DesktopSyncFooter />
+              </RumikSidebarFooter>
+            </RumikSidebar>
           )
         }
       >
+        <CommandMenu
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          commands={[
+            { id: "new-issue", label: "Create new issue", keys: ["C"], run: openNewIssue },
+            { id: "new-doc", label: "Create new doc", run: createDoc },
+            { id: "search-docs", label: "Search documents", run: searchDocs },
+          ]}
+          shortcuts={desktopShortcuts()}
+          useResults={useDesktopMenuResults}
+        />
         <LeaveBar />
         <div
           id={TAB_PANEL_ID}
@@ -225,7 +446,7 @@ export function DesktopShell() {
             minWidth: 0,
           }}
         >
-          {scopes === undefined || teams === undefined ? null : location?.kind === "settings" ? (
+          {location?.kind === "settings" ? (
             <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
               <SettingsPage
                 agentsUrl={agentsUrlOf(
@@ -233,10 +454,53 @@ export function DesktopShell() {
                   typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
                 )}
               />
-              <MemberPreferencesCard />
+              <MemberPreferencesCard
+                githubUrl={preferencesUrlOf(
+                  activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL,
+                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
+                )}
+              />
               <AdeSettingsCard />
               <MirrorSettingsCard />
+              {workspace === null ? null : (
+                <DesktopMembersSettings workspaceId={workspace.id} webUrl={webUrl} />
+              )}
             </div>
+          ) : location?.kind === "home" ? (
+            <DesktopHomeScreen
+              workspaceName={
+                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+              }
+              actions={{
+                newIssue: openNewIssue,
+                newDoc: createDoc,
+                search: toggleCommandMenu,
+                openTeam: (teamId, issueId) =>
+                  dispatch({
+                    type: "go",
+                    location: teamLocation(teamId, issueId ?? null),
+                    id: createTabId(),
+                  }),
+                openDoc: (docId, teamId) =>
+                  dispatch({
+                    type: "go",
+                    location: {
+                      kind: "docs",
+                      docId,
+                      tab: "editor",
+                      ...(teamId === null ? {} : { teamId }),
+                    },
+                    id: createTabId(),
+                  }),
+                openMyDay: () => openPlace(myDay("today")),
+                openDocs: () => openPlace(docsPlace()),
+                openAgents: () => openExternalUrl(agentsHref),
+              }}
+            />
+          ) : shellLoading ? (
+            // Settings and Home are checked first on purpose: see "first launch shows skeletons"
+            // in docs/features/desktop-tauri.md.
+            <ShellLoading />
           ) : location?.kind === "docs" ? (
             workspace === null ? (
               <p style={{ margin: 0, padding: 24 }}>
@@ -269,6 +533,36 @@ export function DesktopShell() {
                   })
                 }
                 onBack={() => openPlace(myDay("today"))}
+              />
+            )
+          ) : location?.kind === "workspace" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopWorkspacePage
+                workspaceId={workspace.id}
+                onOpenTeam={(teamId) => openPlace({ kind: "team", teamId })}
+                onOpenMembersSettings={() => openPlace({ kind: "settings" })}
+              />
+            )
+          ) : location?.kind === "team" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopTeamPage
+                key={`${active?.tab.id}|${location.teamId}`}
+                workspaceId={workspace.id}
+                teamId={location.teamId}
+                onOpenIssues={(teamId) => openPlace(teamLocation(teamId))}
+                onOpenDoc={(teamId, docId) =>
+                  openPlace({ kind: "docs", docId, tab: "editor", teamId })
+                }
+                {...(workspaceSlug === null
+                  ? {}
+                  : {
+                      onOpenSettings: (teamKey: string) =>
+                        openExternalUrl(teamSettingsUrlOf(webUrl, workspaceSlug, teamKey)),
+                    })}
               />
             )
           ) : location?.kind === "my-day" ? (
@@ -320,6 +614,7 @@ export function DesktopShell() {
                 })
               }
               scroll={scroll}
+              webUrl={webUrl}
               workspace={workspace}
               draftState={draft}
               focusSearch={searchFocusTabId === active.tab.id}
@@ -327,7 +622,9 @@ export function DesktopShell() {
             />
           ) : warmTeams.length === 0 ? (
             <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
-          ) : null}
+          ) : (
+            <ShellLoading />
+          )}
         </div>
       </AppShell>
     </MirrorSyncProvider>

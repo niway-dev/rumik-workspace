@@ -27,7 +27,7 @@ const styles = stylex.create({
     width: "100%",
   },
   selected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
-  level0: { paddingLeft: "10px" },
+  level0: { paddingLeft: "8px" },
   level1: { paddingLeft: "26px" },
   level2: { paddingLeft: "42px" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },

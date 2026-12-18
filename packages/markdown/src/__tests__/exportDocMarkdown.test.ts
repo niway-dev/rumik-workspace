@@ -23,6 +23,19 @@ describe("exportDocMarkdown", () => {
     expect(text).toContain("# Plan");
   });
 
+  it("leaves the title out for an untitled doc, so the file parses again after an edit", () => {
+    const text = exportDocMarkdown({ ...fields, title: "" }, body);
+    expect(text).not.toContain("title:");
+    const edited = text.replace("Ship it.", "Ship it twice.");
+    const result = classifyMirrorScan({
+      manifest: [{ path: "a.md", documentId: ID, exportedRev: 3, contentHash: sha(text) }],
+      files: [{ path: "a.md", content: edited }],
+      heads: new Map([[ID, 3]]),
+      hash: sha,
+    });
+    expect(result.some((entry) => entry.kind === "importError")).toBe(false);
+  });
+
   it("round-trips: an exported file the user did not touch classifies as unchanged", () => {
     const text = exportDocMarkdown(fields, body);
     const result = classifyMirrorScan({
@@ -42,5 +55,32 @@ describe("exportDocMarkdown", () => {
   it("omits empty tags and keeps non-empty ones", () => {
     expect(exportDocMarkdown({ ...fields, tags: ["a", "b"] }, null)).toContain("tags: [a, b]");
     expect(exportDocMarkdown(fields, null)).not.toContain("tags:");
+  });
+
+  it("neutralizes mention display names so mirror files never store private names", () => {
+    const withName = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Ping " },
+            {
+              type: "text",
+              text: "@Secret Name",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "https://mention.rumik.invalid/v1/member/m_42" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const exported = exportDocMarkdown(fields, withName);
+    expect(exported).not.toContain("Secret Name");
+    expect(exported).toContain("[@member](https://mention.rumik.invalid/v1/member/m_42)");
   });
 });

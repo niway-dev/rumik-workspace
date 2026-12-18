@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ConvexError } from "convex/values";
 import { appError, ERROR_CODES, type ErrorCode } from "../convex/lib/errors";
 import {
+  describeArgumentFailure,
   errorResponse,
   okResponse,
   parseAgentRequest,
@@ -202,6 +203,7 @@ describe("statusForCode and errorResponse", () => {
     ALREADY_MEMBER: 409,
     TRIAL_LIMIT_REACHED: 403,
     RATE_LIMITED: 429,
+    QUOTA_EXCEEDED: 403,
     INTERNAL: 500,
   };
 
@@ -249,6 +251,165 @@ describe("statusForCode and errorResponse", () => {
     const body = await response.json();
     expect(body.error.code).toBe("VALIDATION");
     expect(JSON.stringify(body)).not.toContain("missing key");
+  });
+
+  describe("argument validation errors name the argument, never the detail", () => {
+    const backend = (body: string) =>
+      new Error(`[Request ID: abc] Server Error\nArgumentValidationError: ${body}`);
+    const dump =
+      'Object: {key: "RMK-1", keyHash: "deadbeefdeadbeef", source: "cli", leaseTokenHash: "cafebabe", operationId: 12}\nValidator: v.object({key: v.string(), operationId: v.string(), leaseTokenHash: v.string(), keyHash: v.string()})';
+
+    it("names an unknown argument, from the backend's text and from convex-test's", () => {
+      expect(
+        describeArgumentFailure(
+          `Object contains extra field \`unexpected\` that is not in the validator.\n\n${dump}`,
+        ),
+      ).toEqual({
+        message: 'Unknown argument "unexpected".',
+        reason: "unknown_field",
+        field: "unexpected",
+      });
+      expect(
+        describeArgumentFailure("Validator error: Unexpected field `bogus` in object"),
+      ).toEqual({
+        message: 'Unknown argument "bogus".',
+        reason: "unknown_field",
+        field: "bogus",
+      });
+    });
+
+    it("names a missing argument and nests it under its path", () => {
+      expect(
+        describeArgumentFailure(
+          `Object is missing the required field \`operationId\`. Consider wrapping the field validator in \`v.optional(...)\` if this is expected.\n\n${dump}`,
+        ),
+      ).toEqual({
+        message: 'Missing required argument "operationId".',
+        reason: "missing_field",
+        field: "operationId",
+      });
+      expect(
+        describeArgumentFailure("Path: .body\nObject is missing the required field `baseRev`.\n"),
+      ).toEqual({
+        message: 'Missing required argument "body.baseRev".',
+        reason: "missing_field",
+        field: "body.baseRev",
+      });
+      expect(
+        describeArgumentFailure("Validator error: Missing required field `teamKey` in object"),
+      ).toMatchObject({
+        field: "teamKey",
+      });
+    });
+
+    it("names a wrongly typed argument and the expected type, never the value", () => {
+      const text = `Value does not match validator.\nPath: .patch.title\nValue: 12\nValidator: v.string()`;
+      expect(describeArgumentFailure(text)).toEqual({
+        message: 'Argument "patch.title" has the wrong type; expected string.',
+        reason: "wrong_type",
+        field: "patch.title",
+      });
+      expect(
+        describeArgumentFailure("Path: .labelIds[0]\nValue: 1\nValidator: v.string()").field,
+      ).toBe("labelIds[0]");
+      expect(describeArgumentFailure("Validator error: Expected `number`, got `x`")).toEqual({
+        message: "An argument has the wrong type; expected number.",
+        reason: "wrong_type",
+      });
+      // A validator that is not a plain type word is not repeated.
+      expect(
+        describeArgumentFailure(
+          'Path: .status\nValue: "x"\nValidator: v.union(v.literal("draft"))',
+        ),
+      ).toMatchObject({ message: 'Argument "status" has the wrong type.' });
+    });
+
+    it("never repeats a value, a validator, a hash, the source or a stack", () => {
+      const poisoned = [
+        `Path: .keyHash\nObject contains extra field \`source\` that is not in the validator.\n\n${dump}`,
+        `Object is missing the required field \`keyHash\`.\n\n${dump}`,
+        `Path: .patch.source\nValue: "cafebabe"\nValidator: v.string()\n    at /home/app/convex/agentApi.ts:42:7`,
+        "Object contains extra field `x y; DROP TABLE` that is not in the validator.",
+        `Path: ../../etc/passwd\nValue: "x"\nValidator: v.string()`,
+      ];
+      for (const text of poisoned) {
+        const result = describeArgumentFailure(text);
+        const shown = JSON.stringify(result);
+        for (const secret of [
+          "deadbeef",
+          "cafebabe",
+          "keyHash",
+          "source",
+          "/home",
+          "DROP",
+          "passwd",
+          "Validator",
+          "at /",
+        ]) {
+          expect(shown, `${text} -> ${shown}`).not.toContain(secret);
+        }
+      }
+    });
+
+    it("shows leaseToken where the action's argument is leaseTokenHash", () => {
+      expect(
+        describeArgumentFailure(
+          "Object contains extra field `leaseTokenHash` that is not in the validator.",
+        ),
+      ).toMatchObject({ message: 'Unknown argument "leaseToken".', field: "leaseToken" });
+    });
+
+    it("falls back to the generic message when nothing is identifiable", async () => {
+      expect(describeArgumentFailure("something else entirely")).toEqual({
+        message: "The request arguments are invalid.",
+        reason: "invalid",
+      });
+      const response = errorResponse(backend("Value does not match validator."));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: {
+          code: "VALIDATION",
+          message: "The request arguments are invalid.",
+          data: { reason: "invalid" },
+        },
+      });
+    });
+
+    it("builds a 400 VALIDATION response carrying data.field", async () => {
+      const response = errorResponse(
+        backend(
+          `Object contains extra field \`unexpected\` that is not in the validator.\n\n${dump}`,
+        ),
+      );
+      expect(response.status).toBe(400);
+      const text = await response.text();
+      expect(JSON.parse(text)).toEqual({
+        error: {
+          code: "VALIDATION",
+          message: 'Unknown argument "unexpected".',
+          data: { reason: "unknown_field", field: "unexpected" },
+        },
+      });
+      for (const secret of [
+        "deadbeef",
+        "cafebabe",
+        "keyHash",
+        "leaseTokenHash",
+        "Validator",
+        "Request ID",
+      ]) {
+        expect(text).not.toContain(secret);
+      }
+    });
+
+    it("does not treat an application error as a validation failure", async () => {
+      const response = errorResponse(
+        appError("VALIDATION", "title must not be empty", { field: "title" }),
+      );
+      expect(await response.json()).toEqual({
+        error: { code: "VALIDATION", message: "title must not be empty", data: { field: "title" } },
+      });
+    });
   });
 
   it("hides every other error behind a fixed 500", async () => {

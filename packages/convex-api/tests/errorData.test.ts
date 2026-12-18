@@ -1,6 +1,12 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { appError, errorCopy, errorData, errorMessage } from "../convex/lib/errors";
+import {
+  appError,
+  errorCopy,
+  errorData,
+  errorMessage,
+  uploadErrorMessage,
+} from "../convex/lib/errors";
 
 describe("errorData", () => {
   it("reads an application error and its copy", () => {
@@ -107,5 +113,28 @@ describe("errorData", () => {
     const fallback = errorCopy("TRIAL_LIMIT_REACHED", "");
     expect(fallback).toMatch(/Rumik Cloud Early Access/i);
     expect(fallback).not.toMatch(/own Rumik server/i);
+  });
+});
+
+describe("uploadErrorMessage", () => {
+  it("shows an upload refusal's own message", () => {
+    const refusal = appError("VALIDATION", "An issue holds at most 25 images", { reason: "full" });
+    expect(uploadErrorMessage(refusal)).toBe("An issue holds at most 25 images");
+  });
+
+  it("keeps the code's copy for any other application error", () => {
+    expect(uploadErrorMessage(appError("FORBIDDEN", "raw"))).toBe(
+      errorMessage(appError("FORBIDDEN", "raw")),
+    );
+  });
+
+  it("shows the client's own refusal, and never the text of a raw error", () => {
+    const own = Object.assign(new Error("Only PNG, JPEG, GIF and WebP images can be added."), {
+      name: "ImageUploadError",
+    });
+    expect(uploadErrorMessage(own)).toBe("Only PNG, JPEG, GIF and WebP images can be added.");
+    expect(uploadErrorMessage(new TypeError("Failed to fetch"))).toBe(
+      "Something went wrong. Try again.",
+    );
   });
 });

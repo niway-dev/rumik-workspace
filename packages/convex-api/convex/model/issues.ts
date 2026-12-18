@@ -17,6 +17,8 @@ import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
 import { requireTrialIssueQuota } from "../lib/trialQuotas";
+import { claimAttachments } from "./attachments";
+import { commitBody, parseDescriptionJson } from "./children";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 
 type Issue = Doc<"issues">;
@@ -238,6 +240,8 @@ export type IssueCreateInput = {
   sortKey?: string;
   /** The document that specifies this issue; every member of the issue's team must be able to read it. */
   specDocId?: string;
+  /** The description as ProseMirror JSON text; written as the issue's body in the same mutation. */
+  descriptionJson?: string;
 };
 
 /**
@@ -245,7 +249,11 @@ export type IssueCreateInput = {
  * or an active grant to the team). A missing, archived or unreadable doc is the same `VALIDATION`,
  * so the field does not tell a caller which docs exist.
  */
-async function validateSpecDocId(ctx: WriteCtx, docId: string, teamId: string): Promise<void> {
+export async function validateSpecDocId(
+  ctx: WriteCtx,
+  docId: string,
+  teamId: string,
+): Promise<void> {
   if (!(await ctx.sys.teamCanReadDoc(docId, teamId))) {
     throw appError("VALIDATION", "specDocId must be a document the whole team can read", {
       field: "specDocId",
@@ -284,6 +292,10 @@ export async function applyIssueCreate(
     await validateParent(ctx, access, input.parentIssueId, input.issueId);
   }
   if (input.specDocId !== undefined) await validateSpecDocId(ctx, input.specDocId, team.id);
+  const descriptionJson =
+    input.descriptionJson === undefined
+      ? undefined
+      : parseDescriptionJson(input.descriptionJson, "descriptionJson");
   const sortKey =
     input.sortKey === undefined
       ? await nextSortKey(ctx, access, team.id)
@@ -337,7 +349,7 @@ export async function applyIssueCreate(
     createdBy: meta.actor,
     ...fields,
   };
-  await ctx.db.insert("issues", row);
+  const insertedId = await ctx.db.insert("issues", row);
   await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
     operationId: meta.operationId,
     source: meta.source,
@@ -351,6 +363,27 @@ export async function applyIssueCreate(
     entityId: input.issueId,
     patch: row,
   });
+  if (descriptionJson !== undefined) {
+    const root = await ctx.db.get(insertedId);
+    if (root === null) throw appError("INTERNAL", "The issue was not written");
+    // Every image the description names is claimed by this issue, so a failure rolls the create back.
+    await claimAttachments(
+      ctx,
+      access,
+      { rootKind: "issue", rootId: input.issueId },
+      JSON.parse(descriptionJson),
+    );
+    // The body rides under a derived operation id (the create already holds `meta.operationId`),
+    // with the create's source and delegator, so its `pointer` follows the `create` in this scope.
+    await commitBody(ctx, { workspaceId: access.workspaceId, actor: meta.actor }, "issue", root, {
+      operationId: `${meta.operationId}:body`,
+      existing: null,
+      contentJson: descriptionJson,
+      content: null, // an issue body keeps no search text or revision, so nothing reads it
+      source: meta.actor.kind === "agent" ? "agent" : "save",
+      envelope: { source: meta.source, onBehalfOf: meta.onBehalfOf },
+    });
+  }
   return {
     issueId: input.issueId,
     number,
@@ -695,7 +728,15 @@ export async function getIssueByKey(
   return row === null ? null : toIssueView(row, workspace.issuePrefix);
 }
 
-export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { issueId: string }) {
+/**
+ * The issue's history, newest revision first. `sinceRev` keeps only operations after that revision
+ * (the agent's `issues.activity`), and `limit` caps the entries (200 by default).
+ */
+export async function listIssueActivity(
+  ctx: ReadCtx,
+  access: Access,
+  input: { issueId: string; sinceRev?: number; limit?: number },
+) {
   const issue = await loadIssue(ctx, access, input.issueId);
   const ops = await ctx.sys.db
     .query("operations")
@@ -711,9 +752,10 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
           op.kind === "archive" ||
           op.kind === "enter"),
     )
+    .filter((op) => input.sinceRev === undefined || (op.rootRev ?? 0) > input.sinceRev)
     // `seq` counts per scope and a move changes the scope: the issue's own `rootRev` orders history.
     .sort((a, b) => (b.rootRev ?? 0) - (a.rootRev ?? 0) || b.createdAt - a.createdAt)
-    .slice(0, ACTIVITY_LIMIT);
+    .slice(0, input.limit ?? ACTIVITY_LIMIT);
 
   const names = new Map<string, string>();
   const nameOf = async (actor: { kind: string; id: string }): Promise<string> => {

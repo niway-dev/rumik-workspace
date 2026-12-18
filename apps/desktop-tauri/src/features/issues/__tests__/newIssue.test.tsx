@@ -1,11 +1,15 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { renderShell, row } from "./harness";
+import { headerNewIssueButton, renderShell, row } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 beforeEach(() => localStorage.clear());
 
@@ -21,8 +25,8 @@ const writes = (engine: unknown): WriteCall[] =>
 
 const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
   await screen.findByRole("button", { name: "Fix login redirect" });
-  await user.click(screen.getByRole("button", { name: "New issue" }));
-  return screen.findByRole("dialog", { name: /New issue in Engineering/ });
+  await user.click(headerNewIssueButton());
+  return screen.findByRole("dialog", { name: /New issue/ });
 };
 
 describe("new issue (desktop)", () => {
@@ -39,7 +43,7 @@ describe("new issue (desktop)", () => {
 
     await user.click(document.body);
     await user.keyboard("c");
-    expect(await screen.findByRole("dialog", { name: /New issue in Engineering/ })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
   it("opens from the New issue button and creates through the engine with an optimistic row", async () => {
@@ -48,12 +52,19 @@ describe("new issue (desktop)", () => {
     const dialog = await openDialog(user);
 
     // The team's statuses, without the web's private-draft switch (the desktop has no drafts yet).
-    expect(within(dialog).getByRole("option", { name: "Todo" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: /^Status:/ }));
+    expect(await screen.findByRole("option", { name: "Todo" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      within(dialog).queryByRole("switch", { name: "Save to private draft" }),
+    ).not.toBeInTheDocument();
 
     await user.type(within(dialog).getByLabelText("Title"), "  Ship the importer  ");
-    await user.selectOptions(within(dialog).getByLabelText("Priority"), "2");
-    await user.click(within(dialog).getByRole("button", { name: "Bug" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "High" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /^Labels/ }));
+    await user.click(await screen.findByRole("option", { name: "Bug" }));
+    await user.keyboard("{Escape}");
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -127,6 +138,38 @@ describe("new issue (desktop)", () => {
     expect(
       screen.getByRole("button", { name: "Written on a plane" }).parentElement,
     ).not.toHaveTextContent("DRAFT");
+  });
+
+  it("sends the description with the create, and the offline DRAFT peek says it saves on sync", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({ status: { state: "offline" } });
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText("Title"), "With a body");
+    await user.click(await within(dialog).findByRole("textbox", { name: "Description" }));
+    await user.keyboard("## Steps{Enter}run it");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const [call] = writes(engine);
+    const sent = JSON.parse(call!.args.descriptionJson as string);
+    expect(sent.content[0]).toMatchObject({ type: "heading", attrs: { level: 2 } });
+    expect(JSON.stringify(sent)).toContain("run it");
+    // The optimistic row holds no body: the description rides the outbox item.
+    expect(call!.optimistic.data).not.toHaveProperty("descriptionJson");
+
+    await user.click(await screen.findByRole("button", { name: "With a body" }));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    expect(within(peek).getByText("Description saves when the issue syncs.")).toBeInTheDocument();
+  });
+
+  it("sends no description when the editor is blank", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText("Title"), "No body");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(writes(engine)[0]!.args).not.toHaveProperty("descriptionJson");
   });
 
   it("creates one issue on a double submit", async () => {

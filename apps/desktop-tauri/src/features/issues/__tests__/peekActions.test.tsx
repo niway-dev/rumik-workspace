@@ -109,7 +109,7 @@ describe("archive and move from the peek (desktop)", () => {
     expect(screen.queryByRole("menuitem", { name: /Engineering/ })).not.toBeInTheDocument();
   });
 
-  it("says there is no team to move to when this is the only warm one", async () => {
+  it("hides Move to team when this is the only warm team", async () => {
     const user = userEvent.setup();
     const store = await seedStore({ scopes: ["ws", "team:t1"] });
     await renderShell({ store });
@@ -117,20 +117,26 @@ describe("archive and move from the peek (desktop)", () => {
 
     await user.click(menuOf(peek));
 
-    expect(await screen.findByRole("menuitem", { name: "No other team to move to" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /^Move to/ })).toBeNull();
+    expect(screen.queryByText("No other team to move to")).toBeNull();
   });
 
   it("is disabled in Draft mode, with the reason", async () => {
     const user = userEvent.setup();
     const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
     await renderShell({ store });
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
     const peek = await openPeek(user);
 
-    expect(menuOf(peek)).toBeDisabled();
-    expect(menuOf(peek)).toHaveAttribute(
+    await user.click(menuOf(peek));
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
       "title",
-      "Archive and move are live changes. Turn Draft mode off first.",
+      "Archive and move are live changes. Turn off My drafts first.",
     );
   });
 
@@ -139,8 +145,15 @@ describe("archive and move from the peek (desktop)", () => {
     await renderShell();
     const peek = await openPeek(user, "Offline draft login");
 
-    expect(menuOf(peek)).toBeDisabled();
-    expect(menuOf(peek)).toHaveAttribute("title", "This issue is still syncing.");
+    await user.click(menuOf(peek));
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "title",
+      "This issue is still syncing.",
+    );
   });
 
   it("is disabled while offline, with the reason", async () => {
@@ -148,8 +161,12 @@ describe("archive and move from the peek (desktop)", () => {
     await renderShell({ status: { state: "offline" } });
     const peek = await openPeek(user);
 
-    expect(menuOf(peek)).toBeDisabled();
-    expect(menuOf(peek)).toHaveAttribute(
+    await user.click(menuOf(peek));
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
       "title",
       "You're offline. Archive and move need a connection.",
     );

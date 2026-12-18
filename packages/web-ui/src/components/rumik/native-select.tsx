@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import type { ComponentProps } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -6,7 +7,7 @@ const styles = stylex.create({
   select: {
     backgroundColor: "var(--background)",
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,

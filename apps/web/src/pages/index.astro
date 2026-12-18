@@ -1,0 +1,47 @@
+---
+import "../styles/stylex.css";
+import { LandingPage } from "../components/landing/landing-page";
+import { APP_URL, SITE_URL } from "../lib/site";
+
+const title = "Rumik — Every piece in its place";
+const description =
+  "An open-source, local-first, keyboard-first workspace for docs, specs, and issues — built for human and AI agent teams on Convex.";
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={SITE_URL} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={SITE_URL} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="alternate" type="application/rss+xml" title="Rumik Blog" href="/blog/rss.xml" />
+    <style is:inline>
+      html,
+      body {
+        background-color: #0a0a09;
+        color: #e6e6e3;
+        color-scheme: dark;
+        margin: 0;
+        padding: 0;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <LandingPage client:load appUrl={APP_URL} />
+  </body>
+</html>

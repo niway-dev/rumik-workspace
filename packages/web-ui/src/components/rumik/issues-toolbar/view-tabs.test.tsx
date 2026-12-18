@@ -1,0 +1,58 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ViewTabs, type ViewTabsProps } from "./view-tabs";
+
+const base = (over: Partial<ViewTabsProps> = {}): ViewTabsProps => ({
+  presets: [
+    { id: "all-issues", label: "All issues" },
+    { id: "needs-attention", label: "Needs attention" },
+    { id: "my-active-work", label: "My active work" },
+  ],
+  views: [
+    { id: "v1", label: "Urgent bugs", newer: false },
+    { id: "v2", label: "Shared", newer: false, readOnly: true },
+  ],
+  counts: { "needs-attention": 9, "my-active-work": null },
+  selectedId: "all-issues",
+  onSelect: vi.fn(),
+  onAdd: vi.fn(),
+  ...over,
+});
+
+describe("ViewTabs", () => {
+  it("lists presets, then saved views, and marks the selected tab", () => {
+    render(<ViewTabs {...base()} />);
+    const tabs = within(screen.getByRole("group", { name: "Views" }))
+      .getAllByRole("button")
+      .filter((tab) => tab.hasAttribute("aria-pressed"))
+      .map((tab) => tab.textContent);
+    expect(tabs[0]).toBe("All issues");
+    expect(tabs).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("shows counts only where given, and the lock on private tabs", () => {
+    render(<ViewTabs {...base()} />);
+    expect(screen.getByRole("button", { name: /Needs attention/ })).toHaveTextContent("9");
+    expect(screen.getByRole("button", { name: "All issues" })).not.toHaveTextContent(/\d/);
+    expect(screen.getByRole("button", { name: /My active work/ })).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-private]")).toHaveLength(2);
+  });
+
+  it("selects a tab by its id", () => {
+    const props = base();
+    render(<ViewTabs {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Urgent bugs" }));
+    expect(props.onSelect).toHaveBeenCalledWith("v1");
+  });
+
+  it("forks a new view with the plus button", () => {
+    const props = base();
+    render(<ViewTabs {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "New view from the current filters" }));
+    expect(props.onAdd).toHaveBeenCalled();
+  });
+});

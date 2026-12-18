@@ -200,8 +200,14 @@ describe("buildGuardedCtx", () => {
     await insertTeam(t, { id: TEAM_B, key: "TWO" });
     await insertMember(t);
     await insertTeamMember(t);
-    // A row of team B that the caller (not in team B) must not see.
-    await insertTeamMember(t, { id: testId(8), teamId: TEAM_B, memberId: testId(9) });
+    // A row in team B's scope, which the caller (not in team B) must not see. Roster rows now live
+    // in `ws`; this one stands for any row of the team scope, and for a roster row not migrated yet.
+    await insertTeamMember(t, {
+      id: testId(8),
+      teamId: TEAM_B,
+      memberId: testId(9),
+      scopeKey: `team:${TEAM_B}`,
+    });
 
     const result = await t.run(async (ctx) => {
       // A raw row in a serverOnly table.
@@ -315,7 +321,7 @@ describe("buildGuardedCtx", () => {
         dbHasInsert: "insert" in g.db,
         sysHasInsert: "insert" in g.sys.db,
         teamMemberIds: (await g.db.query("teamMembers").collect()).map((r) => r.id),
-        sysKeys: Object.keys(g.sys),
+        sysKeys: Object.keys(g.sys).sort(),
       };
     });
 
@@ -323,7 +329,14 @@ describe("buildGuardedCtx", () => {
       dbHasInsert: false,
       sysHasInsert: false,
       teamMemberIds: [TEAM_MEMBER_ID],
-      sysKeys: ["db"],
+      sysKeys: [
+        "agentDirectory",
+        "db",
+        "docRoot",
+        "issueScope",
+        "storageFile",
+        "storageReferenced",
+      ],
     });
   });
 });
@@ -748,7 +761,7 @@ describe("write rules", () => {
     await insertTeamMember(t, { id: testId(31), memberId: testId(30) });
   }
 
-  it("a plain member may only patch their own teamMembers row", async () => {
+  it("a plain member may only patch their own teamMembers row, and no externalIdentities row", async () => {
     const t = newTest();
     await seed(t);
 
@@ -777,6 +790,9 @@ describe("write rules", () => {
         ),
         theirExternal: await attempt(() => g.db.patch(theirExternal, { login: "x" })),
         ownExternal: await attempt(() => g.db.patch(ownExternal, { login: "x" })),
+        insertExternal: await attempt(() =>
+          g.db.insert("externalIdentities", externalIdentity(testId(72), MEMBER_ID)),
+        ),
         otherTeamMember: await attempt(async () =>
           g.db.patch(await idOf("teamMembers", testId(31)), { role: "lead" }),
         ),
@@ -790,7 +806,9 @@ describe("write rules", () => {
     expect(result.member).toEqual(FORBIDDEN);
     expect(result.ownMember).toEqual(FORBIDDEN);
     expect(result.theirExternal).toEqual(FORBIDDEN);
-    expect(result.ownExternal).toBeNull();
+    // Layer 9b.1: even the member's own GitHub login is written by verified OAuth only.
+    expect(result.ownExternal).toEqual(FORBIDDEN);
+    expect(result.insertExternal).toEqual(FORBIDDEN);
     expect(result.otherTeamMember).toEqual(FORBIDDEN);
     expect(result.ownTeamMember).toBeNull();
   });
@@ -1049,7 +1067,14 @@ describe("wrappers at runtime", () => {
       // A real query ctx has a reader without `insert`, and `ctx.sys` is just `{ db }`.
       dbHasInsert: false,
       ctxKeys: expect.arrayContaining(["access", "db", "sys"]),
-      sysKeys: ["db"],
+      sysKeys: [
+        "agentDirectory",
+        "db",
+        "docRoot",
+        "issueScope",
+        "storageFile",
+        "storageReferenced",
+      ],
     });
 
     const mutation = await asMember.mutation(fixture.wsMutation, args);
@@ -1057,21 +1082,29 @@ describe("wrappers at runtime", () => {
       argKeys: ["note"],
       dbHasInsert: true,
       sysKeys: [
+        "agentDirectory",
         "allocateDocNumber",
         "allocateIssueNumber",
         "appendOperation",
+        "archiveOwnExternalIdentity",
         "bumpAccessVersion",
         "canWriteDoc",
         "clearUnreadableSpecDocLinks",
         "db",
         "docGrantRows",
         "docIdUsed",
+        "docRoot",
+        "githubInstallationBindings",
+        "issueScope",
         "patchDocOt",
         "refreshDocGrantSnapshots",
         "reviveDocGrant",
         "revokeAgentKeysOfMember",
         "revokeDocGrants",
+        "storageFile",
+        "storageReferenced",
         "teamCanReadDoc",
+        "upsertExternalIdentity",
       ],
       teamCount: 1,
     });

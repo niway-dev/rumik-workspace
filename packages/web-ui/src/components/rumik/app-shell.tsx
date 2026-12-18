@@ -8,7 +8,10 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     fontFamily: v5.fontUi,
-    minHeight: "100vh",
+    // Exactly the viewport, never taller: the page itself never scrolls. The sidebar and the main
+    // canvas scroll inside, so a tall screen does not add a scrollbar around the whole app.
+    height: "100dvh",
+    overflow: "hidden",
   },
   fill: { height: "100%", minHeight: 0 },
   main: {
@@ -16,7 +19,11 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 0",
     flexDirection: "column",
+    minHeight: 0,
     minWidth: 0,
+    // A screen that is a plain page (settings, today) scrolls here; a screen with its own scroll
+    // areas (issues, docs) fills the height and never overflows it.
+    overflowY: "auto",
   },
 });
 

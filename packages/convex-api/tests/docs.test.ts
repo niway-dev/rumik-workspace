@@ -146,6 +146,39 @@ describe("docs: scopes and reads (AC3)", () => {
     await expect(fail({ icon: "not an emoji" })).rejects.toMatchObject(code("VALIDATION"));
   });
 
+  it("creates an untitled doc only when the caller says so", async () => {
+    const x = await setup();
+    const create = (extra: Record<string, unknown>) =>
+      x.alice.mutation(api.docs.createDoc, {
+        ...x.op(),
+        docId: newLogicalId(),
+        scopeKey: x.scopeA,
+        title: "",
+        ...extra,
+      });
+    await expect(create({})).rejects.toMatchObject(code("VALIDATION"));
+    await expect(create({ untitled: false })).rejects.toMatchObject(code("VALIDATION"));
+    // A title with text still needs no flag, and the flag never lets a blank-but-spaced title through
+    // as a different title: it is stored empty.
+    const created = await create({ untitled: true, title: "   " });
+    const view = await x.get(x.alice, created.docId);
+    expect(view).toMatchObject({ title: "", slug: "doc", status: "draft", access: "write" });
+    // A doc that is untitled is still renamed through the strict path.
+    await expect(
+      x.alice.mutation(api.docs.updateDoc, {
+        ...x.op(),
+        docId: created.docId,
+        patch: { title: "  " },
+      }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    await x.alice.mutation(api.docs.updateDoc, {
+      ...x.op(),
+      docId: created.docId,
+      patch: { title: "Named" },
+    });
+    expect((await x.get(x.alice, created.docId))?.title).toBe("Named");
+  });
+
   it("update re-derives the slug, publishes on status, and is idempotent per operationId", async () => {
     const x = await setup();
     const id = await x.doc(x.alice, x.scopeA, "Old title");
@@ -558,6 +591,33 @@ describe("publish (AC5)", () => {
     const second = await x.alice.mutation(api.docs.publishDoc, args);
     expect(second.otEpoch).toBe(first.otEpoch);
     expect((await x.get(x.alice, id))?.otEpoch).toBe(1);
+  });
+});
+
+describe("docs: a published doc never moves into drafts", () => {
+  it("refuses a user: destination from a team or the workspace, even the owner's own drafts", async () => {
+    const x = await setup();
+    const teamDoc = await x.doc(x.alice, x.scopeA, "Team doc");
+    const wsDoc = await x.doc(x.alice, "ws", "Workspace doc");
+    for (const id of [teamDoc, wsDoc]) {
+      await expect(
+        x.alice.mutation(api.docs.moveDoc, {
+          ...x.op(),
+          docId: id,
+          toScopeKey: `user:${x.s.alice.memberId}`,
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
+    expect((await x.get(x.bob, teamDoc))?.scopeKey).toBe(x.scopeA);
+    expect((await x.get(x.bob, wsDoc))?.scopeKey).toBe("ws");
+  });
+
+  it("still refuses to move a draft out: it is published", async () => {
+    const x = await setup();
+    const id = await x.doc(x.alice, `user:${x.s.alice.memberId}`, "Draft");
+    await expect(
+      x.alice.mutation(api.docs.moveDoc, { ...x.op(), docId: id, toScopeKey: x.scopeA }),
+    ).rejects.toMatchObject(code("VALIDATION"));
   });
 });
 

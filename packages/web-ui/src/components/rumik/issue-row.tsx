@@ -1,10 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip } from "./lease-chip";
 import { UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
+import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
 
@@ -19,7 +21,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     gap: "10px",
-    minHeight: "38px",
+    minHeight: "32px",
     paddingBlock: 0,
     paddingInline: "12px 10px",
   },
@@ -32,7 +34,8 @@ const styles = stylex.create({
     cursor: "pointer",
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "13.5px",
+    fontSize: "13px",
+    fontWeight: 500,
     minWidth: 0,
     overflow: "hidden",
     padding: 0,
@@ -51,22 +54,28 @@ export function IssueRow({
   priority,
   labels,
   assigneeName,
+  project,
+  subIssues,
   specReview,
   draft = false,
   edited = false,
   unsynced = false,
   selected = false,
+  createdAt,
   lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
+  const entering = useEnterOnMount(createdAt);
   return (
     <div
       onClick={onOpen}
       onAuxClick={onAuxClick}
-      {...stylex.props(styles.row, selected && styles.selected)}
+      {...stylex.props(styles.row, selected && styles.selected, entering && itemEnterStyle)}
     >
-      <PriorityIcon priority={priority} />
+      <Chip tight>
+        <PriorityIcon priority={priority} />
+      </Chip>
       <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
         {issueKey ?? "DRAFT"}
       </span>
@@ -84,12 +93,14 @@ export function IssueRow({
         {title}
       </button>
       {draft || edited ? <DraftBadge kind={draft ? "draft" : "edited"} /> : null}
-      {lease == null ? null : <LeaseChip {...lease} />}
+      {subIssues ? <SubIssuesChip done={subIssues.done} total={subIssues.total} /> : null}
       {labels.map((label, index) => (
         <Chip key={`${label.name}-${index}`} dotColor={label.color}>
           {label.name}
         </Chip>
       ))}
+      {project ? <ProjectChip name={project.name} color={project.color} /> : null}
+      {lease == null ? null : <LeaseChip {...lease} />}
       <Avatar name={assigneeName} />
     </div>
   );

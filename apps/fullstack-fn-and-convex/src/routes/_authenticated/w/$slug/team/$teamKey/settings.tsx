@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button, Field, FieldLabel, Input, PageHeader } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { useReplicaRows } from "@rumik/sync-react";
 
 import {
   Actions,
@@ -19,6 +20,7 @@ import {
   Row,
   Section,
 } from "@/components/page";
+import { TeamGitHubSection } from "@/components/github/team-github-section";
 import { LabelsSection } from "@/components/team-settings/labels-section";
 import { ProjectsSection } from "@/components/team-settings/projects-section";
 import { StatusesSection } from "@/components/team-settings/statuses-section";
@@ -55,8 +57,8 @@ function TeamLoader(props: {
     return (
       <Notice>
         <p>Team not found</p>
-        <Link to="/w/$slug/teams" params={{ slug: props.slug }}>
-          All teams
+        <Link to="/w/$slug/workspace" params={{ slug: props.slug }} hash="teams">
+          Teams
         </Link>
       </Notice>
     );
@@ -132,6 +134,7 @@ function TeamSettings({
         {canManage ? (
           <Section title="Team">
             <NameAndKey slug={slug} workspaceId={workspaceId} team={team} />
+            <TeamDescription workspaceId={workspaceId} teamId={team.teamId} />
           </Section>
         ) : null}
 
@@ -274,6 +277,12 @@ function TeamSettings({
           canManage={canManage && isMember}
           canRead={canRead}
         />
+        <TeamGitHubSection
+          workspaceId={workspaceId}
+          teamId={teamId}
+          canManage={canManage}
+          canRead={canRead}
+        />
       </PageBody>
     </>
   );
@@ -328,6 +337,48 @@ function NameAndKey({
           value={key}
           maxLength={5}
           onChange={(event) => setKey(event.target.value.toUpperCase())}
+        />
+      </Field>
+      <Button type="submit" size="sm" disabled={!dirty}>
+        Save
+      </Button>
+    </FormRow>
+  );
+}
+
+const DESCRIPTION_MAX = 500;
+
+/** The team's description: plain text, at most 500 characters, an empty value clears it. */
+function TeamDescription({ workspaceId, teamId }: { workspaceId: string; teamId: string }) {
+  const updateTeam = useMutation(api.teams.updateTeam);
+  const rows = useReplicaRows("teams");
+  const stored = rows?.find((row) => row.id === teamId)?.data.description;
+  const current = typeof stored === "string" ? stored : "";
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? current;
+  const dirty = draft !== null && draft.trim() !== current;
+
+  return (
+    <FormRow
+      onSubmit={async () => {
+        try {
+          await updateTeam({ workspaceId, teamId, description: value });
+          setDraft(null);
+          toast.success("Description updated");
+        } catch (error) {
+          toast.error(errorMessage(error));
+        }
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor="team-description">Description</FieldLabel>
+        <textarea
+          id="team-description"
+          value={value}
+          maxLength={DESCRIPTION_MAX}
+          rows={3}
+          onChange={(event) => setDraft(event.target.value)}
+          style={{ font: "inherit", padding: "6px 8px", resize: "vertical" }}
         />
       </Field>
       <Button type="submit" size="sm" disabled={!dirty}>

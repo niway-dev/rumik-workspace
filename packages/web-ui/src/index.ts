@@ -14,6 +14,7 @@ export * from "./components/ui/empty";
 export * from "./components/ui/field";
 export * from "./components/ui/input";
 export * from "./components/ui/label";
+export * from "./components/ui/popover";
 export * from "./components/ui/select";
 export * from "./components/ui/separator";
 export * from "./components/ui/sheet";
@@ -29,8 +30,42 @@ export * from "./components/markdown-content";
 export { RumikMark } from "./components/rumik/rumik-mark";
 export type { RumikMarkProps } from "./components/rumik/rumik-mark";
 export { AppShell } from "./components/rumik/app-shell";
-export { Sidebar as RumikSidebar } from "./components/rumik/sidebar";
-export type { SidebarSection } from "./components/rumik/sidebar";
+export {
+  RumikSidebar,
+  RumikSidebarBody,
+  RumikSidebarFooter,
+  RumikSidebarHeader,
+  RumikSidebarSearch,
+  RumikSidebarSection,
+  RumikSidebarSwitcher,
+  RumikSidebarThemeToggle,
+} from "./components/rumik/sidebar";
+export type { ThemePreference } from "./components/rumik/sidebar";
+export { RumikSidebarNav } from "./components/rumik/sidebar-nav";
+export type { NavResolver } from "./components/rumik/sidebar-nav";
+export {
+  buildWorkspaceNav,
+  DEFAULT_NAV_COPY,
+  sameTarget,
+  type NavCopy,
+} from "./components/rumik/workspace-nav";
+export type {
+  NavEntry,
+  NavIcon,
+  NavLink,
+  NavSection,
+  NavTarget,
+  NavTeam,
+  NavTeamInput,
+  WorkspaceNavInput,
+} from "./components/rumik/workspace-nav";
+export { SidebarResizeHandle } from "./components/rumik/sidebar-resize-handle";
+export {
+  SIDEBAR_LIMITS,
+  clampSidebarWidth,
+  useSidebarWidth,
+} from "./lib/sidebar-width-preferences";
+export type { SidebarId } from "./lib/sidebar-width-preferences";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
@@ -49,6 +84,18 @@ export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_TITLE } from "./components/rumik/issue-card";
 export type { IssueItemProps } from "./components/rumik/issue-card";
 export { IssueRow } from "./components/rumik/issue-row";
+export { IssueList } from "./components/rumik/issue-list";
+export type { IssueListGroup, IssueListItem } from "./components/rumik/issue-list";
+export { IssueBoard } from "./components/rumik/issue-board/issue-board";
+export type { IssueBoardProps } from "./components/rumik/issue-board/issue-board";
+export { patchOf } from "./components/rumik/issue-board/board-model";
+export type {
+  BoardCardItem,
+  BoardColumnData,
+  BoardMove,
+  BoardStatus,
+} from "./components/rumik/issue-board/board-model";
+export { sortKeyForSlot } from "./components/rumik/issue-board/rank";
 export { DescriptionEditorView } from "./components/rumik/description-editor-view";
 export type {
   DescriptionBody,
@@ -60,9 +107,55 @@ export type {
   DescriptionSaveResult,
 } from "./components/rumik/description-editor-view";
 export { NativeSelect } from "./components/rumik/native-select";
-export { NewIssueDialog } from "./components/rumik/new-issue-dialog";
+export { ChoiceMenu } from "./components/rumik/choice-menu";
+export type { ChoiceMenuProps, ChoiceOption } from "./components/rumik/choice-menu";
+export { consumeNewDocFocus, markNewDocFocus } from "./components/rumik/docs/new-doc-focus";
+export { ChipPicker } from "./components/rumik/chip-picker";
+export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";
+export { CommandMenu, Keys } from "./components/rumik/command-menu";
+export type {
+  CommandMenuProps,
+  MenuCommand,
+  MenuResult,
+  MenuResultGroup,
+  MenuShortcut,
+} from "./components/rumik/command-menu";
+export {
+  CommandRegistryProvider,
+  createCommandRegistry,
+  isNewIssueKey,
+  useCommandHandler,
+  useCommandRegistry,
+} from "./components/rumik/command-registry";
+export type { CommandId, CommandRegistry } from "./components/rumik/command-registry";
+export {
+  COMPOSER_DESCRIPTION_PLACEHOLDER,
+  ComposerDescriptionEditor,
+  isBlankDoc,
+  type ComposerDescriptionEditorProps,
+  type ComposerDescriptionHandle,
+} from "./components/rumik/composer-description-editor";
+export {
+  ATTACHMENT_ACCEPT,
+  IMAGE_ACCEPT,
+  MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  MAX_VIDEO_BYTES,
+  ImageUploadError,
+  checkAttachmentFile,
+  uploadAttachmentFile,
+  useHourWindow,
+  type AttachmentFileInfo,
+  type DescriptionImages,
+} from "./components/rumik/description-images";
+export {
+  CREATE_MORE_KEY,
+  MAX_DRAFT_DESCRIPTION_BYTES,
+  NewIssueDialog,
+} from "./components/rumik/new-issue-dialog";
 export type {
   NewIssueDialogProps,
+  NewIssueImageUploads,
   NewIssueLabel,
   NewIssueMember,
   NewIssueProject,
@@ -70,12 +163,56 @@ export type {
   NewIssueValues,
 } from "./components/rumik/new-issue-dialog";
 export { CommentsView } from "./components/rumik/comments-view";
+export { CommentMarkdown } from "./components/rumik/comment-markdown";
+export type { CommentSuggestion } from "./components/rumik/comment-suggest";
 export type {
   CommentsViewLabels,
   CommentsViewProps,
   CommentViewItem,
 } from "./components/rumik/comments-view";
 export { IssueActionsMenu } from "./components/rumik/issue-actions-menu";
+export { useSheetPresence } from "./components/ui/sheet-presence";
+export type { SheetPresence } from "./components/ui/sheet-presence";
+export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
+export type { IssuePeekHeaderProps } from "./components/rumik/issue-peek-header";
+export { IssueSubIssues } from "./components/rumik/issue-sub-issues";
+export type { IssueSubIssuesProps, SubIssue } from "./components/rumik/issue-sub-issues";
+export {
+  IssuePeek,
+  IssuePeekActivity,
+  IssuePeekAutoStart,
+  IssuePeekBody,
+  IssuePeekDescription,
+  IssuePeekNote,
+  IssuePeekProperties,
+  IssuePeekSection,
+  IssuePeekTitle,
+} from "./components/rumik/issue-peek/issue-peek";
+export type {
+  IssuePeekActivityRow,
+  IssuePeekField,
+  IssuePeekPropertiesProps,
+} from "./components/rumik/issue-peek/issue-peek";
+export {
+  PEEK_ESTIMATES,
+  PEEK_PRIORITIES,
+  DEFAULT_PEEK_COPY,
+  peekAssigneeOptions,
+  peekEstimateOptions,
+  peekLabelOptions,
+  peekLabelChange,
+  peekLabelValue,
+  peekPriorityOptions,
+  peekProjectOptions,
+  peekStatusOptions,
+} from "./components/rumik/issue-peek/peek-options";
+export type {
+  IssuePeekCopy,
+  PeekLabelRow,
+  PeekMemberRow,
+  PeekProjectRow,
+  PeekStatusRow,
+} from "./components/rumik/issue-peek/peek-options";
 export type {
   IssueActionsMenuLabels,
   IssueActionsMenuProps,
@@ -91,18 +228,74 @@ export type {
   DayViewProps,
   DayViewSource,
 } from "./components/rumik/day-view";
+export { DatePicker } from "./components/rumik/date-picker";
+export type { DatePickerProps } from "./components/rumik/date-picker";
+export { addDays, parseIsoDay, toIsoDay, weekStartOf } from "./lib/date-iso";
+export type { WeekDay } from "./lib/date-iso";
 export { IssueDateFields } from "./components/rumik/issue-date-fields";
 export type { DatePatch, IssueDateFieldsProps } from "./components/rumik/issue-date-fields";
+export {
+  PullRequestLinksSection,
+  isSafePullRequestUrl,
+} from "./components/rumik/pull-request-links-section";
+export type {
+  PullRequestLinkItem,
+  PullRequestLinksLabelOverrides,
+  PullRequestLinksLabels,
+  PullRequestLinksSectionProps,
+  PullRequestReviewState,
+  PullRequestState,
+} from "./components/rumik/pull-request-links-section";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
-export { ViewSwitcher } from "./components/rumik/view-switcher";
+export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
+export { HomeView } from "./components/rumik/home-view";
 export type {
-  SavedViewSwitcherItem,
-  ViewSwitcherItem,
-  ViewSwitcherProps,
-} from "./components/rumik/view-switcher";
-export { FilterBar } from "./components/rumik/filter-bar";
-export type { FilterBarGroup, FilterBarProps } from "./components/rumik/filter-bar";
+  HomeActionKeys,
+  HomeCopy,
+  HomeIntro,
+  HomeLinks,
+  HomeLinkSlot,
+  HomeViewProps,
+} from "./components/rumik/home-view";
+export type {
+  FormatAgo,
+  HomeViewDoc,
+  HomeViewGroup,
+  HomeViewIssue,
+  HomeViewTeam,
+} from "./components/rumik/home-blocks";
+export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
+export type { GreetingPeriod } from "./components/rumik/home-intro";
+export type {
+  IssuesScreenContentProps,
+  IssuesScreenHeaderProps,
+  IssuesScreenToolbarProps,
+} from "./components/rumik/issues-screen-layout";
+export { ViewTabs } from "./components/rumik/issues-toolbar/view-tabs";
+export type {
+  ViewTabPreset,
+  ViewTabSaved,
+  ViewTabsProps,
+} from "./components/rumik/issues-toolbar/view-tabs";
+export { ViewActions } from "./components/rumik/issues-toolbar/view-actions";
+export type {
+  ViewActionsProps,
+  ViewActionsView,
+} from "./components/rumik/issues-toolbar/view-actions";
+export { FilterMenu } from "./components/rumik/issues-toolbar/filter-menu";
+export type { FilterMenuProps } from "./components/rumik/issues-toolbar/filter-menu";
+export { ActiveFilterChips } from "./components/rumik/issues-toolbar/active-filter-chips";
+export type { ActiveFilterChipsProps } from "./components/rumik/issues-toolbar/active-filter-chips";
+export { DisplayMenu } from "./components/rumik/issues-toolbar/display-menu";
+export type { DisplayMenuProps } from "./components/rumik/issues-toolbar/display-menu";
+export { LayoutToggle } from "./components/rumik/issues-toolbar/layout-toggle";
+export type { LayoutToggleProps } from "./components/rumik/issues-toolbar/layout-toggle";
+export { DraftsToggle } from "./components/rumik/issues-toolbar/drafts-toggle";
+export type { DraftsToggleProps } from "./components/rumik/issues-toolbar/drafts-toggle";
+export { ScopeChip } from "./components/rumik/issues-toolbar/scope-chip";
+export type { ScopeChipProps } from "./components/rumik/issues-toolbar/scope-chip";
+export type { FilterMenuGroup } from "./components/rumik/issues-toolbar/types";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities
@@ -119,12 +312,43 @@ export type {
   DocsExplorerSectionView,
   DocsExplorerSidebarProps,
 } from "./components/rumik/docs/docs-explorer-sidebar";
+export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
+export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";
+export { DocTitleField } from "./components/rumik/docs/doc-title-field";
+export type { DocTitleFieldProps } from "./components/rumik/docs/doc-title-field";
+export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
+export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
+export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
+export type { LocatedDoc } from "./components/rumik/docs/docs-explorer-model";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
-export { DOC_STATUSES, DocPropertiesStrip } from "./components/rumik/docs/doc-properties-strip";
+export {
+  DOC_STATUSES,
+  DocPropertiesStrip,
+  docStatusLabel,
+} from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
+export {
+  buildDocScopeOptions,
+  docScopeConfirmation,
+  docScopeMove,
+  isPrivateScope,
+} from "./components/rumik/docs/doc-scope";
+export type {
+  DocScopeConfirmation,
+  DocScopeKind,
+  DocScopeMove,
+  DocScopeOption,
+  DocScopeTeam,
+} from "./components/rumik/docs/doc-scope";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
-export type { DocInspectorDrawerProps } from "./components/rumik/docs/doc-inspector-drawer";
+export type {
+  DocInspectorDrawerProps,
+  DocInspectorMirror,
+  DocInspectorOutlineEntry,
+  DocInspectorProperties,
+} from "./components/rumik/docs/doc-inspector-drawer";
+export type { DocOutlineEntry } from "./components/rumik/docs/doc-outline";
 export { OrphanedDraftsNotice } from "./components/rumik/docs/orphaned-drafts-notice";
 export type { OrphanedDraftItem } from "./components/rumik/docs/orphaned-drafts-notice";
 export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
@@ -145,10 +369,117 @@ export type {
   DocSharePopoverProps,
   ShareGrantView,
 } from "./components/rumik/docs/doc-share-popover";
+export { useDocumentLinks } from "./components/rumik/docs/use-document-links";
+export type {
+  DocumentLinksHost,
+  UseDocumentLinksOptions,
+} from "./components/rumik/docs/use-document-links";
+export { DocumentChoiceDialog } from "./components/rumik/docs/document-choice-dialog";
+export type { DocumentChoiceRequest } from "./components/rumik/docs/document-choice-dialog";
+export {
+  buildDocumentLinkEntries,
+  cleanNewDocTitle,
+  createDocumentLinksPort,
+  DocumentCreationLedger,
+  DocumentIntentChangedError,
+  DocumentPositionMemory,
+  docKeyOf,
+  isCreatableTitle,
+  normalizeTitle,
+  planDocumentCreation,
+  resolveGhostTitle,
+  searchDocumentLinks,
+} from "./components/rumik/docs/editor-document-links";
+export type {
+  CreateDocumentLinksPortOptions,
+  DocumentCreateIds,
+  DocumentCreateRequest,
+  DocumentCreateResult,
+  DocumentCreateScope,
+  DocumentCreationContext,
+  DocumentCreationPlan,
+  DocumentDescription,
+  DocumentLinkDocRow,
+  DocumentLinkEntry,
+  DocumentLinkFolderRow,
+  DocumentLinkGrantRow,
+  DocumentLinkInput,
+  DocumentLinkSource,
+  DocumentLinksPort,
+  DocumentLinksProp,
+  DocumentSourcePosition,
+  GhostResolution,
+} from "./components/rumik/docs/editor-document-links";
+export { mergeDocTags } from "./components/rumik/docs/doc-tags";
+export {
+  docsInScopes,
+  memberDirectoryOf,
+  tagFilterDocIds,
+  tagFilterLabel,
+  useDocsEditorMenus,
+  WEB_LINK_LABELS,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type {
+  DocsEditorMenusHost,
+  ReplicaMemberRow,
+  TagFilter,
+  UseDocsEditorMenusOptions,
+} from "./components/rumik/docs/use-docs-editor-menus";
+export type { DescriptionEditorMenus } from "./components/rumik/description-editor-view";
+export { DocsPageEditor } from "./components/rumik/docs/docs-page-editor";
+export type {
+  DocsEditorCoordinatedProps,
+  DocsPageEditorProps,
+} from "./components/rumik/docs/docs-page-editor";
+export type {
+  BlockMoveGate,
+  BlockMovePlanner,
+  BlockMoveResolution,
+} from "./components/rumik/docs/block-move-port";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
+export { MarkdownImportDialog } from "./components/rumik/docs/markdown-import-dialog";
+export type {
+  ImportDestination,
+  ImportDestinationKind,
+  MarkdownImportDialogProps,
+  MarkdownImportItem,
+  NativeDropEvent,
+  PickedMarkdown,
+} from "./components/rumik/docs/markdown-import-dialog";
 export { IssueSpecDocPicker } from "./components/rumik/docs/issue-spec-doc-picker";
 export type {
   IssueSpecDocPickerProps,
   SpecDocOption,
 } from "./components/rumik/docs/issue-spec-doc-picker";
+
+// The Workspace and Team pages, the Members settings and the role table (shared by web and desktop).
+export { describeDocAudience, scopeCopy, scopeKindOf } from "./lib/scope-copy";
+export type { DocAudienceFacts, ScopeCopyEntry, ScopeCopyInput, ScopeKind } from "./lib/scope-copy";
+export { RoleCapabilityTable } from "./components/rumik/directory/role-capability-table";
+export type {
+  CapabilityCellView,
+  CapabilityRowView,
+  RoleCapabilityTableProps,
+} from "./components/rumik/directory/role-capability-table";
+export { ScopeCards } from "./components/rumik/directory/scope-cards";
+export type { ScopeCardCounts, ScopeCardsProps } from "./components/rumik/directory/scope-cards";
+export { WorkspacePage } from "./components/rumik/directory/workspace-page";
+export type {
+  WorkspaceMemberRow,
+  WorkspacePageProps,
+  WorkspaceTeamRow,
+} from "./components/rumik/directory/workspace-page";
+export { TeamOverviewPage } from "./components/rumik/directory/team-overview-page";
+export type {
+  TeamOverviewPageProps,
+  TeamOverviewWorkView,
+} from "./components/rumik/directory/team-overview-page";
+export { MembersSettings } from "./components/rumik/directory/members-settings";
+export type {
+  InviteInput,
+  MemberRoleValue,
+  MembersSettingsInvitation,
+  MembersSettingsMember,
+  MembersSettingsProps,
+} from "./components/rumik/directory/members-settings";

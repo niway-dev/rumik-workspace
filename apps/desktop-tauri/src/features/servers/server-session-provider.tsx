@@ -44,6 +44,8 @@ export interface ServerSessionProviderProps {
   pending?: PendingOAuthStore;
   /** Opens the system browser; defaults to the Rust `open_external_url` command. */
   openExternal?: (url: string) => Promise<void>;
+  /** Opens the sign-in loopback listener; defaults to the Rust `oauth_loopback_start` command. */
+  startLoopback?: (state: string) => Promise<number>;
   deepLinkSource?: DeepLinkSource;
   fetchImpl?: typeof fetch;
 }
@@ -51,6 +53,8 @@ export interface ServerSessionProviderProps {
 const defaultOpenExternal = async (url: string): Promise<void> => {
   await commands.openExternalUrl(url);
 };
+
+const defaultStartLoopback = (state: string): Promise<number> => commands.oauthLoopbackStart(state);
 
 /** Records which account last signed in on a server, so the switcher can tell accounts apart. */
 function LastEmailRecorder({
@@ -87,6 +91,7 @@ export function ServerSessionProvider({
   children,
   pending: pendingProp,
   openExternal = defaultOpenExternal,
+  startLoopback = defaultStartLoopback,
   deepLinkSource,
   fetchImpl,
 }: ServerSessionProviderProps) {
@@ -263,7 +268,20 @@ export function ServerSessionProvider({
           authClient: current.auth.authClient as unknown as SocialSignInClient,
           pending,
           openExternal,
+          startLoopback,
         });
+      },
+      completeSignInFromLink: async (raw: string) => {
+        const parsed = parseDeepLink(raw.trim());
+        if (
+          parsed.ok &&
+          parsed.link.kind !== "auth-callback" &&
+          parsed.link.kind !== "auth-error"
+        ) {
+          setNotice("That is not a sign-in link. Copy the link the browser page shows.");
+          return;
+        }
+        await handleDeepLink(raw.trim());
       },
       signInSignal,
       googleFailure,
@@ -278,6 +296,8 @@ export function ServerSessionProvider({
       current,
       pending,
       openExternal,
+      startLoopback,
+      handleDeepLink,
       signInSignal,
       googleFailure,
       pendingInvite,

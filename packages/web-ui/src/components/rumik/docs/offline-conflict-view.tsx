@@ -163,6 +163,12 @@ export type OfflineConflictViewProps = {
   /** Saves the resolved document. Called only by an explicit click on `Accept Merge & Publish`. */
   onPublish(): void;
   onDiscardDraft?(): void;
+  /** The discard button's text (default `Discard my draft`). */
+  discardLabel?: string;
+  /** Replaces the opening line, e.g. for an agent's proposal. */
+  intro?: string;
+  /** The title of the member's column (default `Your offline draft`). */
+  mineTitle?: string;
 };
 
 function Version({
@@ -192,9 +198,11 @@ function ConflictHunk({
   resolution,
   error,
   resolver,
+  mineTitle,
   onResolve,
   onClear,
 }: {
+  mineTitle: string;
   hunk: Extract<OfflineConflictHunkView, { kind: "conflict" }>;
   resolution: OfflineConflictResolution | undefined;
   error: string | undefined;
@@ -225,7 +233,7 @@ function ConflictHunk({
       </div>
       <div {...stylex.props(styles.columns)}>
         <Version title="Base" text={hunk.base} emptyLabel="(nothing)" />
-        <Version title="Your offline draft" text={hunk.mine} />
+        <Version title={mineTitle} text={hunk.mine} />
         <Version title="Team head" text={hunk.theirs} />
       </div>
       {resolution === undefined ? null : (
@@ -357,16 +365,16 @@ export function OfflineConflictView({
   publishError,
   onPublish,
   onDiscardDraft,
+  discardLabel = "Discard my draft",
+  intro = "You edited this doc offline while someone else saved it. Choose what each block should say, then publish the merged doc.",
+  mineTitle = "Your offline draft",
 }: OfflineConflictViewProps) {
   const conflicts = hunks.filter((hunk) => hunk.kind === "conflict");
   const resolved = conflicts.filter((hunk) => resolutions[hunk.id] !== undefined).length;
   const ready = resolved === conflicts.length;
   return (
     <div {...stylex.props(styles.root)}>
-      <p {...stylex.props(styles.intro)}>
-        You edited this doc offline while someone else saved it. Choose what each block should say,
-        then publish the merged doc.
-      </p>
+      <p {...stylex.props(styles.intro)}>{intro}</p>
       {hunks.map((hunk) =>
         hunk.kind === "stable" ? (
           <div key={hunk.key} {...stylex.props(styles.stable)}>
@@ -380,6 +388,7 @@ export function OfflineConflictView({
             resolution={resolutions[hunk.id]}
             error={errors[hunk.id]}
             resolver={resolver}
+            mineTitle={mineTitle}
             onResolve={onResolve}
             onClear={onClearResolution}
           />
@@ -392,13 +401,14 @@ export function OfflineConflictView({
       )}
       <div {...stylex.props(styles.footer)}>
         <span {...stylex.props(styles.progress)}>
-          {resolved} of {conflicts.length} {conflicts.length === 1 ? "conflict" : "conflicts"}{" "}
-          resolved
+          {conflicts.length === 0
+            ? "No conflicts: publishing applies the merged doc"
+            : `${resolved} of ${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"} resolved`}
         </span>
         <div {...stylex.props(styles.actions)}>
           {onDiscardDraft === undefined ? null : (
             <Button variant="ghost" disabled={publishing} onClick={onDiscardDraft}>
-              Discard my draft
+              {discardLabel}
             </Button>
           )}
           <Button disabled={!ready || publishing} onClick={onPublish}>

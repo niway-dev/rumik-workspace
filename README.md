@@ -6,8 +6,9 @@ teams on Convex. Open-source core under the [MIT License](LICENSE).
 > **Status:** active implementation (Layers 0–4, 7 and 8a shipped on `main`). Auth inside Convex,
 > workspaces/teams, issues with workspace-wide keys, private drafts, the scoped sync engine, the
 > desktop SQLite replica, the agents server (keys, `/agent/v1` routes, leases), the docs bank (live
-> editing, offline drafts, agent routes and the desktop `.md` mirror) and team moves are built;
-> Layers 5–6, 8b and 9b (views, sprints, CLI/MCP and GitHub integration) are specified in the
+> editing, offline drafts, agent routes and the desktop `.md` mirror), team moves and the GitHub
+> integration (pull request links and status rules) are built; Layers 5–6 (views and sprints) are
+> specified in the
 > [scoped data model design](docs/specs/2026-12-09-scoped-data-model-design.md).
 
 Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
@@ -27,6 +28,7 @@ Agents: read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) first.
   [scoped-sync](docs/features/scoped-sync.md),
   [desktop-tauri](docs/features/desktop-tauri.md),
   [docs-bank](docs/features/docs-bank.md),
+  [cli](docs/features/cli.md),
   [web-ui-and-tokens](docs/features/web-ui-and-tokens.md),
   [env-config](docs/features/env-config.md),
   [ci-and-release](docs/features/ci-and-release.md) and
@@ -52,9 +54,9 @@ The raw October–December 2026 conversation notes are in [notes/](notes/).
 
 Bun + Turborepo monorepo, DDD + Hexagonal Architecture:
 
-- `apps/fullstack-fn-and-convex`: web app (TanStack Start server functions + Convex, StyleX).
+- `apps/fullstack-fn-and-convex`: authenticated web app at `https://app.rumik.dev` (TanStack Start server functions + Convex, StyleX).
+- `apps/web`: public site, docs, and blog at `https://rumik.dev` (Astro + Starlight + React/StyleX islands).
 - `apps/desktop-tauri`: Tauri v2 desktop app; the Rust core owns an on-device SQLite database.
-- `apps/documentation`: docs site (Astro Starlight).
 - `packages/`: application, config, convex-api, domain, i18n, infra-sync, linear-importer (one-shot Linear migration script), markdown, sync-react, tokens, web-ui.
 
 The dependency rule is strict: `domain <- application <- infra-*`, and only apps wire them
@@ -67,7 +69,8 @@ bun install
 infisical login && npx convex login   # once per machine
 bun run dev:convex:setup   # first run: link a local Convex deployment
 bun run setup              # writes each app's .env from Infisical dev, syncs Convex dev
-bun run dev:fullstack-convex
+bun run dev:web            # public site, docs & blog (http://localhost:4321)
+bun run dev:fullstack-convex # authenticated web app (http://localhost:3004)
 bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system libraries
 ```
 

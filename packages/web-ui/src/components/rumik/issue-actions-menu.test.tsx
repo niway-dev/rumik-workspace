@@ -44,12 +44,95 @@ describe("IssueActionsMenu", () => {
     expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
   });
 
-  it("shows a disabled message when there is no other team", async () => {
+  it("with copy rows, a disabled menu still opens and only Archive and Move are off", async () => {
+    const user = userEvent.setup();
+    const onCopyLink = vi.fn();
+    const onArchive = vi.fn();
+    setup({
+      disabled: true,
+      disabledReason: "You are offline",
+      onCopyLink,
+      onArchive,
+    });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const archive = await screen.findByRole("menuitem", { name: "Archive issue" });
+    expect(archive).toHaveAttribute("aria-disabled", "true");
+    expect(archive).toHaveAttribute("title", "You are offline");
+    await user.click(archive);
+    expect(onArchive).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("menuitem", { name: "Copy link" }));
+    expect(onCopyLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Move to team when there is no other team", async () => {
     const user = userEvent.setup();
     setup({ moveTargets: [] });
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
-    const item = await screen.findByRole("menuitem", { name: "No other team to move to" });
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Move to/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("No other team to move to")).not.toBeInTheDocument();
+  });
+
+  it("lists the copy rows in order, then Move, then Archive", async () => {
+    const user = userEvent.setup();
+    setup({ onCopyLink: vi.fn(), onCopyId: vi.fn(), onCopyBranch: vi.fn() });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    await screen.findByRole("menuitem", { name: "Copy link" });
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy link",
+      "Copy ID",
+      "Copy branch name",
+      "Move to Platform (PLT)",
+      "Archive issue",
+    ]);
+  });
+
+  it("runs the copy handlers", async () => {
+    const user = userEvent.setup();
+    const onCopyLink = vi.fn();
+    const onCopyId = vi.fn();
+    const onCopyBranch = vi.fn();
+    setup({ onCopyLink, onCopyId, onCopyBranch });
+    const open = async () => user.click(screen.getByRole("button", { name: "Issue actions" }));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Copy link" }));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+    expect(onCopyLink).toHaveBeenCalledTimes(1);
+    expect(onCopyId).toHaveBeenCalledTimes(1);
+    expect(onCopyBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns Copy branch name off for an issue without a number", async () => {
+    const user = userEvent.setup();
+    const onCopyBranch = vi.fn();
+    setup({ onCopyBranch, copyBranchDisabled: true });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const item = await screen.findByRole("menuitem", { name: "Copy branch name" });
     expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.click(item);
+    expect(onCopyBranch).not.toHaveBeenCalled();
+  });
+
+  it("turns Copy ID off for an issue without a number", async () => {
+    const user = userEvent.setup();
+    const onCopyId = vi.fn();
+    setup({ onCopyId, copyIdDisabled: true });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const item = await screen.findByRole("menuitem", { name: "Copy ID" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.click(item);
+    expect(onCopyId).not.toHaveBeenCalled();
+  });
+
+  it("shows only Archive without copy rows or teams", async () => {
+    const user = userEvent.setup();
+    setup({ moveTargets: [] });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    await screen.findByRole("menuitem", { name: "Archive issue" });
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
   });
 
   it("takes label overrides", async () => {

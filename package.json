@@ -7,7 +7,9 @@
   "workspaces": {
     "packages": [
       "apps/*",
-      "packages/*"
+      "packages/*",
+      "ee/*",
+      "tools/*"
     ],
     "catalog": {
       "zod": "4.6.7",
@@ -44,10 +46,12 @@
       "@tiptap/pm": "3.35.2",
       "@tiptap/react": "3.35.2",
       "@tiptap/starter-kit": "3.35.2",
+      "@tiptap/extension-code-block": "3.35.2",
       "@tiptap/extension-image": "3.35.2",
       "@tiptap/extension-list": "3.35.2",
       "@tiptap/extension-table": "3.35.2",
-      "use-intl": "4.13.2"
+      "use-intl": "4.13.2",
+      "@fontsource-variable/source-serif-4": "5.3.2"
     }
   },
   "type": "module",
@@ -57,13 +61,14 @@
     "format": "oxfmt --write .",
     "format:tracked": "git ls-files | grep -E '\\.(ts|tsx|js|jsx|json|jsonc|md|mdx)$' | xargs oxfmt --write",
     "check": "bun run lint && bun run format",
-    "verify": "bun run lint && oxfmt --check . && bun run env:check && bun run build --filter='@rumik/*' && bun run check-types && bun run test",
+    "verify": "bun run lint && oxfmt --check . && bun run env:check && bun run build --filter='./packages/*' && bun run check-types && bun run test",
     "dev": "turbo run dev",
     "build": "turbo run build",
     "build:no-cache": "turbo run build --force",
     "check-types": "turbo run check-types",
-    "test": "turbo run test && bun run test:scripts",
-    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts",
+    "test": "turbo run test --concurrency=4 -- --maxWorkers=3 && bun run test:scripts",
+    "test:scripts": "bun test scripts/spike-convex-byoc.test.ts scripts/env-pull.test.ts scripts/env-sync-convex.test.ts scripts/env-sync-convex-prod.test.ts scripts/env-check.test.ts scripts/check-dependency-singletons.test.ts scripts/check-npm-pack.test.ts packages/sync-react/scripts/bench-docs-ot-gates.test.ts scripts/bench-metering-egress.test.ts scripts/check-mit-boundary.test.ts",
+    "bench:metering-egress": "bun scripts/bench-metering-egress.ts",
     "bench:docs-ot-gates": "bun packages/sync-react/scripts/bench-docs-ot-gates.ts",
     "test:unit": "turbo run test --filter=@rumik/domain --filter=@rumik/application",
     "test:web": "turbo run test --filter=@rumik/web-ui",
@@ -71,11 +76,14 @@
     "dev:desktop-tauri": "turbo run dev -F desktop-tauri",
     "bundle:desktop-tauri": "bun run --cwd apps/desktop-tauri bundle",
     "dev:fullstack-convex": "turbo run dev -F fullstack-fn-and-convex",
+    "dev:web": "turbo run dev -F @rumik/web",
     "dev:convex": "turbo run dev -F @rumik/convex-api",
     "dev:convex:setup": "bun run --cwd packages/convex-api dev:setup",
     "env:pull": "bun scripts/env-pull.ts",
     "env:check": "bun scripts/env-check.ts",
+    "boundary:check": "bun scripts/check-mit-boundary.ts",
     "deps:check": "bun scripts/check-dependency-singletons.ts",
+    "pack:check": "bun scripts/check-npm-pack.ts",
     "env:sync-convex": "bun scripts/env-sync-convex.ts",
     "env:sync-convex:prod": "bun scripts/env-sync-convex-prod.ts",
     "setup": "bun scripts/setup.ts"

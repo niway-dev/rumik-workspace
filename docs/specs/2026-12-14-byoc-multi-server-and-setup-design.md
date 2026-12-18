@@ -7,6 +7,13 @@ owner: Cristian Sotomayor
 
 # BYOC Multi-Server, Zero-Code Setup Wizard, and Email Providers
 
+> **Update (2026-12-16):** strategic priority and sequencing have changed. Rumik Cloud comes first,
+> the BYOC CLI moves to Phase 2, and the Desktop 3-step OAuth wizard (backlog B4) is deferred until
+> `platforms@convex.dev` confirms public PKCE, an HTTP bundle push without the CLI, and the 100-team
+> OAuth limit. See [Cloud-First Three-Track Strategy](2026-12-16-cloud-first-three-track-strategy.md).
+> The sections below are kept unchanged for their technical detail. Where their sequencing differs
+> from the 2026-12-16 spec, the 2026-12-16 spec governs.
+
 > Status: **Draft spec for owner review and spike validation.** Follow the validation plan in
 > Section 7 before committing to implementation.
 

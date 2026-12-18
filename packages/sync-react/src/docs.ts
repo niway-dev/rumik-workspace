@@ -37,6 +37,9 @@ export function docRowOf(row: LocalRow): DocRow {
   const folderId = optStr(data.folderId);
   const slug = optStr(data.slug);
   const icon = optStr(data.icon);
+  const inlineTags = Array.isArray(data.inlineTags)
+    ? data.inlineTags.filter((tag) => typeof tag === "string")
+    : undefined;
   const updatedAt = optNum(data.updatedAt);
   const publishedAt = optNum(data.publishedAt);
   const archivedAt = optNum(data.archivedAt);
@@ -51,6 +54,7 @@ export function docRowOf(row: LocalRow): DocRow {
     status: str(data.status, "draft"),
     ownerMemberId: str(data.ownerMemberId),
     tags: Array.isArray(data.tags) ? data.tags.filter((tag) => typeof tag === "string") : [],
+    ...(inlineTags === undefined ? {} : { inlineTags }),
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
@@ -136,7 +140,10 @@ export type DocsExplorer =
       state: "ready";
       memberId: string;
       sections: ExplorerSection[];
+      /** The teams the explorer shows: one on a team's Docs, every joined team otherwise. */
       teams: TeamInfo[];
+      /** Every team the member has joined, whatever the explorer is narrowed to (a doc's Scope menu). */
+      memberTeams: TeamInfo[];
       /** Every live doc the replica holds (the Table tab and the spec picker read it). */
       docs: DocRow[];
       folders: DocFolderRow[];
@@ -169,6 +176,7 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
         teamNames: snapshot.teamNames,
       }),
       teams,
+      memberTeams: snapshot.teams,
       docs: snapshot.docs.filter((entry) => entry.archivedAt === undefined),
       folders: snapshot.folders.filter((entry) => entry.archivedAt === undefined),
       grants: snapshot.grants,

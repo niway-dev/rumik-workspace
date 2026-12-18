@@ -399,6 +399,60 @@ describe("per-workspace quota overrides (workspaceQuotas)", () => {
     expect(rows).toEqual([]);
   });
 
+  it("preserves usage tier and storage plan when setting or clearing trial overrides, and vice versa", async () => {
+    const x = await setup();
+    vi.stubEnv("USAGE_DEGRADATION_ENFORCED", "true");
+    await x.t.mutation(internal.workspaceQuotas.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      tier: "soft_cap",
+      budgetUsedPct: 85,
+    });
+    await x.t.mutation(internal.workspaceQuotas.setWorkspacePlan, {
+      workspaceId: x.s.workspaceId,
+      plan: "pro",
+    });
+
+    await x.t.mutation(internal.workspaces.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      maxIssues: 5000,
+      allowAgentKeys: true,
+    });
+    // Updating the degradation tier keeps both the storage plan and trial overrides.
+    await x.t.mutation(internal.workspaceQuotas.setWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+      tier: "normal",
+    });
+    const [afterTier] = await x.t.run((ctx) => ctx.db.query("workspaceQuotas").collect());
+    expect(afterTier).toMatchObject({
+      workspaceId: x.s.workspaceId,
+      tier: "normal",
+      plan: "pro",
+      maxIssues: 5000,
+      allowAgentKeys: true,
+    });
+
+    // Clearing trial overrides strips only trial fields and preserves tier + plan.
+    const cleared = await x.t.mutation(internal.workspaces.clearWorkspaceQuota, {
+      workspaceId: x.s.workspaceId,
+    });
+    expect(cleared).toEqual({ workspaceId: x.s.workspaceId, cleared: true });
+    const [afterClear] = await x.t.run((ctx) => ctx.db.query("workspaceQuotas").collect());
+    expect(afterClear).toMatchObject({
+      workspaceId: x.s.workspaceId,
+      tier: "normal",
+      plan: "pro",
+    });
+    expect(afterClear?.maxIssues).toBeUndefined();
+    expect(afterClear?.allowAgentKeys).toBeUndefined();
+
+    // A second clear when only tier + plan remain reports cleared: false.
+    expect(
+      await x.t.mutation(internal.workspaces.clearWorkspaceQuota, {
+        workspaceId: x.s.workspaceId,
+      }),
+    ).toEqual({ workspaceId: x.s.workspaceId, cleared: false });
+  });
+
   it("validates workspace target and positive integer bounds fail-closed", async () => {
     const x = await setup();
     await expect(
