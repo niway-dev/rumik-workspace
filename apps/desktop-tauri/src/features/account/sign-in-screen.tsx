@@ -46,6 +46,9 @@ export function SignInScreen({
   const [browserOpened, setBrowserOpened] = useState(false);
   // The Google authorization URL of the browser sign-in in progress, for another browser profile.
   const [authUrl, setAuthUrl] = useState<string | null>(null);
+  // The `rumik://auth/callback` link the browser page shows, pasted when the browser could not
+  // open the app (a `tauri dev` build on macOS owns no scheme).
+  const [returnLink, setReturnLink] = useState("");
   const servers = useServers();
   const googleFailure =
     servers?.googleFailure && servers.googleFailure.profileId === servers.activeServerId
@@ -75,6 +78,18 @@ export function SignInScreen({
       setBrowserOpened(true);
     } catch (cause) {
       setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishFromLink = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!servers || returnLink.trim() === "") return;
+    setBusy(true);
+    try {
+      await servers.completeSignInFromLink(returnLink);
+      setReturnLink("");
     } finally {
       setBusy(false);
     }
@@ -128,6 +143,31 @@ export function SignInScreen({
                     </p>
                     <CopyLink url={authUrl} label="Copy sign-in link" />
                   </>
+                ) : null}
+                {servers ? (
+                  <form
+                    className={styles.form}
+                    aria-label="Finish with a pasted link"
+                    onSubmit={(event) => void finishFromLink(event)}
+                  >
+                    <label className={styles.field}>
+                      Rumik did not open? Paste the link the browser page shows:
+                      <TextField
+                        placeholder="rumik://auth/callback?…"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={returnLink}
+                        onChange={(event) => setReturnLink(event.target.value)}
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      disabled={busy || returnLink.trim() === ""}
+                    >
+                      Finish sign-in
+                    </Button>
+                  </form>
                 ) : null}
               </>
             ) : null}

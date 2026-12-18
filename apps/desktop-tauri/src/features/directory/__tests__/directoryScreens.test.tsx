@@ -1,0 +1,361 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import { renderShell, row, seedStore, WORKSPACE_ID } from "../../issues/__tests__/harness";
+
+vi.mock("@/features/settings/settings-page", () => ({
+  SettingsPage: () => <p>device settings</p>,
+}));
+const external = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: external.open }));
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
+});
+beforeEach(() => {
+  localStorage.clear();
+  external.open.mockClear();
+});
+
+const SCOPES = ["ws", "team:t1", "team:t2", "user:m1"];
+
+/** Ada (m1, the viewer) leads Engineering; Grace (m2) is in it; nobody is in Operations. */
+const rows = (viewerRole: "owner" | "admin" | "member") => [
+  row("workspaces", WORKSPACE_ID, "ws", {
+    name: "Acme",
+    slug: "acme",
+    issuePrefix: "RUM",
+    description: "Where Acme builds.",
+  }),
+  row("teams", "t1", "ws", { key: "ENG", name: "Engineering", description: "Ships the product." }),
+  row("teams", "t2", "ws", { key: "OPS", name: "Operations" }),
+  row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active", role: viewerRole }),
+  row("members", "m2", "ws", { displayName: "Grace Hopper", status: "active", role: "member" }),
+  row("teamMembers", "tm1", "ws", { teamId: "t1", memberId: "m1", role: "lead" }),
+  row("teamMembers", "tm2", "ws", { teamId: "t1", memberId: "m2", role: "member" }),
+];
+
+const ANSWERS: Record<string, unknown> = {
+  [getFunctionName(api.agents.listWorkspaceAgents)]: [],
+  [getFunctionName(api.joinRequests.listMyJoinRequests)]: [],
+  [getFunctionName(api.invitations.listInvitations)]: [],
+  [getFunctionName(api.members.listMembers)]: [
+    {
+      memberId: "m1",
+      displayName: "Ada Lovelace",
+      email: "ada@acme.test",
+      role: "owner",
+      status: "active",
+    },
+    {
+      memberId: "m2",
+      displayName: "Grace Hopper",
+      email: "grace@acme.test",
+      role: "member",
+      status: "active",
+    },
+  ],
+  [getFunctionName(api.docGrants.listDocGrants)]: [],
+};
+
+async function open(options: {
+  role: "owner" | "admin" | "member";
+  liveOverride?: (name: string) => unknown;
+  mutation?: (...args: unknown[]) => Promise<unknown>;
+  status?: { state: "idle" | "offline" };
+}) {
+  const store = await seedStore({
+    scopes: SCOPES,
+    rows: [
+      ...rows(options.role),
+      row("docs", "d1", "team:t1", { title: "Runbook", number: 1, status: "published", tags: [] }),
+    ],
+  });
+  const answer = (ref: unknown) => {
+    const name = getFunctionName(ref as never);
+    return options.liveOverride === undefined ? ANSWERS[name] : options.liveOverride(name);
+  };
+  return renderShell({ store, landing: "home", live: answer, ...options });
+}
+
+const nav = async () => within(await screen.findByRole("navigation", { name: "Workspace" }));
+
+/** Opens a team's disclosure in the sidebar and returns the entry named `entry`. */
+async function teamEntry(team: RegExp, entry: RegExp): Promise<HTMLElement> {
+  const teamRow = (await nav()).getByRole("button", { name: team });
+  if (teamRow.getAttribute("aria-expanded") === "false") fireEvent.click(teamRow);
+  return within(teamRow.parentElement as HTMLElement).getByRole("button", { name: entry });
+}
+
+async function openWorkspacePage() {
+  // The sidebar reads "Workspace" until the replica has the workspace row.
+  await userEvent.click(
+    await within(await screen.findByRole("navigation", { name: "Workspace" })).findByRole(
+      "button",
+      { name: /Acme/ },
+    ),
+  );
+  await screen.findByText("Where Acme builds.");
+}
+
+describe("the Workspace page tab", () => {
+  it("opens from the workspace name in the sidebar and reads the replica", async () => {
+    const view = await open({ role: "member" });
+    await openWorkspacePage();
+    expect(view.tabs().active?.location).toEqual({ kind: "workspace" });
+    expect(screen.getByText("Where things live")).toBeInTheDocument();
+    expect(screen.getByText("Ada Lovelace (you)")).toBeInTheDocument();
+    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
+    // A member can read the page but not change it.
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Members settings" })).not.toBeInTheDocument();
+  });
+
+  it("lets an admin join a team they are not in, with the viewer's own member id", async () => {
+    const mutation = vi.fn(async () => ({}));
+    await open({ role: "admin", mutation });
+    await openWorkspacePage();
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.teams.addTeamMember, {
+        workspaceId: WORKSPACE_ID,
+        teamId: "t2",
+        memberId: "m1",
+      }),
+    );
+  });
+
+  it("saves the workspace description for an admin, through updateWorkspace", async () => {
+    const mutation = vi.fn(async () => ({}));
+    await open({ role: "admin", mutation });
+    await openWorkspacePage();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const field = screen.getByRole("textbox");
+    await userEvent.clear(field);
+    await userEvent.type(field, "A new description");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.workspaces.updateWorkspace, {
+        workspaceId: WORKSPACE_ID,
+        description: "A new description",
+      }),
+    );
+  });
+
+  it("sends an admin to Settings, where Members lives", async () => {
+    const view = await open({ role: "admin" });
+    await openWorkspacePage();
+    await userEvent.click(screen.getByRole("button", { name: "Members settings" }));
+    expect(view.tabs().active?.location).toEqual({ kind: "settings" });
+  });
+
+  it("opens a team's overview from its card", async () => {
+    const view = await open({ role: "member" });
+    await openWorkspacePage();
+    // The sidebar names the team too; the page's card is the later button.
+    await userEvent.click(screen.getAllByRole("button", { name: "Engineering" }).at(-1)!);
+    expect(view.tabs().active?.location).toEqual({ kind: "team", teamId: "t1" });
+    expect(await screen.findByText("Ships the product.")).toBeInTheDocument();
+  });
+
+  it("does not write offline: it says the action needs a connection", async () => {
+    const mutation = vi.fn(async () => ({}));
+    await open({ role: "admin", mutation, status: { state: "offline" } });
+    await openWorkspacePage();
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This needs a connection.");
+    expect(mutation).not.toHaveBeenCalled();
+    // The rest of the page still renders from the replica.
+    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
+  });
+});
+
+describe("a team's overview tab", () => {
+  it("opens from the team's Overview entry in the sidebar", async () => {
+    const view = await open({ role: "member" });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    expect(view.tabs().active?.location).toEqual({ kind: "team", teamId: "t1" });
+    expect(await screen.findByText("Ships the product.")).toBeInTheDocument();
+    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
+  });
+
+  it("is not the team's issues: Issues from the overview moves to the issues screen", async () => {
+    const view = await open({ role: "member" });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    expect(view.tabs().active?.location.kind).toBe("team");
+    await userEvent.click(await teamEntry(/Engineering/, /^Issues/));
+    expect(view.tabs().active?.location).toMatchObject({ kind: "team-issues", teamId: "t1" });
+  });
+
+  it("lists the docs the team lends out, asked per doc from listDocGrants", async () => {
+    await open({
+      role: "member",
+      liveOverride: (name) =>
+        name === getFunctionName(api.docGrants.listDocGrants)
+          ? [{ docId: "d1", granteeTeamId: "t2", role: "view" }]
+          : ANSWERS[name],
+    });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    expect(await screen.findByText("Runbook")).toBeInTheDocument();
+    expect(screen.queryByText(/needs a connection/)).not.toBeInTheDocument();
+  });
+
+  it("counts a failed listDocGrants answer as no grants, not as offline", async () => {
+    await open({
+      role: "member",
+      liveOverride: (name) => {
+        if (name === getFunctionName(api.docGrants.listDocGrants)) throw new Error("boom");
+        return ANSWERS[name];
+      },
+    });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    await screen.findByText("Ships the product.");
+    expect(screen.queryByText("What this team shares needs a connection.")).not.toBeInTheDocument();
+  });
+
+  it("gives an admin outside the team Join but no link to its issues", async () => {
+    // Ada is an admin who is not in Operations (t2): this device holds no warm scope for its
+    // issues, so the desktop omits the link the web offers.
+    await open({ role: "admin" });
+    await openWorkspacePage();
+    await userEvent.click(screen.getAllByRole("button", { name: "Operations" }).at(-1)!);
+    expect(await screen.findByText("Join to load its work here")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open its issues" })).not.toBeInTheDocument();
+  });
+
+  it("lets a member leave, with their own member id", async () => {
+    const mutation = vi.fn(async () => ({}));
+    await open({ role: "member", mutation });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    await userEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.teams.removeTeamMember, {
+        workspaceId: WORKSPACE_ID,
+        teamId: "t1",
+        memberId: "m1",
+      }),
+    );
+  });
+
+  it("opens the team's settings on the web for a lead", async () => {
+    await open({ role: "member" });
+    await userEvent.click(await teamEntry(/Engineering/, /^Overview/));
+    // The sidebar has a Settings entry too; the page's button is the later one.
+    await screen.findByText("Ships the product.");
+    await userEvent.click(screen.getAllByRole("button", { name: "Settings" }).at(-1)!);
+    expect(external.open).toHaveBeenCalledWith(
+      expect.stringMatching(/\/w\/acme\/team\/ENG\/settings$/),
+    );
+  });
+});
+
+describe("Members in Settings", () => {
+  const openSettings = async () => {
+    await userEvent.click((await nav()).getByRole("button", { name: /^Settings/ }));
+    await screen.findByRole("table", { name: "Members" });
+  };
+
+  it("lists the replica's members with the emails the server adds", async () => {
+    await open({ role: "owner" });
+    await openSettings();
+    const table = screen.getByRole("table", { name: "Members" });
+    expect(within(table).getByText("Ada Lovelace (you)")).toBeInTheDocument();
+    expect(await within(table).findByText("grace@acme.test")).toBeInTheDocument();
+  });
+
+  it("refuses an invite offline inside the dialog, without sending it", async () => {
+    const mutation = vi.fn(async () => ({ token: "t" }));
+    await open({ role: "admin", mutation, status: { state: "offline" } });
+    await openSettings();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "This needs a connection.",
+    );
+    expect(mutation).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Email")).toHaveValue("new@acme.test");
+  });
+
+  it("says the invitations need a connection when offline, not that there are none", async () => {
+    await open({ role: "admin", status: { state: "offline" } });
+    await openSettings();
+    expect(screen.getByText("Invitations need a connection to show here.")).toBeInTheDocument();
+    expect(screen.queryByText("No pending invitation.")).not.toBeInTheDocument();
+  });
+
+  it("shows an ordinary member the list but no Invite", async () => {
+    await open({ role: "member" });
+    await openSettings();
+    expect(screen.queryByRole("button", { name: "Invite" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+  });
+
+  it("changes a role, suspends and removes through the server's mutations", async () => {
+    const mutation = vi.fn(async () => ({}));
+    await open({ role: "owner", mutation });
+    await openSettings();
+    fireEvent.change(screen.getByLabelText("Role of Grace Hopper"), { target: { value: "admin" } });
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.members.updateMemberRole, {
+        workspaceId: WORKSPACE_ID,
+        memberId: "m2",
+        role: "admin",
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Suspend" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.members.suspendMember, {
+        workspaceId: WORKSPACE_ID,
+        memberId: "m2",
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.members.removeMember, {
+        workspaceId: WORKSPACE_ID,
+        memberId: "m2",
+      }),
+    );
+  });
+
+  it("invites by email and shows the link of the server's web address", async () => {
+    const mutation = vi.fn(async () => ({ token: "tok123" }));
+    await open({ role: "owner", mutation });
+    await openSettings();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith(api.invitations.createInvitation, {
+        workspaceId: WORKSPACE_ID,
+        email: "new@acme.test",
+        role: "member",
+        teamIds: [],
+      }),
+    );
+    expect(await screen.findByText(/\/invite\/tok123$/)).toBeInTheDocument();
+  });
+
+  it("keeps the invite dialog open with what was typed when the server refuses", async () => {
+    const mutation = vi.fn(async () => {
+      throw new Error("Seat limit reached");
+    });
+    await open({ role: "owner", mutation });
+    await openSettings();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    // The refusal shows inside the dialog, where the person is looking, not on the page behind it.
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Try again.",
+    );
+    expect(screen.getByLabelText("Email")).toHaveValue("new@acme.test");
+  });
+});

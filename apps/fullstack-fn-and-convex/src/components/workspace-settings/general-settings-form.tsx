@@ -162,8 +162,7 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
     localTemplateError ??
     (serverIssue?.field === "branchNameTemplate" ? serverIssue.message : null);
 
-  // Compare against the values the form opened with (or last saved) so a live edit by another
-  // admin never turns an untouched field into a dirty diff that silently overwrites their change.
+  // See docs/features/workspace-and-teams.md (Decisions: general settings dirty baseline).
   const nameChanged = trimmedName !== baseline.name;
   const timezoneChanged = timezone !== baseline.timezone;
   const templateChanged = normalizedTemplate !== (baseline.branchNameTemplate ?? null);

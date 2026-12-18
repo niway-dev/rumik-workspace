@@ -79,23 +79,21 @@ const openModal = () => {
 };
 
 describe("Cmd/Ctrl+T and Cmd/Ctrl+Shift+T", () => {
-  it("opens a tab on the active team and focuses its search box", async () => {
+  it("opens a Home tab", async () => {
     const shell = await ready();
     const first = activeId(shell);
     const event = ctrl("t");
     expect(event.defaultPrevented).toBe(true);
     expect(tabIds(shell)).toHaveLength(2);
     expect(activeId(shell)).not.toBe(first);
-    expect(shell.tabs().active!.location).toEqual(place("t1"));
-    expect(await screen.findByRole("searchbox", { name: "Search issues" })).toHaveFocus();
+    expect(shell.tabs().active!.location).toEqual({ kind: "home" });
   });
 
-  it("opens the new tab on a team when the active tab is Settings", async () => {
+  it("opens the new tab on Home when the active tab is Settings", async () => {
     const shell = await ready();
     await send(shell, { type: "go", location: { kind: "settings" }, id: "s" });
     ctrl("t");
-    expect(shell.tabs().active!.location.kind).toBe("team-issues");
-    expect(await screen.findByRole("searchbox", { name: "Search issues" })).toHaveFocus();
+    expect(shell.tabs().active!.location).toEqual({ kind: "home" });
   });
 
   it("focuses the current search box instead when the tab cap refuses a new tab", async () => {

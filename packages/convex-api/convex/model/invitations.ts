@@ -322,7 +322,7 @@ export async function acceptInvitation(
     const row = {
       id,
       workspaceId: invitation.workspaceId,
-      scopeKey: scopeKey.team(teamId),
+      scopeKey: scopeKey.ws(),
       rev: 1,
       createdAt: now,
       updatedAt: now,

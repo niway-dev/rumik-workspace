@@ -12,11 +12,10 @@ describe("teamVisibility", () => {
       t.withIdentity(p.identity);
     const args = { workspaceId: s.workspaceId };
 
-    // Alice (team A only): no row of B from any query, FORBIDDEN from listTeamMembers(B).
+    // Alice (team A only): she reads B's roster (every member does), never B's work.
     const alice = as(s.alice);
-    await expect(
-      alice.query(api.teams.listTeamMembers, { ...args, teamId: s.teamB }),
-    ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    const aliceB = await alice.query(api.teams.listTeamMembers, { ...args, teamId: s.teamB });
+    expect(aliceB.map((row) => row.displayName).sort()).toEqual(["Bob", "Olivia"]);
     const aliceTeams = await alice.query(api.teams.listTeams, args);
     expect(aliceTeams.find((team) => team.teamId === s.teamB)).toMatchObject({
       isMember: false,

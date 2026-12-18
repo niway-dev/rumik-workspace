@@ -131,7 +131,6 @@ describe("GeneralSettingsForm", () => {
       <GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />,
     );
 
-    // Another admin renames the workspace while this form is open.
     rerender(
       <GeneralSettingsForm
         workspaceId="w1"

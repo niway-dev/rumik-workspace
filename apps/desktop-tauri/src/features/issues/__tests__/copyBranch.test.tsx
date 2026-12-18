@@ -23,7 +23,8 @@ describe("copy branch name (desktop peek)", () => {
     const { engine } = await renderShell();
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Copy branch name" }));
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
 
     // `Bug` maps to `fix`; the issue is already started, so it is never moved.
     await waitFor(async () => expect(await copied()).toBe("fix/rum-7-fix-login-redirect"));
@@ -48,7 +49,8 @@ describe("copy branch name (desktop peek)", () => {
     await renderShell({ store });
     const peek = await openPeek(user, "Write the docs");
 
-    await user.click(within(peek).getByRole("button", { name: "Copy branch name" }));
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
 
     await waitFor(async () => expect(await copied()).toBe("eng/RUM-8-write-the-docs"));
   });
@@ -60,7 +62,8 @@ describe("copy branch name (desktop peek)", () => {
 
     await user.click(within(peek).getByLabelText(/start the issue when i copy/i));
     expect(localStorage.getItem("rumik.autoStartOnBranchCopy")).toBe("true");
-    await user.click(within(peek).getByRole("button", { name: "Copy branch name" }));
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const call = (engine.write as unknown as { mock: { calls: unknown[][] } }).mock
@@ -80,7 +83,8 @@ describe("copy branch name (desktop peek)", () => {
     const { engine } = await renderShell();
     const peek = await openPeek(user, "Fix login redirect");
 
-    await user.click(within(peek).getByRole("button", { name: "Copy branch name" }));
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
 
     await waitFor(async () => expect(await copied()).not.toBe(""));
     expect(engine.write).not.toHaveBeenCalled();
@@ -105,7 +109,11 @@ describe("copy branch name (desktop peek)", () => {
     await renderShell();
     const peek = await openPeek(user, "Offline draft login");
 
-    expect(within(peek).getByRole("button", { name: "Copy branch name" })).toBeDisabled();
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Copy branch name" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     fireEvent.keyDown(window, { key: ">", code: "Period", shiftKey: true, ctrlKey: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await copied()).toBe("");

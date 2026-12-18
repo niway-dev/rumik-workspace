@@ -7,3 +7,20 @@ export function agentsUrlOf(webUrl: string, slug: string | null): string {
   const base = webUrl.replace(/\/+$/, "");
   return slug === null ? base : `${base}/w/${slug}/settings/agents`;
 }
+
+/**
+ * The web's Preferences address for a workspace, where a member connects a GitHub account. The
+ * desktop only shows the synced login, so like Agents it points there instead of embedding a form.
+ */
+export function preferencesUrlOf(webUrl: string, slug: string | null): string {
+  const base = webUrl.replace(/\/+$/, "");
+  return slug === null ? base : `${base}/w/${slug}/preferences`;
+}
+
+/**
+ * The web's settings address of one team (members, join requests, labels, description). The
+ * desktop's team overview points there for a lead or an admin, as it does for Agents.
+ */
+export function teamSettingsUrlOf(webUrl: string, slug: string, teamKey: string): string {
+  return `${webUrl.replace(/\/+$/, "")}/w/${slug}/team/${teamKey}/settings`;
+}

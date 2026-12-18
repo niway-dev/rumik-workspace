@@ -7,7 +7,9 @@ import {
   mergeOps,
   openChangesetOf,
   openTokenOf,
+  projectColourOf,
   publishFailureCopy,
+  type BoardColumn,
   type BoardInput,
   type DraftOp,
 } from "../draft-overlay";
@@ -43,6 +45,7 @@ const base = (over: Partial<BoardInput> = {}): BoardInput => ({
   issues: [view({}), view({ id: "i-2", key: "RMK-2", title: "Second", sortKey: "a1" })] as never,
   labels: [{ id: "l-1", name: "auth", color: "#fff" }],
   members: [{ memberId: "m-1", displayName: "Cris Sotomayor", status: "active" }],
+  projects: [],
   ops: [],
   ...over,
 });
@@ -130,6 +133,36 @@ describe("buildBoard", () => {
     expect(board[1]!.items.map((item) => item.id)).toEqual(["i-2"]);
     expect(board[3]!.items.map((item) => item.id)).toEqual(["i-1"]);
     expect(board[3]!.items[0]!.statusName).toBe("In Progress");
+  });
+
+  it("reorders an edited card by its drafted sortKey, inside the target column", () => {
+    const board = buildBoard(
+      base({
+        issues: [
+          view({ id: "i-1", key: "RMK-1", statusId: "s-backlog", sortKey: "a0" }),
+          view({ id: "i-2", key: "RMK-2", sortKey: "a1" }),
+          view({ id: "i-3", key: "RMK-3", sortKey: "a3" }),
+        ] as never,
+        ops: [op(1, { patch: { statusId: "s-todo", sortKey: "a2" } })],
+      }),
+    );
+    expect(board[0]!.items).toEqual([]);
+    expect(board[1]!.items.map((item) => item.id)).toEqual(["i-2", "i-1", "i-3"]);
+    expect(board[1]!.items[1]).toMatchObject({ edited: true, sortKey: "a2" });
+  });
+
+  it("lets a later sortKey patch win and keeps the id tie-break for equal keys", () => {
+    const board = buildBoard(
+      base({
+        issues: [
+          view({ id: "i-1", sortKey: "a5" }),
+          view({ id: "i-2", key: "RMK-2", sortKey: "a1" }),
+        ] as never,
+        ops: [op(1, { patch: { sortKey: "a9" } }), op(2, { patch: { sortKey: "a1" } })],
+      }),
+    );
+    // i-1 now ties with i-2 on "a1": the id breaks the tie.
+    expect(board[1]!.items.map((item) => item.id)).toEqual(["i-1", "i-2"]);
   });
 
   it("ignores ops of another team and updates of an issue that is not on the board", () => {
@@ -323,5 +356,67 @@ describe("openChangesetOf", () => {
       new Set(["bad"]),
     );
     expect(open!.ops.map((op) => op.seq)).toEqual([1, 3]);
+  });
+});
+
+describe("buildBoard relations", () => {
+  const projects = [{ id: "p-core", name: "Core Sync" }];
+  const withRelations = (rows: Record<string, unknown>[], ops: DraftOp[] = []) =>
+    buildBoard(
+      base({
+        projects,
+        issues: rows.map((over) => view({ key: `RMK-${String(over.id)}`, ...over })) as never,
+        ops,
+      }),
+    );
+  const find = (board: BoardColumn[], id: string) =>
+    board.flatMap((column) => column.items).find((item) => item.id === id)!;
+
+  it("gives a card its project's name and a colour that is the same on every call", () => {
+    const board = withRelations([
+      { id: "i-1", projectId: "p-core" },
+      { id: "i-2", projectId: "p-archived" },
+      { id: "i-3" },
+    ]);
+    expect(find(board, "i-1").project).toEqual({
+      name: "Core Sync",
+      color: projectColourOf("p-core"),
+    });
+    expect(find(board, "i-2").project).toBeNull();
+    expect(find(board, "i-3").project).toBeNull();
+    expect(projectColourOf("p-core")).toBe(projectColourOf("p-core"));
+  });
+
+  it("names the parent when it is on the board, and omits the name when it is not readable", () => {
+    const board = withRelations([
+      { id: "i-1", title: "Sync v2" },
+      { id: "i-2", parentIssueId: "i-1" },
+      { id: "i-3", parentIssueId: "i-missing" },
+    ]);
+    expect(find(board, "i-2").parentName).toBe("Sync v2");
+    expect(find(board, "i-3").parentName).toBeNull();
+    expect(find(board, "i-1").parentName).toBeNull();
+  });
+
+  it("counts the done sub-issues of each parent, with a drafted status change applied", () => {
+    const board = withRelations(
+      [
+        { id: "i-1" },
+        { id: "i-2", parentIssueId: "i-1", statusId: "s-done" },
+        { id: "i-3", parentIssueId: "i-1", statusId: "s-prog" },
+        { id: "i-4", parentIssueId: "i-1", statusId: "s-todo" },
+      ],
+      [op(1, { targetId: "i-3", patch: { statusId: "s-done" } })],
+    );
+    expect(find(board, "i-1").subIssues).toEqual({ done: 2, total: 3 });
+    expect(find(board, "i-2").subIssues).toBeNull();
+  });
+
+  it("drops a drafted parent change into the parent name at once", () => {
+    const board = withRelations(
+      [{ id: "i-1", title: "Old epic" }, { id: "i-2", parentIssueId: "i-1" }, { id: "i-3" }],
+      [op(1, { targetId: "i-2", patch: { parentIssueId: "i-3" } })],
+    );
+    expect(find(board, "i-2").parentName).toBe("Live issue");
   });
 });

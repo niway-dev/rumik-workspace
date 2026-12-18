@@ -1,9 +1,10 @@
 ---
 title: Linear importer (one-shot migration from Linear)
 description: A developer script that copies the owner's Linear teams, labels, projects, statuses, issues and comments into a Rumik workspace in two stages, a local bundle and a batched upload, through the guarded model functions. Not a product feature.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-17
 paths:
   - packages/linear-importer
+  - packages/cli/src/linear-import
   - packages/convex-api/convex/linearImport.ts
   - packages/convex-api/convex/model/linearImport.ts
   - packages/convex-api/convex/schema.ts
@@ -12,7 +13,7 @@ paths:
 
 ## What it does
 
-Moves the owner off Linear without starting from an empty workspace. It runs on a developer machine against the personal **dev** Convex deployment, never against production. It is a script (`packages/linear-importer`), not part of the web or desktop app; a future `rumik import linear` command will wrap its two stage functions.
+Moves the owner off Linear without starting from an empty workspace. It runs on a developer machine against the personal **dev** Convex deployment, never against production. It is a script (`packages/linear-importer`), not part of the web or desktop app. Anyone else imports with `rumik import linear` (see [cli](cli.md)): it reuses this package's Linear readers and Markdown conversion, but writes through `/agent/v1` with a key instead of `convex run`, so it needs no deployment access. The script and the command differ in what they map: the script creates statuses, labels and projects and matches members by email; the command only maps to what already exists in the team and never creates workspace structure.
 
 ```
 bun run import prepare --team ENG --out .linear-bundle
@@ -41,6 +42,7 @@ Both run from `packages/linear-importer`. The first command reads Linear and wri
 - `describeTarget` and `importBatch` accept only a workspace owner or admin as the acting member (by email, or the only owner when omitted), and that member must also belong to each team it writes in.
 - A body travels as `contentJson`, a JSON string: Convex limits value nesting to 16 levels, and a ProseMirror document inside the `items` argument would pass it on a nested list.
 - `linearImportMap` is `serverOnly` in the policy table: it is never in a feed and never read by a client.
+- `@rumik/linear-importer/linear` and `/convert` are the package's public surface (`exports`): `createLinearClient`, `fetchLinearReference`, `fetchTeamIssues`, `fetchIssueByIdentifier`, `bodyMarkdown`, `toDocument`. The CLI imports only those; changing a signature there changes `rumik import linear`, and `packages/cli/tests/import.test.ts` fails first.
 - The importer never reads the environment except `LINEAR_API_KEY` in `src/cli.ts`; the stage functions take their inputs as arguments and never exit the process.
 
 ## Decisions

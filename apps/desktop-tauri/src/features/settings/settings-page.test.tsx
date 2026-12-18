@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
-import { agentsUrlOf } from "./agents-url";
+import { agentsUrlOf, preferencesUrlOf } from "./agents-url";
 import { SettingsPage } from "./settings-page";
 
 describe("SettingsPage", () => {
@@ -65,5 +65,14 @@ describe("agentsUrlOf", () => {
       "https://web.example/w/acme/settings/agents",
     );
     expect(agentsUrlOf("https://web.example", null)).toBe("https://web.example");
+  });
+});
+
+describe("preferencesUrlOf", () => {
+  it("points at the web's Preferences page, or at the web root without a workspace", () => {
+    expect(preferencesUrlOf("https://web.example/", "acme")).toBe(
+      "https://web.example/w/acme/preferences",
+    );
+    expect(preferencesUrlOf("https://web.example", null)).toBe("https://web.example");
   });
 });

@@ -1,4 +1,4 @@
-import { getSetCookie } from "@convex-dev/better-auth/client/plugins";
+import { getCookie, getSetCookie } from "@convex-dev/better-auth/client/plugins";
 import { OAUTH_ERROR_CODE_PATTERN, signInErrorMessage } from "./oauth-errors";
 import { assertValidServerProfileId, type ServerProfile } from "./server-profile";
 
@@ -199,11 +199,31 @@ export function createPendingOAuthStore(
 /**
  * The `callbackURL` the server redirects the system browser to after Google sign-in. It is also
  * the `errorCallbackURL`: on failure the server appends `error=<code>` to it.
+ *
+ * It is the sign-in bridge on the profile's own Convex site, not `rumik://auth/callback`: Better
+ * Auth's cross-domain plugin appends the one-time token only to a redirect to an exact `http(s)`
+ * entry of its `trustedOrigins`, never to a custom scheme. The bridge page then forwards the
+ * browser to `rumik://auth/callback?profile=&state=&ott=` (or `&error=`), which `parseDeepLink`
+ * accepts.
+ *
+ * With `loopbackPort` (the app's one-shot listener, RFC 8252 §7.3) the bridge sends the browser to
+ * `http://127.0.0.1:<port>/callback?…` instead, which reaches this window in every build: macOS
+ * routes `rumik://` only to an installed bundle, never to a `tauri dev` binary.
  */
-export function buildAuthCallbackUrl(profileId: string, state: string): string {
-  assertValidServerProfileId(profileId);
-  const params = new URLSearchParams({ profile: profileId, state });
-  return `rumik://auth/callback?${params.toString()}`;
+export function buildAuthCallbackUrl(
+  profile: Pick<ServerProfile, "id" | "convexSiteUrl">,
+  state: string,
+  loopbackPort?: number,
+): string {
+  assertValidServerProfileId(profile.id);
+  const params = new URLSearchParams({ profile: profile.id, state });
+  if (loopbackPort !== undefined) {
+    if (!Number.isInteger(loopbackPort) || loopbackPort < 1024 || loopbackPort > 65535) {
+      throw new Error(`Invalid loopback port: ${loopbackPort}`);
+    }
+    params.set("port", String(loopbackPort));
+  }
+  return `${profile.convexSiteUrl.replace(/\/+$/, "")}/auth/desktop/callback?${params.toString()}`;
 }
 
 // --- Google sign-in start -----------------------------------------------------------------------
@@ -226,7 +246,9 @@ export interface SocialSignInClient {
 /**
  * Starts the RFC 8252 flow: asks the server for the Google authorization URL (its `state` lives
  * on the server, ours rides in `callbackURL`) and opens it in the system browser, never in the
- * webview. The session arrives later through `rumik://auth/callback`.
+ * webview. The session arrives later through the server's bridge page: at the app's loopback
+ * listener when `startLoopback` gives a port, otherwise through `rumik://auth/callback` (or a link
+ * the member pastes). A listener that cannot start falls back to `rumik://`.
  *
  * Returns the authorization URL so the sign-in screen can offer it as a copyable link. It is
  * portable between browser profiles because the OAuth state is kept on the server.
@@ -236,14 +258,30 @@ export async function startGoogleSignIn({
   authClient,
   pending,
   openExternal,
+  startLoopback,
 }: {
-  profile: Pick<ServerProfile, "id">;
+  profile: Pick<ServerProfile, "id" | "convexSiteUrl">;
   authClient: SocialSignInClient;
   pending: PendingOAuthStore;
   openExternal: (url: string) => Promise<void>;
+  /** Opens the app's one-shot `127.0.0.1` listener for this `state` and returns its port. */
+  startLoopback?: (state: string) => Promise<number>;
 }): Promise<string> {
   const state = pending.begin(profile.id);
-  const callbackUrl = buildAuthCallbackUrl(profile.id, state);
+  let loopbackPort: number | undefined;
+  if (startLoopback) {
+    try {
+      loopbackPort = await startLoopback(state);
+    } catch (error) {
+      console.warn("Sign-in loopback listener did not start; using rumik:// instead.", error);
+    }
+  }
+  let callbackUrl: string;
+  try {
+    callbackUrl = buildAuthCallbackUrl(profile, state, loopbackPort);
+  } catch {
+    callbackUrl = buildAuthCallbackUrl(profile, state);
+  }
   const result = await authClient.signIn.social({
     provider: "google",
     callbackURL: callbackUrl,
@@ -318,10 +356,18 @@ export async function completeAuthCallback({
 
   try {
     session.allowWrites();
+    const cookieKey = `${session.storagePrefix}_cookie`;
     const base = profile.convexSiteUrl.replace(/\/+$/, "");
     const response = await fetchImpl(`${base}/api/auth/cross-domain/one-time-token/verify`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // `Better-Auth-Cookie` (empty when signed out) is what makes the cross-domain plugin return
+      // the session as `Set-Better-Auth-Cookie`. Without it the session comes back only as
+      // `Set-Cookie`, which a browser never lets script read: the exchange succeeds on the server
+      // and the app still gets no session. The official cross-domain client always sends it.
+      headers: {
+        "content-type": "application/json",
+        "Better-Auth-Cookie": getCookie(session.storage.getItem(cookieKey) ?? "{}"),
+      },
       credentials: "omit",
       body: JSON.stringify({ token: link.ott }),
     });
@@ -329,7 +375,6 @@ export async function completeAuthCallback({
     const setCookie = response.headers.get("set-better-auth-cookie");
     if (!setCookie) throw new Error("The server did not return a session.");
 
-    const cookieKey = `${session.storagePrefix}_cookie`;
     await session.storage.setItem(
       cookieKey,
       getSetCookie(setCookie, session.storage.getItem(cookieKey) ?? undefined),

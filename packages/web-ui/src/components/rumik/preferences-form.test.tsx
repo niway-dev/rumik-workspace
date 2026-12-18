@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { READING_STORAGE_KEY, resetReadingPreferencesCache } from "../../lib/reading-preferences";
 import { PreferencesForm, type PreferencesFormProps } from "./preferences-form";
 
 const base = (over: Partial<PreferencesFormProps> = {}): PreferencesFormProps => ({
@@ -89,5 +90,36 @@ describe("PreferencesForm (AC26)", () => {
     render(<PreferencesForm {...props} />);
     fireEvent.click(screen.getByLabelText(/Start the issue when I copy its branch name/));
     expect(props.onAutoStartChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("PreferencesForm, Reading", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetReadingPreferencesCache();
+  });
+
+  const pick = async (trigger: RegExp, option: string) => {
+    fireEvent.click(screen.getByRole("button", { name: trigger }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+  };
+
+  it("stores the size and the font on this device, with no synced write", async () => {
+    const props = base();
+    render(<PreferencesForm {...props} />);
+    await pick(/Text size/, "Large");
+    await pick(/Reading font/, "Serif");
+    expect(JSON.parse(localStorage.getItem(READING_STORAGE_KEY) ?? "null")).toEqual({
+      size: "large",
+      font: "serif",
+    });
+    expect(screen.getByRole("button", { name: "Text size: Large" })).toBeInTheDocument();
+    expect(props.onTimezoneChange).not.toHaveBeenCalled();
+    expect(props.onWeekStartChange).not.toHaveBeenCalled();
+  });
+
+  it("is available while the workspace is still syncing", () => {
+    render(<PreferencesForm {...base({ ready: false })} />);
+    expect(screen.getByRole("button", { name: /Text size/ })).toBeInTheDocument();
   });
 });

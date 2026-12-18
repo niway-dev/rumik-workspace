@@ -1,31 +1,19 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { DatePicker } from "./date-picker";
 
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "6px" },
   field: { alignItems: "center", display: "flex", gap: "8px" },
+  // The peek's one-line form: "Start Dec 14" "Due Dec 22" as borderless chips.
+  chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "2px 6px" },
+  chipField: { alignItems: "center", display: "inline-flex", gap: "2px" },
+  chipLabel: { color: v5.ink3, fontSize: "12.5px" },
+  pulled: { marginInlineStart: "-8px" },
   label: { color: v5.ink3, fontSize: "12px", width: "70px" },
-  input: {
-    backgroundColor: "var(--background)",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    height: "28px",
-    paddingInline: "6px",
-  },
-  clear: {
-    backgroundColor: "transparent",
-    borderStyle: "none",
-    color: v5.ink3,
-    cursor: "pointer",
-    fontSize: "12px",
-  },
   error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  errorRow: { flexBasis: "100%", marginInlineStart: "8px" },
 });
 
 export type DatePatch = { startDate?: string | null; dueDate?: string | null };
@@ -34,6 +22,11 @@ export type IssueDateFieldsProps = {
   startDate: string | null;
   dueDate: string | null;
   disabled?: boolean;
+  /**
+   * `field` (default) stacks two labeled, bordered triggers; `chip` puts them on one line as
+   * borderless property buttons, the peek's look.
+   */
+  variant?: "field" | "chip";
   /** A valid change only; an out-of-order pair never reaches it. */
   onChange(patch: DatePatch): void;
 };
@@ -42,23 +35,31 @@ type Field = "startDate" | "dueDate";
 
 const ERROR = "Start date must be on or before the due date.";
 
-/** Start and due date inputs with clear buttons; they refuse a start after the due date. */
+/**
+ * Start and due date fields, each a `DatePicker` (presets and Clear live in its popup). They refuse
+ * a start after the due date: the rejected day stays on its trigger next to an error until the
+ * member fixes it.
+ */
 export function IssueDateFields({
   startDate,
   dueDate,
   disabled = false,
+  variant = "field",
   onChange,
 }: IssueDateFieldsProps) {
-  const base = useId();
   // The rejected value stays visible next to its error until the member fixes it.
   const [rejected, setRejected] = useState<{ field: Field; value: string } | null>(null);
 
-  const commit = (field: Field, value: string) => {
-    const next = value;
+  const commit = (field: Field, next: string | null) => {
     const start = field === "startDate" ? next : startDate;
     const due = field === "dueDate" ? next : dueDate;
-    if (start !== null && due !== null && start > due) {
-      setRejected({ field, value });
+    if (next === null && (field === "startDate" ? startDate : dueDate) === null) {
+      // Clearing a rejected day that was never stored: only the error goes away.
+      setRejected(null);
+      return;
+    }
+    if (next !== null && start !== null && due !== null && start > due) {
+      setRejected({ field, value: next });
       return;
     }
     setRejected(null);
@@ -66,47 +67,31 @@ export function IssueDateFields({
   };
 
   const shown = (field: Field, stored: string | null) =>
-    rejected?.field === field ? rejected.value : (stored ?? "");
+    rejected?.field === field ? rejected.value : stored;
 
-  const row = (field: Field, label: string, clearLabel: string, stored: string | null) => (
-    <div {...stylex.props(styles.field)}>
-      <label htmlFor={`${base}-${field}`} {...stylex.props(styles.label)}>
-        {label}
-      </label>
-      <input
-        id={`${base}-${field}`}
-        type="date"
-        disabled={disabled}
+  const chip = variant === "chip";
+  const row = (field: Field, label: string, short: string, stored: string | null) => (
+    <div {...stylex.props(chip ? styles.chipField : styles.field)}>
+      <span aria-hidden="true" {...stylex.props(chip ? styles.chipLabel : styles.label)}>
+        {chip ? short : label}
+      </span>
+      <DatePicker
+        label={label}
+        variant={chip ? "chip" : "field"}
+        placeholder={chip ? "None" : undefined}
         value={shown(field, stored)}
-        onChange={(event) => {
-          // A browser reports "" while a half-typed date is incomplete; only the Clear button clears.
-          if (event.target.value !== "") commit(field, event.target.value);
-        }}
-        {...stylex.props(styles.input)}
+        disabled={disabled}
+        onChange={(next) => commit(field, next)}
       />
-      {stored !== null || rejected?.field === field ? (
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={clearLabel}
-          onClick={() => {
-            setRejected(null);
-            if (stored !== null) onChange({ [field]: null });
-          }}
-          {...stylex.props(styles.clear)}
-        >
-          Clear
-        </button>
-      ) : null}
     </div>
   );
 
   return (
-    <div {...stylex.props(styles.root)}>
-      {row("startDate", "Start date", "Clear start date", startDate)}
-      {row("dueDate", "Due date", "Clear due date", dueDate)}
+    <div {...stylex.props(chip ? styles.chips : styles.root, chip && styles.pulled)}>
+      {row("startDate", "Start date", "Start", startDate)}
+      {row("dueDate", "Due date", "Due", dueDate)}
       {rejected ? (
-        <p role="alert" {...stylex.props(styles.error)}>
+        <p role="alert" {...stylex.props(styles.error, chip && styles.errorRow)}>
           {ERROR}
         </p>
       ) : null}

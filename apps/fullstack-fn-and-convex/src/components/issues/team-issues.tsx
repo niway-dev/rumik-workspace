@@ -2,13 +2,14 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import {
   AGENT_LEASES_EMPTY,
   copyIssueBranch,
+  viewCountsOf,
   isCopyBranchShortcut,
   leasesByIssue,
   useAutoStartOnBranchCopy,
@@ -17,8 +18,10 @@ import {
   useScopeReady,
   useSyncEngine,
   useTeamViews,
+  useQueuedMoves,
   useWarmScope,
   viewRows,
+  boardMoveBlock,
   type TeamViewsState,
   type ViewRows,
 } from "@rumik/sync-react";
@@ -26,16 +29,27 @@ import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
+  ActiveFilterChips,
   Button,
+  DisplayMenu,
   DraftBar,
-  FilterBar,
+  DraftsToggle,
+  FilterMenu,
   Input,
+  IssuesScreenLayout,
+  LayoutToggle,
   NewIssueDialog,
-  PageHeader,
+  ScopeChip,
   Skeleton,
-  ViewSwitcher,
+  ViewActions,
+  ViewTabs,
+  patchOf,
+  useSheetPresence,
+  type SubIssue,
+  type BoardMove,
   type IssueMoveTarget,
   type NewIssueValues,
+  useCommandHandler,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -43,13 +57,17 @@ import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { SearchResults, useIssueSearch, type SearchResult } from "@/components/issues/issue-search";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
+import { useWebCreatableProjectAndLabel } from "@/components/issues/use-creatable-project-label";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
+import { useImageUpload } from "@/hooks/use-issue-images";
+import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
 import { issueActionsDisabledReason, moveTargetsOf } from "@/lib/issue-actions";
 import {
   buildBoard,
   draftSummary,
+  openTokenOf,
   mergeOps,
   draftErrorMessage,
   publishErrorMessage,
@@ -69,6 +87,8 @@ import {
   toProjectRow,
   toStatusRow,
 } from "@/lib/replica-issues";
+
+type PeekProps = ComponentProps<typeof PeekDrawer>;
 
 export type Layout = "board" | "list";
 
@@ -133,33 +153,12 @@ type Writes = {
 };
 
 const styles = stylex.create({
-  content: { display: "flex", flex: "1 1 auto", minHeight: 0 },
-  scroll: { flex: "1 1 0", minWidth: 0, overflow: "auto" },
-  tabs: {
-    borderColor: v5.line,
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "flex",
-    gap: "2px",
-    padding: "2px",
-  },
-  tab: {
-    backgroundColor: "transparent",
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "12.5px",
-    height: "24px",
-    paddingInline: "10px",
-  },
-  tabOn: { backgroundColor: v5.hov, color: v5.ink },
-  search: { width: "220px" },
-  bars: { display: "flex", flexDirection: "column", gap: "8px", padding: "8px 16px 0" },
+  scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
+  // The `/` hint sits after the input on the same line, not under it.
+  search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
+  searchInput: { minWidth: 0, width: "100%" },
   status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
-  hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px", marginLeft: "6px" },
+  hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
   skeletonRow: { height: "36px", width: "100%" },
@@ -300,6 +299,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         labelIds: values.labelIds,
         ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
         ...(values.projectId === null ? {} : { projectId: values.projectId }),
+        ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
       };
       const optimistic = buildCreateIssueRow(input, {
         now: Date.now(),
@@ -428,6 +428,29 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** Every floating surface that owns the keyboard while it is open: menus, pickers and modal dialogs. */
+const OVERLAY_SELECTOR = [
+  "dropdown-menu-content",
+  "dropdown-menu-sub-content",
+  "popover-content",
+  "combobox-content",
+  "select-content",
+  "dialog-content",
+  "alert-dialog-content",
+]
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join(", ");
+
+/** The ops of a private draft that edit an existing issue. */
+function updateOpsOf<T extends { opType: string }>(ops: T[]): T[] {
+  return ops.filter((op) => op.opType === "update");
+}
+
+/** True while a menu, picker, popover, dialog or alert dialog is open: global shortcuts stay out of its way. */
+function isOverlayOpen(): boolean {
+  return document.querySelector(OVERLAY_SELECTOR) !== null;
+}
+
 function TeamIssuesView({
   workspaceId,
   team,
@@ -474,9 +497,19 @@ function TeamIssuesView({
         issues: data.issues,
         labels: data.labels,
         members: data.members,
+        projects: data.projects,
         ops,
       }),
-    [teamId, team.defaultStatusId, data.statuses, data.issues, data.labels, data.members, ops],
+    [
+      teamId,
+      team.defaultStatusId,
+      data.statuses,
+      data.issues,
+      data.labels,
+      data.members,
+      data.projects,
+      ops,
+    ],
   );
 
   const setSearch = (next: SearchChange) => onSearchChange(next);
@@ -489,15 +522,14 @@ function TeamIssuesView({
     category: status.category,
     items,
   }));
+  const cardItems = columns.flatMap((column) => column.items);
+  const viewNames = { statuses: data.statuses, members: data.members, projects: data.projects };
   const rows: ViewRows =
     views === null
       ? { status: "ready", groups: statusGroups, count: 0 }
-      : viewRows(
-          columns.flatMap((column) => column.items),
-          views,
-          teamId,
-          { statuses: data.statuses, members: data.members, projects: data.projects },
-        );
+      : viewRows(cardItems, views, teamId, viewNames);
+  const tabCounts =
+    views === null ? undefined : viewCountsOf(cardItems, views.evalState, teamId, viewNames);
   const boardOffered = views === null || views.display.groupBy === "status";
   const effectiveLayout: Layout = boardOffered ? layout : "list";
   // The board keeps every status as a column, with the rows the view matched.
@@ -531,29 +563,86 @@ function TeamIssuesView({
     });
   };
 
+  // The command menu, the sidebar compose button and a request made before this screen mounted.
+  useCommandHandler("new-issue", () => openNewIssue(), !readOnly && !data.loading);
+
   const peekIssue = peek === undefined ? undefined : data.peeked;
+
+  // The drawer slides its whole width in from the right edge and back out; on the way out it keeps
+  // showing the issue it had, because `?peek=` is already gone.
+  const sheet = useSheetPresence(peek !== undefined, "panel-right");
+  const lastPeekRef = useRef<PeekProps | null>(null);
+
+  // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
+  const visibleTokens: { id: string; token: string }[] = (
+    effectiveLayout === "board"
+      ? boardColumns.flatMap((column) => column.items)
+      : rows.status === "ready"
+        ? rows.groups.flatMap((group) => group.items)
+        : []
+  ).flatMap((item) => {
+    const token = openTokenOf(item);
+    return token === null ? [] : [{ id: item.id, token }];
+  });
+  const peekIndex =
+    peekIssue == null ? -1 : visibleTokens.findIndex((entry) => entry.id === peekIssue.id);
+  const peekPosition = peekIndex === -1 ? null : { index: peekIndex, total: visibleTokens.length };
+  const stepPeek = (offset: -1 | 1) => {
+    const target = visibleTokens[peekIndex + offset];
+    if (peekIndex !== -1 && target !== undefined) setSearch({ peek: target.token });
+  };
+  const hasPrevious = peekIndex > 0;
+  const hasNext = peekIndex !== -1 && peekIndex < visibleTokens.length - 1;
+
+  // The children of the open issue, joined with their statuses. A child in another team is not
+  // among the rows this screen reads, so it is not listed.
+  const subIssues: SubIssue[] =
+    peekIssue == null
+      ? []
+      : data.issues
+          // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
+          .map((issue) => ({ ...issue, ...mergeOps(updateOpsOf(ops), issue.id) }) as IssueLike)
+          .filter((issue) => issue.parentIssueId === peekIssue.id)
+          .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+          .map((issue) => {
+            const status = data.statuses.find((row) => row.id === issue.statusId);
+            return {
+              id: issue.id,
+              token: openTokenOf({
+                id: issue.id,
+                issueKey: issue.key,
+                unsynced: issue.unsynced === true,
+              }),
+              key: issue.unsynced === true || issue.key === null ? "DRAFT" : issue.key,
+              title: issue.title,
+              statusName: status?.name ?? "",
+              statusCategory: status?.category ?? "unstarted",
+              specReview: status?.name === "Spec Review",
+            };
+          });
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
 
   // The chip hides itself at expiry; the Release action must not outlive it either.
   const peekLease = peekIssue == null ? null : (data.leases.get(peekIssue.id) ?? null);
   // The server decides (admin, the team's lead or the delegating member); this only hides a button
   // that would be refused.
-  const canRelease =
-    peekLease !== null &&
-    peekLease.expiresAt > Date.now() &&
+  const canReleaseLeaseOf = (lease: IssueLeaseView | undefined | null) =>
+    lease != null &&
+    lease.expiresAt > Date.now() &&
     (isAdmin ||
       team.myRole === "lead" ||
       // An empty id is "not loaded yet" or "no delegator on the row": it never matches.
-      (data.memberId !== "" && peekLease.onBehalfOfMemberId === data.memberId));
+      (data.memberId !== "" && lease.onBehalfOfMemberId === data.memberId));
+  const canRelease = canReleaseLeaseOf(peekLease);
   const releaseLeaseMutation = useMutation(api.issues.releaseLease);
+  /** Throws on failure: the board's "Release lease and move" must not move after a refused release. */
+  const releaseIssueLease = async (issueId: string) => {
+    await releaseLeaseMutation({ workspaceId, issueId, operationId: newLogicalId() });
+  };
   const releaseLease = async () => {
     if (peekIssue == null) return;
     try {
-      await releaseLeaseMutation({
-        workspaceId,
-        issueId: peekIssue.id,
-        operationId: newLogicalId(),
-      });
+      await releaseIssueLease(peekIssue.id);
       toast.success("Lease released");
     } catch (error) {
       toast.error(errorMessage(error));
@@ -596,6 +685,19 @@ function TeamIssuesView({
     }
   };
 
+  const copyText = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  const copyLink = () => void copyText(window.location.href, "Link copied");
+  const copyId = () => {
+    if (peekIssue?.key != null) void copyText(peekIssue.key, `Copied ${peekIssue.key}`);
+  };
+
   const openResult = (result: SearchResult) => {
     setQuery("");
     if (result.teamId === teamId) setSearch({ peek: result.token });
@@ -614,14 +716,23 @@ function TeamIssuesView({
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !dialog.open) {
+    const blocked = dialog.open || isOverlayOpen();
+    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       openNewIssue();
-    } else if (event.key === "/" && !isTyping(event.target) && !dialog.open) {
+    } else if (event.key === "/" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
-    } else if (event.key === "Escape" && peek !== undefined && !dialog.open) {
-      if (document.querySelector('[data-slot="dropdown-menu-content"]') !== null) return;
+    } else if (
+      (event.key.toLowerCase() === "j" || event.key.toLowerCase() === "k") &&
+      peek !== undefined &&
+      !isTyping(event.target) &&
+      !blocked
+    ) {
+      event.preventDefault();
+      stepPeek(event.key.toLowerCase() === "j" ? 1 : -1);
+    } else if (event.key === "Escape" && peek !== undefined && !blocked) {
+      // A menu, picker, popover or dialog that is open owns this Escape: it closes itself, not the peek.
       setSearch({ peek: undefined });
     }
   };
@@ -641,6 +752,18 @@ function TeamIssuesView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [peek, peekKey]);
 
+  const online = useCanReachServer();
+  const uploadImage = useImageUpload(workspaceId, team.teamId);
+  const creatable = useWebCreatableProjectAndLabel({
+    workspaceId,
+    teamId: team.teamId,
+    labelCount: data.labels.length,
+  });
+  const imageUploads = useMemo(
+    () => ({ upload: uploadImage, offline: !online }),
+    [uploadImage, online],
+  );
+
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     try {
       if (asDraft) {
@@ -659,6 +782,7 @@ function TeamIssuesView({
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
             ...(values.projectId === null ? {} : { projectId: values.projectId }),
+            ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
           },
         });
         toast.success("Added to your private draft");
@@ -691,6 +815,24 @@ function TeamIssuesView({
       throw error;
     }
   };
+
+  // A board move is one `updateIssue` patch: `{ statusId, sortKey }` in manual order, `{ statusId }`
+  // in a sorted view. It takes the same path as any other edit: live through the outbox (queued
+  // when offline) or a private `update` op in Draft mode.
+  const { queuedIds, markQueued } = useQueuedMoves();
+  const canWrite = !readOnly && writes !== null;
+  const boardOrdering = views === null || views.display.orderBy === "manual" ? "manual" : "sorted";
+  // Rejects whenever the move was not written, so the board puts the card back in its column.
+  const moveCard = async (move: BoardMove) => {
+    const issue = data.issues.find((row) => row.id === move.item.id);
+    if (issue === undefined) {
+      toast.error("This issue is no longer on this board.");
+      throw new Error("The moved issue is not in the rows.");
+    }
+    await saveEdit(issue, patchOf(move));
+    if (!draftMode) markQueued(issue.id);
+  };
+  const boardCanRelease = (item: BoardItem) => canReleaseLeaseOf(data.leases.get(item.id));
 
   const actionsDisabledReason = issueActionsDisabledReason({
     readOnly: readOnly || writes === null,
@@ -735,159 +877,221 @@ function TeamIssuesView({
   }
 
   const summary = ops.length > 0 ? draftSummary(ops) : null;
-  const updateOps = ops.filter((op) => op.opType === "update");
+  const updateOps = updateOpsOf(ops);
   const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
   const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
 
+  const peekProps: PeekProps | null =
+    peek === undefined
+      ? null
+      : {
+          workspaceId,
+          peekKey: peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek),
+          issue: peekIssue,
+          drafted,
+          edited: peekEdited,
+          draftMode,
+          readOnly,
+          warm,
+          canCreate: online,
+          lease: peekLease,
+          canRelease,
+          onRelease: releaseLease,
+          statuses: data.statuses,
+          labels: data.labels,
+          members: data.members,
+          projects: data.projects,
+          onSave: saveEdit,
+          position: peekPosition,
+          onPrevious: hasPrevious ? () => stepPeek(-1) : undefined,
+          onNext: hasNext ? () => stepPeek(1) : undefined,
+          subIssues,
+          onOpenIssue: (token) => setSearch({ peek: token }),
+          onCopyLink: copyLink,
+          onCopyId: copyId,
+          onCopyBranch: () => void copyBranch(),
+          moveTargets: data.moveTargets,
+          actionsDisabledReason,
+          onArchive: () => {
+            if (peekIssue == null) return;
+            void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
+          },
+          onMove: (toTeamId) => {
+            if (peekIssue == null) return;
+            const target = data.moveTargets.find((row) => row.id === toTeamId);
+            void runIssueAction(
+              (live) => live.move(peekIssue, toTeamId),
+              `Moved to ${target?.name ?? "another team"}`,
+            );
+          },
+          autoStart,
+          onAutoStartChange: setAutoStart,
+          onClose: () => setSearch({ peek: undefined }),
+        };
+  // Only an issue that resolved is worth keeping for the exit slide: an archived or unknown one
+  // would flash "Issue not found" while the drawer leaves.
+  if (peekProps !== null && peekProps.issue != null) lastPeekRef.current = peekProps;
+  const peekToShow = peekProps ?? lastPeekRef.current;
+
   return (
     <>
-      <PageHeader
-        title={`${team.name} · Issues`}
-        actions={
-          <>
-            <Input
-              ref={searchRef}
-              aria-label="Search issues"
-              placeholder="Search issues"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return;
-                // The box owns this Escape: it must not also close the peek.
-                event.preventDefault();
-                setQuery("");
-                event.currentTarget.blur();
-              }}
-              {...stylex.props(styles.search)}
-            />
-            <span {...stylex.props(styles.hint)}>/</span>
-            <div role="group" aria-label="Layout" {...stylex.props(styles.tabs)}>
-              {(boardOffered ? (["board", "list"] as const) : (["list"] as const)).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={effectiveLayout === value}
-                  onClick={() => setSearch({ layout: value })}
-                  {...stylex.props(styles.tab, effectiveLayout === value && styles.tabOn)}
-                >
-                  {value === "board" ? "Board" : "List"}
-                </button>
-              ))}
-            </div>
-            <Button
-              size="sm"
-              disabled={readOnly || data.loading}
-              title={readOnly ? "Join the team to create issues." : undefined}
-              onClick={() => openNewIssue()}
-            >
-              New issue
-              <span {...stylex.props(styles.hint)}>C</span>
-            </Button>
-          </>
-        }
-      />
-      {views === null ? null : (
-        <div {...stylex.props(styles.bars)}>
-          <ViewSwitcher {...views.switcher} />
-          {views.newer ? null : <FilterBar {...views.filterBar} />}
-        </div>
-      )}
-      <div {...stylex.props(styles.content)}>
-        <div {...stylex.props(styles.scroll)}>
-          {searching ? (
-            <SearchResults results={results} onOpen={openResult} />
-          ) : data.loading ? (
-            <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
-              {[0, 1, 2, 3, 4].map((index) => (
-                <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
-              ))}
-            </div>
-          ) : rows.status === "syncing" ? (
-            <p role="status" {...stylex.props(styles.status)}>
-              Syncing your workspace
-            </p>
-          ) : effectiveLayout === "list" ? (
-            <IssueList
-              groups={rows.groups}
-              leases={data.leases}
-              emptyText={emptyText}
-              selectedKey={peek}
-              onOpen={(key) => setSearch({ peek: key })}
-            />
-          ) : (
-            <Board
-              columns={boardColumns}
-              leases={data.leases}
-              selectedKey={peek}
-              onOpen={(key) => setSearch({ peek: key })}
-              onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+      <IssuesScreenLayout>
+        <IssuesScreenLayout.Header
+          teamName={team.name}
+          teamKey={team.key}
+          tabs={
+            views === null ? undefined : (
+              <ViewTabs
+                {...views.switcher}
+                counts={tabCounts}
+                addDisabled={!views.switcher.ready}
+              />
+            )
+          }
+          actions={
+            <>
+              {readOnly ? null : <DraftsToggle checked={draftMode} onChange={setDraftMode} />}
+              <Button
+                size="sm"
+                disabled={readOnly || data.loading}
+                title={readOnly ? "Join the team to create issues." : undefined}
+                onClick={() => openNewIssue()}
+              >
+                New issue
+                <span {...stylex.props(styles.hint)}>C</span>
+              </Button>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Toolbar
+          start={
+            views === null || views.newer ? null : (
+              <>
+                <FilterMenu {...views.filterMenu} />
+                <ActiveFilterChips
+                  groups={views.filterMenu.groups}
+                  onChange={views.filterMenu.onChange}
+                />
+              </>
+            )
+          }
+          end={
+            <>
+              {views === null ? null : (
+                <>
+                  <ViewActions {...views.switcher} dirty={views.dirty} onReset={views.reset} />
+                  <ScopeChip scope={views.scope} teamLabel={team.name} />
+                  <LayoutToggle
+                    value={effectiveLayout}
+                    boardOffered={boardOffered}
+                    onChange={(value) => setSearch({ layout: value })}
+                  />
+                  {views.newer ? null : <DisplayMenu {...views.displayMenu} />}
+                </>
+              )}
+              <div {...stylex.props(styles.search)}>
+                <Input
+                  ref={searchRef}
+                  aria-label="Search issues"
+                  placeholder="Search issues"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return;
+                    // The box owns this Escape: it must not also close the peek.
+                    event.preventDefault();
+                    setQuery("");
+                    event.currentTarget.blur();
+                  }}
+                  {...stylex.props(styles.searchInput)}
+                />
+                <span {...stylex.props(styles.hint)}>/</span>
+              </div>
+            </>
+          }
+        />
+        <IssuesScreenLayout.Content
+          peek={
+            sheet.mounted && peekToShow !== null ? (
+              <PeekDrawer
+                {...peekToShow}
+                motion={sheet.motion}
+                leaving={peek === undefined}
+                onTransitionEnd={sheet.onTransitionEnd}
+              />
+            ) : undefined
+          }
+        >
+          <div {...stylex.props(styles.scroll)}>
+            {searching ? (
+              <SearchResults results={results} onOpen={openResult} />
+            ) : data.loading ? (
+              <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
+                ))}
+              </div>
+            ) : rows.status === "syncing" ? (
+              <p role="status" {...stylex.props(styles.status)}>
+                Syncing your workspace
+              </p>
+            ) : effectiveLayout === "list" ? (
+              <IssueList
+                groups={rows.groups}
+                leases={data.leases}
+                emptyText={emptyText}
+                selectedKey={peek}
+                onOpen={(key) => setSearch({ peek: key })}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+              />
+            ) : (
+              <Board
+                columns={boardColumns}
+                leases={data.leases}
+                selectedKey={peek}
+                onOpen={(key) => setSearch({ peek: key })}
+                onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+                ordering={boardOrdering}
+                onMove={canWrite ? moveCard : undefined}
+                moveBlock={(item) => boardMoveBlock({ canWrite, draftMode }, item)}
+                onRefuse={(reason) => toast.error(reason)}
+                canReleaseLease={boardCanRelease}
+                onReleaseLease={(item) => releaseIssueLease(item.id)}
+                queuedIds={queuedIds}
+              />
+            )}
+          </div>
+          {readOnly ? null : (
+            <DraftBar
+              name={draft.changeset?.name ?? null}
+              summary={summary}
+              busy={busy || draft.userScope === null}
+              onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
+              onPublish={() =>
+                void run(() => draft.publish(), "Draft published", publishErrorMessage)
+              }
             />
           )}
-        </div>
-        {peek === undefined ? null : (
-          <PeekDrawer
-            workspaceId={workspaceId}
-            peekKey={peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek)}
-            issue={peekIssue}
-            drafted={drafted}
-            edited={peekEdited}
-            draftMode={draftMode}
-            readOnly={readOnly}
-            warm={warm}
-            lease={peekLease}
-            canRelease={canRelease}
-            onRelease={releaseLease}
-            statuses={data.statuses}
-            labels={data.labels}
-            members={data.members}
-            projects={data.projects}
-            onSave={saveEdit}
-            onCopyBranch={() => void copyBranch()}
-            moveTargets={data.moveTargets}
-            actionsDisabledReason={actionsDisabledReason}
-            onArchive={() => {
-              if (peekIssue == null) return;
-              void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
-            }}
-            onMove={(toTeamId) => {
-              if (peekIssue == null) return;
-              const target = data.moveTargets.find((row) => row.id === toTeamId);
-              void runIssueAction(
-                (live) => live.move(peekIssue, toTeamId),
-                `Moved to ${target?.name ?? "another team"}`,
-              );
-            }}
-            autoStart={autoStart}
-            onAutoStartChange={setAutoStart}
-            onClose={() => setSearch({ peek: undefined })}
-          />
-        )}
-      </div>
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
 
       <NewIssueDialog
         open={dialog.open}
         onOpenChange={(open) => setDialog((prev) => ({ ...prev, open }))}
         teamName={team.name}
+        teamKey={team.key}
         statuses={data.statuses}
         initialStatusId={dialog.statusId ?? columns[0]?.status.id ?? ""}
         labels={data.labels}
         members={data.members}
         projects={data.projects}
+        onCreateProject={online ? creatable.onCreateProject : undefined}
+        onCreateLabel={online ? creatable.onCreateLabel : undefined}
         draftMode={draftMode}
         newId={newLogicalId}
+        imageUploads={imageUploads}
         onSubmit={submitNewIssue}
       />
-
-      {readOnly ? null : (
-        <DraftBar
-          draftMode={draftMode}
-          onDraftModeChange={setDraftMode}
-          summary={summary}
-          busy={busy || draft.userScope === null}
-          onDiscard={() => void run(() => draft.discard(), "Draft discarded")}
-          onPublish={() => void run(() => draft.publish(), "Draft published", publishErrorMessage)}
-        />
-      )}
     </>
   );
 }

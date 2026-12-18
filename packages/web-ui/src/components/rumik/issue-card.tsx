@@ -1,10 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { MouseEvent } from "react";
+import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip, type LeaseChipProps } from "./lease-chip";
+import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -17,6 +20,12 @@ export type IssueItemProps = {
   priority: Priority;
   labels: { name: string; color: string }[];
   assigneeName: string | null;
+  /** The parent issue's title, shown after the key as `› Parent`; absent when there is none. */
+  parentName?: string | null;
+  /** The project chip: its name and the colour of its glyph. Absent when the issue has no project. */
+  project?: { name: string; color: string } | null;
+  /** The sub-issue progress chip (`◔ done/total`); absent when the issue has no sub-issues. */
+  subIssues?: { done: number; total: number } | null;
   specReview?: boolean;
   draft?: boolean;
   edited?: boolean;
@@ -26,6 +35,18 @@ export type IssueItemProps = {
    */
   unsynced?: boolean;
   selected?: boolean;
+  /** A change to this issue waits in the outbox (offline): the card says so until it is sent. */
+  queued?: boolean;
+  /**
+   * `false` takes the title button out of the tab order. The board makes the whole card the one
+   * roving tab stop and opens it with Enter, so the inner button must not be a second one.
+   */
+  focusable?: boolean;
+  /**
+   * When the issue was created, in epoch milliseconds. A card that mounts within three seconds of
+   * it fades in once; one that mounts later (a list that first renders old issues) never animates.
+   */
+  createdAt?: number | null;
   /** The agent that holds this issue's lease, from the replica's `issueLease` row; absent when none. */
   lease?: LeaseChipProps | null;
   /** Gets the click, so a caller can tell a plain open from a mod-click. Zero-argument callers keep working. */
@@ -39,9 +60,9 @@ export const UNSYNCED_TITLE = "Waiting to sync. It gets its number when the serv
 
 const styles = stylex.create({
   card: {
-    backgroundColor: v5.surf,
+    backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -53,14 +74,44 @@ const styles = stylex.create({
     position: "relative",
   },
   selected: { borderColor: v5Accent.acc, boxShadow: `0 0 0 1px ${v5Accent.acc}` },
+  // A draft and an edit are both private: a dashed amber line, with the corner badge.
   draft: { borderColor: v5.dline, borderStyle: "dashed", marginTop: "6px" },
+  edited: { borderColor: v5.dline, borderStyle: "dashed", marginTop: "6px" },
+  queued: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line2,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    fontSize: "10.5px",
+    fontWeight: 500,
+    paddingBlock: "1px",
+    paddingInline: "6px",
+  },
+  meta: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 auto",
+    gap: "6px",
+    minWidth: 0,
+  },
   head: {
     alignItems: "center",
     display: "flex",
+    gap: "6px",
     justifyContent: "space-between",
     minHeight: "24px",
   },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  key: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "11px" },
+  parent: {
+    color: v5.ink3,
+    fontSize: "12px",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   title: {
     alignItems: "flex-start",
     backgroundColor: "transparent",
@@ -72,16 +123,26 @@ const styles = stylex.create({
     fontSize: "13.5px",
     fontWeight: 500,
     gap: "8px",
+    lineHeight: 1.4,
     padding: 0,
     textAlign: "left",
     width: "100%",
   },
+  // The title is clamped to two lines.
+  titleText: {
+    display: "-webkit-box",
+    minWidth: 0,
+    overflow: "hidden",
+    overflowWrap: "anywhere",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+  },
   glyph: { flexShrink: 0, paddingTop: "2px" },
-  foot: { display: "flex", flexWrap: "wrap", gap: "6px" },
+  foot: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "6px" },
   badge: { left: "10px", position: "absolute", top: "-10px" },
 });
 
-/** The v5 board card: key and avatar on top, glyph and title as one button, chips below. */
+/** The v5 board card: key and assignee on top, glyph and title as one button, chips below. */
 export function IssueCard({
   issueKey,
   title,
@@ -90,19 +151,32 @@ export function IssueCard({
   priority,
   labels,
   assigneeName,
+  parentName,
+  project,
+  subIssues,
   specReview,
   draft = false,
   edited = false,
   unsynced = false,
   selected = false,
+  queued = false,
+  focusable = true,
+  createdAt,
   lease,
   onOpen,
   onAuxClick,
 }: IssueItemProps) {
+  const entering = useEnterOnMount(createdAt);
   return (
     <div
       onAuxClick={onAuxClick}
-      {...stylex.props(styles.card, selected && styles.selected, draft && styles.draft)}
+      {...stylex.props(
+        styles.card,
+        selected && styles.selected,
+        draft && styles.draft,
+        edited && !draft && styles.edited,
+        entering && itemEnterStyle,
+      )}
     >
       {draft || edited ? (
         <span {...stylex.props(styles.badge)}>
@@ -110,31 +184,47 @@ export function IssueCard({
         </span>
       ) : null}
       <div {...stylex.props(styles.head)}>
-        <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
-          {issueKey ?? "DRAFT"}
+        <span {...stylex.props(styles.meta)}>
+          <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
+            {issueKey ?? "DRAFT"}
+          </span>
+          {parentName ? <span {...stylex.props(styles.parent)}>› {parentName}</span> : null}
+          {queued ? (
+            <span
+              title="Waiting to be sent. It goes out when you are back online."
+              {...stylex.props(styles.queued)}
+            >
+              queued
+            </span>
+          ) : null}
         </span>
-        <Avatar name={assigneeName} />
+        {lease == null ? <Avatar name={assigneeName} /> : null}
       </div>
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
         disabled={issueKey === null && !unsynced}
+        tabIndex={focusable ? undefined : -1}
         onClick={onOpen}
         {...stylex.props(styles.title)}
       >
         <span {...stylex.props(styles.glyph)}>
           <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
         </span>
-        <span>{title}</span>
+        <span {...stylex.props(styles.titleText)}>{title}</span>
       </button>
       <div {...stylex.props(styles.foot)}>
-        <PriorityIcon priority={priority} />
-        {lease == null ? null : <LeaseChip {...lease} />}
+        <Chip tight>
+          <PriorityIcon priority={priority} />
+        </Chip>
+        {project ? <ProjectChip name={project.name} color={project.color} /> : null}
         {labels.map((label, index) => (
           <Chip key={`${label.name}-${index}`} dotColor={label.color}>
             {label.name}
           </Chip>
         ))}
+        {subIssues ? <SubIssuesChip done={subIssues.done} total={subIssues.total} /> : null}
+        {lease == null ? null : <LeaseChip {...lease} />}
       </div>
     </div>
   );

@@ -3,10 +3,9 @@ import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
-import { canRead } from "../lib/policy";
 import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
-import { validateName, validateUppercaseKey } from "./validation";
+import { validateDescription, validateName, validateUppercaseKey } from "./validation";
 
 type TeamRole = Doc<"teamMembers">["role"];
 
@@ -67,7 +66,7 @@ export async function createTeamRows(
   const teamMember = {
     id: teamMemberId,
     workspaceId,
-    scopeKey: scopeKey.team(teamId),
+    scopeKey: scopeKey.ws(),
     rev: 1,
     createdAt: now,
     updatedAt: now,
@@ -204,12 +203,12 @@ export async function createTeam(
 export async function updateTeam(
   ctx: WriteCtx,
   access: Access,
-  input: { teamId: string; name?: string; key?: string },
+  input: { teamId: string; name?: string; key?: string; description?: string },
 ): Promise<null> {
   requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   requireTeamManager(access, team.id);
-  const patch: { name?: string; key?: string } = {};
+  const patch: { name?: string; key?: string; description?: string | null } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");
     if (name !== team.name) patch.name = name;
@@ -221,10 +220,21 @@ export async function updateTeam(
       patch.key = key;
     }
   }
+  if (input.description !== undefined) {
+    // `null` clears it; it reaches clients as an explicit `null`.
+    const description = validateDescription(input.description);
+    if (description !== (team.description ?? null)) patch.description = description;
+  }
   if (Object.keys(patch).length === 0) return null;
 
   const rev = team.rev + 1;
-  await ctx.db.patch(team._id, { ...patch, rev, updatedAt: Date.now() });
+  await ctx.db.patch(team._id, {
+    ...patch,
+    // A `null` description removes the stored field (patching with `undefined` unsets it).
+    ...(patch.description === null ? { description: undefined } : {}),
+    rev,
+    updatedAt: Date.now(),
+  } as Parameters<typeof ctx.db.patch<"teams">>[1]);
   await ctx.sys.appendOperation({
     kind: "update",
     scopeKey: scopeKey.ws(),
@@ -238,13 +248,14 @@ export async function updateTeam(
   return null;
 }
 
-/** Readers of the team only: the guarded reader would return `[]` silently, so this refuses. */
+/**
+ * The live roster of a team, for any active member of the workspace: the roster is not the team's
+ * work (it lives in `ws`, as the replica holds it). A suspended member still shows, with their
+ * status; a removed member's row is archived and never listed. The member's email never leaves.
+ */
 export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { teamId: string }) {
   requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
-  if (!access.isAdmin && !canRead(access, scopeKey.team(team.id))) {
-    throw appError("FORBIDDEN", "No read access to this team");
-  }
   const rows = (
     await ctx.db
       .query("teamMembers")
@@ -253,14 +264,24 @@ export async function listTeamMembers(ctx: ReadCtx, access: Access, input: { tea
       )
       .collect()
   ).filter((row) => row.archivedAt === undefined);
-  const result: { memberId: string; displayName: string; role: TeamRole }[] = [];
+  const result: {
+    memberId: string;
+    displayName: string;
+    role: TeamRole;
+    status: "active" | "suspended";
+  }[] = [];
   for (const row of rows) {
     const member = await ctx.db
       .query("members")
       .withIndex("by_logical_id", (q) => q.eq("id", row.memberId))
       .first();
-    if (member === null) continue;
-    result.push({ memberId: member.id, displayName: member.displayName, role: row.role });
+    if (member === null || member.status === "removed") continue;
+    result.push({
+      memberId: member.id,
+      displayName: member.displayName,
+      role: row.role,
+      status: member.status,
+    });
   }
   return result.sort(
     (a, b) => a.displayName.localeCompare(b.displayName) || a.memberId.localeCompare(b.memberId),
@@ -286,7 +307,7 @@ export async function writeTeamMember(
     const row = {
       id,
       workspaceId: access.workspaceId,
-      scopeKey: scopeKey.team(teamId),
+      scopeKey: scopeKey.ws(),
       rev: 1,
       createdAt: now,
       updatedAt: now,
@@ -311,7 +332,7 @@ export async function writeTeamMember(
     await ctx.db.patch(existing._id, { archivedAt: undefined, role, rev, updatedAt: now });
     await ctx.sys.appendOperation({
       kind: "update",
-      scopeKey: scopeKey.team(teamId),
+      scopeKey: scopeKey.ws(),
       rootKind: "teamMember",
       rootId: existing.id,
       rootRev: rev,
@@ -362,7 +383,7 @@ export async function removeTeamMember(
   await ctx.db.patch(row._id, { archivedAt: now, rev, updatedAt: now });
   await ctx.sys.appendOperation({
     kind: "archive",
-    scopeKey: scopeKey.team(team.id),
+    scopeKey: scopeKey.ws(),
     rootKind: "teamMember",
     rootId: row.id,
     rootRev: rev,
@@ -394,7 +415,7 @@ export async function setTeamMemberRole(
   await ctx.db.patch(row._id, { role: input.role, rev, updatedAt: Date.now() });
   await ctx.sys.appendOperation({
     kind: "update",
-    scopeKey: scopeKey.team(team.id),
+    scopeKey: scopeKey.ws(),
     rootKind: "teamMember",
     rootId: row.id,
     rootRev: rev,

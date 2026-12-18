@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team Core, member view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.rk{font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4}
+.rk *{box-sizing:border-box}
+.rk button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.rk a{color:inherit;text-decoration:none}
+.rk .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.rk svg{flex:none}
+.rk .row{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:6px;color:var(--ink2)}
+.rk a.row:hover,.rk .ghost:hover{background:var(--hov)}
+.rk .ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--chip);color:var(--ink);white-space:nowrap}
+.rk .cta{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:6px;background:var(--cta);color:var(--cta-ink);font-weight:500;white-space:nowrap}
+.rk .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--chip);font-size:12px;color:var(--ink2);white-space:nowrap}
+.rk .cap{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.rk .card{border:1px solid var(--line);border-radius:10px;background:var(--surf);padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.rk .av{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border-radius:50%;background:var(--hov);border:1px solid var(--line);font-size:10px;color:var(--ink2)}
+.rk .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:8.5px;font-weight:500}
+.rk .ag{color:var(--agent)}
+.rk .lrow{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 12px;border-top:1px solid var(--line)}
+.rk a.lrow:hover{background:var(--hov)}
+.rk :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.t-obsidian{--chrome:#080808;--side:#050505;--bg:#0A0A09;--col:#0E0E0D;--surf:#131312;--hov:#1C1C1B;--chip:#191918;--line:rgba(255,255,250,.08);--line2:rgba(255,255,250,.16);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--cta:#E6E6E3;--cta-ink:#0A0A09;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.04);--shadow:0 18px 48px rgba(0,0,0,.7)}
+.a-slate{--acc:#6C8EEF;--acc-soft:rgba(108,142,239,.14)}
+</style>
+</helmet>
+<div class="rk t-obsidian a-slate" style="display: flex; min-height: 1100px; background: var(--bg); color: var(--ink)">
+<nav aria-label="Workspace" style="flex: 0 0 256px; width: 256px; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; background: var(--side); border-right: 1px solid var(--line)">
+  <a class="row" href="WorkspaceTeams-Workspace.dc.html" aria-label="Niway workspace page" style="height: 32px; color: var(--ink)"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2.5 8 2l1 1.5L15 3l1 4-1.5 1 1 6L11 15.5 10 14l-6 1.5L2 11l1.5-2z" style="fill: var(--acc)"></path></svg><span style="font-weight: 600">Niway</span></a>
+  <button class="row" style="height: 30px; border: 1px solid var(--line); background: var(--bg); color: var(--ink3)"><span>Search or jump to…</span><span class="mono" style="margin-left: auto; font-size: 11px">⌘K</span></button>
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <a class="row" href="Home.dc.html"><span>Home</span></a>
+    <a class="row" href="#"><span>My issues</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">5</span></a>
+    <a class="row" href="#"><span>Agents</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">2</span></a>
+    <a class="row" href="Editor.dc.html"><span>Docs</span></a>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 1px"><div class="cap" style="padding: 0 8px 6px">Teams</div>
+    <a class="row" href="WorkspaceTeams-TeamMember.dc.html" style="color: var(--ink)"><span class="mark" style="background: var(--acc-soft); color: #6E93C4">CO</span><span>Core</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">48</span></a>
+    <a class="row" href="WorkspaceTeams-TeamOutsider.dc.html"><span class="mark" style="background: var(--hov); color: #C9A45C">WB</span><span>Web</span><span class="mono" style="margin-left: auto; font-size: 11px; color: var(--ink3)">Join</span></a>
+    <a class="row" href="#"><span class="mark" style="background: var(--hov); color: #6FA888">OP</span><span>Ops</span></a>
+  </div>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--line)">
+    <span style="color: var(--ink2)">Niway</span><span aria-hidden="true" style="color: var(--ink3)">/</span><span style="color: var(--ink2)">Teams</span><span aria-hidden="true" style="color: var(--ink3)">/</span><span style="font-weight: 600">Core</span>
+  </header>
+  <main style="width: 100%; max-width: 1040px; margin: 0 auto; padding: 26px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; align-items: flex-start; gap: 14px">
+      <span class="mark" style="width: 44px; height: 44px; border-radius: 10px; font-size: 13px; background: var(--acc-soft); color: #6E93C4">CO</span>
+      <div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+        <span class="cap">Team · CORE</span>
+        <h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em">Core</h1>
+        <span style="color: var(--ink2)">Sync engine, Convex backend and desktop app.</span>
+        <span class="mono" style="font-size: 11px; color: var(--ink3)">Lead · Ana R.</span>
+      </div>
+      <span class="chip" style="color: var(--ink)">You are a member</span>
+      <button class="ghost">Leave</button>
+      <button class="ghost" title="Lead and admins">Settings</button>
+    </div>
+
+    <div role="tablist" aria-label="Team sections" style="display: flex; gap: 4px; border-bottom: 1px solid var(--line)">
+      <button role="tab" aria-selected="true" style="height: 32px; padding: 0 10px; border: 0; border-bottom: 2px solid var(--acc); background: transparent; color: var(--ink)">Overview</button>
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">Issues</a>
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">Docs</a>
+      <a role="tab" href="#" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; color: var(--ink2)">Members</a>
+    </div>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start">
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <section class="card" aria-labelledby="holds-h">
+          <span id="holds-h" class="cap">Holds</span>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+            <a href="#" class="card" style="padding: 12px 14px; gap: 2px"><span class="mono" style="font-size: 22px; font-weight: 500">48</span><span style="color: var(--ink2)">open issues →</span></a>
+            <a href="#" class="card" style="padding: 12px 14px; gap: 2px"><span class="mono" style="font-size: 22px; font-weight: 500">9</span><span style="color: var(--ink2)">docs →</span></a>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="sharedin-h" style="padding: 0; gap: 0">
+          <div style="padding: 14px 16px 8px"><span id="sharedin-h" class="cap">Shared with CORE · 2 docs from WEB</span></div>
+          <div class="lrow"><span style="flex: 1">Web shell notes</span><span class="mono" style="font-size: 11px; color: var(--ink3)">from WEB</span><span class="chip">edit</span></div>
+          <div class="lrow"><span style="flex: 1">Docs site tokens</span><span class="mono" style="font-size: 11px; color: var(--ink3)">from WEB</span><span class="chip">view</span></div>
+        </section>
+        <section class="card" aria-labelledby="sharedout-h" style="padding: 0; gap: 0">
+          <div style="padding: 14px 16px 8px"><span id="sharedout-h" class="cap">CORE shares · 1 doc → WEB</span></div>
+          <div class="lrow"><span style="flex: 1">Sync engine API</span><span class="mono" style="font-size: 11px; color: var(--ink3)">to WEB</span><span class="chip">read only</span></div>
+        </section>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <section class="card" aria-labelledby="mem-h" style="padding: 0; gap: 0">
+          <div style="padding: 14px 16px 8px"><span id="mem-h" class="cap">Members · 4</span></div>
+          <div class="lrow"><span class="av">AR</span><span style="flex: 1">Ana R.</span><span class="chip">lead</span></div>
+          <div class="lrow"><span class="av">CS</span><span style="flex: 1">Cristian S. <span style="color: var(--ink3)">(you)</span></span><span class="chip">member</span></div>
+          <div class="lrow"><span class="av">SP</span><span style="flex: 1">Sofía P.</span><span class="chip">member</span></div>
+          <div class="lrow"><span class="av">LM</span><span style="flex: 1">Luis M.</span><span class="chip">member</span></div>
+        </section>
+        <section class="card" aria-labelledby="agents-h" style="padding: 0; gap: 0">
+          <div style="padding: 14px 16px 8px"><span id="agents-h" class="cap">Agents working here · 2</span></div>
+          <div class="lrow"><span class="ag mono" style="flex: 1">claude-bot</span><span style="font-size: 11.5px; color: var(--ink3)">for Cristian S.</span></div>
+          <div class="lrow"><span class="ag mono" style="flex: 1">codex-runner</span><span style="font-size: 11.5px; color: var(--ink3)">for Ana R.</span></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

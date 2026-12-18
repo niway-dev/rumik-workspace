@@ -18,13 +18,19 @@ export type DesktopLocation =
       view?: string;
     }
   | { kind: "settings" }
+  /** Home: the member's plate across teams, and where a new tab and a first launch open. */
+  | { kind: "home" }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
   | { kind: "my-day"; view: "today" | "this-week" }
   /**
    * Docs: the Docs Explorer beside one doc's editor or the Knowledge bank table. `teamId` scopes
    * the explorer to one team (a team's Docs); without it this is Workspace Docs.
    */
-  | { kind: "docs"; docId: string | null; tab: "editor" | "table"; teamId?: string };
+  | { kind: "docs"; docId: string | null; tab: "editor" | "table"; teamId?: string }
+  /** The Workspace page: what a workspace is, who is in it, its teams and what each role can do. */
+  | { kind: "workspace" }
+  /** A team's overview page. A different place from the team's issues, which is `team-issues`. */
+  | { kind: "team"; teamId: string };
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
@@ -33,6 +39,9 @@ export type DesktopLocation =
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "home") return "home";
+  if (location.kind === "workspace") return "workspace";
+  if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "my-day") return `my-day:${location.view}`;
   if (location.kind === "docs") {
     return location.tab === "table" || location.docId === null
@@ -53,6 +62,9 @@ export function dedupKey(location: DesktopLocation): string {
  */
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "home") return "home";
+  if (location.kind === "workspace") return "workspace";
+  if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "my-day") return `my-day:${location.view}`;
   if (location.kind === "docs") return "docs";
   return `team:${location.teamId}`;
@@ -60,6 +72,10 @@ export function rootKey(location: DesktopLocation): string {
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
+  if (a.kind === "home" || b.kind === "home") return a.kind === b.kind;
+  if (a.kind === "workspace" || b.kind === "workspace") return a.kind === b.kind;
+  if (a.kind === "team") return b.kind === "team" && a.teamId === b.teamId;
+  if (b.kind === "team") return false;
   if (a.kind === "my-day") return b.kind === "my-day" && a.view === b.view;
   if (b.kind === "my-day") return false;
   if (a.kind === "docs" || b.kind === "docs") {
@@ -84,6 +100,13 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
+  if (record.kind === "home") return { kind: "home" };
+  if (record.kind === "workspace") return { kind: "workspace" };
+  if (record.kind === "team") {
+    return typeof record.teamId === "string" && record.teamId !== ""
+      ? { kind: "team", teamId: record.teamId }
+      : null;
+  }
   if (record.kind === "my-day") {
     return record.view === "today" || record.view === "this-week"
       ? { kind: "my-day", view: record.view }

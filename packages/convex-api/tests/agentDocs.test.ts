@@ -826,13 +826,13 @@ describe("review hardening: body size, scopes, validation and long logs", () => 
     });
     expect(updated).toMatchObject({ status: 200, json: { bodyRev: 2 } });
 
-    // Every other route keeps the 64 KiB cap.
-    const issue = await x.run("issues.create", {
+    // Every other route keeps the 64 KiB cap (`issues.create` has the document cap, for its description).
+    const comment = await x.run("comments.create", {
+      key: "RMK-1",
       operationId: newLogicalId(),
-      teamKey: "TMA",
-      title: "x".repeat(70 * 1024),
+      body: "x".repeat(70 * 1024),
     });
-    expect(issue.status).toBe(413);
+    expect(comment.status).toBe(413);
     // And the document routes have a cap of their own: a megabyte of padding is still too much.
     const huge = await x.run("docs.create", {
       operationId: newLogicalId(),
@@ -1021,5 +1021,177 @@ describe("review hardening: body size, scopes, validation and long logs", () => 
     const keys = list.json.docs.map((row: Json) => row.key);
     expect(keys).toEqual([live.key]);
     for (const key of archived) expect(keys).not.toContain(key);
+  });
+});
+
+describe("teamKey on docs.list, docs.create and docs.publish", () => {
+  it("lists by teamKey like scopeKey, and refuses both and a team the key cannot read", async () => {
+    const x = await setup();
+    await x.create(x.olivia, "ws", "Handbook", "ws body");
+    const a = await x.create(x.alice, x.scopeA, "Team A spec", "a body");
+    await x.create(x.bob, x.scopeB, "Team B private", "b body");
+    const byKey = await x.run("docs.list", { teamKey: "TMA" });
+    expect(byKey.status).toBe(200);
+    expect(byKey.json.docs.map((row: Json) => row.key)).toEqual([a.key]);
+    expect(byKey.json.docs[0]).toMatchObject({ teamKey: "TMA" });
+
+    const both = await x.run("docs.list", { teamKey: "TMA", scopeKey: x.scopeA });
+    expect(both.status).toBe(400);
+    expect(both.json.error).toMatchObject({ code: "VALIDATION", data: { field: "teamKey" } });
+    // Team B is outside the key's teamIds; an unknown key looks the same.
+    for (const teamKey of ["TMB", "NOPE"]) {
+      const hidden = await x.run("docs.list", { teamKey });
+      expect(hidden.status).toBe(404);
+      expect(hidden.json.error).toEqual({ code: "NOT_FOUND", message: "Team not found" });
+    }
+  });
+
+  it("creates a live team doc by teamKey for a publish key, and a draft without publish", async () => {
+    const x = await setup();
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "By team key",
+      teamKey: "TMA",
+      body: { operationId: newLogicalId(), content: doc("hello") },
+    });
+    expect(created.status).toBe(200);
+    expect(created.json).toMatchObject({ draft: false, docId, bodyRev: 1 });
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId }))?.scopeKey).toBe(x.scopeA);
+
+    const drafter = await setup({ scopes: ["read", "drafts:write"] });
+    const draftId = newLogicalId();
+    const draft = await drafter.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: draftId,
+      title: "Wants a team",
+      teamKey: "TMA",
+    });
+    expect(draft.json).toMatchObject({ draft: true });
+    expect(
+      (await drafter.alice.query(api.docs.getDoc, { ...drafter.w, docId: draftId }))?.scopeKey,
+    ).toBe(`user:${drafter.s.alice.memberId}`);
+  });
+
+  it("refuses scopeKey with teamKey, and a team outside the key, on docs.create", async () => {
+    const x = await setup();
+    const both = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Both",
+      teamKey: "TMA",
+      scopeKey: x.scopeA,
+    });
+    expect(both.status).toBe(400);
+    expect(both.json.error).toMatchObject({ code: "VALIDATION", data: { field: "teamKey" } });
+    for (const teamKey of ["TMB", "NOPE"]) {
+      const hidden = await x.run("docs.create", {
+        operationId: newLogicalId(),
+        docId: newLogicalId(),
+        title: "Hidden",
+        teamKey,
+      });
+      expect(hidden.status).toBe(404);
+      expect(hidden.json.error.message).toBe("Team not found");
+    }
+    const rows = await x.t.run(async (ctx) => (await ctx.db.query("docs").collect()).length);
+    expect(rows).toBe(0);
+  });
+
+  it("replays a retried create by teamKey", async () => {
+    const x = await setup();
+    const request = {
+      operationId: newLogicalId(),
+      docId: newLogicalId(),
+      title: "Once",
+      teamKey: "TMA",
+    };
+    const first = await x.run("docs.create", request);
+    const retry = await x.run("docs.create", request);
+    expect(retry.status).toBe(200);
+    expect(retry.json).toMatchObject({ docId: request.docId, key: first.json.key });
+  });
+
+  async function draftOf(x: Awaited<ReturnType<typeof setup>>) {
+    const docId = newLogicalId();
+    const created = await x.run("docs.create", {
+      operationId: newLogicalId(),
+      docId,
+      title: "Proposal",
+      body: { operationId: newLogicalId(), content: doc("draft text") },
+    });
+    return { docId, key: created.json.key as string };
+  }
+
+  it("publishes by teamKey, with the same result as toScopeKey, and replays a retry", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    const operationId = newLogicalId();
+    const published = await x.run("docs.publish", { key: draft.key, operationId, teamKey: "TMA" });
+    expect(published).toMatchObject({ status: 200, json: { otEpoch: 1 } });
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId: draft.docId }))?.scopeKey).toBe(
+      x.scopeA,
+    );
+    const retry = await x.run("docs.publish", { key: draft.key, operationId, teamKey: "TMA" });
+    expect(retry).toMatchObject({ status: 200, json: { otEpoch: 1 } });
+  });
+
+  it("still publishes by toScopeKey", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    const published = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: x.scopeA,
+    });
+    expect(published.status).toBe(200);
+  });
+
+  it("needs exactly one of teamKey and toScopeKey, and never publishes to ws or a hidden team", async () => {
+    const x = await setup();
+    const draft = await draftOf(x);
+    const neither = await x.run("docs.publish", { key: draft.key, operationId: newLogicalId() });
+    expect(neither.status).toBe(400);
+    expect(neither.json.error).toMatchObject({ code: "VALIDATION", data: { field: "teamKey" } });
+    const both = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      teamKey: "TMA",
+      toScopeKey: x.scopeA,
+    });
+    expect(both.status).toBe(400);
+    expect(both.json.error.data).toMatchObject({ field: "teamKey" });
+    // A team key cannot name `ws`; the scope form still answers reason agent.
+    const ws = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      toScopeKey: "ws",
+    });
+    expect(ws.status).toBe(403);
+    expect(ws.json.error.data).toMatchObject({ reason: "agent" });
+    for (const teamKey of ["TMB", "NOPE"]) {
+      const hidden = await x.run("docs.publish", {
+        key: draft.key,
+        operationId: newLogicalId(),
+        teamKey,
+      });
+      expect(hidden.status).toBe(404);
+      expect(hidden.json.error.message).toBe("Team not found");
+    }
+    expect((await x.alice.query(api.docs.getDoc, { ...x.w, docId: draft.docId }))?.scopeKey).toBe(
+      `user:${x.s.alice.memberId}`,
+    );
+  });
+
+  it("publish by teamKey still needs the publish scope", async () => {
+    const x = await setup({ scopes: ["read", "drafts:write"] });
+    const draft = await draftOf(x);
+    const refused = await x.run("docs.publish", {
+      key: draft.key,
+      operationId: newLogicalId(),
+      teamKey: "TMA",
+    });
+    expect(refused.status).toBe(403);
   });
 });

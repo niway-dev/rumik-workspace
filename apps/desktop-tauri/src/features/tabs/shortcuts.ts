@@ -7,7 +7,9 @@ export type Shortcut =
   | { type: "switch-last" }
   | { type: "step"; by: 1 | -1 }
   | { type: "history"; by: 1 | -1 }
-  | { type: "settings" };
+  | { type: "settings" }
+  | { type: "new-issue" }
+  | { type: "command-menu" };
 
 /**
  * Reads a `keydown` against the keyboard model in the Decisions of `docs/features/desktop-tauri.md`.
@@ -41,6 +43,8 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
   if (shiftKey) return null;
   if (letter === "w") return mac ? null : { type: "close" };
   if (key === ",") return { type: "settings" };
+  if (letter === "n") return { type: "new-issue" };
+  if (letter === "k") return { type: "command-menu" };
   if (key === "[") return { type: "history", by: -1 };
   if (key === "]") return { type: "history", by: 1 };
   if (key >= "1" && key <= "8") return { type: "switch", index: Number(key) - 1 };
@@ -55,4 +59,17 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
 export function isModalOpen(doc: Document): boolean {
   // An alert dialog (the confirmation kind) has its own role and no aria-modal.
   return doc.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]') !== null;
+}
+
+const OTHER_DIALOG =
+  '[role="dialog"]:not([data-command-menu]), [role="alertdialog"], [aria-modal="true"]:not([data-command-menu])';
+
+/** Whether the command menu itself is open. */
+export function isCommandMenuOpen(doc: Document): boolean {
+  return doc.querySelector("[data-command-menu]") !== null;
+}
+
+/** Whether a dialog other than the command menu is open: Cmd/Ctrl+K then does nothing. */
+export function otherDialogOpen(doc: Document): boolean {
+  return doc.querySelector(OTHER_DIALOG) !== null;
 }

@@ -1,0 +1,23 @@
+---
+import SiteLayout from "../layouts/SiteLayout.astro";
+---
+
+<SiteLayout
+  title="Page not found — Rumik"
+  description="The page you requested does not exist on rumik.dev."
+  path="/404"
+>
+  <section class="site-container" style="max-width: 680px;">
+    <span class="blog-eyebrow">404</span>
+    <h1 class="blog-title">Page not found</h1>
+    <p class="blog-sub">
+      The link you followed does not exist on <code>rumik.dev</code>. You can return to the landing
+      page, browse the documentation, or read the blog.
+    </p>
+    <p class="blog-badges">
+      <a class="pill pill--accent" href="/">Home</a>
+      <a class="pill pill--link" href="/docs/">Documentation</a>
+      <a class="pill pill--link" href="/blog/">Blog</a>
+    </p>
+  </section>
+</SiteLayout>

@@ -6,8 +6,7 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
-
-const hidden = (s: string | undefined) => s === "starting" || s === "ending";
+import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
   arrow: {
@@ -53,23 +52,13 @@ const styles = stylex.create({
     gap: "0.375rem",
     lineHeight: "1rem",
     maxWidth: "20rem",
-    opacity: 1,
     outline: "none",
     paddingBlock: "0.375rem",
     paddingInline: "0.75rem",
     textAlign: "center",
     textWrap: "balance",
-    transform: "scale(1)",
-    transformOrigin: "var(--transform-origin)",
-    transitionDuration: "100ms",
-    transitionProperty: "opacity, transform",
-    transitionTimingFunction: "cubic-bezier(0, 0, 0.2, 1)",
     width: "fit-content",
     zIndex: 50,
-  },
-  popupHidden: {
-    opacity: 0,
-    transform: "scale(0.95)",
   },
   positioner: {
     isolation: "isolate",
@@ -145,7 +134,7 @@ const TooltipContent = ({
         className={(state) =>
           stylex.props(
             styles.popup,
-            hidden(state.transitionStatus) && styles.popupHidden,
+            ...overlayMotion("menu", state.transitionStatus),
             customClassName(className),
             style,
           ).className

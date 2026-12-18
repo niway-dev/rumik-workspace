@@ -2,7 +2,17 @@ export { UnsupportedMarkdownError } from "./errors";
 export { markdownToProsemirror, type MarkdownDocument } from "./from-markdown";
 export { prosemirrorToMarkdown } from "./to-markdown";
 export { blocksToMarkdown, markdownToBlocks } from "./blocks";
-export { editorExtensions, editorSchema } from "./schema";
+export { editorExtensions, editorSchema, createEditorExtensions } from "./schema";
+export {
+  ATTACHMENT_SCHEME,
+  attachmentIdOf,
+  attachmentSrc,
+  collectAttachmentReferences,
+  containsAttachment,
+  type AttachmentReference,
+} from "./attachments";
+export { FILE_BLOCK_NAME } from "./file-block";
+export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
   classifyMirrorScan,
   type FileEditResult,
@@ -27,3 +37,14 @@ export {
   type DocStatus,
   type ParsedFrontmatter,
 } from "./frontmatter";
+export {
+  importFields,
+  inspectMarkdownFile,
+  MAX_IMPORT_BYTES,
+  type ImportContextLine,
+  type ImportTitleSource,
+  type MarkdownImportBlocked,
+  type MarkdownImportInspection,
+  type MarkdownImportReady,
+  tooLargeInspection,
+} from "./import-file";

@@ -8,14 +8,20 @@ import { CommentsView } from "@rumik/web-ui";
 
 import { errorMessage } from "@/lib/convex-errors";
 import { formatRelative } from "@/lib/format-relative";
-import { memberName, type MemberRow } from "@/lib/issue-board";
+import { memberName, type LabelRow, type MemberRow } from "@/lib/issue-board";
 
 type Props = {
   workspaceId: string;
   issueId: string;
   members: MemberRow[];
+  /** The labels `#` offers. */
+  labels?: LabelRow[];
   /** An admin outside the team reads the comments and cannot add one. */
   readOnly?: boolean;
+  /** The documents `[[` offers: the ones the issue's whole team can read. */
+  documents?: { id: string; title: string }[];
+  /** The signed-in member: Edit and Delete show on their comments. `null` until it is known. */
+  memberId?: string | null;
 };
 
 /** A member by display name; an agent, the integration or the system by what it is. */
@@ -29,11 +35,21 @@ function authorName(author: { kind: string; id: string }, members: MemberRow[]):
  * `CommentsView`: it reads the live query and sends through `addComment`. Comments are live
  * mutations, so when the send fails (offline included) the typed text stays in the box.
  */
-export function CommentList({ workspaceId, issueId, members, readOnly = false }: Props) {
+export function CommentList({
+  workspaceId,
+  issueId,
+  members,
+  labels = [],
+  readOnly = false,
+  documents = [],
+  memberId = null,
+}: Props) {
   const comments = useQuery(
     convexQuery(api.comments.listComments, { workspaceId, rootKind: "issue", rootId: issueId }),
   );
   const addComment = useMutation(api.comments.addComment);
+  const editComment = useMutation(api.comments.editComment);
+  const deleteComment = useMutation(api.comments.deleteComment);
 
   const now = Date.now();
   return (
@@ -45,9 +61,35 @@ export function CommentList({ workspaceId, issueId, members, readOnly = false }:
         edited: comment.editedAt !== undefined,
         deleted: comment.deletedAt !== undefined,
         body: comment.body,
+        mine:
+          memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
       }))}
       readOnly={readOnly}
+      people={members
+        .filter((member) => member.status === "active")
+        .map((member) => ({ id: member.memberId, label: member.displayName }))}
+      documents={documents.map((doc) => ({
+        id: doc.id,
+        label: doc.title === "" ? "Untitled" : doc.title,
+      }))}
+      tags={labels.map((label) => ({ id: label.id, label: label.name }))}
       newId={newLogicalId}
+      onEdit={async (commentId, body, operationId) => {
+        try {
+          await editComment({ workspaceId, operationId, commentId, body });
+        } catch (error) {
+          toast.error(errorMessage(error));
+          throw error;
+        }
+      }}
+      onDelete={async (commentId, operationId) => {
+        try {
+          await deleteComment({ workspaceId, operationId, commentId });
+        } catch (error) {
+          toast.error(errorMessage(error));
+          throw error;
+        }
+      }}
       onSend={async (body, operationId) => {
         try {
           await addComment({

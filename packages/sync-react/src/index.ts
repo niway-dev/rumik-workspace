@@ -21,6 +21,8 @@ export {
   useReplicaDraft,
 } from "./replica-draft";
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
+export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
+export type { MoveGuardItem } from "./board-moves";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
 export type { IssueLeaseView } from "./issue-lease";
@@ -46,6 +48,7 @@ export {
   mergeOps,
   openChangesetOf,
   openTokenOf,
+  projectColourOf,
   publishFailureCopy,
 } from "./draft-overlay";
 export type {
@@ -58,13 +61,25 @@ export type {
   MemberRow,
   OpenChangeset,
   Priority as DraftPriority,
+  ProjectRow,
   PublishFailure,
   StatusRow,
 } from "./draft-overlay";
 export { useClock } from "./use-clock";
 export type { Clock } from "./use-clock";
+export {
+  HOME_RECENT_DOCS,
+  HOME_RECENT_ISSUES,
+  formatAgo,
+  readHomeSnapshot,
+  useHome,
+  useMinuteNow,
+} from "./home";
+export type { Home, HomeDoc, HomeIssue, HomeStatusGroup } from "./home";
 export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
+export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
+export type { GitHubAccount, GitHubAccountSnapshot } from "./github-account";
 export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
 export type { MemberPrefs, PrefsSnapshot } from "./member-prefs";
 export {
@@ -75,9 +90,16 @@ export {
   useViews,
 } from "./views";
 export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
-export { AGENT_LEASES_EMPTY, useTeamViews, viewRows } from "./team-views";
+export {
+  AGENT_LEASES_EMPTY,
+  listGroupsOf,
+  useTeamViews,
+  viewCountsOf,
+  viewRows,
+} from "./team-views";
 export type {
-  TeamFilterBar,
+  TeamDisplayMenu,
+  TeamFilterMenu,
   TeamViewSwitcher,
   TeamViewsInput,
   TeamViewsState,
@@ -93,11 +115,14 @@ export {
   useOrphanedDrafts,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
-export { useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
+export { docProposalsOf, useDocProposals } from "./doc-proposals";
+export type { DocProposalView } from "./doc-proposals";
+export { mergeReviewCopy, useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
 export type {
   ConflictHunkView,
   ConflictProposalView,
   ConflictResolutionView,
+  MergeReviewCopy,
   OfflineDocMerge,
   OfflineDocMergeOptions,
 } from "./offline-doc-merge";
@@ -110,8 +135,75 @@ export type {
   DocCollabSession,
   DocCollabSessionOptions,
 } from "./ot/doc-collab-session";
+export { createSocketFreshness } from "./ot/socket-freshness";
+export type { SocketConnection, SocketFreshness } from "./ot/socket-freshness";
+export { useSoloMovePlanner } from "./ot/use-solo-move-planner";
 export { DOCS_HEARTBEAT_MS, useDocCollab } from "./ot/use-doc-collab";
 export type { DocCollab, UseDocCollabOptions } from "./ot/use-doc-collab";
 export { loadLiveOtBody } from "./ot/live-body";
 export { isOtActive, saveBodyOverOt } from "./ot/save-over-ot";
 export type { SaveOverOtDeps } from "./ot/save-over-ot";
+export {
+  COLLABORATIVE_BLOCK_MOVE_PROVEN_SAFE,
+  blockMoveAvailability,
+  blockStart,
+  captureMoveIntent,
+  inverseMoveIntent,
+  planBlockMove,
+  resolveMoveIntent,
+} from "./ot/block-move";
+export type {
+  BlockAnchor,
+  BlockMoveAvailability,
+  BlockMovePlan,
+  CancelReason,
+  IntentResolution,
+  MoveIntent,
+  MoveRefusal,
+} from "./ot/block-move";
+export { createSoloBlockMovePlanner, hasCollabPlugin, soloMoveGate } from "./ot/block-move-solo";
+export type {
+  SoloBlockMovePlanner,
+  SoloMoveContext,
+  SoloMoveGate,
+  SoloMoveRefusal,
+  SoloMoveResolution,
+  SoloMoveTicket,
+} from "./ot/block-move-solo";
+export {
+  LABEL_PALETTE,
+  labelColorAt,
+  useCreatableProjectAndLabel,
+} from "./creatable-project-label";
+export type {
+  CreatableKind,
+  CreatableProjectAndLabel,
+  CreatedRow,
+  CreateAdapter,
+  CreateInput,
+} from "./creatable-project-label";
+export {
+  buildWorkspaceDirectory,
+  readDirectorySnapshot,
+  useWorkspaceDirectory,
+} from "./workspace-directory";
+export type {
+  AgentsSource,
+  DirectoryAgent,
+  DirectoryAgentView,
+  DirectoryCounts,
+  DirectoryMember,
+  DirectoryTeam,
+  TeamJoinState,
+  WorkspaceDirectory,
+} from "./workspace-directory";
+export { buildTeamOverview, readTeamSnapshot, useTeamOverview } from "./team-overview";
+export type {
+  SharedOutGrant,
+  TeamOverview,
+  TeamOverviewView,
+  TeamOverviewWork,
+} from "./team-overview";
+export { buildDocAudience, useDocAudience } from "./doc-audience";
+export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
+export type { MemberRole, TeamRole } from "./roster";

@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
-import { NativeSelect } from "../native-select";
+import { ChoiceMenu } from "../choice-menu";
 
 const styles = stylex.create({
   panel: {
@@ -24,6 +24,16 @@ const styles = stylex.create({
   },
   title: { color: v5.ink, fontSize: "13px", fontWeight: 500, margin: 0 },
   note: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  audience: { display: "flex", flexDirection: "column", gap: "2px" },
+  audienceTitle: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: "10.5px",
+    letterSpacing: "0.08em",
+    margin: 0,
+    textTransform: "uppercase",
+  },
+  audienceLine: { color: v5.ink, fontSize: "12.5px", margin: 0 },
   error: { color: "#E5484D", fontSize: "12px", margin: 0 },
   list: {
     display: "flex",
@@ -65,6 +75,11 @@ export type DocSharePopoverProps = {
   error?: string | null;
   /** Why sharing is unavailable (offline, not a team doc); the panel then only explains it. */
   unavailableReason?: string;
+  /**
+   * "Who can see this": the audience line of the doc (`describeDocAudience`) and, when the
+   * sharing list could not be read, a note saying so. Absent, the block is not drawn.
+   */
+  audience?: { line: string; note?: string } | null;
 };
 
 /** The `docGrants` panel of a team doc: active grants, grant `view` or `edit`, revoke. Online-only. */
@@ -78,6 +93,7 @@ export function DocSharePopover({
   busy = false,
   error = null,
   unavailableReason,
+  audience = null,
 }: DocSharePopoverProps) {
   const [teamId, setTeamId] = useState("");
   const [role, setRole] = useState<"view" | "edit">("view");
@@ -94,6 +110,15 @@ export function DocSharePopover({
         if (event.key === "Escape") onClose();
       }}
     >
+      {audience === null ? null : (
+        <section aria-label="Who can see this" {...stylex.props(styles.audience)}>
+          <h3 {...stylex.props(styles.audienceTitle)}>Who can see this</h3>
+          <p {...stylex.props(styles.audienceLine)}>{audience.line}</p>
+          {audience.note === undefined ? null : (
+            <p {...stylex.props(styles.note)}>{audience.note}</p>
+          )}
+        </section>
+      )}
       <h2 {...stylex.props(styles.title)}>Share with teams</h2>
       {unavailableReason === undefined ? (
         <>
@@ -121,25 +146,21 @@ export function DocSharePopover({
           )}
           {candidates.length === 0 ? null : (
             <div {...stylex.props(styles.add)}>
-              <NativeSelect
-                aria-label="Team"
+              <ChoiceMenu
+                label="Team"
                 value={selected}
-                onChange={(event) => setTeamId(event.target.value)}
-              >
-                {candidates.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </NativeSelect>
-              <NativeSelect
-                aria-label="Access"
+                options={candidates.map((entry) => ({ value: entry.id, label: entry.name }))}
+                onChange={setTeamId}
+              />
+              <ChoiceMenu
+                label="Access"
                 value={role}
-                onChange={(event) => setRole(event.target.value === "edit" ? "edit" : "view")}
-              >
-                <option value="view">View</option>
-                <option value="edit">Edit</option>
-              </NativeSelect>
+                options={[
+                  { value: "view", label: "View" },
+                  { value: "edit", label: "Edit" },
+                ]}
+                onChange={(next) => setRole(next === "edit" ? "edit" : "view")}
+              />
               <Button
                 size="sm"
                 disabled={busy || selected === ""}

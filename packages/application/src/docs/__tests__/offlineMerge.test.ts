@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { OfflineDocDraft } from "@rumik/domain/repositories";
 import {
+  openProposal,
   publishResolvedMerge,
   reconcileOfflineDraft,
   type OfflineMergeDeps,
@@ -243,5 +244,49 @@ describe("publishResolvedMerge", () => {
     const published = await publishResolvedMerge(t.deps, conflict, { 0: [p("mine")] });
     expect(published).toEqual({ status: "stale" });
     expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
+  });
+});
+
+describe("openProposal", () => {
+  const base = doc("a", "b", "c");
+  const proposal = {
+    docId: "d1",
+    scopeKey: "ws",
+    baseContent: base,
+    content: doc("a", "B proposed", "c"),
+  };
+
+  it("opens a clean proposal as a conflict-free review and saves nothing", async () => {
+    const t = setup({ rev: 2, content: doc("a", "b", "c extended") });
+    const conflict = await openProposal(t.deps, proposal);
+    expect(conflict.result.conflictCount).toBe(0);
+    expect(conflict.theirsRev).toBe(2);
+    expect(t.saves).toEqual([]);
+    const outcome = await publishResolvedMerge(t.deps, conflict, {});
+    expect(outcome).toEqual({ status: "published", rev: 3 });
+    expect(JSON.stringify(t.remote()?.content)).toContain("B proposed");
+    expect(JSON.stringify(t.remote()?.content)).toContain("c extended");
+  });
+
+  it("leaves the member's own offline draft alone when a proposal is published", async () => {
+    const t = setup({ rev: 1, content: base });
+    await t.ready;
+    const conflict = await openProposal(t.deps, proposal);
+    await publishResolvedMerge(t.deps, conflict, {}, { keepOfflineDraft: true });
+    expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
+  });
+
+  it("opens an overlapping proposal with the conflict to resolve", async () => {
+    const t = setup({ rev: 2, content: doc("a", "b by a teammate", "c") });
+    const conflict = await openProposal(t.deps, proposal);
+    expect(conflict.result.conflictCount).toBe(1);
+    expect(conflict.theirs).toEqual(doc("a", "b by a teammate", "c"));
+    expect(t.saves).toEqual([]);
+  });
+
+  it("treats a doc with no body yet as empty", async () => {
+    const t = setup(null);
+    const conflict = await openProposal(t.deps, proposal);
+    expect(conflict.theirsRev).toBe(0);
   });
 });

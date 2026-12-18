@@ -1,6 +1,6 @@
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ConvexProvider } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { vi } from "vitest";
@@ -11,9 +11,12 @@ import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
+import { createTabsState } from "@/features/tabs/tabs-reducer";
+import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
 import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider } from "@/features/tabs/window-chrome";
+import { installFakeApi } from "@/test/fake-api";
 import { DesktopShell } from "../desktop-shell";
 
 export const row = (
@@ -190,19 +193,33 @@ export type FakeComment = {
   deletedAt?: number;
 };
 
+/** The Convex socket of the fake client: `count` rises on every (re)connect, as in Convex. */
+type FakeSocket = {
+  connected: boolean;
+  count: number;
+  subscribers: Set<(state: unknown) => void>;
+};
+
 /**
  * The Convex client the shell runs against: the real `useQuery` reads `watchQuery`, whose result
  * for a function name comes from `results` or `live` (a missing name stays loading, as a pending query does).
  */
 function clientWith(
   mutation: (...args: unknown[]) => Promise<unknown>,
-  connected: boolean,
+  socket: FakeSocket,
   results: Map<string, unknown>,
   listeners: Set<() => void>,
   live?: (ref: unknown, args: unknown) => unknown,
 ) {
   return {
-    connectionState: () => ({ isWebSocketConnected: connected }),
+    connectionState: () => ({
+      isWebSocketConnected: socket.connected,
+      connectionCount: socket.count,
+    }),
+    subscribeToConnectionState: (callback: (state: unknown) => void) => {
+      socket.subscribers.add(callback);
+      return () => socket.subscribers.delete(callback);
+    },
     query: async (ref: unknown, args: unknown) => (live === undefined ? {} : live(ref, args)),
     mutation,
     watchQuery: (ref: never, args?: unknown) => ({
@@ -245,8 +262,28 @@ export async function renderShell(
     locale?: Locale;
     /** What `comments:listComments` answers. Default: no comments. */
     comments?: FakeComment[];
+    /**
+     * Where the first tab opens when the profile has no saved tabs. A fresh install opens Home;
+     * most screens under test live in a team, so the default is that team's issues (`t1`).
+     */
+    landing?: "home" | { teamId: string };
   } = {},
 ) {
+  if (options.landing !== "home" && localStorage.getItem(tabsStorageKey(PROFILE)) === null) {
+    openTabsProfile(PROFILE);
+    saveTabs(
+      PROFILE,
+      createTabsState(
+        {
+          kind: "team-issues",
+          teamId: options.landing?.teamId ?? "t1",
+          layout: "list",
+          peekIssueId: null,
+        },
+        "seed-tab",
+      ),
+    );
+  }
   const store = options.store ?? (await seedStore());
   const { engine, emit, setStatus } = fakeEngine(store, options);
   let tabsApi: DesktopTabsApi | null = null;
@@ -254,9 +291,18 @@ export async function renderShell(
     [getFunctionName(api.comments.listComments), options.comments ?? []],
   ]);
   const listeners = new Set<() => void>();
+  const socket: FakeSocket = {
+    connected: options.connected ?? true,
+    count: 1,
+    subscribers: new Set(),
+  };
+  const publishSocket = () =>
+    socket.subscribers.forEach((callback) =>
+      callback({ isWebSocketConnected: socket.connected, connectionCount: socket.count }),
+    );
   const convexClient = clientWith(
     options.mutation ?? (async () => ({})),
-    options.connected ?? true,
+    socket,
     results,
     listeners,
     options.live,
@@ -286,6 +332,8 @@ export async function renderShell(
   );
   // The shell reads translated labels, so every render has an i18n provider. The chrome strip
   // brings the app's own (settings-backed) one; the rest use a plain English provider.
+  // The settings provider reads `window.api.settings`; a test that brings none gets the fake one.
+  if (window.api === undefined) installFakeApi();
   const view = render(
     options.chrome === true ? (
       <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
@@ -298,9 +346,11 @@ export async function renderShell(
         </I18nRoot>
       </SettingsProvider>
     ) : (
-      <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
-        {tree}
-      </I18nProvider>
+      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+        <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
+          {tree}
+        </I18nProvider>
+      </SettingsProvider>
     ),
   );
   return {
@@ -309,6 +359,20 @@ export async function renderShell(
     emit,
     setStatus,
     setComments,
+    /** The live queries changed on the server: every subscriber reads its result again. */
+    notifyQueries: () => act(async () => listeners.forEach((listener) => listener())),
+    /** Only the Convex WebSocket drops: the browser and the replica status stay as they were. */
+    dropSocket: () =>
+      act(async () => {
+        socket.connected = false;
+        publishSocket();
+      }),
+    reconnectSocket: () =>
+      act(async () => {
+        socket.connected = true;
+        socket.count += 1;
+        publishSocket();
+      }),
     ...view,
     refresh: () => act(async () => emit()),
     /** The live tab API; throws before the first render. */
@@ -319,4 +383,27 @@ export async function renderShell(
 function ChromeShortcuts() {
   useChromeShortcuts();
   return null;
+}
+
+/**
+ * The sidebar team row is a disclosure, so a team's Issues entry is reached by opening the row
+ * first. Returns that team's Issues entry, opening the row when it is closed.
+ */
+export function teamIssuesEntry(scope: HTMLElement, team: RegExp): HTMLElement {
+  const teamRow = within(scope).getByRole("button", { name: team });
+  if (teamRow.getAttribute("aria-expanded") === "false") fireEvent.click(teamRow);
+  return within(teamRow.parentElement as HTMLElement).getByRole("button", { name: /^Issues/ });
+}
+
+/**
+ * The page header's "New issue" button. The sidebar's compose icon has the same accessible name,
+ * so this picks the one that shows the text.
+ */
+export function headerNewIssueButton(): HTMLElement {
+  // The accessible name also carries the `C` shortcut hint, so match on the visible text.
+  const match = screen
+    .getAllByRole("button", { name: /^New issue/ })
+    .find((button) => button.textContent?.startsWith("New issue"));
+  if (match === undefined) throw new Error("the header New issue button is not rendered");
+  return match;
 }

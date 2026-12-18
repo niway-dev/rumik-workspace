@@ -203,12 +203,16 @@ describe("completeAuthCallback", () => {
     };
     const pending = createPendingOAuthStore();
     const profile = { id: "personal", convexSiteUrl: "https://personal.convex.site/" };
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
+    // Like the server: the cross-domain plugin turns the session's `Set-Cookie` (which a browser
+    // never shows to script) into `Set-Better-Auth-Cookie` only for a request that carries a
+    // `Better-Auth-Cookie` header, even an empty one.
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const marked = new Headers(init?.headers).has("better-auth-cookie");
       return new Response("{}", {
         status: 200,
-        headers: {
-          "set-better-auth-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/",
-        },
+        headers: marked
+          ? { "set-better-auth-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/" }
+          : { "set-cookie": "better-auth.session_token=tok-123; Max-Age=3600; Path=/" },
       });
     });
     return { persistence, store, session, pending, profile, fetchImpl };
@@ -235,6 +239,8 @@ describe("completeAuthCallback", () => {
     expect(url).toBe("https://personal.convex.site/api/auth/cross-domain/one-time-token/verify");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({ token: "ott-1" });
+    // Signed out, so the header is there but empty, as the official cross-domain client sends it.
+    expect(new Headers(init?.headers).get("better-auth-cookie")).toBe("");
     expect(persistence.entries.get("personal")).toContain("tok-123");
     expect(store.getSnapshot().sealed).toBe(false);
     expect(stored).toHaveBeenCalledTimes(1);
@@ -356,6 +362,38 @@ describe("completeAuthCallback", () => {
   });
 });
 
+const PERSONAL = { id: "personal", convexSiteUrl: "https://personal.convex.site" };
+
+describe("buildAuthCallbackUrl", () => {
+  it("points at the bridge on the profile's own site, with the profile and the state", () => {
+    expect(buildAuthCallbackUrl(PERSONAL, "abc123")).toBe(
+      "https://personal.convex.site/auth/desktop/callback?profile=personal&state=abc123",
+    );
+  });
+
+  it("tolerates a trailing slash and a loopback http site", () => {
+    expect(buildAuthCallbackUrl({ id: "dev", convexSiteUrl: "http://127.0.0.1:3211/" }, "s")).toBe(
+      "http://127.0.0.1:3211/auth/desktop/callback?profile=dev&state=s",
+    );
+  });
+
+  it("refuses an invalid profile id", () => {
+    expect(() => buildAuthCallbackUrl({ ...PERSONAL, id: "Bad Id" }, "s")).toThrow();
+  });
+
+  it("names the app's loopback listener port for the bridge", () => {
+    expect(buildAuthCallbackUrl(PERSONAL, "abc123", 51234)).toBe(
+      "https://personal.convex.site/auth/desktop/callback?profile=personal&state=abc123&port=51234",
+    );
+  });
+
+  it("refuses a port outside the unprivileged range", () => {
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 80)).toThrow();
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 65536)).toThrow();
+    expect(() => buildAuthCallbackUrl(PERSONAL, "s", 5000.5)).toThrow();
+  });
+});
+
 describe("startGoogleSignIn", () => {
   it("opens the system browser with a callback tied to the profile and a fresh state", async () => {
     const pending = createPendingOAuthStore();
@@ -373,7 +411,7 @@ describe("startGoogleSignIn", () => {
     const openExternal = vi.fn(async (_url: string) => undefined);
 
     await startGoogleSignIn({
-      profile: { id: "personal" },
+      profile: PERSONAL,
       authClient: { signIn: { social } },
       pending,
       openExternal,
@@ -383,21 +421,23 @@ describe("startGoogleSignIn", () => {
     expect(input).toMatchObject({ provider: "google", disableRedirect: true });
     // A failure comes back through the same link, with `error=<code>` appended by the server.
     expect(input.errorCallbackURL).toBe(input.callbackURL);
+    // The server's own bridge, an https origin the cross-domain plugin issues the token to; the
+    // bridge then opens rumik://auth/callback.
     const callbackUrl = new URL(input.callbackURL);
-    expect(`${callbackUrl.protocol}//${callbackUrl.host}${callbackUrl.pathname}`).toBe(
-      "rumik://auth/callback",
+    expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toBe(
+      "https://personal.convex.site/auth/desktop/callback",
     );
     expect(callbackUrl.searchParams.get("profile")).toBe("personal");
     const state = callbackUrl.searchParams.get("state")!;
     expect(pending.consume("personal", state)).toBe(true);
     expect(openExternal).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?x=1");
-    expect(buildAuthCallbackUrl("personal", state)).toBe(input.callbackURL);
+    expect(buildAuthCallbackUrl(PERSONAL, state)).toBe(input.callbackURL);
   });
 
   it("returns the authorization URL it opened, so the screen can offer it as a copyable link", async () => {
     const url = "https://accounts.google.com/o/oauth2/v2/auth?x=2";
     const returned = await startGoogleSignIn({
-      profile: { id: "personal" },
+      profile: PERSONAL,
       authClient: {
         signIn: {
           social: async () => ({ data: { url }, error: null }),
@@ -409,11 +449,54 @@ describe("startGoogleSignIn", () => {
     expect(returned).toBe(url);
   });
 
+  it("asks the bridge to return to the loopback listener when one starts", async () => {
+    const social = vi.fn(async (_input: { callbackURL: string; errorCallbackURL: string }) => ({
+      data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=3" },
+      error: null,
+    }));
+    const startLoopback = vi.fn(async (_state: string) => 49152);
+    await startGoogleSignIn({
+      profile: PERSONAL,
+      authClient: { signIn: { social } },
+      pending: createPendingOAuthStore(),
+      openExternal: async () => undefined,
+      startLoopback,
+    });
+    const input = social.mock.calls[0]![0];
+    const callbackUrl = new URL(input.callbackURL);
+    expect(callbackUrl.searchParams.get("port")).toBe("49152");
+    // The listener only relays a callback that carries this sign-in's own state.
+    expect(startLoopback).toHaveBeenCalledWith(callbackUrl.searchParams.get("state"));
+    expect(input.errorCallbackURL).toBe(input.callbackURL);
+  });
+
+  it("falls back to rumik:// when the loopback listener cannot start", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const social = vi.fn(async (_input: { callbackURL: string; errorCallbackURL: string }) => ({
+      data: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=4" },
+      error: null,
+    }));
+    const openExternal = vi.fn(async (_url: string) => undefined);
+    await startGoogleSignIn({
+      profile: PERSONAL,
+      authClient: { signIn: { social } },
+      pending: createPendingOAuthStore(),
+      openExternal,
+      startLoopback: async () => {
+        throw new Error("address in use");
+      },
+    });
+    expect(new URL(social.mock.calls[0]![0].callbackURL).searchParams.has("port")).toBe(false);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("fails without opening the browser when the server gives no URL", async () => {
     const openExternal = vi.fn(async (_url: string) => undefined);
     await expect(
       startGoogleSignIn({
-        profile: { id: "personal" },
+        profile: PERSONAL,
         authClient: {
           signIn: {
             social: async () => ({ data: null, error: { message: "Google is not enabled" } }),

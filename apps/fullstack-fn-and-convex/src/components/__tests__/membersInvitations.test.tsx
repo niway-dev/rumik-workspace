@@ -19,10 +19,14 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey: unknown[] }) => {
+  useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
+    if (options.enabled === false) return { data: undefined };
     const name = getFunctionName(options.queryKey[1] as never);
     if (name === "teams:listTeams") {
-      return { data: [{ teamId: "t1", name: "Core" }] };
+      return { data: [{ teamId: "t1", key: "CORE", name: "Core", isMember: true }] };
+    }
+    if (name === "workspaces:getWorkspace") {
+      return { data: { me: { memberId: "m1" } } };
     }
     return { data: [] };
   },
@@ -30,14 +34,18 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@convex-dev/react-query", () => ({
   convexQuery: (fn: unknown, args: unknown) => ({ queryKey: ["convexQuery", fn, args] }),
 }));
-vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: Record<string, unknown>) => options,
+vi.mock("@rumik/sync-react", () => ({
+  useWorkspaceDirectory: () => ({ state: "syncing" }),
+}));
+vi.mock("../directory/directory-support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../directory/directory-support")>()),
+  useWorkspaceAgents: () => [],
 }));
 vi.mock("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
-import { Invitations } from "../../routes/_authenticated/w/$slug/settings/members";
+import { MembersSettingsPage } from "../directory/members-settings-page";
 
 beforeEach(() => {
   createInvitation.mockReset();
@@ -51,9 +59,10 @@ describe("Members Invitations section", () => {
     const user = userEvent.setup();
     createInvitation.mockResolvedValue({ invitationId: "inv1", token: "tok-xyz" });
 
-    render(<Invitations workspaceId="w1" isOwner />);
+    render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
-    await user.type(screen.getByLabelText("Email"), "teammate@acme.dev");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.type(await screen.findByLabelText("Email"), "teammate@acme.dev");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
 
     await waitFor(() =>
@@ -71,9 +80,7 @@ describe("Members Invitations section", () => {
     expect(
       screen.getByText(/Invitation created for teammate@acme\.dev\. An email is sent/i),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Invite link")).toHaveValue(
-      `${window.location.origin}/invite/tok-xyz`,
-    );
-    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/invite/tok-xyz`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 });

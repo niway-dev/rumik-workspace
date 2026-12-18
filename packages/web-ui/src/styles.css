@@ -1,6 +1,8 @@
 @import "@rumik/tokens/css/theme.css";
+@import "@rumik/tokens/css/reading.css";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/source-serif-4";
 
 /* The base rules sit in a layer declared before StyleX's priority layers, so any component style
    wins over them. Unlayered CSS would beat every layer and override component colors. */
@@ -25,5 +27,365 @@
     font-family: "Inter Variable", sans-serif;
     background-color: var(--background);
     color: var(--foreground);
+  }
+
+  /* Wide code and tables scroll inside the page instead of widening it. */
+  [data-presentation="page"] .ProseMirror :is(pre, .tableWrapper) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* The reading typography: one rule set for every rich-text surface, the issue description (peek,
+   full page and composer, which carry `.rumik-md`) and the Docs page body. The numbers are the
+   `--reading-*` tokens of `@rumik/tokens/css/reading.css`; the reader's size and font arrive as
+   `data-reading-size` and `data-reading-font` on an ancestor. The scope is `:where()`, so the
+   specificity is the element's own and the order below decides: the zero-margin reset, then the
+   gap before a block, then the larger gap before a heading. */
+@layer reset {
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) {
+    font-family: var(--reading-font-family);
+    font-size: var(--reading-size);
+    font-weight: var(--reading-weight);
+    letter-spacing: var(--reading-letter-spacing);
+    line-height: var(--reading-line-height);
+    /* A long URL or token wraps instead of widening the peek. */
+    overflow-wrap: anywhere;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror)
+    :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre) {
+    margin: 0;
+  }
+  /* Real space between blocks, between list items and inside an item that holds several blocks. */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) > :not(:first-child) {
+    margin-top: var(--reading-paragraph-gap);
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) li:not(:first-child) {
+    margin-top: var(--reading-list-gap);
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror)
+    li:not([data-type="taskItem"])
+    > :not(:first-child) {
+    margin-top: var(--reading-list-gap);
+  }
+  /* The headings: H1 to H4 by scale, H5 and H6 keep the body size and stand apart by weight. */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(h1, h2, h3, h4, h5, h6) {
+    font-weight: var(--reading-heading-weight);
+    line-height: var(--reading-heading-line-height);
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror)
+    > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+    margin-top: var(--reading-heading-gap);
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) h1 {
+    font-size: calc(var(--reading-size) * var(--reading-h1-scale));
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) h2 {
+    font-size: calc(var(--reading-size) * var(--reading-h2-scale));
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) h3 {
+    font-size: calc(var(--reading-size) * var(--reading-h3-scale));
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) h4 {
+    font-size: calc(var(--reading-size) * var(--reading-h4-scale));
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(h5, h6) {
+    font-size: var(--reading-size);
+    letter-spacing: 0.02em;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) h6 {
+    font-weight: 500;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(strong, b) {
+    font-weight: var(--reading-strong-weight);
+  }
+  /* Lists: the markers and one indent, task lists excepted (they draw their own checkbox). */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) ul:not([data-type="taskList"]) {
+    list-style: disc;
+    padding-inline-start: var(--reading-list-indent);
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) ol {
+    list-style: decimal;
+    padding-inline-start: var(--reading-list-indent);
+  }
+  /* A link looks like a link: the accent, underlined, a firmer underline on hover. */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) a {
+    color: var(--reading-link);
+    text-decoration: underline;
+    text-decoration-color: var(--reading-link-underline);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) a:hover {
+    text-decoration-color: currentColor;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :not(pre) > code {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: var(--reading-code-radius);
+    font-family: var(--reading-code-family);
+    font-size: var(--reading-code-size);
+    padding: var(--reading-code-padding);
+  }
+  /* The Docs page keeps its line length; wide code and tables scroll inside it. */
+  [data-presentation="page"] .ProseMirror {
+    max-width: var(--reading-measure);
+  }
+}
+
+/* The issue composer's Markdown editor (`ComposerDescriptionEditor`). Colors come from the page's
+   own `currentColor`, so the light and dark themes need no variables here. */
+@layer reset {
+  /* `EditorContent` wraps the editor in a plain div, and `min-height` is not inherited past it. */
+  [data-slot="new-issue-description"] > div,
+  [data-presentation="field"] > div {
+    min-height: inherit;
+  }
+  .rumik-md {
+    min-height: inherit;
+    outline: none;
+  }
+  .rumik-md ul[data-type="taskList"] {
+    list-style: none;
+    padding: 0;
+  }
+  .rumik-md ul[data-type="taskList"] li {
+    align-items: flex-start;
+    display: flex;
+    gap: 8px;
+  }
+  .rumik-md ul[data-type="taskList"] li > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* The checkbox sits on the first line of its text, whatever the item's length. */
+  .rumik-md ul[data-type="taskList"] li > label {
+    display: flex;
+    flex: none;
+    margin-top: 4px;
+    user-select: none;
+  }
+  .rumik-md ul[data-type="taskList"] li > label > input {
+    margin: 0;
+  }
+  .rumik-md ul[data-type="taskList"] li[data-checked="true"] > div {
+    color: color-mix(in srgb, currentColor 55%, transparent);
+    text-decoration: line-through;
+  }
+  .rumik-md blockquote {
+    border-inline-start: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    padding-inline-start: 12px;
+  }
+  .rumik-md p.rumik-md-empty::before {
+    color: color-mix(in srgb, currentColor 45%, transparent);
+    content: attr(data-placeholder);
+    float: inline-start;
+    height: 0;
+    pointer-events: none;
+  }
+  .rumik-md-image {
+    border-radius: 6px;
+    cursor: grab;
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: bottom;
+  }
+  .rumik-md-image img {
+    border-radius: 6px;
+    display: block;
+    height: auto;
+    max-height: 420px;
+    max-width: 100%;
+  }
+  .rumik-md-image--selected {
+    outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: 2px;
+  }
+  .rumik-md-image--missing > span,
+  .rumik-md-image--remote > span,
+  .rumik-md-image--remote > a {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
+    border-radius: 6px;
+    display: inline-block;
+    font-size: 0.9em;
+    padding: 2px 8px;
+  }
+  .rumik-md-upload {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    border-radius: 6px;
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    display: inline-block;
+    font-size: 0.9em;
+    padding: 2px 8px;
+  }
+  /* A file lands between blocks, so its placeholder is a block that fills as the bytes go out. */
+  .rumik-md-upload--block {
+    background-image: linear-gradient(
+      to right,
+      color-mix(in srgb, currentColor 16%, transparent) var(--upload-progress, 0%),
+      transparent var(--upload-progress, 0%)
+    );
+    display: block;
+    margin-block: 8px;
+    padding: 8px 12px;
+  }
+  /* The drop indicator for a file dragged in from outside: a line on the block boundary it lands
+     on. It has no height, so the text does not jump as the pointer moves. */
+  .rumik-file-drop {
+    height: 0;
+    pointer-events: none;
+    position: relative;
+  }
+  .rumik-file-drop::before {
+    background: currentColor;
+    border-radius: 1px;
+    content: "";
+    height: 2px;
+    inset-inline: 0;
+    margin-top: -1px;
+    opacity: 0.6;
+    position: absolute;
+  }
+  /* The drop cursor ProseMirror draws for a block dragged inside the editor (and for pictures
+     dragged in, which land in the text). It hangs from the editor's offset parent, so it is
+     hidden from there while a file that lands between blocks is dragged over the editor. */
+  .rumik-dropcursor {
+    background: currentColor;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  :has(.ProseMirror[data-file-drag]) > .rumik-dropcursor {
+    display: none;
+  }
+  .rumik-md-file {
+    margin-block: 8px;
+  }
+  .rumik-md-file--selected {
+    border-radius: 8px;
+    outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: 2px;
+  }
+  .rumik-md-file--video video {
+    background: #000;
+    border-radius: 8px;
+    display: block;
+    max-height: 420px;
+    max-width: 100%;
+  }
+  .rumik-md-file__caption {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    font-size: 0.85em;
+    margin-top: 4px;
+  }
+  .rumik-md-file__card {
+    align-items: center;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    border-radius: 8px;
+    display: flex;
+    gap: 12px;
+    padding: 8px 12px;
+  }
+  .rumik-md-file__icon {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    display: flex;
+    flex: none;
+  }
+  .rumik-md-file__text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .rumik-md-file__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rumik-md-file__details {
+    color: color-mix(in srgb, currentColor 60%, transparent);
+    font-size: 0.85em;
+  }
+  .rumik-md-file__actions {
+    display: flex;
+    flex: none;
+    gap: 4px;
+  }
+  .rumik-md-code {
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .rumik-md-code__bar {
+    align-items: center;
+    display: flex;
+    font-size: 11px;
+    justify-content: space-between;
+    padding: 2px 6px 0 2px;
+  }
+  .rumik-md-code__language,
+  .rumik-md-code__copy {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: color-mix(in srgb, currentColor 65%, transparent);
+    cursor: pointer;
+    font: inherit;
+    padding: 2px 6px;
+  }
+  .rumik-md-code__language:hover,
+  .rumik-md-code__copy:hover,
+  .rumik-md-code__language:focus-visible,
+  .rumik-md-code__copy:focus-visible {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: inherit;
+  }
+  .rumik-md-code__copy {
+    opacity: 0;
+  }
+  .rumik-md-code:hover .rumik-md-code__copy,
+  .rumik-md-code:focus-within .rumik-md-code__copy,
+  .rumik-md-code__copy:focus-visible {
+    opacity: 1;
+  }
+  .rumik-md-code pre {
+    font-family: var(--reading-code-family);
+    font-size: calc(var(--reading-size) * 0.85);
+    line-height: 1.6;
+    margin: 0;
+    overflow-x: auto;
+    padding: 2px 10px 8px;
+    white-space: pre;
+  }
+  /* Tiptap's node view sets `white-space: pre-wrap` inline on the code element. */
+  .rumik-md-code pre code {
+    white-space: pre !important;
+  }
+}
+
+/* The toaster (Sonner). Sonner injects its own unlayered stylesheet at runtime, so a plain layered
+   rule would lose to it; `!important` inside a layer beats Sonner's unlayered rules, including its
+   own `!important` reduced-motion block. The curve and durations repeat `motion.stylex.ts`
+   (`easeEnter`, `sheetEnter`, `reducedEnter`); `src/components/__tests__/motion.test.tsx` fails
+   when they drift. */
+@layer reset {
+  /* A swiped toast follows the pointer, so it must not ease: Sonner sets `data-swiping` for it. */
+  [data-sonner-toast]:not([data-swiping="true"]) {
+    transition:
+      transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      height 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 200ms !important;
+  }
+
+  /* Reduced motion: opacity only, at most 100 ms. Sonner still moves a toast by changing its
+     transform (that is how it stacks them); the change just no longer animates. */
+  @media (prefers-reduced-motion: reduce) {
+    [data-sonner-toast],
+    [data-sonner-toast] > * {
+      animation: none !important;
+      transition: opacity 100ms linear !important;
+    }
   }
 }

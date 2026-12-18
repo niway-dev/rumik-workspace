@@ -68,6 +68,13 @@
     "turnOff": "Turn off",
     "syncNow": "Sync now",
     "saveFailed": "Could not save the mirror folder.",
+    "cli": {
+      "title": "Working with AI agents?",
+      "body": "This folder is for your own editing. To give an AI agent the full context (issues, docs, and the ability to create new files), use the Rumik CLI: it reads and writes through the API, with revision checks, instead of touching these files.",
+      "hint": "Mint a key in Settings → Agents on the web, then run the command; rumik doctor tells you what is still missing.",
+      "copy": "Copy install command",
+      "copied": "Copied"
+    },
     "status": {
       "loading": "Loading…",
       "off": "The mirror is off.",
@@ -115,12 +122,12 @@
       "menu": "Issue actions",
       "archive": "Archive issue",
       "moveTo": "Move to {name} ({key})",
-      "noTeams": "No other team to move to",
-      "draftMode": "Archive and move are live changes. Turn Draft mode off first.",
+      "draftMode": "Archive and move are live changes. Turn off My drafts first.",
       "unsynced": "This issue is still syncing.",
       "noWorkspace": "The workspace is not available right now.",
       "offline": "You're offline. Archive and move need a connection."
-    }
+    },
+    "createOffline": "Needs a connection"
   },
   "comments": {
     "title": "Comments",
@@ -129,6 +136,13 @@
     "send": "Comment",
     "deleted": "This comment was deleted.",
     "edited": "edited",
+    "edit": "Edit",
+    "editPlaceholder": "Edit comment",
+    "editHint": "Ctrl/⌘ + Enter to save, Esc to cancel",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this comment?",
     "justNow": "just now",
     "formerMember": "Former member",
     "agent": "Agent",
@@ -136,6 +150,33 @@
     "system": "System",
     "offline": "You're offline. Comments need a connection.",
     "noWorkspace": "The workspace is not available right now. Comments are read-only until it is back."
+  },
+  "github": {
+    "pullRequests": {
+      "title": "Pull requests",
+      "empty": "No linked pull requests.",
+      "offline": "You're offline. Pull requests need a connection.",
+      "external": "External fork",
+      "state": {
+        "draft": "Draft",
+        "open": "Open",
+        "merged": "Merged",
+        "closed": "Closed"
+      },
+      "review": {
+        "requested": "Review requested",
+        "changes_requested": "Changes requested",
+        "approved": "Approved"
+      }
+    },
+    "account": {
+      "label": "GitHub account",
+      "connected": "Connected as @{login}",
+      "notConnected": "Not connected",
+      "loading": "Loading…",
+      "hint": "Connect or disconnect it on the web, in Preferences. The desktop only shows it.",
+      "copyLabel": "Copy link"
+    }
   },
   "tabs": {
     "back": "Back in this tab",
@@ -159,5 +200,54 @@
     "view": "View",
     "window": "Window",
     "closeTab": "Close Tab"
+  },
+  "sidebar": {
+    "home": "Home",
+    "today": "Today",
+    "thisWeek": "This week",
+    "workspaceDocs": "Workspace Docs",
+    "agents": "Agents",
+    "teams": "Teams",
+    "overview": "Overview",
+    "issues": "Issues",
+    "docs": "Docs",
+    "privateDrafts": "Private drafts",
+    "workspace": "Workspace",
+    "settings": "Settings",
+    "integrations": "Integrations",
+    "usageAndQuotas": "Usage & Quotas"
+  },
+  "home": {
+    "welcomeBack": "Welcome back",
+    "quickActions": "Quick actions",
+    "newIssue": "New issue",
+    "newDoc": "New doc",
+    "search": "Search",
+    "assignedTitle": "Assigned to me",
+    "recentTitle": "Recently updated in my teams",
+    "leasesTitle": "Agent leases",
+    "docsTitle": "Recent docs",
+    "teamsTitle": "Your teams",
+    "myDay": "My day",
+    "agents": "Agents",
+    "docs": "Docs",
+    "browseTeams": "Browse all teams",
+    "assignedEmpty": "Nothing assigned to you. Press {key} to file an issue.",
+    "recentEmpty": "Nothing has changed in your teams yet. Press {key} to file the first issue.",
+    "teamsEmpty": "You are not in a team yet.",
+    "draftKey": "DRAFT",
+    "untitledDoc": "Untitled",
+    "docWorkspace": "workspace",
+    "docDraft": "my drafts",
+    "openCount": "{count} open",
+    "leasedBy": "Leased by {agent}",
+    "leaseMinutes": "{count}m left",
+    "leaseHours": "{count}h left",
+    "loading": "{title} (loading)",
+    "greetingMorning": "{hasName, select, yes {Good morning, {name}} other {Good morning}}",
+    "greetingAfternoon": "{hasName, select, yes {Good afternoon, {name}} other {Good afternoon}}",
+    "greetingEvening": "{hasName, select, yes {Good evening, {name}} other {Good evening}}",
+    "summaryAssigned": "{count, plural, =0 {No issues assigned to you} one {# issue assigned to you} other {# issues assigned to you}}",
+    "summaryLeases": "{count, plural, one {# agent lease running} other {# agent leases running}}"
   }
 }

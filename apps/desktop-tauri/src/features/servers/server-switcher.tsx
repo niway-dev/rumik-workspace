@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DropdownMenuItem } from "@rumik/web-ui";
 import { formatErrorMessage } from "@/lib/auth-session-store";
 import { serverHost, type ServerKind, type ServerProfile } from "@/lib/server-profile";
 import { Button } from "@/ui/button";
@@ -24,6 +25,18 @@ export function ServerSwitcherButton() {
     <Button type="button" variant="ghost" onClick={servers.openSwitcher}>
       {active ? `Server: ${active.label}` : "Servers"}
     </Button>
+  );
+}
+
+/** The active server as a row of the sidebar's workspace menu; it opens the same switcher. */
+export function ServerSwitcherMenuItem() {
+  const servers = useServers();
+  if (servers === null) return null;
+  const active = servers.profiles.find((profile) => profile.id === servers.activeServerId);
+  return (
+    <DropdownMenuItem onClick={servers.openSwitcher}>
+      {active ? `Server: ${active.label}` : "Servers"}
+    </DropdownMenuItem>
   );
 }
 

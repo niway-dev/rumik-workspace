@@ -71,9 +71,9 @@ export const CATALOG_REQUIRED: readonly string[] = [
 
 /** `<workspace dir>:<package>` pairs allowed off the catalog, each with its reason. */
 export const CATALOG_EXCEPTIONS: Readonly<Record<string, string>> = {
-  // The docs site (Astro/Starlight) is on zod 3, pinned to the version Astro resolves;
+  // The public site (Astro/Starlight) is on zod 3, pinned to the version Astro resolves;
   // the product is on zod 4 from the catalog.
-  "apps/documentation:zod": "Astro/Starlight site, zod major 3",
+  "apps/web:zod": "Astro/Starlight site, zod major 3",
 };
 
 interface PackageJson {

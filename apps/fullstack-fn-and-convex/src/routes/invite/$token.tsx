@@ -61,8 +61,7 @@ export const Route = createFileRoute("/invite/$token")({
 
 function acceptErrorCopy(error: unknown): string {
   const data = errorData(error);
-  // Matches `packages/convex-api/convex/model/invitations.ts:253` ("This invitation was issued to
-  // another email") until `acceptInvitation` returns a structured `reason` code.
+  // See docs/features/workspace-and-teams.md (Decisions: wrong-account invite error matching).
   if (data?.code === "FORBIDDEN" && data.message.toLowerCase().includes("another email")) {
     return "This invitation was issued to a different email address. Sign out and switch to the invited account to accept it.";
   }
@@ -73,8 +72,6 @@ export function InvitePage() {
   const { token } = Route.useParams();
   const navigate = useNavigate();
   const { session, isPending } = useSession();
-  // Stay on `/invite/$token` after signing out so the user immediately sees Sign up / Sign in
-  // carrying `?redirect=/invite/<token>` for the invited account.
   const signOut = useSignOut(undefined, { stay: true });
   // One HTTP call, not the live socket: the router client runs with `expectAuth`, which keeps the
   // socket paused until a user signs in, and this page is for people who have not.

@@ -1,0 +1,39 @@
+---
+title: Architecture & Scoped Sync
+description: DDD + Hexagonal boundaries, scoped sync feeds, private drafts, and server authority in Rumik.
+---
+
+Rumik is structured as a Bun + Turborepo monorepo with a strict dependency rule across packages:
+
+```text
+domain <- application <- infra-*   (only apps wire them together)
+```
+
+- `@rumik/domain` defines entities, schemas, and pure rules with zero workspace dependencies.
+- `@rumik/application` owns use cases and the scoped sync engine, depending only on `@rumik/domain`.
+- `packages/convex-api` holds the Convex schema, guards, policy engine, Better Auth component, and `/agent/v1` HTTP routes.
+- Both `apps/fullstack-fn-and-convex` (browser SQLite WASM / OPFS) and `apps/desktop-tauri` (Rust-owned SQLite) run the same sync engine and UI components from `@rumik/web-ui`.
+
+## Scoped, tiered subscriptions
+
+Every root entity carries a single `scopeKey`:
+
+- `ws` — workspace-wide metadata (teams, projects, members, workflow states).
+- `team:<id>` — issues and document shells belonging to one team.
+- `user:<memberId>` — private drafts and agent changesets visible only to their author.
+
+Clients follow one cursor feed per scope (`workspaceId`, `scopeKey`, `seq > cursor`) with explicit
+`enter` and `exit` events. Document bodies and comments never ride the feed — they load on open —
+which keeps fanout bounded and prevents cross-team leaks.
+
+## Server authority
+
+UI, CLI, and MCP share client-side validation, while the Convex server decides authentication,
+membership, scope isolation, conflicts, and timestamps. Every public Convex function passes through
+the workspace guard or is explicitly allowlisted and verified by automated guard coverage tests.
+
+## Open-source core
+
+All `packages/*` and `apps/*` are MIT-licensed and run on any self-hosted or customer-owned Convex
+deployment with no mandatory central account service. Commercial components live strictly outside
+the MIT core, and automated boundary checks ensure open-source packages never depend on commercial code.

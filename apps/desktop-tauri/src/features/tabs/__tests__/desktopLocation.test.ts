@@ -197,3 +197,33 @@ describe("docs locations", () => {
     );
   });
 });
+
+describe("workspace and team overview locations", () => {
+  const workspace: DesktopLocation = { kind: "workspace" };
+  const overview = (teamId: string): DesktopLocation => ({ kind: "team", teamId });
+
+  it("keys the overview apart from the team's issues, so a team's two screens are two tabs", () => {
+    expect(dedupKey(workspace)).toBe("workspace");
+    expect(dedupKey(overview("t1"))).toBe("overview:t1");
+    expect(dedupKey(overview("t1"))).not.toBe(dedupKey(team("t1")));
+    expect(rootKey(overview("t1"))).not.toBe(rootKey(team("t1")));
+  });
+
+  it("compares by kind and team, and never equals another kind", () => {
+    expect(sameLocation(workspace, { kind: "workspace" })).toBe(true);
+    expect(sameLocation(overview("t1"), overview("t1"))).toBe(true);
+    expect(sameLocation(overview("t1"), overview("t2"))).toBe(false);
+    expect(sameLocation(overview("t1"), team("t1"))).toBe(false);
+    expect(sameLocation(team("t1"), overview("t1"))).toBe(false);
+    expect(sameLocation(workspace, { kind: "settings" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, workspace)).toBe(false);
+  });
+
+  it("rebuilds both from untrusted JSON and rejects an overview without a team", () => {
+    expect(parseLocation({ kind: "workspace", extra: 1 })).toEqual(workspace);
+    expect(parseLocation({ kind: "team", teamId: "t1", extra: 1 })).toEqual(overview("t1"));
+    expect(parseLocation({ kind: "team" })).toBeNull();
+    expect(parseLocation({ kind: "team", teamId: "" })).toBeNull();
+    expect(parseLocation({ kind: "team", teamId: 4 })).toBeNull();
+  });
+});

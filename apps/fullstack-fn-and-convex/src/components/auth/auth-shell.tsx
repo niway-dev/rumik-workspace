@@ -4,8 +4,12 @@ import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { paperTheme, slatePaper, v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { IssueCard, LeaseChip, RumikMark, SyncStatus } from "@rumik/web-ui";
-import { HeroTerrain } from "@/components/landing/hero-terrain";
-import { DEMO_LEASE_EXPIRES, DEMO_NOW } from "@/components/landing/workspace-preview";
+import { HeroTerrain } from "./hero-terrain";
+
+/** Fixed reference clock so `LeaseChip` renders deterministically in SSR and client. */
+const DEMO_NOW = Date.UTC(2026, 11, 14, 12, 0, 0);
+const DEMO_LEASE_EXPIRES = DEMO_NOW + 14 * 60_000;
+const PUBLIC_SITE_URL = import.meta.env.DEV ? "http://localhost:4321" : "https://rumik.dev";
 
 const styles = stylex.create({
   page: {
@@ -316,10 +320,10 @@ export function AuthShell({
     <main {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, styles.page)}>
       <section aria-label={title} {...stylex.props(styles.leftPane)}>
         <div {...stylex.props(styles.topBar)}>
-          <Link to="/" aria-label="Rumik home" {...stylex.props(styles.brandLink)}>
+          <a href={PUBLIC_SITE_URL} aria-label="Rumik home" {...stylex.props(styles.brandLink)}>
             <RumikMark size={22} />
             <span>Rumik</span>
-          </Link>
+          </a>
 
           <div {...stylex.props(styles.topRight)}>
             <div role="group" aria-label="Theme" {...stylex.props(styles.themeGroup)}>
@@ -340,9 +344,9 @@ export function AuthShell({
                 Paper
               </button>
             </div>
-            <Link to="/" {...stylex.props(styles.backLink)}>
+            <a href={PUBLIC_SITE_URL} {...stylex.props(styles.backLink)}>
               <ArrowLeft size={13} aria-hidden /> Home
-            </Link>
+            </a>
           </div>
         </div>
 

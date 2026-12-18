@@ -2,11 +2,12 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
-import { AppShell } from "@rumik/web-ui";
+import { AppShell, CommandRegistryProvider } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import Loader from "@/components/loader";
 import { Notice } from "@/components/page";
+import { WorkspaceCommandMenu } from "@/components/command-menu/workspace-commands";
 import { DocsSidebar } from "@/components/docs/docs-sidebar";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { docsLocationOf } from "@/lib/docs/docs-nav";
@@ -121,26 +122,29 @@ function ReadyLayout({
       userId={userId}
       onRevoked={leaveRevoked}
     >
-      <AppShell
-        sidebar={
-          docsLocation === null ? (
-            <WorkspaceSidebar
-              slug={slug}
-              workspaceId={workspaceId}
-              workspaceName={details.data?.name ?? slug}
-              isAdmin={role === "owner" || role === "admin"}
-            />
-          ) : (
-            <DocsSidebar
-              slug={slug}
-              workspaceId={workspaceId}
-              {...(docsLocation.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
-            />
-          )
-        }
-      >
-        <Outlet />
-      </AppShell>
+      <CommandRegistryProvider>
+        <AppShell
+          sidebar={
+            docsLocation === null ? (
+              <WorkspaceSidebar
+                slug={slug}
+                workspaceId={workspaceId}
+                workspaceName={details.data?.name ?? slug}
+                isAdmin={role === "owner" || role === "admin"}
+              />
+            ) : (
+              <DocsSidebar
+                slug={slug}
+                workspaceId={workspaceId}
+                {...(docsLocation.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
+              />
+            )
+          }
+        >
+          <Outlet />
+        </AppShell>
+        <WorkspaceCommandMenu slug={slug} workspaceId={workspaceId} />
+      </CommandRegistryProvider>
     </SyncProvider>
   );
 }

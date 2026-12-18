@@ -39,11 +39,16 @@ export const colors = stylex.defineConsts({
   sidebarRing: "var(--sidebar-ring)",
 });
 
+/**
+ * The shadcn radius scale, derived from `--radius` (8px, the v7 control radius). At 8px it gives
+ * the v7 values: `lg` control 8, `md` chip 6, `sm` 4, `xl` card and menu 10, `2xl` dialog and
+ * sheet 14. Components that name a v7 surface read `radii` from `@rumik/tokens/radii.stylex`.
+ */
 export const radius = stylex.defineConsts({
-  "2xl": "1rem",
+  "2xl": "calc(var(--radius) + 6px)",
   full: "9999px",
   lg: "var(--radius)",
   md: "calc(var(--radius) - 2px)",
   sm: "calc(var(--radius) - 4px)",
-  xl: "calc(var(--radius) + 4px)",
+  xl: "calc(var(--radius) + 2px)",
 });

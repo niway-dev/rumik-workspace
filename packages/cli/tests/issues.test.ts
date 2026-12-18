@@ -1,0 +1,573 @@
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FakeServer, makeEnv, type Env } from "./harness";
+
+const snapshotPath = (env: Env, key = "CORE-11") =>
+  join(env.cwd, ".rumik", "sessions", `${key}.json`);
+const readSnap = (env: Env, key = "CORE-11") =>
+  JSON.parse(readFileSync(snapshotPath(env, key), "utf8"));
+
+describe("issues list", () => {
+  it("prints a table with names, not ids", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "list", "--team", "core"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("CORE-11");
+    expect(r.out).toContain("Todo");
+    expect(r.out).toContain("Fix login");
+    expect(env.server.callsTo("issues.list")[0]!.body.teamKey).toBe("CORE");
+  });
+
+  it("filters by status category and text", async () => {
+    const env = makeEnv();
+    env.server.addIssue({ title: "Started thing", statusId: "st-progress" });
+    const r = await env.rumik([
+      "issues",
+      "list",
+      "--team",
+      "CORE",
+      "--status-category",
+      "started",
+      "--json",
+    ]);
+    expect(r.json.issues.map((i: { key: string }) => i.key)).toEqual(["CORE-12"]);
+    const text = await env.rumik(["issues", "list", "--team", "CORE", "--text", "login", "--json"]);
+    expect(text.json.issues.map((i: { key: string }) => i.key)).toEqual(["CORE-11"]);
+  });
+
+  it("rejects a bad status category with the valid ones", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "list", "--team", "CORE", "--status-category", "wip"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("unstarted");
+    expect(env.server.calls).toHaveLength(0);
+  });
+
+  it("pages with --limit and follows every page with --all", async () => {
+    const env = makeEnv();
+    env.server.addIssue({ title: "B" });
+    env.server.addIssue({ title: "C" });
+    const page = await env.rumik(["issues", "list", "--team", "CORE", "--limit", "2", "--json"]);
+    expect(page.json.issues).toHaveLength(2);
+    expect(page.json.nextCursor).toBe("2");
+    const human = await env.rumik(["issues", "list", "--team", "CORE", "--limit", "2"]);
+    expect(human.out).toContain("--cursor 2");
+    const all = await env.rumik([
+      "issues",
+      "list",
+      "--team",
+      "CORE",
+      "--limit",
+      "2",
+      "--all",
+      "--json",
+    ]);
+    expect(all.json.issues).toHaveLength(3);
+    expect(all.json.nextCursor).toBeNull();
+    const both = await env.rumik(["issues", "list", "--team", "CORE", "--all", "--cursor", "1"]);
+    expect(both.code).toBe(2);
+  });
+
+  it("says so when nothing matches", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "list", "--team", "CORE", "--text", "zzz"]);
+    expect(r.out).toContain("No issues match.");
+  });
+});
+
+describe("issues get", () => {
+  it("shows metadata then the description as Markdown, with comments on request", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "Seen in prod too.");
+    const r = await env.rumik(["issues", "get", "CORE-11", "--comments"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("CORE-11  Fix login");
+    expect(r.out).toContain("status: Todo");
+    expect(r.out).toContain("Users cannot log in.");
+    expect(r.out).toContain("Seen in prod too.");
+    expect(r.out).not.toContain('"type":"doc"');
+  });
+
+  it("--md prints only the Markdown", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "get", "CORE-11", "--md"]);
+    expect(r.out.trim()).toBe("Users cannot log in.");
+  });
+
+  it("--json has the Markdown and the revisions, never ProseMirror", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "get", "core-11", "--json"]);
+    expect(r.json.description).toEqual({ markdown: "Users cannot log in.\n", bodyRev: 1 });
+    expect(r.json.issue.key).toBe("CORE-11");
+    expect(r.out).not.toContain('"content"');
+    expect(r.json.comments).toBeUndefined();
+  });
+
+  it("--md and --json together are a usage error", async () => {
+    const env = makeEnv();
+    expect((await env.rumik(["issues", "get", "CORE-11", "--md", "--json"])).code).toBe(2);
+  });
+
+  it("--track saves a snapshot", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "get", "CORE-11", "--track"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("Tracking CORE-11");
+    expect(readSnap(env).startRev).toBe(1);
+  });
+
+  it("an unknown issue is exit 1 with the NOT_FOUND hint; a bad key is exit 2", async () => {
+    const env = makeEnv();
+    const missing = await env.rumik(["issues", "get", "CORE-999"]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("error [NOT_FOUND]");
+    expect(missing.err).toContain("hint:");
+    const bad = await env.rumik(["issues", "get", "not-a-key"]);
+    expect(bad.code).toBe(2);
+    expect(env.server.callsTo("issues.get")).toHaveLength(1);
+  });
+});
+
+describe("issues create", () => {
+  it("creates with names resolved to ids and a Markdown body", async () => {
+    const env = makeEnv();
+    writeFileSync(join(env.cwd, "plan.md"), "## Plan\n\n- [ ] one\n- [ ] two\n");
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "  Add SSO ",
+      "--status",
+      "in progress",
+      "--priority",
+      "high",
+      "--labels",
+      "bug,API",
+      "--project",
+      "importer",
+      "--body-file",
+      "plan.md",
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ draft: false, key: "CORE-12" });
+    const sent = env.server.callsTo("issues.create")[0]!.body;
+    expect(sent).toMatchObject({
+      teamKey: "CORE",
+      title: "Add SSO",
+      statusId: "st-progress",
+      priority: 2,
+      labelIds: ["lb-bug", "lb-api"],
+      projectId: "pr-importer",
+    });
+    expect(typeof sent.operationId).toBe("string");
+    const got = await env.rumik(["issues", "get", "CORE-12", "--md"]);
+    expect(got.out).toContain("## Plan");
+    expect(got.out).toContain("- [ ] one");
+  });
+
+  it("--spec links a document", async () => {
+    const env = makeEnv();
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--spec",
+      "DOC-3",
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    expect(env.server.callsTo("issues.create")[0]!.body.specDocKey).toBe("DOC-3");
+  });
+
+  it("takes the body from stdin with --body-file -", async () => {
+    const env = makeEnv({ stdin: "From stdin.\n" });
+    await env.rumik(["issues", "create", "--team", "CORE", "--title", "T", "--body-file", "-"]);
+    const got = await env.rumik(["issues", "get", "CORE-12", "--md"]);
+    expect(got.out.trim()).toBe("From stdin.");
+  });
+
+  it("posts the comments of --comments-file in order", async () => {
+    const env = makeEnv();
+    writeFileSync(join(env.cwd, "c.json"), JSON.stringify(["first", { body: "second" }]));
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--comments-file",
+      "c.json",
+      "--json",
+    ]);
+    expect(r.json.comments).toHaveLength(2);
+    expect(env.server.callsTo("comments.create").map((c) => c.body.body)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("makes a private draft without the publish scope and says how to publish it", async () => {
+    const server = new FakeServer();
+    server.scopes = ["read", "drafts:write"];
+    const env = makeEnv({ server });
+    writeFileSync(join(env.cwd, "c.json"), JSON.stringify(["x"]));
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--comments-file",
+      "c.json",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("private draft");
+    expect(r.out).toMatch(/rumik drafts publish cs-\d+/);
+    expect(r.err).toContain("not posted");
+    expect(server.callsTo("comments.create")).toHaveLength(0);
+  });
+
+  it("requires a title and a valid team", async () => {
+    const env = makeEnv();
+    const noTitle = await env.rumik(["issues", "create", "--team", "CORE"]);
+    expect(noTitle.code).toBe(2);
+    expect(noTitle.err).toContain("--title");
+    const badTeam = await env.rumik(["issues", "create", "--team", "NOPE", "--title", "T"]);
+    expect(badTeam.code).toBe(2);
+    expect(badTeam.err).toContain("CORE");
+    expect(env.server.callsTo("issues.create")).toHaveLength(0);
+  });
+
+  it("refuses Markdown the editor cannot hold, before sending anything", async () => {
+    const env = makeEnv();
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--body",
+      "<div>raw html</div>",
+    ]);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/line 1/i);
+    expect(env.server.callsTo("issues.create")).toHaveLength(0);
+  });
+
+  it("--body and --body-file together are a usage error", async () => {
+    const env = makeEnv();
+    writeFileSync(join(env.cwd, "a.md"), "x");
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--body",
+      "y",
+      "--body-file",
+      "a.md",
+    ]);
+    expect(r.code).toBe(2);
+  });
+});
+
+describe("issues start and snapshots", () => {
+  it("claims the lease and writes a 0600 snapshot with the baseline", async () => {
+    const env = makeEnv();
+    const r = await env.rumik([
+      "issues",
+      "start",
+      "CORE-11",
+      "--ttl",
+      "20",
+      "--run-url",
+      "https://ci.example/run/1",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Started CORE-11 (In Progress)");
+    expect(r.out).toContain("rumik issues diff CORE-11");
+    const file = snapshotPath(env);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const snap = readSnap(env);
+    expect(snap).toMatchObject({
+      version: 1,
+      key: "CORE-11",
+      agentId: "agent-1",
+      startedAt: env.server.now,
+      startRev: 2,
+      startBodyRev: 1,
+      startDescriptionMd: "Users cannot log in.\n",
+      lastCommentId: null,
+      branchName: "core-11-fix-login",
+    });
+    expect(snap.startFields.statusId).toBe("st-progress");
+    expect(snap.leaseToken).toMatch(/^[\w-]{16,}$/);
+    expect(snap.lease.runUrl).toBe("https://ci.example/run/1");
+    const sent = env.server.callsTo("issues.start")[0]!.body;
+    expect(sent).toMatchObject({
+      key: "CORE-11",
+      ttlMinutes: 20,
+      runUrl: "https://ci.example/run/1",
+    });
+    expect(sent.leaseToken).toBe(snap.leaseToken);
+  });
+
+  it("records the newest comment id", async () => {
+    const env = makeEnv();
+    env.server.humanComment("CORE-11", "one");
+    const id = env.server.humanComment("CORE-11", "two");
+    await env.rumik(["issues", "start", "CORE-11"]);
+    expect(readSnap(env).lastCommentId).toBe(id);
+  });
+
+  it("finds the snapshot from a subdirectory of the project", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    const nested = join(env.cwd, "src");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(nested);
+    const r = await env.rumik(["issues", "diff", "CORE-11"], { cwd: nested });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("no changes");
+  });
+
+  it("is refused while another agent holds the lease", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    const other = makeEnv({ server: env.server });
+    const r = await other.rumik(["issues", "start", "CORE-11"]);
+    expect(r.code).toBe(4);
+    expect(r.err).toContain("error [CONFLICT]");
+  });
+
+  it("without the lease scope exits 3 and writes no snapshot", async () => {
+    const server = new FakeServer();
+    server.scopes = ["read", "drafts:write", "publish"];
+    const env = makeEnv({ server });
+    const r = await env.rumik(["issues", "start", "CORE-11"]);
+    expect(r.code).toBe(3);
+    expect(r.err).toContain("scope");
+    expect(() => statSync(snapshotPath(env))).toThrow();
+  });
+});
+
+describe("issues diff", () => {
+  it("shows nothing when nothing changed", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    const r = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.changed).toBe(false);
+  });
+
+  it("reports changed fields with the actor, a line diff of the description and new comments", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit(
+      "CORE-11",
+      { title: "Fix login redirect", priority: 3 },
+      "Users cannot log in.\n\nRepro: open /login twice.",
+    );
+    env.server.humanComment("CORE-11", "Please also cover SSO.");
+    const r = await env.rumik(["issues", "diff", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "title: Fix login -> Fix login redirect  by Bob (member) at 2026-12-17T10:01:00Z",
+    );
+    expect(r.out).toContain("priority: none -> medium");
+    expect(r.out).toMatch(/^\+ ?Repro: open \/login twice\.$/m);
+    expect(r.out).toContain("Please also cover SSO.");
+    const json = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(json.json.changed).toBe(true);
+    expect(json.json.rev).toEqual({ from: 2, to: 3 });
+    expect(json.json.bodyRev).toEqual({ from: 1, to: 2 });
+    expect(json.json.fields.map((f: { field: string }) => f.field).sort()).toEqual([
+      "priority",
+      "title",
+    ]);
+    expect(json.json.comments.added).toHaveLength(1);
+    expect(json.json.description.changed).toBe(true);
+    expect(env.server.callsTo("issues.activity")[0]!.body.sinceRev).toBe(2);
+  });
+
+  it("does not show the agent's own comments or writes back as someone else's changes", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    await env.rumik(["comments", "add", "CORE-11", "--body", "Working on it."]);
+    await env.rumik(["issues", "update", "CORE-11", "--title", "Fix login now"]);
+    const r = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(r.json.changed).toBe(false);
+  });
+
+  it("--accept moves the baseline", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { priority: 1 });
+    const first = await env.rumik(["issues", "diff", "CORE-11", "--accept", "--json"]);
+    expect(first.json.changed).toBe(true);
+    const second = await env.rumik(["issues", "diff", "CORE-11", "--json"]);
+    expect(second.json.changed).toBe(false);
+    // The start values stay as they were for the whole session.
+    expect(readSnap(env).startRev).toBe(2);
+  });
+
+  it("without a snapshot says how to make one", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "diff", "CORE-11"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("rumik issues start CORE-11");
+  });
+});
+
+describe("issues update", () => {
+  it("changes fields by name", async () => {
+    const env = makeEnv();
+    const r = await env.rumik([
+      "issues",
+      "update",
+      "CORE-11",
+      "--status",
+      "In Review",
+      "--priority",
+      "2",
+      "--labels",
+      "bug",
+      "--title",
+      "New",
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ key: "CORE-11", rev: 2 });
+    expect(env.server.callsTo("issues.update")[0]!.body.patch).toEqual({
+      title: "New",
+      statusId: "st-review",
+      priority: 2,
+      labelIds: ["lb-bug"],
+    });
+  });
+
+  it("writes a description against the current body revision when there is no snapshot", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "update", "CORE-11", "--body", "Rewritten."]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("No snapshot");
+    expect(r.out).toContain("body rev 2");
+    expect((await env.rumik(["issues", "get", "CORE-11", "--md"])).out.trim()).toBe("Rewritten.");
+  });
+
+  it("links and clears the spec document", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "update", "CORE-11", "--spec", "DOC-3"]);
+    expect(env.server.callsTo("issues.update")[0]!.body.patch).toEqual({ specDocKey: "DOC-3" });
+    await env.rumik(["issues", "update", "CORE-11", "--clear-spec"]);
+    expect(env.server.callsTo("issues.update")[1]!.body.patch).toEqual({ specDocKey: null });
+    const both = await env.rumik([
+      "issues",
+      "update",
+      "CORE-11",
+      "--spec",
+      "DOC-3",
+      "--clear-spec",
+    ]);
+    expect(both.code).toBe(2);
+  });
+
+  it("refuses to write over changes made since the snapshot, then --force writes", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { priority: 4 });
+    const updates = () => env.server.callsTo("issues.update").length;
+    const refused = await env.rumik(["issues", "update", "CORE-11", "--title", "Mine"]);
+    expect(refused.code).toBe(4);
+    expect(refused.err).toContain("error [CONFLICT]");
+    expect(refused.err).toContain("rumik issues diff CORE-11");
+    expect(updates()).toBe(0);
+    const forced = await env.rumik(["issues", "update", "CORE-11", "--title", "Mine", "--force"]);
+    expect(forced.code).toBe(0);
+    expect(updates()).toBe(1);
+  });
+
+  it("a stale description baseRev from the server is a conflict with the current revision", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "update", "CORE-11", "--body", "x", "--base-rev", "0"]);
+    expect(r.code).toBe(4);
+    expect(r.err).toContain("current revision 1");
+  });
+
+  it("after a write the snapshot follows it, so a second write is not refused", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    const one = await env.rumik(["issues", "update", "CORE-11", "--body", "One."]);
+    const two = await env.rumik(["issues", "update", "CORE-11", "--body", "Two."]);
+    expect(one.code).toBe(0);
+    expect(two.code).toBe(0);
+  });
+
+  it("needs something to change", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "update", "CORE-11"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("Nothing to update");
+  });
+
+  it("an unknown status lists the team's statuses", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "update", "CORE-11", "--status", "Shipped"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("Backlog");
+    expect(r.err).toContain("In Review");
+    expect(env.server.callsTo("issues.update")).toHaveLength(0);
+  });
+});
+
+describe("issues history", () => {
+  it("lists operations newest first with who did them", async () => {
+    const env = makeEnv();
+    env.server.humanEdit("CORE-11", { priority: 2 });
+    env.server.humanEdit("CORE-11", { title: "Renamed" });
+    const r = await env.rumik(["issues", "history", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(r.out.indexOf("r3")).toBeLessThan(r.out.indexOf("r2"));
+    expect(r.out).toContain("Bob (member)");
+    expect(r.out).toContain("title: Renamed");
+  });
+
+  it("--since-rev and --limit narrow it, --json returns the entries", async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 4; i += 1) env.server.humanEdit("CORE-11", { priority: i });
+    const since = await env.rumik(["issues", "history", "CORE-11", "--since-rev", "3", "--json"]);
+    expect(since.json.activity.map((e: { rev: number }) => e.rev)).toEqual([5, 4]);
+    const limited = await env.rumik(["issues", "history", "CORE-11", "--limit", "1", "--json"]);
+    expect(limited.json.activity).toHaveLength(1);
+    expect(limited.json.truncated).toBe(true);
+    const sent = env.server.callsTo("issues.activity").map((c) => c.body);
+    expect(sent[1]).toMatchObject({ key: "CORE-11", limit: 1 });
+  });
+
+  it("--since-snapshot starts from the snapshot's revision", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { priority: 1 });
+    const r = await env.rumik(["issues", "history", "CORE-11", "--since-snapshot", "--json"]);
+    expect(r.json.activity.map((e: { rev: number }) => e.rev)).toEqual([3]);
+  });
+
+  it("says so when there is no history", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "history", "CORE-11"]);
+    expect(r.code).toBe(0);
+    expect(r.out.toLowerCase()).toContain("no ");
+  });
+});

@@ -34,7 +34,7 @@ const styles = stylex.create({
       ":focus-visible": colors.ring,
       default: colors.input,
     },
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: {

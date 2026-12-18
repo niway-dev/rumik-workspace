@@ -1,8 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { CommentComposer, type CommentSuggestions } from "./comment-composer";
+import { CommentMarkdown } from "./comment-markdown";
+import type { CommentSuggestion } from "./comment-suggest";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -24,12 +26,12 @@ const styles = stylex.create({
   },
   meta: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
-  text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0", whiteSpace: "pre-wrap" },
+  text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
-  composer: { display: "flex", flexDirection: "column", gap: "6px" },
-  actions: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "flex-end" },
-  hint: { color: v5.ink3, fontSize: "11.5px", marginRight: "auto" },
-  reason: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  row: { outlineStyle: "none" },
+  rowActions: { alignItems: "center", display: "flex", gap: "4px", marginTop: "2px" },
+  confirm: { color: v5.ink2, fontSize: "11.5px", marginRight: "4px" },
+  readOnlyNote: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
 });
 
 /** One comment as the view shows it; the caller formats the author and the time. */
@@ -40,6 +42,8 @@ export type CommentViewItem = {
   edited: boolean;
   deleted: boolean;
   body: string;
+  /** The signed-in member wrote it: Edit and Delete show (when the view has the handlers). */
+  mine?: boolean;
 };
 
 export type CommentsViewLabels = {
@@ -49,6 +53,14 @@ export type CommentsViewLabels = {
   send: string;
   deleted: string;
   edited: string;
+  readOnly: string;
+  edit: string;
+  editPlaceholder: string;
+  editHint: string;
+  save: string;
+  cancel: string;
+  delete: string;
+  deleteConfirm: string;
 };
 
 const DEFAULT_LABELS: CommentsViewLabels = {
@@ -58,6 +70,14 @@ const DEFAULT_LABELS: CommentsViewLabels = {
   send: "Comment",
   deleted: "This comment was deleted.",
   edited: "edited",
+  readOnly: "You can read comments here but not add one.",
+  edit: "Edit",
+  editPlaceholder: "Edit comment",
+  editHint: "Ctrl/⌘ + Enter to save, Esc to cancel",
+  save: "Save",
+  cancel: "Cancel",
+  delete: "Delete",
+  deleteConfirm: "Delete this comment?",
 };
 
 export type CommentsViewProps = {
@@ -66,12 +86,210 @@ export type CommentsViewProps = {
   onSend(text: string, operationId: string): Promise<void>;
   /** A new logical id (UUIDv7), one per send attempt. */
   newId(): string;
+  /** Saves an edit of your own comment. Rejects on failure; the view keeps the editor open. */
+  onEdit?(commentId: string, text: string, operationId: string): Promise<void>;
+  /** Deletes your own comment. Rejects on failure; the view keeps the confirm open. */
+  onDelete?(commentId: string, operationId: string): Promise<void>;
   /** An admin outside the team reads the comments and cannot add one. */
   readOnly?: boolean;
-  /** When set the composer is disabled and this reason shows under it (the desktop offline). */
+  /** When set, Send is off and this reason shows under the box and is announced (the desktop offline). The typed text stays. */
   disabledReason?: string | null;
+  /** `@` offers these people; a mention in a body shows the current name. Omit to turn `@` off. */
+  people?: readonly CommentSuggestion[];
+  /** `[[` offers these documents. Omit to turn `[[` off. */
+  documents?: readonly CommentSuggestion[];
+  /** `#` offers these tags. Omit to turn `#` off. */
+  tags?: readonly CommentSuggestion[];
   labels?: Partial<CommentsViewLabels>;
 };
+
+type RowProps = {
+  comment: CommentViewItem;
+  text: CommentsViewLabels;
+  people?: readonly CommentSuggestion[];
+  suggestions: CommentSuggestions;
+  /** Edit and Delete are off (offline). */
+  disabled: boolean;
+  /** Why they are off; shown under an open editor. */
+  reason: string | null;
+  newId(): string;
+  onEdit?: CommentsViewProps["onEdit"];
+  onDelete?: CommentsViewProps["onDelete"];
+};
+
+/** One comment: its text, and for your own the inline editor and the inline delete confirm. */
+function CommentRow({
+  comment,
+  text,
+  people,
+  suggestions,
+  disabled,
+  reason,
+  newId,
+  onEdit,
+  onDelete,
+}: RowProps) {
+  const [mode, setMode] = useState<"view" | "edit" | "confirm">("view");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const row = useRef<HTMLLIElement | null>(null);
+  // Where the focus goes when the editor or the confirm closes: the button that opened it.
+  const returnTo = useRef<"edit" | "delete" | null>(null);
+  // One operation id per attempt, kept across retries so a resend of the same change is a replay.
+  const attempt = useRef<{ key: string; operationId: string } | null>(null);
+
+  // The focused editor or confirm unmounts on every exit; without this the focus falls to the page.
+  useEffect(() => {
+    const element = row.current;
+    if (element === null) return;
+    if (mode === "confirm") {
+      element.querySelector<HTMLElement>('[data-action="cancel-delete"]')?.focus();
+    } else if (mode === "view" && returnTo.current !== null) {
+      const target = element.querySelector<HTMLElement>(`[data-action="${returnTo.current}"]`);
+      // The comment may be gone (deleted): the row itself takes the focus then.
+      (target ?? element).focus();
+      returnTo.current = null;
+    }
+  }, [mode]);
+
+  const operation = (key: string) => {
+    if (attempt.current?.key !== key) attempt.current = { key, operationId: newId() };
+    return attempt.current.operationId;
+  };
+
+  const run = async (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await work();
+      attempt.current = null;
+      returnTo.current = mode === "edit" ? "edit" : "delete";
+      setMode("view");
+    } catch {
+      // The caller already showed the error; the editor or the confirm stays for a retry.
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  const save = () => {
+    const body = draft.trim();
+    if (body === "" || onEdit === undefined || disabled) return;
+    if (body === comment.body.trim()) {
+      returnTo.current = "edit";
+      setMode("view");
+      return;
+    }
+    void run(() => onEdit(comment.id, body, operation(`edit:${body}`)));
+  };
+
+  const own = comment.mine === true && !comment.deleted;
+  const canEdit = own && onEdit !== undefined;
+  const canDelete = own && onDelete !== undefined;
+
+  return (
+    <li ref={row} tabIndex={-1} {...stylex.props(styles.row)}>
+      <p {...stylex.props(styles.meta)}>
+        <span {...stylex.props(styles.author)}>{comment.authorName}</span>
+        {comment.createdLabel}
+        {comment.edited && !comment.deleted ? ` · ${text.edited}` : ""}
+      </p>
+      {comment.deleted ? (
+        <p {...stylex.props(styles.text, styles.deleted)}>{text.deleted}</p>
+      ) : mode === "edit" ? (
+        <CommentComposer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={save}
+          onCancel={() => {
+            attempt.current = null;
+            returnTo.current = "edit";
+            setMode("view");
+          }}
+          ariaLabel={text.editPlaceholder}
+          hint={text.editHint}
+          submitLabel={text.save}
+          submitDisabled={disabled || draft.trim() === "" || busy}
+          reason={disabled ? reason : null}
+          autoFocus
+          suggestions={suggestions}
+          labels={{ cancel: text.cancel }}
+        />
+      ) : (
+        <div {...stylex.props(styles.text)}>
+          <CommentMarkdown body={comment.body} people={people} />
+        </div>
+      )}
+      {mode === "view" && (canEdit || canDelete) ? (
+        <div {...stylex.props(styles.rowActions)}>
+          {canEdit ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              data-action="edit"
+              disabled={disabled}
+              onClick={() => {
+                setDraft(comment.body);
+                setMode("edit");
+              }}
+            >
+              {text.edit}
+            </Button>
+          ) : null}
+          {canDelete ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              data-action="delete"
+              disabled={disabled}
+              onClick={() => setMode("confirm")}
+            >
+              {text.delete}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "confirm" && onDelete !== undefined ? (
+        <div
+          role="group"
+          aria-label={text.deleteConfirm}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Esc backs out of the confirm, not out of the peek.
+            event.preventDefault();
+            returnTo.current = "delete";
+            setMode("view");
+          }}
+          {...stylex.props(styles.rowActions)}
+        >
+          <span {...stylex.props(styles.confirm)}>{text.deleteConfirm}</span>
+          <Button
+            size="xs"
+            variant="destructive"
+            disabled={disabled || busy}
+            onClick={() => void run(() => onDelete(comment.id, operation(`delete:${comment.id}`)))}
+          >
+            {text.delete}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            data-action="cancel-delete"
+            onClick={() => {
+              returnTo.current = "delete";
+              setMode("view");
+            }}
+          >
+            {text.cancel}
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
 
 /**
  * The comments of an issue, oldest first, and the box that adds one. When the send fails the
@@ -81,12 +299,18 @@ export function CommentsView({
   comments,
   onSend,
   newId,
+  onEdit,
+  onDelete,
   readOnly = false,
   disabledReason = null,
+  people,
+  documents,
+  tags,
   labels,
 }: CommentsViewProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
   const disabled = disabledReason !== null && disabledReason !== undefined;
+  const suggestions: CommentSuggestions = { person: people, document: documents, tag: tags };
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   // State lags a render: two sends in the same tick would both read `sending` as false.
@@ -113,69 +337,40 @@ export function CommentsView({
     }
   };
 
-  // One document listener for the life of the view; it always calls the latest `send`.
-  const latestSend = useRef(send);
-  latestSend.current = send;
-  const composer = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
-      if (event.target !== composer.current) return;
-      event.preventDefault();
-      void latestSend.current();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
     <section {...stylex.props(styles.section)}>
       <h2 {...stylex.props(styles.title)}>{text.title}</h2>
       <ul {...stylex.props(styles.list)}>
         {comments.map((comment) => (
-          <li key={comment.id}>
-            <p {...stylex.props(styles.meta)}>
-              <span {...stylex.props(styles.author)}>{comment.authorName}</span>
-              {comment.createdLabel}
-              {comment.edited && !comment.deleted ? ` · ${text.edited}` : ""}
-            </p>
-            {comment.deleted ? (
-              <p {...stylex.props(styles.text, styles.deleted)}>{text.deleted}</p>
-            ) : (
-              <p {...stylex.props(styles.text)}>{comment.body}</p>
-            )}
-          </li>
+          <CommentRow
+            key={comment.id}
+            comment={comment}
+            text={text}
+            people={people}
+            suggestions={suggestions}
+            disabled={disabled}
+            reason={disabledReason ?? null}
+            newId={newId}
+            onEdit={readOnly ? undefined : onEdit}
+            onDelete={readOnly ? undefined : onDelete}
+          />
         ))}
       </ul>
-      {readOnly ? null : (
-        <div {...stylex.props(styles.composer)}>
-          <Textarea
-            ref={composer}
-            aria-label={text.placeholder}
-            placeholder={text.placeholder}
-            rows={3}
-            value={draft}
-            disabled={disabled}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              // Esc leaves the box instead of closing the peek over an unsent comment.
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.currentTarget.blur();
-            }}
-          />
-          <div {...stylex.props(styles.actions)}>
-            <span {...stylex.props(styles.hint)}>{text.hint}</span>
-            <Button
-              size="sm"
-              disabled={disabled || draft.trim() === "" || sending}
-              onClick={() => void send()}
-            >
-              {text.send}
-            </Button>
-          </div>
-          {disabled ? <p {...stylex.props(styles.reason)}>{disabledReason}</p> : null}
-        </div>
+      {readOnly ? (
+        <p {...stylex.props(styles.readOnlyNote)}>{text.readOnly}</p>
+      ) : (
+        <CommentComposer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => void send()}
+          ariaLabel={text.placeholder}
+          placeholder={text.placeholder}
+          hint={text.hint}
+          submitLabel={text.send}
+          submitDisabled={disabled || draft.trim() === "" || sending}
+          reason={disabled ? (disabledReason ?? null) : null}
+          suggestions={suggestions}
+        />
       )}
     </section>
   );

@@ -94,6 +94,14 @@ async function warmTeams(issues = [issueRow("i1", 1, { title: "Sign in", sortKey
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(await screen.findByRole("button", { name: "Issue actions" }));
 
+/** Opens the menu and checks that Archive is off, with the reason as its title. */
+const expectArchiveOff = async (user: ReturnType<typeof userEvent.setup>, reason: string) => {
+  await openMenu(user);
+  const archive = await screen.findByRole("menuitem", { name: "Archive issue" });
+  expect(archive).toHaveAttribute("aria-disabled", "true");
+  expect(archive).toHaveAttribute("title", reason);
+};
+
 describe("archive and move from the peek", () => {
   it("archives through the outbox with an optimistic archivedAt and closes the peek", async () => {
     const store = await warmTeams();
@@ -187,22 +195,17 @@ describe("archive and move from the peek", () => {
     const trigger = await screen.findByRole("button", { name: "Issue actions" });
     expect(trigger).toBeEnabled();
 
-    await user.click(await screen.findByRole("switch", { name: "Draft mode" }));
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
 
-    expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute(
-      "title",
-      "Archive and move are live changes. Turn Draft mode off first.",
-    );
+    // The menu still opens (copying changes nothing); archive and move are what is off.
+    await expectArchiveOff(user, "Archive and move are live changes. Turn off My drafts first.");
   });
 
   it("is disabled for an issue the server has not numbered yet", async () => {
     const store = await warmTeams([issueRow("i9", null, { sortKey: "a0" })]);
     renderInSync(<TeamIssues {...props()} peek="i9" />, store);
 
-    const trigger = await screen.findByRole("button", { name: "Issue actions" });
-    expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute("title", "This issue is still syncing.");
+    await expectArchiveOff(userEvent.setup(), "This issue is still syncing.");
   });
 
   it("is disabled for an admin outside the team", async () => {
@@ -229,8 +232,6 @@ describe("archive and move from the peek", () => {
     await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
     renderInSync(<TeamIssues {...props()} isAdmin peek="NIW-1" />, store);
 
-    const trigger = await screen.findByRole("button", { name: "Issue actions" });
-    expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute("title", "You are not in this team.");
+    await expectArchiveOff(userEvent.setup(), "You are not in this team.");
   });
 });

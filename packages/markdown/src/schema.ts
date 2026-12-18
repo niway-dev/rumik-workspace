@@ -1,10 +1,11 @@
-import { getSchema, type Extensions } from "@tiptap/core";
+import { getSchema, type Extensions, type Node, type NodeViewRenderer } from "@tiptap/core";
 import type { Schema } from "@tiptap/pm/model";
 import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { Callout } from "./callout";
+import { createFileBlock } from "./file-block";
 import { WikiLink } from "./wiki-link";
 
 /**
@@ -14,22 +15,50 @@ import { WikiLink } from "./wiki-link";
 const OneParagraphCell = TableCell.extend({ content: "paragraph" });
 const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
 
-export const editorExtensions: Extensions = [
-  StarterKit.configure({
-    underline: false,
-    link: { openOnClick: false, autolink: false },
-    dropcursor: false,
-    gapcursor: false,
-  }),
-  TaskList,
-  TaskItem.configure({ nested: true }),
-  TableKit.configure({ tableCell: false, tableHeader: false }),
-  OneParagraphCell,
-  OneParagraphHeader,
-  Image.configure({ inline: true }),
-  Callout,
-  WikiLink,
-];
+/**
+ * The editor's extensions. `codeBlock` swaps the code block for one that renders a node view (the
+ * issue composer's header with a language picker and a Copy button); `imageView` gives images a
+ * node view (an uploaded image resolved to a signed URL, a remote one as a link); `fileBlockView`
+ * does the same for the video player and PDF card. None changes the schema.
+ */
+export function createEditorExtensions(
+  options: {
+    codeBlock?: Node;
+    imageView?: NodeViewRenderer;
+    fileBlockView?: NodeViewRenderer;
+  } = {},
+): Extensions {
+  const image =
+    options.imageView === undefined
+      ? Image.configure({ inline: true })
+      : Image.configure({ inline: true }).extend({
+          addNodeView() {
+            return options.imageView as NodeViewRenderer;
+          },
+        });
+  return [
+    StarterKit.configure({
+      underline: false,
+      link: { openOnClick: false, autolink: false },
+      // The drop indicator: a dragged file or block shows where it will land, between blocks.
+      dropcursor: { width: 2, color: false, class: "rumik-dropcursor" },
+      gapcursor: false,
+      ...(options.codeBlock === undefined ? {} : { codeBlock: false }),
+    }),
+    ...(options.codeBlock === undefined ? [] : [options.codeBlock]),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    TableKit.configure({ tableCell: false, tableHeader: false }),
+    OneParagraphCell,
+    OneParagraphHeader,
+    image,
+    createFileBlock(options.fileBlockView),
+    Callout,
+    WikiLink,
+  ];
+}
+
+export const editorExtensions: Extensions = createEditorExtensions();
 
 export const editorSchema: Schema = getSchema(editorExtensions);
 

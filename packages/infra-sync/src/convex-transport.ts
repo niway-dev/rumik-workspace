@@ -13,7 +13,7 @@ import { ConvexError } from "convex/values";
 /** The part of `ConvexReactClient` the transport uses. */
 export type ConvexSyncClient = Pick<
   ConvexReactClient,
-  "query" | "mutation" | "watchQuery" | "connectionState"
+  "query" | "mutation" | "action" | "watchQuery" | "connectionState"
 >;
 
 const pullRef = makeFunctionReference<"query", Record<string, unknown>, SyncPullResult>(

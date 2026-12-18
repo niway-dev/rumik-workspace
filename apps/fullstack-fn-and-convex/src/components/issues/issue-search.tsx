@@ -5,7 +5,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "@rumik/web-ui";
 
 import { searchIssues } from "@/lib/issue-search";
-import { isLive, toIssueLike, toStatusRow } from "@/lib/replica-issues";
+import { isLive, toIssueLike, toProjectRow, toStatusRow } from "@/lib/replica-issues";
 import type { StatusRow } from "@/lib/issue-board";
 
 export type SearchResult = {
@@ -17,6 +17,8 @@ export type SearchResult = {
   teamId: string;
   teamKey: string;
   status: Pick<StatusRow, "name" | "category"> | undefined;
+  /** The issue's project, when it has one this device holds. */
+  projectName: string | undefined;
   /** What `?peek=` takes: the key, or the id while there is no key. */
   token: string;
 };
@@ -63,11 +65,15 @@ export function useIssueSearch(query: string): SearchResult[] {
   const teamRows = useReplicaRows("teams");
   const statusRows = useReplicaRows("statuses");
   const workspaceRows = useReplicaRows("workspaces");
+  const projectRows = useReplicaRows("projects");
 
   const index = useMemo<SearchResult[]>(() => {
     const workspace = workspaceRows?.[0];
     const teamKeys = new Map((teamRows ?? []).map((row) => [row.id, String(row.data.key ?? "")]));
     const statuses = new Map((statusRows ?? []).map((row) => [row.id, toStatusRow(row)]));
+    const projects = new Map(
+      (projectRows ?? []).filter(isLive).map((row) => [row.id, toProjectRow(row).name]),
+    );
     return (issueRows ?? []).filter(isLive).map((row) => {
       const issue = toIssueLike(row, workspace);
       return {
@@ -78,10 +84,11 @@ export function useIssueSearch(query: string): SearchResult[] {
         teamId: issue.teamId,
         teamKey: teamKeys.get(issue.teamId) ?? "",
         status: statuses.get(issue.statusId),
+        projectName: issue.projectId === undefined ? undefined : projects.get(issue.projectId),
         token: issue.key ?? issue.id,
       };
     });
-  }, [issueRows, teamRows, statusRows, workspaceRows]);
+  }, [issueRows, teamRows, statusRows, workspaceRows, projectRows]);
 
   return useMemo(() => searchIssues(index, query), [index, query]);
 }

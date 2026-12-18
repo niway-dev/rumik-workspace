@@ -16,15 +16,15 @@
         "title": "Rumik",
         "width": 1000,
         "height": 720,
-        "minWidth": 640,
-        "minHeight": 480,
+        "minWidth": 900,
+        "minHeight": 600,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 14, "y": 18 }
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https: wss: http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:3211; media-src 'self' blob: https: http://127.0.0.1:3211; connect-src ipc: http://ipc.localhost https: wss: http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
     }
   },
   "bundle": {

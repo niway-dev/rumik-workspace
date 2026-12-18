@@ -6,6 +6,12 @@
  * Google OAuth and pluggable email provider settings (`cloudflare` | `resend` | `none`) fail-closed
  * before writing anything, pipes every value through stdin (never argv), and prints key names only.
  *
+ * The GitHub integration variables are optional (docs/features/env-config.md): the six App
+ * credentials are written only as a complete set, and a partial set fails before anything is written.
+ * Unset variables are never deleted from the deployment, except the manifest setup flag, which is
+ * written as `false`. A failure part-way leaves a partial credential set that fails closed; running
+ * the sync again repairs it. The reasons are in the same doc.
+ *
  * Write order matters because `readEmailConfig` throws on a selected provider with a missing
  * credential: a provider's credentials and `MAIL_FROM` are written before `EMAIL_PROVIDER`, and
  * switching to `none` writes `EMAIL_PROVIDER` first, so a mid-sync failure never leaves live
@@ -17,6 +23,24 @@ import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
 const SUPPORTED_EMAIL_PROVIDERS = ["none", "cloudflare", "resend"] as const;
+/** The GitHub App's six credentials: all or none, never some (`resolveGitHubAppCredentials` fails closed on a partial set). */
+export const GITHUB_APP_CREDENTIALS = [
+  "GITHUB_APP_ID",
+  "GITHUB_APP_SLUG",
+  "GITHUB_APP_PRIVATE_KEY",
+  "GITHUB_APP_WEBHOOK_SECRET",
+  "GITHUB_APP_CLIENT_ID",
+  "GITHUB_APP_CLIENT_SECRET",
+] as const;
+
+/** The R2 file store's four values: all or none (`readR2Config` throws on a partial set). */
+export const R2_VARIABLES = [
+  "R2_ACCOUNT_ID",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "R2_BUCKET",
+] as const;
+const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -152,7 +176,86 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("EMAIL_PROVIDER", rawProvider);
   }
 
+  const github = planGitHubVariables(env, desired, notices);
+  if (github !== null) return { error: github };
+
+  const storage = planAttachmentStorage(env, desired, notices);
+  if (storage !== null) return { error: storage };
+
   return { desired, requireOnDeployment, notices };
+}
+
+/**
+ * Adds the attachment store variables to `desired`; returns an error message, or `null`.
+ * The four R2 values are written as a complete set, and `ATTACHMENT_STORE` last so the deployment
+ * never selects `r2` before its credentials exist. Unset, the store is written as `convex`: the
+ * default must be what the deployment runs when the GitHub variable is removed.
+ */
+function planAttachmentStorage(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const store = (trimmed(env, "ATTACHMENT_STORE") ?? "convex").toLowerCase();
+  if (!(SUPPORTED_ATTACHMENT_STORES as readonly string[]).includes(store)) {
+    return `ATTACHMENT_STORE has an unsupported value. Supported stores: ${SUPPORTED_ATTACHMENT_STORES.join(" | ")}.`;
+  }
+
+  const values = R2_VARIABLES.map((name) => [name, trimmed(env, name)] as const);
+  const present = values.filter(([, value]) => value !== undefined);
+  if (present.length > 0 && present.length < values.length) {
+    const missing = values.filter(([, value]) => value === undefined).map(([name]) => name);
+    return `The R2 file store variables are partly set; ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing. Set all four R2_* variables or none in GitHub Environment production.`;
+  }
+  if (store === "r2" && present.length === 0) {
+    return 'ATTACHMENT_STORE is "r2" but the R2_* variables are not set in GitHub Environment production.';
+  }
+
+  for (const [name, value] of present) desired.set(name, value!);
+  desired.set("ATTACHMENT_STORE", store);
+  if (store === "convex" && present.length > 0) {
+    notices.push(
+      "R2 credentials are set but ATTACHMENT_STORE is convex: new uploads still go to Convex storage.",
+    );
+  }
+  return null;
+}
+
+/**
+ * Adds the optional GitHub integration variables to `desired`; returns an error message, or `null`.
+ * The write order (flag, encryption key, credentials, operators) is a decision in
+ * docs/features/env-config.md.
+ */
+function planGitHubVariables(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const credentials = GITHUB_APP_CREDENTIALS.map((name) => [name, trimmed(env, name)] as const);
+  const present = credentials.filter(([, value]) => value !== undefined);
+  if (present.length > 0 && present.length < credentials.length) {
+    const missing = credentials.filter(([, value]) => value === undefined).map(([name]) => name);
+    return `The GitHub App credentials are partly set; ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing. Set all six GITHUB_APP_* credentials or none in GitHub Environment production.`;
+  }
+
+  const manifestFlag = trimmed(env, "GITHUB_APP_MANIFEST_SETUP_ENABLED")?.toLowerCase();
+  if (manifestFlag !== undefined && manifestFlag !== "true" && manifestFlag !== "false") {
+    return 'GITHUB_APP_MANIFEST_SETUP_ENABLED must be "true" or "false".';
+  }
+
+  desired.set("GITHUB_APP_MANIFEST_SETUP_ENABLED", manifestFlag ?? "false");
+  const encryptionKey = trimmed(env, "GITHUB_APP_ENCRYPTION_KEY");
+  if (encryptionKey) desired.set("GITHUB_APP_ENCRYPTION_KEY", encryptionKey);
+  for (const [name, value] of present) desired.set(name, value!);
+  const operators = trimmed(env, "INSTANCE_OPERATOR_EMAILS");
+  if (operators) desired.set("INSTANCE_OPERATOR_EMAILS", operators);
+
+  if ((present.length > 0 || manifestFlag === "true") && !encryptionKey) {
+    notices.push(
+      "GITHUB_APP_ENCRYPTION_KEY is not set: GitHub tokens are encrypted with a key derived from BETTER_AUTH_SECRET, so rotating that secret makes them unreadable.",
+    );
+  }
+  return null;
 }
 
 /** Variable names from `convex env list --names-only`, tolerating `NAME=` dotenv-style lines. */

@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
+import { docProposalsOf } from "../doc-proposals";
+import { mergeReviewCopy } from "../offline-doc-merge";
+
+const row = (id: string, data: Record<string, unknown>): LocalRow =>
+  ({ id, table: "x", scopeKey: "user:m1", data }) as unknown as LocalRow;
+const doc = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+const changeset = (id: string, extra: Record<string, unknown> = {}) =>
+  row(id, { status: "open", source: "cli", name: `docs push ${id}`, updatedAt: 5, ...extra });
+const op = (id: string, changesetId: string, patch: unknown, extra: Record<string, unknown> = {}) =>
+  row(id, {
+    changesetId,
+    seq: 1,
+    opType: "update",
+    targetKind: "doc",
+    targetId: "d1",
+    targetScopeKey: "team:t1",
+    baseRev: 3,
+    patch,
+    ...extra,
+  });
+
+describe("docProposalsOf", () => {
+  it("reads an agent's body proposal with its base text and property edits", () => {
+    const proposals = docProposalsOf(
+      [changeset("c1")],
+      [
+        op("o1", "c1", {
+          contentJson: JSON.stringify(doc("mine")),
+          baseContentJson: JSON.stringify(doc("base")),
+          title: "New title",
+        }),
+      ],
+      "d1",
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        changesetId: "c1",
+        source: "cli",
+        scopeKey: "team:t1",
+        baseRev: 3,
+        content: doc("mine"),
+        baseContent: doc("base"),
+        metaKeys: ["title"],
+      }),
+    ]);
+  });
+
+  it("has no base text when the agent sent none", () => {
+    const [proposal] = docProposalsOf(
+      [changeset("c1")],
+      [op("o1", "c1", { contentJson: JSON.stringify(doc("mine")) })],
+      "d1",
+    );
+    expect(proposal?.baseContent).toBeNull();
+  });
+
+  it("skips other docs, property-only ops, bad JSON, closed changesets and the app's or mirror's own", () => {
+    const body = { contentJson: JSON.stringify(doc("x")) };
+    const proposals = docProposalsOf(
+      [
+        changeset("other-doc"),
+        changeset("props"),
+        changeset("bad"),
+        changeset("closed", { status: "published" }),
+        changeset("archived", { archivedAt: 9 }),
+        changeset("app", { source: "app" }),
+        changeset("file", { source: "file" }),
+      ],
+      [
+        op("a", "other-doc", body, { targetId: "d2" }),
+        op("b", "props", { title: "Only a title" }),
+        op("c", "bad", { contentJson: "{nope" }),
+        op("d", "closed", body),
+        op("e", "archived", body),
+        op("f", "app", body),
+        op("g", "file", body),
+      ],
+      "d1",
+    );
+    expect(proposals).toEqual([]);
+  });
+
+  it("uses the last op of a changeset and lists the newest changeset first", () => {
+    const one = (text: string) => ({ contentJson: JSON.stringify(doc(text)) });
+    const proposals = docProposalsOf(
+      [changeset("old", { updatedAt: 1 }), changeset("new", { updatedAt: 9, source: "mcp" })],
+      [
+        op("o1", "old", one("first"), { seq: 1 }),
+        op("o2", "old", one("second"), { seq: 2 }),
+        op("o3", "new", one("newest")),
+      ],
+      "d1",
+    );
+    expect(proposals.map((p) => p.changesetId)).toEqual(["new", "old"]);
+    expect(proposals[1]?.content).toEqual(doc("second"));
+    expect(proposals[0]?.source).toBe("mcp");
+  });
+});
+
+describe("mergeReviewCopy", () => {
+  it("keeps the offline-conflict wording for a draft", () => {
+    const copy = mergeReviewCopy({
+      source: "draft",
+      conflictCount: 2,
+      proposalName: undefined,
+      proposalMetaKeys: [],
+    });
+    expect(copy).toMatchObject({
+      tabLabel: "Offline Conflict (2)",
+      action: "Review conflicts",
+      mineTitle: "Your offline draft",
+      discardLabel: "Discard my draft",
+      intro: undefined,
+    });
+  });
+
+  it("names the proposal and the property edits that publishing does not apply", () => {
+    const copy = mergeReviewCopy({
+      source: "proposal",
+      conflictCount: 0,
+      proposalName: "docs push: DOC-4",
+      proposalMetaKeys: ["title", "tags"],
+    });
+    expect(copy.tabLabel).toBe("Agent proposal");
+    expect(copy.banner).toBe("An agent proposed changes to this doc (docs push: DOC-4).");
+    expect(copy.intro).toContain("title, tags");
+    expect(copy.discardLabel).toBe("Reject proposal");
+    expect(
+      mergeReviewCopy({
+        source: "proposal",
+        conflictCount: 3,
+        proposalName: undefined,
+        proposalMetaKeys: [],
+      }).tabLabel,
+    ).toBe("Agent proposal (3)");
+  });
+});

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, TEAM_SCOPE, issueRow, renderInSync, seedWarmTeam, team } from "./replicaFixtures";
 
@@ -44,7 +44,39 @@ const props = {
   onLeave: vi.fn(),
 };
 
+beforeAll(() => {
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+});
+
 describe("replica writes", () => {
+  it("sends the description in the outbox args, not in the optimistic row", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { sortKey: "a0" })]);
+    const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /new issue/i }));
+    await user.type(await screen.findByLabelText("Title"), "With notes");
+    await user.click(screen.getByRole("textbox", { name: "Description" }));
+    await user.keyboard("Steps to reproduce");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    const item = engine.write.mock.calls[0]![0] as {
+      args: Record<string, unknown>;
+      optimistic: { data: Record<string, unknown> };
+    };
+    expect(JSON.parse(item.args.descriptionJson as string)).toMatchObject({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Steps to reproduce" }] }],
+    });
+    expect(item.optimistic.data).not.toHaveProperty("descriptionJson");
+  });
+
   it("creates an issue through the outbox with the optimistic row and the same sort key", async () => {
     me = { data: { me: { memberId: "m1" } } };
     const store = new MemoryLocalStore();

@@ -5,9 +5,48 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { ROWS, renderShell, row, seedStore, WORKSPACE_ID } from "./harness";
 
+// The native drop of the Rust core: the test holds the handler and plays the OS drop itself.
+const nativeDrop = vi.hoisted(() => ({
+  handler: undefined as ((event: unknown) => void) | undefined,
+}));
+vi.mock("@/features/docs/native-markdown-drop", () => ({
+  subscribeMarkdownDrop: (handler: (event: unknown) => void) => {
+    nativeDrop.handler = handler;
+    return () => {
+      nativeDrop.handler = undefined;
+    };
+  },
+}));
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
 }));
+
+// `menus.onTagFilter` is the filter callback the screen gave the menus; `editor.props` is what it
+// handed the Docs editor on its last render (the real editor still renders).
+const menus = vi.hoisted(() => ({
+  onTagFilter: null as null | ((filter: { tag: string; docId: string }) => void),
+}));
+const editor = vi.hoisted(() => ({
+  props: null as null | import("@rumik/web-ui").DocsPageEditorProps,
+}));
+vi.mock("@rumik/web-ui", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/web-ui")>();
+  const React = await import("react");
+  return {
+    ...original,
+    DocsPageEditor: React.forwardRef<
+      import("@rumik/web-ui").DescriptionEditorHandle,
+      import("@rumik/web-ui").DocsPageEditorProps
+    >(function SpiedDocsPageEditor(props, ref) {
+      editor.props = props;
+      return React.createElement(original.DocsPageEditor, { ...props, ref });
+    }),
+    useDocsEditorMenus: (options: Parameters<typeof original.useDocsEditorMenus>[0]) => {
+      menus.onTagFilter = options.onTagFilter;
+      return original.useDocsEditorMenus(options);
+    },
+  };
+});
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -20,6 +59,7 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   cache.clear();
+  editor.props = null;
 });
 
 const USER_SCOPE = "user:m1";
@@ -106,7 +146,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
@@ -115,8 +155,11 @@ describe("Docs on the desktop (AC9, AC10)", () => {
   it("swaps the global sidebar for the one Docs Explorer, and offers one Docs entry per team", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
-    expect(await screen.findByRole("button", { name: "ENG Docs" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "OPS Docs" })).toBeInTheDocument();
+    // Each team is a disclosure row in the tree; its Docs entry sits under it.
+    await user.click(await screen.findByRole("button", { name: /Engineering/ }));
+    expect(screen.getByRole("button", { name: "Docs" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Operations/ }));
+    expect(screen.getAllByRole("button", { name: "Docs" })).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Workspace Docs" }));
 
@@ -128,11 +171,14 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
 
-    await user.click(await screen.findByRole("button", { name: "ENG Docs" }));
+    await user.click(await screen.findByRole("button", { name: /Engineering/ }));
+    await user.click(screen.getByRole("button", { name: "Docs" }));
 
     expect(await screen.findByRole("region", { name: "ENG" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "OPS" })).not.toBeInTheDocument();
-    expect(screen.getByText("ENG Docs")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("ENG"),
+    ).toBeInTheDocument();
   });
 
   it("opens a doc in the editor with its live body", async () => {
@@ -152,11 +198,10 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
-    expect(await screen.findByText("Confluence · rev 3")).toBeInTheDocument();
+    expect(await screen.findByTitle("Body revision")).toHaveTextContent("r3");
 
     await user.click(await screen.findByRole("button", { name: /Engineering runbook/ }));
-    expect(await screen.findByText("Confluence · rev 1")).toBeInTheDocument();
-    expect(screen.queryByText("Confluence · rev 3")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTitle("Body revision")).toHaveTextContent("r1"));
   });
 
   it("creates a doc with a live mutation and opens it", async () => {
@@ -165,16 +210,103 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
-    await user.click(await screen.findByRole("button", { name: "New doc in MY DRAFTS" }));
+    await user.click(await screen.findByRole("button", { name: "New doc in PRIVATE" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
+    // No literal "Untitled" title: the server stores an empty title and the editor shows a
+    // placeholder, so there is nothing to delete before typing.
     expect(args).toMatchObject({
       workspaceId: WORKSPACE_ID,
       scopeKey: USER_SCOPE,
-      title: "Untitled",
+      title: "",
+      untitled: true,
     });
+  });
+
+  it("names a new folder in an in-app dialog and creates it with a live mutation", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const prompt = vi.spyOn(window, "prompt");
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: "New folder in WORKSPACE" }));
+    await user.type(await screen.findByRole("textbox", { name: "Folder name" }), "Specs{Enter}");
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docFolders.createDocFolder));
+    expect(args).toMatchObject({ workspaceId: WORKSPACE_ID, scopeKey: "ws", name: "Specs" });
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
+  });
+
+  it("creates a doc with the New doc button and with C on the docs screen", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: /^New doc( C)?$/ }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+
+    await user.keyboard("c");
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    for (const [ref, args] of mutation.mock.calls as unknown as [
+      unknown,
+      Record<string, unknown>,
+    ][]) {
+      expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
+      // The workspace docs create in the member's Drafts, never in a shared section.
+      expect(args).toMatchObject({ scopeKey: USER_SCOPE, untitled: true });
+    }
+  });
+
+  it("imports a .md file picked in the dialog as a private draft with its body", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    const file = new File(["# Imported plan\n\nBody text"], "plan.md", { type: "text/markdown" });
+    await user.upload(await screen.findByLabelText("Choose Markdown files"), file);
+    await user.click(await screen.findByRole("button", { name: "Import 1 to drafts" }));
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDocWithBody));
+    expect(args).toMatchObject({
+      workspaceId: WORKSPACE_ID,
+      scopeKey: USER_SCOPE,
+      title: "Imported plan",
+      content: { type: "doc" },
+    });
+  });
+
+  it("gives the same rows for a file dropped from the file manager as for the picker", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await screen.findByLabelText("Choose Markdown files");
+
+    act(() =>
+      nativeDrop.handler?.({
+        type: "drop",
+        files: [
+          { name: "dropped.md", text: "# Dropped doc\n\nBody" },
+          { name: "bad.md", text: "ok\n\n<div>x</div>\n" },
+        ],
+      }),
+    );
+
+    const ok = await screen.findByRole("listitem", { name: "dropped.md" });
+    expect(within(ok).getByText("Dropped doc")).toBeInTheDocument();
+    const bad = screen.getByRole("listitem", { name: "bad.md" });
+    expect(within(bad).getByText("raw HTML at line 3 (html)")).toBeInTheDocument();
   });
 
   it("shows the Knowledge bank table from the Inbox badge", async () => {
@@ -190,6 +322,44 @@ describe("Docs on the desktop (AC9, AC10)", () => {
   });
 });
 
+describe("images in the desktop doc editor", () => {
+  it("uploads for the open doc with no team while online, and says so offline", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (...args: unknown[]) => {
+      void args;
+      return { uploadUrl: "https://up.test/u", attachmentId: "att-1" };
+    });
+    const view = await renderShell({ store: await seedDocs(), live, mutation });
+    await openOnboarding(user);
+
+    await waitFor(() => expect(editor.props?.images).toBeDefined());
+    expect(editor.props!.images!.unavailable).toBeNull();
+    // The client has no `action` here, so the upload ends after the first step: that step is the
+    // one this test reads, to see which root it names.
+    await editor
+      .props!.images!.upload(new File([new Uint8Array(4)], "a.png", { type: "image/png" }))
+      .catch(() => undefined);
+    const [ref, args] = mutation.mock.calls.find(
+      ([r]) => getFunctionName(r as never) === getFunctionName(api.attachments.generateUploadUrl),
+    ) as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe("attachments:generateUploadUrl");
+    expect(args).toEqual({
+      workspaceId: WORKSPACE_ID,
+      rootKind: "doc",
+      rootId: "d1",
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+      fileName: "a.png",
+    });
+
+    await act(async () => view.setStatus({ state: "offline" }));
+    await waitFor(() =>
+      expect(editor.props!.images!.unavailable).toBe("You're offline. Images need a connection."),
+    );
+  });
+});
+
 describe("the spec doc picker in the desktop peek (AC10)", () => {
   it("offers only the docs the issue's team can read and writes specDocId", async () => {
     const user = userEvent.setup();
@@ -197,17 +367,17 @@ describe("the spec doc picker in the desktop peek (AC10)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    const picker = await within(peek).findByRole("combobox", { name: "Spec doc" });
+    await user.click(await within(peek).findByRole("combobox", { name: /^Spec doc:/ }));
 
-    const options = within(picker)
-      .getAllByRole("option")
-      .map((option) => option.textContent ?? "");
+    const options = (await screen.findAllByRole("option")).map(
+      (option) => option.textContent ?? "",
+    );
     expect(options.some((text) => text.includes("Onboarding"))).toBe(true);
     expect(options.some((text) => text.includes("Engineering runbook"))).toBe(true);
     // A draft of the member is not a spec: the whole team could not read it.
     expect(options.some((text) => text.includes("Private notes"))).toBe(false);
 
-    await user.selectOptions(picker, "d1");
+    await user.click(screen.getByRole("option", { name: /Onboarding/ }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalled());
     const call = (engine.write as unknown as { mock: { calls: [Record<string, unknown>][] } }).mock
@@ -327,6 +497,11 @@ describe("ghost links on the desktop (AC13)", () => {
 
     await user.click(ghost());
 
+    // Nothing is written until the writer confirms the title and the place.
+    expect(await screen.findByText("Create a new doc")).toBeInTheDocument();
+    expect(names(mutation)).not.toContain(getFunctionName(api.docs.createDoc));
+    await user.click(screen.getByRole("button", { name: "Create and link" }));
+
     await waitFor(() => expect(names(mutation)).toContain(getFunctionName(api.bodies.saveBody)));
     const create = mutation.mock.calls.find(
       ([ref]) => getFunctionName(ref as never) === getFunctionName(api.docs.createDoc),
@@ -363,5 +538,313 @@ describe("ghost links on the desktop (AC13)", () => {
 
     expect(mutation).not.toHaveBeenCalled();
     expect(ghost()).toHaveAttribute("data-kind", "ghost");
+  });
+});
+
+describe("tags, people and web links in the desktop editor (AC7, AC8)", () => {
+  const MENTION_HOST = "mention.rumik.invalid";
+  const emptyBody = { type: "doc", content: [{ type: "paragraph" }] };
+  const seedMenus = () =>
+    seedStore({
+      scopes: ["ws", "team:t1", USER_SCOPE],
+      rows: [
+        ...ROWS,
+        row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+        row("members", "m3", "ws", { displayName: "Grace Gone", status: "removed" }),
+        row("members", "m4", "ws", { displayName: "Grace Paused", status: "suspended" }),
+        doc("d1", 1, "ws", "Onboarding", { tags: ["Launch"] }),
+        doc("d2", 2, "team:t1", "Engineering runbook", { tags: ["launch", "infra"] }),
+        doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft", tags: ["mine"] }),
+        doc("d4", 4, "ws", "Retired", { tags: ["retired"], archivedAt: 9 }),
+        // A team the member has not joined: its rows are not in the replica's warm scopes.
+        doc("d5", 5, "team:t2", "Ops secrets", { tags: ["secret"] }),
+      ],
+    });
+
+  it("offers only members the replica lets this viewer mention, and inserts the stable link", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+
+    await user.click(editor);
+    await user.keyboard("@Gra");
+
+    const grace = await screen.findByRole("option", { name: /Grace Hopper/ });
+    const list = grace.closest('[role="listbox"]') as HTMLElement;
+    expect(within(list).queryByRole("option", { name: /Grace (Gone|Paused)/ })).toBeNull();
+    expect(screen.queryByText(/Grace Gone|Grace Paused/)).not.toBeInTheDocument();
+    expect(list.textContent).not.toMatch(/@[\w.]+\.(com|dev)/);
+
+    await user.click(grace);
+    const link = await waitFor(() => {
+      const found = editor.querySelector(`a[href*="${MENTION_HOST}"]`);
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    // The stored text is neutral; the name is painted at view time (c1c546f).
+    expect(link.textContent).toBe("@member");
+    expect(link.getAttribute("href")).toContain("/v1/member/m2");
+  });
+
+  it("suggests tags only from docs the viewer can read, not archived or unjoined ones", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+    await user.click(editor);
+
+    await user.keyboard("#");
+    await user.keyboard("l");
+    const launch = await screen.findByRole("option", { name: /#launch/i });
+    const list = launch.closest('[role="listbox"]') as HTMLElement;
+    expect(list.textContent).not.toMatch(/secret|retired/i);
+    expect(within(list).queryByRole("option", { name: /#mine/ })).not.toBeInTheDocument();
+
+    // A tag only an unjoined team or an archived doc carries is just a new value.
+    await user.keyboard("{Backspace}se");
+    const secret = await screen.findByRole("option", { name: /New tag “se”/ });
+    expect(secret.closest('[role="listbox"]')!.textContent).not.toMatch(/#secret/);
+  });
+
+  it("names the external URL action Web link and keeps Link to document apart", async () => {
+    const user = userEvent.setup();
+    cache.set(bodyKey("d1"), { rev: 3, content: emptyBody });
+    await renderShell({ store: await seedMenus(), live });
+    const editor = await openOnboarding(user);
+    await user.click(editor);
+
+    await user.keyboard("/link");
+
+    const web = await screen.findByRole("option", { name: /Web link/ });
+    expect(screen.getByRole("option", { name: /Link to document/ })).toBeInTheDocument();
+    await user.click(web);
+    const address = await screen.findByLabelText("Address");
+    await user.type(address, "javascript:alert(1){Enter}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Only http, https and mailto/);
+    await user.clear(address);
+    await user.type(address, "example.com");
+    await user.type(screen.getByLabelText("Text"), "Example{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const link = editor.querySelector('a[href="https://example.com"]');
+    expect(link?.textContent).toBe("Example");
+  });
+
+  it("filters the Knowledge bank by a clicked tag over readable docs only, then clears", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedMenus(), live });
+    await openOnboarding(user);
+
+    act(() => menus.onTagFilter?.({ tag: "launch", docId: "d1" }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #launch");
+    expect(within(table).getByText("Onboarding")).toBeInTheDocument();
+    expect(within(table).getByText("Engineering runbook")).toBeInTheDocument();
+    expect(within(table).queryByText("Private notes")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Retired")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Ops secrets")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(within(await screen.findByRole("table")).getByText("Private notes")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("solo block moves and editor wiring on the desktop", () => {
+  const planner = () => editor.props!.blockMovePlanner!;
+  const refusal = (reason: string) => ({ enabled: false, reason });
+
+  it("opens for a solo, online writer of the live doc", async () => {
+    const user = userEvent.setup();
+    cache.set(docKeyOf("d1"), {
+      id: "d1",
+      key: "DOC-1",
+      title: "Onboarding",
+      status: "published",
+      scopeKey: "ws",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "write",
+    });
+    await renderShell({ store: await seedDocs(), live });
+    await openOnboarding(user);
+
+    await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+  });
+
+  it("stays closed while the server reports a live session", async () => {
+    const user = userEvent.setup();
+    cache.set(docKeyOf("d1"), {
+      id: "d1",
+      key: "DOC-1",
+      title: "Onboarding",
+      status: "published",
+      scopeKey: "ws",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "write",
+      otSession: { epoch: 3 },
+    });
+    await renderShell({ store: await seedDocs(), live });
+    await openOnboarding(user);
+
+    // Give the collab layer time to open a gate it must not open.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(planner().availability().enabled).toBe(false);
+  });
+
+  it("stays closed for a reader", async () => {
+    const user = userEvent.setup();
+    cache.set(docKeyOf("d1"), {
+      id: "d1",
+      key: "DOC-1",
+      title: "Onboarding",
+      status: "published",
+      scopeKey: "ws",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "view",
+    });
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
+    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await screen.findByRole("textbox", { name: "Doc body" });
+
+    await waitFor(() => expect(editor.props?.blockMovePlanner).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(planner().availability()).toEqual(refusal("read-only"));
+  });
+
+  it("closes when the connection drops, without waiting for a new render", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell({ store: await seedDocs(), live });
+    await openOnboarding(user);
+    await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+    await act(async () => view.setStatus({ state: "offline" }));
+
+    await waitFor(() => expect(planner().availability().enabled).toBe(false));
+  });
+
+  describe("with only the Convex socket dropping", () => {
+    const writableDoc = () =>
+      cache.set(docKeyOf("d1"), {
+        id: "d1",
+        key: "DOC-1",
+        title: "Onboarding",
+        status: "published",
+        scopeKey: "ws",
+        ownerMemberId: "m1",
+        tags: [],
+        access: "write",
+      });
+    /** Heartbeats the test answers one by one, as a server that replies when told to. */
+    const slowHeartbeats = () => {
+      const pending: Array<() => void> = [];
+      const mutation = vi.fn(async (ref: unknown) =>
+        getFunctionName(ref as never) === "docsPresence:heartbeat"
+          ? new Promise((resolve) => pending.push(() => resolve({ sessionToken: "tok" })))
+          : {},
+      );
+      return {
+        mutation: mutation as unknown as (...args: unknown[]) => Promise<unknown>,
+        beats: () =>
+          mutation.mock.calls.filter(
+            ([ref]) => getFunctionName(ref as never) === "docsPresence:heartbeat",
+          ).length,
+        answer: () => act(async () => pending.shift()?.()),
+      };
+    };
+
+    it("refuses at once when the socket drops while the replica status and the browser stay online", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const view = await renderShell({ store: await seedDocs(), live });
+      await openOnboarding(user);
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+
+      expect(navigator.onLine).toBe(true);
+      expect(planner().availability().enabled).toBe(false);
+    });
+
+    it("refuses the cached session answer after a reconnect, until a heartbeat on the new connection resolves", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const beats = slowHeartbeats();
+      const view = await renderShell({ store: await seedDocs(), live, mutation: beats.mutation });
+      await openOnboarding(user);
+      expect(planner().availability().enabled).toBe(false); // nothing confirmed this connection yet
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+      await view.reconnectSocket();
+
+      // The live query still holds "no session" from before the drop: it is not trusted yet.
+      expect(beats.beats()).toBe(2);
+      expect(planner().availability().enabled).toBe(false);
+
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+    });
+
+    it("stays closed after a reconnect that refreshed the doc to a live session", async () => {
+      const user = userEvent.setup();
+      writableDoc();
+      const beats = slowHeartbeats();
+      const view = await renderShell({ store: await seedDocs(), live, mutation: beats.mutation });
+      await openOnboarding(user);
+      await beats.answer();
+      await waitFor(() => expect(planner().availability()).toEqual({ enabled: true }));
+
+      await view.dropSocket();
+      // Someone else went live while this tab was cut off; the first transition says so.
+      cache.set(docKeyOf("d1"), {
+        ...(cache.get(docKeyOf("d1")) as object),
+        otSession: { epoch: 5 },
+      });
+      await view.reconnectSocket();
+      await view.notifyQueries();
+      await beats.answer();
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(planner().availability().enabled).toBe(false);
+    });
+  });
+});
+
+describe("tag filter over unopened docs on the desktop (AC7)", () => {
+  it("matches a tag written only in the text of readable docs that were never opened", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", USER_SCOPE],
+      rows: [
+        ...ROWS,
+        row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+        // `inlineTags` is what the server projected from each saved body (5f52606).
+        doc("d1", 1, "ws", "Onboarding"),
+        doc("d2", 2, "team:t1", "Launch plan", { inlineTags: ["Roadmap"] }),
+        doc("d3", 3, "ws", "Retired plan", { inlineTags: ["roadmap"], archivedAt: 9 }),
+        doc("d4", 4, "ws", "Unrelated", { inlineTags: ["other"] }),
+        // A team the member has not joined: its rows are not in the replica's warm scopes.
+        doc("d5", 5, "team:t2", "Ops roadmap", { inlineTags: ["roadmap"] }),
+      ],
+    });
+    await renderShell({ store, live });
+    await openOnboarding(user);
+
+    // The click the editor makes on `#roadmap`, as the screen's menus hand it to the view.
+    act(() => editor.props!.menus.onTagClick("roadmap", { tag: "roadmap", from: 1, to: 9 }));
+
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Docs tagged #roadmap");
+    expect(within(table).getByText("Onboarding")).toBeInTheDocument();
+    expect(within(table).getByText("Launch plan")).toBeInTheDocument();
+    for (const hidden of ["Retired plan", "Unrelated", "Ops roadmap"]) {
+      expect(within(table).queryByText(hidden)).not.toBeInTheDocument();
+    }
   });
 });

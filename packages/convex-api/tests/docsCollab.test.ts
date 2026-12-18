@@ -1120,6 +1120,42 @@ describe("review hardening of the docs bank backend", () => {
     ).toMatchObject({ code: "CONFLICT", reason: "OT_INACTIVE" });
   });
 
+  it("neutralizes a typed mention name when a move flushes the live session", async () => {
+    const x = await setup();
+    const docId = await x.create(x.bob, x.scopeA, "one");
+    const { otEpoch } = await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const node = Node.fromJSON(editorSchema, doc("one"));
+    const tr = new Transform(node);
+    tr.insert(
+      node.content.size,
+      editorSchema.nodes.paragraph.create(
+        null,
+        editorSchema.text("@Secret Name", [
+          editorSchema.marks.link.create({
+            href: "https://mention.rumik.invalid/v1/member/m_secret",
+          }),
+        ]),
+      ),
+    );
+    await x.bob.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "b",
+      steps: stepsOf(tr),
+    });
+    await x.bob.mutation(api.docs.moveDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      toScopeKey: `team:${x.s.teamB}`,
+    });
+    const stored = JSON.stringify((await x.body(x.bob, docId))?.content);
+    expect(stored).not.toContain("Secret Name");
+    expect(stored).toContain("m_secret");
+  });
+
   it("keeps a solo move working: no session, nothing to flush", async () => {
     const x = await setup();
     const docId = await x.create(x.bob, x.scopeA, "one");

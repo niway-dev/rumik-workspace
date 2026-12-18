@@ -3,9 +3,11 @@ mod auth_session;
 mod bindings;
 mod deep_link;
 mod error;
+mod markdown_drop;
 #[cfg(target_os = "macos")]
 mod menu;
 mod mirror;
+mod oauth_loopback;
 mod replica;
 mod settings;
 mod tray;
@@ -48,6 +50,15 @@ pub fn run() {
 
             app.manage(replica::Replicas::default());
             app.manage(deep_link::DeepLinkInbox::default());
+            app.manage(oauth_loopback::LoopbackListeners::default());
+            // Debug builds keep sessions in a user-only file: a macOS keychain item is bound to the
+            // signature of the binary that wrote it, so each unsigned dev rebuild asked for the
+            // login password. Release builds use the OS keychain.
+            #[cfg(debug_assertions)]
+            app.manage(auth_session::AuthSessionStore::dev_file(
+                app.path().app_data_dir()?.join("auth-sessions.dev.json"),
+            ));
+            #[cfg(not(debug_assertions))]
             app.manage(auth_session::AuthSessionStore::os_keyring());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
             app.manage(mirror::MirrorStore::load(config_dir.join("mirror.json")));
@@ -85,11 +96,13 @@ pub fn run() {
         })
         // Closing the window hides it: the tray stays alive, which is what makes
         // this a background-capable desktop app. Quit lives in the tray menu.
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building the tauri application");

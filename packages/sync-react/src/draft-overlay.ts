@@ -30,6 +30,8 @@ export type IssueLike = {
   projectId?: string;
   /** The doc that specifies the issue (`docs` row id), if any. */
   specDocId?: string;
+  /** The issue this one is a sub-issue of (`issues` logical id), if any. */
+  parentIssueId?: string;
   estimate?: number;
   startDate?: string;
   dueDate?: string;
@@ -53,14 +55,22 @@ export type DraftOp = {
   patch: unknown;
 };
 
+/** The slice of a `projects` row the board reads: its name. The row has no colour of its own. */
+export type ProjectRow = { id: string; name: string };
+
 export type BoardInput = {
   teamId: string;
   /** `listTeams().defaultStatusId`: where a draft with no (or an unknown) status lands. */
   defaultStatusId: string | null;
   statuses: StatusRow[];
+  /**
+   * The live issues on the board. A parent name and a sub-issue count are read from these rows
+   * too: a parent that is not among them is unreadable, so its name is omitted.
+   */
   issues: IssueLike[];
   labels: LabelRow[];
   members: MemberRow[];
+  projects: ProjectRow[];
   ops: DraftOp[];
 };
 
@@ -90,6 +100,12 @@ export type BoardItem = {
   labelIds: string[];
   assigneeMemberId: string | null;
   projectId: string | null;
+  /** The project chip: its name and glyph colour. `null` without a project, or one not readable here. */
+  project: { name: string; color: string } | null;
+  /** The parent issue's title, shown as `› Parent`. `null` without a parent, or one not readable here. */
+  parentName: string | null;
+  /** Done and total sub-issues (a sub-issue is done when its status is in the completed category). */
+  subIssues: { done: number; total: number } | null;
   dueDate: string | null;
   createdAt?: number;
   updatedAt?: number;
@@ -178,10 +194,34 @@ function toItem(
     dueDate: fields.dueDate ?? null,
     ...(fields.createdAt === undefined ? {} : { createdAt: fields.createdAt }),
     ...(fields.updatedAt === undefined ? {} : { updatedAt: fields.updatedAt }),
+    project: null,
+    parentName: null,
+    subIssues: null,
     draft: flags.draft,
     edited: flags.edited,
     clickable: !flags.draft,
   };
+}
+
+const PROJECT_COLOURS = [
+  "#6C8EEF",
+  "#E0AE5B",
+  "#3FB984",
+  "#D4825A",
+  "#B58BE8",
+  "#5BC0DE",
+  "#E07A8A",
+  "#9BC53D",
+];
+
+/**
+ * The glyph colour of a project. The `projects` row has no colour field, so the colour is a stable
+ * function of the project id: the same project gets the same colour on every device.
+ */
+export function projectColourOf(projectId: string): string {
+  let hash = 0;
+  for (const char of projectId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return PROJECT_COLOURS[hash % PROJECT_COLOURS.length]!;
 }
 
 const bySortKey = (a: { sortKey: string; id: string }, b: { sortKey: string; id: string }) =>
@@ -226,7 +266,7 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
     );
   }
 
-  const live = input.issues.map((issue) => {
+  const overlay = input.issues.map((issue) => {
     const touched = ops.some((op) => op.opType === "update" && op.targetId === issue.id);
     const patch = touched
       ? mergeOps(
@@ -235,14 +275,16 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
         )
       : {};
     const has = (key: string) => Object.keys(patch).includes(key);
-    return toItem(
+    const item = toItem(
       input,
       statusById,
       fallback,
       {
         id: issue.id,
         issueKey: issue.key,
-        sortKey: issue.sortKey,
+        // A drafted reorder carries a `sortKey`; without this the card would change column but keep its old slot.
+        sortKey:
+          has("sortKey") && typeof patch.sortKey === "string" ? patch.sortKey : issue.sortKey,
         unsynced: issue.unsynced === true && issue.key === null,
       },
       {
@@ -262,6 +304,36 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
       },
       { draft: false, edited: touched },
     );
+    const parentIssueId = has("parentIssueId")
+      ? (patch.parentIssueId as string | undefined)
+      : issue.parentIssueId;
+    return { item, parentIssueId: parentIssueId ?? null };
+  });
+  // The relations are read from the overlaid rows, so a drafted status or parent shows at once.
+  const byId = new Map(overlay.map((entry) => [entry.item.id, entry.item]));
+  const projectNames = new Map((input.projects ?? []).map((row) => [row.id, row.name]));
+  const progress = new Map<string, { done: number; total: number }>();
+  for (const { item, parentIssueId } of overlay) {
+    if (parentIssueId === null || parentIssueId === item.id) continue;
+    const count = progress.get(parentIssueId) ?? { done: 0, total: 0 };
+    count.total += 1;
+    if (item.statusCategory === "completed") count.done += 1;
+    progress.set(parentIssueId, count);
+  }
+  const live = overlay.map(({ item, parentIssueId }) => {
+    const projectName = item.projectId === null ? undefined : projectNames.get(item.projectId);
+    const parent =
+      parentIssueId === null || parentIssueId === item.id ? undefined : byId.get(parentIssueId);
+    const subIssues = progress.get(item.id);
+    return {
+      ...item,
+      project:
+        item.projectId === null || projectName === undefined
+          ? null
+          : { name: projectName, color: projectColourOf(item.projectId) },
+      parentName: parent === undefined ? null : parent.title,
+      subIssues: subIssues ?? null,
+    };
   });
   live.sort(bySortKey);
 

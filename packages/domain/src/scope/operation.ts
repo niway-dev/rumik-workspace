@@ -4,7 +4,7 @@ import { scopeKeySchema } from "./scope-key";
 import { actorSchema } from "./actor";
 
 export const OPERATION_KINDS = ["create", "update", "archive", "exit", "enter", "pointer"] as const;
-export const OPERATION_SOURCES = ["app", "cli", "mcp", "file", "system"] as const;
+export const OPERATION_SOURCES = ["app", "cli", "mcp", "file", "system", "integration"] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 export type OperationSource = (typeof OPERATION_SOURCES)[number];
 

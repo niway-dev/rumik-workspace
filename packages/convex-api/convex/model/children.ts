@@ -1,9 +1,11 @@
-import { newLogicalId, type Actor, type ScopeKey } from "@rumik/domain/scope";
+import { newLogicalId, type Actor, type OperationSource, type ScopeKey } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWrite, requireWrite } from "../lib/policy";
-import { recordDocRevision, rebuildDocLinks } from "./docBodies";
+import { claimAttachments, orphanUnreferenced } from "./attachments";
+import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
 
 /** A body is refused above 512 KiB of UTF-8 JSON; the later file-storage tier takes larger ones. */
@@ -151,8 +153,8 @@ async function findChildReplay(
 }
 
 /**
- * One `pointer` operation of a child, in the root's scope. The two calls spell their `rootKind` as
- * a literal because the `rootRev` static test reads it from the source.
+ * One `pointer` operation of a child, in the root's scope. The calls spell their `rootKind` as a
+ * literal because the `rootRev` static test reads it from the source.
  */
 async function appendPointer(
   ctx: BodyWriteCtx,
@@ -163,9 +165,26 @@ async function appendPointer(
     entityKind: "body" | "comment";
     entityId: string;
     patch: { child: "body" | "comments" };
+    /** An issue create writes its body for a publish or an agent: the pointer keeps the create's source and delegator. */
+    envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
   },
 ): Promise<{ seq: number }> {
   const scopeKey = root.scopeKey as ScopeKey;
+  if (rootKind === "issue" && fields.envelope !== undefined) {
+    return await ctx.sys.appendOperation({
+      operationId: fields.operationId,
+      kind: "pointer",
+      scopeKey,
+      rootKind: "issue",
+      rootId: root.id,
+      rootRev: root.rev,
+      entityKind: fields.entityKind,
+      entityId: fields.entityId,
+      patch: fields.patch,
+      source: fields.envelope.source,
+      onBehalfOf: fields.envelope.onBehalfOf,
+    });
+  }
   if (rootKind === "doc") {
     return await ctx.sys.appendOperation({
       operationId: fields.operationId,
@@ -223,7 +242,7 @@ export async function getBody(
  * The document as the JSON text that is stored. A Convex document nests at most 16 levels, which
  * three nested lists exceed, so the body is kept as text; the size limit counts those same bytes.
  */
-function serializeContent(content: unknown): string {
+export function serializeContent(content: unknown): string {
   if (
     typeof content !== "object" ||
     content === null ||
@@ -243,6 +262,35 @@ function serializeContent(content: unknown): string {
     throw appError("VALIDATION", "The description is larger than 512 KB", { field: "content" });
   }
   return json;
+}
+
+/** A draft's description rides a changeset op on the `user:` feed, so it is capped far lower. */
+export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
+
+/**
+ * A description given as JSON text (`createIssue.descriptionJson`, a changeset `create` patch):
+ * at most `maxBytes` of UTF-8, a ProseMirror document, at most `MAX_BODY_BYTES` once stored.
+ * Returns the text to store. Anything else is `VALIDATION`, so nothing is written.
+ */
+export function parseDescriptionJson(
+  text: string,
+  field: string,
+  maxBytes: number = MAX_BODY_BYTES,
+): string {
+  if (new TextEncoder().encode(text).length > maxBytes) {
+    throw appError("VALIDATION", `${field} is larger than ${maxBytes / 1024} KB`, { field });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw appError("VALIDATION", `${field} must be JSON text`, { field });
+  }
+  try {
+    return serializeContent(parsed);
+  } catch {
+    throw appError("VALIDATION", `${field} must be a ProseMirror document`, { field });
+  }
 }
 
 export async function saveBody(
@@ -265,7 +313,8 @@ export async function saveBody(
   await requireRootWrite(ctx, access, input.rootKind, root);
   requireLiveRoot(input.rootKind, root);
   requireLogicalId(input.operationId, "operationId");
-  const contentJson = serializeContent(input.content);
+  const normalizedContent = neutralizeMentionLabels(input.content);
+  const contentJson = serializeContent(normalizedContent);
   if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
     throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
   }
@@ -287,6 +336,8 @@ export async function saveBody(
     throw appError("CONFLICT", "The description changed", { currentRev });
   }
 
+  // Claim before committing: a refused image leaves the body and the attachment rows untouched.
+  const referenced = await claimAttachments(ctx, access, input, input.content);
   const { rev } = await commitBody(
     ctx,
     { workspaceId: access.workspaceId, actor: access.actor },
@@ -296,9 +347,14 @@ export async function saveBody(
       operationId: input.operationId,
       existing,
       contentJson,
-      content: input.content,
+      content: normalizedContent,
       source: access.actor.kind === "agent" ? "agent" : "save",
     },
+  );
+  await orphanUnreferenced(
+    ctx,
+    { workspaceId: access.workspaceId, rootKind: input.rootKind, rootId: input.rootId },
+    referenced,
   );
   return { rev };
 }
@@ -320,10 +376,18 @@ export async function commitBody(
     contentJson: string;
     content: unknown;
     source: "save" | "agent" | "ot_snapshot";
+    /** See `appendPointer`; set by `applyIssueCreate` only. */
+    envelope?: { source: OperationSource; onBehalfOf: Actor | undefined };
     /** Default true; the OT materialization skips a revision while people are still typing. */
     recordRevision?: boolean;
     /** Default true; skipped when the caller has no policy db to resolve link targets safely. */
     rebuildLinks?: boolean;
+    /**
+     * Default true. A caller that goes on to write the doc row from a copy it loaded earlier (a
+     * move or a publish) turns it off, because the projection bumps the row's `rev`; those
+     * writers project the tags themselves in the row they write.
+     */
+    projectInlineTags?: boolean;
   },
 ): Promise<{ rev: number }> {
   const { existing, contentJson } = input;
@@ -333,6 +397,7 @@ export async function commitBody(
     entityKind: "body",
     entityId: root.id,
     patch: { child: "body" },
+    ...(input.envelope === undefined ? {} : { envelope: input.envelope }),
   });
   const now = Date.now();
   if (existing === null) {
@@ -369,8 +434,44 @@ export async function commitBody(
     if (input.rebuildLinks !== false) {
       await rebuildDocLinks(ctx, who, root as Doc<"docs">, input.content);
     }
+    if (input.projectInlineTags !== false) {
+      await projectInlineTags(ctx, root as Doc<"docs">, input);
+    }
   }
   return { rev };
+}
+
+/**
+ * Keeps `docs.inlineTags` in step with the body just saved, in the same mutation. The row is
+ * written (and the change put on the doc's own scope feed as an `update`, so a replica that never
+ * opens the doc learns it) only when the tags changed: every patch wakes every open `getDoc`. A
+ * change bumps `rev` and `updatedAt` like any other root update; an unchanged projection writes
+ * nothing.
+ * Readers of the row are exactly the readers of the body, and a grantee team's shell has no such
+ * field. The manual `tags` are not touched.
+ */
+async function projectInlineTags(
+  ctx: BodyWriteCtx,
+  doc: Doc<"docs">,
+  input: { operationId: string; content: unknown },
+): Promise<void> {
+  const inlineTags = nextInlineTags(doc.inlineTags, input.content);
+  if (inlineTags === null) return;
+  const rev = doc.rev + 1;
+  // `updatedAt` rides the operation's `createdAt` into a replica (the apply rule for a root update),
+  // so the row and the operation are stamped in this one mutation, where `Date.now()` is one value.
+  await ctx.db.patch(doc._id, { inlineTags, rev, updatedAt: Date.now() });
+  await ctx.sys.appendOperation({
+    operationId: `${input.operationId}:inline-tags`,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: { inlineTags },
+  });
 }
 
 function toCommentView(row: Doc<"comments">): CommentView {

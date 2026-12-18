@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
-import { warmTeamsOf } from "@/features/issues/replica-view";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import type { DesktopLocation } from "./desktop-location";
 import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
@@ -24,13 +23,7 @@ import {
   type TabsAction,
   type TabsState,
 } from "./tabs-reducer";
-import {
-  createTabId,
-  loadTabs,
-  saveTabs,
-  tabsStorageKey,
-  type DesktopProfile,
-} from "./tabs-storage";
+import { loadTabs, saveTabs, tabsStorageKey, type DesktopProfile } from "./tabs-storage";
 
 /** Where a tab's scrollable list or board was last scrolled. In memory only, never persisted. */
 export type ScrollPosition = { top: number; left: number };
@@ -51,7 +44,7 @@ export type PendingLeave = {
 };
 
 export type DesktopTabsApi = {
-  /** `null` until a team is known to seed the first tab with. */
+  /** `null` until the replica has answered and the first tab is opened. */
   state: TabsState | null;
   active: { tab: TabEntry; location: DesktopLocation } | null;
   /**
@@ -172,10 +165,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const views = useReplicaRows("views");
   const docs = useReplicaRows("docs");
 
-  const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
-  const firstWarmTeam = warmTeams[0]?.id ?? null;
-  // Opening waits for the access state, as the single-view shell did: a stored team is only
-  // honoured while it is warm, and that is not known before the scopes are.
+  // Opening waits for the replica to answer, so the first frame already has its tab titles.
   const known = scopes !== undefined && teams !== undefined;
 
   const [state, setState] = useState<TabsState | null>(null);
@@ -183,16 +173,13 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   // resumes later is applied to what is on screen then, not to a stale render.
   const latest = useRef<TabsState | null>(null);
 
-  // Saved tabs open as they are; with none saved, the first tab is seeded from the legacy last
-  // team or the first warm team, and waits for one when there is none yet.
+  // Saved tabs open as they are; with none saved, the first tab is Home, which needs no team.
   useEffect(() => {
     if (latest.current !== null || !known) return;
-    const warmIds = new Set(warmTeams.map((team) => team.id));
-    const loaded = loadTabs(profile, firstWarmTeam, createTabId, (teamId) => warmIds.has(teamId));
-    if (loaded === null) return;
+    const loaded = loadTabs(profile);
     latest.current = loaded;
     setState(loaded);
-  }, [profile, known, warmTeams, firstWarmTeam]);
+  }, [profile, known]);
 
   const commit = useCallback(
     (action: TabsAction) => {

@@ -121,6 +121,9 @@ function allowDraftWrite(
   return true;
 }
 
+const isUploader = (a: Access, uploadedBy: Actor): boolean =>
+  uploadedBy.kind === a.actor.kind && uploadedBy.id === a.actor.id;
+
 const isUserScope = (scope: string): boolean => parseOrNull(scope)?.kind === "user";
 
 /** `scoped` write rule for a table only a member writes (`reason: "agent"` for an agent). */
@@ -403,23 +406,108 @@ export const policy: Policy = {
         "No write access to the source scope",
       ),
   },
+  // An image of an issue or a doc body. A `pending` row (uploaded, not yet named by a saved body)
+  // is its uploader's alone; an `attached` or `orphaned` row follows its root: an issue like a
+  // child, a doc through the doc rules (scope, grants, `user:` owner). It is not mode `child`
+  // because a pending row may name an issue the modal has not created yet, and `child` denies every
+  // row whose root is missing. A doc root must exist: a doc is created before its first image.
+  attachments: {
+    mode: "asyncRule",
+    read: async (a, row, rawDb) => {
+      if (row.state === "pending") return isUploader(a, row.uploadedBy);
+      const root = await loadChildRoot(rawDb, row);
+      if (root === null || root.workspaceId !== a.workspaceId) return false;
+      if (row.rootKind === "doc") return await docReadable(rawDb, a, root as Doc<"docs">);
+      return canRead(a, root.scopeKey);
+    },
+    insert: async (a, row, rawDb) => {
+      allow(
+        row.state === "pending" && isUploader(a, row.uploadedBy),
+        "An upload starts pending and belongs to its uploader",
+      );
+      // The model checked the team when the issue does not exist yet; an existing root decides here.
+      const root = await loadChildRoot(rawDb, row);
+      if (row.rootKind === "doc") {
+        if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+        return await docWritable(rawDb, a, root as Doc<"docs">);
+      }
+      if (root !== null) await requireWrite(a, root);
+      return true;
+    },
+    modify: async (a, row, rawDb) => {
+      const root = await loadChildRoot(rawDb, row);
+      if (row.state === "pending") {
+        allow(isUploader(a, row.uploadedBy), "Only the uploader may change a pending upload");
+        if (row.rootKind === "doc") {
+          if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+          return await docWritable(rawDb, a, root as Doc<"docs">);
+        }
+        if (root !== null) await requireWrite(a, root);
+        return true;
+      }
+      if (root === null) throw appError("FORBIDDEN", "The root of this row is not available");
+      if (row.rootKind === "doc") return await docWritable(rawDb, a, root as Doc<"docs">);
+      return await requireWrite(a, root);
+    },
+  },
   docRevisions: { mode: "child", rootTables: ["docs"] },
   docRevisionBodies: { mode: "child", rootTables: ["docs"] },
   docLinks: { mode: "child", rootTables: ["docs"] },
+  // Synced in `ws`, but never written through `ctx.db`: a member patching their own row could claim
+  // another person's GitHub login. The Layer 9b.2 OAuth confirmation and disconnect write it with
+  // the raw database, after verifying the GitHub identity (`ctx.sys.db` opens serverOnly tables only).
   externalIdentities: {
     mode: "rule",
     read: () => true,
+    insert: () => allow(false, "External identities are created by verified OAuth only"),
+    modify: () => allow(false, "External identities are managed through OAuth disconnect only"),
+  },
+  // ---- GitHub integration (Layer 9b): unsynced tables, read live on the Settings screens.
+  githubInstallations: {
+    mode: "rule",
+    read: () => true,
+    insert: (a) => allow(a.actor.kind === "member" && a.isOwner, "Owner role required"),
+    modify: (a) => allow(a.actor.kind === "member" && a.isOwner, "Owner role required"),
+  },
+  repoLinks: {
+    mode: "rule",
+    read: (a, row) => canRead(a, `team:${row.teamId}`),
     insert: (a, row) =>
       allow(
-        a.actor.kind === "member" && row.memberId === a.member.id,
-        "Not your external identity",
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
       ),
     modify: (a, row) =>
       allow(
-        a.actor.kind === "member" && row.memberId === a.member.id,
-        "Not your external identity",
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
       ),
   },
+  automationRules: {
+    mode: "rule",
+    read: (a, row) => canRead(a, `team:${row.teamId}`),
+    insert: (a, row) =>
+      allow(
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
+      ),
+    modify: (a, row) =>
+      allow(
+        a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(row.teamId)),
+        "Team lead or admin required",
+      ),
+  },
+  // A child of an issue, like `bodies` and `comments`: it reads and writes with its root.
+  pullRequestLinks: { mode: "child", rootTables: ["issues"] },
+  githubAppConfig: { mode: "serverOnly" },
+  githubOAuthStates: { mode: "serverOnly" },
+  githubInstallationTokens: { mode: "serverOnly" },
+  installationRepos: { mode: "serverOnly" },
+  pullRequestSyncCursors: { mode: "serverOnly" },
+  ruleEvaluationState: { mode: "serverOnly" },
+  externalEvents: { mode: "serverOnly" },
+  webhookDeliveryCursors: { mode: "serverOnly" },
+  webhookRedeliveries: { mode: "serverOnly" },
   issueCounters: { mode: "serverOnly" },
   docCounters: { mode: "serverOnly" },
   scopeSequences: { mode: "serverOnly" },
@@ -429,12 +517,14 @@ export const policy: Policy = {
   operations: { mode: "serverOnly" },
   agentKeys: { mode: "serverOnly" },
   rateLimits: { mode: "serverOnly" },
+  workspaceQuotas: { mode: "serverOnly" },
+  workspaceStorage: { mode: "serverOnly" },
 };
 
 type ChildRow = { workspaceId: string; rootKind: "issue" | "doc"; rootId: string };
 
 /** The root of a child row, through the raw db (the wrapped one would hide an unreadable root). */
-async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
+export async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
   if (row.rootKind === "doc") {
     return await rawDb
       .query("docs")

@@ -6,8 +6,9 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { XIcon } from "lucide-react";
 import * as React from "react";
 
-import { colors } from "@/lib/tokens.stylex";
+import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
+import { overlayMotion } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
 
 const styles = stylex.create({
@@ -26,13 +27,8 @@ const styles = stylex.create({
     fontSize: "0.875rem",
     gap: "1rem",
     lineHeight: "1.25rem",
-    opacity: 1,
     outline: "none",
     position: "fixed",
-    transform: "none",
-    transitionDuration: "200ms",
-    transitionProperty: "transform, opacity",
-    transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
     zIndex: 50,
   },
   description: {
@@ -59,16 +55,12 @@ const styles = stylex.create({
     backdropFilter: "blur(4px)",
     backgroundColor: "color-mix(in oklab, black 10%, transparent)",
     inset: 0,
-    opacity: 1,
     position: "fixed",
-    transitionDuration: "150ms",
-    transitionProperty: "opacity",
     zIndex: 50,
   },
-  overlayHidden: {
-    opacity: 0,
-  },
   sideBottom: {
+    borderTopLeftRadius: radius["2xl"],
+    borderTopRightRadius: radius["2xl"],
     borderTopColor: colors.border,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
@@ -77,11 +69,9 @@ const styles = stylex.create({
     left: 0,
     right: 0,
   },
-  sideBottomHidden: {
-    opacity: 0,
-    transform: "translateY(2.5rem)",
-  },
   sideLeft: {
+    borderBottomRightRadius: radius["2xl"],
+    borderTopRightRadius: radius["2xl"],
     borderRightColor: colors.border,
     borderRightStyle: "solid",
     borderRightWidth: "1px",
@@ -95,11 +85,9 @@ const styles = stylex.create({
     top: 0,
     width: "75%",
   },
-  sideLeftHidden: {
-    opacity: 0,
-    transform: "translateX(-2.5rem)",
-  },
   sideRight: {
+    borderBottomLeftRadius: radius["2xl"],
+    borderTopLeftRadius: radius["2xl"],
     borderLeftColor: colors.border,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
@@ -113,11 +101,9 @@ const styles = stylex.create({
     top: 0,
     width: "75%",
   },
-  sideRightHidden: {
-    opacity: 0,
-    transform: "translateX(2.5rem)",
-  },
   sideTop: {
+    borderBottomLeftRadius: radius["2xl"],
+    borderBottomRightRadius: radius["2xl"],
     borderBottomColor: colors.border,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
@@ -125,10 +111,6 @@ const styles = stylex.create({
     left: 0,
     right: 0,
     top: 0,
-  },
-  sideTopHidden: {
-    opacity: 0,
-    transform: "translateY(-2.5rem)",
   },
   srOnly: {
     borderWidth: 0,
@@ -157,13 +139,6 @@ const sideStyles: Record<SheetSide, StyleXStyles> = {
   left: styles.sideLeft,
   right: styles.sideRight,
   top: styles.sideTop,
-};
-
-const sideHiddenStyles: Record<SheetSide, StyleXStyles> = {
-  bottom: styles.sideBottomHidden,
-  left: styles.sideLeftHidden,
-  right: styles.sideRightHidden,
-  top: styles.sideTopHidden,
 };
 
 type SheetProps = SheetPrimitive.Root.Props;
@@ -199,8 +174,7 @@ const SheetOverlay = ({ className, style, ...props }: SheetOverlayProps) => (
     className={(state) =>
       stylex.props(
         styles.overlay,
-        (state.transitionStatus === "starting" || state.transitionStatus === "ending") &&
-          styles.overlayHidden,
+        ...overlayMotion("backdrop", state.transitionStatus),
         customClassName(className),
         style,
       ).className
@@ -233,8 +207,7 @@ const SheetContent = ({
         stylex.props(
           styles.content,
           sideStyles[side],
-          (state.transitionStatus === "starting" || state.transitionStatus === "ending") &&
-            sideHiddenStyles[side],
+          ...overlayMotion(`sheet-${side}`, state.transitionStatus),
           customClassName(className),
           style,
         ).className

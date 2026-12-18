@@ -31,6 +31,7 @@ const options = (api: DocCollabApi, over: Partial<Parameters<typeof useDocCollab
   port,
   enabled: true,
   otSessionEpoch: undefined,
+  otSessionKnown: true,
   onDiverged: vi.fn(),
   onFailure: vi.fn(),
   ...over,
@@ -122,5 +123,348 @@ describe("useDocCollab", () => {
     const onFailure = vi.fn();
     renderHook(() => useDocCollab(options(api, { otSessionEpoch: 1, onFailure })));
     await waitFor(() => expect(onFailure).toHaveBeenCalled());
+  });
+
+  describe("canMoveSolo", () => {
+    const deferred = <T,>() => {
+      let resolve: (value: T) => void = () => {};
+      let reject: (error: unknown) => void = () => {};
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+    type Props = Partial<Parameters<typeof useDocCollab>[0]>;
+    const mount = (api: DocCollabApi, initial: Props = {}) =>
+      renderHook((over: Props) => useDocCollab(options(api, over)), { initialProps: initial });
+
+    it("opens for an enabled editor whose server session knowledge says there is none", async () => {
+      const { api, publish } = fakeApi();
+      const { result } = mount(api);
+      expect(result.current.canMoveSolo()).toBe(true);
+      await publish({ sessions: 1, members: ["m1"] });
+      expect(result.current.canMoveSolo()).toBe(true);
+      expect(attach).not.toHaveBeenCalled();
+    });
+
+    it("keeps one stable callback that reads the latest state", () => {
+      const { api } = fakeApi();
+      const { result, rerender } = mount(api);
+      const first = result.current.canMoveSolo;
+      rerender({ enabled: false });
+      expect(result.current.canMoveSolo).toBe(first);
+      expect(first()).toBe(false);
+      rerender({ enabled: true });
+      expect(first()).toBe(true);
+    });
+
+    it("stays closed until the server's session knowledge is initialized", () => {
+      const { api } = fakeApi();
+      const { result, rerender } = mount(api, { otSessionKnown: undefined });
+      expect(result.current.canMoveSolo()).toBe(false);
+      rerender({ otSessionKnown: false });
+      expect(result.current.canMoveSolo()).toBe(false);
+      rerender({ otSessionKnown: true });
+      expect(result.current.canMoveSolo()).toBe(true);
+    });
+
+    it("closes for a live server session, even before the attach starts", async () => {
+      const { api } = fakeApi();
+      const gate = deferred<DocCollabSession>();
+      attach.mockReturnValue(gate.promise);
+      const { result, rerender } = mount(api);
+      expect(result.current.canMoveSolo()).toBe(true);
+      rerender({ otSessionEpoch: 4 });
+      expect(result.current.canMoveSolo()).toBe(false);
+    });
+
+    it.each([
+      ["offline, read-only or archived (enabled is false)", { enabled: false }],
+      ["no editor yet", { port: null }],
+      ["no doc open", { api: null }],
+    ])("is closed with %s", (_name, over) => {
+      const { api } = fakeApi();
+      const { result } = mount(api, { api: (over as Props).api === null ? null : api, ...over });
+      expect(result.current.canMoveSolo()).toBe(false);
+    });
+
+    it("closes the moment the room holds a second session, without waiting for the attach", async () => {
+      const { api, publish } = fakeApi();
+      const gate = deferred<DocCollabSession>();
+      attach.mockReturnValue(gate.promise);
+      const { result } = mount(api);
+      await publish({ sessions: 2, members: ["m1"] });
+      expect(result.current.canMoveSolo()).toBe(false);
+      await act(async () => gate.resolve(session()));
+      expect(result.current.canMoveSolo()).toBe(false);
+    });
+
+    it("does not open when the room is empty of OT but the doc state is unknown", async () => {
+      const { api, publish } = fakeApi();
+      const { result } = mount(api, { otSessionKnown: false });
+      await publish({ sessions: 1, members: ["m1"] });
+      expect(result.current.canMoveSolo()).toBe(false);
+    });
+
+    it("stays closed through a pending attach, the live session, the leave and a late result", async () => {
+      const { api } = fakeApi();
+      const pending = deferred<DocCollabSession>();
+      attach.mockReturnValue(pending.promise);
+      const flushing = deferred<"saved">();
+      const live = session();
+      live.flush = vi.fn(() => flushing.promise);
+      const { result, rerender } = mount(api, { otSessionEpoch: 3 });
+      await act(async () => {});
+      expect(attach).toHaveBeenCalledTimes(1);
+      expect(result.current.active).toBe(false);
+      expect(result.current.canMoveSolo()).toBe(false); // attach requested, not resolved
+      // The server session ends while the attach is still starting: the plugin has not mounted yet.
+      rerender({ otSessionEpoch: undefined });
+      expect(result.current.canMoveSolo()).toBe(false);
+      await act(async () => pending.resolve(live)); // the late result is left at once...
+      await waitFor(() => expect(live.flush).toHaveBeenCalled());
+      expect(live.detach).not.toHaveBeenCalled(); // ...but its plugin is mounted until it flushes
+      expect(result.current.active).toBe(false);
+      expect(result.current.canMoveSolo()).toBe(false);
+      await act(async () => flushing.resolve("saved"));
+      await waitFor(() => expect(live.detach).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      expect(result.current.active).toBe(false);
+    });
+
+    it("stays closed while attached and while the plugin is leaving, then reopens", async () => {
+      const { api } = fakeApi();
+      const flushing = deferred<"saved">();
+      const live = session();
+      live.flush = vi.fn(() => flushing.promise);
+      attach.mockResolvedValue(live);
+      const { result, rerender } = mount(api, { otSessionEpoch: 3 });
+      await waitFor(() => expect(result.current.active).toBe(true));
+      expect(result.current.canMoveSolo()).toBe(false);
+      // The session ended on the server, and the device is back online: still mounted, still closed.
+      rerender({ otSessionEpoch: undefined });
+      await act(async () => {});
+      expect(live.detach).not.toHaveBeenCalled();
+      expect(result.current.canMoveSolo()).toBe(false);
+      await act(async () => flushing.resolve("saved"));
+      await waitFor(() => expect(result.current.active).toBe(false));
+      expect(live.detach).toHaveBeenCalledTimes(1);
+      expect(result.current.canMoveSolo()).toBe(true);
+    });
+
+    it("waits for a leave that is no longer the active one when the editor flips back and forth", async () => {
+      const { api } = fakeApi();
+      const flushing = deferred<"saved">();
+      const first = session();
+      first.flush = vi.fn(() => flushing.promise);
+      attach.mockResolvedValueOnce(first).mockResolvedValue(session());
+      const { result, rerender } = mount(api, { otSessionEpoch: 3 });
+      await waitFor(() => expect(result.current.active).toBe(true));
+      rerender({ otSessionEpoch: undefined }); // leave starts, stuck on the flush
+      await act(async () => {});
+      rerender({ otSessionEpoch: 5 }); // a new epoch wants a new attach behind the leave
+      await act(async () => {});
+      expect(result.current.canMoveSolo()).toBe(false);
+      rerender({ otSessionEpoch: undefined });
+      await act(async () => {});
+      expect(result.current.canMoveSolo()).toBe(false);
+      await act(async () => flushing.resolve("saved"));
+      await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      expect(result.current.active).toBe(false);
+    });
+
+    it("latches a failed attach and clears it on a new editor or a successful attach", async () => {
+      const { api } = fakeApi();
+      attach.mockRejectedValueOnce(new Error("boom"));
+      const onFailure = vi.fn();
+      const { result, rerender } = mount(api, { otSessionEpoch: 1, onFailure });
+      await waitFor(() => expect(onFailure).toHaveBeenCalled());
+      rerender({ otSessionEpoch: undefined, onFailure });
+      await act(async () => {});
+      expect(result.current.canMoveSolo()).toBe(false); // the server may have entered OT
+      rerender({ otSessionEpoch: undefined, onFailure, port: { notifyChanged() {} } as never });
+      await act(async () => {});
+      expect(result.current.canMoveSolo()).toBe(true);
+    });
+
+    it("latches a failure reported by a live session", async () => {
+      const { api } = fakeApi();
+      const live = session();
+      attach.mockResolvedValue(live);
+      const { result, rerender } = mount(api, { otSessionEpoch: 2 });
+      await waitFor(() => expect(result.current.active).toBe(true));
+      const attachOptions = attach.mock.calls[0]?.[0] as { onFailure(error: unknown): void };
+      act(() => attachOptions.onFailure(new Error("diverged for good")));
+      rerender({ otSessionEpoch: undefined });
+      await waitFor(() => expect(result.current.active).toBe(false));
+      expect(result.current.canMoveSolo()).toBe(false);
+    });
+
+    it("recovers after a failed attach once a later attach succeeds and leaves", async () => {
+      const { api } = fakeApi();
+      attach.mockRejectedValueOnce(new Error("boom")).mockResolvedValue(session());
+      const { result, rerender } = mount(api, { otSessionEpoch: 1 });
+      await act(async () => {});
+      expect(result.current.canMoveSolo()).toBe(false);
+      rerender({ otSessionEpoch: undefined });
+      await act(async () => {});
+      rerender({ otSessionEpoch: 2 });
+      await waitFor(() => expect(result.current.active).toBe(true));
+      rerender({ otSessionEpoch: undefined });
+      await waitFor(() => expect(result.current.active).toBe(false));
+      expect(result.current.canMoveSolo()).toBe(true);
+    });
+
+    describe("with the real socket (connection)", () => {
+      /** A Convex client stand-in: the socket the test drops and restores. */
+      const socket = () => {
+        const state = { isWebSocketConnected: true, connectionCount: 1 };
+        const subscribers = new Set<(next: typeof state) => void>();
+        const connection = {
+          connectionState: () => ({ ...state }),
+          subscribeToConnectionState: (cb: (next: typeof state) => void) => {
+            subscribers.add(cb);
+            return () => subscribers.delete(cb);
+          },
+        };
+        return {
+          connection,
+          drop: () =>
+            act(() => {
+              state.isWebSocketConnected = false;
+              subscribers.forEach((cb) => cb({ ...state }));
+            }),
+          reconnect: () =>
+            act(() => {
+              state.isWebSocketConnected = true;
+              state.connectionCount += 1;
+              subscribers.forEach((cb) => cb({ ...state }));
+            }),
+        };
+      };
+      /** Heartbeats the test settles one by one, like a server that answers when it is told to. */
+      const slowApi = () => {
+        const { api } = fakeApi();
+        const pending: Array<() => void> = [];
+        vi.mocked(api.heartbeat).mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              pending.push(() => resolve({ sessionToken: "tok" }));
+            }),
+        );
+        return { api, answer: () => act(async () => pending.shift()?.()) };
+      };
+      const settle = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        });
+
+      it("stays closed until the first heartbeat of this connection resolves", async () => {
+        const { connection } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection });
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+
+      it("closes when the socket drops while the host's online flag still says online", async () => {
+        const { connection, drop } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection, enabled: true });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+
+        // `enabled` (the host's online flag) never changed, and no render happened.
+        expect(result.current.canMoveSolo()).toBe(false);
+      });
+
+      it("refuses the cached session answer through a reconnect until a new heartbeat resolves", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection, otSessionEpoch: undefined });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+        await reconnect();
+
+        // The cached "no live session" is back on a new socket, not yet refreshed by the server.
+        expect(api.heartbeat).toHaveBeenCalledTimes(2); // the reconnect asks at once, not in 30 s
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+
+      it("stays closed when the refreshed doc turned out to have a live session", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result, rerender } = mount(api, { connection, otSessionEpoch: undefined });
+        await answer();
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+
+        await drop();
+        await reconnect();
+        rerender({ connection, otSessionEpoch: 4 }); // the first transition says someone went live
+        await answer();
+        await settle();
+
+        expect(result.current.canMoveSolo()).toBe(false);
+      });
+
+      it("cancels every pending confirmation on unmount, not only the latest", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api } = fakeApi();
+        const settleBeat: Array<() => void> = [];
+        vi.mocked(api.heartbeat).mockImplementation(
+          () => new Promise((resolve) => settleBeat.push(() => resolve({ sessionToken: "tok" }))),
+        );
+        const { unmount } = mount(api, { connection });
+        await drop();
+        await reconnect();
+        expect(settleBeat).toHaveLength(2);
+
+        // Both beats resolve before their confirm timers run, then the editor goes away.
+        settleBeat.forEach((resolve) => resolve());
+        await Promise.resolve();
+        await Promise.resolve();
+        unmount();
+        const reads = vi.spyOn(connection, "connectionState");
+        await settle();
+
+        // A timer that survived the cleanup would read the socket to confirm.
+        expect(reads).not.toHaveBeenCalled();
+      });
+
+      it("does not trust a heartbeat that was queued before the reconnect", async () => {
+        const { connection, drop, reconnect } = socket();
+        const { api, answer } = slowApi();
+        const { result } = mount(api, { connection });
+        await drop();
+        await reconnect();
+        expect(api.heartbeat).toHaveBeenCalledTimes(2);
+
+        await answer(); // the heartbeat of the old connection, resent by Convex
+        await settle();
+        expect(result.current.canMoveSolo()).toBe(false);
+
+        await answer(); // the one this connection asked for
+        await waitFor(() => expect(result.current.canMoveSolo()).toBe(true));
+      });
+    });
+
+    it("is closed after unmount, for a gesture that outlives the editor", async () => {
+      const { api } = fakeApi();
+      const { result, unmount } = mount(api);
+      const { canMoveSolo } = result.current;
+      expect(canMoveSolo()).toBe(true);
+      unmount();
+      expect(canMoveSolo()).toBe(false);
+    });
   });
 });

@@ -1,0 +1,60 @@
+/*
+ * The reading typography: one set of tokens for every rich-text surface (the issue description in
+ * the peek, the full page and the composer, and the Docs page body). Plain CSS custom properties
+ * on purpose: the document's own nodes (`p`, `h1`, `li`, `a`, `code`) cannot be styled with
+ * StyleX, so `@rumik/web-ui/styles.css` reads these names, and StyleX code reads the same names
+ * through `stylex/reading.stylex.ts`. The two are hand-kept equal; `src/reading.test.ts` pins them.
+ *
+ * Em and ratio values resolve where they are used (a paragraph, a heading), so they follow the
+ * size the reader picked. The size and the font are the two per-device choices: set
+ * `data-reading-size` and `data-reading-font` on any ancestor of the text (`src/reading.ts` lists
+ * the values), and everything below it follows.
+ */
+:root {
+  --reading-font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --reading-code-family: "JetBrains Mono Variable", ui-monospace, monospace;
+  --reading-size: 15px;
+  --reading-line-height: 1.6;
+  /* Body weight 400, never negative tracking: both made long text look dense. */
+  --reading-weight: 400;
+  --reading-letter-spacing: 0;
+  --reading-strong-weight: 600;
+  /* The space before the next block, and between list items; em of the block it belongs to. */
+  --reading-paragraph-gap: 0.9em;
+  --reading-list-gap: 0.4em;
+  --reading-list-indent: 1.5em;
+  /* Headings: a ratio of the body size, the weight, the line height and the space before one. */
+  --reading-h1-scale: 1.6;
+  --reading-h2-scale: 1.35;
+  --reading-h3-scale: 1.15;
+  --reading-h4-scale: 1.05;
+  --reading-heading-weight: 600;
+  --reading-heading-line-height: 1.25;
+  --reading-heading-gap: 1.6em;
+  /* Inline code. */
+  --reading-code-size: 0.88em;
+  --reading-code-padding: 0.1em 0.35em;
+  --reading-code-radius: 4px;
+  /* The line length of the Docs page. */
+  --reading-measure: 70ch;
+  /* Links: the editor wrapper sets `--reading-link` to the accent; this is the fallback. */
+  --reading-link: currentColor;
+  --reading-link-underline: color-mix(in srgb, var(--reading-link) 45%, transparent);
+  /* Small text that belongs to the document but is not body: the section label, a notice. */
+  --reading-label-scale: 0.72;
+  --reading-meta-scale: 0.85;
+}
+
+[data-reading-size="small"] {
+  --reading-size: 14px;
+}
+
+[data-reading-size="large"] {
+  --reading-size: 17px;
+}
+
+/* Serif is a long-form face: a little more air, and the same weight. */
+[data-reading-font="serif"] {
+  --reading-font-family: "Source Serif 4 Variable", "Iowan Old Style", Georgia, serif;
+  --reading-line-height: 1.65;
+}

@@ -8,6 +8,7 @@ import { useRef } from "react";
 
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
+import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
   chip: {
@@ -42,7 +43,7 @@ const styles = stylex.create({
       ":focus-within": colors.ring,
       default: colors.input,
     },
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -79,27 +80,24 @@ const styles = stylex.create({
   content: {
     backgroundColor: colors.popover,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.xl,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
     color: colors.popoverForeground,
     maxHeight: "min(var(--available-height), 20rem)",
     minWidth: "var(--anchor-width)",
-    opacity: 1,
     outline: "none",
     overflowY: "auto",
     padding: "0.25rem",
-    transformOrigin: "var(--transform-origin)",
-    transition: "opacity 0.15s ease-in-out",
     width: "var(--anchor-width)",
     zIndex: 50,
   },
-  contentHidden: { opacity: 0 },
   empty: {
     color: colors.mutedForeground,
     fontSize: "0.875rem",
-    paddingBlock: "1.5rem",
+    // Base UI always renders Empty and fills it only when nothing matches: no gap otherwise.
+    paddingBlock: { default: "1.5rem", ":empty": 0 },
     textAlign: "center",
   },
   groupLabel: {
@@ -116,7 +114,7 @@ const styles = stylex.create({
       ":focus-visible": colors.ring,
       default: colors.input,
     },
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: {
@@ -343,8 +341,7 @@ const ComboboxContent = ({
         className={(state) =>
           stylex.props(
             styles.content,
-            (state.transitionStatus === "starting" || state.transitionStatus === "ending") &&
-              styles.contentHidden,
+            ...overlayMotion("menu", state.transitionStatus),
             customClassName(className),
           ).className
         }
@@ -374,9 +371,12 @@ const ComboboxItem = ({
   className,
   style,
   children,
+  checkIndicator = true,
   ...props
 }: Omit<React.ComponentProps<typeof ComboboxPrimitive.Item>, "className"> & {
   className?: string;
+  /** Set to false when the row already shows its own selected state (a checkbox, for one). */
+  checkIndicator?: boolean;
 }) => {
   const indicator = stylex.props(styles.itemIndicator);
   return (
@@ -393,9 +393,11 @@ const ComboboxItem = ({
       {...props}
     >
       {children}
-      <ComboboxPrimitive.ItemIndicator className={indicator.className} style={indicator.style}>
-        <CheckIcon size={16} />
-      </ComboboxPrimitive.ItemIndicator>
+      {checkIndicator ? (
+        <ComboboxPrimitive.ItemIndicator className={indicator.className} style={indicator.style}>
+          <CheckIcon size={16} />
+        </ComboboxPrimitive.ItemIndicator>
+      ) : null}
     </ComboboxPrimitive.Item>
   );
 };

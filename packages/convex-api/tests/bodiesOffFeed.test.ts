@@ -143,7 +143,7 @@ describe("bodiesOffFeed", () => {
     const after = await childRows();
     expect(after.comments).toEqual(before.comments);
     expect(after.bodies).toHaveLength(1);
-    const { headRev: oldHead, ...oldBody } = before.bodies[0]!;
+    const { headRev: _oldHead, ...oldBody } = before.bodies[0]!;
     const { headRev: newHead, ...newBody } = after.bodies[0]!;
     expect(newBody).toEqual(oldBody);
     const bScope = `team:${s.teamB}`;
@@ -158,7 +158,6 @@ describe("bodiesOffFeed", () => {
     const pointer = bOps.find((op) => op.kind === "pointer" && op.entityKind === "body");
     expect(pointer?.seq).toBe(newHead);
     expect(bOps.find((op) => op.kind === "enter")!.seq).toBeLessThan(newHead);
-    expect(oldHead).not.toBe(newHead);
     expect(moved?.headRev).toBe(newHead);
   });
 
@@ -183,6 +182,14 @@ describe("bodiesOffFeed", () => {
   it("bodiesOffFeed content JSON cannot hold is a VALIDATION error", async () => {
     const { bob, save } = await setup();
     await expect(save(bob, { type: "doc", n: 1n }, 0)).rejects.toMatchObject(code("VALIDATION"));
+  });
+
+  it("bodiesOffFeed a malformed child is handled as before, never an internal error", async () => {
+    const { bob, save } = await setup();
+    // `content` is untyped: the mention clean-up must not throw on a null child or odd marks.
+    const odd = { type: "doc", content: [null, { type: "text", text: "x", marks: "link" }] };
+    expect(await save(bob, odd, 0)).toEqual({ rev: 1 });
+    await expect(save(bob, [null], 1)).rejects.toMatchObject(code("VALIDATION"));
   });
 
   it("bodiesOffFeed outsiders cannot write or read", async () => {

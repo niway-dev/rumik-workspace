@@ -1,13 +1,18 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DescriptionEditorView,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DescriptionEditorViewProps,
 } from "./description-editor-view";
+import {
+  resetReadingPreferencesCache,
+  setReadingFont,
+  setReadingSize,
+} from "../../lib/reading-preferences";
 
 beforeAll(() => {
   // ProseMirror resolves a click's position with these; jsdom has no layout.
@@ -48,6 +53,30 @@ const editable = async () => {
   await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
   return editor;
 };
+
+describe("DescriptionEditorView reading typography", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetReadingPreferencesCache();
+  });
+
+  it.each(["field", "page"] as const)(
+    "follows the reader's size and font at once in the %s presentation",
+    async (presentation) => {
+      setup({ presentation });
+      const editor = await editable();
+      const wrap = editor.closest("[data-presentation]")?.parentElement as HTMLElement;
+      expect(wrap).toHaveAttribute("data-reading-size", "default");
+      expect(wrap).toHaveAttribute("data-reading-font", "sans");
+      act(() => {
+        setReadingSize("large");
+        setReadingFont("serif");
+      });
+      expect(wrap).toHaveAttribute("data-reading-size", "large");
+      expect(wrap).toHaveAttribute("data-reading-font", "serif");
+    },
+  );
+});
 
 describe("DescriptionEditorView", () => {
   it("stays read-only until the body arrives, then loads it once", async () => {
@@ -550,5 +579,41 @@ describe("DescriptionEditorView ghost links", () => {
     await userEvent.setup().click(ghost());
     expect(ghost()).not.toBeNull();
     expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe("DescriptionEditorView, peek look", () => {
+  const tasks = {
+    type: "doc",
+    content: [
+      {
+        type: "taskList",
+        content: [
+          {
+            type: "taskItem",
+            attrs: { checked: true },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Ship it" }] }],
+          },
+          {
+            type: "taskItem",
+            attrs: { checked: false },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Test it" }] }],
+          },
+        ],
+      },
+    ],
+  };
+
+  it("renders a task list with a checkbox in front of each item's text, under the Markdown styles", async () => {
+    setup({ body: { rev: 1, content: tasks } });
+    const editor = await editable();
+    expect(editor).toHaveClass("rumik-md");
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[1]).not.toBeChecked();
+    // The box and its text share one list item: no bullet column of its own.
+    const item = boxes[0]!.closest("li")!;
+    expect(item).toHaveTextContent("Ship it");
   });
 });
