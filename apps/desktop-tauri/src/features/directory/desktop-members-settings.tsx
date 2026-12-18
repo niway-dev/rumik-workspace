@@ -34,7 +34,7 @@ export function DesktopMembersSettings({
     online && isAdmin ? { workspaceId } : "skip",
   );
   const [createdLink, setCreatedLink] = useState<string | null>(null);
-  const { error, run } = useAction();
+  const { error, run, clear } = useAction();
 
   if (directory.state !== "ready") return null;
 
@@ -63,6 +63,7 @@ export function DesktopMembersSettings({
         };
       })}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
+      onInviteOpenChange={clear}
       invitationsState={online ? "ready" : "unavailable"}
       invitations={(invitations ?? []).map((invitation) => ({
         id: invitation.invitationId,

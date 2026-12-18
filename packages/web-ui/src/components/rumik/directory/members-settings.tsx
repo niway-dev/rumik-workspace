@@ -116,6 +116,8 @@ export type MembersSettingsProps = {
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
   /** Resolves false when the invitation failed, so the dialog keeps what was typed. */
   onInvite: (input: InviteInput) => void | boolean | Promise<boolean | void>;
+  /** The invite dialog opened or closed: the page clears an earlier refusal so it does not carry over. */
+  onInviteOpenChange?: (open: boolean) => void;
   onChangeRole: (memberId: string, role: MemberRoleValue) => void;
   onSuspend: (memberId: string) => void;
   onReactivate: (memberId: string) => void;
@@ -149,7 +151,13 @@ export function MembersSettings(props: MembersSettingsProps) {
         title="Members"
         actions={
           canManage ? (
-            <Button size="sm" onClick={() => setInviteOpen(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setInviteOpen(true);
+                props.onInviteOpenChange?.(true);
+              }}
+            >
               Invite
             </Button>
           ) : undefined
@@ -321,7 +329,10 @@ export function MembersSettings(props: MembersSettingsProps) {
 
       <InviteDialog
         open={inviteOpen}
-        onOpenChange={setInviteOpen}
+        onOpenChange={(open) => {
+          setInviteOpen(open);
+          props.onInviteOpenChange?.(open);
+        }}
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
@@ -330,6 +341,7 @@ export function MembersSettings(props: MembersSettingsProps) {
           const done = await props.onInvite(input);
           if (done === false) return false;
           setInviteOpen(false);
+          props.onInviteOpenChange?.(false);
           return true;
         }}
       />

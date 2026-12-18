@@ -267,6 +267,22 @@ describe("Members in Settings", () => {
     expect(await within(table).findByText("grace@acme.test")).toBeInTheDocument();
   });
 
+  it("does not carry an earlier refusal into the invite dialog or back out of it", async () => {
+    const mutation = vi.fn(async () => {
+      throw new Error("Refused");
+    });
+    await open({ role: "owner", mutation });
+    await openSettings();
+    // A refused role change shows on the page.
+    await userEvent.selectOptions(screen.getByLabelText("Role of Grace Hopper"), "admin");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("says the invitations need a connection when offline, not that there are none", async () => {
     await open({ role: "admin", status: { state: "offline" } });
     await openSettings();
