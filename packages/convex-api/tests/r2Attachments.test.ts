@@ -1,6 +1,7 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import { mp4, pdf, webm } from "./fileBytes";
 import { newTest, seedWorkspace } from "./helpers";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -463,5 +464,92 @@ describe("AC6: garbage collection of R2 objects", () => {
     vi.stubEnv("R2_BUCKET", "");
     expect(await x.t.action(internal.attachments.sweepR2Objects, {})).toEqual({ deleted: 0 });
     expect(x.r2.calls).toEqual([]);
+  });
+});
+
+describe("AC7 and AC8: video and PDF on R2", () => {
+  env();
+  const MiB = 1024 * 1024;
+
+  it("takes video up to 100 MiB and a PDF up to 20 MiB, and refuses one byte more", async () => {
+    const x = await setup();
+    const sha256 = "A".repeat(43) + "=";
+    for (const [contentType, limit] of [
+      ["video/mp4", 100 * MiB],
+      ["video/quicktime", 100 * MiB],
+      ["video/webm", 100 * MiB],
+      ["application/pdf", 20 * MiB],
+      ["image/webp", 10 * MiB],
+    ] as const) {
+      const start = await x.ask(new Uint8Array(1), { contentType, size: limit, sha256 });
+      expect(start).toMatchObject({ store: "r2" });
+      await expect(
+        x.ask(new Uint8Array(1), { contentType, size: limit + 1, sha256 }),
+      ).rejects.toMatchObject(code("VALIDATION", { reason: "tooLarge" }));
+    }
+    await expect(
+      x.ask(new Uint8Array(1), { contentType: "video/mp4", size: 100 * MiB + 1, sha256 }),
+    ).rejects.toMatchObject({ data: { message: "A video is at most 100 MB" } });
+  });
+
+  it("finalizes each accepted type by its bytes and keeps the cleaned file name", async () => {
+    const x = await setup();
+    for (const [contentType, bytes, fileName] of [
+      ["video/mp4", mp4(), "demo.mp4"],
+      ["video/webm", webm(), "../clip.webm"],
+      ["application/pdf", pdf(), "Q3 plan.pdf"],
+    ] as const) {
+      const start = await x.ask(bytes, { contentType, fileName });
+      if (start.store !== "r2") throw new Error("expected an r2 start");
+      await x.r2.put(`files/${start.attachmentId}`, bytes);
+      expect(await x.finalize(start.attachmentId)).toMatchObject({ contentType });
+    }
+    const names = (await x.rows()).map((row) => row.fileName).sort();
+    expect(names).toEqual(["Q3 plan.pdf", "clip.webm", "demo.mp4"]);
+  });
+
+  it("refuses bytes whose type differs from the declared one (an mp4 name on a PDF)", async () => {
+    const x = await setup();
+    const bytes = pdf();
+    const start = await x.ask(bytes, { contentType: "video/mp4", fileName: "demo.mp4" });
+    if (start.store !== "r2") throw new Error("expected an r2 start");
+    await x.r2.put(`files/${start.attachmentId}`, bytes);
+    await expect(x.finalize(start.attachmentId)).rejects.toMatchObject(
+      code("VALIDATION", { reason: "type" }),
+    );
+    expect(await x.rows()).toHaveLength(0);
+    expect(x.r2.objects.has(`files/${start.attachmentId}`)).toBe(false);
+  });
+
+  it("checks the limit of the type again at finalize", async () => {
+    const x = await setup();
+    const bytes = pdf(64);
+    const start = await x.ask(bytes, { contentType: "application/pdf" });
+    if (start.store !== "r2") throw new Error("expected an r2 start");
+    await x.r2.put(`files/${start.attachmentId}`, bytes);
+    // A row that outgrew its limit after the ticket (a bug elsewhere, or a changed limit).
+    await x.t.run(async (ctx) => {
+      const [row] = await ctx.db.query("attachments").collect();
+      if (row) await ctx.db.patch(row._id, { size: 20 * MiB + 1 });
+    });
+    const objects = x.r2.objects.get(`files/${start.attachmentId}`)!;
+    objects.bytes = pdf(20 * MiB + 1);
+    await expect(x.finalize(start.attachmentId)).rejects.toMatchObject(
+      code("VALIDATION", { reason: "tooLarge" }),
+    );
+    expect(await x.rows()).toHaveLength(0);
+  });
+
+  it("signs the original name into the read URL of a finalized file", async () => {
+    const x = await setup();
+    const bytes = pdf();
+    const start = await x.ask(bytes, { contentType: "application/pdf", fileName: "Q3 plan.pdf" });
+    if (start.store !== "r2") throw new Error("expected an r2 start");
+    await x.r2.put(`files/${start.attachmentId}`, bytes);
+    await x.finalize(start.attachmentId);
+    const { urls } = await x.urls();
+    expect(q(urls[start.attachmentId]!, "response-content-disposition")).toBe(
+      `inline; filename="Q3 plan.pdf"; filename*=UTF-8''Q3%20plan.pdf`,
+    );
   });
 });

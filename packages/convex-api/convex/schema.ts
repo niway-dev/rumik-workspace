@@ -500,8 +500,10 @@ export default defineSchema({
     key: v.optional(v.string()),
     /** R2 rows: when `finalize` verified size, checksum and type. An unverified row is never served or claimed. */
     finalizedAt: v.optional(v.number()),
-    /** The type detected from the stored bytes (PNG, JPEG, GIF or WebP), never the client's header. */
+    /** The type detected from the stored bytes (an image, MP4, MOV, WebM or PDF), never the client's header. */
     contentType: v.string(),
+    /** The name the member's file had, cleaned; display text and `Content-Disposition` only. */
+    fileName: v.optional(v.string()),
     size: v.number(),
     /** Base64 SHA-256 of the bytes: Convex records it in `_storage`; on R2 the client declares it and R2 checks it on write. */
     sha256: v.string(),

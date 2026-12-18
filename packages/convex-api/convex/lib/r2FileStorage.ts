@@ -4,6 +4,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 import { AwsClient, AwsV4Signer } from "aws4fetch";
 import { isLogicalId } from "@rumik/domain/scope";
+import { cleanFileName, contentDisposition } from "./attachmentFiles";
 import { appError } from "./errors";
 import type {
   FileHead,
@@ -114,9 +115,11 @@ export class CloudflareR2FileStorage implements FileStorage {
     expiresSeconds: number,
     datetime: string,
     headers?: Record<string, string>,
+    query?: Record<string, string>,
   ): Promise<string> {
     const url = new URL(this.#objectUrl(key));
     url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
+    for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
     const signed = await new AwsV4Signer({
       method,
       url: url.toString(),
@@ -130,7 +133,9 @@ export class CloudflareR2FileStorage implements FileStorage {
       allHeaders: headers !== undefined,
       datetime,
     }).sign();
-    return signed.url.toString();
+    // The signer writes a space in a query value as `+` but signs it as `%20`; send `%20` so no
+    // server has to decode a `+`. A literal plus is already `%2B`, so every `+` here is a space.
+    return signed.url.toString().replace(/\+/g, "%20");
   }
 
   /**
@@ -203,7 +208,16 @@ export class CloudflareR2FileStorage implements FileStorage {
    */
   async readUrl(file: StoredFile, now: number): Promise<string> {
     const start = hourStart(now);
-    return await this.#presign(this.#keyOf(file), "GET", (2 * HOUR_MS) / 1000, amzDate(start));
+    // The original name rides in the signed query, so a download or a new tab gets it from R2.
+    const name = cleanFileName(file.fileName);
+    return await this.#presign(
+      this.#keyOf(file),
+      "GET",
+      (2 * HOUR_MS) / 1000,
+      amzDate(start),
+      undefined,
+      name === undefined ? undefined : { "response-content-disposition": contentDisposition(name) },
+    );
   }
 
   /** One page of the keys under `prefix` (S3 `ListObjectsV2`), for the unreferenced-object sweep. */

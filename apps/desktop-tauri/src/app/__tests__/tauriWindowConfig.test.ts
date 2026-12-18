@@ -63,4 +63,19 @@ describe("the CSP and an attachment on Cloudflare R2", () => {
     expect(directive("img-src")).toContain("https:");
     expect(directive("connect-src")).toContain("https:");
   });
+
+  // Without `media-src`, `default-src 'self'` blocks every `<video>` on the desktop only: the web
+  // app has no such CSP. A video is a signed GET on the member's Convex site (a local one in
+  // development), or a presigned GET on the R2 host; the composer previews from a `blob:` URL.
+  it("lets a video play from a blob, the member's Convex site and the R2 host", () => {
+    const media = directive("media-src");
+    expect(media).toEqual(["'self'", "blob:", "https:", "http://127.0.0.1:3211"]);
+    // The same hosts `img-src` reads, so a file that loads as an image loads as a video.
+    for (const source of media ?? []) expect(directive("img-src")).toContain(source);
+  });
+
+  it("does not open any other directive to media", () => {
+    expect(directive("default-src")).toEqual(["'self'"]);
+    expect(directive("script-src")).toEqual(["'self'"]);
+  });
 });

@@ -18,6 +18,8 @@ export type StoredFile = {
   store?: StoreName | undefined;
   storageId?: Id<"_storage"> | undefined;
   key?: string | undefined;
+  /** The member's file name, for `Content-Disposition` on a read. */
+  fileName?: string | undefined;
 };
 
 /** The store a row lives in: no `store` means a row written before the port existed. */

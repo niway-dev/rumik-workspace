@@ -8,7 +8,13 @@ import {
   type ActionCtx,
 } from "./_generated/server";
 import { collectAttachmentGarbage } from "./lib/attachmentGc";
-import { SNIFF_BYTES, detectImageType } from "./lib/attachmentFiles";
+import {
+  SNIFF_BYTES,
+  detectFileType,
+  maxBytesFor,
+  tooLargeMessage,
+  type AttachmentType,
+} from "./lib/attachmentFiles";
 import { appError } from "./lib/errors";
 import { fileStorageFor } from "./lib/fileStorage";
 import {
@@ -34,11 +40,15 @@ const target = {
   rootId: v.string(),
 };
 const upload = { ...target, storageId: v.id("_storage") };
-const imageTypeValidator = v.union(
+const attachmentTypeValidator = v.union(
   v.literal("image/png"),
   v.literal("image/jpeg"),
   v.literal("image/gif"),
   v.literal("image/webp"),
+  v.literal("video/mp4"),
+  v.literal("video/quicktime"),
+  v.literal("video/webm"),
+  v.literal("application/pdf"),
 );
 
 /**
@@ -55,9 +65,11 @@ export const generateUploadUrl = guardedMutation({
     // What the client declares: checked against the type's limit here, and on R2 signed into the
     // upload, so R2 refuses a body of another size, type or digest.
     size: v.number(),
-    contentType: imageTypeValidator,
+    contentType: attachmentTypeValidator,
     /** Base64 SHA-256 of the file; required when the store is R2. */
     sha256: v.optional(v.string()),
+    /** The file's name, kept on the row this call writes (R2); on Convex name it at `finalize`. */
+    fileName: v.optional(v.string()),
   },
   handler: (ctx, args) => model.generateUploadUrl(ctx, ctx.access, args),
 });
@@ -75,7 +87,7 @@ export const rejectUpload = guardedInternalMutation({
   handler: (ctx, args) => model.rejectUpload(ctx, ctx.access, args),
 });
 export const commitUpload = guardedInternalMutation({
-  args: { ...upload, contentType: imageTypeValidator },
+  args: { ...upload, contentType: attachmentTypeValidator, fileName: v.optional(v.string()) },
   handler: (ctx, args) => model.commitUpload(ctx, ctx.access, args),
 });
 
@@ -95,30 +107,44 @@ export const commitR2Upload = guardedInternalMutation({
 
 export type FinalizeResult = { attachmentId: string; contentType: string; size: number };
 
+const TYPE_REFUSAL =
+  "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM video, and PDF files are accepted";
+
 const REFUSALS = {
   missing: "The uploaded file was not found",
   duplicate: "That file is already attached",
-  tooLarge: "An image is at most 10 MB",
   full: "An issue holds at most 25 images",
   fullDoc: "A doc holds at most 25 images",
-  type: "Only PNG, JPEG, GIF and WebP images are accepted",
+  type: TYPE_REFUSAL,
 } as const;
 
-const refusal = (reason: keyof typeof REFUSALS, rootKind: "issue" | "doc" = "issue") =>
-  appError("VALIDATION", REFUSALS[reason === "full" && rootKind === "doc" ? "fullDoc" : reason], {
-    field: "storageId",
-    reason,
-  });
+/** `type` names the limit in a `tooLarge` message once the bytes have named one. */
+const refusal = (
+  reason: keyof typeof REFUSALS | "tooLarge",
+  rootKind: "issue" | "doc" = "issue",
+  type?: AttachmentType,
+) =>
+  appError(
+    "VALIDATION",
+    reason === "tooLarge"
+      ? tooLargeMessage(type, "convex")
+      : REFUSALS[reason === "full" && rootKind === "doc" ? "fullDoc" : reason],
+    { field: "storageId", reason },
+  );
 
 const R2_REFUSALS = {
   missing: "The uploaded file was not found",
   duplicate: "That file is already attached",
   mismatch: "The uploaded file is not the one that was declared",
-  type: REFUSALS.type,
+  type: TYPE_REFUSAL,
 } as const;
 
-const r2Refusal = (reason: keyof typeof R2_REFUSALS) =>
-  appError("VALIDATION", R2_REFUSALS[reason], { field: "attachmentId", reason });
+const r2Refusal = (reason: keyof typeof R2_REFUSALS | "tooLarge", type?: AttachmentType) =>
+  appError(
+    "VALIDATION",
+    reason === "tooLarge" ? tooLargeMessage(type, "r2") : R2_REFUSALS[reason],
+    { field: "attachmentId", reason },
+  );
 
 /**
  * Step 2 of an upload, for the file the member sent. On Convex it is named by `storageId`: checks
@@ -133,10 +159,12 @@ export const finalize = guardedAction({
     ...target,
     storageId: v.optional(v.id("_storage")),
     attachmentId: v.optional(v.string()),
+    /** The file's name, kept on the row this call writes (a Convex upload). */
+    fileName: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<FinalizeResult> => {
     const { workspaceId } = ctx;
-    const { storageId, attachmentId, ...root } = args;
+    const { storageId, attachmentId, fileName, ...root } = args;
     if ((storageId === undefined) === (attachmentId === undefined)) {
       throw appError("VALIDATION", "Name the upload by storageId or attachmentId", {
         field: "storageId",
@@ -144,11 +172,14 @@ export const finalize = guardedAction({
     }
     if (attachmentId !== undefined) return await finalizeR2(ctx, { ...root, attachmentId });
     const named = { ...root, storageId: storageId as Id<"_storage"> };
-    const reject = async (reason: keyof typeof REFUSALS): Promise<never> => {
+    const reject = async (
+      reason: keyof typeof REFUSALS | "tooLarge",
+      type?: AttachmentType,
+    ): Promise<never> => {
       if (reason !== "missing" && reason !== "duplicate") {
         await ctx.runMutation(internal.attachments.rejectUpload, { workspaceId, ...named });
       }
-      throw refusal(reason, args.rootKind);
+      throw refusal(reason, args.rootKind, type);
     };
 
     const check = await ctx.runQuery(internal.attachments.checkUpload, { workspaceId, ...named });
@@ -156,15 +187,19 @@ export const finalize = guardedAction({
 
     const head = await uploadHead(ctx, named.storageId);
     if (head === null) return await reject("missing");
-    const contentType = detectImageType(head);
+    const contentType = detectFileType(head);
     if (contentType === null) return await reject("type");
+    // The limit of the type the bytes name, not the largest one `checkUpload` could use.
+    if (check.size > maxBytesFor(contentType, "convex"))
+      return await reject("tooLarge", contentType);
 
     const result = await ctx.runMutation(internal.attachments.commitUpload, {
       workspaceId,
       ...named,
       contentType,
+      ...(fileName === undefined ? {} : { fileName }),
     });
-    if (result.status === "refused") throw refusal(result.reason, args.rootKind);
+    if (result.status === "refused") throw refusal(result.reason, args.rootKind, contentType);
     return {
       attachmentId: result.attachmentId,
       contentType: result.contentType,
@@ -199,7 +234,10 @@ async function finalizeR2(
     throw r2Refusal(check.verdict === "duplicate" ? "duplicate" : "missing");
   const { file } = check;
   const stored = { id: file.id, store: "r2" as const, key: file.key };
-  const reject = async (reason: keyof typeof R2_REFUSALS): Promise<never> => {
+  const reject = async (
+    reason: keyof typeof R2_REFUSALS | "tooLarge",
+    type?: AttachmentType,
+  ): Promise<never> => {
     const gone = await ctx.runMutation(internal.attachments.rejectR2Upload, {
       workspaceId,
       ...args,
@@ -210,7 +248,7 @@ async function finalizeR2(
         console.error("attachments: could not delete a refused R2 upload", error);
       });
     }
-    throw r2Refusal(reason);
+    throw r2Refusal(reason, type);
   };
 
   const head = await r2.head(ctx, stored);
@@ -219,7 +257,10 @@ async function finalizeR2(
   const prefix = await r2.readPrefix(ctx, stored, SNIFF_BYTES);
   if (prefix === null) return await reject("missing");
   // The ticket signed the declared type; the bytes must say the same.
-  if (detectImageType(prefix) !== file.contentType) return await reject("type");
+  const detected = detectFileType(prefix);
+  if (detected !== file.contentType) return await reject("type");
+  // `generateUploadUrl` checked the declared size; the type the bytes name has the final say.
+  if (head.size > maxBytesFor(detected, "r2")) return await reject("tooLarge", detected);
 
   const result = await ctx.runMutation(internal.attachments.commitR2Upload, {
     workspaceId,
@@ -254,7 +295,13 @@ export const fileForServing = internalQuery({
       .query("attachments")
       .withIndex("by_logical_id", (q) => q.eq("id", attachmentId))
       .first();
-    return row === null ? null : { storageId: row.storageId, contentType: row.contentType };
+    return row === null
+      ? null
+      : {
+          storageId: row.storageId,
+          contentType: row.contentType,
+          fileName: row.fileName,
+        };
   },
 });
 

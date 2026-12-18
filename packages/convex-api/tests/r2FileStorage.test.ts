@@ -68,6 +68,32 @@ describe("CloudflareR2FileStorage signing", () => {
   });
 });
 
+describe("the original file name on an R2 read", () => {
+  const r2 = new CloudflareR2FileStorage(config);
+  const now = at("2026-12-17T10:20:30Z");
+
+  it("signs a Content-Disposition into the GET URL, the same one all hour", async () => {
+    const named = { ...file, fileName: "Q3 plan.pdf" };
+    const a = await r2.readUrl(named, at("2026-12-17T10:00:05Z"));
+    const b = await r2.readUrl(named, at("2026-12-17T10:59:55Z"));
+    expect(a).toBe(b);
+    expect(q(a, "response-content-disposition")).toBe(
+      `inline; filename="Q3 plan.pdf"; filename*=UTF-8''Q3%20plan.pdf`,
+    );
+    expect(q(a, "X-Amz-SignedHeaders")).toBe("host");
+    // A space is `%20`, as the signer canonicalizes it, never a `+`.
+    expect(new URL(a).search).not.toContain("+");
+    // The name is part of what is signed: another name is another URL.
+    expect(await r2.readUrl({ ...file, fileName: "other.pdf" }, now)).not.toBe(
+      await r2.readUrl(named, now),
+    );
+  });
+
+  it("leaves the URL as it was for a row with no name", async () => {
+    expect(q(await r2.readUrl(file, now), "response-content-disposition")).toBeNull();
+  });
+});
+
 describe("the store setting", () => {
   beforeEach(() => vi.unstubAllEnvs());
   afterEach(() => vi.unstubAllEnvs());
