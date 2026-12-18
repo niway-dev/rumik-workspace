@@ -1,0 +1,115 @@
+name: Release Public Site (rumik.dev)
+
+# Maintains an independent release-please draft PR for `apps/web` (`rumik.dev`:
+# landing page, /docs/*, /blog/*) and deploys to Cloudflare Workers Static Assets
+# only when that release PR is merged (tag `web-v<version>`) or when dispatched by hand.
+#
+# Why this is separate from `release.yml` and only watches `apps/web/**`:
+# - Uses `separate-pull-requests: true` with `release-please-web-config.json` so its
+#   branch (`release-please--branches--main--components--web`) never collides with
+#   the root app/Convex release PR (`release.yml`) or the npm CLI/MCP PRs (`publish-npm.yml`).
+# - Changes to `apps/fullstack-fn-and-convex`, `packages/web-ui`, or `packages/tokens`
+#   never trigger a public-site release or deploy on their own.
+# - Normal pushes to `main` never deploy directly: they only update the draft Release PR.
+#
+# Tier: release (docs/features/production-deploy.md).
+# Secrets in the `production` environment:
+#   CLOUDFLARE_API_TOKEN   token allowed to edit Workers and custom domains on rumik.dev
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id owning the rumik.dev zone
+# Repository secrets:
+#   RELEASE_PLEASE_TOKEN   optional PAT (contents & pull requests write)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/web/**"
+      - "release-please-web-config.json"
+      - ".release-please-web-manifest.json"
+      - ".github/workflows/release-web.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to deploy (empty = current ref)
+        required: false
+        type: string
+
+concurrency:
+  group: release-web
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR and tag (rumik.dev)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs['apps/web--release_created'] }}
+      tag_name: ${{ steps.release.outputs['apps/web--tag_name'] }}
+    steps:
+      - name: Run release-please for apps/web
+        id: release
+        uses: googleapis/release-please-action@v4.4.1
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-web-config.json
+          manifest-file: .release-please-web-manifest.json
+
+  deploy:
+    name: Build and deploy rumik.dev
+    needs: release-please
+    if: >-
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          needs.release-please.result == 'success' &&
+          needs.release-please.outputs.release_created == 'true'
+        )
+      )
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.ref || github.ref) || needs.release-please.outputs.tag_name }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build shared packages
+        run: bun run build --filter='@rumik/*'
+
+      - name: Type-check and test public site
+        working-directory: apps/web
+        run: bun run check-types && bun run test
+
+      - name: Build public site
+        working-directory: apps/web
+        run: bun run build
+
+      - name: Check required pages
+        working-directory: apps/web/dist
+        run: |
+          set -euo pipefail
+          for page in index.html docs/index.html blog/index.html blog/rss.xml robots.txt; do
+            test -s "$page" || { echo "::error::missing $page"; exit 1; }
+          done
+
+      - name: Deploy to Cloudflare Workers
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx wrangler deploy
