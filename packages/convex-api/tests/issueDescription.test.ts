@@ -191,6 +191,27 @@ describe("issue description in a private draft (AC9)", () => {
     ).rejects.toMatchObject(code("VALIDATION"));
   });
 
+  it("refuses a description that holds an uploaded image or file, as a private draft", async () => {
+    const x = await draftSetup();
+    const body = (node: unknown) => ({ type: "doc", content: [node] });
+    const image = {
+      type: "paragraph",
+      content: [{ type: "image", attrs: { src: "attachment:a" } }],
+    };
+    const file = { type: "fileBlock", attrs: { src: "attachment:b", name: "demo.mp4" } };
+    for (const node of [image, file]) {
+      await expect(
+        x.append({ descriptionJson: JSON.stringify(body(node)) }).run(),
+      ).rejects.toMatchObject(code("VALIDATION", { field: "patch.descriptionJson" }));
+    }
+    // A web image is not an upload: the draft keeps it.
+    const web = {
+      type: "paragraph",
+      content: [{ type: "image", attrs: { src: "https://e.test/a.png" } }],
+    };
+    await x.append({ descriptionJson: JSON.stringify(body(web)) }).run();
+  });
+
   it("an update op cannot carry a description", async () => {
     const x = await draftSetup();
     const issue = await x.alice.mutation(api.issues.createIssue, {

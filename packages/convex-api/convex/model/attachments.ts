@@ -1,4 +1,5 @@
 import { isLogicalId, newLogicalId, scopeKey } from "@rumik/domain/scope";
+import { collectAttachmentReferences } from "@rumik/markdown/attachments";
 import type { GenericDatabaseReader, GenericDatabaseWriter, StorageWriter } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import {
@@ -459,8 +460,18 @@ export async function commitR2Upload(
   };
 }
 
-/** What a reader gets for a root: signed URLs by attachment id, and when they stop working. */
-export type ResolvedUrls = { expiresAt: number; urls: Record<string, string> };
+/** What a view needs to draw a file next to its URL: the stored type, the size and the name. */
+export type ResolvedFile = { contentType: string; size: number; fileName?: string };
+
+/**
+ * What a reader gets for a root: signed URLs by attachment id, when they stop working, and the
+ * type, size and name of every file that has a URL (a `fileBlock` picks its player from the type).
+ */
+export type ResolvedUrls = {
+  expiresAt: number;
+  urls: Record<string, string>;
+  files: Record<string, ResolvedFile>;
+};
 
 /**
  * Signed URLs for the images of a root, through the guarded reader: attached and orphaned rows only
@@ -485,6 +496,7 @@ export async function resolveUrls(
     .withIndex("by_root", (q) => q.eq("rootId", input.rootId))
     .collect();
   const urls: Record<string, string> = {};
+  const files: Record<string, ResolvedFile> = {};
   const stores = new Map<StoreName, FileStorage | null>();
   const storageOf = (store: StoreName): FileStorage | null => {
     if (!stores.has(store)) {
@@ -498,9 +510,15 @@ export async function resolveUrls(
     const storage = storageOf(storeOf(row));
     // A row of R2 with no key cannot be signed: skip it rather than fail every image of the root.
     if (storeOf(row) === "r2" && row.key === undefined) continue;
-    if (storage !== null) urls[row.id] = await storage.readUrl(row, now);
+    if (storage === null) continue;
+    urls[row.id] = await storage.readUrl(row, now);
+    files[row.id] = {
+      contentType: row.contentType,
+      size: row.size,
+      ...(row.fileName === undefined ? {} : { fileName: row.fileName }),
+    };
   }
-  return { expiresAt, urls };
+  return { expiresAt, urls, files };
 }
 
 /** An R2 row whose bytes `finalize` has not checked: it may hold anything, so nothing serves or claims it. */
@@ -510,41 +528,19 @@ const isUnverified = (row: Doc<"attachments">): boolean =>
 const ATTACHMENT_SCHEME = /^attachment:/i;
 const WEB_SCHEME = /^https?:\/\//i;
 
-/** The `src` of every image node of a ProseMirror document (an image with none reads as `""`). */
-export function collectImageSources(content: unknown): string[] {
-  const found: string[] = [];
-  const stack: unknown[] = [content];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (typeof node !== "object" || node === null) continue;
-    const {
-      type,
-      attrs,
-      content: children,
-    } = node as {
-      type?: unknown;
-      attrs?: { src?: unknown };
-      content?: unknown;
-    };
-    if (type === "image") found.push(typeof attrs?.src === "string" ? attrs.src.trim() : "");
-    if (Array.isArray(children)) for (const child of children) stack.push(child);
-  }
-  return found;
-}
-
 /** The start of the per-root cap message. */
 const holdsAtMost = (rootKind: "issue" | "doc"): string =>
   `${rootKind === "doc" ? "A doc" : "An issue"} holds at most`;
 
 const notAvailable = () =>
-  appError("VALIDATION", "The body names an image that is not available", {
+  appError("VALIDATION", "The body names a file that is not available", {
     field: "content",
   });
 
 /**
- * Checks the images of a body and claims the attachments it names for its root. An image `src` must
- * be `attachment:<id>`, `https:` or `http:`; `data:` and anything else is `VALIDATION` (an issue
- * body only). Each id must be a `pending` row the actor uploaded for this root, or an `attached` or
+ * Checks the images and file blocks of a body and claims the attachments they name for its root. An
+ * image `src` must be `attachment:<id>`, `https:` or `http:`; `data:` and anything else is
+ * `VALIDATION` (an issue body only). A file block's `src` must always be `attachment:<id>`. Each id must be a `pending` row the actor uploaded for this root, or an `attached` or
  * `orphaned` row of this root (an orphan is attached again); a missing row, another member's
  * pending row and a row of another root all give the same `VALIDATION`, so the answer reveals
  * nothing. Returns the ids the body references. A live-edited doc is not saved through here: see
@@ -557,11 +553,13 @@ export async function claimAttachments(
   content: unknown,
 ): Promise<Set<string>> {
   const ids = new Set<string>();
-  for (const src of collectImageSources(content)) {
+  for (const { kind, src } of collectAttachmentReferences(content)) {
     if (ATTACHMENT_SCHEME.test(src)) {
       const id = src.replace(ATTACHMENT_SCHEME, "");
       if (!isLogicalId(id)) throw notAvailable();
       ids.add(id);
+    } else if (kind === "fileBlock") {
+      throw appError("VALIDATION", "A file must be an attachment", { field: "content" });
     } else if (ref.rootKind === "issue" && !WEB_SCHEME.test(src)) {
       throw appError("VALIDATION", "An image must be an attachment or an http(s) link", {
         field: "content",
@@ -637,7 +635,7 @@ export async function orphanUnreferenced(
  */
 function namedAttachmentIds(content: unknown): Set<string> {
   const ids = new Set<string>();
-  for (const src of collectImageSources(content)) {
+  for (const { src } of collectAttachmentReferences(content)) {
     if (!ATTACHMENT_SCHEME.test(src)) continue;
     const id = src.replace(ATTACHMENT_SCHEME, "");
     if (isLogicalId(id)) ids.add(id);

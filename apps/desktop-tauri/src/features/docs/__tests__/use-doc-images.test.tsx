@@ -32,6 +32,7 @@ describe("useDocImageUpload (desktop)", () => {
       size: 4,
       contentType: "image/png",
       sha256: expect.any(String),
+      fileName: "shot.png",
     });
     expect(getFunctionName(action.mock.calls[0]![0])).toBe("attachments:finalize");
     expect(action.mock.calls[0]![1]).toEqual({ ...target, attachmentId: "att-1", storageId: "s1" });

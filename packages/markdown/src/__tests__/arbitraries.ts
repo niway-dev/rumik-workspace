@@ -311,8 +311,20 @@ const table: fc.Arbitrary<JSONContent> = fc
     })),
   }));
 
+/** An uploaded file on its own: a name of plain text and an `attachment:` source. Top level only. */
+const fileBlock: fc.Arbitrary<JSONContent> = fc
+  .tuple(
+    fc
+      .array(fc.constantFrom(...TEXT_ALPHABET), { minLength: 1, maxLength: 12 })
+      .map((chars) => chars.join(""))
+      .filter((name) => name.trim() === name && name !== ""),
+    fc.constantFrom("0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b", "0192a3b4-c5d6-7e8f-9a0b-aaaaaaaaaaaa"),
+  )
+  .map(([name, id]) => ({ type: "fileBlock", attrs: { src: `attachment:${id}`, name } }));
+
 const block: fc.Arbitrary<JSONContent> = fc.oneof(
   paragraph,
+  fileBlock,
   heading,
   bulletList(1),
   orderedList(1),

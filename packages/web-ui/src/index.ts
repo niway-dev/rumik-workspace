@@ -136,12 +136,16 @@ export {
   type ComposerDescriptionHandle,
 } from "./components/rumik/composer-description-editor";
 export {
+  ATTACHMENT_ACCEPT,
   IMAGE_ACCEPT,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  MAX_VIDEO_BYTES,
   ImageUploadError,
-  checkImageFile,
-  uploadImageFile,
+  checkAttachmentFile,
+  uploadAttachmentFile,
   useHourWindow,
+  type AttachmentFileInfo,
   type DescriptionImages,
 } from "./components/rumik/description-images";
 export {

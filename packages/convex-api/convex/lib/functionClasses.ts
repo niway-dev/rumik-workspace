@@ -165,7 +165,6 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/attachments:rejectR2Upload": "content",
   "model/attachments:commitR2Upload": "content",
   "model/attachments:resolveUrls": "content",
-  "model/attachments:collectImageSources": "content",
   "model/attachments:claimAttachments": "content",
   "model/attachments:orphanUnreferenced": "content",
   "model/attachments:reconcileAttachments": "content",
