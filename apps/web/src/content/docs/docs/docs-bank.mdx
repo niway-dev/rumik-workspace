@@ -1,0 +1,36 @@
+---
+title: Docs Bank & Local .md Mirror
+description: Markdown documents with YAML frontmatter, live editing, offline drafts, and desktop file mirroring.
+---
+
+Specs and project knowledge in Rumik live in the **Docs Bank** alongside the issues they describe.
+
+## Open Markdown format
+
+Every document serializes cleanly to Markdown with YAML frontmatter via `@rumik/markdown`:
+
+```markdown
+---
+status: in-review
+spec_for: RMK-11
+owner: cris
+---
+
+# Tiered local-first sync
+```
+
+Because the format is plain Markdown with structured frontmatter, you can point any coding agent
+(Claude Code, Codex, Cursor, or custom scripts) straight at your local folder without a proprietary
+export step.
+
+## Desktop `.md` mirror
+
+In `apps/desktop-tauri`, the Rust core mirrors synced team documents to real `.md` files on disk.
+Cross-team read grants (`docGrants`) stay online-only through guarded live queries and are never
+mirrored into a grantee's local files or replica.
+
+## Offline edits and 3-way merge
+
+Draft changes to documents live in the author's private `user:<memberId>` scope. Publishing a
+draft or an agent changeset that edits a document runs through the server's merge check (`applyDocOp`),
+surfacing drift in the offline 3-way merge review screen before anything reaches the team.

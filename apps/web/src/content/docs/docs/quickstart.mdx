@@ -1,0 +1,47 @@
+---
+title: Quick Start
+description: Set up Rumik locally with Bun, Convex, the web app, the desktop app, and the docs site.
+---
+
+## Prerequisites
+
+- **Bun** (`packageManager` in the root `package.json`)
+- **Node.js** (for tooling)
+- **Convex CLI** (`npx convex login`)
+- **Infisical CLI** (`infisical login`) if pulling team dev secrets, or your own local `.env`
+
+## Local setup
+
+```bash
+git clone https://github.com/niway-dev/rumik-workspace.git
+cd rumik-workspace
+bun install
+bun run dev:convex:setup   # first run: link a local Convex deployment
+bun run setup              # writes each app's .env and syncs Convex dev env vars
+```
+
+## Running the apps
+
+```bash
+# Public site, docs, and blog (http://localhost:4321)
+bun run dev:web
+
+# Authenticated web app (http://localhost:3004)
+bun run dev:fullstack-convex
+
+# Convex backend
+bun run dev:convex
+
+# Tauri v2 desktop app (requires the Rust toolchain)
+bun run dev:desktop-tauri
+```
+
+## Verification
+
+Every check runs through one command:
+
+```bash
+bun run verify
+```
+
+`verify` runs `oxlint`, `oxfmt --check`, `env:check`, workspace package builds, TypeScript type-checking, unit/integration tests, and the MIT boundary and dependency singleton guards.

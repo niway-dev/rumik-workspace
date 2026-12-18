@@ -38,7 +38,7 @@ name: Deploy to Production
 # Repository variables:
 #   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
 #   VITE_CONVEX_SITE_URL   production Convex site URL (@public in the app schema)
-#   VITE_WEB_URL           production web origin (https://rumik.dev)
+#   VITE_WEB_URL           production web app origin (https://app.rumik.dev)
 # Full inventory: docs/features/env-config.md.
 # ---------------------------------------------------------------------------
 

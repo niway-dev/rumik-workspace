@@ -87,7 +87,7 @@ After setting the provider, the workspace owner can call `emailActions:sendTestE
 Authorized redirect URIs in Google Cloud Console (OAuth 2.0 Web application client):
 
 - Dev: `http://localhost:3004/api/auth/callback/google`
-- Prod: `https://rumik.dev/api/auth/callback/google`
+- Prod: `https://app.rumik.dev/api/auth/callback/google`
 
 `bunx convex dev --once` creates or reuses an anonymous local deployment and regenerates `convex/_generated/`; run `bun run dev:convex:setup` first on a machine that has none. The web app reads two variables from `apps/fullstack-fn-and-convex/.env.local` (git-ignored): `VITE_CONVEX_URL` (the `.convex.cloud` host) and `VITE_CONVEX_SITE_URL` (the `.convex.site` host). Copy both from the output of `bunx convex dev --once`. After editing the app's `.env.schema`, run `bun run env:generate` in that app and commit the result.
 
