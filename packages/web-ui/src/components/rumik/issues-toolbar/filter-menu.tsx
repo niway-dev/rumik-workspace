@@ -1,10 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
-import { Check, Filter } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { Filter } from "lucide-react";
+import { useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { filterGroupIcon } from "./field-icons";
+import { FilterOptionItems, moveFocus } from "./filter-option-list";
 import type { FilterMenuGroup } from "./types";
 
 const styles = stylex.create({
@@ -31,7 +32,6 @@ const styles = stylex.create({
   popup: { padding: "0", width: "432px" },
   body: { display: "flex", flexDirection: "column", width: "432px" },
   panes: { display: "flex", minWidth: 0 },
-  optionName: { alignItems: "center", display: "inline-flex", minWidth: 0 },
   fields: {
     borderRightColor: v5.line,
     borderRightStyle: "solid",
@@ -74,20 +74,6 @@ const styles = stylex.create({
   itemIcon: { color: v5.ink2, flexShrink: 0 },
   fieldName: { alignItems: "center", display: "inline-flex", gap: "8px", minWidth: 0 },
   count: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: "11px" },
-  box: {
-    alignItems: "center",
-    borderColor: v5.line2,
-    borderRadius: "4px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "inline-flex",
-    flexShrink: 0,
-    height: "14px",
-    justifyContent: "center",
-    marginInlineEnd: "8px",
-    width: "14px",
-  },
-  boxOn: { backgroundColor: v5Accent.acc, borderColor: v5Accent.acc, color: v5.ctaInk },
   empty: { color: v5.ink2, fontSize: "12px", padding: "8px" },
   footer: {
     borderTopColor: v5.line,
@@ -106,22 +92,11 @@ export type FilterMenuProps = {
   onClear(): void;
 };
 
-/** Moves focus to the next or previous item of a list, so the arrow keys work inside a pane. */
-function moveFocus(event: KeyboardEvent<HTMLElement>, selector: string) {
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(selector));
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  if (items.length === 0) return;
-  event.preventDefault();
-  const next = event.key === "ArrowDown" ? at + 1 : at - 1;
-  items[(next + items.length) % items.length]?.focus();
-}
-
 /**
  * The `Filter` button and its popover: fields on the left (with the count selected in each),
- * the hovered or selected field's options on the right as checkboxes. Arrow keys move through a
- * pane, Space or Enter checks an option, Escape closes. Checkboxes are styled buttons, not native
- * inputs, so the product's look holds.
+ * the hovered or selected field's options on the right as checkboxes, each with the glyph the list
+ * draws for that value. Arrow keys move through a pane, Space or Enter checks an option, Escape
+ * closes.
  */
 export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
   const [open, setOpen] = useState(false);
@@ -184,33 +159,7 @@ export function FilterMenu({ groups, onChange, onClear }: FilterMenuProps) {
               {active === undefined || active.options.length === 0 ? (
                 <span {...stylex.props(styles.empty)}>Nothing to filter by yet</span>
               ) : (
-                active.options.map((option) => {
-                  const checked = active.selected.includes(option.value);
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={checked}
-                      onClick={() =>
-                        onChange(
-                          active.field,
-                          checked
-                            ? active.selected.filter((value) => value !== option.value)
-                            : [...active.selected, option.value],
-                        )
-                      }
-                      {...stylex.props(styles.item, checked && styles.itemOn)}
-                    >
-                      <span {...stylex.props(styles.optionName)}>
-                        <span {...stylex.props(styles.box, checked && styles.boxOn)}>
-                          {checked ? <Check size={10} aria-hidden /> : null}
-                        </span>
-                        <span {...stylex.props(styles.itemLabel)}>{option.label}</span>
-                      </span>
-                    </button>
-                  );
-                })
+                <FilterOptionItems group={active} options={active.options} onChange={onChange} />
               )}
             </div>
           </div>

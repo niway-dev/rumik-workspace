@@ -154,7 +154,8 @@ type Writes = {
 
 const styles = stylex.create({
   scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
-  search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
+  // The `/` hint sits after the input on the same line, not under it.
+  search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
   searchInput: { minWidth: 0, width: "100%" },
   status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
   hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },

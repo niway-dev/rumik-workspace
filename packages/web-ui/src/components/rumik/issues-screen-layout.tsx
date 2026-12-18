@@ -47,8 +47,10 @@ const styles = stylex.create({
     borderBottomWidth: "1px",
     boxSizing: "border-box",
     display: "flex",
+    // Many filters wrap the row onto a second line; nothing in it is ever clipped or squeezed.
+    flexWrap: "wrap",
     flexShrink: 0,
-    gap: "8px",
+    gap: "6px 8px",
     minHeight: "38px",
     minWidth: 0,
     paddingBlock: "5px",
@@ -57,18 +59,18 @@ const styles = stylex.create({
   toolbarStart: {
     alignItems: "center",
     display: "flex",
-    flex: "1 1 auto",
-    gap: "8px",
+    flex: "1 1 320px",
+    flexWrap: "wrap",
+    gap: "6px 8px",
     minWidth: 0,
-    overflow: "hidden",
   },
   toolbarEnd: {
     alignItems: "center",
     display: "flex",
-    flex: "0 1 auto",
+    flex: "0 0 auto",
     gap: "8px",
     justifyContent: "flex-end",
-    minWidth: 0,
+    marginInlineStart: "auto",
   },
   // The peek floats over this row, so the row is its positioning box and clips the peek's slide.
   content: {

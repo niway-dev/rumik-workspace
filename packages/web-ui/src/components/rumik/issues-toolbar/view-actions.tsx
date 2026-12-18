@@ -5,7 +5,7 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 
 const styles = stylex.create({
-  row: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "6px", minWidth: 0 },
+  row: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px", whiteSpace: "nowrap" },
   notice: { color: v5.ink2, fontSize: "12px", margin: 0 },
   error: { color: v5.danger, fontSize: "12px", margin: 0 },
 });

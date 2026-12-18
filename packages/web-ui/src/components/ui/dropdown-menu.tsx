@@ -71,6 +71,9 @@ const styles = stylex.create({
   labelInset: {
     paddingInlineStart: "2rem",
   },
+  // The positioner, not the popup, is the stacking box: without a z-index here a panel that
+  // stacks above the page (the issue peek) covers the open menu.
+  positioner: { zIndex: 50 },
   popup: {
     backgroundColor: colors.popover,
     borderColor: colors.border,
@@ -156,6 +159,7 @@ const DropdownMenuContent = ({
       collisionPadding={collisionPadding}
       side={side}
       sideOffset={sideOffset}
+      {...stylex.props(styles.positioner)}
     >
       <MenuPrimitive.Popup
         data-slot="dropdown-menu-content"
@@ -359,7 +363,7 @@ const DropdownMenuSubContent = ({
   className?: string;
 }) => (
   <MenuPrimitive.Portal>
-    <MenuPrimitive.Positioner>
+    <MenuPrimitive.Positioner {...stylex.props(styles.positioner)}>
       <MenuPrimitive.Popup
         data-slot="dropdown-menu-sub-content"
         className={(state) =>
