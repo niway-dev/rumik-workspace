@@ -162,17 +162,22 @@ const TEAMS = `query($after: String) { teams(first: 100, after: $after) { nodes 
 const STATES = `query($after: String) { workflowStates(first: 100, after: $after) { nodes { id name type team { id } } ${PAGE_INFO} } }`;
 const LABELS = `query($after: String) { issueLabels(first: 100, after: $after) { nodes { id name color isGroup team { id } } ${PAGE_INFO} } }`;
 const PROJECTS = `query($after: String) { projects(first: 50, after: $after) { nodes { id name state startDate targetDate lead { email } teams(first: 50) { nodes { id } } } ${PAGE_INFO} } }`;
-const ISSUES = `query($filter: IssueFilter, $after: String) {
-  issues(first: 25, after: $after, filter: $filter, orderBy: createdAt) {
-    nodes {
+/** The fields read for one issue; the same text serves the team listing and a lookup by identifier. */
+const ISSUE_FIELDS = `
       id identifier url title description priority estimate dueDate startedAt createdAt
       state { id type } team { id } assignee { email } project { id } parent { id }
       labels(first: 50) { nodes { id } }
-      comments(first: 50) { nodes { ${COMMENT_FIELDS} } ${PAGE_INFO} }
+      comments(first: 50) { nodes { ${COMMENT_FIELDS} } ${PAGE_INFO} }`;
+const ISSUES = `query($filter: IssueFilter, $after: String) {
+  issues(first: 25, after: $after, filter: $filter, orderBy: createdAt) {
+    nodes {${ISSUE_FIELDS}
     }
     ${PAGE_INFO}
   }
 }`;
+/** Linear accepts the identifier (`ENG-12`) where the query says `id`. */
+const ISSUE_BY_IDENTIFIER = `query($id: String!) { issue(id: $id) {${ISSUE_FIELDS}
+} }`;
 const MORE_COMMENTS = `query($id: String!, $after: String) { issue(id: $id) { comments(first: 50, after: $after) { nodes { ${COMMENT_FIELDS} } ${PAGE_INFO} } } }`;
 
 type RawComment = {
@@ -229,12 +234,11 @@ export type FetchOptions = {
   log?: (line: string) => void;
 };
 
-/** Everything the importer needs from Linear: reads only, paginated to the end. */
-export async function fetchLinearData(
-  client: LinearClient,
-  options: FetchOptions,
-): Promise<LinearData> {
-  const log = options.log ?? (() => undefined);
+/** What the issues refer to by id: teams, workflow states, labels and projects. */
+export type LinearReference = Pick<LinearData, "teams" | "states" | "labels" | "projects">;
+
+/** The teams, workflow states, labels and projects of the Linear workspace: reads only, paginated to the end. */
+export async function fetchLinearReference(client: LinearClient): Promise<LinearReference> {
   const teams = await allPages<LinearTeam, { teams: Connection<LinearTeam> }>(
     client,
     TEAMS,
@@ -290,54 +294,98 @@ export async function fetchLinearData(
     leadEmail: p.lead?.email ?? null,
     teamIds: p.teams.nodes.map((t) => t.id),
   }));
+  return { teams, states, labels, projects };
+}
 
-  const issues: LinearIssue[] = [];
-  const wanted = new Set(options.teamKeys.map((key) => key.toUpperCase()));
-  for (const { id: teamId } of teams.filter((team) => wanted.has(team.key.toUpperCase()))) {
-    const filter: Record<string, unknown> = { team: { id: { eq: teamId } } };
-    if (!options.includeClosed) filter.state = { type: { nin: ["completed", "canceled"] } };
-    const raws = await allPages<RawIssue, { issues: Connection<RawIssue> }>(
+/** One raw issue as the importer's shape, reading the comments past the first page. */
+async function readIssue(client: LinearClient, raw: RawIssue): Promise<LinearIssue> {
+  const comments = raw.comments.nodes.map(toComment);
+  if (raw.comments.pageInfo.hasNextPage && raw.comments.pageInfo.endCursor !== null) {
+    const more = await allPages<RawComment, { issue: { comments: Connection<RawComment> } }>(
       client,
-      ISSUES,
-      { filter },
-      (d) => d.issues,
+      MORE_COMMENTS,
+      { id: raw.id },
+      (d) => d.issue.comments,
+      raw.comments.pageInfo.endCursor,
     );
-    log(`Linear: read ${raws.length} issues of team ${teamId}`);
-    for (const raw of raws) {
-      const comments = raw.comments.nodes.map(toComment);
-      if (raw.comments.pageInfo.hasNextPage && raw.comments.pageInfo.endCursor !== null) {
-        const more = await allPages<RawComment, { issue: { comments: Connection<RawComment> } }>(
-          client,
-          MORE_COMMENTS,
-          { id: raw.id },
-          (d) => d.issue.comments,
-          raw.comments.pageInfo.endCursor,
-        );
-        const seen = new Set(comments.map((c) => c.id));
-        comments.push(...more.map(toComment).filter((c) => !seen.has(c.id)));
-      }
-      comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      issues.push({
-        id: raw.id,
-        identifier: raw.identifier,
-        url: raw.url,
-        title: raw.title,
-        description: raw.description,
-        priority: raw.priority,
-        estimate: raw.estimate,
-        dueDate: raw.dueDate,
-        startedAt: raw.startedAt,
-        createdAt: raw.createdAt,
-        stateId: raw.state.id,
-        stateType: raw.state.type,
-        teamId: raw.team.id,
-        assigneeEmail: raw.assignee?.email ?? null,
-        labelIds: raw.labels.nodes.map((l) => l.id),
-        projectId: raw.project?.id ?? null,
-        parentId: raw.parent?.id ?? null,
-        comments,
-      });
-    }
+    const seen = new Set(comments.map((c) => c.id));
+    comments.push(...more.map(toComment).filter((c) => !seen.has(c.id)));
   }
-  return { teams, states, labels, projects, issues };
+  comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return {
+    id: raw.id,
+    identifier: raw.identifier,
+    url: raw.url,
+    title: raw.title,
+    description: raw.description,
+    priority: raw.priority,
+    estimate: raw.estimate,
+    dueDate: raw.dueDate,
+    startedAt: raw.startedAt,
+    createdAt: raw.createdAt,
+    stateId: raw.state.id,
+    stateType: raw.state.type,
+    teamId: raw.team.id,
+    assigneeEmail: raw.assignee?.email ?? null,
+    labelIds: raw.labels.nodes.map((l) => l.id),
+    projectId: raw.project?.id ?? null,
+    parentId: raw.parent?.id ?? null,
+    comments,
+  };
+}
+
+/** Every issue of one Linear team (open ones only unless `includeClosed`), comments included. */
+export async function fetchTeamIssues(
+  client: LinearClient,
+  teamId: string,
+  options: { includeClosed: boolean; log?: (line: string) => void },
+): Promise<LinearIssue[]> {
+  const filter: Record<string, unknown> = { team: { id: { eq: teamId } } };
+  if (!options.includeClosed) filter.state = { type: { nin: ["completed", "canceled"] } };
+  const raws = await allPages<RawIssue, { issues: Connection<RawIssue> }>(
+    client,
+    ISSUES,
+    { filter },
+    (d) => d.issues,
+  );
+  options.log?.(`Linear: read ${raws.length} issues of team ${teamId}`);
+  const issues: LinearIssue[] = [];
+  for (const raw of raws) issues.push(await readIssue(client, raw));
+  return issues;
+}
+
+/** One issue by its identifier (`ENG-12`), or `null` when Linear has none. */
+export async function fetchIssueByIdentifier(
+  client: LinearClient,
+  identifier: string,
+): Promise<LinearIssue | null> {
+  let raw: RawIssue | null;
+  try {
+    raw = (
+      await client.request<{ issue: RawIssue | null }>(ISSUE_BY_IDENTIFIER, { id: identifier })
+    ).issue;
+  } catch (error) {
+    if (error instanceof LinearApiError && /not found/i.test(error.message)) return null;
+    throw error;
+  }
+  return raw === null ? null : await readIssue(client, raw);
+}
+
+/** Everything the importer needs from Linear: reads only, paginated to the end. */
+export async function fetchLinearData(
+  client: LinearClient,
+  options: FetchOptions,
+): Promise<LinearData> {
+  const reference = await fetchLinearReference(client);
+  const wanted = new Set(options.teamKeys.map((key) => key.toUpperCase()));
+  const issues: LinearIssue[] = [];
+  for (const team of reference.teams.filter((t) => wanted.has(t.key.toUpperCase()))) {
+    issues.push(
+      ...(await fetchTeamIssues(client, team.id, {
+        includeClosed: options.includeClosed,
+        ...(options.log === undefined ? {} : { log: options.log }),
+      })),
+    );
+  }
+  return { ...reference, issues };
 }

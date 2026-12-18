@@ -10,6 +10,7 @@ import {
 } from "./lib/usagePolicy";
 
 const tierValidator = v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap"));
+const planValidator = v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"));
 
 /**
  * Sets the degradation tier of one workspace; the only writer of `workspaceQuotas`. Internal: an
@@ -42,6 +43,8 @@ export const setWorkspaceQuota = internalMutation({
         existing?.alertThresholds ?? [...QUOTA_ALERT_THRESHOLDS],
       updatedAt: Date.now(),
       ...(pct === undefined ? {} : { budgetUsedPct: pct }),
+      // The tier setter never changes the storage plan: `replace` would drop it otherwise.
+      ...(existing?.plan === undefined ? {} : { plan: existing.plan }),
     };
     // The setter states the whole row: an omitted `budgetUsedPct` clears the old one, so recovering
     // to `normal` without a figure cannot leave a stale 140% behind.
@@ -49,6 +52,34 @@ export const setWorkspaceQuota = internalMutation({
       await ctx.db.insert("workspaceQuotas", { workspaceId: args.workspaceId, ...fields });
     } else {
       await ctx.db.replace(existing._id, { workspaceId: args.workspaceId, ...fields });
+    }
+    return null;
+  },
+});
+
+/**
+ * Sets the storage plan of one workspace (`free`, `pro` or `enterprise`; decision 10) and leaves its
+ * degradation tier alone. Internal: an operator runs it
+ * (`npx convex run workspaceQuotas:setWorkspacePlan '{"workspaceId":"...","plan":"pro"}'`). It only
+ * matters on a deployment with `STORAGE_QUOTA_ENFORCED="true"`; a workspace with no row is `free`.
+ */
+export const setWorkspacePlan = internalMutation({
+  args: { workspaceId: v.string(), plan: planValidator },
+  handler: async (ctx, args): Promise<null> => {
+    const existing = await ctx.db
+      .query("workspaceQuotas")
+      .withIndex("by_ws", (q) => q.eq("workspaceId", args.workspaceId))
+      .first();
+    if (existing === null) {
+      await ctx.db.insert("workspaceQuotas", {
+        workspaceId: args.workspaceId,
+        tier: "normal",
+        alertThresholds: [...QUOTA_ALERT_THRESHOLDS],
+        plan: args.plan,
+        updatedAt: Date.now(),
+      });
+    } else {
+      await ctx.db.patch(existing._id, { plan: args.plan, updatedAt: Date.now() });
     }
     return null;
   },

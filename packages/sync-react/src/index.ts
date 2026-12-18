@@ -115,11 +115,14 @@ export {
   useOrphanedDrafts,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
-export { useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
+export { docProposalsOf, useDocProposals } from "./doc-proposals";
+export type { DocProposalView } from "./doc-proposals";
+export { mergeReviewCopy, useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
 export type {
   ConflictHunkView,
   ConflictProposalView,
   ConflictResolutionView,
+  MergeReviewCopy,
   OfflineDocMerge,
   OfflineDocMergeOptions,
 } from "./offline-doc-merge";

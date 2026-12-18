@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { env } from "@/env/client";
 import { errorMessage } from "@/lib/convex-errors";
 import {
   AgentsView,
@@ -69,6 +70,7 @@ export function AgentsSettings({ workspaceId }: { workspaceId: string }) {
     <AgentsView
       agents={agents.data as AgentView[]}
       teams={teams}
+      siteUrl={env.VITE_CONVEX_SITE_URL}
       // Key rows name every team, also one the member has left since minting.
       renderKeys={(agent) => (
         <AgentKeys workspaceId={workspaceId} agent={agent} teams={teamRows.data ?? []} />

@@ -106,7 +106,7 @@ describe("useDocsExplorer", () => {
       "API",
       "SHARED WITH WEB",
       "SHARED WITH API",
-      "MY DRAFTS",
+      "PRIVATE",
     ]);
     const shared = result.current.sections.find((section) => section.title === "SHARED WITH WEB");
     expect(shared?.nodes[0]).toMatchObject({ kind: "shared", label: "Ops policy", key: "DOC-9" });
@@ -123,7 +123,7 @@ describe("useDocsExplorer", () => {
       "WORKSPACE",
       "WEB",
       "SHARED WITH WEB",
-      "MY DRAFTS",
+      "PRIVATE",
     ]);
   });
 });

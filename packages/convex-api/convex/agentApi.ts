@@ -17,6 +17,7 @@ import {
   type AgentDocPage,
   type AgentDocUpdateResult,
 } from "./model/agentDocs";
+import { getAttachmentForAgent, type AgentAttachment } from "./model/agentAttachments";
 import { publishAgentDoc } from "./model/docs";
 import {
   appendAgentDraftOp,
@@ -32,12 +33,14 @@ import {
 } from "./model/agentIssues";
 import {
   createCommentForAgent,
+  listActivityForAgent,
   listCommentsForAgent,
   listLabelsForAgent,
   listProjectsForAgent,
   listContextForAgent,
   listStatusesForAgent,
   updateIssueForAgent,
+  type AgentActivityEntry,
   type AgentContext,
 } from "./model/agentTracker";
 import { requireKeyScope } from "./model/access";
@@ -154,6 +157,24 @@ export const issuesGet = agentQuery({
   },
 });
 
+/** The history of an issue, newest revision first; `sinceRev` keeps only later operations. */
+export const issuesActivity = agentQuery({
+  args: { key: v.string(), sinceRev: v.optional(v.number()), limit: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ activity: AgentActivityEntry[]; truncated: boolean }> => {
+    requireRouteScope(ctx.access, "issues.activity");
+    return await listActivityForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** One attachment (metadata and a signed URL) the key can read through its root. */
+export const attachmentsGet = agentQuery({
+  args: { attachmentId: v.string() },
+  handler: async (ctx, args): Promise<{ attachment: AgentAttachment }> => {
+    requireRouteScope(ctx.access, "attachments.get");
+    return await getAttachmentForAgent(ctx, ctx.access, args);
+  },
+});
+
 /** The issue behind a key such as `RMK-12`; unknown, or in a scope the key cannot read, is `NOT_FOUND`. */
 async function issueIdOf(
   ctx: Parameters<typeof getIssueByKey>[0],
@@ -242,7 +263,9 @@ export const draftsPublish = agentMutation({
   handler: async (ctx, args) => {
     requireRouteScope(ctx.access, "drafts.publish");
     requireLogicalId(args.operationId, "operationId");
-    return await publishAgentDraft(ctx as WriteCtx, ctx.access, args);
+    return await publishAgentDraft(ctx as WriteCtx, ctx.access, args, {
+      mergeIntoOtSession: (doc, input) => mergeIntoOtSession(ctx, doc, input),
+    });
   },
 });
 

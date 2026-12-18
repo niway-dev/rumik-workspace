@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { LinearApiError, createLinearClient, fetchLinearData, type Fetch } from "../src/linear";
+import {
+  LinearApiError,
+  createLinearClient,
+  fetchIssueByIdentifier,
+  fetchLinearData,
+  fetchLinearReference,
+  type Fetch,
+} from "../src/linear";
 import { fakeLinear } from "./fixtures/linear";
 
 const noSleep = async () => undefined;
@@ -155,5 +162,44 @@ describe("fetchLinearData", () => {
     const child = data.issues.find((i) => i.identifier === "ENG-2")!;
     expect(child.parentId).toBe("i-parent");
     expect(child.comments[0]!.authorName).toBeNull();
+  });
+});
+
+describe("lookups used by `rumik import linear`", () => {
+  const client = () => {
+    const { fetch, requests } = fakeLinear();
+    return { client: createLinearClient({ apiKey: "k", fetch, sleep: noSleep }), requests };
+  };
+
+  it("reads the reference data without any issue", async () => {
+    const { client: linear, requests } = client();
+    const reference = await fetchLinearReference(linear);
+    expect(reference.teams.map((t) => t.key)).toEqual(["ENG", "OPS"]);
+    expect(reference.states.length).toBeGreaterThan(0);
+    expect(reference.labels.map((l) => l.id)).toContain("l-badcolor");
+    expect(reference.projects.map((p) => p.name)).toContain("Launch");
+    expect(requests.some((r) => r.query.includes("issues(first: 25"))).toBe(false);
+  });
+
+  it("reads one issue by identifier, with its comments past the first page", async () => {
+    const { client: linear } = client();
+    const issue = await fetchIssueByIdentifier(linear, "ENG-1");
+    expect(issue).toMatchObject({
+      identifier: "ENG-1",
+      teamId: "t-eng",
+      labelIds: ["l-bug", "l-api"],
+    });
+    expect(issue!.comments.map((c) => c.id)).toEqual(["c-1", "c-2", "c-4"]);
+  });
+
+  it("answers null for an identifier Linear does not know and rethrows other errors", async () => {
+    const { client: linear } = client();
+    await expect(fetchIssueByIdentifier(linear, "ENG-404")).resolves.toBeNull();
+    const failing = createLinearClient({
+      apiKey: "k",
+      sleep: noSleep,
+      fetch: async () => new Response("{}", { status: 401 }),
+    });
+    await expect(fetchIssueByIdentifier(failing, "ENG-1")).rejects.toBeInstanceOf(LinearApiError);
   });
 });

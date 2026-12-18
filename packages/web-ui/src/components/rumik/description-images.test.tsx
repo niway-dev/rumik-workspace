@@ -8,12 +8,24 @@ import {
 import { DescriptionEditorView } from "./description-editor-view";
 import {
   ImageUploadError,
-  checkImageFile,
-  uploadImageFile,
+  checkAttachmentFile,
+  imageTypeOf,
+  uploadAttachmentFile,
   type DescriptionImages,
 } from "./description-images";
 
 beforeAll(() => {
+  // jsdom's Blob has no `arrayBuffer`; every browser Rumik supports does.
+  if (typeof Blob.prototype.arrayBuffer !== "function") {
+    Blob.prototype.arrayBuffer = function (this: Blob) {
+      return new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    };
+  }
   // ProseMirror resolves a click's position with these; jsdom has no layout.
   document.elementFromPoint = () => null;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -129,7 +141,10 @@ describe("images in the composer description (AC16)", () => {
     const { handleRef, editor } = await mountComposer(images);
     act(() => handleRef.current?.attach([png("picked.png")]));
     await waitFor(() => expect(pictureIn(editor)).not.toBeNull());
-    expect(images.upload).toHaveBeenCalledWith(expect.objectContaining({ name: "picked.png" }));
+    expect(images.upload).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "picked.png" }),
+      expect.any(Function),
+    );
   });
 
   it("drops a file as an upload", async () => {
@@ -147,6 +162,42 @@ describe("images in the composer description (AC16)", () => {
     });
     await waitFor(() => expect(pictureIn(editor)).not.toBeNull());
     expect(images.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a picture that arrives with an empty type, by its extension", async () => {
+    const images = makeImages();
+    const { editor } = await mountComposer(images);
+    document.elementFromPoint = () => editor;
+    (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => {
+      const range = document.createRange();
+      range.setStart(editor.querySelector("p")!, 0);
+      return range;
+    };
+    // A webview can give a dragged Finder file no type at all.
+    const untyped = new File([new Uint8Array(8)], "Screen Shot.png", { type: "" });
+    fireEvent.drop(editor, {
+      dataTransfer: { files: [untyped], types: ["Files"], getData: () => "" },
+    });
+    await waitFor(() => expect(images.upload).toHaveBeenCalledTimes(1));
+    expect(images.upload).toHaveBeenCalledWith(untyped, expect.any(Function));
+    expect(screen.queryByText(/Only PNG, JPEG, GIF and WebP/)).toBeNull();
+  });
+
+  it("ignores a dropped file with an empty type that is not an attachment type", async () => {
+    const images = makeImages();
+    const { editor } = await mountComposer(images);
+    document.elementFromPoint = () => editor;
+    fireEvent.drop(editor, {
+      dataTransfer: {
+        files: [new File(["hello"], "notes.txt", { type: "" })],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(images.upload).not.toHaveBeenCalled();
   });
 
   it("keeps pasted text when the clipboard also carries a picture", async () => {
@@ -176,7 +227,9 @@ describe("images in the composer description (AC16)", () => {
     const { handleRef } = await mountComposer(images);
     act(() => handleRef.current?.attach([new File(["x"], "doc.svg", { type: "image/svg+xml" })]));
     expect(images.upload).not.toHaveBeenCalled();
-    expect(images.notify).toHaveBeenCalledWith("Only PNG, JPEG, GIF and WebP images can be added.");
+    expect(images.notify).toHaveBeenCalledWith(
+      "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM videos, and PDFs can be added.",
+    );
   });
 });
 
@@ -205,6 +258,21 @@ describe("pasted HTML", () => {
     expect(doc).not.toContain("other-issue");
     expect(doc).toContain("attachment:mine");
     expect(doc).toContain("https://remote.test/a.png");
+  });
+
+  it("drops a pasted file block this body does not hold and keeps its own", async () => {
+    const { editor, onChange } = await mountComposer(
+      makeImages({ urls: { mine: "https://site.test/files/v1/mine?exp=1&sig=s" } }),
+    );
+    pasteHtml(
+      editor,
+      '<p>x</p><div data-file-block data-src="attachment:other-issue" data-name="a.pdf"></div>' +
+        '<div data-file-block data-src="attachment:mine" data-name="m.pdf"></div>',
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const doc = JSON.stringify(lastDoc(onChange));
+    expect(doc).not.toContain("other-issue");
+    expect(doc).toContain("attachment:mine");
   });
 });
 
@@ -372,28 +440,68 @@ describe("the image node view", () => {
       />,
     );
     await screen.findByRole("textbox", { name: "Description" });
-    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
     unmount();
     view("attachment:a1", makeImages());
-    expect(await screen.findByRole("button", { name: "Attach images" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Attach files" })).toBeInTheDocument();
   });
 });
 
 describe("upload helpers", () => {
   it("checks the type and the 10 MiB limit", () => {
-    expect(checkImageFile(png())).toBeNull();
-    expect(checkImageFile(new File(["x"], "a.svg", { type: "image/svg+xml" }))).toMatch(/Only PNG/);
+    expect(checkAttachmentFile(png())).toBeNull();
+    expect(checkAttachmentFile(new File(["x"], "a.svg", { type: "image/svg+xml" }))).toMatch(
+      /Only PNG/,
+    );
     const big = new File([new Uint8Array(1)], "big.png", { type: "image/png" });
     Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
-    expect(checkImageFile(big)).toBe("An image is at most 10 MB.");
+    expect(checkAttachmentFile(big)).toBe("An image is at most 10 MB.");
+  });
+
+  it("takes the image type from the extension when the file has none", () => {
+    const named = (name: string, type: string) => new File(["x"], name, { type });
+    expect(imageTypeOf(named("Shot.PNG", ""))).toBe("image/png");
+    expect(imageTypeOf(named("photo.jpg", ""))).toBe("image/jpeg");
+    expect(imageTypeOf(named("photo.jpeg", "application/octet-stream"))).toBe("image/jpeg");
+    expect(imageTypeOf(named("anim.gif", ""))).toBe("image/gif");
+    expect(imageTypeOf(named("card.webp", ""))).toBe("image/webp");
+    expect(checkAttachmentFile(named("Shot.png", ""))).toBeNull();
+    // Refused: no known extension, or a declared type that is not one of the four.
+    expect(imageTypeOf(named("notes.pdf", ""))).toBeNull();
+    expect(imageTypeOf(named("README", ""))).toBeNull();
+    expect(imageTypeOf(named("vector.png", "image/svg+xml"))).toBeNull();
+    expect(checkAttachmentFile(named("notes.txt", ""))).toMatch(/Only PNG/);
+    expect(checkAttachmentFile(named("notes.pdf", ""))).toBeNull();
+  });
+
+  it("uploads an untyped picture with the type its extension names", async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ storageId: "st-2" })));
+    vi.stubGlobal("fetch", fetchSpy);
+    await uploadAttachmentFile(new File([new Uint8Array(8)], "Screen Shot.png", { type: "" }), {
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        attachmentId: "att-c",
+        uploadUrl: "https://up.test/upload",
+      }),
+      finalize: async () => ({ attachmentId: "att-6" }),
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://up.test/upload",
+      expect.objectContaining({ headers: { "Content-Type": "image/png" } }),
+    );
+    vi.unstubAllGlobals();
   });
 
   it("uploads in three steps and returns the attachment id", async () => {
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ storageId: "st-1" })));
     vi.stubGlobal("fetch", fetchSpy);
     const finalize = vi.fn(async () => ({ attachmentId: "att-5" }));
-    const id = await uploadImageFile(png(), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/upload?token=t" }),
+    const id = await uploadAttachmentFile(png(), {
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        attachmentId: "att-c",
+        uploadUrl: "https://up.test/upload?token=t",
+      }),
       finalize,
     });
     expect(id).toBe("att-5");
@@ -401,14 +509,95 @@ describe("upload helpers", () => {
       "https://up.test/upload?token=t",
       expect.objectContaining({ method: "POST", headers: { "Content-Type": "image/png" } }),
     );
-    expect(finalize).toHaveBeenCalledWith("st-1");
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-c", storageId: "st-1" });
+    vi.unstubAllGlobals();
+  });
+
+  it("declares the size, type and SHA-256, then PUTs to an R2 ticket and finalizes by attachment id", async () => {
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "r2" as const,
+      attachmentId: "att-9",
+      url: "https://acct.r2.cloudflarestorage.com/b/files/att-9?X-Amz-Signature=s",
+      headers: { "content-type": "image/png", "if-none-match": "*" },
+    }));
+    const finalize = vi.fn(async () => ({ attachmentId: "att-9" }));
+    expect(await uploadAttachmentFile(png("a.png", 8), { generateUploadUrl, finalize })).toBe(
+      "att-9",
+    );
+    // SHA-256 of eight zero bytes, base64.
+    expect(generateUploadUrl).toHaveBeenCalledWith({
+      size: 8,
+      contentType: "image/png",
+      sha256: "r1Vw9aGBC3r3jK9LxwpmDw31HkK6+R1N5bIyjeDoPfw=",
+      fileName: "a.png",
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/files/att-9"),
+      expect.objectContaining({
+        method: "PUT",
+        headers: { "content-type": "image/png", "if-none-match": "*" },
+      }),
+    );
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-9" });
+    vi.unstubAllGlobals();
+  });
+
+  it("declares the type the bytes show, not the one the file name suggests", async () => {
+    const png8 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const renamed = new File([png8], "photo.jpg", { type: "image/jpeg" });
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "r2" as const,
+      attachmentId: "att-1",
+      url: "https://r2.test/files/att-1",
+      headers: {},
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 200 })),
+    );
+    await uploadAttachmentFile(renamed, {
+      generateUploadUrl,
+      finalize: async () => ({ attachmentId: "att-1" }),
+    });
+    expect(generateUploadUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: "image/png" }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("releases the reserved R2 row when the PUT fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 403 })),
+    );
+    const finalize = vi.fn(async () => {
+      throw new Error("missing");
+    });
+    await expect(
+      uploadAttachmentFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "r2" as const,
+          attachmentId: "att-2",
+          url: "https://r2.test/files/att-2",
+          headers: {},
+        }),
+        finalize,
+      }),
+    ).rejects.toBeInstanceOf(ImageUploadError);
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-2" });
     vi.unstubAllGlobals();
   });
 
   it("does not ask for an upload URL for a refused file", async () => {
-    const generateUploadUrl = vi.fn(async () => ({ uploadUrl: "x" }));
+    const generateUploadUrl = vi.fn(async () => ({
+      store: "convex" as const,
+      attachmentId: "att-c",
+      uploadUrl: "x",
+    }));
     await expect(
-      uploadImageFile(new File(["x"], "a.svg", { type: "image/svg+xml" }), {
+      uploadAttachmentFile(new File(["x"], "a.svg", { type: "image/svg+xml" }), {
         generateUploadUrl,
         finalize: async () => ({ attachmentId: "x" }),
       }),
@@ -420,22 +609,48 @@ describe("upload helpers", () => {
     vi.stubGlobal("fetch", async () => {
       throw new TypeError("Failed to fetch");
     });
-    const failure = uploadImageFile(png(), {
-      generateUploadUrl: async () => ({ uploadUrl: "https://up.test/u" }),
+    const failure = uploadAttachmentFile(png(), {
+      generateUploadUrl: async () => ({
+        store: "convex" as const,
+        attachmentId: "att-c",
+        uploadUrl: "https://up.test/u",
+      }),
       finalize: async () => ({ attachmentId: "x" }),
     });
     await expect(failure).rejects.toBeInstanceOf(ImageUploadError);
     vi.unstubAllGlobals();
   });
 
+  it("releases the reservation of a Convex upload whose POST failed", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    const finalize = vi.fn(async () => ({ attachmentId: "x" }));
+    await expect(
+      uploadAttachmentFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "convex" as const,
+          attachmentId: "att-c",
+          uploadUrl: "https://up.test/u",
+        }),
+        finalize,
+      }),
+    ).rejects.toBeInstanceOf(ImageUploadError);
+    // No file was named: the server frees the reserved bytes at once.
+    expect(finalize).toHaveBeenCalledWith({ attachmentId: "att-c" });
+    vi.unstubAllGlobals();
+  });
+
   it("a failed byte upload is a message, not a raw error", async () => {
     vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
     await expect(
-      uploadImageFile(png(), {
-        generateUploadUrl: async () => ({ uploadUrl: "https://up.test/u" }),
+      uploadAttachmentFile(png(), {
+        generateUploadUrl: async () => ({
+          store: "convex" as const,
+          attachmentId: "att-c",
+          uploadUrl: "https://up.test/u",
+        }),
         finalize: async () => ({ attachmentId: "x" }),
       }),
-    ).rejects.toThrow("The image could not be uploaded. Try again.");
+    ).rejects.toThrow("The file could not be uploaded. Try again.");
     vi.unstubAllGlobals();
   });
 });

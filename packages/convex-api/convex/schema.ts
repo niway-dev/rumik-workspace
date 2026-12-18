@@ -490,11 +490,22 @@ export default defineSchema({
     workspaceId: v.string(),
     rootKind: rootKindValidator,
     rootId: v.string(),
-    storageId: v.id("_storage"),
-    /** The type detected from the stored bytes (PNG, JPEG, GIF or WebP), never the client's header. */
+    /**
+     * Where the bytes live. A row written before the `FileStorage` port has `storageId` and no
+     * `store`, and reads as `convex`; a Convex row has `storageId`, an R2 row has `key`.
+     */
+    store: v.optional(v.union(v.literal("convex"), v.literal("r2"))),
+    storageId: v.optional(v.id("_storage")),
+    /** The R2 object key, `files/<id>`. */
+    key: v.optional(v.string()),
+    /** R2 rows: when `finalize` verified size, checksum and type. An unverified row is never served or claimed. */
+    finalizedAt: v.optional(v.number()),
+    /** The type detected from the stored bytes (an image, MP4, MOV, WebM or PDF), never the client's header. */
     contentType: v.string(),
+    /** The name the member's file had, cleaned; display text and `Content-Disposition` only. */
+    fileName: v.optional(v.string()),
     size: v.number(),
-    /** Base64 SHA-256 of the bytes, as Convex stores it in `_storage`. */
+    /** Base64 SHA-256 of the bytes: Convex records it in `_storage`; on R2 the client declares it and R2 checks it on write. */
     sha256: v.string(),
     width: v.optional(v.number()),
     height: v.optional(v.number()),
@@ -505,10 +516,12 @@ export default defineSchema({
     orphanedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
+    .index("by_workspace", ["workspaceId"])
     .index("by_root", ["rootId"])
     .index("by_state_created", ["state", "createdAt"])
     .index("by_state_orphaned", ["state", "orphanedAt"])
-    .index("by_storage_id", ["storageId"]),
+    .index("by_storage_id", ["storageId"])
+    .index("by_key", ["key"]),
 
   externalIdentities: defineTable({
     ...rootFields,
@@ -766,6 +779,19 @@ export default defineSchema({
     alertThresholds: v.array(v.number()),
     /** Percent of the budget used when the tier was last set; absent when unknown. */
     budgetUsedPct: v.optional(v.number()),
+    /** The storage plan (`lib/storagePlans.ts`): `free`, `pro` or `enterprise`. No row, or no plan, reads as `free`. */
+    plan: v.optional(v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"))),
+    updatedAt: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
+  // serverOnly and never synced: the bytes and files a workspace's `attachments` rows hold, reserved
+  // before an upload and released when a row goes (`lib/storagePlans.ts`). One row per workspace;
+  // the quota check and the reservation write it in the same mutation.
+  workspaceStorage: defineTable({
+    workspaceId: v.string(),
+    /** The sum of `size` over the workspace's rows: reserved at `generateUploadUrl`, reconciled at `finalize`. */
+    bytes: v.number(),
+    files: v.number(),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
 

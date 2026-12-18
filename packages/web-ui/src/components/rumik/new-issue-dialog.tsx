@@ -18,7 +18,7 @@ import {
   ComposerDescriptionEditor,
   type ComposerDescriptionHandle,
 } from "./composer-description-editor";
-import { ImageFileButton, type DescriptionImages } from "./description-images";
+import { AttachFileButton, type DescriptionImages } from "./description-images";
 import { PriorityIcon, priorityName, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -174,10 +174,10 @@ export type NewIssueValues = {
  */
 export const MAX_DRAFT_DESCRIPTION_BYTES = 65_536;
 
-/** What the dialog needs of an app that can upload images. */
+/** What the dialog needs of an app that can upload images and files. */
 export type NewIssueImageUploads = {
-  /** Uploads one image against the issue id the dialog minted; resolves to the attachment id. */
-  upload(file: File, issueId: string): Promise<string>;
+  /** Uploads one file against the issue id the dialog minted; resolves to the attachment id. */
+  upload(file: File, issueId: string, onProgress?: (fraction: number) => void): Promise<string>;
   /** There is no connection: images cannot be added, and a description holding one is not sent. */
   offline: boolean;
 };
@@ -306,8 +306,9 @@ function NewIssueContent({
       ? undefined
       : {
           unavailable: imagesUnavailable,
-          upload: (file) => imageUploads.upload(file, ids.issueId),
+          upload: (file, onProgress) => imageUploads.upload(file, ids.issueId, onProgress),
           urls: undefined,
+          offline,
           notify: setImageNotice,
         };
   // A notice about a state that no longer holds (back online, the draft switch off) goes away.
@@ -582,7 +583,7 @@ function NewIssueContent({
         <div {...stylex.props(styles.footer)}>
           <div {...stylex.props(styles.footerStart)}>
             {imageUploads === undefined ? null : (
-              <ImageFileButton
+              <AttachFileButton
                 refusal={imagesUnavailable}
                 onRefused={setImageNotice}
                 onFiles={(files) => descriptionRef.current?.attach(files)}
