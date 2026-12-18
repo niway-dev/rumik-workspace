@@ -345,6 +345,10 @@ function InviteDialog(props: InviteDialogProps) {
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const changeOpen = (open: boolean) => {
+    if (!open) setInviteError(null);
+    props.onOpenChange(open);
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = email.trim();
@@ -364,7 +368,7 @@ function InviteDialog(props: InviteDialogProps) {
     setTeamIds([]);
   };
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog open={props.open} onOpenChange={changeOpen}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Invite someone</DialogTitle>
@@ -425,7 +429,7 @@ function InviteDialog(props: InviteDialogProps) {
           </fieldset>
           <RoleCapabilityTable {...props.capabilities} collapsible defaultOpen={false} />
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => props.onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => changeOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>

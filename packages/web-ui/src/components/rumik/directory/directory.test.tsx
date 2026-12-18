@@ -393,6 +393,10 @@ describe("MembersSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
     expect(screen.getByRole("alert").textContent).toBe("Seats are full");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await screen.findByLabelText("Email");
+    expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
     await vi.waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
     expect(onInvite).toHaveBeenCalledTimes(2);
