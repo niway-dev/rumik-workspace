@@ -34,6 +34,9 @@ import {
   useDocSearch,
   useDocsExplorer,
   useLoadedBodies,
+  mergeReviewCopy,
+  type MergeReviewCopy,
+  useDocProposals,
   useOfflineDocMerge,
   useOfflineDraft,
   useOfflineDraftActions,
@@ -51,13 +54,15 @@ import {
   DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
+  DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
   docStatusLabel,
+  buildDocScopeOptions,
+  docScopeMove,
   locateDoc,
   KnowledgeBankTable,
   MarkdownImportDialog,
-  ChoiceMenu,
   OfflineConflictView,
   consumeNewDocFocus,
   markNewDocFocus,
@@ -81,6 +86,7 @@ import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
+import { resolveLiveDoc } from "./resolve-live-doc";
 import { useDocsActions } from "./use-docs-actions";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
@@ -105,20 +111,6 @@ const styles = stylex.create({
   },
   // One measure for the title, the properties and the page: 78 characters of 16px body text.
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
-  title: {
-    backgroundColor: "transparent",
-    borderStyle: "none",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "32px",
-    fontWeight: 600,
-    lineHeight: 1.25,
-    outline: "none",
-    paddingBlock: "4px",
-    paddingInline: 0,
-    width: "100%",
-  },
   note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
   tagFilter: {
     alignItems: "center",
@@ -139,14 +131,6 @@ const styles = stylex.create({
     textDecorationLine: "underline",
   },
   error: { color: v5.ink2, fontSize: "12.5px", margin: "6px 0" },
-  publishRow: {
-    alignItems: "center",
-    color: v5.ink2,
-    display: "flex",
-    fontSize: "12.5px",
-    gap: "8px",
-    marginBlock: "6px",
-  },
 });
 
 export type DocsLocation = { docId: string | null; tab: "editor" | "table" };
@@ -293,10 +277,11 @@ export function DesktopDocsScreen({
   const doc =
     location.tab !== "editor" || docId === null
       ? undefined
-      : (liveDoc ??
-        (isOnline || replicaDoc === undefined
-          ? undefined
-          : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
+      : resolveLiveDoc(liveDoc, () =>
+          isOnline || replicaDoc === undefined
+            ? undefined
+            : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData),
+        );
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
@@ -334,7 +319,17 @@ export function DesktopDocsScreen({
     [editorKey],
   );
   const live = editorKey !== null && liveState?.key === editorKey ? liveState : null;
+  const docProposals = useDocProposals(docId ?? "");
   const merge = useOfflineDocMerge({
+    proposal: docProposals[0] ?? null,
+    // A published or rejected proposal is spent: its changeset is discarded so it never opens again.
+    onDiscardProposal: async (changesetId) => {
+      await client.mutation(api.changesets.discardChangeset, {
+        workspaceId,
+        operationId: newLogicalId(),
+        changesetId,
+      });
+    },
     docId: docId ?? "",
     online,
     codec: MERGE_CODEC,
@@ -384,7 +379,8 @@ export function DesktopDocsScreen({
       },
     },
   });
-  const showConflicts = conflictsOpen && merge.conflictCount > 0 && location.tab === "editor";
+  const review = merge.reviewing ? mergeReviewCopy(merge) : null;
+  const showConflicts = conflictsOpen && merge.reviewing && location.tab === "editor";
   const canShare =
     location.tab === "editor" &&
     doc !== undefined &&
@@ -436,6 +432,9 @@ export function DesktopDocsScreen({
         breadcrumb: crumb,
         tab: showConflicts ? "conflicts" : location.tab,
         conflictCount: merge.conflictCount,
+        ...(merge.source === "proposal" && review !== null
+          ? { conflictsLabel: review.tabLabel }
+          : {}),
         onTabChange: (tab) => {
           if (tab === "conflicts") {
             setConflictsOpen(true);
@@ -559,6 +558,9 @@ export function DesktopDocsScreen({
           publishing={merge.publishing}
           publishError={merge.publishError}
           onPublish={() => void merge.publish()}
+          intro={review?.intro}
+          mineTitle={review?.mineTitle}
+          discardLabel={review?.discardLabel}
           onDiscardDraft={() => {
             setConflictsOpen(false);
             void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));
@@ -605,7 +607,7 @@ export function DesktopDocsScreen({
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
           onRetryMerge={() => void merge.reconcile()}
-          conflictCount={merge.conflictCount}
+          review={review}
           onOpenConflicts={() => setConflictsOpen(true)}
         />
       )}
@@ -699,7 +701,7 @@ function TableHost({
       scopeKey === "ws"
         ? "Workspace"
         : scopeKey.startsWith("user:")
-          ? "My draft"
+          ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
     const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
@@ -835,7 +837,7 @@ function DocEditor({
   mergePending,
   mergeError,
   onRetryMerge,
-  conflictCount,
+  review,
   onOpenConflicts,
 }: {
   workspaceId: string;
@@ -865,7 +867,7 @@ function DocEditor({
   /** Why the merge is not moving, when it is not. */
   mergeError: string | undefined;
   onRetryMerge(): void;
-  conflictCount: number;
+  review: MergeReviewCopy | null;
   onOpenConflicts(): void;
 }) {
   const actions = useDocsActions(workspaceId);
@@ -882,9 +884,8 @@ function DocEditor({
     setLastTitle(doc.title);
     setTitle(doc.title);
   }
-  const [target, setTarget] = useState("ws");
   // A doc just created from New doc opens with the caret in its (empty) title.
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const newDocId = doc.id;
   useEffect(() => {
     if (consumeNewDocFocus(newDocId)) titleRef.current?.focus();
@@ -937,15 +938,18 @@ function DocEditor({
     doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
   // Images are a live call (an upload, a signed URL): offline the page says so and shows alt text.
   const uploadImage = useDocImageUpload(workspaceId);
-  const imageUrls = useDocImageUrls(workspaceId, doc.id, !online);
+  const resolvedFiles = useDocImageUrls(workspaceId, doc.id, !online);
   const images = useMemo(
     () => ({
       unavailable: online ? null : "You're offline. Images need a connection.",
-      upload: (file: File) => uploadImage(file, doc.id),
-      urls: imageUrls,
+      upload: (file: File, onProgress?: (fraction: number) => void) =>
+        uploadImage(file, doc.id, onProgress),
+      urls: resolvedFiles?.urls,
+      files: resolvedFiles?.files,
+      offline: !online,
       notify: (text: string) => setMessage(text),
     }),
-    [online, uploadImage, doc.id, imageUrls],
+    [online, uploadImage, doc.id, resolvedFiles],
   );
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
@@ -1038,11 +1042,16 @@ function DocEditor({
     doc.scopeKey === "ws"
       ? "Workspace"
       : isDraft
-        ? "My draft"
+        ? "Private"
         : ((explorer.state === "ready"
             ? (explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name ??
               explorer.teamNames[doc.scopeKey.slice("team:".length)])
             : undefined) ?? "Team");
+
+  const scopeOptions = useMemo(
+    () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
+    [explorer],
+  );
 
   const linked = useMemo(
     () =>
@@ -1075,7 +1084,7 @@ function DocEditor({
     scopeKey === "ws"
       ? "Workspace"
       : scopeKey.startsWith("user:")
-        ? "My draft"
+        ? "Private"
         : ((explorer.state === "ready"
             ? explorer.teamNames[scopeKey.slice("team:".length)]
             : undefined) ?? "Team");
@@ -1158,23 +1167,19 @@ function DocEditor({
     <div {...stylex.props(styles.split)}>
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
-          <input
+          <DocTitleField
             ref={titleRef}
             aria-label="Doc title"
             placeholder="Untitled"
             value={title}
             readOnly={!canWrite}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={setTitle}
             onBlur={() => {
               const next = title.trim();
               if (next === doc.title) return;
               if (next === "") return setTitle(doc.title);
               void run(() => actions.updateDoc(doc.id, { title: next }));
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") (event.target as HTMLElement).blur();
-            }}
-            {...stylex.props(styles.title)}
           />
           <DocPropertiesStrip
             status={doc.status}
@@ -1189,44 +1194,32 @@ function DocEditor({
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
             }
+            onOpenLinkedTicket={
+              linked[0] === undefined
+                ? undefined
+                : () => onOpenIssue(linked[0]!.teamId, linked[0]!.id)
+            }
             scopeLabel={scopeLabel}
+            scopeKey={doc.scopeKey}
+            scopeOptions={scopeOptions}
+            onScopeChange={(toScopeKey) =>
+              void run(
+                async () => {
+                  // A move restarts or re-keys the editor: typed text must be saved first.
+                  if ((await handle.current?.flush()) === "blocked") {
+                    throw new Error("Save or reload your edits before moving this doc.");
+                  }
+                  await actions.moveDocScope(doc.id, doc.scopeKey, toScopeKey);
+                },
+                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
+              )
+            }
             tags={doc.tags}
             onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
-          {isDraft && canWrite ? (
-            <div {...stylex.props(styles.publishRow)}>
-              <span>Publish to</span>
-              <ChoiceMenu
-                label="Publish to"
-                value={target}
-                options={[
-                  { value: "ws", label: "Workspace" },
-                  ...(explorer.state === "ready" ? explorer.teams : []).map((team) => ({
-                    value: `team:${team.id}`,
-                    label: team.name,
-                  })),
-                ]}
-                onChange={setTarget}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    // Publish restarts the body at revision 1: typed text must be saved first.
-                    if ((await handle.current?.flush()) === "blocked") {
-                      throw new Error("Save or reload your edits before publishing.");
-                    }
-                    await actions.publishDoc(doc.id, target);
-                  }, "Published")
-                }
-              >
-                Publish
-              </button>
-            </div>
-          ) : null}
           {online ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.
@@ -1236,11 +1229,11 @@ function DocEditor({
               Open this doc while online once to edit it offline.
             </p>
           )}
-          {online && conflictCount > 0 ? (
+          {online && review !== null ? (
             <p {...stylex.props(styles.note)}>
-              Your offline edits conflict with changes from your team.{" "}
+              {review.banner}{" "}
               <button type="button" onClick={onOpenConflicts}>
-                Review conflicts
+                {review.action}
               </button>
             </p>
           ) : online && mergePending ? (

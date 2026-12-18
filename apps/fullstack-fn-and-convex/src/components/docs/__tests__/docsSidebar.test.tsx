@@ -78,7 +78,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH CORE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Workspace" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc is waiting in review.
@@ -99,7 +99,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "New doc in MY DRAFTS" }));
+    fireEvent.click(screen.getByRole("button", { name: "New doc in PRIVATE" }));
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
     const [args] = createDoc.mock.calls[0] as unknown as [Record<string, unknown>];
     // The doc has no title (the editor shows a placeholder), and the replica is asked to pull so
@@ -118,14 +118,14 @@ describe("Docs Explorer sidebar (AC9)", () => {
     const prompt = vi.spyOn(window, "prompt");
     renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
 
-    fireEvent.click(await screen.findByRole("button", { name: "New folder in MY DRAFTS" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New folder in PRIVATE" }));
     const name = screen.getByLabelText("Folder name");
     // Esc cancels: nothing is created.
     fireEvent.keyDown(name, { key: "Escape" });
     await waitFor(() => expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument());
     expect(createDoc).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "New folder in MY DRAFTS" }));
+    fireEvent.click(screen.getByRole("button", { name: "New folder in PRIVATE" }));
     fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: " Specs " } });
     fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Enter" });
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));

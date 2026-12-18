@@ -728,7 +728,15 @@ export async function getIssueByKey(
   return row === null ? null : toIssueView(row, workspace.issuePrefix);
 }
 
-export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { issueId: string }) {
+/**
+ * The issue's history, newest revision first. `sinceRev` keeps only operations after that revision
+ * (the agent's `issues.activity`), and `limit` caps the entries (200 by default).
+ */
+export async function listIssueActivity(
+  ctx: ReadCtx,
+  access: Access,
+  input: { issueId: string; sinceRev?: number; limit?: number },
+) {
   const issue = await loadIssue(ctx, access, input.issueId);
   const ops = await ctx.sys.db
     .query("operations")
@@ -744,9 +752,10 @@ export async function listIssueActivity(ctx: ReadCtx, access: Access, input: { i
           op.kind === "archive" ||
           op.kind === "enter"),
     )
+    .filter((op) => input.sinceRev === undefined || (op.rootRev ?? 0) > input.sinceRev)
     // `seq` counts per scope and a move changes the scope: the issue's own `rootRev` orders history.
     .sort((a, b) => (b.rootRev ?? 0) - (a.rootRev ?? 0) || b.createdAt - a.createdAt)
-    .slice(0, ACTIVITY_LIMIT);
+    .slice(0, input.limit ?? ACTIVITY_LIMIT);
 
   const names = new Map<string, string>();
   const nameOf = async (actor: { kind: string; id: string }): Promise<string> => {

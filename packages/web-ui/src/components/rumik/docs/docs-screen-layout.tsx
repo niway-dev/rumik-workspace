@@ -11,7 +11,7 @@ const styles = stylex.create({
     minWidth: 0,
     position: "relative",
   },
-  sidebar: { display: "flex", flex: "0 0 256px", minHeight: 0, width: "256px" },
+  sidebar: { display: "flex", flex: "0 0 auto", minHeight: 0 },
   column: { display: "flex", flex: "1 1 0", flexDirection: "column", minHeight: 0, minWidth: 0 },
 });
 

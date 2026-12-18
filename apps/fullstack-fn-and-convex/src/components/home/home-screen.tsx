@@ -63,7 +63,7 @@ const COPY: HomeCopy = {
   teamsEmpty: "You are not in a team yet.",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
-  docOrigin: { workspace: "workspace", draft: "my drafts" },
+  docOrigin: { workspace: "workspace", draft: "private" },
   openCount: (count) => `${count} open`,
   leasedBy: (agentName) => `Leased by ${agentName}`,
   leaseLeft: (minutes) => (minutes < 60 ? `${minutes}m left` : `${Math.floor(minutes / 60)}h left`),

@@ -1,8 +1,14 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { ChoiceMenu } from "../choice-menu";
+import { Avatar } from "../avatar";
+import { propStyles } from "./doc-prop-styles";
+import { DocScopeChip } from "./doc-scope-chip";
+import type { DocScopeOption } from "./doc-scope";
+import { DocStatusChip } from "./doc-status-chip";
+import { DocTagChips } from "./doc-tag-chips";
 import { mergeDocTags } from "./doc-tags";
+
+export { DOC_STATUSES, docStatusLabel } from "./doc-status-chip";
 
 const styles = stylex.create({
   strip: {
@@ -13,75 +19,51 @@ const styles = stylex.create({
     boxSizing: "border-box",
     display: "flex",
     flexWrap: "wrap",
-    gap: "6px 18px",
+    gap: "6px 14px",
     paddingBlock: "8px",
   },
-  field: { alignItems: "center", display: "flex", gap: "6px", minWidth: 0 },
-  name: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: "10.5px",
-    letterSpacing: "0.06em",
-    textTransform: "uppercase",
+  field: {
+    alignItems: "center",
+    display: "inline-flex",
+    gap: "6px",
+    minHeight: "24px",
+    minWidth: 0,
   },
-  value: { color: v5.ink, fontSize: "12.5px" },
+  name: { color: v5.ink3, fontSize: "12px" },
   muted: { color: v5.ink3, fontSize: "12.5px" },
-  tags: {
-    backgroundColor: "transparent",
-    borderColor: { ":focus": v5.line2, default: "transparent" },
-    borderRadius: "4px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "12.5px",
-    minWidth: "120px",
-    paddingBlock: "2px",
-    paddingInline: "4px",
-  },
+  value: { color: v5.ink, fontSize: "12.5px" },
   derivedList: {
     alignItems: "center",
-    display: "flex",
+    display: "inline-flex",
     flexWrap: "wrap",
     gap: "4px",
   },
   derivedTag: {
-    backgroundColor: { default: v5.chip, ":hover": v5.hov },
-    borderColor: v5.line,
-    borderRadius: "4px",
-    borderStyle: "solid",
+    backgroundColor: { default: "transparent", ":hover": v5.hov },
+    borderColor: v5.line2,
+    borderRadius: "6px",
+    borderStyle: "dashed",
     borderWidth: "1px",
-    color: v5.ink2,
+    color: { default: v5.ink2, ":hover": v5.ink },
     cursor: "pointer",
     fontFamily: v5.fontMono,
     fontSize: "11.5px",
-    lineHeight: 1.3,
-    padding: "1px 6px",
+    height: "22px",
+    padding: "0 7px",
   },
   derivedTagStatic: {
-    backgroundColor: v5.chip,
-    borderColor: v5.line,
-    borderRadius: "4px",
-    borderStyle: "solid",
+    borderColor: v5.line2,
+    borderRadius: "6px",
+    borderStyle: "dashed",
     borderWidth: "1px",
+    boxSizing: "border-box",
     color: v5.ink2,
     fontFamily: v5.fontMono,
     fontSize: "11.5px",
-    lineHeight: 1.3,
-    padding: "1px 6px",
+    lineHeight: "20px",
+    padding: "0 7px",
   },
 });
-
-export const DOC_STATUSES = ["draft", "in_review", "published", "deprecated"] as const;
-const STATUS_LABEL: Record<string, string> = {
-  draft: "Draft",
-  in_review: "In review",
-  published: "Published",
-  deprecated: "Deprecated",
-};
-
-/** The label of a doc status (`in_review` is `In review`); an unknown status shows as it is. */
-export const docStatusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
 
 export type DocPropertiesStripProps = {
   status: string;
@@ -89,7 +71,19 @@ export type DocPropertiesStripProps = {
   ownerName: string;
   /** The linked issue key (`RMK-12`) or `null` when no issue points here. */
   linkedTicket: { key: string; title: string } | null;
+  /** Opens the linked issue; without it the badge is not a link. */
+  onOpenLinkedTicket?(): void;
+  /** What the Scope chip says. */
   scopeLabel: string;
+  /** The doc's scope (`ws`, `team:<id>` or `user:<memberId>`); the chip is read-only without it. */
+  scopeKey?: string;
+  /** The destinations of the Scope menu: see `buildDocScopeOptions`. */
+  scopeOptions?: readonly DocScopeOption[];
+  /**
+   * A destination was chosen (and confirmed, when it publishes the doc or hides it). The app runs
+   * the write: `docScopeMove` says which mutation. Without it the Scope chip is read-only.
+   */
+  onScopeChange?(toScopeKey: string): void;
   tags: string[];
   onTagsChange(tags: string[]): void;
   /** Derived `#tags` from the document body; displayed separately from manual properties. */
@@ -102,13 +96,17 @@ export type DocPropertiesStripProps = {
   readOnly?: boolean;
 };
 
-/** The one editable metadata strip below the title. */
+/** The one editable properties row below the title (v7): chips on a wrapping line. */
 export function DocPropertiesStrip({
   status,
   onStatusChange,
   ownerName,
   linkedTicket,
+  onOpenLinkedTicket,
   scopeLabel,
+  scopeKey,
+  scopeOptions = [],
+  onScopeChange,
   tags,
   onTagsChange,
   inlineTags,
@@ -117,68 +115,60 @@ export function DocPropertiesStrip({
   readOnly = false,
 }: DocPropertiesStripProps) {
   const derivedTags = mergeDocTags(tags, inlineTags ?? []).filter((entry) => entry.inline);
-  const [draft, setDraft] = useState(tags.join(", "));
-  useEffect(() => setDraft(tags.join(", ")), [tags]);
-  const commitTags = () => {
-    const next = [
-      ...new Set(
-        draft
-          .split(",")
-          .map((tag) => tag.trim())
-          .filter((tag) => tag !== ""),
-      ),
-    ];
-    if (next.join("\u0000") !== tags.join("\u0000")) onTagsChange(next);
-    else setDraft(tags.join(", "));
-  };
   return (
     <div role="group" aria-label="Properties" {...stylex.props(styles.strip)}>
       <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Status</span>
-        <ChoiceMenu
-          label="Status"
-          value={status}
-          options={DOC_STATUSES.map((entry) => ({
-            value: entry,
-            label: STATUS_LABEL[entry] ?? entry,
-          }))}
-          disabled={readOnly}
-          onChange={onStatusChange}
-        />
+        <DocStatusChip status={status} onChange={onStatusChange} disabled={readOnly} />
       </div>
       <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Owner</span>
-        <span {...stylex.props(styles.value)}>{ownerName}</span>
+        <span
+          aria-label={`Owner: ${ownerName === "" ? "unknown" : ownerName}`}
+          {...stylex.props(propStyles.chip, propStyles.chipStatic)}
+        >
+          <Avatar name={ownerName === "" ? null : ownerName} />
+          {ownerName === "" ? <span {...stylex.props(propStyles.muted)}>Unknown</span> : ownerName}
+        </span>
       </div>
       <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Linked ticket</span>
         {linkedTicket === null ? (
           <span {...stylex.props(styles.muted)}>None</span>
-        ) : (
-          <span {...stylex.props(styles.value)} title={linkedTicket.title}>
+        ) : onOpenLinkedTicket === undefined ? (
+          <span
+            title={linkedTicket.title}
+            {...stylex.props(propStyles.chip, propStyles.chipStatic, propStyles.mono)}
+          >
             {linkedTicket.key}
           </span>
+        ) : (
+          <button
+            type="button"
+            title={linkedTicket.title}
+            aria-label={`Open ${linkedTicket.key}: ${linkedTicket.title}`}
+            onClick={onOpenLinkedTicket}
+            {...stylex.props(propStyles.chip, propStyles.mono)}
+          >
+            {linkedTicket.key}
+          </button>
         )}
       </div>
       <div {...stylex.props(styles.field)}>
         <span {...stylex.props(styles.name)}>Scope</span>
-        <span {...stylex.props(styles.value)}>{scopeLabel}</span>
-      </div>
-      <label {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Tags</span>
-        <input
-          aria-label="Tags"
-          placeholder="Add tags"
-          value={draft}
-          readOnly={readOnly}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commitTags}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") (event.target as HTMLElement).blur();
-          }}
-          {...stylex.props(styles.tags)}
+        <DocScopeChip
+          scopeKey={scopeKey ?? ""}
+          label={scopeLabel}
+          options={scopeOptions}
+          {...(scopeKey === undefined || readOnly || onScopeChange === undefined
+            ? {}
+            : { onChange: onScopeChange })}
         />
-      </label>
+      </div>
+      <div {...stylex.props(styles.field)}>
+        <span {...stylex.props(styles.name)}>Tags</span>
+        <DocTagChips tags={tags} onTagsChange={onTagsChange} readOnly={readOnly} />
+      </div>
       {derivedTags.length > 0 ? (
         <div {...stylex.props(styles.field)} data-testid="derived-inline-tags">
           <span {...stylex.props(styles.name)}>In text</span>

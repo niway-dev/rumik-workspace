@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "06ec994771958c1f1a7f457c69ef4a2566e8da9f",
+  "separate-pull-requests": true,
+  "include-component-in-tag": true,
+  "include-v-in-tag": true,
+  "draft-pull-request": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation" }
+  ],
+  "packages": {
+    "packages/cli": {
+      "component": "rumik-cli",
+      "release-type": "node",
+      "changelog-path": "CHANGELOG.md"
+    },
+    "packages/mcp": {
+      "component": "rumik-mcp",
+      "release-type": "node",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}

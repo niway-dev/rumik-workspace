@@ -26,7 +26,7 @@ import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
 import {
-  activeHeadingIndex,
+  activeOutlineIndex,
   headingPosition,
   liveOutline,
   type DocOutlineEntry,
@@ -58,13 +58,14 @@ import {
 } from "./docs/editor-tag-decorations";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
+import { fileBlockView } from "./file-block-view";
 import {
   attachmentImageView,
   createImageUploadExtension,
   docImageView,
-  ImageFileButton,
+  AttachFileButton,
   ImageUrlsProvider,
-  uploadImages,
+  uploadFiles,
   useDescriptionImages,
   type DescriptionImages,
   type ImageController,
@@ -393,9 +394,12 @@ export type DescriptionEditorViewProps = {
  * Without image support an `attachment:` image still shows its placeholder and an `https:` one a
  * link, so a document's `<img>` never makes the webview fetch a third-party host.
  */
-const linkImageExtensions = createEditorExtensions({ imageView: attachmentImageView });
+const linkImageExtensions = createEditorExtensions({
+  imageView: attachmentImageView,
+  fileBlockView,
+});
 /** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
-const pageImageExtensions = createEditorExtensions({ imageView: docImageView });
+const pageImageExtensions = createEditorExtensions({ imageView: docImageView, fileBlockView });
 
 /**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
@@ -520,7 +524,7 @@ export function DescriptionEditorView({
       images === undefined
         ? [...linkImageExtensions, CodeBlockSnippet]
         : [
-            ...createEditorExtensions({ imageView: attachmentImageView }),
+            ...createEditorExtensions({ imageView: attachmentImageView, fileBlockView }),
             CodeBlockSnippet,
             createImageUploadExtension(() => controllerRef.current),
           ],
@@ -533,7 +537,7 @@ export function DescriptionEditorView({
       images === undefined
         ? pageImageExtensions
         : [
-            ...createEditorExtensions({ imageView: docImageView }),
+            ...createEditorExtensions({ imageView: docImageView, fileBlockView }),
             createImageUploadExtension(() => controllerRef.current),
           ],
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
@@ -636,7 +640,7 @@ export function DescriptionEditorView({
   const reportActiveHeading = () => {
     const listener = onActiveHeadingRef.current;
     if (editor === null || listener === undefined) return;
-    const index = activeHeadingIndex(editor.state.doc, editor.state.selection.from);
+    const index = activeOutlineIndex(editor);
     if (index === lastActiveHeading.current) return;
     lastActiveHeading.current = index;
     listener(index);
@@ -660,6 +664,21 @@ export function DescriptionEditorView({
     reportActiveHeading();
     reportInlineTags();
   };
+  // The outline follows the section being read, so a scroll of the page or of any element that holds
+  // the editor reports it. A scroll elsewhere in the app is ignored.
+  const scrolled = useRef<() => void>(() => {});
+  scrolled.current = reportActiveHeading;
+  useEffect(() => {
+    if (editor === null) return;
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(editor.view.dom)) {
+        scrolled.current();
+      }
+    };
+    // Scroll events do not bubble, so the listener is on the capture phase, at the document.
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, [editor]);
 
   const setFrom = (rev: number, content: unknown) => {
     if (editor === null) return;
@@ -682,6 +701,7 @@ export function DescriptionEditorView({
     loaded.current = { rev, json: JSON.stringify(editor.getJSON()) };
     reportDirty();
     reportOutline();
+    reportActiveHeading();
     reportInlineTags();
   };
 
@@ -1416,13 +1436,13 @@ export function DescriptionEditorView({
   const imageTools =
     images === undefined || readOnly ? null : (
       <div {...stylex.props(styles.tools)}>
-        <ImageFileButton
+        <AttachFileButton
           disabled={!ready}
           refusal={images.unavailable}
           onRefused={images.notify}
           onFiles={(files) => {
             if (editor === null) return;
-            void uploadImages(editor, controller, files, editor.state.selection.to);
+            void uploadFiles(editor, controller, files, editor.state.selection.to);
           }}
         />
       </div>

@@ -10,10 +10,14 @@ import type { Id } from "../convex/_generated/dataModel";
 import { requireUploadAccess } from "../convex/model/attachments";
 import { runAsAgent, seedAgent } from "./agentHelpers";
 import { identityFor, newTest, seedWorkspace } from "./helpers";
+import { reserve } from "./reservations";
 
 // Layer 7 + the issue attachment pipeline: a doc takes images the same way an issue does (same type
 // check, limits, rate limit and signed URLs); who may upload and who may see follows the doc's
 // rules (scope, grants), not the issue's.
+
+/** What the sized `generateUploadUrl` asks of the client: the declared size and type. */
+const DECL = { size: 64, contentType: "image/png" as const };
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const bytesOf = (head: number[], size = head.length) => {
@@ -71,15 +75,26 @@ async function setup(options: { live?: boolean } = {}) {
     });
   const store = (bytes: Uint8Array) =>
     t.run(async (ctx) => await ctx.storage.store(new Blob([bytes as BlobPart])));
-  const finalize = (who: typeof alice, docId: string, storageId: Id<"_storage">) =>
-    who.action(api.attachments.finalize, { ...w, rootKind: "doc", rootId: docId, storageId });
+  const finalize = async (who: typeof alice, docId: string, storageId: Id<"_storage">) => {
+    const root = { ...w, rootKind: "doc" as const, rootId: docId };
+    return who.action(api.attachments.finalize, {
+      ...root,
+      storageId,
+      attachmentId: await reserve(t, who, root, storageId),
+    });
+  };
   let seed = 0;
   const upload = async (who: typeof alice, docId: string) =>
     await finalize(who, docId, await store(bytesOf([...PNG, ++seed], 32))).then(
       (r) => r.attachmentId,
     );
   const uploadUrl = (who: typeof alice, docId: string) =>
-    who.mutation(api.attachments.generateUploadUrl, { ...w, rootKind: "doc", rootId: docId });
+    who.mutation(api.attachments.generateUploadUrl, {
+      ...DECL,
+      ...w,
+      rootKind: "doc",
+      rootId: docId,
+    });
   const save = (who: typeof alice, docId: string, baseRev: number, content: unknown) =>
     who.mutation(api.bodies.saveBody, {
       ...op(),
@@ -238,10 +253,16 @@ describe("doc images: who may upload", () => {
 
   it("limits uploads per member with the same bucket as issues", async () => {
     const x = await setup();
-    const docId = await x.createDoc(x.alice, x.scopeA);
+    // Every call writes a reservation and a doc holds at most 25, so spread them over four docs.
+    const docIds = [
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+      await x.createDoc(x.alice, x.scopeA),
+    ];
     let refused: unknown = null;
     for (let i = 0; i < 80 && refused === null; i++) {
-      refused = await uploadFailure(x.uploadUrl(x.alice, docId));
+      refused = await uploadFailure(x.uploadUrl(x.alice, docIds[i % docIds.length]!));
     }
     expect(refused).toMatchObject(code("RATE_LIMITED"));
   });
@@ -500,6 +521,123 @@ describe("doc images: live editing", () => {
     await expect(
       x.t.mutation(internal.attachments.reconcileDoc, { docId: newLogicalId() }),
     ).resolves.toBeNull();
+  });
+});
+
+const fileBlockBody = (...srcs: string[]) => ({
+  type: "doc",
+  content: srcs.map((src) => ({ type: "fileBlock", attrs: { src, name: "demo.mp4" } })),
+});
+
+describe("doc file blocks (AC22): treated exactly as an image is", () => {
+  it("attaches the file a saved body names and orphans it once the body drops it", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    const a = await x.upload(x.alice, docId);
+    const b = await x.upload(x.alice, docId);
+    const first = await x.save(
+      x.alice,
+      docId,
+      0,
+      fileBlockBody(`attachment:${a}`, `attachment:${b}`),
+    );
+    expect((await x.rows(docId)).map((r) => r.state)).toEqual(["attached", "attached"]);
+    await x.save(x.alice, docId, first.rev, fileBlockBody(`attachment:${a}`));
+    const byId = Object.fromEntries((await x.rows(docId)).map((r) => [r.id, r.state]));
+    expect(byId).toEqual({ [a]: "attached", [b]: "orphaned" });
+    // The same row named by an image and by a file block is one attachment.
+    await x.save(x.alice, docId, first.rev + 1, {
+      type: "doc",
+      content: [
+        ...bodyOf(`attachment:${a}`, `attachment:${b}`).content,
+        ...fileBlockBody(`attachment:${a}`).content,
+      ],
+    });
+    expect((await x.rows(docId)).map((r) => r.state)).toEqual(["attached", "attached"]);
+  });
+
+  it("refuses an unknown id, another member's pending upload and another doc's file, all alike", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    const other = await x.createDoc(x.alice, x.scopeA, "Other");
+    const bobsPending = await x.upload(x.bob, docId);
+    const ofOther = await x.upload(x.alice, other);
+    await x.save(x.alice, other, 0, fileBlockBody(`attachment:${ofOther}`));
+    const answers = [];
+    for (const id of [newLogicalId(), bobsPending, ofOther]) {
+      answers.push(await saveFailure(x.save(x.alice, docId, 0, fileBlockBody(`attachment:${id}`))));
+    }
+    for (const answer of answers) expect(answer).toMatchObject(code("VALIDATION"));
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect((await x.rows(docId)).map((r) => r.state)).toEqual(["pending"]);
+  });
+
+  it("refuses a file block whose source is not an attachment, even where a web image is fine", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    for (const src of ["https://example.com/a.pdf", "javascript:alert(1)", ""]) {
+      await expect(x.save(x.alice, docId, 0, fileBlockBody(src))).rejects.toMatchObject(
+        code("VALIDATION"),
+      );
+    }
+  });
+
+  it("counts a file block in the 25 a doc holds", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    const srcs = Array.from({ length: 26 }, () => `attachment:${newLogicalId()}`);
+    const mixed = {
+      type: "doc",
+      content: [...bodyOf(...srcs.slice(0, 25)).content, ...fileBlockBody(srcs[25]!).content],
+    };
+    await expect(x.save(x.alice, docId, 0, mixed)).rejects.toMatchObject({
+      data: { code: "VALIDATION", message: "A doc holds at most 25 images" },
+    });
+  });
+
+  it("gives the type, size and name of each row with its URL", async () => {
+    const x = await setup();
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    const id = await x.upload(x.alice, docId);
+    await x.save(x.alice, docId, 0, fileBlockBody(`attachment:${id}`));
+    const resolved = await x.alice.query(api.attachments.resolveUrls, {
+      ...x.w,
+      rootKind: "doc",
+      rootId: docId,
+      window: 1,
+    });
+    expect(Object.keys(resolved.urls)).toEqual([id]);
+    expect(resolved.files[id]).toMatchObject({ contentType: "image/png", size: 32 });
+  });
+
+  it("attaches the file a live session names and orphans it when the editors delete it", async () => {
+    vi.useFakeTimers();
+    const x = await setup({ live: true });
+    const docId = await x.createDoc(x.alice, x.scopeA);
+    await x.save(x.alice, docId, 0, textBody("one"));
+    const id = await x.pending(x.s.alice, docId);
+    const { otEpoch } = await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const node = Node.fromJSON(editorSchema, textBody("one"));
+    const tr = new Transform(node);
+    tr.insert(
+      node.content.size,
+      editorSchema.nodes.fileBlock!.create({ src: `attachment:${id}`, name: "demo.mp4" }),
+    );
+    await x.bob.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "b",
+      steps: tr.steps.map((step) => JSON.stringify(step.toJSON())),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await x.rows(docId)).map((r) => r.state)).toEqual(["attached"]);
+
+    // Naming it again through the lenient path is idempotent, and a body without it orphans it.
+    await x.t.mutation(internal.attachments.reconcileDoc, { docId });
+    expect((await x.rows(docId)).map((r) => r.state)).toEqual(["attached"]);
   });
 });
 

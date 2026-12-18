@@ -6,7 +6,13 @@ import { canWrite } from "../lib/policy";
 import { readableTeamByKey } from "../lib/teamByKey";
 import { addComment, listComments, saveBody, type CommentView } from "./children";
 import { requireDocByKey } from "./agentDocs";
-import { getIssueByKey, updateIssue, type IssuePatch, type IssueView } from "./issues";
+import {
+  getIssueByKey,
+  listIssueActivity,
+  updateIssue,
+  type IssuePatch,
+  type IssueView,
+} from "./issues";
 import { listLabels } from "./labels";
 import { listProjects } from "./projects";
 import { listStatuses } from "./statuses";
@@ -69,6 +75,46 @@ export async function listCommentsForAgent(
 ): Promise<{ comments: CommentView[] }> {
   const issue = await readableIssue(ctx, access, input.key);
   return { comments: await listComments(ctx, access, { rootKind: "issue", rootId: issue.id }) };
+}
+
+/** `issues.activity` page size: at most this many entries, 50 by default. */
+export const AGENT_ACTIVITY_MAX_LIMIT = 200;
+const AGENT_ACTIVITY_DEFAULT_LIMIT = 50;
+
+export type AgentActivityEntry = Awaited<ReturnType<typeof listIssueActivity>>[number];
+
+/**
+ * `issues.activity`: the history of the issue behind `key`, newest revision first. `sinceRev` keeps
+ * only operations with `rev > sinceRev`; `truncated` says more entries than `limit` matched, so the
+ * caller narrows the window instead of assuming it saw everything. An unknown key, or one in a team
+ * the key cannot read, is `NOT_FOUND`.
+ */
+export async function listActivityForAgent(
+  ctx: ReadCtx,
+  access: Access,
+  input: { key: string; sinceRev?: number; limit?: number },
+): Promise<{ activity: AgentActivityEntry[]; truncated: boolean }> {
+  const { sinceRev, limit = AGENT_ACTIVITY_DEFAULT_LIMIT } = input;
+  if (sinceRev !== undefined && (!Number.isInteger(sinceRev) || sinceRev < 0)) {
+    throw appError("VALIDATION", "sinceRev must be an integer of 0 or more", {
+      field: "sinceRev",
+      reason: "range",
+    });
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > AGENT_ACTIVITY_MAX_LIMIT) {
+    throw appError("VALIDATION", `limit must be an integer from 1 to ${AGENT_ACTIVITY_MAX_LIMIT}`, {
+      field: "limit",
+      reason: "range",
+    });
+  }
+  const issue = await readableIssue(ctx, access, input.key);
+  // One extra entry tells whether the window was full without a second read.
+  const entries = await listIssueActivity(ctx, access, {
+    issueId: issue.id,
+    limit: limit + 1,
+    ...(sinceRev === undefined ? {} : { sinceRev }),
+  });
+  return { activity: entries.slice(0, limit), truncated: entries.length > limit };
 }
 
 /** `comments.create`: appends a plain-text comment authored by the agent. A retry returns the first one. */
