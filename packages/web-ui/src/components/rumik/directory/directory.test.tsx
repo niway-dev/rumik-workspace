@@ -464,3 +464,13 @@ describe("MembersSettings", () => {
     expect(props.onCopyLink).toHaveBeenCalledWith("https://x/join/9");
   });
 });
+
+describe("MembersSettings feedback", () => {
+  it("says the invitations need a connection instead of listing none", () => {
+    render(
+      <MembersSettings {...membersProps({ invitations: [], invitationsState: "unavailable" })} />,
+    );
+    expect(screen.getByText("Invitations need a connection to show here.")).toBeTruthy();
+    expect(screen.queryByText("No pending invitation.")).toBeNull();
+  });
+});

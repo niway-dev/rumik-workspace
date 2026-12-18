@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import {
@@ -29,12 +29,15 @@ export function WorkspaceAccountSwitcher({
   name,
   mark,
   preferencesUrl,
+  nameLink,
 }: {
   name: string;
   /** The app's logo, shown before the workspace name. */
   mark?: ReactNode;
   /** The web's Preferences address; absent when no workspace is open. */
   preferencesUrl?: string;
+  /** When given, the name opens the Workspace page and only the chevron opens this menu. */
+  nameLink?: ComponentProps<typeof RumikSidebarSwitcher>["nameLink"];
 }) {
   const onClosed = useCloseProfile();
   const { signOutLocal } = useSyncEngine();
@@ -60,7 +63,11 @@ export function WorkspaceAccountSwitcher({
   // The confirm dialog sits beside the switcher, not inside its menu: the menu closes on a click.
   return (
     <>
-      <RumikSidebarSwitcher name={name} mark={mark}>
+      <RumikSidebarSwitcher
+        name={name}
+        mark={mark}
+        {...(nameLink === undefined ? {} : { nameLink })}
+      >
         <ServerSwitcherMenuItem />
         {preferencesUrl === undefined ? null : (
           <DropdownMenuItem onClick={() => openExternalUrl(preferencesUrl)}>

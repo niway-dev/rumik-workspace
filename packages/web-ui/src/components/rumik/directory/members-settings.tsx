@@ -106,6 +106,8 @@ export type MembersSettingsProps = {
   members: MembersSettingsMember[];
   agentCount?: number;
   invitations: MembersSettingsInvitation[];
+  /** `unavailable` when offline: the invitations are a server query, so the section says it needs a connection. */
+  invitationsState?: "ready" | "unavailable";
   teamOptions: { id: string; key: string; name: string }[];
   /** The link of the invitation just created, shown once with a Copy button. */
   createdLink?: string | null;
@@ -270,7 +272,9 @@ export function MembersSettings(props: MembersSettingsProps) {
 
         {canManage ? (
           <Section title="Pending invitations" hint={`${props.invitations.length}`}>
-            {props.invitations.length === 0 ? (
+            {props.invitationsState === "unavailable" ? (
+              <p {...stylex.props(styles.muted)}>Invitations need a connection to show here.</p>
+            ) : props.invitations.length === 0 ? (
               <p {...stylex.props(styles.muted)}>No pending invitation.</p>
             ) : (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>

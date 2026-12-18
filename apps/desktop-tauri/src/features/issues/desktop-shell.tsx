@@ -34,7 +34,10 @@ import { openExternalUrl } from "@/lib/open-external-url";
 import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
-import { agentsUrlOf, preferencesUrlOf } from "@/features/settings/agents-url";
+import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
+import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
+import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
+import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -301,11 +304,14 @@ function DesktopShellBody() {
               ? { kind: "team-issues", teamId: location.teamId }
               : location.kind === "settings"
                 ? { kind: "settings" }
-                : null;
+                : location.kind === "workspace"
+                  ? { kind: "workspace" }
+                  : { kind: "team", teamId: location.teamId };
   const tSidebar = useTranslations("sidebar");
   const nav = buildWorkspaceNav({
     copy: {
       home: tSidebar("home"),
+      overview: tSidebar("overview"),
       today: tSidebar("today"),
       thisWeek: tSidebar("thisWeek"),
       workspaceDocs: tSidebar("workspaceDocs"),
@@ -332,7 +338,7 @@ function DesktopShellBody() {
     current,
     // Home is shared with the web; Settings is this device's and the account's page; the web-only
     // screens (Integrations, Usage) are not here.
-    options: { home: true, settings: true, integrations: false, usage: false },
+    options: { home: true, settings: true, integrations: false, usage: false, directory: true },
   });
 
   // Agents and Preferences are web screens: the desktop opens them in the browser.
@@ -359,6 +365,10 @@ function DesktopShellBody() {
         return at(teamLocation(target.teamId));
       case "settings":
         return at({ kind: "settings" });
+      case "workspace":
+        return at({ kind: "workspace" });
+      case "team":
+        return at({ kind: "team", teamId: target.teamId });
       case "agents":
         return { onClick: () => openExternalUrl(agentsHref) };
       default:
@@ -387,6 +397,10 @@ function DesktopShellBody() {
                       typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
                     }
                     preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
+                    nameLink={{
+                      ...resolve({ kind: "workspace" }),
+                      selected: location?.kind === "workspace",
+                    }}
                   />
                 }
               />
@@ -448,6 +462,9 @@ function DesktopShellBody() {
               />
               <AdeSettingsCard />
               <MirrorSettingsCard />
+              {workspace === null ? null : (
+                <DesktopMembersSettings workspaceId={workspace.id} webUrl={webUrl} />
+              )}
             </div>
           ) : location?.kind === "home" ? (
             <DesktopHomeScreen
@@ -516,6 +533,36 @@ function DesktopShellBody() {
                   })
                 }
                 onBack={() => openPlace(myDay("today"))}
+              />
+            )
+          ) : location?.kind === "workspace" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopWorkspacePage
+                workspaceId={workspace.id}
+                onOpenTeam={(teamId) => openPlace({ kind: "team", teamId })}
+                onOpenMembersSettings={() => openPlace({ kind: "settings" })}
+              />
+            )
+          ) : location?.kind === "team" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopTeamPage
+                key={`${active?.tab.id}|${location.teamId}`}
+                workspaceId={workspace.id}
+                teamId={location.teamId}
+                onOpenIssues={(teamId) => openPlace(teamLocation(teamId))}
+                onOpenDoc={(teamId, docId) =>
+                  openPlace({ kind: "docs", docId, tab: "editor", teamId })
+                }
+                {...(workspaceSlug === null
+                  ? {}
+                  : {
+                      onOpenSettings: (teamKey: string) =>
+                        openExternalUrl(teamSettingsUrlOf(webUrl, workspaceSlug, teamKey)),
+                    })}
               />
             )
           ) : location?.kind === "my-day" ? (

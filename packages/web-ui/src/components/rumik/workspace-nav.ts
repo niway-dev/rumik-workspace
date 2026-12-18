@@ -118,7 +118,7 @@ export type WorkspaceNavInput = {
     usage: boolean;
     /**
      * The app has the Workspace and Team overview pages: each team lists an `Overview` row first.
-     * The desktop leaves it off until its tabs open those pages.
+     * Both apps turn it on: the web opens the pages as routes, the desktop as tabs.
      */
     directory?: boolean;
   };
