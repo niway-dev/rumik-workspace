@@ -259,6 +259,21 @@ describe("pasted HTML", () => {
     expect(doc).toContain("attachment:mine");
     expect(doc).toContain("https://remote.test/a.png");
   });
+
+  it("drops a pasted file block this body does not hold and keeps its own", async () => {
+    const { editor, onChange } = await mountComposer(
+      makeImages({ urls: { mine: "https://site.test/files/v1/mine?exp=1&sig=s" } }),
+    );
+    pasteHtml(
+      editor,
+      '<p>x</p><div data-file-block data-src="attachment:other-issue" data-name="a.pdf"></div>' +
+        '<div data-file-block data-src="attachment:mine" data-name="m.pdf"></div>',
+    );
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const doc = JSON.stringify(lastDoc(onChange));
+    expect(doc).not.toContain("other-issue");
+    expect(doc).toContain("attachment:mine");
+  });
 });
 
 describe("overlapping uploads", () => {

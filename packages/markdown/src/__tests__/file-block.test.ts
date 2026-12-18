@@ -28,6 +28,12 @@ describe("fileBlock in the Markdown dialect", () => {
     ).toBe(`[report.pdf](attachment:${ID})\n`);
   });
 
+  it("writes a file name when the block has none, so the file is not orphaned", () => {
+    expect(write([{ type: "fileBlock", attrs: { src: `attachment:${ID}`, name: "" } }])).toBe(
+      `[File](attachment:${ID})\n`,
+    );
+  });
+
   it("keeps a name with brackets and markup characters", () => {
     const node = { type: "fileBlock", attrs: { src: `attachment:${ID}`, name: "a [b] *c*_d.mov" } };
     expect(parse(write([node]))).toEqual([node]);

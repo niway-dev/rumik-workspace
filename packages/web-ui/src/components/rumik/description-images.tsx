@@ -265,7 +265,7 @@ function sendBytes(
     request.onload = () =>
       resolve({
         ok: request.status >= 200 && request.status < 300,
-        json: () => Promise.resolve(JSON.parse(request.responseText) as unknown),
+        json: async () => JSON.parse(request.responseText) as unknown,
       });
     request.send(file);
   });
@@ -527,7 +527,6 @@ function showProgress(id: string, fraction: number) {
   const percent = Math.min(100, Math.max(0, Math.round(fraction * 100)));
   element.textContent = `Uploading ${element.dataset.uploadLabel ?? "file"}… ${percent}%`;
   element.style.setProperty("--upload-progress", `${percent}%`);
-  element.setAttribute("aria-valuenow", String(percent));
 }
 
 function findPlaceholder(editor: Editor, id: string): number | null {
@@ -556,6 +555,16 @@ export function blockBoundary(doc: ProseMirrorNode, pos: number): number {
   const start = $pos.before(1);
   const end = $pos.after(1);
   return at - start <= end - at ? start : end;
+}
+
+/** The first bytes of a file, enough for `sniffAttachmentType`, without reading the whole of it. */
+function readHead(file: Blob): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(file.slice(0, 12));
+  });
 }
 
 let nextUpload = 0;
@@ -591,7 +600,10 @@ export async function uploadFiles(
     const id = `upload-${(nextUpload += 1)}`;
     const invalid = checkAttachmentFile(file);
     const type = attachmentTypeOf(file);
-    const block = type !== null && !isImageType(type);
+    // The bytes decide what the file is, as at upload: a `.png` that holds a PDF is a block.
+    const sniffed =
+      invalid === null ? sniffAttachmentType(new Uint8Array(await readHead(file))) : null;
+    const block = (sniffed ?? type) !== null && !isImageType((sniffed ?? type) as string);
     if (invalid !== null) {
       controller.notify(invalid);
     } else {
@@ -651,9 +663,10 @@ export async function uploadFiles(
 /**
  * Drops from pasted HTML every `<img>` an issue body would refuse: `data:`, `blob:`, `file:`, and an
  * `attachment:` id this issue does not hold. `http(s):` images stay (shown as links, never fetched).
+ * A file block (`[data-file-block]`) stays only when it names a file this body holds.
  */
 function stripUnsafeImages(html: string, knows: (attachmentId: string) => boolean): string {
-  if (!/<img\b/i.test(html)) return html;
+  if (!/<img\b|data-file-block/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
   for (const image of Array.from(template.content.querySelectorAll("img"))) {
@@ -661,6 +674,10 @@ function stripUnsafeImages(html: string, knows: (attachmentId: string) => boolea
     const id = attachmentIdOf(src);
     // An `attachment:` image of another issue (copied from its page) would be refused on save.
     if (id === null ? !SAFE_LINK.test(src) : !knows(id)) image.remove();
+  }
+  for (const block of Array.from(template.content.querySelectorAll("[data-file-block]"))) {
+    const id = attachmentIdOf(block.getAttribute("data-src") ?? "");
+    if (id === null || !knows(id)) block.remove();
   }
   return template.innerHTML;
 }
@@ -726,7 +743,13 @@ function createFileDropPlugin(getController: () => ImageController | null) {
             return false;
           }
           const items = Array.from(transfer.items ?? []).filter((item) => item.kind === "file");
-          if (items.length > 0 && items.every((item) => item.type.startsWith("image/"))) {
+          const unsupported = (type: string) =>
+            type !== "" && !(ATTACHMENT_TYPES as readonly string[]).includes(type);
+          if (
+            items.length > 0 &&
+            items.every((item) => item.type.startsWith("image/") || unsupported(item.type))
+          ) {
+            // Pictures land in the text, and a file of another type is refused: no boundary line.
             clear(view);
             return false;
           }
@@ -740,9 +763,22 @@ function createFileDropPlugin(getController: () => ImageController | null) {
           return false;
         },
         dragleave(view, event) {
-          if (!(event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget))) {
-            clear(view);
-          }
+          const to = event.relatedTarget;
+          // WebKit reports no `relatedTarget` as the pointer crosses a child: then the pointer's
+          // place decides, so the line does not flicker inside the editor.
+          const outside =
+            to instanceof Node
+              ? !view.dom.contains(to)
+              : (() => {
+                  const box = view.dom.getBoundingClientRect();
+                  return (
+                    event.clientX < box.left ||
+                    event.clientX > box.right ||
+                    event.clientY < box.top ||
+                    event.clientY > box.bottom
+                  );
+                })();
+          if (outside) clear(view);
           return false;
         },
         drop(view) {

@@ -371,7 +371,8 @@ function block(node: JSONContent): RootContent {
             type: "link",
             url: String(node.attrs?.src ?? ""),
             title: null,
-            children: [{ type: "text", value: String(node.attrs?.name ?? "") }],
+            // An empty name would read back as an empty link, and the file would be orphaned.
+            children: [{ type: "text", value: String(node.attrs?.name ?? "") || "File" }],
           },
         ],
       };

@@ -36,7 +36,7 @@ function FileBlockView({ node, selected }: NodeViewProps) {
 
   if (url !== undefined && video && unplayable !== url) {
     return (
-      <NodeViewWrapper className={`${wrapper} rumik-md-file--video`} data-drag-handle="">
+      <NodeViewWrapper className={`${wrapper} rumik-md-file--video`}>
         <video
           controls
           preload="metadata"
@@ -44,7 +44,7 @@ function FileBlockView({ node, selected }: NodeViewProps) {
           aria-label={name}
           onError={() => setUnplayable(url)}
         />
-        <div className="rumik-md-file__caption" contentEditable={false}>
+        <div className="rumik-md-file__caption" contentEditable={false} data-drag-handle="">
           {name}
         </div>
       </NodeViewWrapper>
@@ -85,7 +85,11 @@ function FileBlockView({ node, selected }: NodeViewProps) {
             >
               Open
             </Button>
-            <Button variant="ghost" size="sm" render={<a href={url} download={name} />}>
+            <Button
+              variant="ghost"
+              size="sm"
+              render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
+            >
               Download
             </Button>
           </span>

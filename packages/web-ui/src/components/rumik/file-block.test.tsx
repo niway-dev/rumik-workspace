@@ -98,6 +98,9 @@ describe("the file block node view (AC16)", () => {
     const download = screen.getByRole("link", { name: "Download" });
     expect(download).toHaveAttribute("href", URL_OF);
     expect(download).toHaveAttribute("download", "brief.pdf");
+    // Both leave the editor in a new tab, so a link click never navigates away from unsaved text.
+    expect(download).toHaveAttribute("target", "_blank");
+    expect(download).toHaveAttribute("rel", expect.stringContaining("noopener"));
     expect(document.querySelector("video")).toBeNull();
   });
 
@@ -117,6 +120,20 @@ describe("the file block node view (AC16)", () => {
     expect(document.querySelector("video")).toBeNull();
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", URL_OF);
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", URL_OF);
+  });
+
+  it("drags a video by its caption only, so the player's own controls keep their drag", async () => {
+    mount(
+      fileBlockBody("demo.mp4"),
+      makeImages({
+        urls: { f1: URL_OF },
+        files: { f1: { contentType: "video/mp4", size: 2048 } },
+      }),
+    );
+    await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
+    const handles = document.querySelectorAll("[data-drag-handle]");
+    expect(handles).toHaveLength(1);
+    expect(handles[0]).toHaveClass("rumik-md-file__caption");
   });
 
   it("is a draggable block, so it can move between blocks", async () => {
@@ -243,8 +260,25 @@ describe("uploading a file (AC15)", () => {
     await waitFor(() => expect(editor.firstElementChild).toHaveClass("rumik-file-drop"));
     expect(editor.querySelectorAll(".rumik-file-drop")).toHaveLength(1);
 
-    fireEvent.dragLeave(editor, { relatedTarget: document.body });
+    // Some engines report no related target: the pointer's place decides. Still over the editor
+    // (jsdom's box is empty at the origin) the line stays; outside it, the line goes.
+    // (jsdom has no DragEvent, so a MouseEvent of the same name carries the coordinates.)
+    const leave = (init: MouseEventInit) =>
+      fireEvent(editor, new MouseEvent("dragleave", { bubbles: true, ...init }));
+    leave({ clientX: 0, clientY: 0 });
+    expect(editor.querySelector(".rumik-file-drop")).not.toBeNull();
+    leave({ clientX: -20, clientY: -20 });
     await waitFor(() => expect(editor.querySelector(".rumik-file-drop")).toBeNull());
+    expect(editor).not.toHaveAttribute("data-file-drag");
+  });
+
+  it("shows no indicator for a drag of files of a type that is refused", async () => {
+    mount(twoParagraphs, makeImages());
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pointAt(editor, 3);
+    dragOver(editor, [{ kind: "file", type: "application/zip" }]);
+    expect(editor.querySelector(".rumik-file-drop")).toBeNull();
     expect(editor).not.toHaveAttribute("data-file-drag");
   });
 
@@ -278,6 +312,23 @@ describe("uploading a file (AC15)", () => {
     expect(content[0]?.content?.[0]?.text).toBe("abcdefgh");
     expect(content[1]?.attrs).toEqual({ src: "attachment:att-pdf", name: "brief.pdf" });
     expect(content[2]?.content?.[0]?.text).toBe("second");
+  });
+
+  it("goes by the bytes: a PDF named like a picture still lands as a block", async () => {
+    const images = makeImages({ upload: vi.fn(async () => "att-disguised") });
+    const onSave = mount(twoParagraphs, images);
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pointAt(editor, 6);
+    const file = new File(["%PDF-1.7 body"], "scan.png", { type: "image/png" });
+    fireEvent.drop(editor, {
+      dataTransfer: { files: [file], types: ["Files"], getData: () => "" },
+    });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const types = (onSave.mock.calls[0]![0].content.content as { type: string }[]).map(
+      (node) => node.type,
+    );
+    expect(types).toEqual(["paragraph", "fileBlock", "paragraph"]);
   });
 
   it("shows how much of the file has been sent while it uploads", async () => {
