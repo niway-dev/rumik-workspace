@@ -76,6 +76,7 @@
     "dev:desktop-tauri": "turbo run dev -F desktop-tauri",
     "bundle:desktop-tauri": "bun run --cwd apps/desktop-tauri bundle",
     "dev:fullstack-convex": "turbo run dev -F fullstack-fn-and-convex",
+    "dev:web": "turbo run dev -F @rumik/web",
     "dev:convex": "turbo run dev -F @rumik/convex-api",
     "dev:convex:setup": "bun run --cwd packages/convex-api dev:setup",
     "env:pull": "bun scripts/env-pull.ts",

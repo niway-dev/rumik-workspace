@@ -1,0 +1,5 @@
+# Build & generated Astro outputs
+dist/
+.astro/
+.wrangler/
+node_modules/

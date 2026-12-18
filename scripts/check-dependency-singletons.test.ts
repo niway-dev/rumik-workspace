@@ -35,10 +35,10 @@ function healthy(): Inputs {
     },
     workspaces: [
       {
-        dir: "apps/web",
+        dir: "apps/fullstack-fn-and-convex",
         pkg: { dependencies: { react: "catalog:", convex: "catalog:", zod: "catalog:" } },
       },
-      { dir: "apps/documentation", pkg: { dependencies: { zod: "3.25.76" } } },
+      { dir: "apps/web", pkg: { dependencies: { zod: "3.25.76" } } },
     ],
     lock: {
       packages: {
@@ -92,7 +92,7 @@ describe("check", () => {
     const inputs = healthy();
     inputs.workspaces[0]!.pkg.devDependencies = { "@types/react": "^19" };
     expect(check(inputs)).toContain(
-      'apps/web/package.json: devDependencies.@types/react is "^19", use "catalog:"',
+      'apps/fullstack-fn-and-convex/package.json: devDependencies.@types/react is "^19", use "catalog:"',
     );
   });
 
@@ -116,7 +116,7 @@ describe("check", () => {
     const inputs = healthy();
     inputs.workspaces[0]!.pkg.packageManager = "bun@1.3.4";
     expect(check(inputs)).toEqual([
-      'apps/web/package.json: remove packageManager ("bun@1.3.4"); the Bun version lives only in the root package.json',
+      'apps/fullstack-fn-and-convex/package.json: remove packageManager ("bun@1.3.4"); the Bun version lives only in the root package.json',
     ]);
   });
 

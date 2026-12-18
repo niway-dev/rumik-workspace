@@ -24,7 +24,7 @@ A **Fullstack serverFn + Convex (apps/fullstack-fn-and-convex)** project (DDD + 
 ## Apps
 
 - `apps/fullstack-fn-and-convex`
-- `apps/documentation`
+- `apps/web`
 - `apps/desktop-tauri`
 
 See the [monorepo structure](https://github.com/csdev19/general-knowledge/blob/main/monorepos/monorepo-structure.md)

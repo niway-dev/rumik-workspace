@@ -54,9 +54,9 @@ The raw October–December 2026 conversation notes are in [notes/](notes/).
 
 Bun + Turborepo monorepo, DDD + Hexagonal Architecture:
 
-- `apps/fullstack-fn-and-convex`: web app (TanStack Start server functions + Convex, StyleX).
+- `apps/fullstack-fn-and-convex`: authenticated web app at `https://app.rumik.dev` (TanStack Start server functions + Convex, StyleX).
+- `apps/web`: public site, docs, and blog at `https://rumik.dev` (Astro + Starlight + React/StyleX islands).
 - `apps/desktop-tauri`: Tauri v2 desktop app; the Rust core owns an on-device SQLite database.
-- `apps/documentation`: docs site (Astro Starlight).
 - `packages/`: application, config, convex-api, domain, i18n, infra-sync, linear-importer (one-shot Linear migration script), markdown, sync-react, tokens, web-ui.
 
 The dependency rule is strict: `domain <- application <- infra-*`, and only apps wire them
@@ -69,7 +69,8 @@ bun install
 infisical login && npx convex login   # once per machine
 bun run dev:convex:setup   # first run: link a local Convex deployment
 bun run setup              # writes each app's .env from Infisical dev, syncs Convex dev
-bun run dev:fullstack-convex
+bun run dev:web            # public site, docs & blog (http://localhost:4321)
+bun run dev:fullstack-convex # authenticated web app (http://localhost:3004)
 bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system libraries
 ```
 

@@ -1,0 +1,248 @@
+---
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { formatDate, formatShortDate, getPosts } from "../../lib/blog";
+import {
+  BLOG_CATEGORIES,
+  CATEGORY_LABELS,
+  pickFeatured,
+  readingTimeMinutes,
+  type BlogCategory,
+} from "../../lib/blog-meta";
+
+const posts = await getPosts();
+const dev = import.meta.env.DEV;
+const featured = pickFeatured(posts);
+const rest = posts.filter((post) => post.id !== featured?.id);
+
+const tabs: { key: "all" | BlogCategory; label: string; count: number }[] = [
+  { key: "all", label: "All", count: posts.length },
+  ...BLOG_CATEGORIES.map((key) => ({
+    key,
+    label: CATEGORY_LABELS[key],
+    count: posts.filter((post) => post.data.category === key).length,
+  })),
+];
+
+function rowMeta(post: (typeof posts)[number]) {
+  return {
+    cat: post.data.category,
+    search: [
+      post.data.title,
+      post.data.description,
+      post.data.version ?? "",
+      post.data.series ?? "",
+      ...post.data.tags,
+    ]
+      .join(" ")
+      .toLowerCase(),
+    minutes: readingTimeMinutes(post.body),
+  };
+}
+
+const featuredMeta = featured ? rowMeta(featured) : undefined;
+---
+
+<SiteLayout
+  title="Blog — Rumik"
+  description="Architecture notes, engineering write-ups, and release updates from the Rumik workspace."
+  path="/blog/"
+  current="blog"
+>
+  <section class="site-container" aria-labelledby="blog-title">
+    <div class="blog-grid">
+      <aside class="blog-rail">
+        <span class="blog-eyebrow">rumik.dev/blog</span>
+        <h1 id="blog-title" class="blog-title">Rumik Blog</h1>
+        <p class="blog-sub">
+          Architecture notes, engineering decisions, and release write-ups on local-first sync,
+          private drafts, and human-agent collaboration.
+        </p>
+        <p class="blog-badges">
+          <a class="pill pill--link" href="/blog/rss.xml">RSS feed</a>
+          <span class="pill">
+            {posts.length} {posts.length === 1 ? "post" : "posts"}
+          </span>
+        </p>
+        {
+          dev && (
+            <p class="muted mono" style="font-size: 11.5px; margin-top: 14px;">
+              Draft posts are visible in dev.
+            </p>
+          )
+        }
+      </aside>
+
+      <div>
+        {
+          posts.length === 0 ? (
+            <p class="muted">No posts published yet.</p>
+          ) : (
+            <>
+              <div class="blog-toolbar" id="blog-toolbar" hidden>
+                <div class="blog-tabs" role="group" aria-label="Filter by category">
+                  {tabs.map((tab) => (
+                    <button
+                      type="button"
+                      class="blog-tab"
+                      data-cat={tab.key}
+                      aria-pressed={tab.key === "all" ? "true" : "false"}
+                    >
+                      {tab.label}
+                      <span class="blog-tab__count">{tab.count}</span>
+                    </button>
+                  ))}
+                </div>
+                <label class="blog-search">
+                  <span class="blog-search__kbd" aria-hidden="true">
+                    [S]
+                  </span>
+                  <span class="sr-only">Search posts</span>
+                  <input
+                    id="blog-search"
+                    type="search"
+                    placeholder="Search posts"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+              </div>
+
+              <p
+                class="muted mono"
+                id="blog-status"
+                role="status"
+                aria-live="polite"
+                style="font-size: 12px; margin: 0 0 14px;"
+                hidden
+              />
+
+              {featured && featuredMeta && (
+                <article
+                  class="blog-featured"
+                  data-post
+                  data-cat={featuredMeta.cat}
+                  data-search={featuredMeta.search}
+                >
+                  <div class="blog-featured__top">
+                    <div class="blog-featured__chips">
+                      <span class="pill pill--accent">Featured</span>
+                      <span class="pill">{CATEGORY_LABELS[featured.data.category]}</span>
+                      {featured.data.version && <span class="pill">{featured.data.version}</span>}
+                      {featured.data.draft && <span class="pill pill--draft">Draft</span>}
+                    </div>
+                    <span class="mono muted" style="font-size: 12px;">
+                      {featuredMeta.minutes} min read
+                    </span>
+                  </div>
+                  <h2 class="blog-featured__title">
+                    <a href={`/blog/${featured.id}/`}>{featured.data.title}</a>
+                  </h2>
+                  <p class="blog-featured__desc">{featured.data.description}</p>
+                  <p class="blog-featured__meta" style="margin: 0;">
+                    <time datetime={featured.data.pubDate.toISOString()}>
+                      {formatDate(featured.data.pubDate)}
+                    </time>
+                  </p>
+                </article>
+              )}
+
+              {rest.length > 0 && (
+                <ol class="blog-feed" id="blog-feed">
+                  {rest.map((post) => {
+                    const meta = rowMeta(post);
+                    return (
+                      <li
+                        class="blog-feed__row"
+                        data-post
+                        data-cat={meta.cat}
+                        data-search={meta.search}
+                      >
+                        <time class="blog-feed__date" datetime={post.data.pubDate.toISOString()}>
+                          {formatShortDate(post.data.pubDate)}
+                        </time>
+                        <h3 class="blog-feed__title">
+                          <a href={`/blog/${post.id}/`}>{post.data.title}</a>
+                          {post.data.draft && (
+                            <span class="pill pill--draft" style="margin-left: 8px;">
+                              Draft
+                            </span>
+                          )}
+                        </h3>
+                        <span class="blog-feed__meta">
+                          <span>{CATEGORY_LABELS[post.data.category]}</span>
+                          <span>·</span>
+                          <span>{meta.minutes} min</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+
+              <p class="muted" id="blog-empty" hidden>
+                No posts match your filter. Clear the search or pick another category.
+              </p>
+            </>
+          )
+        }
+      </div>
+    </div>
+  </section>
+</SiteLayout>
+
+<script>
+  const toolbar = document.getElementById("blog-toolbar");
+  const search = document.getElementById("blog-search") as HTMLInputElement | null;
+  const status = document.getElementById("blog-status");
+  const empty = document.getElementById("blog-empty");
+  const feed = document.getElementById("blog-feed");
+  const items = [...document.querySelectorAll<HTMLElement>("[data-post]")];
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>(".blog-tab")];
+
+  if (toolbar && search && status && empty) {
+    toolbar.hidden = false;
+    let category = "all";
+
+    const apply = () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      for (const el of items) {
+        const inCategory = category === "all" || el.dataset.cat === category;
+        const match = inCategory && (!q || (el.dataset.search ?? "").includes(q));
+        el.hidden = !match;
+        if (match) shown += 1;
+      }
+      const filtered = category !== "all" || q !== "";
+      empty.hidden = shown > 0;
+      if (feed) feed.hidden = !feed.querySelector("[data-post]:not([hidden])");
+      status.hidden = !filtered || shown === 0;
+      status.textContent = `${shown} of ${items.length} ${items.length === 1 ? "post" : "posts"}`;
+    };
+
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        category = tab.dataset.cat ?? "all";
+        for (const t of tabs) t.setAttribute("aria-pressed", String(t === tab));
+        apply();
+      });
+    }
+
+    search.addEventListener("input", apply);
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        search.value = "";
+        apply();
+        search.blur();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() !== "s" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName)))
+        return;
+      event.preventDefault();
+      search.focus();
+    });
+  }
+</script>
