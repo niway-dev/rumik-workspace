@@ -18,6 +18,7 @@ import type { RouteName } from "./routes";
 import { Transport, type TransportOptions } from "./transport";
 import type {
   AgentContext,
+  AttachmentView,
   AgentTeamContext,
   CatalogRoute,
   CommentView,
@@ -461,6 +462,18 @@ export class RumikClient {
         ...(bodyOperationId === undefined ? {} : { bodyOperationId }),
       };
     },
+  };
+
+  // ---- attachments ----------------------------------------------------------------------------
+
+  readonly attachments = {
+    /**
+     * An image, video or PDF named by an `attachment:<id>` link: its type, size, file name and a
+     * signed URL to download the bytes (no key needed on that URL, so do not log it). Agents read
+     * attachments; they never upload.
+     */
+    get: async (attachmentId: string): Promise<{ attachment: AttachmentView }> =>
+      await this.call("attachments.get", { attachmentId }),
   };
 
   // ---- comments and leases --------------------------------------------------------------------

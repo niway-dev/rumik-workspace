@@ -275,6 +275,7 @@ const SAMPLE_BODIES: Record<string, () => Record<string, unknown>> = {
   "issues.list": () => ({ teamKey: "TMA" }),
   "issues.get": () => ({ key: "RMK-1" }),
   "issues.activity": () => ({ key: "RMK-1" }),
+  "attachments.get": () => ({ attachmentId: newLogicalId() }),
   "issues.start": () => ({
     key: "RMK-1",
     operationId: newLogicalId(),

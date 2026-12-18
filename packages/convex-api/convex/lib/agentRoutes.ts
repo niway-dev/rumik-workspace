@@ -163,6 +163,17 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: ["model/access:requireKeyScope", "model/agentTracker:listActivityForAgent"],
   },
   {
+    name: "attachments.get",
+    summary:
+      "One attachment (image, video or PDF) by id: its type, size, file name and a signed URL for the bytes, valid for 1 to 2 hours.",
+    args: [required("attachmentId", "string (UUIDv7)", "The id in an attachment:<id> link")],
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.attachmentsGet,
+    handlerName: "agentApi:attachmentsGet",
+    models: ["model/access:requireKeyScope", "model/agentAttachments:getAttachmentForAgent"],
+  },
+  {
     name: "issues.start",
     summary:
       "Claims the issue's lease, assigns the delegator if nobody is, moves it to started and returns its branch name.",
