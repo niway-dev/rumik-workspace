@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Docs editor: who can see this doc (share popover) and explorer help</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.rk{font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4}
+.rk *{box-sizing:border-box}
+.rk button{font:inherit;color:inherit;cursor:pointer;margin:0}
+.rk a{color:inherit;text-decoration:none}
+.rk .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.rk svg{flex:none}
+.rk svg.i{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rk .row{display:flex;align-items:center;gap:8px;min-height:26px;padding:0 8px;border-radius:6px;color:var(--ink2)}
+.rk a.row:hover{background:var(--hov)}
+.rk .ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--chip);color:var(--ink);white-space:nowrap}
+.rk .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--line);border-radius:5px;background:var(--chip);font-size:12px;color:var(--ink2);white-space:nowrap}
+.rk .cap{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.rk .help{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border:1px solid var(--line2);border-radius:50%;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;color:var(--ink2)}
+.rk .help:hover{color:var(--ink);border-color:var(--ink3)}
+.rk .pop{position:absolute;z-index:20;display:flex;flex-direction:column;gap:10px;width:380px;padding:14px 16px;border-radius:10px;background:var(--surf);border:1px solid var(--line2);box-shadow:var(--sheen),var(--shadow)}
+.rk .pl{display:flex;align-items:flex-start;gap:10px;font-size:12.5px;color:var(--ink2)}
+.rk :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.t-obsidian{--chrome:#080808;--side:#050505;--bg:#0A0A09;--col:#0E0E0D;--surf:#131312;--hov:#1C1C1B;--chip:#191918;--line:rgba(255,255,250,.08);--line2:rgba(255,255,250,.16);--ink:#E6E6E3;--ink2:#A1A19A;--ink3:#85857D;--cta:#E6E6E3;--cta-ink:#0A0A09;--live:#3FB984;--pub:#3FB984;--pub-ink:#06140D;--dline:rgba(217,160,74,.55);--dbadge:rgba(217,160,74,.14);--dink:#E0AE5B;--agent:#56B6C2;--agent-bg:rgba(86,182,194,.12);--urgent:#E57343;--urgent-ink:#1B0D06;--danger:#E07A7A;--sheen:inset 0 1px 0 rgba(255,255,255,.04);--shadow:0 18px 48px rgba(0,0,0,.7)}
+.a-slate{--acc:#6C8EEF;--acc-soft:rgba(108,142,239,.14)}
+</style>
+</helmet>
+<div class="rk t-obsidian a-slate" style="display: flex; min-height: 1040px; background: var(--bg); color: var(--ink)">
+<aside aria-label="Docs explorer" style="flex: 0 0 248px; width: 248px; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; background: var(--side); border-right: 1px solid var(--line)">
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <div class="cap" style="padding: 0 8px 6px; display: flex; align-items: center; gap: 6px">Workspace <a class="help" href="WorkspaceTeams-Workspace.dc.html#where" aria-label="What is Workspace? Open where things live">?</a></div>
+    <a class="row" href="#"><span>Engineering handbook</span></a>
+    <a class="row" href="#"><span>Release checklist</span></a>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <div class="cap" style="padding: 0 8px 6px; display: flex; align-items: center; gap: 6px">CORE <a class="help" href="WorkspaceTeams-Workspace.dc.html#where" aria-label="What is a team section? Open where things live">?</a></div>
+    <a class="row" href="#" style="background: var(--hov); color: var(--ink)"><span>Sync retry policy</span></a>
+    <a class="row" href="#"><span>Convex schema notes</span></a>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <div class="cap" style="padding: 0 8px 6px; display: flex; align-items: center; gap: 6px">Shared with CORE <a class="help" href="WorkspaceTeams-Workspace.dc.html#where" aria-label="What is shared with a team? Open where things live">?</a></div>
+    <a class="row" href="#"><span>Web shell notes</span><span class="chip" style="margin-left: auto; height: 18px; font-size: 10.5px">edit</span></a>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 1px">
+    <div class="cap" style="padding: 0 8px 6px; display: flex; align-items: center; gap: 6px">Private <a class="help" href="WorkspaceTeams-Workspace.dc.html#where" aria-label="What is Private? Open where things live">?</a></div>
+    <a class="row" href="#"><span>Auth &amp; sync refactor</span></a>
+  </div>
+</aside>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative">
+  <header style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--line)">
+    <span style="color: var(--ink2)">CORE</span><span aria-hidden="true" style="color: var(--ink3)">/</span><span style="font-weight: 600">Sync retry policy</span>
+    <span class="chip mono" style="margin-left: 6px; font-size: 11px">team:core</span>
+    <button class="ghost" aria-haspopup="dialog" aria-expanded="true" style="margin-left: auto; background: var(--hov)">Share</button>
+  </header>
+
+  <div style="position: absolute; top: 52px; right: 16px" class="pop" role="dialog" aria-label="Who can see this">
+    <span class="cap">Who can see this</span>
+    <div class="pl"><span style="color: var(--ink)">Members of CORE (4)</span><span>read and write</span></div>
+    <div class="pl"><span style="color: var(--ink)">Admins</span><span>can read every team, write only after joining</span></div>
+    <div class="pl"><span style="color: var(--ink)">WEB</span><span>shared read-only with WEB</span></div>
+    <div class="pl"><span style="color: var(--ink)">Everyone else in Niway</span><span>no access</span></div>
+    <p style="margin: 2px 0 0; font-size: 12px; color: var(--ink3)">Members of CORE (4) · admins can read · shared read-only with WEB</p>
+    <div style="display: flex; gap: 8px; justify-content: flex-end">
+      <button class="ghost">Copy link</button>
+      <button class="ghost">Change share…</button>
+    </div>
+  </div>
+
+  <main style="flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 36px 32px; display: flex; flex-direction: column; gap: 14px">
+    <h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.015em">Sync retry policy</h1>
+    <p style="margin: 0; color: var(--ink2)">Retries back off from 1 s to 60 s with jitter. A lease expires after 30 s without a heartbeat, and the agent that held it loses the claim.</p>
+    <p style="margin: 0; color: var(--ink2)">Scope: this doc belongs to CORE. Admins can open it; WEB reads a read-only copy.</p>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
