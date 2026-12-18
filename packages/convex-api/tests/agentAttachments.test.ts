@@ -19,6 +19,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const stubR2 = () => {
+  vi.stubEnv("R2_ACCOUNT_ID", "acct");
+  vi.stubEnv("R2_ACCESS_KEY_ID", "AKID");
+  vi.stubEnv("R2_SECRET_ACCESS_KEY", "secret");
+  vi.stubEnv("R2_BUCKET", "rumik-files");
+};
+
 async function call(t: TestConvex, key: string, body: unknown) {
   const response = await t.fetch("/agent/v1/attachments.get", {
     method: "POST",
@@ -101,8 +108,59 @@ async function setup(opts: { scopes?: Scope[]; allTeams?: boolean; personalScope
       });
       return id;
     });
+  /** A real issue in a second workspace, which the key's workspace cannot see. */
+  const foreignIssue = async () => {
+    const mallory = t.withIdentity(identityFor("mallory@example.com"));
+    const other = await mallory.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Mallory",
+      firstTeam: { name: "Team O", key: "TMO" },
+    });
+    const teamO = await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("teams")
+        .withIndex("by_ws_key", (q) => q.eq("workspaceId", other.workspaceId).eq("key", "TMO"))
+        .first();
+      return row!.id;
+    });
+    const issueId = newLogicalId();
+    await mallory.mutation(api.issues.createIssue, {
+      workspaceId: other.workspaceId,
+      operationId: newLogicalId(),
+      issueId,
+      teamId: teamO,
+      title: "Foreign",
+    });
+    return { workspaceId: other.workspaceId, issueId };
+  };
+  /** An R2 row of an issue; `verified` is whether `finalize` has set `finalizedAt`. */
+  const r2Row = (rootId: string, verified: boolean) =>
+    t.run(async (ctx) => {
+      const id = newLogicalId();
+      await ctx.db.insert("attachments", {
+        id,
+        workspaceId: s.workspaceId,
+        rootKind: "issue",
+        rootId,
+        store: "r2",
+        key: `files/${id}`,
+        ...(verified ? { finalizedAt: Date.now() } : {}),
+        contentType: "video/mp4",
+        fileName: "demo.mp4",
+        size: 4096,
+        sha256: "A".repeat(43) + "=",
+        uploadedBy: { kind: "member", id: s.olivia.memberId },
+        state: "attached",
+        createdAt: Date.now(),
+        attachedAt: Date.now(),
+      });
+      return id;
+    });
   const ask = (attachmentId: string, key = agent.key) => call(t, key, { attachmentId });
-  return { t, s, w, olivia, agent, issue, doc, attachment, ask };
+  return { t, s, w, olivia, agent, issue, doc, attachment, foreignIssue, r2Row, ask };
 }
 
 const NOT_FOUND = { status: 404, error: { code: "NOT_FOUND" } };
@@ -184,35 +242,10 @@ describe("AC18: what a key can read", () => {
   });
 
   it("gives an R2 row the hour-signed GET, and none for a row `finalize` has not verified", async () => {
-    vi.stubEnv("R2_ACCOUNT_ID", "acct");
-    vi.stubEnv("R2_ACCESS_KEY_ID", "AKID");
-    vi.stubEnv("R2_SECRET_ACCESS_KEY", "secret");
-    vi.stubEnv("R2_BUCKET", "rumik-files");
+    stubR2();
     const x = await setup();
     const rootId = await x.issue(x.s.teamA);
-    const r2Row = (verified: boolean) =>
-      x.t.run(async (ctx) => {
-        const id = newLogicalId();
-        await ctx.db.insert("attachments", {
-          id,
-          workspaceId: x.s.workspaceId,
-          rootKind: "issue",
-          rootId,
-          store: "r2",
-          key: `files/${id}`,
-          ...(verified ? { finalizedAt: Date.now() } : {}),
-          contentType: "video/mp4",
-          fileName: "demo.mp4",
-          size: 4096,
-          sha256: "A".repeat(43) + "=",
-          uploadedBy: { kind: "member", id: x.s.olivia.memberId },
-          state: "attached",
-          createdAt: Date.now(),
-          attachedAt: Date.now(),
-        });
-        return id;
-      });
-    const id = await r2Row(true);
+    const id = await x.r2Row(rootId, true);
     const first = (await x.ask(id)).json.attachment;
     const url = new URL(first.url);
     expect(url.host).toBe("acct.r2.cloudflarestorage.com");
@@ -220,7 +253,7 @@ describe("AC18: what a key can read", () => {
     expect(first).toMatchObject({ contentType: "video/mp4", fileName: "demo.mp4", size: 4096 });
     // The same hour gives the same URL, as for a member.
     expect((await x.ask(id)).json.attachment.url).toBe(first.url);
-    expect(await x.ask(await r2Row(false))).toMatchObject(NOT_FOUND);
+    expect(await x.ask(await x.r2Row(rootId, false))).toMatchObject(NOT_FOUND);
   });
 
   it("reads an orphaned row like an attached one", async () => {
@@ -245,43 +278,24 @@ describe("AC18: a missing scope is FORBIDDEN", () => {
 
 describe("AC18: every unreadable case is the same NOT_FOUND", () => {
   it("answers one body for each case, and none leaks which one it was", async () => {
+    stubR2();
     const x = await setup();
     const olivia = x.s.olivia.memberId;
+
+    const foreign = await x.foreignIssue();
     const teamAIssue = await x.issue(x.s.teamA);
-
-    // Another workspace: a real issue and attachment that the key's workspace cannot see.
-    const mallory = x.t.withIdentity(identityFor("mallory@example.com"));
-    const other = await mallory.mutation(api.workspaces.createWorkspace, {
-      name: "Other",
-      slug: "other",
-      issuePrefix: "OTH",
-      timezone: "UTC",
-      displayName: "Mallory",
-      firstTeam: { name: "Team O", key: "TMO" },
-    });
-    const teamO = await x.t.run(async (ctx) => {
-      const row = await ctx.db
-        .query("teams")
-        .withIndex("by_ws_key", (q) => q.eq("workspaceId", other.workspaceId).eq("key", "TMO"))
-        .first();
-      return row!.id;
-    });
-    const foreignIssue = newLogicalId();
-    await mallory.mutation(api.issues.createIssue, {
-      workspaceId: other.workspaceId,
-      operationId: newLogicalId(),
-      issueId: foreignIssue,
-      teamId: teamO,
-      title: "Foreign",
-    });
-
     const cases: Record<string, string> = {
       missing: newLogicalId(),
       pending: await x.attachment({ kind: "issue", id: teamAIssue }, { state: "pending" }),
       "other workspace": await x.attachment(
-        { kind: "issue", id: foreignIssue },
-        { workspaceId: other.workspaceId },
+        { kind: "issue", id: foreign.issueId },
+        { workspaceId: foreign.workspaceId },
       ),
+      // A row that claims this workspace but whose root lives in another one.
+      "root in another workspace": await x.attachment({ kind: "issue", id: foreign.issueId }),
+      // A row whose root does not exist.
+      "missing root": await x.attachment({ kind: "issue", id: newLogicalId() }),
+      "unverified R2 row": await x.r2Row(teamAIssue, false),
       // The key's teamIds is [team A]: Bob is in team B, the key is not.
       "other team": await x.attachment({ kind: "issue", id: await x.issue(x.s.teamB) }),
       "other team doc": await x.attachment({ kind: "doc", id: await x.doc(`team:${x.s.teamB}`) }),
@@ -342,6 +356,28 @@ describe("AC18: every unreadable case is the same NOT_FOUND", () => {
     };
     expect(await statuses(limited)).toEqual([200, 404]);
     expect(await statuses(all)).toEqual([200, 200]);
+  });
+
+  it("reads a doc of another team through a grant to the key's team, until it is revoked", async () => {
+    const x = await setup();
+    const docId = await x.doc(`team:${x.s.teamB}`);
+    const id = await x.attachment({ kind: "doc", id: docId });
+    expect(await x.ask(id)).toMatchObject(NOT_FOUND);
+    await x.olivia.mutation(api.docGrants.grantToTeam, {
+      ...x.w,
+      operationId: newLogicalId(),
+      grantId: newLogicalId(),
+      docId,
+      granteeTeamId: x.s.teamA,
+      role: "view",
+    });
+    expect((await x.ask(id)).json.attachment).toMatchObject({ id, rootKind: "doc" });
+    await x.olivia.mutation(api.docGrants.revokeDocGrant, {
+      ...x.w,
+      docId,
+      granteeTeamId: x.s.teamA,
+    });
+    expect(await x.ask(id)).toMatchObject(NOT_FOUND);
   });
 
   it("a revoked key is refused before the attachment is read", async () => {

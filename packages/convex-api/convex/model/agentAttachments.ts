@@ -37,8 +37,7 @@ export async function getAttachmentForAgent(
     .query("attachments")
     .withIndex("by_logical_id", (q) => q.eq("id", input.attachmentId))
     .first();
-  // The policy hides unreadable rows already; a pending row is checked again because agents never
-  // see one, whatever a future policy change says about uploaders.
+  // The policy already hides pending rows from an agent; this keeps them out whatever it says later.
   if (row === null || row.state === "pending") throw notFound();
   const now = Date.now();
   const signed = await rowSigner()(row, now);
