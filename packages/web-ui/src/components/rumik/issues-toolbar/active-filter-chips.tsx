@@ -149,6 +149,7 @@ function FilterChip({
     (value) => group.options.find((option) => option.value === value) ?? { value, label: value },
   );
   const names = selectedOptions.map((option) => option.label);
+  const summary = names.length > 0 ? names.join(", ") : "No values";
   const Icon = filterGroupIcon(group);
 
   const needle = query.trim().toLowerCase();
@@ -178,8 +179,8 @@ function FilterChip({
         }}
       >
         <PopoverTrigger
-          aria-label={`${group.label}: ${names.join(", ")}. Change values`}
-          title={names.join(", ")}
+          aria-label={`${group.label}: ${summary}. Change values`}
+          title={summary}
           {...stylex.props(styles.segment, styles.value, open && styles.valueOpen)}
         >
           <span {...stylex.props(styles.glyphs)}>
@@ -187,9 +188,7 @@ function FilterChip({
               <FilterOptionGlyph key={option.value} field={group.field} option={option} />
             ))}
           </span>
-          <span {...stylex.props(styles.valueText)}>
-            {names.length > 0 ? names.join(", ") : "No values"}
-          </span>
+          <span {...stylex.props(styles.valueText)}>{summary}</span>
         </PopoverTrigger>
         <PopoverContent
           align="start"

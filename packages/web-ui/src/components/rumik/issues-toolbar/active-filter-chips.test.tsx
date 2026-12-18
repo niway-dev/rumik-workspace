@@ -87,8 +87,8 @@ describe("ActiveFilterChips", () => {
     expect(onChange).toHaveBeenCalledWith("statusIds", []);
     rerender(<ActiveFilterChips onChange={onChange} groups={[{ ...status, selected: [] }]} />);
     expect(screen.getByRole("group", { name: "Status values" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Status: \. Change values/ })).toHaveTextContent(
-      "No values",
-    );
+    expect(
+      screen.getByRole("button", { name: "Status: No values. Change values" }),
+    ).toHaveTextContent("No values");
   });
 });
