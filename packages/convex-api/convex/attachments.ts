@@ -39,7 +39,8 @@ const target = {
   rootKind: rootKindValidator,
   rootId: v.string(),
 };
-const upload = { ...target, storageId: v.id("_storage") };
+// A Convex upload names the file the POST returned and the reservation `generateUploadUrl` wrote.
+const upload = { ...target, storageId: v.id("_storage"), attachmentId: v.string() };
 const attachmentTypeValidator = v.union(
   v.literal("image/png"),
   v.literal("image/jpeg"),
@@ -53,8 +54,10 @@ const attachmentTypeValidator = v.union(
 
 /**
  * Step 1 of an upload: where to send the bytes, for a declared size and type. On Convex a one-time
- * URL to POST to; on R2 (`ATTACHMENT_STORE=r2`) a 5-minute signed PUT, with the `pending` row
- * already written. `rootId` is the issue's id, minted when
+ * URL to POST to; on R2 (`ATTACHMENT_STORE=r2`) a 5-minute signed PUT. Either way the `pending` row
+ * is already written and the declared bytes are reserved on the workspace's quota (refused with
+ * `QUOTA_EXCEEDED` when `STORAGE_QUOTA_ENFORCED` is `"true"` and the plan is full); the answer
+ * names the row as `attachmentId`. `rootId` is the issue's id, minted when
  * the composer opened, so an image can be pasted before the issue exists; the member needs write
  * access to the issue, or to `teamId` while the issue is absent. For a doc, `rootId` is the doc and
  * there is no `teamId`: the member needs write access to it. Rate-limited per member.
@@ -92,6 +95,10 @@ export const commitUpload = guardedInternalMutation({
 });
 
 const r2Upload = { ...target, attachmentId: v.string() };
+export const abortUpload = guardedInternalMutation({
+  args: r2Upload,
+  handler: (ctx, args) => model.abortUpload(ctx, ctx.access, args),
+});
 export const checkR2Upload = guardedInternalQuery({
   args: r2Upload,
   handler: (ctx, args) => model.checkR2Upload(ctx, ctx.access, args),
@@ -113,6 +120,8 @@ const TYPE_REFUSAL =
 const REFUSALS = {
   missing: "The uploaded file was not found",
   duplicate: "That file is already attached",
+  unreserved: "This upload was not reserved or has expired. Try again",
+  mismatch: "The uploaded file is larger than the one that was declared",
   full: "An issue holds at most 25 images",
   fullDoc: "A doc holds at most 25 images",
   type: TYPE_REFUSAL,
@@ -147,12 +156,14 @@ const r2Refusal = (reason: keyof typeof R2_REFUSALS | "tooLarge", type?: Attachm
   );
 
 /**
- * Step 2 of an upload, for the file the member sent. On Convex it is named by `storageId`: checks
- * the stored file and records it as a `pending` attachment of the issue or doc. In order: access,
- * the size from `_storage` and whether another row holds the file (no byte is read yet), then the
- * first bytes for the magic number (the client's type is ignored), then a re-check and the insert.
- * A refused file is deleted unless a row holds it. On R2 it is named by the `attachmentId` that
- * `generateUploadUrl` returned: see `finalizeR2`.
+ * Step 2 of an upload, for the file the member sent. On Convex it is named by the `storageId` the
+ * POST returned and the `attachmentId` `generateUploadUrl` returned: checks the stored file against
+ * that reservation and fills the `pending` row in. In order: access, the reservation, the size from
+ * `_storage` (it may not exceed what was reserved) and whether another row holds the file (no byte
+ * is read yet), then the first bytes for the magic number (the client's type is ignored), then a
+ * re-check and the update, which also settles the counter to the real size. A refused file is
+ * deleted unless a row holds it, and its reservation is released. On R2 it is named by the
+ * `attachmentId` alone: see `finalizeR2`.
  */
 export const finalize = guardedAction({
   args: {
@@ -165,20 +176,19 @@ export const finalize = guardedAction({
   handler: async (ctx, args): Promise<FinalizeResult> => {
     const { workspaceId } = ctx;
     const { storageId, attachmentId, fileName, ...root } = args;
-    if ((storageId === undefined) === (attachmentId === undefined)) {
-      throw appError("VALIDATION", "Name the upload by storageId or attachmentId", {
-        field: "storageId",
+    if (attachmentId === undefined) {
+      throw appError("VALIDATION", "Name the upload by its attachmentId", {
+        field: "attachmentId",
       });
     }
-    if (attachmentId !== undefined) return await finalizeR2(ctx, { ...root, attachmentId });
-    const named = { ...root, storageId: storageId as Id<"_storage"> };
+    if (storageId === undefined) return await finalizeR2(ctx, { ...root, attachmentId });
+    const named = { ...root, storageId, attachmentId };
+    // Every refusal releases the reservation; the file goes too unless a row holds it.
     const reject = async (
       reason: keyof typeof REFUSALS | "tooLarge",
       type?: AttachmentType,
     ): Promise<never> => {
-      if (reason !== "missing" && reason !== "duplicate") {
-        await ctx.runMutation(internal.attachments.rejectUpload, { workspaceId, ...named });
-      }
+      await ctx.runMutation(internal.attachments.rejectUpload, { workspaceId, ...named });
       throw refusal(reason, args.rootKind, type);
     };
 
@@ -228,11 +238,17 @@ async function finalizeR2(
   },
 ): Promise<FinalizeResult> {
   const { workspaceId } = ctx;
-  const r2 = fileStorageFor("r2");
   const check = await ctx.runQuery(internal.attachments.checkR2Upload, { workspaceId, ...args });
-  if (check.verdict !== "ok")
+  if (check.verdict !== "ok") {
+    // No file was named, so a Convex reservation under this id is one whose POST failed.
+    if (check.verdict === "missing") {
+      await ctx.runMutation(internal.attachments.abortUpload, { workspaceId, ...args });
+    }
     throw r2Refusal(check.verdict === "duplicate" ? "duplicate" : "missing");
+  }
   const { file } = check;
+  // After the checks above, so a deployment with no R2 can still release a Convex reservation.
+  const r2 = fileStorageFor("r2");
   const stored = { id: file.id, store: "r2" as const, key: file.key };
   const reject = async (
     reason: keyof typeof R2_REFUSALS | "tooLarge",

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import { mp4, pdf, webm } from "./fileBytes";
 import { newTest, seedWorkspace } from "./helpers";
+import { reserve } from "./reservations";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const bytesOf = (head: number[], size = head.length) => {
@@ -395,6 +396,7 @@ describe("AC20: a missing R2 variable", () => {
       ...x.w,
       ...x.target,
       storageId,
+      attachmentId: await reserve(x.t, x.alice, { ...x.w, ...x.target }, storageId),
     });
     vi.stubEnv("ATTACHMENT_STORE", "r2");
     vi.stubEnv("R2_BUCKET", "");

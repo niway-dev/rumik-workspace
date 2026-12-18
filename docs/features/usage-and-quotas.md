@@ -45,10 +45,30 @@ read, no menu entry.
   owner or admin of the workspace, then calls `GET /v1/workspaces/:wsId/usage` of the metering API with
   the read-only token. The browser never sees the URL or the token.
 
+## Storage quota
+
+Files have their own budget, separate from the agent write ladder above. A workspace has a plan
+(`free` 512 MB, `pro` 250 GB, `enterprise` unlimited; decimal units, one table in
+`lib/storagePlans.ts`) stored as the optional `workspaceQuotas.plan` (no row, or no `plan`, reads as
+`free`). `workspaceStorage` (`serverOnly`, one row per workspace) holds the reserved bytes and the
+file count. `generateUploadUrl` reserves the declared size in the same mutation that inserts the
+`pending` attachment row, `finalize` reconciles the counter to the stored size, and a refusal, an
+abort, the garbage collector and a draft publish that deletes an orphaned row each release it. Two
+requests for the last free bytes serialize on the counter row: one succeeds and one gets
+`QUOTA_EXCEEDED` with `data: { reason }` naming the plan and the limit. Nothing is read or written
+for a refusal unless `STORAGE_QUOTA_ENFORCED` is exactly `"true"`; the counter itself is kept either
+way, so enabling enforcement later starts from real numbers (run `workspaceStorage:recount` first for
+rows written before the counter existed).
+
+Operator commands (internal functions, run from the Convex dashboard or `convex run`):
+`workspaceStorage:usage` (plan, limit, reserved bytes and files per workspace, largest first; one
+workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter from the
+`attachments` rows) and `workspaceQuotas:setWorkspacePlan`.
+
 ## Contracts
 
 - Env, web app (optional, both or neither): `METERING_API_URL`, `METERING_USAGE_READ_TOKEN`. Env,
-  Convex deployment: `USAGE_DEGRADATION_ENFORCED`. Inventory in [env-config](env-config.md).
+  Convex deployment: `USAGE_DEGRADATION_ENFORCED` and `STORAGE_QUOTA_ENFORCED`. Inventory in [env-config](env-config.md).
 - The screen shows **Live estimated usage** and **Reconciled monthly invoices** as two sections that
   never share a number, each split into humans and agents. It carries no cost field.
 
@@ -77,6 +97,14 @@ read, no menu entry.
   is one secret for every workspace, so the app is what checks the workspace. _Rejected:_ a browser
   call to the metering API (a shared token in the bundle), and member-level access (it shows spend
   patterns). _Reopen when:_ the metering API issues per-workspace tokens.
+- **The storage quota is a reserved counter checked at `generateUploadUrl`, not a sum at finalize:** the
+  bytes are claimed before the client sends them, so a burst of uploads cannot overshoot the plan and
+  the count is one row read instead of a scan of `attachments`. The counter is gated by its own variable,
+  `STORAGE_QUOTA_ENFORCED`, so a restored managed workspace on a self-hosted deployment inherits no cap.
+  _Rejected:_ summing `attachments` at finalize (every concurrent upload sees the same free space and the
+  bytes are already stored when the refusal comes); reusing `USAGE_DEGRADATION_ENFORCED` (agent write
+  throttling and file storage are separate products and one should switch on without the other).
+  _Reopen when:_ the counter drifts in production often enough that `recount` is a routine job.
 
 ## Gotchas
 

@@ -516,6 +516,7 @@ export default defineSchema({
     orphanedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
+    .index("by_workspace", ["workspaceId"])
     .index("by_root", ["rootId"])
     .index("by_state_created", ["state", "createdAt"])
     .index("by_state_orphaned", ["state", "orphanedAt"])
@@ -778,6 +779,19 @@ export default defineSchema({
     alertThresholds: v.array(v.number()),
     /** Percent of the budget used when the tier was last set; absent when unknown. */
     budgetUsedPct: v.optional(v.number()),
+    /** The storage plan (`lib/storagePlans.ts`): `free`, `pro` or `enterprise`. No row, or no plan, reads as `free`. */
+    plan: v.optional(v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"))),
+    updatedAt: v.number(),
+  }).index("by_ws", ["workspaceId"]),
+
+  // serverOnly and never synced: the bytes and files a workspace's `attachments` rows hold, reserved
+  // before an upload and released when a row goes (`lib/storagePlans.ts`). One row per workspace;
+  // the quota check and the reservation write it in the same mutation.
+  workspaceStorage: defineTable({
+    workspaceId: v.string(),
+    /** The sum of `size` over the workspace's rows: reserved at `generateUploadUrl`, reconciled at `finalize`. */
+    bytes: v.number(),
+    files: v.number(),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
 

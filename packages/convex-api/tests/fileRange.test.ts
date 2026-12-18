@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import { mp4, pdf } from "./fileBytes";
 import { newTest, seedWorkspace } from "./helpers";
+import { reserve } from "./reservations";
 
 const MiB = 1024 * 1024;
 
@@ -28,6 +29,7 @@ async function setup() {
       ...w,
       ...target,
       storageId,
+      attachmentId: await reserve(t, alice, { ...w, ...target }, storageId),
       ...(fileName === undefined ? {} : { fileName }),
     });
     const { urls } = await alice.query(api.attachments.resolveUrls, {
@@ -193,7 +195,8 @@ describe("AC9: the Convex file route answers Range", () => {
   it("refuses an altered signature the same way with or without Range", async () => {
     const x = await setup();
     const path = await x.serve(patterned(mp4, SIZE));
-    const bad = path.replace(/sig=./, "sig=A");
+    // Swap the first signature character for a different one (a fixed "A" matches 1 time in 64).
+    const bad = path.replace(/sig=(.)/, (_, c: string) => `sig=${c === "A" ? "B" : "A"}`);
     expect((await x.get(bad, "bytes=0-9")).status).toBe(404);
     expect((await x.get(bad)).status).toBe(404);
   });

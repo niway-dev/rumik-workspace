@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { ORPHAN_TTL_MS, PENDING_TTL_MS } from "./attachmentFiles";
 import { storeOf } from "./fileStorage";
+import { releaseStorage } from "./storagePlans";
 
 /** One pass looks at this many rows of each kind; a full batch schedules another pass. */
 export const GC_BATCH = 100;
@@ -41,6 +42,8 @@ export async function collectAttachmentGarbage(
   const r2Keys: string[] = [];
   const deleteRow = async (row: Doc<"attachments">) => {
     await ctx.db.delete(row._id);
+    // The row is gone, so its bytes leave the workspace's counter (decision 9).
+    await releaseStorage(ctx.db, row.workspaceId, row.size);
     if (row.key !== undefined && storeOf(row) === "r2") {
       r2Keys.push(row.key);
       return;

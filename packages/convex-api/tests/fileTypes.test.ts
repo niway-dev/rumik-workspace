@@ -4,6 +4,7 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { ascii, ebml, ftyp, mp4, padded, pdf, webm } from "./fileBytes";
 import { newTest, seedWorkspace } from "./helpers";
+import { reserve, type Declared } from "./reservations";
 
 const MiB = 1024 * 1024;
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -18,10 +19,22 @@ async function setup() {
   const target = { teamId: s.teamA, rootKind: "issue" as const, rootId: newLogicalId() };
   const store = (bytes: Uint8Array) =>
     t.run(async (ctx) => await ctx.storage.store(new Blob([bytes as BlobPart])));
-  const finalize = (storageId: Id<"_storage">, over: Record<string, unknown> = {}) =>
-    alice.action(api.attachments.finalize, { ...w, ...target, storageId, ...over });
-  const upload = async (bytes: Uint8Array, over: Record<string, unknown> = {}) =>
-    await finalize(await store(bytes), over);
+  /** `declare` is what `generateUploadUrl` was told; `finalize` gets the rest of `over`. */
+  const finalize = async (
+    storageId: Id<"_storage">,
+    { declare, ...over }: { declare?: Declared } & Record<string, unknown> = {},
+  ) =>
+    alice.action(api.attachments.finalize, {
+      ...w,
+      ...target,
+      storageId,
+      attachmentId: await reserve(t, alice, { ...w, ...target }, storageId, declare),
+      ...over,
+    });
+  const upload = async (
+    bytes: Uint8Array,
+    over: { declare?: Declared } & Record<string, unknown> = {},
+  ) => await finalize(await store(bytes), over);
   const ask = (contentType: string, size: number, over: Record<string, unknown> = {}) =>
     alice.mutation(api.attachments.generateUploadUrl, {
       ...w,
@@ -126,11 +139,13 @@ describe("AC8: per-type limits hold again at finalize", () => {
 
   it("refuses and deletes a PDF over 20 MiB and a video over the Convex cap", async () => {
     const x = await setup();
+    // The reservation can only be as large as the type allows, so a file over the limit is one
+    // the reservation did not pay for.
     await expect(x.upload(pdf(20 * MiB + 1))).rejects.toMatchObject(
-      code("VALIDATION", { reason: "tooLarge" }),
+      code("VALIDATION", { reason: "mismatch" }),
     );
     await expect(x.upload(mp4(20 * MiB + 1))).rejects.toMatchObject(
-      code("VALIDATION", { reason: "tooLarge" }),
+      code("VALIDATION", { reason: "mismatch" }),
     );
     expect(await x.rows()).toHaveLength(0);
     expect(await x.files()).toHaveLength(0);
@@ -144,10 +159,13 @@ describe("AC8: per-type limits hold again at finalize", () => {
 
   it("applies the limit of the type the bytes name, not the biggest limit", async () => {
     const x = await setup();
-    // 15 MiB is under the 20 MiB a Convex PDF may weigh, but this file is a PNG.
-    await expect(x.upload(padded(PNG, 15 * MiB))).rejects.toMatchObject(
-      code("VALIDATION", { reason: "tooLarge" }),
-    );
+    // 15 MiB is under the 20 MiB a Convex PDF may weigh, and the client declared a PDF, but the
+    // bytes are a PNG.
+    await expect(
+      x.upload(padded(PNG, 15 * MiB), {
+        declare: { contentType: "application/pdf", size: 15 * MiB },
+      }),
+    ).rejects.toMatchObject(code("VALIDATION", { reason: "tooLarge" }));
     expect(await x.rows()).toHaveLength(0);
     expect(await x.files()).toHaveLength(0);
   });

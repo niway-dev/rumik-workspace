@@ -327,7 +327,7 @@ describe("images in the desktop doc editor", () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async (...args: unknown[]) => {
       void args;
-      return { uploadUrl: "https://up.test/u" };
+      return { uploadUrl: "https://up.test/u", attachmentId: "att-1" };
     });
     const view = await renderShell({ store: await seedDocs(), live, mutation });
     await openOnboarding(user);
