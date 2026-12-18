@@ -208,7 +208,8 @@ other layers are planned.
 A member's readable scopes are `ws`, their own `user:<id>` and every team they were added to. An
 owner's or admin's readable scopes are `ws`, their own `user:<id>` and every team. The guard
 computes this set once per request from `members` and `teamMembers`. Every member sees the list of
-teams (name and key), so they can ask to join one; they do not see its content.
+teams (name, key and description) and each team's roster (who is in it and with which role), so
+they can ask to join one; they do not see its content (issues, docs, statuses, labels).
 
 | Action                                                                                               | Who                                                         |
 | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -259,19 +260,19 @@ erDiagram
   }
 ```
 
-| Table                | Scope | Fields                                                                                                                                                       |
-| -------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `workspaces`         | `ws`  | `name`, `slug`, `issuePrefix` (`RMK`), `previousPrefixes` (old prefixes still resolved), `timezone`, `branchNameTemplate?` (default `"{type}/{key}-{slug}"`) |
-| `issueCounters`      | —     | `workspaceId`, `next`. Its own row, so the counter does not contend with workspace edits. Never synced                                                       |
-| `scopeSequences`     | —     | `workspaceId`, `scopeKey`, `seq`. One feed sequence per scope. Never synced                                                                                  |
-| `members`            | `ws`  | `userId` (issuer + subject of the identity), `role`, `status` (active, suspended, removed), `accessVersion`, `displayName`                                   |
-| `teams`              | `ws`  | `name`, `key` (the chip, `DV`), `timezone?`, `parentTeamId?` (reserved), `defaultStatusId`                                                                   |
-| `teamMembers`        | team  | `teamId`, `memberId`, `role` (lead, member). In the team's scope, so outsiders do not see who is in it                                                       |
-| `teamJoinRequests`   | —     | `teamId`, `memberId`, `message?`, `status` (pending, approved, declined), `decidedBy?`. Never synced; one pending request per member and team                |
-| `invitations`        | —     | `email` (lowercased), `role`, `teamIds`, `tokenHash`, `invitedBy`, `expiresAt`, `acceptedAt?`, `revokedAt?`. Never synced                                    |
-| `agents`             | user  | `delegatingMemberId`, `name`, `status`                                                                                                                       |
-| `agentKeys`          | —     | `agentId`, `keyHash`, `scopes`, `teamIds?` (narrows to these teams), `personalScope` (default off), `expiresAt`, `revokedAt?`. Never synced                  |
-| `externalIdentities` | `ws`  | `memberId`, `provider`, `externalUserId`, `login`. Links a member to their GitHub account via verified OAuth (never manual username entry)                   |
+| Table                | Scope | Fields                                                                                                                                                                       |
+| -------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces`         | `ws`  | `name`, `slug`, `description?`, `issuePrefix` (`RMK`), `previousPrefixes` (old prefixes still resolved), `timezone`, `branchNameTemplate?` (default `"{type}/{key}-{slug}"`) |
+| `issueCounters`      | —     | `workspaceId`, `next`. Its own row, so the counter does not contend with workspace edits. Never synced                                                                       |
+| `scopeSequences`     | —     | `workspaceId`, `scopeKey`, `seq`. One feed sequence per scope. Never synced                                                                                                  |
+| `members`            | `ws`  | `userId` (issuer + subject of the identity), `role`, `status` (active, suspended, removed), `accessVersion`, `displayName`                                                   |
+| `teams`              | `ws`  | `name`, `key` (the chip, `DV`), `description?` (plain text, at most 500 characters), `timezone?`, `parentTeamId?` (reserved), `defaultStatusId`                              |
+| `teamMembers`        | `ws`  | `teamId`, `memberId`, `role` (lead, member). In `ws`, so every member reads each team's roster; the team's content stays in its own scope                                    |
+| `teamJoinRequests`   | —     | `teamId`, `memberId`, `message?`, `status` (pending, approved, declined), `decidedBy?`. Never synced; one pending request per member and team                                |
+| `invitations`        | —     | `email` (lowercased), `role`, `teamIds`, `tokenHash`, `invitedBy`, `expiresAt`, `acceptedAt?`, `revokedAt?`. Never synced                                                    |
+| `agents`             | user  | `delegatingMemberId`, `name`, `status`                                                                                                                                       |
+| `agentKeys`          | —     | `agentId`, `keyHash`, `scopes`, `teamIds?` (narrows to these teams), `personalScope` (default off), `expiresAt`, `revokedAt?`. Never synced                                  |
+| `externalIdentities` | `ws`  | `memberId`, `provider`, `externalUserId`, `login`. Links a member to their GitHub account via verified OAuth (never manual username entry)                                   |
 
 Join requests are served by two queries instead of the feed: the requester's own list, which hides
 who declined, and a team's pending list for its lead and admins. A request is refused when the

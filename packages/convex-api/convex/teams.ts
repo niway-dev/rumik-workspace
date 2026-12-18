@@ -14,7 +14,12 @@ export const createTeam = guardedMutation({
 });
 
 export const updateTeam = guardedMutation({
-  args: { teamId: v.string(), name: v.optional(v.string()), key: v.optional(v.string()) },
+  args: {
+    teamId: v.string(),
+    name: v.optional(v.string()),
+    key: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
   handler: (ctx, args) => model.updateTeam(ctx, ctx.access, args),
 });
 

@@ -15,6 +15,7 @@ import { v } from "convex/values";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import type { DatabaseReader, MutationCtx, QueryCtx } from "../_generated/server";
+import { readAgentDirectory, effectiveTeamIds, type AgentDirectoryEntry } from "./agentDirectory";
 import { appError } from "./errors";
 import { requireVerifiedIdentity, type VerifiedIdentity } from "./identity";
 import { refreshGrantSnapshots, revokeGrants } from "./docGrants";
@@ -196,9 +197,11 @@ export async function computeAgentAccess(
   }
   const memberships = await loadMemberships(db, key.workspaceId, requireActiveMember(member));
 
-  const allowed = key.teamIds === undefined ? null : new Set(key.teamIds);
   const teamIds = new Set(
-    memberships.map((row) => row.teamId).filter((id) => allowed === null || allowed.has(id)),
+    effectiveTeamIds(
+      memberships.map((row) => row.teamId),
+      key.teamIds,
+    ),
   );
   const writableScopes = new Set<string>([
     scopeKey.user(member.id),
@@ -280,6 +283,12 @@ export type RawLookups = {
   ): Promise<{ size: number; sha256: string; contentType?: string } | null>;
   /** Does any `attachments` row, whoever owns it, hold this file? */
   storageReferenced(storageId: Id<"_storage">): Promise<boolean>;
+  /**
+   * The live agents of the caller's workspace with the teams they can act in, as the only thing
+   * that leaves `agents` and `agentKeys` for a reader who is not their delegator (the policy of
+   * both tables stays as it is). See `readAgentDirectory`.
+   */
+  agentDirectory(): Promise<AgentDirectoryEntry[]>;
 };
 
 /** `ctx.sys` of a guarded mutation: the server-owned tables and the bookkeeping that must not go through `ctx.db`. */
@@ -452,6 +461,7 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
             ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
           };
     },
+    agentDirectory: () => readAgentDirectory(db, access.workspaceId, Date.now()),
     storageReferenced: async (storageId) =>
       (await db
         .query("attachments")

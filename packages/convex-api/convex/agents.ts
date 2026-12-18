@@ -13,6 +13,11 @@ export const listAgents = guardedQuery({
   handler: (ctx) => model.listAgents(ctx, ctx.access),
 });
 
+export const listWorkspaceAgents = guardedQuery({
+  args: {},
+  handler: (ctx) => model.listWorkspaceAgents(ctx, ctx.access),
+});
+
 export const archiveAgent = guardedMutation({
   args: { agentId: v.string() },
   handler: (ctx, args) => model.archiveAgent(ctx, ctx.access, args),

@@ -8,6 +8,8 @@ export type {
   SyncPullResult,
 } from "@rumik/domain/repositories";
 export { TransportError } from "@rumik/domain/repositories";
+export { applyOp } from "./apply";
+export type { ApplyResult } from "./apply";
 export { createSyncEngine } from "./engine";
 export type { SyncEngine, SyncStatus } from "./engine";
 export type { BodyEvent, BodyValue, OpenBodySessionHandlers } from "./cold-body-runtime";

@@ -30,6 +30,7 @@ export const BOOTSTRAP_TABLES = {
     "workspaces",
     "members",
     "teams",
+    "teamMembers",
     "externalIdentities",
     "labels",
     "projects",
@@ -37,7 +38,6 @@ export const BOOTSTRAP_TABLES = {
     "docs",
   ],
   team: [
-    "teamMembers",
     "statuses",
     "labels",
     "projects",

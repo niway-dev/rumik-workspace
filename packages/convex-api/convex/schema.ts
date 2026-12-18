@@ -34,6 +34,8 @@ export default defineSchema({
     timezone: v.string(),
     /** Branch name template (`{type}/{key}-{slug}` when absent); validated to hold `{key}` or `{KEY}`. */
     branchNameTemplate: v.optional(v.string()),
+    /** Optional plain text, at most 500 characters, rendered as text and never as Markdown or HTML. */
+    description: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
     .index("by_slug", ["slug"])
@@ -90,6 +92,8 @@ export default defineSchema({
     timezone: v.optional(v.string()),
     parentTeamId: v.optional(v.string()),
     defaultStatusId: v.optional(v.string()),
+    /** Optional plain text, at most 500 characters, rendered as text and never as Markdown or HTML. */
+    description: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_key", ["workspaceId", "key"])

@@ -2,6 +2,7 @@ import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
+import type { AgentDirectoryEntry } from "../lib/agentDirectory";
 import type { Access } from "../lib/guard";
 import { requireTrialAgentKeysAllowed } from "../lib/trialQuotas";
 import { agentKeyPrefix, hashToken, newAgentKey } from "../lib/tokens";
@@ -118,6 +119,19 @@ export async function listAgents(ctx: ReadCtx, access: Access) {
     });
   }
   return views;
+}
+
+/**
+ * The live agents of the workspace for any active member: name, status, delegator and the teams
+ * each can act in now. A member only; nothing of the keys is part of it. Read through
+ * `ctx.sys.agentDirectory`, the one narrow reader of `agents` and `agentKeys`.
+ */
+export async function listWorkspaceAgents(
+  ctx: { sys: { agentDirectory: () => Promise<AgentDirectoryEntry[]> } },
+  access: Access,
+) {
+  requireMemberActor(access);
+  return await ctx.sys.agentDirectory();
 }
 
 /** Archives the caller's agent and revokes all its keys in the same mutation. Idempotent. */
