@@ -35,6 +35,7 @@ describe("buildProdEnvPlan", () => {
       GOOGLE_CLIENT_SECRET: "gsec",
       EMAIL_PROVIDER: "cloudflare",
       GITHUB_APP_MANIFEST_SETUP_ENABLED: "false",
+      ATTACHMENT_STORE: "convex",
       CF_ACCOUNT_ID: "cf-acct-1",
       CF_EMAIL_API_TOKEN: "cf-tok-secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
@@ -69,6 +70,7 @@ describe("buildProdEnvPlan", () => {
       BETTER_AUTH_SECRET: "super-secret-auth-key",
       EMAIL_PROVIDER: "resend",
       GITHUB_APP_MANIFEST_SETUP_ENABLED: "false",
+      ATTACHMENT_STORE: "convex",
       RESEND_API_KEY: "re_secret",
       MAIL_FROM: "Rumik <no-reply@rumik.dev>",
     });
@@ -112,13 +114,14 @@ describe("buildProdEnvPlan", () => {
       MAIL_FROM: "no-reply@rumik.dev",
       MAIL_REPLY_TO: "contacto@niway.dev",
     });
-    expect("desired" in cf && [...cf.desired.keys()].slice(-6)).toEqual([
+    expect("desired" in cf && [...cf.desired.keys()].slice(-7)).toEqual([
       "CF_ACCOUNT_ID",
       "CF_EMAIL_API_TOKEN",
       "MAIL_FROM",
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
       "GITHUB_APP_MANIFEST_SETUP_ENABLED",
+      "ATTACHMENT_STORE",
     ]);
     const resend = buildProdEnvPlan({
       ...BASE_ENV,
@@ -126,11 +129,12 @@ describe("buildProdEnvPlan", () => {
       RESEND_API_KEY: "re_k",
       MAIL_FROM: "no-reply@rumik.dev",
     });
-    expect("desired" in resend && [...resend.desired.keys()].slice(-4)).toEqual([
+    expect("desired" in resend && [...resend.desired.keys()].slice(-5)).toEqual([
       "RESEND_API_KEY",
       "MAIL_FROM",
       "EMAIL_PROVIDER",
       "GITHUB_APP_MANIFEST_SETUP_ENABLED",
+      "ATTACHMENT_STORE",
     ]);
   });
 
@@ -250,6 +254,62 @@ describe("buildProdEnvPlan: the GitHub integration", () => {
   });
 });
 
+const R2_ENV = {
+  R2_ACCOUNT_ID: "acct-test",
+  R2_ACCESS_KEY_ID: "key-id-test",
+  R2_SECRET_ACCESS_KEY: "secret-test",
+  R2_BUCKET: "rumik-files",
+};
+
+describe("buildProdEnvPlan: the attachment store", () => {
+  const storeEntries = (res: ReturnType<typeof buildProdEnvPlan>) =>
+    "desired" in res
+      ? [...res.desired].filter(([name]) => /^(R2_|ATTACHMENT_STORE)/.test(name))
+      : [];
+
+  it("writes the convex default when nothing is set, so a removed variable falls back", () => {
+    expect(storeEntries(buildProdEnvPlan(BASE_ENV))).toEqual([["ATTACHMENT_STORE", "convex"]]);
+  });
+
+  it("writes the four R2 values, then the store selector last", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...R2_ENV, ATTACHMENT_STORE: "R2" });
+    expect(storeEntries(res).map(([name]) => name)).toEqual([
+      "R2_ACCOUNT_ID",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY",
+      "R2_BUCKET",
+      "ATTACHMENT_STORE",
+    ]);
+    expect(storeEntries(res).at(-1)).toEqual(["ATTACHMENT_STORE", "r2"]);
+  });
+
+  it("lets credentials be staged while uploads still use convex, with a notice", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...R2_ENV });
+    expect(storeEntries(res).at(-1)).toEqual(["ATTACHMENT_STORE", "convex"]);
+    expect("notices" in res && res.notices.join(" ")).toContain("ATTACHMENT_STORE is convex");
+  });
+
+  it("fails closed on a partial R2 set, naming the missing variables and no value", () => {
+    const { R2_BUCKET: _a, R2_SECRET_ACCESS_KEY: _b, ...partial } = R2_ENV;
+    const res = buildProdEnvPlan({ ...BASE_ENV, ...partial });
+    expect("error" in res).toBe(true);
+    if (!("error" in res)) return;
+    expect(res.error).toContain("R2_BUCKET");
+    expect(res.error).toContain("R2_SECRET_ACCESS_KEY");
+    expect(res.error).not.toContain("key-id-test");
+  });
+
+  it("refuses r2 with no credentials", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, ATTACHMENT_STORE: "r2" });
+    expect("error" in res && res.error).toContain("R2_*");
+  });
+
+  it("refuses an unknown store", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, ATTACHMENT_STORE: "s3" });
+    expect("error" in res && res.error).toContain("ATTACHMENT_STORE");
+  });
+});
+
 describe("parseEnvNames", () => {
   it("reads names from plain or dotenv-style lines and ignores blanks", () => {
     expect([...parseEnvNames("SITE_URL\n\nBETTER_AUTH_SECRET=\nexport X_1=v\n")]).toEqual([
@@ -352,6 +412,7 @@ describe("syncProd", () => {
       "MAIL_REPLY_TO",
       "EMAIL_PROVIDER",
       "GITHUB_APP_MANIFEST_SETUP_ENABLED",
+      "ATTACHMENT_STORE",
     ]);
   });
 
@@ -386,7 +447,11 @@ describe("syncProd", () => {
     const logs: string[] = [];
     const code = syncProd({ convex, processEnv: BASE_ENV, log: (l) => logs.push(l) });
     expect(code).toBe(0);
-    expect(sets).toEqual(["EMAIL_PROVIDER", "GITHUB_APP_MANIFEST_SETUP_ENABLED"]);
+    expect(sets).toEqual([
+      "EMAIL_PROVIDER",
+      "GITHUB_APP_MANIFEST_SETUP_ENABLED",
+      "ATTACHMENT_STORE",
+    ]);
     expect(remote.get("EMAIL_PROVIDER")).toBe("none");
     expect(logs.join("\n")).toContain("warning: EMAIL_PROVIDER is not set");
   });

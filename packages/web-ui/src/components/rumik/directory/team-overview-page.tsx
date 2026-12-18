@@ -141,11 +141,13 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
             {props.requested === true ? (
               <div style={{ display: "flex", gap: "8px" }}>
                 <Chip>Requested</Chip>
-                <Button size="sm" variant="ghost" onClick={props.onCancelRequest}>
-                  Cancel
-                </Button>
+                {props.onCancelRequest === undefined ? null : (
+                  <Button size="sm" variant="ghost" onClick={props.onCancelRequest}>
+                    Cancel
+                  </Button>
+                )}
               </div>
-            ) : (
+            ) : props.onRequestToJoin === undefined ? null : (
               <Button size="sm" onClick={props.onRequestToJoin}>
                 Request to join
               </Button>
@@ -158,9 +160,11 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
               Admins read every team, but this device holds the team's work only after you join.
             </p>
             <div style={{ display: "flex", gap: "8px" }}>
-              <Button size="sm" onClick={props.onJoin}>
-                Join
-              </Button>
+              {props.onJoin === undefined ? null : (
+                <Button size="sm" onClick={props.onJoin}>
+                  Join
+                </Button>
+              )}
               {props.onOpenIssues === undefined ? null : (
                 <button type="button" onClick={props.onOpenIssues} {...stylex.props(styles.link)}>
                   Open its issues

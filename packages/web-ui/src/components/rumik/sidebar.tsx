@@ -2,8 +2,10 @@ import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { ChevronDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ReactNode } from "react";
+import { useSidebarWidth } from "../../lib/sidebar-width-preferences";
 import { Button } from "../ui/button";
 import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
+import { SidebarResizeHandle } from "./sidebar-resize-handle";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
 const styles = stylex.create({
@@ -11,11 +13,11 @@ const styles = stylex.create({
     backgroundColor: v5.side,
     boxSizing: "border-box",
     display: "flex",
-    flex: "1 1 240px",
+    flex: "0 0 auto",
     flexDirection: "column",
     gap: "14px",
-    maxWidth: "256px",
     minWidth: 0,
+    position: "relative",
     paddingBlock: "10px",
     paddingInline: "8px",
   },
@@ -127,9 +129,11 @@ const styles = stylex.create({
 
 /** The workspace navigation: a `nav` landmark that holds the header, body and footer. */
 export function RumikSidebar({ children }: { children: ReactNode }) {
+  const width = useSidebarWidth("workspace");
   return (
-    <nav aria-label="Workspace" {...stylex.props(styles.nav)}>
+    <nav aria-label="Workspace" {...stylex.props(styles.nav)} style={{ width }}>
       {children}
+      <SidebarResizeHandle id="workspace" label="Resize workspace sidebar" />
     </nav>
   );
 }

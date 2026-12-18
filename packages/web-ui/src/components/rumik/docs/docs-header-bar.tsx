@@ -98,6 +98,8 @@ export type DocsHeaderBarProps = {
   sync?: { label: string; live?: boolean };
   /** Edits the member has made that are not published yet; the badge shows only above zero. */
   editCount?: number;
+  /** Shows the review tab with this text even when no conflict is left (an agent's proposal). */
+  conflictsLabel?: string;
   onShare?(): void;
   shareDisabled?: boolean;
   /** `Publish`, or `Unpublish`-style text when the host wants it. */
@@ -124,6 +126,7 @@ export function DocsHeaderBar({
   revision,
   sync,
   editCount = 0,
+  conflictsLabel,
   onShare,
   shareDisabled = false,
   publishLabel = "Publish",
@@ -137,9 +140,11 @@ export function DocsHeaderBar({
   const tabs: { id: DocsTab; label: string; count?: number }[] = [
     { id: "editor", label: "Editor" },
     { id: "table", label: "Table" },
-    ...(conflictCount > 0
-      ? [{ id: "conflicts" as const, label: "Offline conflict", count: conflictCount }]
-      : []),
+    ...(conflictsLabel !== undefined
+      ? [{ id: "conflicts" as const, label: conflictsLabel }]
+      : conflictCount > 0
+        ? [{ id: "conflicts" as const, label: "Offline conflict", count: conflictCount }]
+        : []),
   ];
   return (
     <>

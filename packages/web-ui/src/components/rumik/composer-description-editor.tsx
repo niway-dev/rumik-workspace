@@ -1,14 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
-import { containsAttachmentImage, createComposerExtensions } from "@rumik/markdown";
+import { containsAttachment, createComposerExtensions } from "@rumik/markdown";
 import { composerCodeBlockView } from "./composer-code-block";
+import { fileBlockView } from "./file-block-view";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import {
   attachmentImageView,
   createImageUploadExtension,
   ImageUrlsProvider,
-  uploadImages,
+  uploadFiles,
   useDescriptionImages,
   type DescriptionImages,
   type ImageController,
@@ -86,6 +87,7 @@ export function ComposerDescriptionEditor({
         codeBlockView: composerCodeBlockView,
         // Always the node view: a remote image in a pasted description is a link, never fetched.
         imageView: attachmentImageView,
+        fileBlockView,
         ...(images === undefined
           ? {}
           : { extra: [createImageUploadExtension(() => controllerRef.current)] }),
@@ -104,7 +106,7 @@ export function ComposerDescriptionEditor({
     },
     onUpdate: ({ editor: current }) => {
       const content = current.getJSON();
-      onChangeRef.current(isBlankDoc(content) ? null : content, containsAttachmentImage(content));
+      onChangeRef.current(isBlankDoc(content) ? null : content, containsAttachment(content));
     },
   });
   useImperativeHandle(
@@ -113,7 +115,7 @@ export function ComposerDescriptionEditor({
       focus: () => editor?.commands.focus("end"),
       attach: (files) => {
         if (editor === null || controllerRef.current === null) return;
-        void uploadImages(editor, controllerRef.current, files, editor.state.selection.to);
+        void uploadFiles(editor, controllerRef.current, files, editor.state.selection.to);
       },
     }),
     [editor],

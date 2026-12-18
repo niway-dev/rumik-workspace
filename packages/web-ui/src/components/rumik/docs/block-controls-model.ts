@@ -152,6 +152,7 @@ export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
     horizontalRule: "divider",
     callout: "callout",
     image: "image",
+    fileBlock: "file",
   },
 };
 

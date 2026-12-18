@@ -1,5 +1,6 @@
-export { publishResolvedMerge, reconcileOfflineDraft } from "./offline-merge";
+export { openProposal, publishResolvedMerge, reconcileOfflineDraft } from "./offline-merge";
 export type {
+  DocProposal,
   OfflineConflict,
   OfflineMergeDeps,
   OfflineReconcile,

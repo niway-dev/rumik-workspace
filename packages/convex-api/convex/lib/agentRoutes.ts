@@ -148,6 +148,32 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
     models: ["model/access:requireKeyScope", "model/agentIssues:getIssueForAgent"],
   },
   {
+    name: "issues.activity",
+    summary:
+      "The history of one issue, newest revision first: who changed which fields, with the revision of each change.",
+    args: [
+      ISSUE_KEY,
+      optional("sinceRev", "integer >= 0", "Only operations with rev greater than this"),
+      optional("limit", "integer 1-200", "Most entries to return, 50 by default"),
+    ],
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.issuesActivity,
+    handlerName: "agentApi:issuesActivity",
+    models: ["model/access:requireKeyScope", "model/agentTracker:listActivityForAgent"],
+  },
+  {
+    name: "attachments.get",
+    summary:
+      "One attachment (image, video or PDF) by id: its type, size, file name and a signed URL for the bytes, valid for 1 to 2 hours.",
+    args: [required("attachmentId", "string (UUIDv7)", "The id in an attachment:<id> link")],
+    kind: "read",
+    scope: "read",
+    handler: internal.agentApi.attachmentsGet,
+    handlerName: "agentApi:attachmentsGet",
+    models: ["model/access:requireKeyScope", "model/agentAttachments:getAttachmentForAgent"],
+  },
+  {
     name: "issues.start",
     summary:
       "Claims the issue's lease, assigns the delegator if nobody is, moves it to started and returns its branch name.",
@@ -218,7 +244,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
   {
     name: "drafts.create",
     summary:
-      "Appends one create or update operation to an agent-made changeset, creating it on first use.",
+      "Appends one create or update operation (an issue or a document body) to an agent-made changeset, creating it on first use.",
     args: [
       OPERATION_ID,
       required("changesetId", "string (UUIDv7)", "Id of the changeset; you generate it"),
@@ -226,7 +252,7 @@ export const AGENT_ROUTES: readonly AgentRouteDef[] = [
       required(
         "op",
         "object",
-        "{ opType: create | update, targetKind, targetId, targetScopeKey, baseRev?, unknownBase?, patch }",
+        "{ opType: create | update, targetKind: issue | doc, targetId, targetScopeKey, baseRev?, unknownBase?, patch }; a doc update patch holds contentJson and optionally baseContentJson (JSON text)",
       ),
     ],
     kind: "write",

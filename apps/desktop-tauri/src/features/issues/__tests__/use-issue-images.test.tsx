@@ -12,7 +12,7 @@ import { useImageUpload } from "../use-issue-images";
 const file = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
 
 beforeEach(() => {
-  mutation.mockReset().mockResolvedValue({ uploadUrl: "https://up.test/u" });
+  mutation.mockReset().mockResolvedValue({ uploadUrl: "https://up.test/u", attachmentId: "att-1" });
   action.mockReset().mockResolvedValue({ attachmentId: "a1", contentType: "image/png", size: 4 });
   vi.stubGlobal(
     "fetch",
@@ -27,9 +27,15 @@ describe("useImageUpload (desktop)", () => {
     await expect(result.current(file, "i1")).resolves.toBe("a1");
     const target = { workspaceId: "ws1", teamId: "t1", rootKind: "issue", rootId: "i1" };
     expect(getFunctionName(mutation.mock.calls[0]![0])).toBe("attachments:generateUploadUrl");
-    expect(mutation.mock.calls[0]![1]).toEqual(target);
+    expect(mutation.mock.calls[0]![1]).toEqual({
+      ...target,
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+      fileName: "shot.png",
+    });
     expect(getFunctionName(action.mock.calls[0]![0])).toBe("attachments:finalize");
-    expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
+    expect(action.mock.calls[0]![1]).toEqual({ ...target, attachmentId: "att-1", storageId: "s1" });
   });
 
   it("refuses when the workspace row is not available, without any request", async () => {

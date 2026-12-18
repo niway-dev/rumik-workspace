@@ -95,16 +95,20 @@ export function DescriptionSection({
   const { body, stale } = useIssueBody(issueId, online);
   const [message, setMessage] = useState<{ text: string; kind: "info" | "error" } | null>(null);
   const uploadImage = useImageUpload(workspaceId, teamId);
-  const urls = useIssueImageUrls(workspaceId, issueId, !online);
-  // Images need the connection (an upload, a signed URL): offline the node view shows the alt text.
+  const resolved = useIssueImageUrls(workspaceId, issueId, !online);
+  // Files need the connection (an upload, a signed URL): offline an image shows its alt text and a
+  // file block its name with "Needs a connection".
   const images = useMemo(
     () => ({
       unavailable: online ? null : "You're offline. Images need a connection.",
-      upload: (file: File) => uploadImage(file, issueId),
-      urls,
+      upload: (file: File, onProgress?: (fraction: number) => void) =>
+        uploadImage(file, issueId, onProgress),
+      urls: resolved?.urls,
+      files: resolved?.files,
+      offline: !online,
       notify: (text: string) => setMessage({ text, kind: "error" }),
     }),
-    [online, uploadImage, issueId, urls],
+    [online, uploadImage, issueId, resolved],
   );
   // The tabs ask this editor before they unmount it: a switch, a close or a history step must not
   // drop typed text. It reports clean until the editor itself is mounted (the body is loading).

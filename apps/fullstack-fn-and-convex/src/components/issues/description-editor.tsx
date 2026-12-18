@@ -30,16 +30,20 @@ export function DescriptionEditor({ workspaceId, issueId, teamId, warm, readOnly
   const saveBody = useMutation(api.bodies.saveBody);
   const online = useCanReachServer();
   const uploadImage = useImageUpload(workspaceId, teamId);
-  // Offline there is no signed URL to fetch: the node view shows the alt text.
-  const urls = useIssueImageUrls(workspaceId, issueId, !online);
+  // Offline there is no signed URL to fetch: an image shows its alt text and a file block its name
+  // with "Needs a connection".
+  const resolved = useIssueImageUrls(workspaceId, issueId, !online);
   const images = useMemo(
     () => ({
       unavailable: online ? null : "You're offline. Images need a connection.",
-      upload: (file: File) => uploadImage(file, issueId),
-      urls,
+      upload: (file: File, onProgress?: (fraction: number) => void) =>
+        uploadImage(file, issueId, onProgress),
+      urls: resolved?.urls,
+      files: resolved?.files,
+      offline: !online,
       notify: (message: string) => toast.error(message),
     }),
-    [online, uploadImage, issueId, urls],
+    [online, uploadImage, issueId, resolved],
   );
 
   return (

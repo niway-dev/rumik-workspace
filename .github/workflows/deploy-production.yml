@@ -108,6 +108,11 @@ jobs:
           GITHUB_APP_ENCRYPTION_KEY: ${{ secrets.GH_APP_ENCRYPTION_KEY }}
           GITHUB_APP_MANIFEST_SETUP_ENABLED: ${{ vars.GH_APP_MANIFEST_SETUP_ENABLED || secrets.GH_APP_MANIFEST_SETUP_ENABLED }}
           INSTANCE_OPERATOR_EMAILS: ${{ vars.INSTANCE_OPERATOR_EMAILS || secrets.INSTANCE_OPERATOR_EMAILS }}
+          ATTACHMENT_STORE: ${{ vars.ATTACHMENT_STORE || secrets.ATTACHMENT_STORE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID || vars.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET }}
         run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions

@@ -59,6 +59,13 @@ export type {
   NavTeamInput,
   WorkspaceNavInput,
 } from "./components/rumik/workspace-nav";
+export { SidebarResizeHandle } from "./components/rumik/sidebar-resize-handle";
+export {
+  SIDEBAR_LIMITS,
+  clampSidebarWidth,
+  useSidebarWidth,
+} from "./lib/sidebar-width-preferences";
+export type { SidebarId } from "./lib/sidebar-width-preferences";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
@@ -129,12 +136,16 @@ export {
   type ComposerDescriptionHandle,
 } from "./components/rumik/composer-description-editor";
 export {
+  ATTACHMENT_ACCEPT,
   IMAGE_ACCEPT,
   MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  MAX_VIDEO_BYTES,
   ImageUploadError,
-  checkImageFile,
-  uploadImageFile,
+  checkAttachmentFile,
+  uploadAttachmentFile,
   useHourWindow,
+  type AttachmentFileInfo,
   type DescriptionImages,
 } from "./components/rumik/description-images";
 export {
@@ -303,6 +314,8 @@ export type {
 } from "./components/rumik/docs/docs-explorer-sidebar";
 export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
 export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";
+export { DocTitleField } from "./components/rumik/docs/doc-title-field";
+export type { DocTitleFieldProps } from "./components/rumik/docs/doc-title-field";
 export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
 export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
 export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
@@ -315,6 +328,19 @@ export {
   docStatusLabel,
 } from "./components/rumik/docs/doc-properties-strip";
 export type { DocPropertiesStripProps } from "./components/rumik/docs/doc-properties-strip";
+export {
+  buildDocScopeOptions,
+  docScopeConfirmation,
+  docScopeMove,
+  isPrivateScope,
+} from "./components/rumik/docs/doc-scope";
+export type {
+  DocScopeConfirmation,
+  DocScopeKind,
+  DocScopeMove,
+  DocScopeOption,
+  DocScopeTeam,
+} from "./components/rumik/docs/doc-scope";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
 export type {
   DocInspectorDrawerProps,

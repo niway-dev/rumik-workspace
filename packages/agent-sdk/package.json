@@ -1,0 +1,50 @@
+{
+  "name": "@rumik/agent-sdk",
+  "version": "1.0.0",
+  "description": "Typed HTTP client for the Rumik /agent/v1 API: Markdown conversion, idempotent retries and name resolution, shared by the CLI and the MCP server",
+  "keywords": [
+    "agents",
+    "cli",
+    "mcp",
+    "rumik",
+    "sdk"
+  ],
+  "license": "MIT",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev:watch": "tsdown --watch",
+    "clean": "rm -rf dist",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint src tests",
+    "lint:fix": "oxlint --fix src tests",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rumik/domain": "workspace:*",
+    "@rumik/markdown": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
