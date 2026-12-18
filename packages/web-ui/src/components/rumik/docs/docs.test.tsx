@@ -341,6 +341,20 @@ describe("DocsExplorerSidebar", () => {
     expect(withTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
   });
 
+  it("draws a (?) on every section only when the host explains scopes, and it opens that page", () => {
+    sidebar();
+    expect(screen.queryByRole("button", { name: /^What is / })).not.toBeInTheDocument();
+    cleanup();
+
+    const onExplainScopes = vi.fn();
+    sidebar({ onExplainScopes });
+    for (const title of ["WORKSPACE", "SHARED WITH WEB", "PRIVATE"]) {
+      const region = screen.getByRole("region", { name: title });
+      fireEvent.click(within(region).getByRole("button", { name: `What is ${title}?` }));
+    }
+    expect(onExplainScopes).toHaveBeenCalledTimes(3);
+  });
+
   it("creates nothing in a shared section and marks the selected doc", () => {
     sidebar({ selectedDocId: "d1" });
     const shared = screen.getByRole("region", { name: "SHARED WITH WEB" });
@@ -665,6 +679,24 @@ describe("DocSharePopover", () => {
     popover({ unavailableReason: "Sharing needs a connection." });
     expect(screen.getByText("Sharing needs a connection.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Grant" })).not.toBeInTheDocument();
+  });
+
+  it("shows who can see the doc, and says when the sharing list is missing", () => {
+    popover({ audience: { line: "Members of CORE (4) · admins can read" } });
+    const block = screen.getByRole("region", { name: "Who can see this" });
+    expect(block).toHaveTextContent("Members of CORE (4) · admins can read");
+    cleanup();
+    popover({
+      unavailableReason: "Sharing needs a connection.",
+      audience: {
+        line: "Members of CORE (4) · admins can read",
+        note: "The sharing list needs a connection.",
+      },
+    });
+    expect(screen.getByText("The sharing list needs a connection.")).toBeInTheDocument();
+    cleanup();
+    popover();
+    expect(screen.queryByRole("region", { name: "Who can see this" })).not.toBeInTheDocument();
   });
 
   it("closes on Escape and shows a failure", () => {

@@ -26,12 +26,13 @@ const styles = stylex.create({
   count: { color: v5.ink, fontSize: "20px", fontWeight: 500 },
   countLabel: { color: v5.ink3, fontSize: "12px" },
   link: {
-    background: "none",
+    backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
     font: "inherit",
     padding: 0,
+    textAlign: "left",
     textDecoration: "underline",
   },
   gate: {
@@ -78,6 +79,9 @@ export type TeamOverviewPageProps = {
   work: TeamOverviewWorkView;
   onJoin?: () => void;
   onRequestToJoin?: () => void;
+  /** A join request of the viewer is pending: the page says "Requested" and offers Cancel. */
+  requested?: boolean;
+  onCancelRequest?: () => void;
   onLeave?: () => void;
   onOpenSettings?: () => void;
   /** Where an admin outside the team reads its issues. */
@@ -89,7 +93,7 @@ export type TeamOverviewPageProps = {
 export function TeamOverviewPage(props: TeamOverviewPageProps) {
   const { team, view, viewer, work } = props;
   const isMember = view === "member";
-  const canSettings = isMember && (viewer.isLead || viewer.isAdmin);
+  const canSettings = viewer.isAdmin || (isMember && viewer.isLead);
 
   return (
     <>
@@ -134,7 +138,16 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
             <p {...stylex.props(styles.muted)}>
               Issues and docs belong to the team's members. You see who is in it.
             </p>
-            {props.onRequestToJoin === undefined ? null : (
+            {props.requested === true ? (
+              <div style={{ display: "flex", gap: "8px" }}>
+                <Chip>Requested</Chip>
+                {props.onCancelRequest === undefined ? null : (
+                  <Button size="sm" variant="ghost" onClick={props.onCancelRequest}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            ) : props.onRequestToJoin === undefined ? null : (
               <Button size="sm" onClick={props.onRequestToJoin}>
                 Request to join
               </Button>

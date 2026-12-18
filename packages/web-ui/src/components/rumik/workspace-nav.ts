@@ -15,7 +15,8 @@ export type NavIcon =
   | "draft"
   | "settings"
   | "integrations"
-  | "usage";
+  | "usage"
+  | "team";
 
 /** Where a row leads, as the app-neutral name of a place. Each app resolves it to a route or tab. */
 export type NavTarget =
@@ -25,6 +26,10 @@ export type NavTarget =
   | { kind: "workspace-docs" }
   | { kind: "team-issues"; teamId: string }
   | { kind: "team-docs"; teamId: string }
+  /** The Workspace page: what a workspace is, who is in it, its teams and what each role can do. */
+  | { kind: "workspace" }
+  /** A team's overview page: its lead, members, agents and, for a member, its work. */
+  | { kind: "team"; teamId: string }
   | { kind: "agents" }
   | { kind: "settings" }
   | { kind: "integrations" }
@@ -66,6 +71,7 @@ export type NavCopy = {
   workspaceDocs: string;
   agents: string;
   teams: string;
+  overview: string;
   issues: string;
   docs: string;
   privateDrafts: string;
@@ -82,6 +88,7 @@ export const DEFAULT_NAV_COPY: NavCopy = {
   workspaceDocs: "Workspace Docs",
   agents: "Agents",
   teams: "Teams",
+  overview: "Overview",
   issues: "Issues",
   docs: "Docs",
   privateDrafts: "Private drafts",
@@ -104,7 +111,17 @@ export type WorkspaceNavInput = {
    * Which workspace-level rows this app has screens for. Web: `home`, `integrations` and `usage`
    * for admins; desktop: `settings` (its own device and account page), never the web-only ones.
    */
-  options: { home: boolean; settings: boolean; integrations: boolean; usage: boolean };
+  options: {
+    home: boolean;
+    settings: boolean;
+    integrations: boolean;
+    usage: boolean;
+    /**
+     * The app has the Workspace and Team overview pages: each team lists an `Overview` row first.
+     * The desktop leaves it off until its tabs open those pages.
+     */
+    directory?: boolean;
+  };
   /** The row and section words; a missing one stays English (`DEFAULT_NAV_COPY`). */
   copy?: Partial<NavCopy>;
 };
@@ -114,7 +131,10 @@ export function sameTarget(a: NavTarget | null, b: NavTarget): boolean {
   if (a === null) return false;
   if (a.kind === "team-issues" && b.kind === "team-issues") return a.teamId === b.teamId;
   if (a.kind === "team-docs" && b.kind === "team-docs") return a.teamId === b.teamId;
-  return a.kind === b.kind && a.kind !== "team-issues" && a.kind !== "team-docs";
+  if (a.kind === "team" && b.kind === "team") return a.teamId === b.teamId;
+  return (
+    a.kind === b.kind && a.kind !== "team-issues" && a.kind !== "team-docs" && a.kind !== "team"
+  );
 }
 
 function link(
@@ -161,7 +181,15 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
         const issuesTarget: NavTarget = { kind: "team-issues", teamId: team.id };
         const docsTarget: NavTarget = { kind: "team-docs", teamId: team.id };
         const count = openIssues?.get(team.id);
+        const overviewTarget: NavTarget = { kind: "team", teamId: team.id };
         const children = [
+          ...(options.directory === true
+            ? [
+                link(`${team.id}:overview`, copy.overview, "team", overviewTarget, current, {
+                  level: 1,
+                }),
+              ]
+            : []),
           link(
             `${team.id}:issues`,
             copy.issues,

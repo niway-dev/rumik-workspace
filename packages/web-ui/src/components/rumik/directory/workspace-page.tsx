@@ -28,7 +28,7 @@ const styles = stylex.create({
   grow: { flexGrow: 1 },
   agentLine: { color: v5.agent, fontSize: "12px", paddingInlineStart: "16px" },
   link: {
-    background: "none",
+    backgroundColor: "transparent",
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
@@ -69,6 +69,8 @@ export type WorkspaceTeamRow = {
   leads: { id: string; displayName: string }[];
   memberCount: number;
   join: "member" | "can-join" | "can-request";
+  /** A join request of the viewer is pending: the row says "Requested" and offers Cancel. */
+  requested?: boolean;
 };
 
 export type WorkspacePageProps = {
@@ -88,6 +90,7 @@ export type WorkspacePageProps = {
   onOpenTeam: (teamKey: string) => void;
   onJoinTeam?: (teamId: string) => void;
   onRequestToJoin?: (teamId: string) => void;
+  onCancelRequest?: (teamId: string) => void;
   onOpenMembersSettings?: () => void;
 };
 
@@ -157,7 +160,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           )}
         </Section>
 
-        <Section title="Where things live">
+        <Section title="Where things live" id="where-things-live">
           <ScopeCards workspaceName={props.workspaceName} counts={props.counts} />
         </Section>
 
@@ -197,7 +200,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           </ul>
         </Section>
 
-        <Section title="Teams" hint={`${teams.length}`}>
+        <Section title="Teams" id="teams" hint={`${teams.length}`}>
           <ul {...stylex.props(styles.list)}>
             {teams.map((team) => (
               <li key={team.id} {...stylex.props(styles.row)}>
@@ -224,6 +227,19 @@ export function WorkspacePage(props: WorkspacePageProps) {
                       Join
                     </Button>
                   )
+                ) : team.requested === true ? (
+                  <>
+                    <Chip>Requested</Chip>
+                    {props.onCancelRequest === undefined ? null : (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => props.onCancelRequest?.(team.id)}
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                  </>
                 ) : props.onRequestToJoin === undefined ? null : (
                   <Button
                     size="xs"

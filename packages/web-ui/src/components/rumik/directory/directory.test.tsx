@@ -129,6 +129,20 @@ describe("WorkspacePage", () => {
     expect(props.onRequestToJoin).toHaveBeenCalledWith("t2");
   });
 
+  it("shows a pending join request as Requested with a Cancel", async () => {
+    const base = workspaceProps();
+    const props = {
+      ...base,
+      onCancelRequest: vi.fn(),
+      teams: base.teams.map((team) => (team.id === "t2" ? { ...team, requested: true } : team)),
+    };
+    render(<WorkspacePage {...props} />);
+    expect(screen.getByText("Requested")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onCancelRequest).toHaveBeenCalledWith("t2");
+  });
+
   it("leaves out a join button whose handler the app did not give", () => {
     render(
       <WorkspacePage {...workspaceProps({ onJoinTeam: undefined, onRequestToJoin: undefined })} />,
@@ -206,6 +220,15 @@ describe("TeamOverviewPage", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
+  it("offers Settings to an admin who is outside the team", () => {
+    render(
+      <TeamOverviewPage
+        {...teamProps({ view: "admin-outside", viewer: { isLead: false, isAdmin: true } })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  });
+
   it("says what shared-out docs need a connection when offline", () => {
     const props = teamProps();
     if (props.work.state !== "ready") throw new Error("fixture");
@@ -223,6 +246,19 @@ describe("TeamOverviewPage", () => {
     expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Request to join" }));
     expect(props.onRequestToJoin).toHaveBeenCalled();
+  });
+
+  it("shows a non-member's pending request as Requested with a Cancel", async () => {
+    const props = {
+      ...teamProps({ view: "non-member", work: { state: "hidden" } }),
+      requested: true,
+      onCancelRequest: vi.fn(),
+    };
+    render(<TeamOverviewPage {...props} />);
+    expect(screen.getByText("Requested")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onCancelRequest).toHaveBeenCalled();
   });
 
   it("tells an admin outside the team to join, with a link to its issues and no counts", async () => {
@@ -380,6 +416,16 @@ describe("MembersSettings", () => {
       role: "admin",
       teamIds: ["t1"],
     });
+  });
+
+  it("keeps the invite dialog and what was typed when the invitation fails", async () => {
+    const props = membersProps({ onInvite: vi.fn(async () => false) });
+    render(<MembersSettings {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
+    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    expect(props.onInvite).toHaveBeenCalled();
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
   });
 
   it("keeps what was typed when the invite is refused, and closes when it succeeds", async () => {

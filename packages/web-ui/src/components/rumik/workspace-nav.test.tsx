@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SyncStatus } from "./sync-status";
-import { RumikSidebar, RumikSidebarFooter, RumikSidebarThemeToggle } from "./sidebar";
+import {
+  RumikSidebar,
+  RumikSidebarFooter,
+  RumikSidebarSwitcher,
+  RumikSidebarThemeToggle,
+} from "./sidebar";
 import { RumikSidebarNav, type NavResolver } from "./sidebar-nav";
 import { buildWorkspaceNav, sameTarget, type WorkspaceNavInput } from "./workspace-nav";
 
@@ -107,6 +112,45 @@ describe("buildWorkspaceNav", () => {
     expect(design?.kind === "team" && design.children[1]?.selected).toBe(true);
   });
 
+  it("lists an Overview row first under each team only for an app that has the pages", () => {
+    const [, plain] = buildWorkspaceNav(base);
+    const plainCore = plain?.entries[0];
+    expect(plainCore?.kind === "team" && plainCore.children.map((child) => child.label)).toEqual([
+      "Issues",
+      "Docs",
+    ]);
+
+    const sections = buildWorkspaceNav({
+      ...base,
+      options: { ...webOptions, directory: true },
+      current: { kind: "team", teamId: "t2" },
+    });
+    const [, withPages] = sections;
+    const core = withPages?.entries[0];
+    expect(core?.kind === "team" && core.children.map((child) => child.label)).toEqual([
+      "Overview",
+      "Issues",
+      "Docs",
+    ]);
+    const design = withPages?.entries[1];
+    expect(design?.kind === "team" && design.open).toBe(true);
+    expect(design?.kind === "team" && design.children[0]?.selected).toBe(true);
+    expect(design?.kind === "team" && design.children[0]?.target).toEqual({
+      kind: "team",
+      teamId: "t2",
+    });
+  });
+
+  it("compares the new place targets", () => {
+    expect(sameTarget({ kind: "workspace" }, { kind: "workspace" })).toBe(true);
+    expect(sameTarget({ kind: "workspace" }, { kind: "home" })).toBe(false);
+    expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team", teamId: "a" })).toBe(true);
+    expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team", teamId: "b" })).toBe(false);
+    expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team-issues", teamId: "a" })).toBe(
+      false,
+    );
+  });
+
   it("hides the draft when it has no ops or its team is not listed", () => {
     expect(buildWorkspaceNav({ ...base, draft: null }).map((s) => s.id)).not.toContain("drafts");
     expect(
@@ -187,5 +231,28 @@ describe("RumikSidebarNav", () => {
     expect(screen.getByText("Issues")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Core" }));
     expect(screen.queryByText("Issues")).not.toBeInTheDocument();
+  });
+});
+
+describe("RumikSidebarSwitcher", () => {
+  it("is one menu trigger without a name link", () => {
+    render(
+      <RumikSidebarSwitcher name="Niway">
+        <span>row</span>
+      </RumikSidebarSwitcher>,
+    );
+    expect(screen.getByRole("button", { name: "Workspace menu" })).toHaveTextContent("Niway");
+  });
+
+  it("opens the Workspace page from the name and the menu from the chevron", () => {
+    const onOpen = vi.fn();
+    render(
+      <RumikSidebarSwitcher name="Niway" nameLink={{ onClick: onOpen }}>
+        <span>row</span>
+      </RumikSidebarSwitcher>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Niway" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Workspace menu" })).not.toHaveTextContent("Niway");
   });
 });

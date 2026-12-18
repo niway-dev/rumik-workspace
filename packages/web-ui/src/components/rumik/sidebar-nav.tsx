@@ -13,6 +13,7 @@ import {
   Plug,
   Settings,
   Sun,
+  Users,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { RumikSidebarSection } from "./sidebar";
@@ -59,6 +60,7 @@ const ICONS: Record<NavIcon, ReactNode> = {
   settings: <Settings size={14} />,
   integrations: <Plug size={14} />,
   usage: <Gauge size={14} />,
+  team: <Users size={14} />,
 };
 
 /** How a row reaches its place in one app: a route link, a tab, or a plain click. */

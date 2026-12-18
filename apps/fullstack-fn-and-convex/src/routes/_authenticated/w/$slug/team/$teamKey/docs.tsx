@@ -26,8 +26,8 @@ function TeamDocsLoader(props: { slug: string; teamKey: string; workspaceId: str
     return (
       <Notice>
         <p>Team not found</p>
-        <Link to="/w/$slug/teams" params={{ slug }}>
-          All teams
+        <Link to="/w/$slug/workspace" params={{ slug }} hash="teams">
+          Teams
         </Link>
       </Notice>
     );
