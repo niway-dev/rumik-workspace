@@ -111,12 +111,21 @@ export type ActiveFilterChipsProps = {
  * to the Filter menu.
  */
 export function ActiveFilterChips({ groups, onChange }: ActiveFilterChipsProps) {
-  const filtered = groups.filter((group) => group.selected.length > 0);
+  // The chip whose picker is open stays while its last value is unchecked, so the list does not
+  // vanish under the pointer; it goes when the picker closes.
+  const [openField, setOpenField] = useState<string | null>(null);
+  const filtered = groups.filter((group) => group.selected.length > 0 || group.field === openField);
   if (filtered.length === 0) return null;
   return (
     <div role="list" aria-label="Active filters" {...stylex.props(styles.row)}>
       {filtered.map((group) => (
-        <FilterChip key={group.field} group={group} onChange={onChange} />
+        <FilterChip
+          key={group.field}
+          group={group}
+          open={group.field === openField}
+          onOpenChange={(next) => setOpenField(next ? group.field : null)}
+          onChange={onChange}
+        />
       ))}
     </div>
   );
@@ -124,12 +133,15 @@ export function ActiveFilterChips({ groups, onChange }: ActiveFilterChipsProps) 
 
 function FilterChip({
   group,
+  open,
+  onOpenChange,
   onChange,
 }: {
   group: FilterMenuGroup;
+  open: boolean;
+  onOpenChange(open: boolean): void;
   onChange: ActiveFilterChipsProps["onChange"];
 }) {
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // The order the picker opened with: checking a value does not move it under the pointer.
   const [pinned, setPinned] = useState<readonly string[]>(group.selected);
@@ -162,7 +174,7 @@ function FilterChip({
             setPinned(group.selected);
             setQuery("");
           }
-          setOpen(next);
+          onOpenChange(next);
         }}
       >
         <PopoverTrigger
@@ -175,7 +187,9 @@ function FilterChip({
               <FilterOptionGlyph key={option.value} field={group.field} option={option} />
             ))}
           </span>
-          <span {...stylex.props(styles.valueText)}>{names.join(", ")}</span>
+          <span {...stylex.props(styles.valueText)}>
+            {names.length > 0 ? names.join(", ") : "No values"}
+          </span>
         </PopoverTrigger>
         <PopoverContent
           align="start"

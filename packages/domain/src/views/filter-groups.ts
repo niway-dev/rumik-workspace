@@ -39,7 +39,7 @@ export type FilterOptions = {
   projects: readonly { id: string; name: string }[];
 };
 
-const CATEGORY_LABELS: [string, string][] = [
+const CATEGORY_LABELS: [StatusCategoryHint, string][] = [
   ["backlog", "Backlog"],
   ["unstarted", "Unstarted"],
   ["started", "Started"],
@@ -81,7 +81,7 @@ const categoryOptions = (): FilterOption[] =>
   CATEGORY_LABELS.map(([value, label]) => ({
     value,
     label,
-    category: value as StatusCategoryHint,
+    category: value,
   }));
 
 /** A selected value with no option (a deleted label) stays listed so it can be unchecked. */

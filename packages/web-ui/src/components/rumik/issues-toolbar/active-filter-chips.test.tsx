@@ -78,4 +78,17 @@ describe("ActiveFilterChips", () => {
         .map((box) => box.textContent),
     ).toEqual(["Todo", "Done"]);
   });
+  it("keeps the chip and its picker open when the last value is unchecked", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ActiveFilterChips onChange={onChange} groups={[status]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Status: In Progress/ }));
+    const picker = await screen.findByRole("group", { name: "Status values" });
+    fireEvent.click(within(picker).getAllByRole("checkbox")[0]!);
+    expect(onChange).toHaveBeenCalledWith("statusIds", []);
+    rerender(<ActiveFilterChips onChange={onChange} groups={[{ ...status, selected: [] }]} />);
+    expect(screen.getByRole("group", { name: "Status values" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Status: \. Change values/ })).toHaveTextContent(
+      "No values",
+    );
+  });
 });
