@@ -331,6 +331,40 @@ describe("uploading a file (AC15)", () => {
     expect(types).toEqual(["paragraph", "fileBlock", "paragraph"]);
   });
 
+  it("reports a file that cannot be read and goes on with the next one", async () => {
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The file could not be read."))
+      .mockResolvedValueOnce("att-ok");
+    const images = makeImages({ upload });
+    const onSave = mount(twoParagraphs, images);
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pointAt(editor, 6);
+    const unreadable = new File(["%PDF-1.7"], "gone.pdf", { type: "application/pdf" });
+    const readable = new File(["%PDF-1.7"], "ok.pdf", { type: "application/pdf" });
+    const original = FileReader.prototype.readAsArrayBuffer;
+    let first = true;
+    vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (
+      this: FileReader,
+      blob: Blob,
+    ) {
+      if (first) {
+        first = false;
+        queueMicrotask(() => this.onerror?.(new ProgressEvent("error") as never));
+        return;
+      }
+      original.call(this, blob);
+    });
+    fireEvent.drop(editor, {
+      dataTransfer: { files: [unreadable, readable], types: ["Files"], getData: () => "" },
+    });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(images.notify).toHaveBeenCalledWith("The file could not be read.");
+    expect(upload).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   it("shows how much of the file has been sent while it uploads", async () => {
     let report: ((fraction: number) => void) | undefined;
     let finish: ((id: string) => void) | undefined;

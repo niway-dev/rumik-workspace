@@ -601,8 +601,14 @@ export async function uploadFiles(
     const invalid = checkAttachmentFile(file);
     const type = attachmentTypeOf(file);
     // The bytes decide what the file is, as at upload: a `.png` that holds a PDF is a block.
+    // A file that cannot be read here falls back to its name; the upload then reports it.
     const sniffed =
-      invalid === null ? sniffAttachmentType(new Uint8Array(await readHead(file))) : null;
+      invalid === null
+        ? await readHead(file).then(
+            (head) => sniffAttachmentType(new Uint8Array(head)),
+            () => null,
+          )
+        : null;
     const block = (sniffed ?? type) !== null && !isImageType((sniffed ?? type) as string);
     if (invalid !== null) {
       controller.notify(invalid);
