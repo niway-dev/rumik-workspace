@@ -112,7 +112,8 @@ export type MembersSettingsProps = {
   /** The server's refusal of the last action, shown as text. */
   error?: string | null;
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
-  onInvite: (input: InviteInput) => void;
+  /** May return a promise: the dialog stays open, with what was typed, until it resolves. */
+  onInvite: (input: InviteInput) => void | Promise<unknown>;
   onChangeRole: (memberId: string, role: MemberRoleValue) => void;
   onSuspend: (memberId: string) => void;
   onReactivate: (memberId: string) => void;
@@ -320,8 +321,9 @@ export function MembersSettings(props: MembersSettingsProps) {
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
-        onInvite={(input) => {
-          props.onInvite(input);
+        error={props.error ?? null}
+        onInvite={async (input) => {
+          await props.onInvite(input);
           setInviteOpen(false);
         }}
       />
@@ -335,18 +337,28 @@ type InviteDialogProps = {
   canInviteAdmin: boolean;
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
-  onInvite: (input: InviteInput) => void;
+  error: string | null;
+  onInvite: (input: InviteInput) => void | Promise<unknown>;
 };
 
 function InviteDialog(props: InviteDialogProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [teamIds, setTeamIds] = useState<string[]>([]);
-  const submit = (event: FormEvent) => {
+  const [pending, setPending] = useState(false);
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = email.trim();
-    if (trimmed === "") return;
-    props.onInvite({ email: trimmed, role, teamIds });
+    if (trimmed === "" || pending) return;
+    setPending(true);
+    try {
+      await props.onInvite({ email: trimmed, role, teamIds });
+    } catch {
+      // The form keeps what was typed; the app shows the refusal through `error`.
+      return;
+    } finally {
+      setPending(false);
+    }
     setEmail("");
     setRole("member");
     setTeamIds([]);
@@ -358,6 +370,11 @@ function InviteDialog(props: InviteDialogProps) {
           <DialogTitle>Invite someone</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit}>
+          {props.error ? (
+            <p role="alert" {...stylex.props(styles.error)}>
+              {props.error}
+            </p>
+          ) : null}
           <div {...stylex.props(styles.field)}>
             <label htmlFor="invite-email" {...stylex.props(styles.label)}>
               Email
@@ -411,7 +428,9 @@ function InviteDialog(props: InviteDialogProps) {
             <Button type="button" variant="ghost" onClick={() => props.onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit">Create invite</Button>
+            <Button type="submit" disabled={pending}>
+              Create invite
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -219,10 +219,12 @@ export function WorkspacePage(props: WorkspacePageProps) {
                 {team.join === "member" ? (
                   <span {...stylex.props(styles.muted)}>You're a member</span>
                 ) : team.join === "can-join" ? (
-                  <Button size="xs" variant="outline" onClick={() => props.onJoinTeam?.(team.id)}>
-                    Join
-                  </Button>
-                ) : (
+                  props.onJoinTeam === undefined ? null : (
+                    <Button size="xs" variant="outline" onClick={() => props.onJoinTeam?.(team.id)}>
+                      Join
+                    </Button>
+                  )
+                ) : props.onRequestToJoin === undefined ? null : (
                   <Button
                     size="xs"
                     variant="outline"

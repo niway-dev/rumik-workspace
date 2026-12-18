@@ -134,9 +134,11 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
             <p {...stylex.props(styles.muted)}>
               Issues and docs belong to the team's members. You see who is in it.
             </p>
-            <Button size="sm" onClick={props.onRequestToJoin}>
-              Request to join
-            </Button>
+            {props.onRequestToJoin === undefined ? null : (
+              <Button size="sm" onClick={props.onRequestToJoin}>
+                Request to join
+              </Button>
+            )}
           </div>
         ) : (
           <div {...stylex.props(styles.gate)}>
@@ -145,9 +147,11 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
               Admins read every team, but this device holds the team's work only after you join.
             </p>
             <div style={{ display: "flex", gap: "8px" }}>
-              <Button size="sm" onClick={props.onJoin}>
-                Join
-              </Button>
+              {props.onJoin === undefined ? null : (
+                <Button size="sm" onClick={props.onJoin}>
+                  Join
+                </Button>
+              )}
               {props.onOpenIssues === undefined ? null : (
                 <button type="button" onClick={props.onOpenIssues} {...stylex.props(styles.link)}>
                   Open its issues
