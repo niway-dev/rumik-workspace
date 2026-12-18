@@ -497,6 +497,28 @@ export async function resolveUrls(
     .collect();
   const urls: Record<string, string> = {};
   const files: Record<string, ResolvedFile> = {};
+  const sign = rowSigner();
+  for (const row of rows) {
+    if (row.rootKind !== input.rootKind) continue;
+    const signed = await sign(row, now);
+    if (signed === null) continue;
+    urls[row.id] = signed.url;
+    files[row.id] = signed.file;
+  }
+  return { expiresAt, urls, files };
+}
+
+/**
+ * Signs rows one at a time for a reader who may already see them: the signed route for a Convex row,
+ * a presigned GET for an R2 row. It returns `null` for a row nothing may serve: an R2 row that
+ * `finalize` has not verified, a row of R2 with no key, or an R2 store this deployment no longer
+ * configures. A store is built once per signer. The member's `resolveUrls` and the agent's
+ * `attachments.get` share it, so both hand out the same URL for the same row and hour.
+ */
+export function rowSigner(): (
+  row: Doc<"attachments">,
+  now: number,
+) => Promise<{ url: string; file: ResolvedFile } | null> {
   const stores = new Map<StoreName, FileStorage | null>();
   const storageOf = (store: StoreName): FileStorage | null => {
     if (!stores.has(store)) {
@@ -505,20 +527,21 @@ export async function resolveUrls(
     }
     return stores.get(store) ?? null;
   };
-  for (const row of rows) {
-    if (row.rootKind !== input.rootKind || isUnverified(row)) continue;
-    const storage = storageOf(storeOf(row));
+  return async (row, now) => {
+    if (isUnverified(row)) return null;
     // A row of R2 with no key cannot be signed: skip it rather than fail every image of the root.
-    if (storeOf(row) === "r2" && row.key === undefined) continue;
-    if (storage === null) continue;
-    urls[row.id] = await storage.readUrl(row, now);
-    files[row.id] = {
-      contentType: row.contentType,
-      size: row.size,
-      ...(row.fileName === undefined ? {} : { fileName: row.fileName }),
+    if (storeOf(row) === "r2" && row.key === undefined) return null;
+    const storage = storageOf(storeOf(row));
+    if (storage === null) return null;
+    return {
+      url: await storage.readUrl(row, now),
+      file: {
+        contentType: row.contentType,
+        size: row.size,
+        ...(row.fileName === undefined ? {} : { fileName: row.fileName }),
+      },
     };
-  }
-  return { expiresAt, urls, files };
+  };
 }
 
 /** An R2 row whose bytes `finalize` has not checked: it may hold anything, so nothing serves or claims it. */

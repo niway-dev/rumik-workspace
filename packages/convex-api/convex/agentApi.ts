@@ -17,6 +17,7 @@ import {
   type AgentDocPage,
   type AgentDocUpdateResult,
 } from "./model/agentDocs";
+import { getAttachmentForAgent, type AgentAttachment } from "./model/agentAttachments";
 import { publishAgentDoc } from "./model/docs";
 import {
   appendAgentDraftOp,
@@ -162,6 +163,15 @@ export const issuesActivity = agentQuery({
   handler: async (ctx, args): Promise<{ activity: AgentActivityEntry[]; truncated: boolean }> => {
     requireRouteScope(ctx.access, "issues.activity");
     return await listActivityForAgent(ctx, ctx.access, args);
+  },
+});
+
+/** One attachment (metadata and a signed URL) the key can read through its root. */
+export const attachmentsGet = agentQuery({
+  args: { attachmentId: v.string() },
+  handler: async (ctx, args): Promise<{ attachment: AgentAttachment }> => {
+    requireRouteScope(ctx.access, "attachments.get");
+    return await getAttachmentForAgent(ctx, ctx.access, args);
   },
 });
 

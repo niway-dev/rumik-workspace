@@ -101,6 +101,19 @@ export type IssueActivityEntry = {
 };
 export type IssueActivity = { activity: IssueActivityEntry[]; truncated: boolean };
 
+/** `attachments.get`: the file's facts and a signed URL, valid until `expiresAt` (1 to 2 hours). */
+export type AttachmentView = {
+  id: string;
+  rootKind: "issue" | "doc";
+  rootId: string;
+  state: "attached" | "orphaned";
+  contentType: string;
+  size: number;
+  fileName?: string;
+  url: string;
+  expiresAt: number;
+};
+
 export type StartedIssue = { issue: IssueView; branchName: string; lease: LeaseView };
 
 export type CommentView = {

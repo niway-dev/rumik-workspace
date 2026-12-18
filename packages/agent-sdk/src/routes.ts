@@ -28,6 +28,7 @@ export const ROUTES = {
     scope: "read",
     args: { key: true, sinceRev: false, limit: false },
   },
+  "attachments.get": { kind: "read", scope: "read", args: { attachmentId: true } },
   "issues.start": {
     kind: "write",
     scope: "lease",

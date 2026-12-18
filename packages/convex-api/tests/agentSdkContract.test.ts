@@ -1,7 +1,8 @@
 import { RumikApiError, RumikClient, ROUTES } from "@rumik/agent-sdk";
 import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import presenceTest from "@convex-dev/presence/test";
-import { describe, expect, it } from "vitest";
+import { newLogicalId } from "@rumik/domain/scope";
+import { describe, expect, it, vi } from "vitest";
 import { AGENT_ROUTES } from "../convex/lib/agentRoutes";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
@@ -191,6 +192,45 @@ describe("the SDK against /agent/v1", () => {
 
     const bad = await x.client.issues.activity("RMK-1", { limit: 0 }).catch((e: unknown) => e);
     expect(bad).toMatchObject({ code: "VALIDATION", field: "limit" });
+  });
+
+  it("reads an attachment of a readable issue and gets NOT_FOUND for an unknown id", async () => {
+    vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-for-sdk-attachments");
+    try {
+      const x = await setup();
+      const created = await x.client.issues.create({ teamKey: "TMA", title: "With a file" });
+      if (created.draft) throw new Error("expected a live issue");
+      const issue = await x.client.issues.get(created.key);
+      const id = newLogicalId();
+      await x.t.run(async (ctx) => {
+        await ctx.db.insert("attachments", {
+          id,
+          workspaceId: x.s.workspaceId,
+          rootKind: "issue",
+          rootId: issue.issue.id,
+          storageId: await ctx.storage.store(new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46])])),
+          contentType: "application/pdf",
+          fileName: "spec.pdf",
+          size: 4,
+          sha256: "h",
+          uploadedBy: { kind: "member", id: x.s.olivia.memberId },
+          state: "attached",
+          createdAt: Date.now(),
+          attachedAt: Date.now(),
+        });
+      });
+      const { attachment } = await x.client.attachments.get(id);
+      expect(attachment).toMatchObject({
+        id,
+        contentType: "application/pdf",
+        fileName: "spec.pdf",
+      });
+      expect(attachment.url).toContain(`/files/v1/${id}`);
+      const missing = await x.client.attachments.get(newLogicalId()).catch((e: unknown) => e);
+      expect(missing).toMatchObject({ code: "NOT_FOUND", status: 404 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("returns CONFLICT with currentRev on a stale description write", async () => {
