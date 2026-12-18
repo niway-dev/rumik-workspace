@@ -4,6 +4,10 @@ import { api, internal } from "../convex/_generated/api";
 import { signAttachment } from "../convex/lib/attachmentFiles";
 import type { Id } from "../convex/_generated/dataModel";
 import { newTest, seedWorkspace } from "./helpers";
+import { reserve } from "./reservations";
+
+/** What the sized `generateUploadUrl` asks of the client: the declared size and type. */
+const DECL = { size: 64, contentType: "image/png" as const };
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0];
@@ -30,11 +34,33 @@ async function setup() {
   const target = { teamId: s.teamA, rootKind: "issue" as const, rootId: issueId };
   const store = (bytes: Uint8Array) =>
     t.run(async (ctx) => await ctx.storage.store(new Blob([bytes as BlobPart])));
-  const finalize = (
+  /**
+   * The client's two calls around a stored file: `generateUploadUrl` reserves the file's own size
+   * (at most the image limit), then `finalize` names the file and the reservation. `attachmentId`
+   * overrides the reservation, for a call that skips it.
+   */
+  const finalize = async (
     who: typeof alice,
     storageId: Id<"_storage">,
-    over: Partial<typeof target> = {},
-  ) => who.action(api.attachments.finalize, { ...w, ...target, ...over, storageId });
+    over: Partial<typeof target> & { declared?: number; attachmentId?: string } = {},
+  ) => {
+    const { declared, attachmentId, ...root } = over;
+    return who.action(api.attachments.finalize, {
+      ...w,
+      ...target,
+      ...root,
+      storageId,
+      attachmentId:
+        attachmentId ??
+        (await reserve(
+          t,
+          who,
+          { ...w, ...target, ...root },
+          storageId,
+          declared === undefined ? {} : { size: declared },
+        )),
+    });
+  };
   const upload = async (who = alice, bytes = bytesOf(PNG, 64), over: Partial<typeof target> = {}) =>
     await finalize(who, await store(bytes), over);
   const rows = () => t.run((ctx) => ctx.db.query("attachments").collect());
@@ -111,9 +137,11 @@ describe("AC10: uploading", () => {
 
   it("refuses an image over 10 MiB and deletes it", async () => {
     const x = await setup();
+    // `generateUploadUrl` only reserves up to the image limit, so a larger file is one the
+    // reservation did not pay for.
     const storageId = await x.store(bytesOf(PNG, 10 * 1024 * 1024 + 1));
     await expect(x.finalize(x.alice, storageId)).rejects.toMatchObject(
-      code("VALIDATION", { reason: "tooLarge" }),
+      code("VALIDATION", { reason: "mismatch" }),
     );
     expect(await x.rows()).toHaveLength(0);
     expect(await x.files()).toHaveLength(0);
@@ -154,17 +182,24 @@ describe("AC10: uploading", () => {
       srcs.push(`attachment:${up.attachmentId}`);
     }
     await x.create(docOf(...srcs));
-    const extra = await x.store(bytesOf([...PNG, 99], 16));
-    await expect(x.finalize(x.alice, extra)).rejects.toMatchObject(
-      code("VALIDATION", { reason: "full" }),
-    );
+    // The 26th file is refused when its reservation is asked for, before any byte is sent.
+    await expect(
+      x.alice.mutation(api.attachments.generateUploadUrl, { ...DECL, ...x.w, ...x.target }),
+    ).rejects.toMatchObject(code("VALIDATION", { reason: "full" }));
+    expect(await x.rows()).toHaveLength(25);
     expect(await x.files()).toHaveLength(25);
   });
 
   it("limits generateUploadUrl per member", async () => {
     const x = await setup();
+    // One root per call: every call writes a reservation row, and a root holds at most 25.
     const ask = (who: typeof x.alice) =>
-      who.mutation(api.attachments.generateUploadUrl, { ...x.w, ...x.target });
+      who.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
+        ...x.w,
+        ...x.target,
+        rootId: newLogicalId(),
+      });
     for (let i = 0; i < 30; i += 1) expect(typeof (await ask(x.alice)).uploadUrl).toBe("string");
     await expect(ask(x.alice)).rejects.toMatchObject(code("RATE_LIMITED"));
     // Another member has a bucket of their own.
@@ -176,6 +211,7 @@ describe("AC10: uploading", () => {
     // Alice is a plain member: the issue-less target names team B, which she is not part of.
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         ...x.target,
         teamId: x.s.teamB,
@@ -196,6 +232,7 @@ describe("AC10: uploading", () => {
     });
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         teamId: x.s.teamA,
         rootKind: "issue",
@@ -208,6 +245,7 @@ describe("AC10: uploading", () => {
     const x = await setup();
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         rootKind: "doc",
         rootId: newLogicalId(),
@@ -219,6 +257,7 @@ describe("AC10: uploading", () => {
     const x = await setup();
     await expect(
       x.alice.mutation(api.attachments.generateUploadUrl, {
+        ...DECL,
         ...x.w,
         rootKind: "issue",
         rootId: newLogicalId(),
@@ -761,6 +800,7 @@ describe("review fixes", () => {
     const ask = async (rootId: string) => {
       try {
         await x.alice.mutation(api.attachments.generateUploadUrl, {
+          ...DECL,
           ...x.w,
           teamId: x.s.teamB,
           rootKind: "issue",

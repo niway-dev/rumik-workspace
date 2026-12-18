@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
+import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { CAPABILITIES, useAction, useIsOnline, useWorkspaceAgents } from "./directory-support";
@@ -34,7 +35,7 @@ export function DesktopMembersSettings({
     online && isAdmin ? { workspaceId } : "skip",
   );
   const [createdLink, setCreatedLink] = useState<string | null>(null);
-  const { error, run, clear } = useAction();
+  const { error, run } = useAction();
 
   if (directory.state !== "ready") return null;
 
@@ -63,7 +64,6 @@ export function DesktopMembersSettings({
         };
       })}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
-      onInviteOpenChange={clear}
       invitationsState={online ? "ready" : "unavailable"}
       invitations={(invitations ?? []).map((invitation) => ({
         id: invitation.invitationId,
@@ -79,15 +79,20 @@ export function DesktopMembersSettings({
       createdLink={createdLink}
       error={error}
       capabilities={CAPABILITIES}
-      onInvite={(input: InviteInput) =>
-        run(async () => {
+      // A refusal is thrown, not kept in `error`: the dialog is modal, so it shows the message
+      // itself and keeps what was typed.
+      onInvite={async (input: InviteInput) => {
+        if (!online) throw new Error("This needs a connection.");
+        try {
           const { token } = await client.mutation(api.invitations.createInvitation, {
             workspaceId,
             ...input,
           });
           setCreatedLink(`${webUrl.replace(/\/+$/, "")}/invite/${token}`);
-        })
-      }
+        } catch (failure) {
+          throw new Error(errorMessage(failure));
+        }
+      }}
       onChangeRole={(memberId, role) =>
         void run(() =>
           client.mutation(api.members.updateMemberRole, { workspaceId, memberId, role }),

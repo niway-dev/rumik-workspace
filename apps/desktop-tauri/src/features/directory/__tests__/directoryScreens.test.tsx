@@ -267,20 +267,18 @@ describe("Members in Settings", () => {
     expect(await within(table).findByText("grace@acme.test")).toBeInTheDocument();
   });
 
-  it("does not carry an earlier refusal into the invite dialog or back out of it", async () => {
-    const mutation = vi.fn(async () => {
-      throw new Error("Refused");
-    });
-    await open({ role: "owner", mutation });
+  it("refuses an invite offline inside the dialog, without sending it", async () => {
+    const mutation = vi.fn(async () => ({ token: "t" }));
+    await open({ role: "admin", mutation, status: { state: "offline" } });
     await openSettings();
-    // A refused role change shows on the page.
-    await userEvent.selectOptions(screen.getByLabelText("Role of Grace Hopper"), "admin");
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
+    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "This needs a connection.",
+    );
+    expect(mutation).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Email")).toHaveValue("new@acme.test");
   });
 
   it("says the invitations need a connection when offline, not that there are none", async () => {

@@ -6,7 +6,7 @@ import { formatIssueKey } from "../lib/issueKey";
 import type { Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
 import { appendChangesetOp, createChangeset, publishChangeset } from "./changesets";
-import type { ChangesetOpInput } from "./changesets";
+import type { ChangesetOpInput, PublishHooks } from "./changesets";
 import { getBody } from "./children";
 import {
   applyIssueUpdate,
@@ -498,9 +498,10 @@ export async function publishAgentDraft(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; changesetId: string },
+  hooks: PublishHooks = {},
 ) {
   if (!(await requireOwnChangeset(ctx, access, input.changesetId))) {
     throw appError("NOT_FOUND", "Changeset not found");
   }
-  return await publishChangeset(ctx, access, input);
+  return await publishChangeset(ctx, access, input, hooks);
 }

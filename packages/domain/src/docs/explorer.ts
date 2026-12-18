@@ -69,10 +69,12 @@ export type ExplorerSectionKind = "workspace" | "team" | "shared" | "drafts";
 
 export type ExplorerSection = {
   kind: ExplorerSectionKind;
-  /** The uppercase section label: `WORKSPACE`, the team key, `SHARED WITH <KEY>`, `MY DRAFTS`. */
+  /** The uppercase section label: `WORKSPACE`, the team key, `SHARED WITH <KEY>`, `PRIVATE`. */
   title: string;
   /** The scope the section lists (`ws`, `team:<id>`, `user:<id>`); a shared section has the grantee team's. */
   scopeKey: string;
+  /** The team's name, on a team section and on a shared section (the grantee team). Absent otherwise. */
+  teamName?: string;
   nodes: TreeNode[];
 };
 
@@ -139,7 +141,7 @@ export type ExplorerInput = {
 
 /**
  * The four explorer trees: `WORKSPACE` (`ws`), one `<TEAM>` per team, `SHARED WITH <TEAM>`
- * (active grants, minimal shell only) and `MY DRAFTS` (`user:<member>`). Archived rows are hidden;
+ * (active grants, minimal shell only) and `PRIVATE` (`user:<member>`). Archived rows are hidden;
  * a draft of another member never appears.
  */
 export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
@@ -158,6 +160,7 @@ export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
       kind: "team",
       title: team.key.toUpperCase(),
       scopeKey: `team:${team.id}`,
+      teamName: team.name,
       nodes: scoped(`team:${team.id}`),
     });
   }
@@ -186,12 +189,13 @@ export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
       kind: "shared",
       title: `SHARED WITH ${team.key.toUpperCase()}`,
       scopeKey: `team:${team.id}`,
+      teamName: team.name,
       nodes,
     });
   }
   sections.push({
     kind: "drafts",
-    title: "MY DRAFTS",
+    title: "PRIVATE",
     scopeKey: `user:${memberId}`,
     nodes: scoped(`user:${memberId}`),
   });

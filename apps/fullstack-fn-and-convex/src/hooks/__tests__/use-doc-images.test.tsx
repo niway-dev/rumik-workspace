@@ -19,7 +19,9 @@ const file = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
 const target = { workspaceId: "ws1", rootKind: "doc", rootId: "d1" };
 
 beforeEach(() => {
-  generateUploadUrl.mockReset().mockResolvedValue({ uploadUrl: "https://up.test/u" });
+  generateUploadUrl
+    .mockReset()
+    .mockResolvedValue({ uploadUrl: "https://up.test/u", attachmentId: "att-1" });
   action.mockReset().mockResolvedValue({ attachmentId: "a1", contentType: "image/png", size: 4 });
   vi.stubGlobal(
     "fetch",
@@ -32,13 +34,19 @@ describe("useDocImageUpload (web)", () => {
   it("asks for a URL, posts the bytes, then finalizes against the doc with no team", async () => {
     const { result } = renderHook(() => useDocImageUpload("ws1"));
     await expect(result.current(file, "d1")).resolves.toBe("a1");
-    expect(generateUploadUrl).toHaveBeenCalledWith(target);
+    expect(generateUploadUrl).toHaveBeenCalledWith({
+      ...target,
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+      fileName: "shot.png",
+    });
     expect(fetch).toHaveBeenCalledWith(
       "https://up.test/u",
       expect.objectContaining({ method: "POST", body: file }),
     );
     expect(getFunctionName(action.mock.calls[0]![0])).toBe("attachments:finalize");
-    expect(action.mock.calls[0]![1]).toEqual({ ...target, storageId: "s1" });
+    expect(action.mock.calls[0]![1]).toEqual({ ...target, attachmentId: "att-1", storageId: "s1" });
   });
 
   it("shows the server's copy for a refusal and a plain message for a local one", async () => {

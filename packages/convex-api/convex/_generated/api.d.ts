@@ -110,6 +110,7 @@ import type * as teamRosterMigration from "../teamRosterMigration.js";
 import type * as teams from "../teams.js";
 import type * as views from "../views.js";
 import type * as workspaceQuotas from "../workspaceQuotas.js";
+import type * as workspaceStorage from "../workspaceStorage.js";
 import type * as workspaces from "../workspaces.js";
 
 import type {
@@ -221,6 +222,7 @@ declare const fullApi: ApiFromModules<{
   teams: typeof teams;
   views: typeof views;
   workspaceQuotas: typeof workspaceQuotas;
+  workspaceStorage: typeof workspaceStorage;
   workspaces: typeof workspaces;
 }>;
 

@@ -20,7 +20,7 @@ import { startInstallation } from "../convex/model/github";
 import { createStatus } from "../convex/model/statuses";
 import { addTeamMember, removeTeamMember } from "../convex/model/teams";
 import { runAsAgent, seedAgent } from "./agentHelpers";
-import { identityFor, insertMember, newTest, seedWorkspace } from "./helpers";
+import { insertMember, newTest, seedWorkspace } from "./helpers";
 
 type Place = "inside" | "outside";
 const RETURN_PATH = "/w/rumik/settings";
@@ -115,7 +115,6 @@ async function setup() {
     role === "agent" ? s.bob.memberId : people[role].memberId;
   const someoneElse = (role: CapabilityRole) =>
     selfOf(role) === s.alice.memberId ? s.bob.memberId : s.alice.memberId;
-  void identityFor;
 
   return {
     t,

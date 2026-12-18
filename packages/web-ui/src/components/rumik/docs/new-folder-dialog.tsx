@@ -1,6 +1,8 @@
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
+import { Input } from "../../ui/input";
 
 export type NewFolderDialogProps = {
   open: boolean;
@@ -8,6 +10,12 @@ export type NewFolderDialogProps = {
   /** Called with the trimmed, non-empty name. The dialog closes itself first. */
   onCreate(name: string): void;
 };
+
+const styles = stylex.create({
+  // The shared web-ui input: it follows the theme (dark or light). A bare `<input>` keeps the
+  // browser's white field, which is why the dialog looked wrong in the dark theme.
+  input: { marginTop: "6px" },
+});
 
 /**
  * The in-app "New folder" dialog both Docs clients use (the webview has no `prompt`, and a browser
@@ -35,7 +43,7 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
         </DialogHeader>
         <label style={{ display: "block", fontSize: 13 }}>
           Folder name
-          <input
+          <Input
             autoFocus
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -46,14 +54,7 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
                 confirm();
               }
             }}
-            style={{
-              boxSizing: "border-box",
-              display: "block",
-              font: "inherit",
-              marginTop: 6,
-              padding: "6px 8px",
-              width: "100%",
-            }}
+            style={styles.input}
           />
         </label>
         <DialogFooter>

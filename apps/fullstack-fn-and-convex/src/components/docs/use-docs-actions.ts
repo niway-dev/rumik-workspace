@@ -4,6 +4,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   cleanNewDocTitle,
+  docScopeMove,
   DocumentCreationLedger,
   type DocumentCreateRequest,
   type DocumentCreateResult,
@@ -28,6 +29,7 @@ export function useDocsActions(workspaceId: string) {
   const createDocWithBody = useMutation(api.docs.createDocWithBody);
   const updateDoc = useMutation(api.docs.updateDoc);
   const publishDoc = useMutation(api.docs.publishDoc);
+  const moveDoc = useMutation(api.docs.moveDoc);
   const createFolder = useMutation(api.docFolders.createDocFolder);
   const grantToTeam = useMutation(api.docGrants.grantToTeam);
   const revokeDocGrant = useMutation(api.docGrants.revokeDocGrant);
@@ -114,6 +116,22 @@ export function useDocsActions(workspaceId: string) {
       async publishDoc(docId: string, toScopeKey: string) {
         await publishDoc({ workspaceId, operationId: newLogicalId(), docId, toScopeKey });
       },
+      /**
+       * The Scope chip: a private draft leaves through `publishDoc`, a move between the workspace
+       * and a team through `moveDoc`. A `user:` destination is never sent: `docScopeMove` says
+       * `none`, and the server refuses it too. The replica is asked to pull at
+       * once, so the explorer and the chip show the new scope without waiting for the next round.
+       */
+      async moveDocScope(docId: string, fromScopeKey: string, toScopeKey: string) {
+        const kind = docScopeMove(fromScopeKey, toScopeKey);
+        if (kind === "none") return;
+        if (kind === "publish") {
+          await publishDoc({ workspaceId, operationId: newLogicalId(), docId, toScopeKey });
+        } else {
+          await moveDoc({ workspaceId, operationId: newLogicalId(), docId, toScopeKey });
+        }
+        await engine.syncOnce().catch(() => undefined);
+      },
       async grant(input: { docId: string; granteeTeamId: string; role: "view" | "edit" }) {
         await grantToTeam({
           workspaceId,
@@ -133,6 +151,7 @@ export function useDocsActions(workspaceId: string) {
       createDocWithBody,
       updateDoc,
       publishDoc,
+      moveDoc,
       createFolder,
       grantToTeam,
       revokeDocGrant,

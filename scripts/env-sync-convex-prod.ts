@@ -33,6 +33,15 @@ export const GITHUB_APP_CREDENTIALS = [
   "GITHUB_APP_CLIENT_SECRET",
 ] as const;
 
+/** The R2 file store's four values: all or none (`readR2Config` throws on a partial set). */
+export const R2_VARIABLES = [
+  "R2_ACCOUNT_ID",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "R2_BUCKET",
+] as const;
+const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
+
 export type ProdSyncOptions = {
   convex: Runner;
   processEnv: Record<string, string | undefined>;
@@ -170,7 +179,46 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   const github = planGitHubVariables(env, desired, notices);
   if (github !== null) return { error: github };
 
+  const storage = planAttachmentStorage(env, desired, notices);
+  if (storage !== null) return { error: storage };
+
   return { desired, requireOnDeployment, notices };
+}
+
+/**
+ * Adds the attachment store variables to `desired`; returns an error message, or `null`.
+ * The four R2 values are written as a complete set, and `ATTACHMENT_STORE` last so the deployment
+ * never selects `r2` before its credentials exist. Unset, the store is written as `convex`: the
+ * default must be what the deployment runs when the GitHub variable is removed.
+ */
+function planAttachmentStorage(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const store = (trimmed(env, "ATTACHMENT_STORE") ?? "convex").toLowerCase();
+  if (!(SUPPORTED_ATTACHMENT_STORES as readonly string[]).includes(store)) {
+    return `ATTACHMENT_STORE has an unsupported value. Supported stores: ${SUPPORTED_ATTACHMENT_STORES.join(" | ")}.`;
+  }
+
+  const values = R2_VARIABLES.map((name) => [name, trimmed(env, name)] as const);
+  const present = values.filter(([, value]) => value !== undefined);
+  if (present.length > 0 && present.length < values.length) {
+    const missing = values.filter(([, value]) => value === undefined).map(([name]) => name);
+    return `The R2 file store variables are partly set; ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing. Set all four R2_* variables or none in GitHub Environment production.`;
+  }
+  if (store === "r2" && present.length === 0) {
+    return 'ATTACHMENT_STORE is "r2" but the R2_* variables are not set in GitHub Environment production.';
+  }
+
+  for (const [name, value] of present) desired.set(name, value!);
+  desired.set("ATTACHMENT_STORE", store);
+  if (store === "convex" && present.length > 0) {
+    notices.push(
+      "R2 credentials are set but ATTACHMENT_STORE is convex: new uploads still go to Convex storage.",
+    );
+  }
+  return null;
 }
 
 /**

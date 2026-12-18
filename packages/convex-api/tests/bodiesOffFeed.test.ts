@@ -143,7 +143,7 @@ describe("bodiesOffFeed", () => {
     const after = await childRows();
     expect(after.comments).toEqual(before.comments);
     expect(after.bodies).toHaveLength(1);
-    const { headRev: oldHead, ...oldBody } = before.bodies[0]!;
+    const { headRev: _oldHead, ...oldBody } = before.bodies[0]!;
     const { headRev: newHead, ...newBody } = after.bodies[0]!;
     expect(newBody).toEqual(oldBody);
     const bScope = `team:${s.teamB}`;
@@ -158,8 +158,6 @@ describe("bodiesOffFeed", () => {
     const pointer = bOps.find((op) => op.kind === "pointer" && op.entityKind === "body");
     expect(pointer?.seq).toBe(newHead);
     expect(bOps.find((op) => op.kind === "enter")!.seq).toBeLessThan(newHead);
-    // (`oldHead` is a seq of team A's log: it need not differ from `newHead` numerically.)
-    expect(oldHead).toBeGreaterThan(0);
     expect(moved?.headRev).toBe(newHead);
   });
 

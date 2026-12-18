@@ -146,7 +146,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "MY DRAFTS" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await screen.findByRole("button", { name: "Workspace Docs" }));
 
-    await user.click(await screen.findByRole("button", { name: "New doc in MY DRAFTS" }));
+    await user.click(await screen.findByRole("button", { name: "New doc in PRIVATE" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
@@ -327,7 +327,7 @@ describe("images in the desktop doc editor", () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async (...args: unknown[]) => {
       void args;
-      return { uploadUrl: "https://up.test/u" };
+      return { uploadUrl: "https://up.test/u", attachmentId: "att-1" };
     });
     const view = await renderShell({ store: await seedDocs(), live, mutation });
     await openOnboarding(user);
@@ -343,7 +343,15 @@ describe("images in the desktop doc editor", () => {
       ([r]) => getFunctionName(r as never) === getFunctionName(api.attachments.generateUploadUrl),
     ) as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe("attachments:generateUploadUrl");
-    expect(args).toEqual({ workspaceId: WORKSPACE_ID, rootKind: "doc", rootId: "d1" });
+    expect(args).toEqual({
+      workspaceId: WORKSPACE_ID,
+      rootKind: "doc",
+      rootId: "d1",
+      size: 4,
+      contentType: "image/png",
+      sha256: expect.any(String),
+      fileName: "a.png",
+    });
 
     await act(async () => view.setStatus({ state: "offline" }));
     await waitFor(() =>

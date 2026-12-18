@@ -68,6 +68,13 @@
     "turnOff": "Desactivar",
     "syncNow": "Sincronizar ahora",
     "saveFailed": "No se pudo guardar la carpeta del espejo.",
+    "cli": {
+      "title": "¿Trabajas con agentes de IA?",
+      "body": "Esta carpeta es para tu edición personal. Para dar a un agente de IA el contexto completo (issues, docs y la posibilidad de crear archivos nuevos), usa la CLI de Rumik: lee y escribe por la API, con control de revisiones, en vez de tocar estos archivos.",
+      "hint": "Crea una clave en Settings → Agents en la web y ejecuta el comando; rumik doctor te dice qué falta.",
+      "copy": "Copiar comando de instalación",
+      "copied": "Copiado"
+    },
     "status": {
       "loading": "Cargando…",
       "off": "El espejo está desactivado.",

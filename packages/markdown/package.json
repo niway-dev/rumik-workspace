@@ -18,6 +18,7 @@
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
+    "./attachments": "./src/attachments.ts",
     "./links": "./src/links.ts",
     "./mentions": "./src/mentions.ts",
     "./schema": "./src/schema.ts",
@@ -27,6 +28,7 @@
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
+      "./attachments": "./dist/attachments.mjs",
       "./links": "./dist/links.mjs",
       "./mentions": "./dist/mentions.mjs",
       "./schema": "./dist/schema.mjs",

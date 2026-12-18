@@ -5,6 +5,7 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { Callout } from "./callout";
+import { createFileBlock } from "./file-block";
 import { WikiLink } from "./wiki-link";
 
 /**
@@ -17,11 +18,15 @@ const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
 /**
  * The editor's extensions. `codeBlock` swaps the code block for one that renders a node view (the
  * issue composer's header with a language picker and a Copy button); `imageView` gives images a
- * node view (an uploaded image resolved to a signed URL, a remote one as a link). Neither changes
- * the schema.
+ * node view (an uploaded image resolved to a signed URL, a remote one as a link); `fileBlockView`
+ * does the same for the video player and PDF card. None changes the schema.
  */
 export function createEditorExtensions(
-  options: { codeBlock?: Node; imageView?: NodeViewRenderer } = {},
+  options: {
+    codeBlock?: Node;
+    imageView?: NodeViewRenderer;
+    fileBlockView?: NodeViewRenderer;
+  } = {},
 ): Extensions {
   const image =
     options.imageView === undefined
@@ -35,7 +40,8 @@ export function createEditorExtensions(
     StarterKit.configure({
       underline: false,
       link: { openOnClick: false, autolink: false },
-      dropcursor: false,
+      // The drop indicator: a dragged file or block shows where it will land, between blocks.
+      dropcursor: { width: 2, color: false, class: "rumik-dropcursor" },
       gapcursor: false,
       ...(options.codeBlock === undefined ? {} : { codeBlock: false }),
     }),
@@ -46,6 +52,7 @@ export function createEditorExtensions(
     OneParagraphCell,
     OneParagraphHeader,
     image,
+    createFileBlock(options.fileBlockView),
     Callout,
     WikiLink,
   ];

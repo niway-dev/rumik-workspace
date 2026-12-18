@@ -143,6 +143,14 @@ describe("WorkspacePage", () => {
     expect(props.onCancelRequest).toHaveBeenCalledWith("t2");
   });
 
+  it("leaves out a join button whose handler the app did not give", () => {
+    render(
+      <WorkspacePage {...workspaceProps({ onJoinTeam: undefined, onRequestToJoin: undefined })} />,
+    );
+    expect(screen.queryByRole("button", { name: "Join" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+  });
+
   it("shows Edit only to a viewer who can edit, and saves the trimmed text", async () => {
     const props = workspaceProps();
     const { rerender } = render(<WorkspacePage {...props} canEditDescription={false} />);
@@ -266,6 +274,25 @@ describe("TeamOverviewPage", () => {
     expect(props.onOpenIssues).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(props.onJoin).toHaveBeenCalled();
+  });
+
+  it("leaves out Join and Request to join when the app gave no handler", () => {
+    const { rerender } = render(
+      <TeamOverviewPage
+        {...teamProps({
+          view: "non-member",
+          work: { state: "hidden" },
+          onRequestToJoin: undefined,
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Request to join" })).toBeNull();
+    rerender(
+      <TeamOverviewPage
+        {...teamProps({ view: "admin-outside", work: { state: "hidden" }, onJoin: undefined })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Join" })).toBeNull();
   });
 
   it("says the agents need a connection offline", () => {
@@ -401,6 +428,26 @@ describe("MembersSettings", () => {
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
   });
 
+  it("keeps what was typed when the invite is refused, and closes when it succeeds", async () => {
+    const onInvite = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Seats are full"))
+      .mockResolvedValueOnce(undefined);
+    render(<MembersSettings {...membersProps({ onInvite })} />);
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
+    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
+    expect(screen.getByRole("alert").textContent).toBe("Seats are full");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await screen.findByLabelText("Email");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await vi.waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
+    expect(onInvite).toHaveBeenCalledTimes(2);
+  });
+
   it("does not offer Admin when the viewer is an admin", async () => {
     render(<MembersSettings {...membersProps({ viewerRole: "admin", viewerId: "m2" })} />);
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
@@ -419,17 +466,6 @@ describe("MembersSettings", () => {
 });
 
 describe("MembersSettings feedback", () => {
-  it("shows a refusal inside the invite dialog while it is open", async () => {
-    render(<MembersSettings {...membersProps({ error: "Seat limit reached" })} />);
-    expect(
-      within(screen.getByRole("table", { name: "Members" }).closest("div")!).queryByRole("alert"),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("alert").textContent).toBe("Seat limit reached");
-    expect(screen.queryAllByRole("alert")).toHaveLength(1);
-  });
-
   it("says the invitations need a connection instead of listing none", () => {
     render(
       <MembersSettings {...membersProps({ invitations: [], invitationsState: "unavailable" })} />,

@@ -76,7 +76,7 @@ describe("NewIssueDialog layout", () => {
 
   it("has no attach button where the app has no uploads", () => {
     setup();
-    expect(screen.queryByRole("button", { name: "Attach images" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
   });
 });
 
@@ -423,7 +423,11 @@ describe("NewIssueDialog images (AC16, AC17)", () => {
 
   it("uploads against the issue id the dialog minted and sends the image in the description", async () => {
     const { user, onSubmit, imageUploads } = await withImage();
-    expect(imageUploads.upload).toHaveBeenCalledWith(expect.any(File), "id-2");
+    expect(imageUploads.upload).toHaveBeenCalledWith(
+      expect.any(File),
+      "id-2",
+      expect.any(Function),
+    );
     await user.type(screen.getByLabelText("Title"), "With a screenshot");
     await user.click(screen.getByRole("button", { name: /Create issue/ }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
@@ -435,8 +439,10 @@ describe("NewIssueDialog images (AC16, AC17)", () => {
 
   it("opens the file picker from the attach button", async () => {
     const { imageUploads } = await withImage();
-    const input = screen.getByTestId("image-file-input") as HTMLInputElement;
-    expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/webp");
+    const input = screen.getByTestId("attach-file-input") as HTMLInputElement;
+    expect(input.accept).toBe(
+      "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/quicktime,video/webm,application/pdf",
+    );
     expect(input.multiple).toBe(true);
     await act(async () => {
       fireEvent.change(input, { target: { files: [png("picked.png")] } });
@@ -458,7 +464,7 @@ describe("NewIssueDialog images (AC16, AC17)", () => {
     await user.keyboard("still typing");
     expect(editor).toHaveTextContent("still typing");
     // The attach button gives the same answer instead of opening a picker.
-    await user.click(screen.getByRole("button", { name: "Attach images" }));
+    await user.click(screen.getByRole("button", { name: "Attach files" }));
     expect(imageUploads.upload).not.toHaveBeenCalled();
   });
 

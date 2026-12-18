@@ -68,6 +68,13 @@
     "turnOff": "Turn off",
     "syncNow": "Sync now",
     "saveFailed": "Could not save the mirror folder.",
+    "cli": {
+      "title": "Working with AI agents?",
+      "body": "This folder is for your own editing. To give an AI agent the full context (issues, docs, and the ability to create new files), use the Rumik CLI: it reads and writes through the API, with revision checks, instead of touching these files.",
+      "hint": "Mint a key in Settings → Agents on the web, then run the command; rumik doctor tells you what is still missing.",
+      "copy": "Copy install command",
+      "copied": "Copied"
+    },
     "status": {
       "loading": "Loading…",
       "off": "The mirror is off.",

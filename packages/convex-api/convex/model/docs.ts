@@ -11,6 +11,7 @@ import { loadFolder, requireDocScope } from "./docFolders";
 import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { releaseStorage } from "../lib/storagePlans";
 import { requireTrialDocQuota } from "../lib/trialQuotas";
 
 const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
@@ -709,7 +710,10 @@ async function runPublish(
     .query("attachments")
     .withIndex("by_root", (q) => q.eq("rootId", doc.id))
     .collect()) {
-    if (row.rootKind === "doc" && row.state === "orphaned") await ctx.db.delete(row._id);
+    if (row.rootKind === "doc" && row.state === "orphaned") {
+      await ctx.db.delete(row._id);
+      await releaseStorage(ctx.sys.db, row.workspaceId, row.size);
+    }
   }
 
   // 2. A new epoch, the new scope, `bodies.rev = 1`.
