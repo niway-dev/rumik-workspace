@@ -37,7 +37,6 @@ export async function getAttachmentForAgent(
     .query("attachments")
     .withIndex("by_logical_id", (q) => q.eq("id", input.attachmentId))
     .first();
-  // Agents read only `attached` and `orphaned` files; the same answer as for a row they cannot see.
   if (row === null || row.state === "pending") throw notFound();
   const now = Date.now();
   const signed = await rowSigner()(row, now);
