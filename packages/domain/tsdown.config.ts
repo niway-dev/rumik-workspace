@@ -3,6 +3,8 @@ import { defineConfig } from "tsdown";
 export default defineConfig({
   // Entry points for each domain layer
   entry: {
+    // What each role can do (the capability table), consumed as `@rumik/domain/access`.
+    access: "src/access/index.ts",
     constants: "src/constants/index.ts",
     types: "src/types/index.ts",
     schemas: "src/schemas/index.ts",

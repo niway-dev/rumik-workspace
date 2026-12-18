@@ -182,3 +182,28 @@ export type {
   CreateAdapter,
   CreateInput,
 } from "./creatable-project-label";
+export {
+  buildWorkspaceDirectory,
+  readDirectorySnapshot,
+  useWorkspaceDirectory,
+} from "./workspace-directory";
+export type {
+  AgentsSource,
+  DirectoryAgent,
+  DirectoryAgentView,
+  DirectoryCounts,
+  DirectoryMember,
+  DirectoryTeam,
+  TeamJoinState,
+  WorkspaceDirectory,
+} from "./workspace-directory";
+export { buildTeamOverview, readTeamSnapshot, useTeamOverview } from "./team-overview";
+export type {
+  SharedOutGrant,
+  TeamOverview,
+  TeamOverviewView,
+  TeamOverviewWork,
+} from "./team-overview";
+export { buildDocAudience, useDocAudience } from "./doc-audience";
+export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
+export type { MemberRole, TeamRole } from "./roster";
