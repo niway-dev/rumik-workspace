@@ -611,6 +611,17 @@ function DesktopShellBody() {
                     id: createTabId(),
                   })
                 }
+                teams={warmTeams.map((team) => ({
+                  id: team.id,
+                  name: String(team.data.name ?? team.data.key ?? "Team"),
+                }))}
+                onOpenTeam={(teamId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "team-issues", teamId, layout: "list", peekIssueId: null },
+                    id: createTabId(),
+                  })
+                }
               />
             )
           ) : location?.kind === "sprints" ? (

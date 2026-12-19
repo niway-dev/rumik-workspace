@@ -41,6 +41,8 @@ import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
 import { NoteAudio } from "./note-audio";
+import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
+import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate } from "./dictation/create-and-dictate";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictation } from "./dictation/dictation-provider";
@@ -192,6 +194,10 @@ type Props = {
   workspaceId: string;
   noteId: string | null;
   onNavigate(noteId: string | null): void;
+  /** The teams the member can send a ticket proposal to. */
+  teams: readonly NoteAiTeam[];
+  /** Opens a team's issues, where a proposed ticket waits in the New issue dialog. */
+  onOpenTeam(teamId: string): void;
 };
 
 /** What the list shows for a note: its title, else `Note · <date time>`, else its first line. */
@@ -204,7 +210,7 @@ function titleOf(note: NoteRow, fallback: (date: string) => string): string {
  * The desktop Notes tab: the member's own notes on the left (replica, so it works offline) and one
  * note's header and Scratchpad editor on the right. Notes are private: nothing here shares one.
  */
-export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
+export function DesktopNotesScreen({ workspaceId, noteId, onNavigate, teams, onOpenTeam }: Props) {
   const t = useTranslations("notes");
   const notes = useNotes();
   const [search, setSearch] = useState("");
@@ -320,6 +326,8 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
               focusOnOpen={noteId === createdId}
               onArchived={() => onNavigate(null)}
               onOpenNote={onNavigate}
+              teams={teams}
+              onOpenTeam={onOpenTeam}
             />
           )}
         </div>
@@ -370,6 +378,8 @@ function NoteView({
   focusOnOpen,
   onArchived,
   onOpenNote,
+  teams,
+  onOpenTeam,
 }: {
   workspaceId: string;
   noteId: string;
@@ -377,6 +387,8 @@ function NoteView({
   focusOnOpen: boolean;
   onArchived(): void;
   onOpenNote(noteId: string): void;
+  teams: readonly NoteAiTeam[];
+  onOpenTeam(teamId: string): void;
 }) {
   const t = useTranslations("notes");
   const client = useConvexClient();
@@ -557,6 +569,16 @@ function NoteView({
       ) : null}
       <DictationNoteStatus noteId={noteId} onOpenNote={onOpenNote} />
       <NoteAudio noteId={noteId} profileKey={replicaKey} />
+      <NoteAiPanel
+        noteId={noteId}
+        profileKey={replicaKey}
+        online={online}
+        readOnly={online && mergePending}
+        teams={teams}
+        getEditor={() => handle.current}
+        createDoc={(input) => createDocFromNote(client, { workspaceId, ...input })}
+        onOpenTeam={onOpenTeam}
+      />
       {online ? null : <p {...stylex.props(styles.note)}>{t("offlineNotice")}</p>}
       {online && review !== null ? (
         <p {...stylex.props(styles.note)}>

@@ -73,6 +73,12 @@ import { UnavailablePeek } from "./unavailable-peek";
 import { useDesktopDraft } from "./use-desktop-draft";
 import { SearchField, useIssueSearch } from "./issue-search";
 import {
+  hasTicketPrefill,
+  onTicketPrefill,
+  takeTicketPrefill,
+  type TicketPrefill,
+} from "@/features/notes/ai/ticket-prefill";
+import {
   boardColumns,
   isLive,
   lookups,
@@ -720,6 +726,21 @@ export function TeamIssuesScreen({
     setNewIssue({ open: true, error: null });
   };
   openNewIssueRef.current = openNewIssue;
+  // A ticket a note proposed waits in memory for this team's screen; taking it opens the dialog
+  // with the text filled in. Nothing is created until the member presses Create.
+  const [notePrefill, setNotePrefill] = useState<TicketPrefill | null>(null);
+  useEffect(() => {
+    const take = () => {
+      if (!canCreate || !hasTicketPrefill(teamId)) return;
+      const value = takeTicketPrefill(teamId);
+      if (value === null) return;
+      setNotePrefill(value);
+      setNewIssueStatusId(null);
+      setNewIssue({ open: true, error: null });
+    };
+    take();
+    return onTicketPrefill(take);
+  }, [canCreate, teamId]);
   useCommandHandler("new-issue", openNewIssue, canCreate);
   const defaultStatusId = teamDefaultStatusId;
   const initialStatusId =
@@ -1232,7 +1253,19 @@ export function TeamIssuesScreen({
       <NewIssueDialog
         draftMode={draftAvailable ? draftMode : undefined}
         open={newIssue.open}
-        onOpenChange={(open) => setNewIssue({ open, error: null })}
+        onOpenChange={(open) => {
+          if (!open) setNotePrefill(null);
+          setNewIssue({ open, error: null });
+        }}
+        {...(notePrefill === null
+          ? {}
+          : {
+              initialValues: {
+                title: notePrefill.title,
+                description: notePrefill.description,
+                priority: notePrefill.priority,
+              },
+            })}
         teamName={teamName}
         {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
