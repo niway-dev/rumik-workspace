@@ -104,6 +104,21 @@ describe("buildWorkspaceNav", () => {
     expect(design?.kind === "team" && design.children[0]?.count).toBeUndefined();
   });
 
+  it("lists a Notes row after Workspace Docs only for an app that has the screen", () => {
+    const topLabels = (notes: boolean) =>
+      buildWorkspaceNav({
+        ...base,
+        current: { kind: "notes" },
+        options: { ...base.options, notes },
+      })[0]?.entries.map((entry) => (entry.kind === "link" ? [entry.label, entry.selected] : []));
+    expect(topLabels(false)?.map(([label]) => label)).not.toContain("Notes");
+    const labels = topLabels(true);
+    const at = labels?.findIndex(([label]) => label === "Workspace Docs") ?? -1;
+    expect(labels?.[at + 1]).toEqual(["Notes", true]);
+    expect(sameTarget({ kind: "notes" }, { kind: "notes" })).toBe(true);
+    expect(sameTarget({ kind: "notes" }, { kind: "workspace-docs" })).toBe(false);
+  });
+
   it("lists a Sprints row between Issues and Docs only for an app that has the screen", () => {
     const labelsOfTeam = (sprints: boolean) => {
       const [, teams] = buildWorkspaceNav({

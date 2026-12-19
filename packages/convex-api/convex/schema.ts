@@ -486,6 +486,54 @@ export default defineSchema({
     .index("by_ws_member", ["workspaceId", "memberId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  /**
+   * A member's private quick note or meeting capture. Its own root, never an issue or doc child
+   * (`rootKindValidator` and the `child` policy stay as they are): the scope is always the owner's
+   * `user:<memberId>` (policy `rule`, member only, no agent, no admin), and it never draws a `DOC-N`.
+   */
+  notes: defineTable({
+    ...rootFields,
+    /** Empty allowed; the UI falls back to a timestamp or the first line. */
+    title: v.string(),
+    mode: v.union(v.literal("quick"), v.literal("meeting")),
+    tags: v.array(v.string()),
+    /** Keys of artifacts spawned from this note (e.g. "DOC-42", "RMK-19"). */
+    derivedRefs: v.optional(
+      v.array(
+        v.object({
+          kind: v.union(v.literal("doc"), v.literal("issue")),
+          id: v.string(),
+          key: v.string(),
+          createdAt: v.number(),
+        }),
+      ),
+    ),
+    /** Plain-text preview (~240 chars) for sidebar rendering without loading `noteBodies`. */
+    excerpt: v.optional(v.string()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  // The body of a note, database text like `bodies` (no `workspaceStorage` bytes). Not a root: it
+  // never rides the operations feed or a bootstrap, only a `pointer` operation names its head.
+  noteBodies: defineTable({
+    /** The logical id, equal to the note's. */
+    id: v.string(),
+    workspaceId: v.string(),
+    /** Always `user:<ownerMemberId>`. */
+    scopeKey: v.string(),
+    noteId: v.string(),
+    /** The `baseRev` counter: 1 after the first save, +1 per save (same as `bodies.rev`). */
+    rev: v.number(),
+    /** The `seq` of the last save's pointer operation. */
+    headRev: v.number(),
+    /** ProseMirror JSON text, at most `MAX_BODY_BYTES`. */
+    contentJson: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_note", ["workspaceId", "noteId"])
+    .index("by_logical_id", ["id"]),
+
   // Children of an issue root: no `scopeKey` of their own, they inherit the root's (policy `child`).
   bodies: defineTable({
     id: v.string(),

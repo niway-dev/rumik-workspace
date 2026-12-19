@@ -5,6 +5,7 @@ import {
   type LocalBatch,
   type LocalRow,
   type OfflineDocDraft,
+  type OfflineNoteDraft,
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
@@ -107,6 +108,29 @@ function toDraft(record: DraftRecord): OfflineDocDraft {
     baseBodyRev: Number(record.base_body_rev),
     baseContent: JSON.parse(record.base_content_json) as unknown,
     draftContent: JSON.parse(record.draft_content_json) as unknown,
+    updatedAt: Number(record.updated_at),
+  };
+}
+
+type NoteDraftRecord = {
+  note_id: string;
+  scope_key: string;
+  base_body_rev: number;
+  base_content: string;
+  draft_content: string;
+  updated_at: number;
+};
+
+const NOTE_DRAFT_COLUMNS =
+  "note_id, scope_key, base_body_rev, base_content, draft_content, updated_at";
+
+function toNoteDraft(record: NoteDraftRecord): OfflineNoteDraft {
+  return {
+    noteId: record.note_id,
+    scopeKey: record.scope_key,
+    baseBodyRev: Number(record.base_body_rev),
+    baseContent: JSON.parse(record.base_content) as unknown,
+    draftContent: JSON.parse(record.draft_content) as unknown,
     updatedAt: Number(record.updated_at),
   };
 }
@@ -291,11 +315,17 @@ export class SqliteReplicaCore implements ILocalStore {
         `DELETE FROM doc_search_ids WHERE rowid IN
            (SELECT rowid FROM doc_search WHERE scope_key = ?)`,
         "DELETE FROM doc_search WHERE scope_key = ?",
+        `DELETE FROM note_search_ids WHERE rowid IN
+           (SELECT rowid FROM note_search WHERE scope_key = ?)`,
+        "DELETE FROM note_search WHERE scope_key = ?",
         "DELETE FROM sync_cursors WHERE scope_key = ?",
         "DELETE FROM pending_hydration WHERE scope_key = ?",
         "DELETE FROM child_heads WHERE scope_key = ?",
         "DELETE FROM body_lru WHERE scope_key = ?",
         "DELETE FROM mirror_manifest WHERE scope_key = ?",
+        // Deliberately absent: `offline_note_drafts` (like `offline_doc_drafts`, the app exports a
+        // draft first and only then deletes it) and `local_note_audio` (Desktop-only; the audio
+        // layer retires its rows with the files under `note-audio/<profileKey>/`).
       ]) {
         this.db.run(sql, [scopeKey]);
       }
@@ -374,6 +404,29 @@ export class SqliteReplicaCore implements ILocalStore {
         `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
          WHERE r.tbl = 'docs'
            AND r.id IN (SELECT id FROM doc_search WHERE doc_search MATCH ?)
+           AND json_extract(r.data, '$.archivedAt') IS NULL
+         ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                       THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                  r.id ASC LIMIT ?`,
+        [query, SEARCH_LIMIT],
+      )
+      .map(toRow);
+  }
+
+  /**
+   * Notes whose title or excerpt (or cached body, once one is indexed) has every query word as a
+   * prefix of one of its words, not archived, newest first, at most 50. The `notes` twin of
+   * {@link searchDocs}; the column filter is dropped because `id` and `scope_key` are UNINDEXED.
+   */
+  async searchNotes(text: string): Promise<LocalRow[]> {
+    const words = titleWords(text);
+    if (words.length === 0) return [];
+    const query = words.map((word) => `"${word.replaceAll('"', '""')}"*`).join(" AND ");
+    return this.db
+      .all<RowRecord>(
+        `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
+         WHERE r.tbl = 'notes'
+           AND r.id IN (SELECT id FROM note_search WHERE note_search MATCH ?)
            AND json_extract(r.data, '$.archivedAt') IS NULL
          ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
                        THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
@@ -521,6 +574,55 @@ export class SqliteReplicaCore implements ILocalStore {
     this.write(() => this.db.run("DELETE FROM offline_doc_drafts WHERE doc_id = ?", [docId]));
   }
 
+  async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
+    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    // The first put fixes scope and base; a later one only replaces the draft and its time.
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT INTO offline_note_drafts
+           (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (note_id) DO UPDATE SET
+           draft_content = excluded.draft_content, updated_at = excluded.updated_at`,
+        [
+          draft.noteId,
+          draft.scopeKey,
+          baseBodyRev,
+          JSON.stringify(draft.baseContent),
+          JSON.stringify(draft.draftContent),
+          updatedAt,
+        ],
+      );
+    });
+  }
+
+  async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
+    const record = this.db.one<NoteDraftRecord>(
+      `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts WHERE note_id = ?`,
+      [noteId],
+    );
+    return record === undefined ? null : toNoteDraft(record);
+  }
+
+  async listOfflineNoteDrafts(filter?: { scopeKey?: string }): Promise<OfflineNoteDraft[]> {
+    const records =
+      filter?.scopeKey === undefined
+        ? this.db.all<NoteDraftRecord>(
+            `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts ORDER BY updated_at, note_id`,
+          )
+        : this.db.all<NoteDraftRecord>(
+            `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts WHERE scope_key = ?
+             ORDER BY updated_at, note_id`,
+            [filter.scopeKey],
+          );
+    return records.map(toNoteDraft);
+  }
+
+  async deleteOfflineNoteDraft(noteId: string): Promise<void> {
+    this.write(() => this.db.run("DELETE FROM offline_note_drafts WHERE note_id = ?", [noteId]));
+  }
+
   async clear(): Promise<void> {
     this.write(() => {
       for (const table of [
@@ -536,6 +638,10 @@ export class SqliteReplicaCore implements ILocalStore {
         "doc_search",
         "doc_search_ids",
         "offline_doc_drafts",
+        "note_search",
+        "note_search_ids",
+        "offline_note_drafts",
+        "local_note_audio",
         "mirror_manifest",
         "body_lru",
       ]) {
@@ -625,6 +731,8 @@ export class SqliteReplicaCore implements ILocalStore {
     if (row.table === "issues" || row.table === "docs") {
       const title = typeof row.data.title === "string" ? titleWords(row.data.title).join(" ") : "";
       this.putSearchRow(searchTableOf(row.table), row.id, row.scopeKey, title);
+    } else if (row.table === "notes") {
+      this.putNoteSearchRow(row);
     } else if (row.table === "bodies") {
       this.db.run(
         `INSERT OR REPLACE INTO body_lru (id, scope_key, last_accessed_at, byte_size)
@@ -644,9 +752,47 @@ export class SqliteReplicaCore implements ILocalStore {
       ]);
       if (ids !== undefined) this.db.run(`DELETE FROM ${search} WHERE rowid = ?`, [ids.rowid]);
       this.db.run(`DELETE FROM ${search}_ids WHERE id = ?`, [id]);
+    } else if (table === "notes") {
+      const ids = this.db.one<{ rowid: number }>("SELECT rowid FROM note_search_ids WHERE id = ?", [
+        id,
+      ]);
+      if (ids !== undefined) this.db.run("DELETE FROM note_search WHERE rowid = ?", [ids.rowid]);
+      this.db.run("DELETE FROM note_search_ids WHERE id = ?", [id]);
     } else if (table === "bodies") {
       this.db.run("DELETE FROM body_lru WHERE id = ?", [id]);
     }
+  }
+
+  /**
+   * The search row of a note: its folded title and excerpt under the rowid `note_search_ids`
+   * gives it. `body_text` is kept as it is (empty until a body is cached and indexed), so a
+   * metadata update never wipes it.
+   */
+  private putNoteSearchRow(row: LocalRow): void {
+    const fold = (value: unknown): string =>
+      typeof value === "string" ? titleWords(value).join(" ") : "";
+    this.db.run("INSERT OR IGNORE INTO note_search_ids (id) VALUES (?)", [row.id]);
+    const ids = this.db.one<{ rowid: number }>("SELECT rowid FROM note_search_ids WHERE id = ?", [
+      row.id,
+    ]);
+    if (ids === undefined) throw new Error(`No search row id for ${row.id}`);
+    const previous = this.db.one<{ body_text: string }>(
+      "SELECT body_text FROM note_search WHERE rowid = ?",
+      [ids.rowid],
+    );
+    this.db.run("DELETE FROM note_search WHERE rowid = ?", [ids.rowid]);
+    this.db.run(
+      `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body_text)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        ids.rowid,
+        row.id,
+        row.scopeKey,
+        fold(row.data.title),
+        fold(row.data.excerpt),
+        previous?.body_text ?? "",
+      ],
+    );
   }
 
   /**

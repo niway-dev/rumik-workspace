@@ -19,6 +19,8 @@ const issue = (id: string, title: string, extra: Record<string, unknown> = {}) =
 
 const doc = (id: string, title: string, extra: Record<string, unknown> = {}) =>
   row("docs", id, "team:A", { title, updatedAt: 10, ...extra });
+const note = (id: string, title: string, excerpt: string, extra: Record<string, unknown> = {}) =>
+  row("notes", id, "user:m1", { title, excerpt, updatedAt: 10, ...extra });
 
 /** The behavior every `ILocalStore` must have. The engine relies on each case. */
 export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
@@ -423,6 +425,127 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         await store.putOfflineDraft(draft("d1", "mine"));
         await store.clear();
         expect(await store.listOfflineDrafts()).toEqual([]);
+      });
+    });
+
+    describe("searchNotes", () => {
+      it("matches word prefixes of the title and the excerpt, diacritics folded", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [
+            note("n1", "Café standup", "Ship the notes layer"),
+            note("n2", "", "Reunión semanal con diseño"),
+            doc("d1", "Café guide"),
+            issue("i1", "Café issue"),
+          ],
+          deletes: [],
+        });
+        const ids = async (text: string) => (await store.searchNotes(text)).map((r) => r.id);
+        expect(await ids("cafe")).toEqual(["n1"]);
+        expect(await ids("ship lay")).toEqual(["n1"]);
+        expect(await ids("reunion")).toEqual(["n2"]);
+        expect(await ids("afe")).toEqual([]);
+      });
+
+      it("excludes archived notes and follows edits and deletes", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [note("n1", "Alpha", "first"), note("n2", "Alpha old", "x", { archivedAt: 5 })],
+          deletes: [],
+        });
+        expect((await store.searchNotes("alpha")).map((r) => r.id)).toEqual(["n1"]);
+        await store.applyBatch({ upserts: [note("n1", "Beta", "second")], deletes: [] });
+        expect(await store.searchNotes("alpha")).toEqual([]);
+        expect(await store.searchNotes("first")).toEqual([]);
+        expect((await store.searchNotes("second")).map((r) => r.id)).toEqual(["n1"]);
+        await store.applyBatch({ upserts: [], deletes: [{ table: "notes", id: "n1" }] });
+        expect(await store.searchNotes("beta")).toEqual([]);
+      });
+
+      it("purgeScope drops the departed scope's notes and hits and keeps the others", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [
+            note("n1", "Shared plan", ""),
+            row("notes", "n2", "user:m2", { title: "Shared plan" }),
+          ],
+          deletes: [],
+        });
+        expect((await store.searchNotes("shared")).map((r) => r.id).sort()).toEqual(["n1", "n2"]);
+        await store.purgeScope("user:m1", 1);
+        expect((await store.searchNotes("shared")).map((r) => r.id)).toEqual(["n2"]);
+        expect((await store.listRows("notes")).map((r) => r.id)).toEqual(["n2"]);
+      });
+    });
+
+    describe("offline note drafts", () => {
+      const draft = (noteId: string, text: string, extra: Record<string, unknown> = {}) => ({
+        noteId,
+        scopeKey: "user:m1",
+        baseBodyRev: 0,
+        baseContent: { type: "doc", content: [{ type: "paragraph" }] },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt: 100,
+        ...extra,
+      });
+
+      it("round-trips a draft and lists it, optionally by scope", async () => {
+        const store = await make();
+        expect(await store.getOfflineNoteDraft("n1")).toBeNull();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        await store.putOfflineNoteDraft(draft("n2", "other", { scopeKey: "user:m2" }));
+        expect(await store.getOfflineNoteDraft("n1")).toEqual(draft("n1", "mine"));
+        expect((await store.listOfflineNoteDrafts()).map((d) => d.noteId).sort()).toEqual([
+          "n1",
+          "n2",
+        ]);
+        expect(
+          (await store.listOfflineNoteDrafts({ scopeKey: "user:m2" })).map((d) => d.noteId),
+        ).toEqual(["n2"]);
+      });
+
+      it("a second put keeps the first base and replaces the draft", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "first"));
+        await store.putOfflineNoteDraft(
+          draft("n1", "second", { baseBodyRev: 9, baseContent: { type: "doc" }, updatedAt: 200 }),
+        );
+        expect(await store.getOfflineNoteDraft("n1")).toEqual(
+          draft("n1", "second", { updatedAt: 200 }),
+        );
+      });
+
+      it("deletes a draft", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        await store.deleteOfflineNoteDraft("n1");
+        expect(await store.getOfflineNoteDraft("n1")).toBeNull();
+        await store.deleteOfflineNoteDraft("n1");
+      });
+
+      it("keeps note drafts and doc drafts apart", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        expect(await store.listOfflineDrafts()).toEqual([]);
+      });
+
+      it("purgeScope never destroys a draft: the member's unsynced words wait for an export", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        await store.purgeScope("user:m1", 1);
+        expect((await store.getOfflineNoteDraft("n1"))?.draftContent).toEqual(
+          draft("n1", "mine").draftContent,
+        );
+      });
+
+      it("clear removes note drafts too", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        await store.clear();
+        expect(await store.listOfflineNoteDrafts()).toEqual([]);
       });
     });
 

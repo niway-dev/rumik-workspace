@@ -267,3 +267,24 @@ describe("sprints location", () => {
     expect(parseLocation({ kind: "sprints", teamId: 3 })).toBeNull();
   });
 });
+
+describe("the notes location", () => {
+  it("round-trips through parseLocation and keeps one place per note", () => {
+    expect(parseLocation({ kind: "notes", noteId: null })).toEqual({ kind: "notes", noteId: null });
+    expect(parseLocation({ kind: "notes", noteId: "n1", extra: 1 })).toEqual({
+      kind: "notes",
+      noteId: "n1",
+    });
+    expect(parseLocation({ kind: "notes", noteId: "" })).toBeNull();
+    expect(parseLocation({ kind: "notes" })).toBeNull();
+    expect(dedupKey({ kind: "notes", noteId: null })).toBe("notes");
+    expect(dedupKey({ kind: "notes", noteId: "n1" })).toBe("note:n1");
+    expect(rootKey({ kind: "notes", noteId: "n1" })).toBe("notes");
+    expect(sameLocation({ kind: "notes", noteId: "n1" }, { kind: "notes", noteId: "n1" })).toBe(
+      true,
+    );
+    expect(sameLocation({ kind: "notes", noteId: "n1" }, { kind: "notes", noteId: null })).toBe(
+      false,
+    );
+  });
+});

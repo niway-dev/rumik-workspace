@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
 /** Commands a mounted screen can perform for the command menu and the global shortcuts. */
-export type CommandId = "new-issue" | "new-doc" | "search-docs";
+export type CommandId = "new-issue" | "new-doc" | "new-note" | "search-docs";
 
 export type CommandRegistry = {
   /**

@@ -215,10 +215,16 @@ impl ReplicaStore {
             "DELETE FROM doc_search_ids WHERE rowid IN
                (SELECT rowid FROM doc_search WHERE scope_key = ?1)",
             "DELETE FROM doc_search WHERE scope_key = ?1",
+            "DELETE FROM note_search_ids WHERE rowid IN
+               (SELECT rowid FROM note_search WHERE scope_key = ?1)",
+            "DELETE FROM note_search WHERE scope_key = ?1",
             "DELETE FROM sync_cursors WHERE scope_key = ?1",
             "DELETE FROM pending_hydration WHERE scope_key = ?1",
             "DELETE FROM child_heads WHERE scope_key = ?1",
             "DELETE FROM mirror_manifest WHERE scope_key = ?1",
+            // Deliberately absent: `offline_note_drafts` (like `offline_doc_drafts`, exported
+            // first) and `local_note_audio` (Desktop-only; the audio layer retires its rows with
+            // the files under `note-audio/<profileKey>/`).
         ] {
             tx.execute(sql, [scope_key])?;
         }
@@ -274,14 +280,31 @@ impl ReplicaStore {
         self.search_titles("docs", "doc_search", text)
     }
 
+    /// Notes whose title or excerpt (or cached body, once one is indexed) has every query word
+    /// as a prefix of one of its words, not archived, newest first, at most 50.
+    pub fn search_notes(&self, text: &str) -> Result<Vec<LocalRowDto>> {
+        self.search_fts("notes", "note_search", "", text)
+    }
+
     fn search_titles(&self, table: &str, search: &str, text: &str) -> Result<Vec<LocalRowDto>> {
+        self.search_fts(table, search, "title:", text)
+    }
+
+    /// `column` is `"title:"` to match one column, or empty to match every indexed column.
+    fn search_fts(
+        &self,
+        table: &str,
+        search: &str,
+        column: &str,
+        text: &str,
+    ) -> Result<Vec<LocalRowDto>> {
         let words = fold_title(text);
         if words.is_empty() {
             return Ok(Vec::new());
         }
         let query = words
             .iter()
-            .map(|word| format!("title:\"{}\"*", word.replace('"', "\"\"")))
+            .map(|word| format!("{column}\"{}\"*", word.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
         // `table` and `search` are the two literals above, never caller input.
@@ -509,6 +532,62 @@ impl ReplicaStore {
         Ok(())
     }
 
+    /// The twin of [`Self::put_offline_draft`] over `offline_note_drafts`: the first put of a
+    /// note fixes its scope and base; a later one only replaces the draft and its time.
+    /// `purge_scope` never deletes one (the engine exports it first).
+    pub fn put_offline_note_draft(&mut self, draft: &OfflineNoteDraftDto) -> Result<()> {
+        let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
+        let updated_at = to_int(draft.updated_at, "updatedAt")?;
+        self.conn.execute(
+            "INSERT INTO offline_note_drafts
+               (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (note_id) DO UPDATE SET
+               draft_content = excluded.draft_content, updated_at = excluded.updated_at",
+            params![
+                draft.note_id,
+                draft.scope_key,
+                base_body_rev,
+                draft.base_content_json,
+                draft.draft_content_json,
+                updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_offline_note_draft(&self, note_id: &str) -> Result<Option<OfflineNoteDraftDto>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {NOTE_DRAFT_COLUMNS} FROM offline_note_drafts WHERE note_id = ?1"),
+                [note_id],
+                note_draft_dto,
+            )
+            .optional()?)
+    }
+
+    /// Every note draft, or the ones of one scope; oldest first.
+    pub fn list_offline_note_drafts(
+        &self,
+        scope_key: Option<&str>,
+    ) -> Result<Vec<OfflineNoteDraftDto>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {NOTE_DRAFT_COLUMNS} FROM offline_note_drafts
+             WHERE ?1 IS NULL OR scope_key = ?1 ORDER BY updated_at, note_id"
+        ))?;
+        let rows = stmt.query_map([scope_key], note_draft_dto)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_offline_note_draft(&mut self, note_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM offline_note_drafts WHERE note_id = ?1",
+            [note_id],
+        )?;
+        Ok(())
+    }
+
     /// Empties every table in one transaction and keeps the connection.
     pub fn clear(&mut self) -> Result<()> {
         let tx = self.conn.transaction()?;
@@ -525,6 +604,10 @@ impl ReplicaStore {
             "doc_search",
             "doc_search_ids",
             "offline_doc_drafts",
+            "note_search",
+            "note_search_ids",
+            "offline_note_drafts",
+            "local_note_audio",
             "mirror_manifest",
         ] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
@@ -540,6 +623,20 @@ const DRAFT_COLUMNS: &str =
 fn draft_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<OfflineDraftDto> {
     Ok(OfflineDraftDto {
         doc_id: r.get(0)?,
+        scope_key: r.get(1)?,
+        base_body_rev: r.get::<_, i64>(2)? as f64,
+        base_content_json: r.get(3)?,
+        draft_content_json: r.get(4)?,
+        updated_at: r.get::<_, i64>(5)? as f64,
+    })
+}
+
+const NOTE_DRAFT_COLUMNS: &str =
+    "note_id, scope_key, base_body_rev, base_content, draft_content, updated_at";
+
+fn note_draft_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<OfflineNoteDraftDto> {
+    Ok(OfflineNoteDraftDto {
+        note_id: r.get(0)?,
         scope_key: r.get(1)?,
         base_body_rev: r.get::<_, i64>(2)? as f64,
         base_content_json: r.get(3)?,
@@ -601,6 +698,21 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
             };
             put_doc_search(tx, &row.id, &row.scope_key, &words)?;
         }
+        "notes" => {
+            // Read the two fields back through SQL so Rust never parses a note's JSON.
+            let (title, excerpt): (Value, Value) = tx.query_row(
+                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END,
+                        CASE WHEN json_type(data, '$.excerpt') = 'text' THEN json_extract(data, '$.excerpt') END
+                 FROM rows WHERE tbl = 'notes' AND id = ?1",
+                [&row.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let fold = |value: Value| match value {
+                Value::Text(text) => fold_title(&text).join(" "),
+                _ => String::new(),
+            };
+            put_note_search(tx, &row.id, &row.scope_key, &fold(title), &fold(excerpt))?;
+        }
         "bodies" => {
             // The one place Rust parses a synced row: the body's text feeds the index.
             let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
@@ -627,6 +739,9 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
         }
         "docs" => {
             drop_doc_search(tx, &key.id)?;
+        }
+        "notes" => {
+            drop_note_search(tx, &key.id)?;
         }
         "bodies" => {
             // Only an existing search row is touched; one left with no title and no body
@@ -676,6 +791,57 @@ fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
         tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
     }
     tx.execute("DELETE FROM doc_search_ids WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// A note's search row is its folded title and excerpt and its scope. `body_text` is kept as it
+/// is (empty until a body is cached and indexed), so a metadata update never wipes it. Stored
+/// under the rowid `note_search_ids` gives the note, since FTS5 has no update in place.
+fn put_note_search(
+    tx: &Transaction<'_>,
+    id: &str,
+    scope_key: &str,
+    title: &str,
+    excerpt: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)",
+        [id],
+    )?;
+    let rowid: i64 = tx.query_row(
+        "SELECT rowid FROM note_search_ids WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    let body_text: String = tx
+        .query_row(
+            "SELECT body_text FROM note_search WHERE rowid = ?1",
+            [rowid],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or_default();
+    tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+    tx.execute(
+        "INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body_text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![rowid, id, scope_key, title, excerpt, body_text],
+    )?;
+    Ok(())
+}
+
+fn drop_note_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    let rowid: Option<i64> = tx
+        .query_row(
+            "SELECT rowid FROM note_search_ids WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(rowid) = rowid {
+        tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+    }
+    tx.execute("DELETE FROM note_search_ids WHERE id = ?1", [id])?;
     Ok(())
 }
 

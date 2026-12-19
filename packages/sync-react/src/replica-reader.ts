@@ -16,6 +16,8 @@ const ACCESS_TABLE = "$access";
 const CURSORS_TABLE = "$cursors";
 const REJECTED_TABLE = "$rejected";
 const OFFLINE_DRAFTS_TABLE = "$offlineDrafts";
+/** Offline note drafts: written by the note actions, which name this table to the readers. */
+export const OFFLINE_NOTE_DRAFTS_TABLE = "$offlineNoteDrafts";
 
 /** The tables a key's read depends on; `undefined` for a key this reader does not know. */
 function tablesOfKey(key: string): readonly string[] | undefined {
@@ -35,6 +37,10 @@ function tablesOfKey(key: string): readonly string[] | undefined {
       return [OFFLINE_DRAFTS_TABLE];
     case "orphans":
       return [ACCESS_TABLE, OFFLINE_DRAFTS_TABLE];
+    case "noteDrafts":
+      return [OFFLINE_NOTE_DRAFTS_TABLE];
+    case "noteOrphans":
+      return [ACCESS_TABLE, OFFLINE_NOTE_DRAFTS_TABLE];
     default:
       return undefined;
   }
@@ -49,6 +55,9 @@ export const rejectedKey = () => "rejected|*";
 /** `docId` omitted: every draft. */
 export const draftsKey = (docId?: string) => `drafts|${docId ?? "*"}`;
 export const orphansKey = () => "orphans|*";
+/** `noteId` omitted: every note draft. */
+export const noteDraftsKey = (noteId?: string) => `noteDrafts|${noteId ?? "*"}`;
+export const noteOrphansKey = () => "noteOrphans|*";
 
 type Entry = {
   count: number;

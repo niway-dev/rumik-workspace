@@ -242,6 +242,9 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         return { render: <Link to="/w/$slug/settings/integrations" params={{ slug }} /> };
       case "usage":
         return { render: <Link to="/w/$slug/settings/usage" params={{ slug }} /> };
+      case "notes":
+        // Quick Notes is a desktop screen: the web never builds the row (`options.notes` is off).
+        return {};
     }
   };
 

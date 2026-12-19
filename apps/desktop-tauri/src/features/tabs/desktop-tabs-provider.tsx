@@ -106,7 +106,9 @@ const editorKey = (location: DesktopLocation) =>
     ? `${location.teamId}|${location.peekIssueId}`
     : location.kind === "docs"
       ? `docs|${location.docId}|${location.tab}`
-      : location.kind;
+      : location.kind === "notes"
+        ? `notes|${location.noteId}`
+        : location.kind;
 
 /** The `view` field of a location, or nothing: a tab on All issues carries no key at all. */
 const viewOf = (view: string | undefined) => (view === undefined ? {} : { view });
@@ -164,6 +166,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const issues = useReplicaRows("issues");
   const views = useReplicaRows("views");
   const docs = useReplicaRows("docs");
+  const notes = useReplicaRows("notes");
 
   // Opening waits for the replica to answer, so the first frame already has its tab titles.
   const known = scopes !== undefined && teams !== undefined;
@@ -324,6 +327,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       issues: issues ?? [],
       views: views ?? [],
       docs: docs ?? [],
+      notes: notes ?? [],
       warm,
     };
     const states = (state?.tabs ?? []).map(
@@ -333,7 +337,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, views, docs, warm]);
+  }, [state, workspaces, teams, issues, views, docs, notes, warm]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

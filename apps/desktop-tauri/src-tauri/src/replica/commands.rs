@@ -183,6 +183,18 @@ pub async fn replica_search_docs(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn replica_search_notes(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    text: String,
+) -> CommandResult<Vec<LocalRowDto>> {
+    replicas
+        .with(&profile_key, |s| s.search_notes(&text))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn replica_enqueue(
     replicas: State<'_, Replicas>,
     profile_key: String,
@@ -348,5 +360,56 @@ pub async fn replica_delete_offline_draft(
 ) -> CommandResult<()> {
     replicas
         .with(&profile_key, |s| s.delete_offline_draft(&doc_id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_put_offline_note_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    draft: OfflineNoteDraftDto,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.put_offline_note_draft(&draft))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_offline_note_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    note_id: String,
+) -> CommandResult<Option<OfflineNoteDraftDto>> {
+    replicas
+        .with(&profile_key, |s| s.get_offline_note_draft(&note_id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_list_offline_note_drafts(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    filter: Option<RowFilterDto>,
+) -> CommandResult<Vec<OfflineNoteDraftDto>> {
+    let scope_key = filter.and_then(|f| f.scope_key);
+    replicas
+        .with(&profile_key, |s| {
+            s.list_offline_note_drafts(scope_key.as_deref())
+        })
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_delete_offline_note_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    note_id: String,
+) -> CommandResult<()> {
+    replicas
+        .with(&profile_key, |s| s.delete_offline_note_draft(&note_id))
         .map_err(message)
 }

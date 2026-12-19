@@ -5,6 +5,7 @@ import {
   type LocalBatch,
   type LocalRow,
   type OfflineDocDraft,
+  type OfflineNoteDraft,
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
@@ -34,6 +35,7 @@ export class MemoryLocalStore implements ILocalStore {
   private pending = new Map<string, { rootKind: string; rootId: string; scopeKey: string }>();
   private childHeads = new Map<string, { headRev: number; scopeKey: string }>();
   private offlineDrafts = new Map<string, OfflineDocDraft>();
+  private offlineNoteDrafts = new Map<string, OfflineNoteDraft>();
 
   async getAccessState(): Promise<AccessState | null> {
     return this.access === null ? null : copy(this.access);
@@ -129,14 +131,24 @@ export class MemoryLocalStore implements ILocalStore {
     return this.searchTitles("docs", text);
   }
 
-  private searchTitles(table: string, text: string): LocalRow[] {
+  async searchNotes(text: string): Promise<LocalRow[]> {
+    return this.searchTitles("notes", text, ["title", "excerpt"]);
+  }
+
+  private searchTitles(
+    table: string,
+    text: string,
+    fields: readonly string[] = ["title"],
+  ): LocalRow[] {
     const query = titleWords(text);
     if (query.length === 0) return [];
     const matches = [...(this.tables.get(table)?.values() ?? [])].filter((row) => {
-      const { title, archivedAt } = row.data;
-      if (typeof title !== "string") return false;
+      const { archivedAt } = row.data;
       if (archivedAt !== undefined && archivedAt !== null) return false;
-      const words = titleWords(title);
+      const words = fields.flatMap((field) => {
+        const value = row.data[field];
+        return typeof value === "string" ? titleWords(value) : [];
+      });
       return query.every((q) => words.some((word) => word.startsWith(q)));
     });
     const updatedAt = (row: LocalRow) =>
@@ -216,6 +228,33 @@ export class MemoryLocalStore implements ILocalStore {
     this.offlineDrafts.delete(docId);
   }
 
+  async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    const existing = this.offlineNoteDrafts.get(draft.noteId);
+    const next = copy(draft);
+    if (existing !== undefined) {
+      next.scopeKey = existing.scopeKey;
+      next.baseBodyRev = existing.baseBodyRev;
+      next.baseContent = copy(existing.baseContent);
+    }
+    this.offlineNoteDrafts.set(draft.noteId, next);
+  }
+
+  async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
+    const draft = this.offlineNoteDrafts.get(noteId);
+    return draft === undefined ? null : copy(draft);
+  }
+
+  async listOfflineNoteDrafts(filter?: { scopeKey?: string }): Promise<OfflineNoteDraft[]> {
+    return [...this.offlineNoteDrafts.values()]
+      .filter((draft) => filter?.scopeKey === undefined || draft.scopeKey === filter.scopeKey)
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .map(copy);
+  }
+
+  async deleteOfflineNoteDraft(noteId: string): Promise<void> {
+    this.offlineNoteDrafts.delete(noteId);
+  }
+
   async clear(): Promise<void> {
     this.access = null;
     this.cursors.clear();
@@ -225,6 +264,7 @@ export class MemoryLocalStore implements ILocalStore {
     this.pending.clear();
     this.childHeads.clear();
     this.offlineDrafts.clear();
+    this.offlineNoteDrafts.clear();
   }
 
   protected putRow(row: LocalRow): void {
