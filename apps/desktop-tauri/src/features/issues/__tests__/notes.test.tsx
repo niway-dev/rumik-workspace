@@ -142,6 +142,26 @@ describe("Notes on the desktop (Layer 1)", () => {
     expect(JSON.stringify(args.content)).toContain("More");
   });
 
+  it("saves a typed title when a keyboard shortcut leaves the note before the input blurs", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async (...args: unknown[]) => {
+      void args;
+      return { rev: 3 };
+    });
+    await renderShell({ store: await seedNotes(), live, mutation });
+    const list = await openNotes(user);
+    await user.click(within(list).getByRole("button", { name: /Standup/ }));
+
+    const title = await screen.findByRole("textbox", { name: "Note title" });
+    await user.click(title);
+    await user.keyboard(" renamed");
+    await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+
+    // Back to the list: the renamed note is there (the write was queued before the view went away).
+    const back = await screen.findByRole("navigation", { name: "Notes" });
+    expect(await within(back).findByRole("button", { name: /Standup renamed/ })).toBeVisible();
+  });
+
   it("keeps typed text as an offline draft when the connection is down", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({ rev: 3 }));
