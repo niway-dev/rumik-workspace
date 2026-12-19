@@ -71,6 +71,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_get_config,
             ade::ade_set_config,
             ade::ade_run,
+            ade::ade_run_task,
             shortcuts::shortcuts_get,
             shortcuts::shortcuts_set,
             shortcuts::shortcuts_reset,

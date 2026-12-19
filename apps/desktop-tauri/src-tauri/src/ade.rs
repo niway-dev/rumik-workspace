@@ -26,10 +26,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
-/// Hard limit on a run (spec Decision 10).
+/// Hard limit on a conflict merge (spec Decision 10): one block, a short answer.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
-/// Hard limit on what a run may print: 128 KiB.
-pub const MAX_STDOUT_BYTES: usize = 128 * 1024;
+/// Hard limit on a note run (formalize, Ask-AI): a long meeting transcript takes longer to read.
+pub const NOTE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Hard limit on what a run may print: 256 KiB (a formalized long note is longer than a merge).
+pub const MAX_STDOUT_BYTES: usize = 256 * 1024;
 /// Largest prompt accepted from the renderer: three versions of one block fit far below this.
 pub const MAX_PROMPT_BYTES: usize = 512 * 1024;
 const MAX_STDERR_BYTES: usize = 8 * 1024;
@@ -42,8 +44,8 @@ pub enum AdeError {
     InvalidBinary(String),
     #[error("The prompt is too large.")]
     PromptTooLarge,
-    #[error("The AI CLI took longer than {} seconds.", TIMEOUT.as_secs())]
-    Timeout,
+    #[error("The AI CLI took longer than {0} seconds.")]
+    Timeout(u64),
     #[error("The AI CLI printed more than {} KiB.", MAX_STDOUT_BYTES / 1024)]
     OutputTooLarge,
     #[error("The AI CLI failed: {0}")]
@@ -93,6 +95,28 @@ impl AdePreset {
                 "--output-format",
                 "text",
             ],
+        }
+    }
+}
+
+/// What a run is for. It picks the time limit and nothing else: the argv, the sandbox and the
+/// output cap are the same for every task, so no task can loosen the tool-disabled contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AdeTask {
+    /// One conflicting block of a document (the offline merge): 30 s.
+    Merge,
+    /// Summarize or structure a whole note or selected blocks into a doc or a ticket: 60 s.
+    NoteFormalize,
+    /// Answer a question about a note: 60 s.
+    AskAi,
+}
+
+impl AdeTask {
+    pub fn timeout(self) -> Duration {
+        match self {
+            AdeTask::Merge => TIMEOUT,
+            AdeTask::NoteFormalize | AdeTask::AskAi => NOTE_TIMEOUT,
         }
     }
 }
@@ -369,7 +393,7 @@ pub fn run_cli(
             }
         }
         if started.elapsed() >= timeout {
-            outcome = Some(AdeError::Timeout);
+            outcome = Some(AdeError::Timeout(timeout.as_secs()));
             kill_tree(&mut child);
             break None;
         }
@@ -456,13 +480,35 @@ pub fn ade_set_config(
 #[tauri::command]
 #[specta::specta]
 pub async fn ade_run(store: State<'_, AdeStore>, prompt: String) -> Result<String, String> {
+    run_task(&store, prompt, AdeTask::Merge).await
+}
+
+/// Like [`ade_run`] for a note: the task only picks the time limit (30 s for a merge, 60 s for a
+/// note). The renderer still sends a prompt and nothing else.
+#[tauri::command]
+#[specta::specta]
+pub async fn ade_run_task(
+    store: State<'_, AdeStore>,
+    prompt: String,
+    task: AdeTask,
+) -> Result<String, String> {
+    run_task(&store, prompt, task).await
+}
+
+async fn run_task(store: &AdeStore, prompt: String, task: AdeTask) -> Result<String, String> {
     let config = store.get();
     let (Some(preset), Some(path)) = (config.preset, config.binary_path) else {
         return Err(AdeError::NotConfigured.to_string());
     };
     tauri::async_runtime::spawn_blocking(move || {
         let binary = validate_binary(preset, &path)?;
-        run_cli(&binary, preset.args(), &prompt, TIMEOUT, MAX_STDOUT_BYTES)
+        run_cli(
+            &binary,
+            preset.args(),
+            &prompt,
+            task.timeout(),
+            MAX_STDOUT_BYTES,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
