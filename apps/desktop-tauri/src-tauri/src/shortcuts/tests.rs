@@ -441,3 +441,75 @@ fn the_webview_is_granted_no_shortcut_permission() {
         .filter_map(|permission| permission.as_str())
         .all(|permission| !permission.contains("global-shortcut")));
 }
+
+#[test]
+fn pause_hands_the_combinations_back_and_resume_registers_them_again() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    calls.lock().unwrap().clear();
+
+    service.pause();
+    assert_eq!(*calls.lock().unwrap(), vec!["clear".to_string()]);
+
+    calls.lock().unwrap().clear();
+    let report = service.resume();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            "clear".to_string(),
+            "newNote Ctrl+Alt+N".to_string(),
+            "toggleRecord Ctrl+Alt+D".to_string(),
+        ]
+    );
+    assert_eq!(
+        entry(&report, ShortcutAction::NewNote).state,
+        ShortcutRegistration::Active
+    );
+}
+
+#[test]
+fn asking_for_the_report_ends_a_pause_nobody_resumed() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    service.pause();
+    calls.lock().unwrap().clear();
+
+    let report = service.report();
+    assert_eq!(
+        calls.lock().unwrap().first().map(String::as_str),
+        Some("clear")
+    );
+    assert!(calls.lock().unwrap().len() > 1);
+    assert_eq!(
+        entry(&report, ShortcutAction::NewNote).state,
+        ShortcutRegistration::Active
+    );
+
+    calls.lock().unwrap().clear();
+    service.report();
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "a plain report must not re-register"
+    );
+}
+
+#[test]
+fn end_pause_registers_again_only_when_a_pause_is_open() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    calls.lock().unwrap().clear();
+    service.end_pause();
+    assert!(calls.lock().unwrap().is_empty());
+
+    service.pause();
+    calls.lock().unwrap().clear();
+    service.end_pause();
+    assert_eq!(
+        calls.lock().unwrap().first().map(String::as_str),
+        Some("clear")
+    );
+    assert!(calls.lock().unwrap().len() > 1);
+}

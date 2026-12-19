@@ -71,6 +71,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             shortcuts::shortcuts_get,
             shortcuts::shortcuts_set,
             shortcuts::shortcuts_reset,
+            shortcuts::shortcuts_pause,
+            shortcuts::shortcuts_resume,
             stt::stt_status,
             stt::stt_install,
             stt::stt_cancel_install,

@@ -11,12 +11,19 @@ type ShortcutsApi = {
   get(): Promise<ShortcutsReport>;
   set(action: ShortcutAction, accelerator: string | null): Promise<ShortcutsReport>;
   reset(action: ShortcutAction): Promise<ShortcutsReport>;
+  /** Hands the combinations back to the OS while a new one is being pressed. */
+  pause(): Promise<void>;
+  resume(): Promise<ShortcutsReport>;
 };
 
 const tauriShortcutsApi: ShortcutsApi = {
   get: () => commands.shortcutsGet(),
   set: (action, accelerator) => commands.shortcutsSet(action, accelerator),
   reset: (action) => commands.shortcutsReset(action),
+  pause: async () => {
+    await commands.shortcutsPause();
+  },
+  resume: () => commands.shortcutsResume(),
 };
 
 /**
@@ -56,8 +63,9 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
   useEffect(() => {
     if (recording === null) return;
     const action = recording;
-    // The tab shortcuts stand down while a combination is being chosen.
+    // See "Shortcuts and the Quick Note entry" in `docs/features/notes.md`.
     setCapturingShortcut(true);
+    void api.pause().catch(() => {});
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -70,9 +78,22 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
       setRecording(null);
       void run(() => api.set(action, accelerator));
     };
+    // `docs/features/notes.md`: the Rust core also ends the pause when the window loses focus or hides.
+    const cancel = () => setRecording(null);
     window.addEventListener("keydown", onKeyDown, true);
+    const repause = () => void api.pause().catch(() => {});
+    window.addEventListener("focus", repause);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("pagehide", cancel);
     return () => {
+      window.removeEventListener("focus", repause);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("pagehide", cancel);
       setCapturingShortcut(false);
+      void api
+        .resume()
+        .then((next) => setReport(next))
+        .catch(() => {});
       window.removeEventListener("keydown", onKeyDown, true);
     };
     // `run` only closes over setters and `api`.

@@ -23,7 +23,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{
     GlobalShortcutExt, Modifiers, Shortcut, ShortcutState as KeyState,
 };
@@ -314,6 +314,8 @@ pub trait HotkeyBackend: Send + Sync {
 }
 
 struct Inner {
+    /// Set by [`ShortcutService::pause`]; any registration pass clears it.
+    paused: bool,
     bindings: Bindings,
     entries: Vec<ShortcutEntry>,
 }
@@ -342,6 +344,7 @@ impl ShortcutService {
             wayland,
             backend,
             inner: Mutex::new(Inner {
+                paused: false,
                 bindings,
                 entries: Vec::new(),
             }),
@@ -357,8 +360,14 @@ impl ShortcutService {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The report. A pause that was never resumed (the window hid or the page reloaded while
+    /// Settings was recording) is ended here, so asking again always leaves the shortcuts registered.
     pub fn report(&self) -> ShortcutsReport {
-        self.build_report(&self.lock())
+        let mut inner = self.lock();
+        if inner.paused {
+            self.apply(&mut inner);
+        }
+        self.build_report(&inner)
     }
 
     fn build_report(&self, inner: &Inner) -> ShortcutsReport {
@@ -411,6 +420,31 @@ impl ShortcutService {
         Ok(self.build_report(&inner))
     }
 
+    /// Hands every combination back to the OS while the member is pressing keys to choose a new
+    /// one: a registered combination would fire its action instead of reaching the card.
+    pub fn pause(&self) {
+        let mut inner = self.lock();
+        inner.paused = true;
+        if let Err(error) = self.backend.unregister_all() {
+            eprintln!("failed to pause the global shortcuts: {error:?}");
+        }
+    }
+
+    /// Ends a pause nobody resumed; does nothing when none is open.
+    pub fn end_pause(&self) {
+        let mut inner = self.lock();
+        if inner.paused {
+            self.apply(&mut inner);
+        }
+    }
+
+    /// Registers everything again after [`Self::pause`] and reports.
+    pub fn resume(&self) -> ShortcutsReport {
+        let mut inner = self.lock();
+        self.apply(&mut inner);
+        self.build_report(&inner)
+    }
+
     /// Puts the action back on its default for this OS.
     pub fn reset(&self, action: ShortcutAction) -> Result<ShortcutsReport, String> {
         let default = Bindings::defaults(self.platform)
@@ -422,6 +456,7 @@ impl ShortcutService {
     /// Drops every registration and makes them again from `inner.bindings`, recording the status
     /// of each action. A combination that fails does not stop the next one.
     fn apply(&self, inner: &mut Inner) {
+        inner.paused = false;
         if let Err(error) = self.backend.unregister_all() {
             eprintln!("failed to clear the global shortcuts: {error:?}");
         }
@@ -551,6 +586,28 @@ pub fn shortcuts_set(
     accelerator: Option<String>,
 ) -> Result<ShortcutsReport, String> {
     service.set(action, accelerator.as_deref())
+}
+
+/// Ends a pause left open by a window that lost focus or hid to the tray, whatever the webview
+/// did or did not dispatch. A no-op before the service is managed or when nothing is paused.
+pub fn end_pause(app: &AppHandle) {
+    if let Some(service) = app.try_state::<ShortcutService>() {
+        service.end_pause();
+    }
+}
+
+/// Unregisters every combination while Settings records a new one.
+#[tauri::command]
+#[specta::specta]
+pub fn shortcuts_pause(service: State<'_, ShortcutService>) {
+    service.pause();
+}
+
+/// Registers the combinations again once recording ends.
+#[tauri::command]
+#[specta::specta]
+pub fn shortcuts_resume(service: State<'_, ShortcutService>) -> ShortcutsReport {
+    service.resume()
 }
 
 /// Puts one action back on its default combination.
