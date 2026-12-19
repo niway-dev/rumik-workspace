@@ -10,7 +10,9 @@
 //! - [`catalog`] lists each part in the replica's `local_note_audio` table and builds the folder
 //!   it is written to; [`recording`] ties a recorder to its row for one dictation session.
 //!
-//! Nothing here touches Tauri; the dictation service decides when to record and what to say.
+//! - [`protocol`] is the `rumik-audio:` scheme the player reads a part through, with HTTP Range.
+//!
+//! Nothing here touches Tauri apart from the protocol's response type; the dictation service decides when to record and what to say.
 
 pub mod catalog;
 pub mod cleanup;
@@ -20,6 +22,7 @@ pub mod fs;
 pub mod maintenance;
 pub mod ogg_opus;
 pub mod peaks;
+pub mod protocol;
 pub mod recorder;
 pub mod recording;
 pub mod scheduler;

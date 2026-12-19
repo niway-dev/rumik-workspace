@@ -1,6 +1,8 @@
 mod ade;
 mod auth_session;
 mod bindings;
+#[cfg(test)]
+mod bundle_config_tests;
 mod deep_link;
 mod dictation;
 mod error;
@@ -44,6 +46,14 @@ pub fn run() {
     }));
 
     let app = builder
+        // `<audio>` reads saved dictation audio here, with HTTP Range; the asset protocol stays
+        // off. The state is managed in `setup`; until then every request is a 404.
+        .register_uri_scheme_protocol(dictation::audio::protocol::SCHEME, |ctx, request| {
+            let state = ctx
+                .app_handle()
+                .try_state::<dictation::audio::protocol::AudioProtocol>();
+            dictation::audio::protocol::serve(state.as_deref(), &request)
+        })
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -128,6 +138,13 @@ pub fn run() {
                 app.path().app_data_dir()?.join("note-audio"),
             );
             app.manage(audio_paths.clone());
+            app.manage(dictation::audio::protocol::AudioProtocol::new(
+                Arc::new(dictation::audio::protocol::ReplicaLookup::new(
+                    replicas.clone(),
+                )),
+                audio_paths.clone(),
+                Arc::new(dictation::audio::recording::now_ms),
+            ));
             let audio_saving = dictation::audio::recording::AudioSaving::system(
                 Arc::new(dictation::audio::catalog::ReplicaCatalog::new(
                     replicas.clone(),

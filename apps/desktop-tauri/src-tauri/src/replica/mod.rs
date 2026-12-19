@@ -79,6 +79,18 @@ impl Replicas {
         }
     }
 
+    /// Runs `f` on whichever profile is open now, with its key, or `NotOpen`. For the audio
+    /// playback protocol, which only ever serves the open profile and knows no key.
+    pub fn with_open<T>(
+        &self,
+        f: impl FnOnce(&str, &mut ReplicaStore) -> Result<T, ReplicaError>,
+    ) -> Result<T, ReplicaError> {
+        match self.lock().as_mut() {
+            Some((key, store)) => f(key, store),
+            None => Err(ReplicaError::NotOpen),
+        }
+    }
+
     /// Drops the connection when `key` is the open one. Closing a profile that is not
     /// open is a no-op, so sign-out can always call it.
     pub fn close(&self, key: &str) {
