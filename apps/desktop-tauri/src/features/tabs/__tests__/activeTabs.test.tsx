@@ -7,6 +7,8 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   PROFILE,
   ROWS,
+  panelOf,
+  railButton,
   renderShell,
   seedStore,
   teamIssuesEntry,
@@ -92,9 +94,10 @@ describe("only the active tab mounts", () => {
     expect(await screen.findByText("settings page")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Engineering" })).not.toBeInTheDocument();
     expect(screen.queryByRole("searchbox", { name: "Search issues" })).not.toBeInTheDocument();
-    // The sidebar belongs to the shell, so it stays, with no team selected.
-    const nav = screen.getByRole("navigation", { name: "Workspace" });
-    expect(teamIssuesEntry(nav, /Engineering/)).not.toHaveAttribute("aria-current");
+    // The rail and panel belong to the shell, so they stay, now on the Settings area.
+    expect(await railButton("settings")).toHaveAttribute("aria-current", "page");
+    expect(await railButton("issues")).not.toHaveAttribute("aria-current");
+    expect(await panelOf("settings")).toBeInTheDocument();
   });
 });
 
@@ -257,7 +260,8 @@ describe("persistence", () => {
     await screen.findByRole("heading", { level: 1, name: "Acme" });
     expect(localStorage.getItem(tabsStorageKey(PROFILE))).toBeNull();
 
-    await user.click(teamIssuesEntry(document.body, /Operations/));
+    await user.click(await railButton("issues"));
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Operations/));
     const saved = JSON.parse(localStorage.getItem(tabsStorageKey(PROFILE))!);
     expect(saved.tabs[0].history.at(-1)).toMatchObject({ teamId: "t2" });
     expect(saved.activeTabId).toBe(shell.tabs().state!.activeTabId);

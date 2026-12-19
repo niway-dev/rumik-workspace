@@ -38,6 +38,7 @@ import {
 import { mergeReviewCopy } from "@rumik/sync-react";
 import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
+import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
 import { MeetingControls } from "./dictation/meeting-controls";
@@ -65,6 +66,12 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
     padding: "12px",
+  },
+  // In the shell's panel the panel owns the width, the edge and the title: the list fills it.
+  listInPanel: {
+    borderRightStyle: "none",
+    flex: "1 1 auto",
+    width: "100%",
   },
   listHead: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
   heading: { color: v5.ink, fontSize: "14px", fontWeight: 600, margin: 0 },
@@ -103,7 +110,8 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  rowSelected: { backgroundColor: v5.chip },
+  // Notes are private: the open one is marked in the private (amber) colors, as the rail marks the area.
+  rowSelected: { backgroundColor: v5.dbadge, color: v5.dink },
   rowTop: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   rowTitle: {
     fontSize: "13px",
@@ -199,6 +207,8 @@ type Props = {
   teams: readonly NoteAiTeam[];
   /** Opens a team's issues, where a proposed ticket waits in the New issue dialog. */
   onOpenTeam(teamId: string): void;
+  /** The shared panel's slot: the notes list is drawn there, not beside the note. */
+  panelHost?: PanelHost;
 };
 
 /** What the list shows for a note: its title, else `Note · <date time>`. */
@@ -211,7 +221,14 @@ function titleOf(note: NoteRow, fallback: (date: string) => string): string {
  * The desktop Notes tab: the member's own notes on the left (replica, so it works offline) and one
  * note's header and Scratchpad editor on the right. Notes are private: nothing here shares one.
  */
-export function DesktopNotesScreen({ workspaceId, noteId, onNavigate, teams, onOpenTeam }: Props) {
+export function DesktopNotesScreen({
+  workspaceId,
+  noteId,
+  onNavigate,
+  teams,
+  onOpenTeam,
+  panelHost,
+}: Props) {
   const t = useTranslations("notes");
   const notes = useNotes();
   const [search, setSearch] = useState("");
@@ -261,60 +278,62 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate, teams, onO
     return hits.filter((note) => live.has(note.id) && note.archivedAt === undefined);
   }, [notes, hits, search]);
   const fallback = (date: string) => t("untitledFallback", { date });
+  const inPanel = panelHost !== undefined;
+
+  const list = (
+    <nav aria-label={t("listLabel")} {...stylex.props(styles.list, inPanel && styles.listInPanel)}>
+      <div {...stylex.props(styles.listHead)}>
+        {inPanel ? <span /> : <h2 {...stylex.props(styles.heading)}>{t("title")}</h2>}
+        <Button size="sm" onClick={() => void create()} aria-keyshortcuts="C">
+          {t("newNote")}
+        </Button>
+      </div>
+      <input
+        type="search"
+        aria-label={t("searchLabel")}
+        placeholder={t("searchPlaceholder")}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        {...stylex.props(styles.search)}
+      />
+      {failure === null ? null : (
+        <p role="alert" {...stylex.props(styles.error)}>
+          {failure}
+        </p>
+      )}
+      {shown === undefined ? (
+        <p {...stylex.props(styles.note)}>{t("loading")}</p>
+      ) : shown.length === 0 ? (
+        <p {...stylex.props(styles.note)}>{search.trim() === "" ? t("empty") : t("noResults")}</p>
+      ) : (
+        <ul {...stylex.props(styles.rows)}>
+          {shown.map((note) => (
+            <li key={note.id}>
+              <button
+                type="button"
+                aria-current={note.id === noteId ? "true" : undefined}
+                onClick={() => onNavigate(note.id)}
+                {...stylex.props(styles.row, note.id === noteId && styles.rowSelected)}
+              >
+                <span {...stylex.props(styles.rowTop)}>
+                  <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
+                  <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
+                </span>
+                <span {...stylex.props(styles.excerpt)}>{note.excerpt ?? t("emptyExcerpt")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </nav>
+  );
 
   return (
     <div style={{ display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0 }}>
       <OrphanedNotes />
+      {inPanel ? <PanelPortal host={panelHost}>{list}</PanelPortal> : null}
       <div {...stylex.props(styles.split)}>
-        <nav aria-label={t("listLabel")} {...stylex.props(styles.list)}>
-          <div {...stylex.props(styles.listHead)}>
-            <h2 {...stylex.props(styles.heading)}>{t("title")}</h2>
-            <Button size="sm" onClick={() => void create()} aria-keyshortcuts="C">
-              {t("newNote")}
-            </Button>
-          </div>
-          <input
-            type="search"
-            aria-label={t("searchLabel")}
-            placeholder={t("searchPlaceholder")}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            {...stylex.props(styles.search)}
-          />
-          {failure === null ? null : (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {failure}
-            </p>
-          )}
-          {shown === undefined ? (
-            <p {...stylex.props(styles.note)}>{t("loading")}</p>
-          ) : shown.length === 0 ? (
-            <p {...stylex.props(styles.note)}>
-              {search.trim() === "" ? t("empty") : t("noResults")}
-            </p>
-          ) : (
-            <ul {...stylex.props(styles.rows)}>
-              {shown.map((note) => (
-                <li key={note.id}>
-                  <button
-                    type="button"
-                    aria-current={note.id === noteId ? "true" : undefined}
-                    onClick={() => onNavigate(note.id)}
-                    {...stylex.props(styles.row, note.id === noteId && styles.rowSelected)}
-                  >
-                    <span {...stylex.props(styles.rowTop)}>
-                      <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
-                      <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
-                    </span>
-                    <span {...stylex.props(styles.excerpt)}>
-                      {note.excerpt ?? t("emptyExcerpt")}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </nav>
+        {inPanel ? null : list}
         <div {...stylex.props(styles.main)}>
           {noteId === null ? (
             <p {...stylex.props(styles.note)}>{t("select")}</p>

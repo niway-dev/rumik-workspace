@@ -10,26 +10,22 @@ import {
   useSyncStatus,
 } from "@rumik/sync-react";
 import {
-  AppShell,
   CommandMenu,
   CommandRegistryProvider,
-  RumikSidebar,
-  RumikSidebarBody,
-  RumikSidebarFooter,
-  RumikSidebarHeader,
-  RumikSidebarNav,
-  RumikSidebarSearch,
+  NavShell,
   RumikMark,
+  RumikSidebarFooter,
   RumikSidebarThemeToggle,
   Skeleton,
   SyncFooter,
-  buildWorkspaceNav,
+  buildAreaPanel,
   isNewIssueKey,
   menuShortcuts,
   useCommandRegistry,
+  type AreaResolver,
   type MenuShortcut,
-  type NavResolver,
-  type NavTarget,
+  type PanelResolver,
+  type PanelTarget,
 } from "@rumik/web-ui";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
@@ -63,6 +59,15 @@ import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
+import {
+  DESKTOP_RAIL_AREAS,
+  areaOfLocation,
+  areaPlace,
+  panelTargetOfLocation,
+  placeOfPanelTarget,
+} from "@/features/nav/desktop-nav";
+import { DesktopPrivateDraftEntry } from "@/features/nav/private-draft-entry";
+import { useDesktopAreaChords } from "@/features/nav/use-area-chords";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -306,69 +311,38 @@ function DesktopShellBody() {
   const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
     ? changeset.ops[0].targetScopeKey.slice("team:".length)
     : null;
-  const current: NavTarget | null =
-    location === null
-      ? null
-      : location.kind === "home"
-        ? { kind: "home" }
-        : location.kind === "my-day"
-          ? { kind: location.view === "today" ? "today" : "this-week" }
-          : location.kind === "notes"
-            ? { kind: "notes" }
-            : location.kind === "docs"
-              ? location.teamId === undefined
-                ? { kind: "workspace-docs" }
-                : { kind: "team-docs", teamId: location.teamId }
-              : location.kind === "team-issues"
-                ? { kind: "team-issues", teamId: location.teamId }
-                : location.kind === "sprints"
-                  ? { kind: "team-sprints", teamId: location.teamId }
-                  : location.kind === "settings"
-                    ? { kind: "settings" }
-                    : location.kind === "workspace"
-                      ? { kind: "workspace" }
-                      : { kind: "team", teamId: location.teamId };
+  const area = areaOfLocation(location);
+  const navContext = { location, teamIds: warmTeams.map((team) => team.id) };
+  const current: PanelTarget | null = panelTargetOfLocation(location);
   const tSidebar = useTranslations("sidebar");
-  const nav = buildWorkspaceNav({
-    copy: {
-      home: tSidebar("home"),
-      overview: tSidebar("overview"),
-      today: tSidebar("today"),
-      thisWeek: tSidebar("thisWeek"),
-      workspaceDocs: tSidebar("workspaceDocs"),
-      notes: tSidebar("notes"),
-      agents: tSidebar("agents"),
-      teams: tSidebar("teams"),
-      issues: tSidebar("issues"),
-      sprints: tSidebar("sprints"),
-      docs: tSidebar("docs"),
-      privateDrafts: tSidebar("privateDrafts"),
-      workspace: tSidebar("workspace"),
-      settings: tSidebar("settings"),
-      integrations: tSidebar("integrations"),
-      usageAndQuotas: tSidebar("usageAndQuotas"),
-    },
+  const model = buildAreaPanel({
+    area,
+    app: "desktop",
     teams: warmTeams.map((team) => ({
       id: team.id,
       key: String(team.data.key ?? ""),
       name: String(team.data.name ?? team.id),
     })),
-    openIssues,
-    draft:
-      changeset === null || changeset.ops.length === 0 || draftTeamId === null
-        ? null
-        : { id: "open", name: changeset.name, count: changeset.ops.length, teamId: draftTeamId },
     current,
-    // Home is shared with the web; Settings is this device's and the account's page; the web-only
-    // screens (Integrations, Usage) are not here.
-    options: {
-      home: true,
-      notes: true,
-      settings: true,
-      integrations: false,
-      usage: false,
-      directory: true,
-      sprints: true,
+    openIssues,
+    // Home's filters, pins and the Calendar rows arrive with their own layers.
+    homeFilters: false,
+    copy: {
+      areas: {
+        home: tSidebar("home"),
+        issues: tSidebar("issues"),
+        docs: tSidebar("docs"),
+        notes: tSidebar("notes"),
+        settings: tSidebar("settings"),
+      },
+      today: tSidebar("today"),
+      thisWeek: tSidebar("thisWeek"),
+      workspace: tSidebar("workspace"),
+      agents: tSidebar("agents"),
+      teams: tSidebar("teams"),
+      issues: tSidebar("issues"),
+      sprints: tSidebar("sprints"),
+      overview: tSidebar("overview"),
     },
   });
 
@@ -376,40 +350,46 @@ function DesktopShellBody() {
   const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL;
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
   const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
-  const resolve: NavResolver = (target) => {
-    const at = (place: DesktopLocation) => ({
-      onClick: (event?: MouseEvent) => openPlace(place, event),
-      onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
-    });
-    switch (target.kind) {
-      case "home":
-        return at({ kind: "home" });
-      case "today":
-        return at(myDay("today"));
-      case "this-week":
-        return at(myDay("this-week"));
-      case "workspace-docs":
-        return at(docsPlace());
-      case "notes":
-        return at({ kind: "notes", noteId: null });
-      case "team-docs":
-        return at(docsPlace(target.teamId));
-      case "team-issues":
-        return at(teamLocation(target.teamId));
-      case "team-sprints":
-        return at({ kind: "sprints", teamId: target.teamId });
-      case "settings":
-        return at({ kind: "settings" });
-      case "workspace":
-        return at({ kind: "workspace" });
-      case "team":
-        return at({ kind: "team", teamId: target.teamId });
-      case "agents":
-        return { onClick: () => openExternalUrl(agentsHref) };
-      default:
-        // Integrations and Usage are web screens the desktop does not list.
-        return {};
-    }
+  const at = (place: DesktopLocation) => ({
+    onClick: (event?: MouseEvent) => openPlace(place, event),
+    onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
+  });
+  // A rail click is the sidebar's old `go`: focus the tab already there, else move this tab (a
+  // pinned tab stays put and the place opens in another); a mod-click is one more tab.
+  const resolveArea: AreaResolver = (id) => {
+    const place = areaPlace(id, navContext);
+    return place === null ? {} : at(place);
+  };
+  const resolvePanel: PanelResolver = (target) => {
+    if (target.kind === "agents") return { onClick: () => openExternalUrl(agentsHref) };
+    const place = placeOfPanelTarget(target, navContext);
+    return place === null ? {} : at(place);
+  };
+  const goToArea = (id: Parameters<typeof areaPlace>[0]) => {
+    const place = areaPlace(id, navContext);
+    if (place !== null) dispatch({ type: "go", location: place, id: createTabId() });
+  };
+  useDesktopAreaChords({
+    "go-home": () => goToArea("home"),
+    "go-issues": () => goToArea("issues"),
+    "go-docs": () => goToArea("docs"),
+    "go-notes": () => goToArea("notes"),
+    "go-settings": () => goToArea("settings"),
+  });
+  // The docs explorer and the notes list are drawn in the panel by their screens (a portal into
+  // these slots), so each screen keeps owning its state.
+  const [docsHost, setDocsHost] = useState<HTMLElement | null>(null);
+  const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
+  const slotStyle = {
+    display: "flex",
+    flex: "1 1 auto",
+    flexDirection: "column",
+    minHeight: 0,
+  } as const;
+  const draftEntry = {
+    name: changeset?.name ?? "",
+    count: changeset?.ops.length ?? 0,
+    teamId: draftTeamId ?? "",
   };
 
   return (
@@ -417,32 +397,51 @@ function DesktopShellBody() {
       <ChromeTabBarSlot present={tabsState !== null}>
         <DesktopTabBar />
       </ChromeTabBarSlot>
-      <AppShell
+      <NavShell
         fill
-        // Docs swaps the global sidebar for its own Docs Explorer, which the screen renders.
-        sidebar={
-          location?.kind === "docs" ? null : (
-            <RumikSidebar>
-              <RumikSidebarHeader
-                onCompose={openNewIssue}
-                switcher={
-                  <WorkspaceAccountSwitcher
-                    mark={<RumikMark size={18} />}
-                    name={
-                      typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
-                    }
-                    preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
-                    nameLink={{
-                      ...resolve({ kind: "workspace" }),
-                      selected: location?.kind === "workspace",
-                    }}
-                  />
-                }
+        rail={{
+          app: "desktop",
+          area,
+          areas: DESKTOP_RAIL_AREAS,
+          resolve: resolveArea,
+          areaLabels: {
+            home: tSidebar("home"),
+            issues: tSidebar("issues"),
+            docs: tSidebar("docs"),
+            notes: tSidebar("notes"),
+            settings: tSidebar("settings"),
+          },
+          // The New menu arrives with its own layer; until then the button is the old compose.
+          onNew: openNewIssue,
+          onSearch: toggleCommandMenu,
+        }}
+        panel={{
+          model,
+          resolve: resolvePanel,
+          header: (
+            <div style={{ padding: "8px 8px 0" }}>
+              <WorkspaceAccountSwitcher
+                mark={<RumikMark size={18} />}
+                name={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
+                preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
+                nameLink={{
+                  ...at({ kind: "workspace" }),
+                  selected: location?.kind === "workspace",
+                }}
               />
-              <RumikSidebarSearch onOpen={toggleCommandMenu} />
-              <RumikSidebarBody>
-                <RumikSidebarNav sections={nav} resolve={resolve} />
-              </RumikSidebarBody>
+            </div>
+          ),
+          footer: (
+            <>
+              <DesktopPrivateDraftEntry
+                draft={
+                  changeset === null || changeset.ops.length === 0 || draftTeamId === null
+                    ? null
+                    : draftEntry
+                }
+                label={tSidebar("privateDrafts")}
+                onOpen={(teamId, event) => openPlace(teamLocation(teamId), event)}
+              />
               <RumikSidebarFooter
                 trailing={
                   <RumikSidebarThemeToggle
@@ -453,9 +452,13 @@ function DesktopShellBody() {
               >
                 <DesktopSyncFooter />
               </RumikSidebarFooter>
-            </RumikSidebar>
-          )
-        }
+            </>
+          ),
+          slots: {
+            "docs-explorer": <div ref={setDocsHost} style={slotStyle} />,
+            "notes-list": <div ref={setNotesHost} style={slotStyle} />,
+          },
+        }}
       >
         <CommandMenu
           open={menuOpen}
@@ -541,6 +544,8 @@ function DesktopShellBody() {
                 openAgents: () => openExternalUrl(agentsHref),
               }}
             />
+          ) : location?.kind === "calendar" ? (
+            <p style={{ margin: 0, padding: 24 }}>The Calendar is not available yet.</p>
           ) : shellLoading ? (
             // Settings and Home are checked first on purpose: see "first launch shows skeletons"
             // in docs/features/desktop-tauri.md.
@@ -569,6 +574,7 @@ function DesktopShellBody() {
                   })
                 }
                 onOpenAgents={() => openPlace({ kind: "settings" })}
+                panelHost={docsHost}
                 onOpenIssue={(teamId, issueId) =>
                   dispatch({
                     type: "go",
@@ -587,6 +593,7 @@ function DesktopShellBody() {
             ) : (
               <DesktopNotesScreen
                 workspaceId={workspace.id}
+                panelHost={notesHost}
                 noteId={location.noteId}
                 onNavigate={(noteId) =>
                   dispatch({
@@ -711,7 +718,7 @@ function DesktopShellBody() {
             <ShellLoading />
           )}
         </div>
-      </AppShell>
+      </NavShell>
     </MirrorSyncProvider>
   );
 }
