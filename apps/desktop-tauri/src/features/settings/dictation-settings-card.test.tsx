@@ -229,19 +229,13 @@ describe("DictationSettingsCard", () => {
     expect(save).not.toBeChecked();
   });
 
-  it("states the network exposure in both languages, next to the switch", async () => {
+  it("shows no network exposure notice: the engine has no listener", async () => {
     installFakeApi();
     const f = fake();
-    const { unmount } = renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
-    expect(await screen.findByText(en.dictationSettings.securityBody)).toBeInTheDocument();
-    expect(en.dictationSettings.securityBody).toMatch(/every network interface/);
-    unmount();
-    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />, {
-      locale: "es",
-      theme: "system",
-    });
-    expect(await screen.findByText(es.dictationSettings.securityBody)).toBeInTheDocument();
-    expect(es.dictationSettings.securityBody).toMatch(/todas las interfaces de red/);
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    await screen.findByRole("switch", { name: "Dictation" });
+    expect(screen.queryByText(/network interface/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Network exposure/i)).not.toBeInTheDocument();
   });
 
   describe("meeting mode", () => {

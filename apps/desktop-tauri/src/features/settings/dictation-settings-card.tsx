@@ -207,11 +207,6 @@ export function DictationSettingsCard({
         />
       </div>
 
-      <div className={styles.notice} role="note">
-        <p className={styles.noticeTitle}>{t("securityTitle")}</p>
-        <p className={styles.hint}>{t("securityBody")}</p>
-      </div>
-
       <div className={styles.row}>
         <div>
           <span className={styles.label}>{t("modelTitle")}</span>

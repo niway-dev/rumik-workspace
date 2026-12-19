@@ -431,8 +431,6 @@
     "description": "Escribe notas hablando. La voz se reconoce en este equipo.",
     "enableLabel": "Dictado",
     "enableHint": "Desactivado por defecto. Activarlo no descarga ni inicia nada hasta que lo pidas.",
-    "securityTitle": "Exposición de red mientras dictas",
-    "securityBody": "Mientras el dictado funciona, el motor local de voz acepta conexiones en todas las interfaces de red de este equipo. Usa el dictado en redes de confianza.",
     "modelTitle": "Modelo de voz",
     "unsupported": "El dictado local todavía no está disponible en este sistema operativo.",
     "noModel": "Esta versión no incluye ningún modelo de voz.",
