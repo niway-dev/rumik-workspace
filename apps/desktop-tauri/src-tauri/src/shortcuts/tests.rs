@@ -441,3 +441,29 @@ fn the_webview_is_granted_no_shortcut_permission() {
         .filter_map(|permission| permission.as_str())
         .all(|permission| !permission.contains("global-shortcut")));
 }
+
+#[test]
+fn pause_hands_the_combinations_back_and_resume_registers_them_again() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    calls.lock().unwrap().clear();
+
+    service.pause();
+    assert_eq!(*calls.lock().unwrap(), vec!["clear".to_string()]);
+
+    calls.lock().unwrap().clear();
+    let report = service.resume();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            "clear".to_string(),
+            "newNote Ctrl+Alt+N".to_string(),
+            "toggleRecord Ctrl+Alt+D".to_string(),
+        ]
+    );
+    assert_eq!(
+        entry(&report, ShortcutAction::NewNote).state,
+        ShortcutRegistration::Active
+    );
+}
