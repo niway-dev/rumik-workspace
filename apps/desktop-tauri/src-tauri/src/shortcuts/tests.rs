@@ -467,3 +467,31 @@ fn pause_hands_the_combinations_back_and_resume_registers_them_again() {
         ShortcutRegistration::Active
     );
 }
+
+#[test]
+fn asking_for_the_report_ends_a_pause_nobody_resumed() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    service.pause();
+    calls.lock().unwrap().clear();
+
+    // The window hid, or the page reloaded, mid-recording: the next `shortcuts_get` recovers.
+    let report = service.report();
+    assert_eq!(
+        calls.lock().unwrap().first().map(String::as_str),
+        Some("clear")
+    );
+    assert!(calls.lock().unwrap().len() > 1);
+    assert_eq!(
+        entry(&report, ShortcutAction::NewNote).state,
+        ShortcutRegistration::Active
+    );
+
+    calls.lock().unwrap().clear();
+    service.report();
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "a plain report must not re-register"
+    );
+}
