@@ -1,6 +1,6 @@
 # Quick Notes, Pluggable Local STT (Parakeet v3), Optional Local Audio & AI Formalization
 
-- **Status:** proposed (2026-12-19). Tracker: [#212](https://github.com/niway-dev/rumik-workspace/issues/212).
+- **Status:** approved (2026-12-19). Tracker: [#212](https://github.com/niway-dev/rumik-workspace/issues/212).
 - **Parent docs:** [docs-bank](../features/docs-bank.md), [desktop-tauri](../features/desktop-tauri.md), [scoped-sync](../features/scoped-sync.md), [architecture](../architecture.md).
 
 ## Summary (one minute)
@@ -57,9 +57,7 @@ flowchart LR
 
 ## Open questions
 
-- Sync private note text in `user:<memberId>` across your devices, or keep Desktop-only? Default: sync text in `user:`, audio local-only.
-- For Layer 7 meeting mode, spike Linux PipeWire monitor capture first or macOS ScreenCaptureKit first? Default: Linux PipeWire first.
-- Confirm per-OS shortcut defaults (macOS `Cmd+Ctrl+N`/`Cmd+Ctrl+D`; Linux/Windows `Ctrl+Alt+N`/`Ctrl+Alt+D`) plus Wayland `rumik://notes/new` binding. Default: accept.
+None. Stated defaults applied on owner approval (2026-12-19): sync private note text in `user:<memberId>` (audio Desktop-only), spike Linux PipeWire first for Layer 7, and use per-OS non-colliding shortcut defaults plus `rumik://notes/*` Wayland fallback.
 
 ## Out of scope
 
