@@ -443,7 +443,6 @@
     "install": "Install",
     "resume": "Resume download",
     "cancel": "Cancel",
-    "phaseRuntime": "Downloading the speech engine",
     "phaseModel": "Downloading the speech model",
     "progress": "{phase}: {done} of {total}",
     "progressUnknown": "{phase}",

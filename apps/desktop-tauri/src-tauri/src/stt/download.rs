@@ -1,13 +1,13 @@
-//! Staged, resumable, hash-verified downloads of the speech-to-text model and runtime.
+//! Staged, resumable, hash-verified downloads of the speech-to-text model files.
 //!
 //! **Nothing here runs by itself.** No network request and no disk write happens unless the
-//! caller calls [`download_model`], [`download_runtime`] or [`fetch_verified_file`]: the opt-in is
+//! caller calls [`download_model`] or [`fetch_verified_file`]: the opt-in is
 //! the caller (the user pressing "Download" in settings), never this module.
 //!
 //! What it refuses, and why:
 //!
 //! - **Bytes that are not the pinned bytes.** Every file is checked against the exact size and
-//!   SHA-256 the catalog or the runtime manifest names. A body longer than expected is an error
+//!   SHA-256 the catalog names. A body longer than expected is an error
 //!   and the file is removed; a digest mismatch removes the file so a retry refetches it, and a
 //!   file that failed verification never sits where a promote could take it.
 //! - **A half-written install.** Files are staged in `<id>.partial/` (next to the final
@@ -20,14 +20,11 @@
 //!   ([`DiskSpace`]): remaining bytes plus 64 MiB of headroom.
 //! - **Plain-text or foreign hosts.** The real source ([`ReqwestSource`]) speaks https only, also
 //!   for every redirect, with connect, read and redirect limits.
-//! - **A hostile runtime archive.** The runtime archive is verified first and then unpacked by
-//!   [`super::archive`], which treats it as untrusted, into `<runtime>.extracting`; only a tree
-//!   that holds the server binary is promoted.
 //!
 //! The network, the free-space query and fsync sit behind traits ([`HttpSource`], [`DiskSpace`],
 //! [`Syncer`]) so tests inject fakes: no test touches the network or a real model.
 //!
-//! Resume: a `.part` file (or the runtime's `.partial` archive) is kept after a cancel, a dropped
+//! Resume: a `.part` file is kept after a cancel, a dropped
 //! connection or a full disk. The next call re-hashes the bytes it already has, then asks the
 //! server for the rest (`Range`). A server that ignores `Range` (answers 200) restarts that file
 //! from zero.
@@ -44,15 +41,11 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use super::archive;
 use super::catalog::{validate_entry, ModelEntry};
-use super::manifest::RuntimeSpec;
 use super::{SttError, SttResult};
 
 /// Free space that must remain after a model download, on top of the bytes still to fetch.
 pub const DISK_HEADROOM: u64 = 64 * 1024 * 1024;
-/// Free space the runtime needs besides its archive: room to unpack it and slack.
-pub const RUNTIME_HEADROOM: u64 = 256 * 1024 * 1024;
 
 const CHUNK: usize = 64 * 1024;
 /// Progress is reported at most this often while bytes stream in.
@@ -752,136 +745,6 @@ fn prepare_staging(entry: &ModelEntry, partial_dir: &Path) -> SttResult<()> {
             remove_path(&item.path())?;
         }
     }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Runtime
-// ---------------------------------------------------------------------------------------------
-
-/// Downloads, verifies and unpacks the sherpa-onnx runtime into `runtime_dir`.
-///
-/// Nothing is downloaded or written unless this is called: the opt-in is the caller.
-///
-/// The archive goes to `<work_dir>/<archive_name>.partial` (verified in place; resumable). It is
-/// unpacked by [`archive::extract_tar_bz2`] into `<runtime_dir>.extracting`; the tree must hold
-/// `spec.binary_relative` as a regular file, which gets its exec bit (unix) and, on macOS, a
-/// best-effort removal of the quarantine attribute. Every file and directory is fsynced and the
-/// tree is promoted with [`promote_dir`]. On success the archive is deleted. On any failure
-/// `runtime_dir` is left as it was and no `.extracting` directory remains; a verified archive is
-/// kept so a retry skips the download.
-pub fn download_runtime(
-    spec: &RuntimeSpec,
-    runtime_dir: &Path,
-    work_dir: &Path,
-    deps: &Deps,
-    cancel: &CancelToken,
-    on_progress: &mut dyn FnMut(&Progress),
-) -> SttResult<PathBuf> {
-    let archive_path = work_dir.join(format!("{}.partial", spec.archive_name));
-    let have = fs::metadata(&archive_path).ok().map(|m| m.len());
-    let remaining = match have {
-        Some(have) if have <= spec.bytes => spec.bytes - have,
-        _ => spec.bytes,
-    };
-    let needed = remaining.saturating_add(RUNTIME_HEADROOM);
-    let available = deps.disk.available(work_dir)?;
-    if available < needed {
-        return Err(SttError::DiskSpace { needed, available });
-    }
-    fs::create_dir_all(work_dir)?;
-
-    fetch_verified_file(
-        deps.source,
-        spec.url,
-        &archive_path,
-        spec.bytes,
-        spec.sha256,
-        cancel,
-        &mut |p| {
-            on_progress(&Progress {
-                file: spec.archive_name.to_string(),
-                done_bytes: p.done_bytes,
-                total_bytes: p.total_bytes,
-            })
-        },
-    )?;
-    if cancel.is_cancelled() {
-        return Err(SttError::Cancelled);
-    }
-
-    let extracting = sibling_with_suffix(runtime_dir, ".extracting")?;
-    remove_path(&extracting)?;
-    if let Some(parent) = runtime_dir.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let result = unpack_runtime(spec, &archive_path, &extracting, runtime_dir, deps);
-    if result.is_err() {
-        let _ = remove_path(&extracting);
-        return result.map(|_| runtime_dir.to_path_buf());
-    }
-    if let Err(e) = fs::remove_file(&archive_path) {
-        eprintln!("[stt] could not remove the runtime archive: {e}");
-    }
-    Ok(runtime_dir.to_path_buf())
-}
-
-fn unpack_runtime(
-    spec: &RuntimeSpec,
-    archive_path: &Path,
-    extracting: &Path,
-    runtime_dir: &Path,
-    deps: &Deps,
-) -> SttResult<()> {
-    archive::extract_tar_bz2(archive_path, extracting, spec.archive_root)?;
-    let binary = spec.binary_path(extracting);
-    let is_file = fs::symlink_metadata(&binary)
-        .map(|m| m.file_type().is_file())
-        .unwrap_or(false);
-    if !is_file {
-        return Err(SttError::ArchiveRejected {
-            entry: spec.binary_relative.to_string(),
-            reason: "the runtime binary is missing or is not a regular file".into(),
-        });
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
-    }
-    #[cfg(target_os = "macos")]
-    clear_quarantine(extracting);
-    sync_tree(extracting, deps.syncer)?;
-    promote_dir(extracting, runtime_dir, deps.syncer)
-}
-
-/// Best effort: a downloaded binary may carry the Gatekeeper quarantine attribute.
-#[cfg(target_os = "macos")]
-fn clear_quarantine(dir: &Path) {
-    match std::process::Command::new("xattr")
-        .arg("-dr")
-        .arg("com.apple.quarantine")
-        .arg(dir)
-        .output()
-    {
-        Ok(out) if out.status.success() => {}
-        Ok(out) => eprintln!("[stt] xattr exited with {}", out.status),
-        Err(e) => eprintln!("[stt] could not run xattr: {e}"),
-    }
-}
-
-/// fsyncs every file, then every directory, of the tree (children before parents).
-fn sync_tree(dir: &Path, syncer: &dyn Syncer) -> SttResult<()> {
-    for item in fs::read_dir(dir)? {
-        let item = item?;
-        let kind = item.file_type()?;
-        if kind.is_dir() {
-            sync_tree(&item.path(), syncer)?;
-        } else if kind.is_file() {
-            syncer.sync_file(&item.path())?;
-        }
-    }
-    syncer.sync_dir(dir)?;
     Ok(())
 }
 

@@ -5,23 +5,19 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::io::{self, Cursor, Write};
+use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bzip2::write::BzEncoder;
-use bzip2::Compression;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tar::{Builder, EntryType, Header};
 
 use super::catalog::{Catalog, ModelEntry};
 use super::download::{DiskSpace, HttpBody, HttpSource, Syncer};
 use super::engine::{LinkConnector, SidecarLink};
-use super::manifest::{RuntimeSpec, RuntimeTarget};
 use super::process::{Child, ProcessInspector, SpawnSpec, Spawner};
 use super::service::{Clock, Killer, ServiceConfig, Services, SttService};
 use super::{SttError, SttPaths, SttResult};
@@ -492,13 +488,12 @@ impl Syncer for FakeSyncer {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Catalog and runtime fixtures.
+// Catalog fixtures.
 // ---------------------------------------------------------------------------------------------
 
 pub const MODEL_ID: &str = "test-model";
 pub const WHISPER_ID: &str = "whisper-test";
 const REVISION: &str = "2bda32ec70b097a55adaa07d9a7173915b43cc78";
-const ARCHIVE_ROOT: &str = "sherpa-test";
 
 pub fn sha_hex(data: &[u8]) -> String {
     use std::fmt::Write as _;
@@ -516,60 +511,23 @@ pub fn pattern(len: usize, seed: u8) -> Vec<u8> {
         .collect()
 }
 
-fn raw_header(path: &str, kind: EntryType, size: u64, mode: u32) -> Header {
-    let mut header = Header::new_gnu();
-    header.as_old_mut().name[..path.len()].copy_from_slice(path.as_bytes());
-    header.set_entry_type(kind);
-    header.set_size(size);
-    header.set_mode(mode);
-    header.set_cksum();
-    header
-}
-
-fn runtime_archive() -> Vec<u8> {
-    let mut builder = Builder::new(Vec::new());
-    for dir in [
-        ARCHIVE_ROOT.to_string(),
-        format!("{ARCHIVE_ROOT}/bin"),
-        format!("{ARCHIVE_ROOT}/lib"),
-    ] {
-        let header = raw_header(&dir, EntryType::Directory, 0, 0o755);
-        builder.append(&header, io::empty()).expect("append dir");
-    }
-    for (path, data) in [
-        (format!("{ARCHIVE_ROOT}/bin/server"), &b"#!/bin/true\n"[..]),
-        (format!("{ARCHIVE_ROOT}/lib/libx.so"), &b"lib"[..]),
-    ] {
-        let header = raw_header(&path, EntryType::Regular, data.len() as u64, 0o644);
-        builder.append(&header, data).expect("append file");
-    }
-    let tar = builder.into_inner().expect("finish tar");
-    let mut encoder = BzEncoder::new(Vec::new(), Compression::fast());
-    encoder.write_all(&tar).expect("compress");
-    encoder.finish().expect("finish bz2")
-}
-
-fn leak(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
-}
-
-/// A tiny model that the nemo engine accepts, a model whose adapter is not implemented, and a
-/// runtime archive whose digest matches the spec.
+/// A tiny model that the nemo engine accepts, and a model whose adapter is not implemented.
 pub struct Fixture {
     pub entry: ModelEntry,
     pub whisper: ModelEntry,
     pub contents: Vec<(String, Vec<u8>)>,
-    pub runtime: RuntimeSpec,
-    pub archive: Vec<u8>,
 }
 
 impl Fixture {
     pub fn new() -> Self {
         let contents = vec![
-            ("encoder.int8.onnx".to_string(), pattern(3_000, 1)),
-            ("decoder.int8.onnx".to_string(), pattern(2_000, 2)),
-            ("joiner.int8.onnx".to_string(), pattern(1_000, 3)),
-            ("tokens.txt".to_string(), pattern(100, 4)),
+            ("encoder-model.int8.onnx".to_string(), pattern(3_000, 1)),
+            (
+                "decoder_joint-model.int8.onnx".to_string(),
+                pattern(2_000, 2),
+            ),
+            ("nemo128.onnx".to_string(), pattern(1_000, 3)),
+            ("vocab.txt".to_string(), pattern(100, 4)),
         ];
         let files: Vec<_> = contents
             .iter()
@@ -593,30 +551,17 @@ impl Fixture {
         let whisper_data = pattern(500, 9);
         let whisper = entry(
             WHISPER_ID,
-            "sherpa_whisper",
+            "transcribe_rs_moonshine",
             vec![json!({
                 "file": "model.onnx",
                 "bytes": whisper_data.len(),
                 "sha256": sha_hex(&whisper_data),
             })],
         );
-        let archive = runtime_archive();
-        let runtime = RuntimeSpec {
-            version: "vtest",
-            target: RuntimeTarget::LinuxX64,
-            archive_name: "sherpa-test.tar.bz2",
-            url: "https://example.test/sherpa-test.tar.bz2",
-            bytes: archive.len() as u64,
-            sha256: leak(sha_hex(&archive)),
-            archive_root: ARCHIVE_ROOT,
-            binary_relative: "bin/server",
-        };
         Self {
-            entry: entry(MODEL_ID, "sherpa_nemo_transducer", files),
+            entry: entry(MODEL_ID, "transcribe_rs_parakeet", files),
             whisper,
             contents,
-            runtime,
-            archive,
         }
     }
 
@@ -633,24 +578,15 @@ pub type PrepareHook = Box<dyn FnOnce(&SttPaths, &Fixture)>;
 
 pub type DropHook = Box<dyn Fn(&super::wire::GateOutcome) + Send + Sync>;
 
+#[derive(Default)]
 pub struct Options {
-    pub runtime: bool,
+    /// Replaces the adapter of the fixture's main model.
+    pub catalog_adapter: Option<&'static str>,
     pub drop_hook: Option<DropHook>,
     /// Runs before the service is built, to leave a state on disk for its constructor to find.
     pub prepare: Option<PrepareHook>,
     /// Replaces the syncer that never fails.
     pub syncer: Option<Arc<dyn Syncer>>,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            runtime: true,
-            drop_hook: None,
-            prepare: None,
-            syncer: None,
-        }
-    }
 }
 
 /// Short fake-time limits, so a timeout costs microseconds.
@@ -661,6 +597,7 @@ pub fn test_config() -> ServiceConfig {
         decode_timeout: Duration::from_secs(2),
         idle_after: Duration::from_secs(10 * 60),
         threads: 2,
+        worker_program: PathBuf::from("/app/desktop-tauri"),
     }
 }
 
@@ -683,10 +620,9 @@ impl Harness {
         Self::with(Options::default())
     }
 
-    /// The runtime and the model are on disk.
+    /// The model is on disk.
     pub fn installed() -> Self {
         let harness = Self::new();
-        harness.put_runtime();
         harness.put_model();
         harness
     }
@@ -694,7 +630,10 @@ impl Harness {
     pub fn with(options: Options) -> Self {
         let dir = TempDir::new();
         let paths = SttPaths::new(dir.path().join("data"));
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
+        if let Some(name) = options.catalog_adapter {
+            fixture.entry.adapter = serde_json::from_value(json!(name)).expect("adapter name");
+        }
         if let Some(prepare) = options.prepare {
             prepare(&paths, &fixture);
         }
@@ -722,7 +661,6 @@ impl Harness {
             paths.clone(),
             fixture.catalog(),
             vec!["problem entry: bad".to_string()],
-            options.runtime.then_some(fixture.runtime),
             services,
             test_config(),
         );
@@ -743,16 +681,6 @@ impl Harness {
         }
     }
 
-    pub fn runtime_dir(&self) -> PathBuf {
-        self.paths.runtime_dir(self.fixture.runtime.version)
-    }
-
-    pub fn put_runtime(&self) {
-        let binary = self.fixture.runtime.binary_path(&self.runtime_dir());
-        fs::create_dir_all(binary.parent().expect("binary parent")).expect("create bin");
-        fs::write(&binary, b"#!/bin/true\n").expect("write binary");
-    }
-
     pub fn put_model(&self) {
         let dir = self.paths.model_dir(MODEL_ID).expect("model dir");
         fs::create_dir_all(&dir).expect("create model dir");
@@ -761,10 +689,8 @@ impl Harness {
         }
     }
 
-    /// Makes the downloads of the fixture's runtime and model succeed.
+    /// Makes the downloads of the fixture's model succeed.
     pub fn serve_downloads(&self) {
-        self.source
-            .serve(self.fixture.runtime.url, self.fixture.archive.clone());
         for (name, data) in &self.fixture.contents {
             let file = self
                 .fixture

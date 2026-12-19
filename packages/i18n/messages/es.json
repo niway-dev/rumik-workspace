@@ -443,7 +443,6 @@
     "install": "Instalar",
     "resume": "Reanudar descarga",
     "cancel": "Cancelar",
-    "phaseRuntime": "Descargando el motor de voz",
     "phaseModel": "Descargando el modelo de voz",
     "progress": "{phase}: {done} de {total}",
     "progressUnknown": "{phase}",

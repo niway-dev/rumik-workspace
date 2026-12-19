@@ -1,4 +1,4 @@
-//! What differs between speech models (their server arguments and files) and the one loopback
+//! What differs between speech models (their worker arguments and files) and the one loopback
 //! websocket link every model is reached through.
 //!
 //! [`SttEngine`] describes one model family: how to start its sidecar, which files it needs, and how
@@ -13,8 +13,7 @@
 //! - **Any address but `127.0.0.1`.** [`WsConnector`] builds its address from `Ipv4Addr::LOCALHOST`
 //!   and a port, never from a hostname, so name resolution can not send audio anywhere else. Port 0
 //!   is refused: it means "any port" to `bind`, and to `connect` it would hide a lost port number.
-//!   This constrains the client only: the upstream sherpa-onnx server listens on every IPv4 interface and
-//!   has no bind option (see docs/features/desktop-tauri.md, "open risk").
+//!   This constrains the client only.
 //! - **A wait without a limit.** Connecting, the handshake, sending and reading each carry a timeout;
 //!   a stuck sidecar becomes an error the service can recover from instead of a frozen recording.
 //! - **Reusing a link after a failure.** A timeout can leave half a message on the wire, so a link
@@ -57,45 +56,43 @@ pub trait SttEngine: Send + Sync {
     fn confidence_gate(&self, decoded: &Decoded) -> GateOutcome;
 }
 
-/// NVIDIA NeMo transducer models (Parakeet) served by `sherpa-onnx-offline-websocket-server`.
-pub struct SherpaNemoTransducer;
+/// NVIDIA Parakeet TDT models, run by `transcribe-rs` inside the app's own worker process.
+pub struct ParakeetTdt;
 
-const NEMO_REQUIRED_FILES: &[&str] = &[
-    "encoder.int8.onnx",
-    "decoder.int8.onnx",
-    "joiner.int8.onnx",
-    "tokens.txt",
+/// The files the Parakeet int8 loader reads. A legacy sherpa-onnx directory (`encoder.int8.onnx`,
+/// `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`) holds none of them, so it reads as not
+/// installed and a reinstall replaces it.
+const PARAKEET_REQUIRED_FILES: &[&str] = &[
+    "encoder-model.int8.onnx",
+    "decoder_joint-model.int8.onnx",
+    "nemo128.onnx",
+    "vocab.txt",
 ];
 
-impl SttEngine for SherpaNemoTransducer {
+impl SttEngine for ParakeetTdt {
     fn adapter(&self) -> Adapter {
-        Adapter::SherpaNemoTransducer
+        Adapter::TranscribeRsParakeet
     }
 
     fn sample_rate(&self) -> u32 {
         wire::SAMPLE_RATE
     }
 
+    // The worker entry point does not exist yet: the app answers `--stt-worker` with an error
+    // exit until the stdio worker lands, so a start fails instead of launching the whole app.
     fn server_args(&self, model_dir: &Path, port: u16, threads: u32) -> Vec<OsString> {
-        let flag = |name: &str, file: &str| {
-            let mut arg = OsString::from(format!("--{name}="));
-            arg.push(model_dir.join(file));
-            arg
-        };
+        let mut model_arg = OsString::from("--model-dir=");
+        model_arg.push(model_dir);
         vec![
+            OsString::from("--stt-worker"),
             OsString::from(format!("--port={port}")),
-            // A server with zero workers would accept connections and never answer.
             OsString::from(format!("--num-work-threads={}", threads.max(1))),
-            flag("tokens", "tokens.txt"),
-            flag("encoder", "encoder.int8.onnx"),
-            flag("decoder", "decoder.int8.onnx"),
-            flag("joiner", "joiner.int8.onnx"),
-            OsString::from("--model-type=nemo_transducer"),
+            model_arg,
         ]
     }
 
     fn required_files(&self) -> &'static [&'static str] {
-        NEMO_REQUIRED_FILES
+        PARAKEET_REQUIRED_FILES
     }
 
     fn readiness_frame(&self) -> Vec<u8> {
@@ -118,8 +115,10 @@ impl SttEngine for SherpaNemoTransducer {
 /// The engine for `adapter`, or `None` when the app cannot run that adapter yet.
 pub fn engine_for(adapter: Adapter) -> Option<Box<dyn SttEngine>> {
     match adapter {
-        Adapter::SherpaNemoTransducer => Some(Box::new(SherpaNemoTransducer)),
-        Adapter::SherpaWhisper | Adapter::SherpaSenseVoice | Adapter::SherpaMoonshine => None,
+        Adapter::TranscribeRsParakeet if adapter.is_implemented() => Some(Box::new(ParakeetTdt)),
+        Adapter::TranscribeRsParakeet
+        | Adapter::TranscribeRsSenseVoice
+        | Adapter::TranscribeRsMoonshine => None,
     }
 }
 

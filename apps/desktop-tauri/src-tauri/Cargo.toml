@@ -33,10 +33,7 @@ url = "2"
 # The replica: a profile's file name is a hash of who it belongs to, and titles are folded for search.
 sha2 = "0.10.9"
 unicode-normalization = "0.1.24"
-# The speech-to-text runtime ships as a tar.bz2; both crates are pure Rust (bzip2 0.6 defaults to libbz2-rs-sys), so CI needs no C toolchain for them.
-tar = "0.4"
-bzip2 = "0.6"
-# Model and runtime downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
+# Model downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 # The BYOK stream drives async reqwest on a current-thread runtime so a cancel drops the connection; tauri already pulls this exact tokio, so only the `rt` and `time` features are named here.
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::*;
 
 const SHA: &str = "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247";
-const REVISION: &str = "2bda32ec70b097a55adaa07d9a7173915b43cc78";
+const REVISION: &str = "12905fe4f1766394867ef901b8ef4673a1f4fe2b";
 
 struct Scratch(PathBuf);
 
@@ -35,7 +35,7 @@ fn user_entry() -> Value {
     json!({
         "id": "my-model",
         "display_name": "My model",
-        "adapter": "sherpa_nemo_transducer",
+        "adapter": "transcribe_rs_parakeet",
         "task": "asr",
         "license": "MIT",
         "languages": ["en", "es"],
@@ -77,8 +77,8 @@ fn bundled_catalog_parses_and_holds_parakeet() {
     let catalog = Catalog::bundled().expect("bundled catalog");
     assert_eq!(catalog.models().len(), 1);
     let model = catalog.get("parakeet-tdt-0.6b-v3-int8").expect("parakeet");
-    assert_eq!(model.adapter, Adapter::SherpaNemoTransducer);
-    assert!(model.adapter.is_implemented());
+    assert_eq!(model.adapter, Adapter::TranscribeRsParakeet);
+    assert_eq!(model.adapter.is_implemented(), crate::stt::ENGINE_COMPILED);
     assert_eq!(model.task, Task::Asr);
     assert_eq!(model.license, "CC-BY-4.0");
     assert_eq!(model.languages.len(), 25);
@@ -86,7 +86,7 @@ fn bundled_catalog_parses_and_holds_parakeet() {
     assert_eq!(model.directory(), "parakeet-tdt-0.6b-v3-int8");
     assert_eq!(
         model.total_bytes(),
-        652_184_281 + 11_845_275 + 6_355_277 + 93_939
+        636_386_400 + 30_045_854 + 138_778 + 93_939
     );
     assert_eq!(model.source.revision, REVISION);
 }
@@ -98,23 +98,31 @@ fn download_url_is_built_from_repository_revision_and_file() {
     assert_eq!(
         model.file_url(&model.files[3]),
         format!(
-            "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/{REVISION}/tokens.txt"
+            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/{REVISION}/vocab.txt"
         )
     );
 }
 
 #[test]
-fn adapter_names_are_snake_case_and_only_nemo_is_implemented() {
+fn adapter_names_are_snake_case_and_only_parakeet_is_implemented() {
     let parse = |name: &str| serde_json::from_value::<Adapter>(json!(name));
     assert_eq!(
-        parse("sherpa_nemo_transducer").unwrap(),
-        Adapter::SherpaNemoTransducer
+        parse("transcribe_rs_parakeet").unwrap(),
+        Adapter::TranscribeRsParakeet
     );
-    for name in ["sherpa_whisper", "sherpa_sense_voice", "sherpa_moonshine"] {
+    for name in ["transcribe_rs_sense_voice", "transcribe_rs_moonshine"] {
         let adapter = parse(name).expect("parses");
         assert!(!adapter.is_implemented(), "{name} must be unavailable");
     }
-    assert!(parse("sherpa_unknown").is_err());
+    for name in [
+        "sherpa_nemo_transducer",
+        "sherpa_whisper",
+        "sherpa_sense_voice",
+        "sherpa_moonshine",
+        "sherpa_unknown",
+    ] {
+        assert!(parse(name).is_err(), "{name} must not parse");
+    }
 }
 
 #[test]
@@ -128,11 +136,27 @@ fn a_valid_user_entry_is_added_after_the_bundled_ones() {
 #[test]
 fn an_unimplemented_adapter_is_accepted_by_the_parser() {
     let mut entry = user_entry();
-    entry["adapter"] = json!("sherpa_whisper");
+    entry["adapter"] = json!("transcribe_rs_moonshine");
     let load = Scratch::new().load(&catalog_text(vec![entry]));
     assert!(load.problems.is_empty(), "{:?}", load.problems);
     let model = load.catalog.get("my-model").expect("added");
     assert!(!model.adapter.is_implemented());
+}
+
+#[test]
+fn a_user_entry_naming_a_retired_sherpa_adapter_is_a_reported_problem() {
+    for name in ["sherpa_nemo_transducer", "sherpa_whisper"] {
+        let mut entry = user_entry();
+        entry["adapter"] = json!(name);
+        let load = Scratch::new().load(&catalog_text(vec![entry]));
+        assert_eq!(load.problems.len(), 1, "{:?}", load.problems);
+        assert!(load.catalog.get("my-model").is_none());
+        assert_eq!(
+            load.catalog.models().len(),
+            1,
+            "only the bundled model stays"
+        );
+    }
 }
 
 #[test]

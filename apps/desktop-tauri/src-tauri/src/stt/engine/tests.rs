@@ -12,18 +12,14 @@ const LIMIT: Duration = Duration::from_secs(5);
 // ---- engine ----
 
 #[test]
-fn nemo_args_are_exact() {
+fn parakeet_args_are_exact() {
     let model = Path::new("models").join("parakeet");
-    let args = SherpaNemoTransducer.server_args(&model, 41234, DEFAULT_THREADS);
-    let join = |file: &str| model.join(file).display().to_string();
+    let args = ParakeetTdt.server_args(&model, 41234, DEFAULT_THREADS);
     let expected: Vec<String> = vec![
+        "--stt-worker".into(),
         "--port=41234".into(),
         "--num-work-threads=4".into(),
-        format!("--tokens={}", join("tokens.txt")),
-        format!("--encoder={}", join("encoder.int8.onnx")),
-        format!("--decoder={}", join("decoder.int8.onnx")),
-        format!("--joiner={}", join("joiner.int8.onnx")),
-        "--model-type=nemo_transducer".into(),
+        format!("--model-dir={}", model.display()),
     ];
     let actual: Vec<String> = args
         .iter()
@@ -34,27 +30,27 @@ fn nemo_args_are_exact() {
 
 #[test]
 fn zero_threads_is_raised_to_one() {
-    let args = SherpaNemoTransducer.server_args(Path::new("m"), 1, 0);
-    assert_eq!(args[1], OsString::from("--num-work-threads=1"));
+    let args = ParakeetTdt.server_args(Path::new("m"), 1, 0);
+    assert_eq!(args[2], OsString::from("--num-work-threads=1"));
 }
 
 #[test]
 fn required_files_exist_in_the_bundled_catalog_entry() {
-    let engine = SherpaNemoTransducer;
+    let engine = ParakeetTdt;
     assert_eq!(
         engine.required_files(),
         [
-            "encoder.int8.onnx",
-            "decoder.int8.onnx",
-            "joiner.int8.onnx",
-            "tokens.txt"
+            "encoder-model.int8.onnx",
+            "decoder_joint-model.int8.onnx",
+            "nemo128.onnx",
+            "vocab.txt"
         ]
     );
     let catalog = Catalog::bundled().unwrap();
     let entry = catalog
         .models()
         .iter()
-        .find(|m| m.adapter == Adapter::SherpaNemoTransducer)
+        .find(|m| m.adapter == Adapter::TranscribeRsParakeet)
         .expect("the bundled catalog has a Parakeet entry");
     for required in engine.required_files() {
         assert!(
@@ -67,10 +63,9 @@ fn required_files_exist_in_the_bundled_catalog_entry() {
 #[test]
 fn engine_for_exists_only_for_implemented_adapters() {
     for adapter in [
-        Adapter::SherpaNemoTransducer,
-        Adapter::SherpaWhisper,
-        Adapter::SherpaSenseVoice,
-        Adapter::SherpaMoonshine,
+        Adapter::TranscribeRsParakeet,
+        Adapter::TranscribeRsSenseVoice,
+        Adapter::TranscribeRsMoonshine,
     ] {
         let engine = engine_for(adapter);
         assert_eq!(engine.is_some(), adapter.is_implemented(), "{adapter:?}");
@@ -78,14 +73,13 @@ fn engine_for_exists_only_for_implemented_adapters() {
             assert_eq!(engine.adapter(), adapter);
         }
     }
-    assert!(engine_for(Adapter::SherpaWhisper).is_none());
-    assert!(engine_for(Adapter::SherpaSenseVoice).is_none());
-    assert!(engine_for(Adapter::SherpaMoonshine).is_none());
+    assert!(engine_for(Adapter::TranscribeRsSenseVoice).is_none());
+    assert!(engine_for(Adapter::TranscribeRsMoonshine).is_none());
 }
 
 #[test]
 fn engine_delegates_to_the_wire_module() {
-    let engine = SherpaNemoTransducer;
+    let engine = ParakeetTdt;
     assert_eq!(engine.sample_rate(), 16_000);
     assert_eq!(engine.readiness_frame(), wire::silence_probe_frame());
     assert_eq!(

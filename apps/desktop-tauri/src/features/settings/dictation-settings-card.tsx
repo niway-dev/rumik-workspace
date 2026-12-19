@@ -181,7 +181,7 @@ export function DictationSettingsCard({
   const progress =
     run !== null && isRunning(run)
       ? {
-          phase: run.phase === "runtime" ? t("phaseRuntime") : t("phaseModel"),
+          phase: t("phaseModel"),
           done: run.doneBytes,
           total: run.totalBytes,
         }

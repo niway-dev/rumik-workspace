@@ -1,5 +1,4 @@
-//! The local speech-to-text service: one state machine over the runtime, the model and the sidecar
-//! process, shared by the Tauri commands, the idle monitor and (in Layer 4) the dictation code.
+//! The local speech-to-text service: one state machine over the model and the sidecar process, shared by the Tauri commands, the idle monitor and (in Layer 4) the dictation code.
 //!
 //! What it owns:
 //!
@@ -7,8 +6,8 @@
 //!   reads the disk by file size only (no hashing) and asks the child whether it is alive, so
 //!   `ready` is never reported for a process that no longer runs: a dead child becomes
 //!   `failed { message: "exited with <code>: <stderr tail>" }`.
-//! - **Install.** [`SttService::install`] downloads the runtime (when missing) and then the model
-//!   on one worker thread, publishing progress into the status. [`SttService::cancel_install`]
+//! - **Install.** [`SttService::install`] downloads the model files on one worker thread,
+//!   publishing progress into the status. [`SttService::cancel_install`]
 //!   stops it between chunks.
 //! - **Start, decode, stop.** [`SttService::start`] launches the sidecar and waits until it
 //!   answers a real decode, [`SttService::transcribe`] sends one utterance, and an idle monitor
@@ -37,7 +36,6 @@
 //! space, fsync, the clock) is injected as a trait object, so the tests run on fakes in
 //! milliseconds.
 
-use std::ffi::OsString;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -50,13 +48,12 @@ use specta::Type;
 
 use super::catalog::{Catalog, ModelEntry};
 use super::download::{
-    download_model, download_runtime, recover_interrupted_swap, CancelToken, Deps, DiskSpace,
-    FsSyncer, HttpBody, HttpSource, Progress, ReqwestSource, Syncer, SystemDisk,
+    download_model, recover_interrupted_swap, CancelToken, Deps, DiskSpace, FsSyncer, HttpBody,
+    HttpSource, Progress, ReqwestSource, Syncer, SystemDisk,
 };
 use super::engine::{
     self, find_free_port, LinkConnector, SidecarLink, SttEngine, WsConnector, DEFAULT_THREADS,
 };
-use super::manifest::{self, RuntimeSpec, RuntimeTarget};
 use super::process::{
     self, ProcessInspector, SidecarProcess, SpawnSpec, Spawner, SystemInspector, SystemSpawner,
 };
@@ -82,7 +79,7 @@ pub struct ModelStatus {
     pub bytes: f64,
     /// Every file is on disk with the catalog size (no hashing on a status call).
     pub installed: bool,
-    /// The app has an engine for this model's adapter; when false it can be listed, never run.
+    /// This build has an engine for the model's adapter; when false it can be listed, never run.
     pub supported: bool,
 }
 
@@ -90,9 +87,9 @@ pub struct ModelStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum EngineState {
-    /// This platform has no runtime, or no catalog model has an engine.
+    /// This build compiled no engine, or no catalog model has an engine.
     Unsupported,
-    /// The runtime or every runnable model is missing.
+    /// Every runnable model is missing.
     NotInstalled,
     /// Installed and not running (never started, stopped, or shut down after being idle).
     Stopped,
@@ -104,19 +101,11 @@ pub enum EngineState {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum InstallPhase {
-    Runtime,
-    Model,
-}
-
 /// The latest (or last) install. While it runs `error` is `None` and `cancelled` is false; a
 /// finished install that succeeded leaves no status at all (the model reads `installed`).
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallStatus {
-    pub phase: InstallPhase,
     pub file: String,
     pub done_bytes: f64,
     pub total_bytes: f64,
@@ -128,7 +117,6 @@ pub struct InstallStatus {
 #[serde(rename_all = "camelCase")]
 pub struct SttStatus {
     pub supported: bool,
-    pub runtime_installed: bool,
     pub models: Vec<ModelStatus>,
     pub engine: EngineState,
     pub install: Option<InstallStatus>,
@@ -180,7 +168,7 @@ pub struct Services {
 }
 
 /// The timings of the service; tests shrink them to milliseconds.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ServiceConfig {
     /// How long a start waits for the sidecar to answer a decode.
     pub readiness_timeout: Duration,
@@ -192,6 +180,9 @@ pub struct ServiceConfig {
     pub idle_after: Duration,
     /// Worker threads handed to the sidecar.
     pub threads: u32,
+    /// The program the sidecar runs: the app's own executable in a real run. Tests point it at a
+    /// path a fake spawner never executes.
+    pub worker_program: PathBuf,
 }
 
 impl Default for ServiceConfig {
@@ -202,6 +193,7 @@ impl Default for ServiceConfig {
             decode_timeout: Duration::from_secs(30),
             idle_after: Duration::from_secs(10 * 60),
             threads: DEFAULT_THREADS,
+            worker_program: PathBuf::new(),
         }
     }
 }
@@ -268,8 +260,6 @@ pub struct SttService {
     paths: SttPaths,
     catalog: Catalog,
     problems: Vec<String>,
-    /// `None` on a platform the sherpa-onnx release has no build for.
-    runtime: Option<RuntimeSpec>,
     services: Services,
     config: ServiceConfig,
     core: Mutex<Core>,
@@ -286,12 +276,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Finishes or undoes a directory swap that the app died in the middle of, for every catalog
-/// model and the runtime. Cheap renames only. A failure is returned as a problem line, never
+/// model. Cheap renames only. A failure is returned as a problem line, never
 /// raised: a broken restore must not stop the app from starting.
 fn recover_interrupted_installs(
     paths: &SttPaths,
     catalog: &Catalog,
-    runtime: Option<&RuntimeSpec>,
     syncer: &dyn Syncer,
 ) -> Vec<String> {
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
@@ -300,9 +289,6 @@ fn recover_interrupted_installs(
             Ok(dir) => dirs.push((format!("model {}", entry.id), dir)),
             Err(error) => eprintln!("[stt] no directory for model {:?}: {error}", entry.id),
         }
-    }
-    if let Some(spec) = runtime {
-        dirs.push(("runtime".to_string(), paths.runtime_dir(spec.version)));
     }
     let mut problems = Vec::new();
     for (what, dir) in dirs {
@@ -322,14 +308,12 @@ impl SttService {
         paths: SttPaths,
         catalog: Catalog,
         mut problems: Vec<String>,
-        runtime: Option<RuntimeSpec>,
         services: Services,
         config: ServiceConfig,
     ) -> Self {
         problems.extend(recover_interrupted_installs(
             &paths,
             &catalog,
-            runtime.as_ref(),
             &*services.syncer,
         ));
         let now = services.clock.now();
@@ -337,7 +321,6 @@ impl SttService {
             paths,
             catalog,
             problems,
-            runtime,
             services,
             config,
             core: Mutex::new(Core {
@@ -385,17 +368,12 @@ impl SttService {
             clock: Arc::new(SystemClock),
             killer: Arc::new(process::kill_process_tree),
         };
-        let runtime = RuntimeTarget::current()
-            .map(manifest::runtime_spec)
-            .copied();
-        Self::new(
-            paths,
-            catalog,
-            problems,
-            runtime,
-            services,
-            ServiceConfig::default(),
-        )
+        let config = ServiceConfig {
+            worker_program: std::env::current_exe()
+                .unwrap_or_else(|_| PathBuf::from("desktop-tauri")),
+            ..ServiceConfig::default()
+        };
+        Self::new(paths, catalog, problems, services, config)
     }
 
     /// Replaces what a dropped segment is reported to (tests assert on it).
@@ -410,26 +388,13 @@ impl SttService {
 
     // ----- status ---------------------------------------------------------------------------
 
-    /// Whether this platform and this catalog can run speech-to-text at all.
+    /// Whether this build and this catalog can run speech-to-text at all: some catalog model has
+    /// an adapter the build compiled an engine for.
     fn supported(&self) -> bool {
-        self.runtime.is_some()
-            && self
-                .catalog
-                .models()
-                .iter()
-                .any(|m| m.adapter.is_implemented())
-    }
-
-    fn runtime_dir(&self) -> Option<PathBuf> {
-        self.runtime
-            .map(|spec| self.paths.runtime_dir(spec.version))
-    }
-
-    fn runtime_installed(&self) -> bool {
-        match (self.runtime, self.runtime_dir()) {
-            (Some(spec), Some(dir)) => spec.binary_path(&dir).is_file(),
-            _ => false,
-        }
+        self.catalog
+            .models()
+            .iter()
+            .any(|m| m.adapter.is_implemented())
     }
 
     /// Every file of `entry` is a regular file of the catalog size. Sizes only: hashing 650 MB
@@ -445,18 +410,32 @@ impl SttService {
         })
     }
 
-    /// The runtime and every file of `model_id` are on disk, and the app has an engine for it.
+    /// Every file of `model_id` is on disk, and the build has an engine for it.
     pub fn model_ready(&self, model_id: &str) -> bool {
-        self.runtime_installed()
-            && self
-                .catalog
-                .get(model_id)
-                .is_some_and(|entry| entry.adapter.is_implemented() && self.model_installed(entry))
+        self.catalog.get(model_id).is_some_and(|entry| {
+            entry.adapter.is_implemented()
+                && self.model_installed(entry)
+                && self.required_files_present(entry)
+        })
+    }
+
+    /// The files the engine reads are in the model directory. A catalog entry can name an adapter
+    /// whose engine reads names the entry does not list; such a model never counts as ready.
+    fn required_files_present(&self, entry: &ModelEntry) -> bool {
+        let Some(engine) = engine::engine_for(entry.adapter) else {
+            return false;
+        };
+        let Ok(dir) = self.paths.model_dir(&entry.id) else {
+            return false;
+        };
+        engine
+            .required_files()
+            .iter()
+            .all(|name| dir.join(name).is_file())
     }
 
     pub fn status(&self) -> SttStatus {
         let supported = self.supported();
-        let runtime_installed = self.runtime_installed();
         let models: Vec<ModelStatus> = self
             .catalog
             .models()
@@ -471,10 +450,9 @@ impl SttService {
                 supported: entry.adapter.is_implemented(),
             })
             .collect();
-        let runnable_installed = runtime_installed
-            && models
-                .iter()
-                .any(|model| model.installed && model.supported);
+        let runnable_installed = models
+            .iter()
+            .any(|model| model.installed && model.supported);
 
         let engine = if !supported {
             EngineState::Unsupported
@@ -493,7 +471,6 @@ impl SttService {
         };
         SttStatus {
             supported,
-            runtime_installed,
             models,
             engine,
             install: lock(&self.install).status.clone(),
@@ -605,13 +582,12 @@ impl SttService {
 
     // ----- install --------------------------------------------------------------------------
 
-    /// Starts downloading the runtime (when missing) and the model on a worker thread and
-    /// returns at once; progress shows in [`Self::status`]. This is the only call that can reach
+    /// Starts downloading the model on a worker thread and returns at once; progress shows in [`Self::status`]. This is the only call that can reach
     /// the network, and only the user's opt-in reaches it.
     pub fn install(self: &Arc<Self>, model_id: &str) -> Result<(), String> {
-        let spec = self
-            .runtime
-            .ok_or("local speech-to-text is not supported on this platform")?;
+        if !super::ENGINE_COMPILED {
+            return Err("local speech-to-text is not supported on this platform".into());
+        }
         let entry = self
             .catalog
             .get(model_id)
@@ -626,7 +602,7 @@ impl SttService {
         self.paths
             .model_dir(&entry.id)
             .map_err(|error| error.to_string())?;
-        if self.runtime_installed() && self.model_installed(&entry) {
+        if self.model_installed(&entry) {
             let mut slot = lock(&self.install);
             if !slot.running {
                 // A failed or cancelled earlier attempt must not outlive the files that appeared.
@@ -643,11 +619,6 @@ impl SttService {
             slot.running = true;
             slot.cancel = CancelToken::new();
             slot.status = Some(InstallStatus {
-                phase: if self.runtime_installed() {
-                    InstallPhase::Model
-                } else {
-                    InstallPhase::Runtime
-                },
                 file: String::new(),
                 done_bytes: 0.0,
                 total_bytes: 0.0,
@@ -659,7 +630,7 @@ impl SttService {
         let service = Arc::clone(self);
         let spawned = thread::Builder::new()
             .name("stt-install".into())
-            .spawn(move || service.run_install(&entry, &spec, &cancel));
+            .spawn(move || service.run_install(&entry, &cancel));
         if let Err(error) = spawned {
             let mut slot = lock(&self.install);
             slot.running = false;
@@ -678,8 +649,8 @@ impl SttService {
     }
 
     /// The body of the install thread; also called directly by tests.
-    fn run_install(&self, entry: &ModelEntry, spec: &RuntimeSpec, cancel: &CancelToken) {
-        let outcome = catch_unwind(AssertUnwindSafe(|| self.install_steps(entry, spec, cancel)));
+    fn run_install(&self, entry: &ModelEntry, cancel: &CancelToken) {
+        let outcome = catch_unwind(AssertUnwindSafe(|| self.install_steps(entry, cancel)));
         let mut slot = lock(&self.install);
         slot.running = false;
         match outcome {
@@ -687,7 +658,6 @@ impl SttService {
             Ok(Err(error)) => {
                 let cancelled = matches!(error, SttError::Cancelled);
                 let mut status = slot.status.take().unwrap_or(InstallStatus {
-                    phase: InstallPhase::Runtime,
                     file: String::new(),
                     done_bytes: 0.0,
                     total_bytes: 0.0,
@@ -706,48 +676,32 @@ impl SttService {
         }
     }
 
-    fn install_steps(
-        &self,
-        entry: &ModelEntry,
-        spec: &RuntimeSpec,
-        cancel: &CancelToken,
-    ) -> SttResult<()> {
+    fn install_steps(&self, entry: &ModelEntry, cancel: &CancelToken) -> SttResult<()> {
         let deps = Deps {
             source: &*self.services.source,
             disk: &*self.services.disk,
             syncer: &*self.services.syncer,
         };
-        let publish = |phase: InstallPhase, progress: &Progress| {
+        let publish = |progress: &Progress| {
             if let Some(status) = lock(&self.install).status.as_mut() {
-                status.phase = phase;
                 status.file = progress.file.clone();
                 status.done_bytes = progress.done_bytes as f64;
                 status.total_bytes = progress.total_bytes as f64;
             }
         };
 
-        for problem in recover_interrupted_installs(
-            &self.paths,
-            &self.catalog,
-            Some(spec),
-            &*self.services.syncer,
-        ) {
+        for problem in
+            recover_interrupted_installs(&self.paths, &self.catalog, &*self.services.syncer)
+        {
             eprintln!("[stt] {problem}");
         }
 
-        let runtime_dir = self.paths.runtime_dir(spec.version);
-        if !spec.binary_path(&runtime_dir).is_file() {
-            let work_dir = self.paths.root.join("runtimes").join("downloads");
-            download_runtime(spec, &runtime_dir, &work_dir, &deps, cancel, &mut |p| {
-                publish(InstallPhase::Runtime, p)
-            })?;
-        }
         if cancel.is_cancelled() {
             return Err(SttError::Cancelled);
         }
         if !self.model_installed(entry) {
             download_model(entry, &self.paths.models_root(), &deps, cancel, &mut |p| {
-                publish(InstallPhase::Model, p)
+                publish(p)
             })?;
         }
         Ok(())
@@ -784,15 +738,7 @@ impl SttService {
         if self.is_serving(model_id) {
             return Ok(());
         }
-        let spec = self
-            .runtime
-            .ok_or("local speech-to-text is not supported on this platform")?;
         let (entry, engine) = self.engine_for(model_id)?;
-        let runtime_dir = self.paths.runtime_dir(spec.version);
-        let binary = spec.binary_path(&runtime_dir);
-        if !binary.is_file() {
-            return Err("the speech-to-text runtime is not installed".into());
-        }
         let model_dir = self
             .paths
             .model_dir(&entry.id)
@@ -812,14 +758,7 @@ impl SttService {
             Self::halt_locked(&mut core, Phase::Starting);
             core.generation
         };
-        match self.launch(
-            &*engine,
-            &entry.id,
-            &binary,
-            &runtime_dir,
-            &model_dir,
-            generation,
-        ) {
+        match self.launch(&*engine, &entry.id, &model_dir, generation) {
             Ok(running) => {
                 let mut core = self.core();
                 if core.generation != generation {
@@ -845,18 +784,15 @@ impl SttService {
         &self,
         engine: &dyn SttEngine,
         model_id: &str,
-        binary: &Path,
-        runtime_dir: &Path,
         model_dir: &Path,
         generation: u64,
     ) -> Result<Running, String> {
         let port = find_free_port().map_err(|error| format!("no free local port: {error}"))?;
-        let (var, value) = manifest::library_env(runtime_dir);
         let spec = SpawnSpec {
-            binary: binary.to_path_buf(),
+            binary: self.config.worker_program.clone(),
             args: engine.server_args(model_dir, port, self.config.threads),
-            env: vec![(OsString::from(var), value)],
-            cwd: runtime_dir.to_path_buf(),
+            env: Vec::new(),
+            cwd: model_dir.to_path_buf(),
         };
         let process = SidecarProcess::launch(
             &*self.services.spawner,

@@ -58,7 +58,6 @@ fn building_the_service_and_asking_for_its_status_touches_nothing() {
     assert!(!harness.paths.root.exists(), "nothing written to disk");
 
     assert!(first.supported);
-    assert!(!first.runtime_installed);
     assert_eq!(first.engine, EngineState::NotInstalled);
     assert_eq!(first.install, None);
     assert_eq!(first.catalog_problems, vec!["problem entry: bad"]);
@@ -76,15 +75,9 @@ fn old_of(dir: &Path) -> PathBuf {
     dir.with_file_name(name)
 }
 
-/// Leaves the runtime and the model as a crash between the two renames of a swap leaves them:
-/// the installs sit at `<dir>.old` and the final directories are absent.
+/// Leaves the model as a crash between the two renames of a swap leaves it: the install sits at
+/// `<dir>.old` and the final directory is absent.
 fn interrupted_swap(paths: &SttPaths, fixture: &Fixture) {
-    let runtime = paths.runtime_dir(fixture.runtime.version);
-    let binary = fixture.runtime.binary_path(&runtime);
-    fs::create_dir_all(binary.parent().unwrap()).unwrap();
-    fs::write(&binary, b"#!/bin/true\n").unwrap();
-    fs::rename(&runtime, old_of(&runtime)).unwrap();
-
     let model = paths.model_dir(MODEL_ID).unwrap();
     fs::create_dir_all(&model).unwrap();
     for (name, data) in &fixture.contents {
@@ -102,11 +95,8 @@ fn building_the_service_restores_an_install_left_aside_by_an_interrupted_swap() 
     let model = harness.paths.model_dir(MODEL_ID).unwrap();
     assert!(model.is_dir());
     assert!(!old_of(&model).exists());
-    assert!(harness.runtime_dir().is_dir());
-    assert!(!old_of(&harness.runtime_dir()).exists());
 
     let status = harness.service.status();
-    assert!(status.runtime_installed);
     assert!(status.models[0].installed);
     assert_eq!(status.engine, EngineState::Stopped);
     assert_eq!(status.catalog_problems, vec!["problem entry: bad"]);
@@ -134,7 +124,7 @@ fn a_failed_restore_becomes_a_status_problem_and_never_fails_the_constructor() {
     });
     let problems = harness.service.status().catalog_problems;
     assert_eq!(problems[0], "problem entry: bad");
-    assert_eq!(problems.len(), 3, "the model and the runtime: {problems:?}");
+    assert_eq!(problems.len(), 2, "the model: {problems:?}");
     assert!(
         problems[1..]
             .iter()
@@ -147,26 +137,23 @@ fn a_failed_restore_becomes_a_status_problem_and_never_fails_the_constructor() {
 fn an_install_restores_an_interrupted_swap_before_any_download() {
     let harness = Harness::installed();
     let model = harness.paths.model_dir(MODEL_ID).unwrap();
-    let runtime = harness.runtime_dir();
     fs::rename(&model, old_of(&model)).unwrap();
-    fs::rename(&runtime, old_of(&runtime)).unwrap();
 
-    harness.service.run_install(
-        &harness.fixture.entry,
-        &harness.fixture.runtime,
-        &CancelToken::new(),
-    );
+    harness
+        .service
+        .run_install(&harness.fixture.entry, &CancelToken::new());
 
     assert_eq!(harness.source.opens(), 0, "nothing was downloaded");
     assert!(model.is_dir() && !old_of(&model).exists());
-    assert!(runtime.is_dir() && !old_of(&runtime).exists());
     assert_eq!(harness.service.status().install, None);
 }
 
 #[test]
-fn a_platform_without_a_runtime_is_unsupported_and_refuses_everything() {
+fn a_build_without_an_engine_is_unsupported_and_refuses_everything() {
+    // `ENGINE_COMPILED` is a build constant, so the catalog stands in for it: a catalog whose
+    // only model names an adapter the build cannot run reads exactly like a build with no engine.
     let harness = Harness::with(Options {
-        runtime: false,
+        catalog_adapter: Some("transcribe_rs_sense_voice"),
         ..Options::default()
     });
     let status = harness.service.status();
@@ -176,9 +163,34 @@ fn a_platform_without_a_runtime_is_unsupported_and_refuses_everything() {
         .service
         .install(MODEL_ID)
         .unwrap_err()
-        .contains("not supported"));
+        .contains("cannot be run"));
     assert!(harness.service.start(MODEL_ID).is_err());
     assert_eq!(harness.source.opens(), 0);
+    assert_eq!(harness.spawner.spawns(), 0);
+}
+
+#[test]
+fn a_legacy_sherpa_model_directory_reads_as_not_installed() {
+    let harness = Harness::new();
+    let dir = harness.paths.model_dir(MODEL_ID).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    for name in [
+        "encoder.int8.onnx",
+        "decoder.int8.onnx",
+        "joiner.int8.onnx",
+        "tokens.txt",
+    ] {
+        fs::write(dir.join(name), b"legacy").unwrap();
+    }
+    assert!(!harness.service.model_ready(MODEL_ID));
+    let status = harness.service.status();
+    assert!(!status.models[0].installed);
+    assert_eq!(status.engine, EngineState::NotInstalled);
+    assert!(harness
+        .service
+        .start(MODEL_ID)
+        .unwrap_err()
+        .contains("is not installed"));
     assert_eq!(harness.spawner.spawns(), 0);
 }
 
@@ -186,15 +198,10 @@ fn a_platform_without_a_runtime_is_unsupported_and_refuses_everything() {
 fn installed_files_make_the_engine_stopped_and_a_wrong_size_does_not_count() {
     let harness = Harness::installed();
     let status = harness.service.status();
-    assert!(status.runtime_installed);
     assert!(status.models[0].installed);
     assert_eq!(status.engine, EngineState::Stopped);
 
-    let file = harness
-        .paths
-        .model_dir(MODEL_ID)
-        .unwrap()
-        .join("tokens.txt");
+    let file = harness.paths.model_dir(MODEL_ID).unwrap().join("vocab.txt");
     fs::write(&file, b"short").unwrap();
     let status = harness.service.status();
     assert!(
@@ -233,7 +240,7 @@ fn finished(harness: &Harness) -> bool {
 }
 
 #[test]
-fn install_downloads_the_runtime_then_the_model_and_reports_progress() {
+fn install_downloads_the_model_and_reports_progress() {
     let harness = Harness::new();
     harness.serve_downloads();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -257,7 +264,6 @@ fn install_downloads_the_runtime_then_the_model_and_reports_progress() {
     });
 
     let status = harness.service.status();
-    assert!(status.runtime_installed);
     assert_eq!(status.install, None, "success leaves no install status");
     assert_eq!(status.engine, EngineState::Stopped);
     assert_eq!(
@@ -266,49 +272,19 @@ fn install_downloads_the_runtime_then_the_model_and_reports_progress() {
         "installing never starts anything"
     );
 
-    let urls = harness.source.urls();
-    assert_eq!(
-        urls[0], harness.fixture.runtime.url,
-        "the runtime comes first"
-    );
-    assert_eq!(urls.len(), 5, "runtime archive plus four model files");
+    assert_eq!(harness.source.urls().len(), 4, "the four model files");
 
     let seen = seen.lock().unwrap();
     let during: Vec<&InstallStatus> = seen.iter().flatten().collect();
-    assert_eq!(during.len(), 5);
+    assert_eq!(during.len(), 4);
     assert!(during.iter().all(|s| s.error.is_none() && !s.cancelled));
-    assert_eq!(during[0].phase, InstallPhase::Runtime);
-    let model_steps: Vec<_> = during
-        .iter()
-        .filter(|s| s.phase == InstallPhase::Model)
-        .collect();
+    assert!(during.iter().all(|s| s.total_bytes == 6100.0));
     assert!(
-        !model_steps.is_empty(),
-        "model progress was published: {during:?}"
-    );
-    assert!(model_steps.iter().all(|s| s.total_bytes == 6100.0));
-    assert!(
-        model_steps
+        during
             .iter()
             .any(|s| s.done_bytes > 0.0 && !s.file.is_empty()),
         "{during:?}"
     );
-}
-
-#[test]
-fn install_skips_the_runtime_when_it_is_already_there() {
-    let harness = Harness::new();
-    harness.put_runtime();
-    harness.serve_downloads();
-    harness.service.install(MODEL_ID).expect("install");
-    wait_for("the model", || harness.service.status().models[0].installed);
-    wait_for("the install to end", || {
-        harness.service.status().install.is_none()
-    });
-    assert!(!harness
-        .source
-        .urls()
-        .contains(&harness.fixture.runtime.url.to_string()));
 }
 
 #[test]
@@ -378,7 +354,6 @@ fn cancelling_stops_the_install_and_reports_it_cancelled() {
     let install = harness.service.status().install.expect("a status stays");
     assert!(install.cancelled);
     assert_eq!(install.error, None);
-    assert!(!harness.service.status().runtime_installed);
     assert!(!harness.service.status().models[0].installed);
 
     // The slot is free again: a new install is accepted.
@@ -407,11 +382,8 @@ fn a_failed_download_is_reported_with_its_error() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn start_needs_the_runtime_and_the_model() {
+fn start_needs_the_model() {
     let harness = Harness::new();
-    let error = harness.service.start(MODEL_ID).unwrap_err();
-    assert!(error.contains("runtime is not installed"), "{error}");
-    harness.put_runtime();
     let error = harness.service.start(MODEL_ID).unwrap_err();
     assert!(error.contains("is not installed"), "{error}");
     assert_eq!(harness.spawner.spawns(), 0);
@@ -426,9 +398,11 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
     assert_eq!(engine_of(&harness), EngineState::Ready);
     assert_eq!(harness.spawner.spawns(), 1);
     let spec = harness.spawner.spec(0);
-    let runtime_dir = harness.runtime_dir();
-    assert_eq!(spec.binary, runtime_dir.join("bin/server"));
-    assert_eq!(spec.cwd, runtime_dir);
+    assert_eq!(
+        spec.binary,
+        crate::stt::test_support::test_config().worker_program
+    );
+    assert_eq!(spec.cwd, harness.paths.model_dir(MODEL_ID).unwrap());
     let args: Vec<String> = spec
         .args
         .iter()
@@ -436,13 +410,8 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
         .collect();
     assert!(args.iter().any(|a| a.starts_with("--port=")));
     assert!(args.contains(&"--num-work-threads=2".to_string()));
-    assert!(args.contains(&"--model-type=nemo_transducer".to_string()));
-    assert_eq!(spec.env.len(), 1);
-    let lib = runtime_dir.join("lib");
-    assert!(spec.env[0]
-        .1
-        .to_string_lossy()
-        .starts_with(&*lib.to_string_lossy()));
+    assert_eq!(args[0], "--stt-worker");
+    assert!(spec.env.is_empty(), "the worker needs no library path");
 
     let probe = &harness.script.frames()[0];
     assert_eq!(
@@ -628,7 +597,6 @@ fn installing_an_already_installed_model_clears_a_stale_failure() {
     assert!(harness.service.status().install.unwrap().error.is_some());
 
     // The files appear by other means; the retry has nothing to do and must not keep the banner.
-    harness.put_runtime();
     harness.put_model();
     harness.service.install(MODEL_ID).expect("a no-op install");
     let status = harness.service.status();
@@ -731,7 +699,6 @@ fn a_low_confidence_segment_is_dropped_and_logged() {
         })),
         ..Options::default()
     });
-    harness.put_runtime();
     harness.put_model();
     harness.script.reply(READY_REPLY);
     harness
@@ -774,7 +741,6 @@ fn a_reply_without_log_probs_is_kept() {
         })),
         ..Options::default()
     });
-    harness.put_runtime();
     harness.put_model();
     harness.script.reply(READY_REPLY);
     harness.script.reply(&speech("kept as is", None));
