@@ -103,7 +103,7 @@ export function MembersSettingsPage({
           const link = `${window.location.origin}/invite/${token}`;
           setCreatedInvite({ email: input.email, link });
           toast.success(
-            `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link below.`,
+            `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link on this page.`,
           );
         })
       }
