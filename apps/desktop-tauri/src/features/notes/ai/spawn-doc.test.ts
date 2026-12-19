@@ -3,7 +3,7 @@ import { createDocFromNote, newSpawnIds } from "./spawn-doc";
 
 describe("createDocFromNote", () => {
   it("creates one workspace document with its first body in a single mutation", async () => {
-    const mutation = vi.fn(async () => ({ key: "DOC-7" }));
+    const mutation = vi.fn(async (_ref: unknown, _args: unknown) => ({ key: "DOC-7" }));
     const ids = newSpawnIds();
     const content = { type: "doc", content: [] };
     const result = await createDocFromNote({ mutation } as never, {
