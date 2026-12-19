@@ -319,6 +319,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/teams:loadTeam": "content",
   "model/sprints:loadSprint": "content",
   "model/sprintRollover:runRolloverStep": "content",
+  "model/sprintRollover:closingActorMemberId": "content",
   "model/teams:findTeamMember": "content",
   "model/teams:bumpMember": "content",
   "model/teams:writeTeamMember": "content",

@@ -13,8 +13,10 @@ type Db = GenericDatabaseWriter<DataModel>;
 export type RolloverResult = {
   /** The sprint is closed: every batch ran and `closedAt` is set. */
   done: boolean;
-  /** Where the next batch starts (the `_creationTime` of the last issue read); `null` when `done`. */
+  /** Where the next batch starts (the `_creationTime` of the last issue read); `null` when `done` or when a verifying pass starts over. */
   cursor: number | null;
+  /** The next batch is the closing re-read from the start (see `runRolloverStep`). */
+  verifying: boolean;
   /** Issues this batch moved. */
   moved: number;
 };
@@ -34,20 +36,49 @@ async function resolveTarget(db: Db, sprint: Doc<"sprints">): Promise<Doc<"sprin
 }
 
 /**
+ * Who started the rollover of `sprint`: the member of its "closing started" operation, or
+ * `undefined` for the system. A resumed rollover keeps that actor, so a manual close stays the
+ * member's even when a later batch runs from the watchdog or the cron.
+ */
+export async function closingActorMemberId(
+  db: Db,
+  sprint: Doc<"sprints">,
+): Promise<string | undefined> {
+  const rows = await db
+    .query("operations")
+    .withIndex("by_ws_root", (q) => q.eq("workspaceId", sprint.workspaceId).eq("rootId", sprint.id))
+    .collect();
+  const start = rows.find(
+    (row) =>
+      row.entityKind === "sprint" &&
+      (row.patch as { closingAt?: number } | null)?.closingAt !== undefined,
+  );
+  return start?.actor.kind === "member" ? start.actor.id : undefined;
+}
+
+/**
  * One idempotent batch of closing a sprint, used by the manual close and the scheduled job alike.
  * It runs on the raw database: the caller (a lead, an admin or the system) has been authorized
  * already, and an admin who is not in the team could not write its issues through the guard.
  *
  * - The first call marks the sprint `closing` and fixes where unfinished issues go.
  * - Every call moves up to `ROLLOVER_BATCH_SIZE` unfinished issues of the sprint from `cursor` on.
- * - The call that reads the last issue sets `closedAt`.
+ * - The call that reads the last issue sets `closedAt`. The cursor skips finished and archived
+ *   issues, and a member may reopen one between batches, so a run of several batches ends with a
+ *   `verifying` pass that reads from the start again; only that pass closes.
  *
  * A sprint that is closed or archived changes nothing. A moved issue leaves the sprint's index
  * range, so starting again from the beginning after a failure skips what already moved.
  */
 export async function runRolloverStep(
   db: Db,
-  input: { sprintId: string; actor: Actor; cursor: number | null; operationId?: string },
+  input: {
+    sprintId: string;
+    actor: Actor;
+    cursor: number | null;
+    verifying?: boolean;
+    operationId?: string;
+  },
 ): Promise<RolloverResult> {
   const sprint = await db
     .query("sprints")
@@ -55,7 +86,7 @@ export async function runRolloverStep(
     .first();
   if (sprint === null) throw appError("NOT_FOUND", "Sprint not found");
   if (sprint.closedAt !== undefined || sprint.archivedAt !== undefined) {
-    return { done: true, cursor: null, moved: 0 };
+    return { done: true, cursor: null, verifying: false, moved: 0 };
   }
   const source = input.actor.kind === "system" ? "system" : "app";
   const now = Date.now();
@@ -136,8 +167,12 @@ export async function runRolloverStep(
     moved += 1;
   }
 
+  const verifying = input.verifying ?? false;
   if (batch.length === ROLLOVER_BATCH_SIZE) {
-    return { done: false, cursor: batch[batch.length - 1]!._creationTime, moved };
+    return { done: false, cursor: batch[batch.length - 1]!._creationTime, verifying, moved };
+  }
+  if (input.cursor !== null && !verifying) {
+    return { done: false, cursor: null, verifying: true, moved };
   }
 
   const closedRev = rev + 1;
@@ -153,5 +188,5 @@ export async function runRolloverStep(
     entityId: sprint.id,
     patch: { closedAt: now, updatedAt: now },
   });
-  return { done: true, cursor: null, moved };
+  return { done: true, cursor: null, verifying: false, moved };
 }

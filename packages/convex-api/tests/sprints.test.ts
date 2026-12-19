@@ -1,7 +1,7 @@
 import { newLogicalId } from "@rumik/domain/scope";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
-import { ROLLOVER_BATCH_SIZE } from "../convex/model/sprintRollover";
+import { ROLLOVER_BATCH_SIZE, runRolloverStep } from "../convex/model/sprintRollover";
 import { runAsAgent, seedAgent } from "./agentHelpers";
 import { code, feedSetup } from "./feed";
 
@@ -468,6 +468,79 @@ describe("closeSprint and the rollover", () => {
     expect(moved).toHaveLength(total);
     expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
   });
+
+  /** Copies one issue `count` times into the same sprint, so a sprint spans several batches. */
+  async function seedCopies(
+    t: Awaited<ReturnType<typeof setup>>["t"],
+    seed: string,
+    count: number,
+  ) {
+    await t.run(async (ctx) => {
+      const row = (await ctx.db
+        .query("issues")
+        .withIndex("by_logical_id", (q) => q.eq("id", seed))
+        .first())!;
+      const { _id, _creationTime, ...rest } = row;
+      void _id;
+      void _creationTime;
+      for (let i = 0; i < count; i += 1) {
+        await ctx.db.insert("issues", { ...rest, id: newLogicalId(), number: 2000 + i });
+      }
+    });
+  }
+
+  it("re-reads from the start before closing, so an issue reopened between batches still moves", async () => {
+    const { t, s, olivia, current, next, make, patch, statusId, sprintRow, issueRow } =
+      await withIssues();
+    const done = await make("done", "Done");
+    const seed = await make("seed");
+    await seedCopies(t, seed, ROLLOVER_BATCH_SIZE + 5);
+    const actor = { kind: "member" as const, id: s.olivia.memberId };
+    // The first batch skips the finished issue and leaves a second batch pending.
+    const first = await t.run((ctx) =>
+      runRolloverStep(ctx.db, { sprintId: current, actor, cursor: null }),
+    );
+    expect(first.done).toBe(false);
+    await patch(olivia, done, { statusId: await statusId(s.teamA, "In Progress") });
+    // The batch that reaches the end does not close: it starts a verifying pass from the start.
+    const last = await t.run((ctx) =>
+      runRolloverStep(ctx.db, { sprintId: current, actor, cursor: first.cursor }),
+    );
+    expect(last).toMatchObject({ done: false, cursor: null, verifying: true });
+    const verified = await t.run((ctx) =>
+      runRolloverStep(ctx.db, { sprintId: current, actor, cursor: null, verifying: true }),
+    );
+    expect(verified.done).toBe(true);
+    expect((await issueRow(done))!.sprintId).toBe(next);
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+  });
+
+  it("resumes an early close from its watchdog as the member who started it", async () => {
+    // The sprint ends on the 18th; it is the 10th, so the hourly job would not look at it.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 0, 10, 12, 0));
+    const { t, s, current, next, make, sprintRow, issueRow, ops } = await withIssues();
+    const seed = await make("seed");
+    await seedCopies(t, seed, ROLLOVER_BATCH_SIZE + 5);
+    const actor = { kind: "member" as const, id: s.olivia.memberId };
+    // The first batch ran as the member; its continuation never did.
+    await t.run((ctx) => runRolloverStep(ctx.db, { sprintId: current, actor, cursor: null }));
+    expect((await sprintRow(current))!.closedAt).toBeUndefined();
+    expect(await t.mutation(internal.sprints.closeDueSprints, {})).toEqual({ started: 0 });
+
+    // Too early: the watchdog leaves a fresh closing alone and checks again later.
+    await t.mutation(internal.sprints.resumeStalledRollover, { sprintId: current, attempt: 1 });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await t.mutation(internal.sprints.resumeStalledRollover, { sprintId: current, attempt: 2 });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+    const lastMove = (await ops("issue"))
+      .filter((op) => "sprintId" in (op.patch as object))
+      .at(-1)!;
+    expect(lastMove.actor).toEqual(actor);
+    expect((await ops("sprint")).at(-1)!.actor).toEqual(actor);
+    expect((await issueRow(seed))!.sprintId).toBe(next);
+  });
 });
 
 describe("closeDueSprints (the hourly cron)", () => {
@@ -550,6 +623,37 @@ describe("closeDueSprints (the hourly cron)", () => {
     expect(await closeDue(t)).toEqual({ started: 1 });
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
     expect((await sprintRow(sprint))!.closedAt).toBeTypeOf("number");
+  });
+
+  it("pages past a full page of sprints that are not due yet", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Still the 18th in UTC (team B), already the 19th in Auckland (team A).
+    vi.setSystemTime(Date.UTC(2026, 0, 18, 23, 30));
+    const { t, s, w, olivia, create, sprintRow } = await setup();
+    const blocker = await create(olivia, s.teamB, "2026-01-05", "2026-01-18");
+    await t.run(async (ctx) => {
+      const row = (await ctx.db
+        .query("sprints")
+        .withIndex("by_logical_id", (q) => q.eq("id", blocker))
+        .first())!;
+      const { _id, _creationTime, ...rest } = row;
+      void _id;
+      void _creationTime;
+      for (let i = 0; i < 100; i += 1) {
+        await ctx.db.insert("sprints", { ...rest, id: newLogicalId(), number: 100 + i });
+      }
+    });
+    await olivia.mutation(api.teams.updateTeam, {
+      ...w,
+      teamId: s.teamA,
+      timezone: "Pacific/Auckland",
+    });
+    const due = await create(olivia, s.teamA, "2026-01-05", "2026-01-18");
+    // The first page holds only team B's sprints; the next page, scheduled by the job, holds team A's.
+    expect(await closeDue(t)).toEqual({ started: 0 });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    expect((await sprintRow(due))!.closedAt).toBeTypeOf("number");
+    expect((await sprintRow(blocker))!.closedAt).toBeUndefined();
   });
 
   it("follows a daylight-saving week: the last day ends at local midnight", async () => {
