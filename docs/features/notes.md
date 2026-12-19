@@ -71,8 +71,10 @@ The web app has the data layer but no Notes screen.
   press that fast on a cold start is dropped; later ones act. While Settings records a combination
   the core unregisters every shortcut (`shortcuts_pause`) and registers them again after
   (`shortcuts_resume`), so pressing a bound combination cannot fire its action. Recording ends
-  when the window loses focus or hides to the tray, and `shortcuts_get` ends a pause nobody resumed
-  (a reload mid-recording), so a bound shortcut is never left dead. The tab and chrome shortcuts
+  when the window loses focus, and the Rust core ends any open pause itself when the window loses focus
+  or hides to the tray (it does not rely on the webview dispatching `blur`, which differs between
+  WKWebView, WebView2 and WebKitGTK) and when `shortcuts_get` is asked (a reload mid-recording), so a
+  bound shortcut is never left dead. The tab and chrome shortcuts
   stand down while recording, and so does the macOS native-menu Cmd+W (`CloseTabRequested`, which
   is not a keydown): the press is taken and does nothing.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the

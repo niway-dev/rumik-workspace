@@ -23,7 +23,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_global_shortcut::{
     GlobalShortcutExt, Modifiers, Shortcut, ShortcutState as KeyState,
 };
@@ -430,6 +430,14 @@ impl ShortcutService {
         }
     }
 
+    /// Ends a pause nobody resumed; does nothing when none is open.
+    pub fn end_pause(&self) {
+        let mut inner = self.lock();
+        if inner.paused {
+            self.apply(&mut inner);
+        }
+    }
+
     /// Registers everything again after [`Self::pause`] and reports.
     pub fn resume(&self) -> ShortcutsReport {
         let mut inner = self.lock();
@@ -578,6 +586,14 @@ pub fn shortcuts_set(
     accelerator: Option<String>,
 ) -> Result<ShortcutsReport, String> {
     service.set(action, accelerator.as_deref())
+}
+
+/// Ends a pause left open by a window that lost focus or hid to the tray, whatever the webview
+/// did or did not dispatch. A no-op before the service is managed or when nothing is paused.
+pub fn end_pause(app: &AppHandle) {
+    if let Some(service) = app.try_state::<ShortcutService>() {
+        service.end_pause();
+    }
 }
 
 /// Unregisters every combination while Settings records a new one.

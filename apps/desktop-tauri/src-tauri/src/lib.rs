@@ -114,7 +114,9 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                shortcuts::end_pause(window.app_handle());
             }
+            WindowEvent::Focused(false) => shortcuts::end_pause(window.app_handle()),
             WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
             _ => {}
         })
