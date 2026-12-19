@@ -138,13 +138,21 @@ export const SKIP_ITEM: Partial<Record<StepId, ChecklistItemId>> = {
   keys: "keys",
 };
 
-export function primaryLabel(id: StepId, context: { hasInvites: boolean; workspaceName: string }) {
+export function primaryLabel(
+  id: StepId,
+  context: { hasInvites: boolean; pendingInvites?: number; workspaceName: string },
+) {
   switch (id) {
     case "welcome":
       return "Get started";
     case "teams":
       return "Create workspace";
     case "invite":
+      if (context.pendingInvites !== undefined && context.pendingInvites > 0) {
+        return context.pendingInvites > 1
+          ? `Create ${context.pendingInvites} links`
+          : "Create link";
+      }
       return context.hasInvites ? "Continue" : "Invite later";
     case "keys":
       return "Finish setup";

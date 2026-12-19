@@ -299,6 +299,8 @@ export type StepFormProps = {
   /** The Convex site URL the CLI and MCP snippets point at. */
   siteUrl: string;
   records: StepRecords;
+  /** True after a reload mid-flow, when the skips made before it are no longer known here. */
+  resumed?: boolean;
   onName: (value: string) => void;
   onSlug: (value: string) => void;
   onPrefix: (value: string) => void;
@@ -329,7 +331,7 @@ export function StepForm(props: StepFormProps) {
       {step === "docs" && <DocsForm />}
       {step === "github" && <GithubForm {...props} />}
       {step === "keys" && <KeysForm {...props} />}
-      {step === "done" && <DoneSummary records={props.records} />}
+      {step === "done" && <DoneSummary records={props.records} resumed={props.resumed} />}
     </div>
   );
 }
@@ -978,7 +980,7 @@ function KeysForm({ draft, onShortcut }: StepFormProps) {
   );
 }
 
-function DoneSummary({ records }: { records: StepRecords }) {
+function DoneSummary({ records, resumed }: { records: StepRecords; resumed?: boolean }) {
   const skipped = STEP_IDS.slice(1, 10).filter((id) => records[id] === "skipped").length;
   return (
     <>
@@ -1017,7 +1019,9 @@ function DoneSummary({ records }: { records: StepRecords }) {
       <span {...stylex.props(ui.help)}>
         {skipped > 0
           ? `${skipped} skipped. Each one is a line in Getting started on Home, and you can hide that list once you are done.`
-          : "Nothing skipped. The Getting started list will still be on Home until you hide it."}
+          : resumed
+            ? "Anything you skipped before the reload is a line in Getting started on Home."
+            : "Nothing skipped. The Getting started list will still be on Home until you hide it."}
       </span>
     </>
   );

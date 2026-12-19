@@ -237,6 +237,10 @@ export function OnboardingFlow({
   const [signingOut, setSigningOut] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const seedTeams = useRef(false);
+  // Set synchronously, so a second Enter before React re-renders cannot create twice.
+  const inFlight = useRef(false);
+  // A reload loses the skips made before it: the done step then stops claiming every step is done.
+  const [wasResumed, setWasResumed] = useState(false);
 
   const set = (patch: Partial<FlowDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
 
@@ -273,6 +277,7 @@ export function OnboardingFlow({
       timezone: resumed.timezone,
     }));
     seedTeams.current = true;
+    setWasResumed(true);
     setRecords(resumedRecords(step, []));
     setCurrent(step);
   }, [created, resumed, resumeStep]);
@@ -374,7 +379,10 @@ export function OnboardingFlow({
   /** Creates the invitations not created yet; resolves false when one failed. */
   const createLinks = async (): Promise<boolean> => {
     const teamId = firstTeamId();
-    if (!workspaceId || teamId === undefined) return false;
+    if (!workspaceId || teamId === undefined) {
+      toast.error("Your teams are still loading. Try again in a moment.");
+      return false;
+    }
     const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined);
     if (pending.length === 0) return true;
     setLinksBusy(true);
@@ -416,6 +424,24 @@ export function OnboardingFlow({
     if (next !== undefined) goTo(next);
   };
 
+  /**
+   * The seed is what turns Getting started on for this member, so unlike later writes it is retried
+   * once and a second failure is said, not swallowed.
+   */
+  const seedProgress = async (id: NonNullable<typeof workspaceId>, patch: GettingStartedPatch) => {
+    const send = () =>
+      updatePrefs({ workspaceId: id, operationId: newLogicalId(), gettingStarted: patch });
+    try {
+      await send();
+    } catch {
+      try {
+        await send();
+      } catch {
+        toast.error("Getting started could not be saved. Your workspace is ready all the same.");
+      }
+    }
+  };
+
   const create = async () => {
     setBusy(true);
     setIssue(null);
@@ -437,15 +463,16 @@ export function OnboardingFlow({
             key: row.key,
           });
         } catch (error) {
-          toast.error(`Team ${row.key}: ${errorMessage(error)}`);
+          toast.error(
+            `Team ${row.key}: ${errorMessage(error)} Add it later from the Workspace page.`,
+          );
         }
       }
       const done: ChecklistItemId[] = ["workspace", "teams"];
-      void updatePrefs({
-        workspaceId: result.workspaceId,
-        operationId: newLogicalId(),
-        gettingStarted: { ...(draft.role ? { role: draft.role } : {}), done },
-      }).catch(() => undefined);
+      void seedProgress(result.workspaceId, {
+        ...(draft.role ? { role: draft.role } : {}),
+        done,
+      });
       setCreated({
         workspaceId: result.workspaceId,
         slug: result.slug,
@@ -475,6 +502,9 @@ export function OnboardingFlow({
   };
 
   const hasInvites = draft.invites.some(hasEmail);
+  const pendingInvites = draft.invites.filter(
+    (row) => hasEmail(row) && row.link === undefined,
+  ).length;
 
   const valid = useMemo(() => {
     switch (current) {
@@ -501,15 +531,21 @@ export function OnboardingFlow({
   }, [current, draft]);
 
   const primary = async () => {
-    if (busy || linksBusy || !valid) return;
-    if (current === CREATE_STEP && created === null) return void create();
+    if (busy || linksBusy || !valid || inFlight.current) return;
+    if (current === CREATE_STEP && created === null) {
+      inFlight.current = true;
+      return void create().finally(() => {
+        inFlight.current = false;
+      });
+    }
     if (current === "invite") {
       if (!hasInvites) {
         writeProgress({ skipped: ["invite"] });
         return advance("skipped");
       }
-      if (await createLinks()) advance();
-      return;
+      // New links stay on screen to be copied; the next press continues.
+      if (pendingInvites > 0) return void createLinks();
+      return advance();
     }
     if (current === "done") {
       if (created !== null) void navigate({ to: "/w/$slug", params: { slug: created.slug } });
@@ -553,11 +589,15 @@ export function OnboardingFlow({
     ? "Creating..."
     : linksBusy
       ? "Creating links..."
-      : primaryLabel(current, { hasInvites, workspaceName: wsName || "workspace" });
+      : primaryLabel(current, {
+          hasInvites,
+          pendingInvites,
+          workspaceName: wsName || "workspace",
+        });
   const skipped = countSkipped(records);
   const title =
     current === "done"
-      ? skipped > 0
+      ? skipped > 0 || wasResumed
         ? "Your workspace is ready"
         : `${wsName} is ready`
       : STEP_COPY[current].title;
@@ -565,7 +605,9 @@ export function OnboardingFlow({
     current === "done"
       ? skipped > 0
         ? `${skipped} skipped ${skipped === 1 ? "step waits" : "steps wait"} in Getting started on Home, one click from where you need ${skipped === 1 ? "it" : "them"}.`
-        : "Every step is done. Your workspace syncs to this device and keeps working offline."
+        : wasResumed
+          ? "Anything you skipped waits in Getting started on Home. Your workspace syncs to this device and keeps working offline."
+          : "Every step is done. Your workspace syncs to this device and keeps working offline."
       : STEP_COPY[current].lead;
 
   return (
@@ -649,6 +691,7 @@ export function OnboardingFlow({
               host={host}
               siteUrl={env.VITE_CONVEX_SITE_URL}
               records={records}
+              resumed={wasResumed}
               onName={onName}
               onSlug={onSlug}
               onPrefix={onPrefix}
