@@ -68,3 +68,51 @@ fn bad_arguments_exit_non_zero_with_empty_stdout() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
 }
+
+/// Signal 0 only checks existence. The stack reaped the child, so a zombie can not answer.
+#[cfg(unix)]
+fn process_exists(pid: u32) -> bool {
+    // SAFETY: `kill` with signal 0 takes plain integers and sends nothing.
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+#[test]
+fn the_real_stack_probes_decodes_and_stops_gracefully() {
+    use desktop_tauri_lib::stt_test_stack::Stack;
+
+    let dir = std::env::temp_dir().join(format!("rumik-stt-stack-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let record = dir.join("stt-pid.json");
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_desktop-tauri"));
+
+    let mut stack = Stack::launch(program, &dir, &record).expect("launch the worker");
+    let pid = stack.pid();
+    assert!(record.exists(), "the pid record is written on launch");
+
+    assert_eq!(
+        stack.exchange(&frames::probe()).unwrap(),
+        r#"{"text":"1600 samples"}"#
+    );
+    assert_eq!(
+        stack.exchange(&frames::decode(16_000)).unwrap(),
+        r#"{"text":"16000 samples"}"#
+    );
+
+    let started = Instant::now();
+    let record_gone = stack.stop(&record);
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "stop took {:?}",
+        started.elapsed()
+    );
+    assert!(record_gone, "the pid record is removed");
+    #[cfg(unix)]
+    assert!(!process_exists(pid), "pid {pid} is still there");
+    // Closing stdin must have been enough: the worker left by itself, well inside the grace.
+    assert!(
+        started.elapsed() < Duration::from_millis(1500),
+        "the worker needed a kill, not an end of input: {:?}",
+        started.elapsed()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

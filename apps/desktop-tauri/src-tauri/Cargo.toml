@@ -39,8 +39,6 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 # `rustls-no-provider` needs a crypto provider installed before the first client; the updater installs ring the same way, with the same feature set.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-# The sidecar speaks websocket on 127.0.0.1 only: no TLS, no `url`/`http` client stack beyond the handshake, so default features (TLS, `use_native_tls`) stay off.
-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Native microphone capture for dictation: it avoids WebKitGTK `getUserMedia`, and audio never reaches the webview.
 cpal = "0.18"
 # Optional local audio: libopus bindings (system library through pkg-config, bundled cmake build as the fallback).

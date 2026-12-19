@@ -32,7 +32,7 @@
 //! - **Idle memory.** The sidecar holds about 1 GB; it stops after [`ServiceConfig::idle_after`]
 //!   without a decode, but never while one is in flight.
 //!
-//! Every collaborator (process spawning, process inspection, the websocket link, HTTP, free disk
+//! Every collaborator (process spawning, process inspection, the stdio link, HTTP, free disk
 //! space, fsync, the clock) is injected as a trait object, so the tests run on fakes in
 //! milliseconds.
 
@@ -51,9 +51,7 @@ use super::download::{
     download_model, recover_interrupted_swap, CancelToken, Deps, DiskSpace, FsSyncer, HttpBody,
     HttpSource, Progress, ReqwestSource, Syncer, SystemDisk,
 };
-use super::engine::{
-    self, find_free_port, LinkConnector, SidecarLink, SttEngine, WsConnector, DEFAULT_THREADS,
-};
+use super::engine::{self, LinkConnector, SidecarLink, StdioConnector, SttEngine, DEFAULT_THREADS};
 use super::process::{
     self, ProcessInspector, SidecarProcess, SpawnSpec, Spawner, SystemInspector, SystemSpawner,
 };
@@ -170,10 +168,10 @@ pub struct Services {
 /// The timings of the service; tests shrink them to milliseconds.
 #[derive(Debug, Clone)]
 pub struct ServiceConfig {
-    /// How long a start waits for the sidecar to answer a decode.
+    /// How long a start waits for the worker to load its model and answer the probe.
     pub readiness_timeout: Duration,
-    /// Pause between two readiness attempts.
-    pub probe_interval: Duration,
+    /// How long a stop waits for the worker to exit on end of input before it kills the tree.
+    pub stop_grace: Duration,
     /// How long one utterance may take.
     pub decode_timeout: Duration,
     /// Quiet time after which the idle monitor stops the sidecar.
@@ -189,7 +187,7 @@ impl Default for ServiceConfig {
     fn default() -> Self {
         Self {
             readiness_timeout: Duration::from_secs(60),
-            probe_interval: Duration::from_millis(250),
+            stop_grace: process::STOP_GRACE,
             decode_timeout: Duration::from_secs(30),
             idle_after: Duration::from_secs(10 * 60),
             threads: DEFAULT_THREADS,
@@ -359,7 +357,7 @@ impl SttService {
         let services = Services {
             spawner: Arc::new(SystemSpawner),
             inspector: Arc::new(SystemInspector),
-            connector: Arc::new(WsConnector),
+            connector: Arc::new(StdioConnector),
             source: Arc::new(LazyReqwest {
                 client: OnceLock::new(),
             }),
@@ -787,22 +785,26 @@ impl SttService {
         model_dir: &Path,
         generation: u64,
     ) -> Result<Running, String> {
-        let port = find_free_port().map_err(|error| format!("no free local port: {error}"))?;
         let spec = SpawnSpec {
             binary: self.config.worker_program.clone(),
-            args: engine.server_args(model_dir, port, self.config.threads),
+            args: engine.worker_args(model_dir, self.config.threads),
             env: Vec::new(),
             cwd: model_dir.to_path_buf(),
         };
-        let process = SidecarProcess::launch(
+        let mut process = SidecarProcess::launch(
             &*self.services.spawner,
             &*self.services.inspector,
             &*self.services.syncer,
             &spec,
-            port,
             &self.paths.pid_file(),
         )
         .map_err(|error| error.to_string())?;
+        process.set_grace(self.config.stop_grace);
+        let Some(pipes) = process.take_pipes() else {
+            process.stop();
+            return Err("the worker's pipes are not available".into());
+        };
+        let link = self.services.connector.connect(pipes);
         let process = Arc::new(Mutex::new(process));
         {
             let mut core = self.core();
@@ -812,7 +814,7 @@ impl SttService {
             }
             core.starting = Some(Arc::clone(&process));
         }
-        let ready = self.await_ready(&process, engine, generation);
+        let ready = self.await_ready(&process, link, engine, generation);
         let handed_over = {
             let mut core = self.core();
             // A stop during the start already killed the child and took this slot.
@@ -841,57 +843,43 @@ impl SttService {
         }
     }
 
-    /// Probes the sidecar until it answers a decode with a reply that parses, the child exits, the
-    /// start is abandoned, or the readiness timeout passes. A bare connection is not enough: the
-    /// server accepts sockets before its model can decode.
+    /// Sends the readiness probe (100 ms of silence) and waits for a reply that parses. The worker
+    /// answers only after its model loaded, so a valid reply is what makes the engine ready. A dead
+    /// child, a timeout, a closed pipe or a reply that is not valid ends the start with an error.
     fn await_ready(
         &self,
         process: &Mutex<SidecarProcess>,
+        mut link: Box<dyn SidecarLink>,
         engine: &dyn SttEngine,
         generation: u64,
     ) -> Result<Box<dyn SidecarLink>, String> {
         let clock = &self.services.clock;
-        let deadline = clock.now() + self.config.readiness_timeout;
         let frame = engine.readiness_frame();
-        let mut last_error = String::from("no attempt was made");
-        loop {
-            // First: a stop kills the child itself, which must not read as an exit.
-            if self.core().generation != generation {
-                return Err("the sidecar was stopped while it was starting".into());
-            }
+        let stopped = || self.core().generation != generation;
+        // First: a stop kills the child itself, which must not read as an exit.
+        if stopped() {
+            return Err("the sidecar was stopped while it was starting".into());
+        }
+        let probed = link
+            .exchange(&frame, self.config.readiness_timeout)
+            .and_then(|reply| engine.parse_reply(&reply));
+        let Err(error) = probed else {
+            return Ok(link);
+        };
+        if stopped() {
+            return Err("the sidecar was stopped while it was starting".into());
+        }
+        // The pipe closes before the exit status is known: give the child a moment to report it.
+        for _ in 0..20 {
             if !lock(process).is_running() {
                 return Err(exit_message(&mut lock(process)));
             }
-            let now = clock.now();
-            if now >= deadline {
-                return Err(format!(
-                    "the sidecar was not ready after {} s ({last_error}){}",
-                    self.config.readiness_timeout.as_secs(),
-                    stderr_suffix(&lock(process))
-                ));
-            }
-            let attempt = (deadline - now).min(self.config.decode_timeout);
-            let port = lock(process).port();
-            let probed = self
-                .services
-                .connector
-                .connect(port, attempt)
-                .and_then(|mut link| {
-                    // One deadline for the whole pass: the exchange gets what the connect left,
-                    // so a stalled handshake cannot push the start past the readiness timeout.
-                    let left = (deadline.saturating_duration_since(clock.now()))
-                        .min(self.config.decode_timeout)
-                        .max(Duration::from_millis(1));
-                    let reply = link.exchange(&frame, left)?;
-                    engine.parse_reply(&reply)?;
-                    Ok(link)
-                });
-            match probed {
-                Ok(link) => return Ok(link),
-                Err(error) => last_error = error.to_string(),
-            }
-            clock.sleep(self.config.probe_interval);
+            clock.sleep(Duration::from_millis(50));
         }
+        Err(format!(
+            "the sidecar was not ready ({error}){}",
+            stderr_suffix(&lock(process))
+        ))
     }
 
     // ----- decode ---------------------------------------------------------------------------

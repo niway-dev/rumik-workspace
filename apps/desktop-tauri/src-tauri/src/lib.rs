@@ -281,3 +281,62 @@ pub mod stt_test_frames {
         crate::stt::wire::encode_decode_request(&vec![0.1_f32; samples]).unwrap()
     }
 }
+
+/// The real process stack (spawner, pid record, stdio link) without the model, for the
+/// `--adapter debug_echo` end-to-end test. Debug builds only: `debug_echo` is not in release.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod stt_test_stack {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use crate::stt::download::FsSyncer;
+    use crate::stt::engine::{LinkConnector, SidecarLink, StdioConnector};
+    use crate::stt::process::{
+        read_record, SidecarProcess, SpawnSpec, SystemInspector, SystemSpawner,
+    };
+
+    pub struct Stack {
+        process: SidecarProcess,
+        link: Box<dyn SidecarLink>,
+    }
+
+    impl Stack {
+        /// Starts `program --stt-worker --adapter debug_echo` the way the service does.
+        pub fn launch(program: &Path, model_dir: &Path, record: &Path) -> Result<Self, String> {
+            let args = ["--stt-worker", "--adapter", "debug_echo", "--model-dir"]
+                .iter()
+                .map(Into::into)
+                .chain([model_dir.as_os_str().to_owned()])
+                .collect();
+            let spec = SpawnSpec {
+                binary: program.to_path_buf(),
+                args,
+                env: Vec::new(),
+                cwd: model_dir.to_path_buf(),
+            };
+            let mut process =
+                SidecarProcess::launch(&SystemSpawner, &SystemInspector, &FsSyncer, &spec, record)
+                    .map_err(|e| e.to_string())?;
+            let pipes = process.take_pipes().ok_or("no pipes")?;
+            let link = StdioConnector.connect(pipes);
+            Ok(Self { process, link })
+        }
+
+        pub fn pid(&self) -> u32 {
+            self.process.pid_for_tests()
+        }
+
+        pub fn exchange(&mut self, frame: &[u8]) -> Result<String, String> {
+            self.link
+                .exchange(frame, Duration::from_secs(10))
+                .map_err(|e| e.to_string())
+        }
+
+        /// The graceful stop (close stdin, wait, kill) and whether the pid record is gone.
+        pub fn stop(&mut self, record: &Path) -> bool {
+            self.process.stop();
+            read_record(record).is_none()
+        }
+    }
+}

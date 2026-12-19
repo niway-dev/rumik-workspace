@@ -54,7 +54,7 @@ fn building_the_service_and_asking_for_its_status_touches_nothing() {
 
     assert_eq!(harness.source.opens(), 0, "no HTTP request");
     assert_eq!(harness.spawner.spawns(), 0, "no process");
-    assert_eq!(harness.script.connects(), 0, "no websocket");
+    assert_eq!(harness.script.connects(), 0, "no link");
     assert!(!harness.paths.root.exists(), "nothing written to disk");
 
     assert!(first.supported);
@@ -408,9 +408,11 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    assert!(args.iter().any(|a| a.starts_with("--port=")));
-    assert!(args.contains(&"--num-work-threads=2".to_string()));
     assert_eq!(args[0], "--stt-worker");
+    assert_eq!(args[1..3], ["--adapter", "transcribe_rs_parakeet"]);
+    assert_eq!(args[3], "--model-dir");
+    assert_eq!(args[5..], ["--threads", "2"]);
+    assert!(!args.iter().any(|a| a.contains("port")), "no port");
     assert!(spec.env.is_empty(), "the worker needs no library path");
 
     let probe = &harness.script.frames()[0];
@@ -418,6 +420,12 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
         probe.len(),
         4 + 1 + 4 + 6400,
         "the readiness probe is 100 ms of silence"
+    );
+    assert_eq!(probe, &crate::stt::wire::silence_probe_frame());
+    assert_eq!(
+        harness.script.connects(),
+        1,
+        "one link, built from the pipes"
     );
 
     let record = read_record(&harness.paths.pid_file()).expect("pid record");
@@ -430,28 +438,28 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
 }
 
 #[test]
-fn readiness_is_probed_again_until_the_link_answers() {
+fn readiness_waits_one_exchange_for_the_whole_readiness_timeout() {
     let harness = Harness::installed();
-    harness.script.fail_first_connects(3);
     harness.start_ready();
 
     assert_eq!(engine_of(&harness), EngineState::Ready);
-    assert_eq!(harness.script.connects(), 4);
     assert_eq!(
-        harness.clock.sleeps(),
-        vec![Duration::from_millis(100); 3],
-        "one probe interval between attempts"
+        harness.script.exchange_timeouts(),
+        vec![crate::stt::test_support::test_config().readiness_timeout],
+        "the worker loads its model before it answers, so there is one long wait and no retry"
     );
 }
 
 #[test]
 fn a_sidecar_that_never_answers_fails_the_start_and_is_killed() {
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the sidecar did not answer in time".into()));
     let error = harness.service.start(MODEL_ID).unwrap_err();
 
-    assert!(error.contains("not ready after 5 s"), "{error}");
-    assert!(harness.clock.elapsed() >= Duration::from_secs(5));
+    assert!(error.contains("not ready"), "{error}");
+    assert!(error.contains("did not answer in time"), "{error}");
     assert_eq!(harness.spawner.child(0).kills(), 1, "no orphan");
     assert!(!pid_record_exists(&harness), "no pid record");
     assert_eq!(failed_message(&harness), error);
@@ -460,11 +468,12 @@ fn a_sidecar_that_never_answers_fails_the_start_and_is_killed() {
 #[test]
 fn a_later_start_retries_after_a_failure() {
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the sidecar did not answer in time".into()));
     assert!(harness.service.start(MODEL_ID).is_err());
     assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
 
-    harness.script.connects_again();
     harness.script.reply(READY_REPLY);
     harness.service.start(MODEL_ID).expect("the retry works");
     assert_eq!(engine_of(&harness), EngineState::Ready);
@@ -473,25 +482,24 @@ fn a_later_start_retries_after_a_failure() {
         2,
         "a fresh sidecar, not the failed one"
     );
+    assert_eq!(harness.script.connects(), 2, "a fresh link too");
     assert!(pid_record_exists(&harness));
 }
 
 #[test]
 fn a_child_that_exits_during_readiness_fails_with_its_stderr_tail() {
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the worker closed its output".into()));
     harness
         .spawner
-        .doom_next(2, 3, "could not load the model\n");
+        .doom_next(1, 3, "could not load the model\n");
     let error = harness.service.start(MODEL_ID).unwrap_err();
 
     assert_eq!(error, "exited with 3: could not load the model");
     assert_eq!(failed_message(&harness), error);
     assert!(!pid_record_exists(&harness));
-    assert!(
-        harness.clock.elapsed() < Duration::from_secs(5),
-        "it did not wait for the timeout"
-    );
 }
 
 #[test]
@@ -504,7 +512,6 @@ fn a_reply_that_is_not_json_is_not_ready() {
 
     assert!(error.contains("not ready"), "{error}");
     assert!(error.contains("not valid JSON"), "{error}");
-    assert!(harness.script.connects() > 1, "it kept trying");
     assert_eq!(harness.spawner.child(0).kills(), 1);
     assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
 }
@@ -522,10 +529,12 @@ fn a_failed_spawn_is_a_failed_start_without_a_record() {
 #[test]
 fn a_stop_during_a_start_abandons_it_and_kills_the_late_sidecar() {
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the worker closed its output".into()));
     {
         let service = Arc::downgrade(&harness.service);
-        harness.clock.on_sleep(Arc::new(move || {
+        harness.script.on_exchange(Arc::new(move || {
             if let Some(service) = service.upgrade() {
                 service.stop();
             }
@@ -542,13 +551,15 @@ fn a_stop_during_a_start_abandons_it_and_kills_the_late_sidecar() {
 fn a_stop_kills_the_child_that_is_still_starting_at_once() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the worker closed its output".into()));
     let killed_when_stop_returned = Arc::new(AtomicUsize::new(usize::MAX));
     {
         let service = Arc::downgrade(&harness.service);
         let spawner = Arc::clone(&harness.spawner);
         let seen = Arc::clone(&killed_when_stop_returned);
-        harness.clock.on_sleep(Arc::new(move || {
+        harness.script.on_exchange(Arc::new(move || {
             if let Some(service) = service.upgrade() {
                 service.stop();
                 // Not "on the next probe": the kill happened inside `stop` itself.
@@ -565,27 +576,6 @@ fn a_stop_kills_the_child_that_is_still_starting_at_once() {
         "killed once, not twice"
     );
     assert!(!pid_record_exists(&harness));
-}
-
-#[test]
-fn one_readiness_pass_never_runs_past_the_readiness_deadline() {
-    let harness = Harness::installed();
-    // Readiness 5 s, decode 2 s: a connect that burns 4.5 s leaves 0.5 s for the exchange.
-    {
-        let clock = Arc::clone(&harness.clock);
-        harness
-            .script
-            .on_connect(Arc::new(move || clock.advance(Duration::from_millis(4500))));
-    }
-    harness.script.reply(READY_REPLY);
-    harness.service.start(MODEL_ID).expect("ready");
-    let timeouts = harness.script.exchange_timeouts();
-    assert_eq!(timeouts.len(), 1);
-    assert!(
-        timeouts[0] <= Duration::from_millis(500),
-        "the exchange got {:?} of a 0.5 s remainder",
-        timeouts[0]
-    );
 }
 
 #[test]
@@ -659,7 +649,11 @@ fn transcribe_starts_the_sidecar_and_returns_the_trimmed_text() {
 
     let frames = harness.script.frames();
     assert_eq!(frames.len(), 2);
-    assert_eq!(frames[1].len(), 8 + 1600 * 4);
+    assert_eq!(
+        frames[1].len(),
+        4 + 1 + 4 + 1600 * 4,
+        "length, kind, rate, samples"
+    );
     assert_eq!(engine_of(&harness), EngineState::Ready);
 }
 
@@ -950,7 +944,9 @@ fn stop_kills_the_tree_removes_the_record_and_is_idempotent() {
 #[test]
 fn stop_clears_a_failure() {
     let harness = Harness::installed();
-    harness.script.never_connects();
+    harness
+        .script
+        .push(Step::Fail("the worker closed its output".into()));
     assert!(harness.service.start(MODEL_ID).is_err());
     assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
     harness.service.stop();

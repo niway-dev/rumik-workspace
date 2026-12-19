@@ -42,35 +42,11 @@ const PROBE_SAMPLES: usize = 1_600;
 /// The largest request payload the worker reads: generous (a 30 s utterance is about 1.9 MiB) but finite.
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
-/// The largest reply payload the app reads (the app side of the link uses it from the next unit on).
-#[allow(dead_code)]
+/// The largest reply payload the app reads.
 pub const MAX_REPLY_BYTES: usize = 1024 * 1024;
 
 /// The request kind byte for "decode these samples".
 const KIND_DECODE: u8 = 1;
-
-/// Bytes of the two-integer frame header (the legacy sherpa frame).
-const HEADER_LEN: usize = 8;
-
-/// Encode one utterance as a sidecar frame.
-///
-/// Errors when `samples` is empty or its byte length does not fit in a signed 32-bit integer.
-/// Samples are written as given: the caller owns their range.
-pub fn encode_frame(samples: &[f32]) -> SttResult<Vec<u8>> {
-    if samples.is_empty() {
-        return Err(SttError::Sidecar(
-            "cannot encode an empty audio frame".into(),
-        ));
-    }
-    let byte_len = samples.len() as u64 * 4;
-    let header_len = i32::try_from(byte_len).map_err(|_| {
-        SttError::Sidecar(format!(
-            "audio frame of {byte_len} bytes exceeds the protocol limit of {} bytes",
-            i32::MAX
-        ))
-    })?;
-    Ok(build_frame(samples, header_len))
-}
 
 /// The readiness probe: a decode request for 100 ms of silence (1600 zero samples).
 pub fn silence_probe_frame() -> Vec<u8> {
@@ -189,16 +165,6 @@ pub fn error_reply(message: &str) -> Vec<u8> {
     serde_json::json!({ "error": message })
         .to_string()
         .into_bytes()
-}
-
-fn build_frame(samples: &[f32], byte_len: i32) -> Vec<u8> {
-    let mut frame = Vec::with_capacity(HEADER_LEN + samples.len() * 4);
-    frame.extend_from_slice(&(SAMPLE_RATE as i32).to_le_bytes());
-    frame.extend_from_slice(&byte_len.to_le_bytes());
-    for sample in samples {
-        frame.extend_from_slice(&sample.to_le_bytes());
-    }
-    frame
 }
 
 /// What the sidecar answered for one utterance.
@@ -356,25 +322,6 @@ mod tests {
         }
     }
 
-    fn one_second_signal() -> Vec<f32> {
-        (0..16_000)
-            .map(|i| ((i % 100) as f32 - 50.0) / 50.0)
-            .collect()
-    }
-
-    #[test]
-    fn golden_frame_locks_layout_and_endianness() {
-        let frame = encode_frame(&one_second_signal()).unwrap();
-        assert_eq!(frame.len(), 64_008);
-        assert_eq!(frame[..8], [0x80, 0x3e, 0x00, 0x00, 0x00, 0xfa, 0x00, 0x00]);
-        // Pinned once from this layout: [i32le 16000][i32le 64000][f32le x 16000]. A big-endian
-        // header, an i16 body or a different header order changes the digest and fails this.
-        assert_eq!(
-            hex(&Sha256::digest(&frame)),
-            "3b9da4f42920b07812d7674137356adddc843cb52563792a6215675d82396be5"
-        );
-    }
-
     fn golden_signal() -> Vec<f32> {
         // Plain IEEE arithmetic only (no libm `sin`), so the bytes are identical on every platform.
         (0..16_000)
@@ -481,28 +428,13 @@ mod tests {
     }
 
     #[test]
-    fn frame_body_is_little_endian_f32() {
-        let frame = encode_frame(&[1.0, -0.5]).unwrap();
-        assert_eq!(
-            frame,
-            [
-                0x80, 0x3e, 0, 0, // 16000
-                8, 0, 0, 0, // byte length
-                0x00, 0x00, 0x80, 0x3f, // 1.0
-                0x00, 0x00, 0x00, 0xbf, // -0.5
-            ]
-        );
-    }
-
-    #[test]
-    fn rejects_an_empty_frame() {
-        assert!(matches!(encode_frame(&[]), Err(SttError::Sidecar(_))));
-    }
-
-    #[test]
-    fn encodes_samples_as_given_even_when_not_finite() {
-        let frame = encode_frame(&[f32::NAN, f32::INFINITY]).unwrap();
-        assert_eq!(frame.len(), 16);
+    fn rejects_an_empty_request_and_encodes_non_finite_samples_as_given() {
+        assert!(matches!(
+            encode_decode_request(&[]),
+            Err(SttError::Sidecar(_))
+        ));
+        let frame = encode_decode_request(&[f32::NAN, f32::INFINITY]).unwrap();
+        assert_eq!(frame.len(), 4 + 1 + 4 + 8);
     }
 
     #[test]

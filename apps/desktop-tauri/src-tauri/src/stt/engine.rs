@@ -1,37 +1,33 @@
-//! What differs between speech models (their worker arguments and files) and the one loopback
-//! websocket link every model is reached through.
+//! What differs between speech models (their worker arguments and files) and the one stdio link
+//! every model is reached through.
 //!
-//! [`SttEngine`] describes one model family: how to start its sidecar, which files it needs, and how
+//! [`SttEngine`] describes one model family: how to start its worker, which files it needs, and how
 //! to turn audio into a frame and a reply into text. [`SidecarLink`] and [`LinkConnector`] are the
-//! seam the service talks through, so its tests run on a fake and never open a socket.
+//! seam the service talks through, so its tests run on a fake and never start a process.
 //!
 //! What it refuses, and why:
 //!
 //! - **An adapter without an engine.** [`engine_for`] returns `None` for every adapter the app cannot
 //!   run (see `Adapter::is_implemented`), so the service has nothing to start for a catalog entry it
 //!   merely knows about.
-//! - **Any address but `127.0.0.1`.** [`WsConnector`] builds its address from `Ipv4Addr::LOCALHOST`
-//!   and a port, never from a hostname, so name resolution can not send audio anywhere else. Port 0
-//!   is refused: it means "any port" to `bind`, and to `connect` it would hide a lost port number.
-//!   This constrains the client only.
-//! - **A wait without a limit.** Connecting, the handshake, sending and reading each carry a timeout;
-//!   a stuck sidecar becomes an error the service can recover from instead of a frozen recording.
-//! - **Reusing a link after a failure.** A timeout can leave half a message on the wire, so a link
+//! - **Any channel but anonymous pipes.** [`StdioLink`] speaks over the child's stdin and stdout
+//!   only: no socket, no port, no address, so nothing outside the process pair can reach the
+//!   worker or hear the audio.
+//! - **A wait without a limit.** Every exchange carries a timeout, and writing happens on its own
+//!   thread, so a worker that stops reading becomes an error the service can recover from instead
+//!   of a frozen recording.
+//! - **Reusing a link after a failure.** A timeout can leave half a frame in a pipe, so a link
 //!   that failed once answers every later exchange with an error and must be replaced.
-//! - **TLS and non-loopback schemes.** `tungstenite` is built without TLS and the URL is always
-//!   `ws://`; the traffic never leaves the machine.
 
 use std::ffi::OsString;
-use std::io;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
+use std::io::{Read, Write};
 use std::path::Path;
-use std::time::{Duration, Instant};
-
-use tungstenite::error::Error as WsError;
-use tungstenite::handshake::HandshakeError;
-use tungstenite::{Message, WebSocket};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use super::catalog::Adapter;
+use super::process::Pipes;
 use super::wire::{self, Decoded, GateOutcome};
 use super::{SttError, SttResult};
 
@@ -45,8 +41,8 @@ pub trait SttEngine: Send + Sync {
     // Layer 4 resamples the microphone to this rate before it calls `transcribe`.
     #[allow(dead_code)]
     fn sample_rate(&self) -> u32;
-    /// Command-line arguments for the server binary (without the program itself).
-    fn server_args(&self, model_dir: &Path, port: u16, threads: u32) -> Vec<OsString>;
+    /// Command-line arguments for the worker (without the program itself).
+    fn worker_args(&self, model_dir: &Path, threads: u32) -> Vec<OsString>;
     /// File names that must exist in the model directory before a start is attempted.
     fn required_files(&self) -> &'static [&'static str];
     /// The frame sent to learn that the server is ready to decode.
@@ -58,6 +54,9 @@ pub trait SttEngine: Send + Sync {
 
 /// NVIDIA Parakeet TDT models, run by `transcribe-rs` inside the app's own worker process.
 pub struct ParakeetTdt;
+
+/// The adapter name the worker's `--adapter` flag takes for this engine.
+const ADAPTER_NAME: &str = "transcribe_rs_parakeet";
 
 /// The files the Parakeet int8 loader reads. A legacy sherpa-onnx directory (`encoder.int8.onnx`,
 /// `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`) holds none of them, so it reads as not
@@ -78,16 +77,15 @@ impl SttEngine for ParakeetTdt {
         wire::SAMPLE_RATE
     }
 
-    // The worker entry point does not exist yet: the app answers `--stt-worker` with an error
-    // exit until the stdio worker lands, so a start fails instead of launching the whole app.
-    fn server_args(&self, model_dir: &Path, port: u16, threads: u32) -> Vec<OsString> {
-        let mut model_arg = OsString::from("--model-dir=");
-        model_arg.push(model_dir);
+    fn worker_args(&self, model_dir: &Path, threads: u32) -> Vec<OsString> {
         vec![
             OsString::from("--stt-worker"),
-            OsString::from(format!("--port={port}")),
-            OsString::from(format!("--num-work-threads={}", threads.max(1))),
-            model_arg,
+            OsString::from("--adapter"),
+            OsString::from(ADAPTER_NAME),
+            OsString::from("--model-dir"),
+            model_dir.as_os_str().to_owned(),
+            OsString::from("--threads"),
+            OsString::from(threads.max(1).to_string()),
         ]
     }
 
@@ -100,7 +98,7 @@ impl SttEngine for ParakeetTdt {
     }
 
     fn utterance_frame(&self, samples: &[f32]) -> SttResult<Vec<u8>> {
-        wire::encode_frame(samples)
+        wire::encode_decode_request(samples)
     }
 
     fn parse_reply(&self, reply: &str) -> SttResult<Decoded> {
@@ -122,143 +120,125 @@ pub fn engine_for(adapter: Adapter) -> Option<Box<dyn SttEngine>> {
     }
 }
 
-/// A port the OS reports as free right now: bind `127.0.0.1:0`, read the port, release it.
-///
-/// The port can be taken by someone else before the sidecar binds it; the caller treats a sidecar
-/// that never becomes ready as a failed start and tries again with a new port.
-pub fn find_free_port() -> io::Result<u16> {
-    let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))?;
-    Ok(listener.local_addr()?.port())
-}
-
-/// One open connection to a sidecar.
+/// One open link to a worker.
 pub trait SidecarLink: Send {
-    /// Send one binary message and read one text reply. Errors on timeout, on a closed
-    /// connection and on a binary (or any other non-text) reply.
+    /// Send one whole frame and read one reply payload as text. Errors on timeout, on a closed
+    /// pipe and on a protocol error; after any error every later exchange errors too.
     fn exchange(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String>;
 }
 
-/// Opens links to a sidecar listening on a local port.
+/// Builds a link from a worker's pipes.
 pub trait LinkConnector: Send + Sync {
-    fn connect(&self, port: u16, timeout: Duration) -> SttResult<Box<dyn SidecarLink>>;
+    fn connect(&self, pipes: Pipes) -> Box<dyn SidecarLink>;
 }
 
-/// The real connector: a plain `ws://127.0.0.1:<port>/` websocket.
-pub struct WsConnector;
+/// The real connector: [`StdioLink`] over the child's anonymous pipes.
+pub struct StdioConnector;
 
-impl LinkConnector for WsConnector {
-    fn connect(&self, port: u16, timeout: Duration) -> SttResult<Box<dyn SidecarLink>> {
-        if port == 0 {
-            return Err(SttError::Sidecar("refusing to connect to port 0".into()));
-        }
-        if timeout.is_zero() {
-            return Err(SttError::Sidecar("connect timeout must not be zero".into()));
-        }
-        let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
-        let started = std::time::Instant::now();
-        let stream = TcpStream::connect_timeout(&addr, timeout)
-            .map_err(|e| SttError::Sidecar(format!("cannot reach the sidecar on {addr}: {e}")))?;
-        // The handshake runs on a blocking stream, so its reads and writes need limits too.
-        // Bounds each socket read and write, not the handshake as a whole; see
-        // docs/features/desktop-tauri.md, "The sidecar handshake is bounded per socket read".
-        let left = timeout
-            .saturating_sub(started.elapsed())
-            .max(Duration::from_millis(1));
-        stream.set_read_timeout(Some(left))?;
-        stream.set_write_timeout(Some(left))?;
-        stream.set_nodelay(true)?;
-        let url = format!("ws://{addr}/");
-        let (socket, _response) =
-            tungstenite::client(url.as_str(), stream).map_err(|e| match e {
-                HandshakeError::Failure(e) => {
-                    SttError::Sidecar(format!("websocket handshake: {e}"))
-                }
-                HandshakeError::Interrupted(_) => {
-                    SttError::Sidecar("websocket handshake timed out".into())
-                }
-            })?;
-        Ok(Box::new(WsLink {
-            socket,
-            broken: false,
-        }))
+impl LinkConnector for StdioConnector {
+    fn connect(&self, (stdin, stdout): Pipes) -> Box<dyn SidecarLink> {
+        Box::new(StdioLink::new(Box::new(stdin), stdout))
     }
 }
 
-/// A [`SidecarLink`] over a blocking `tungstenite` socket.
-pub struct WsLink {
-    socket: WebSocket<TcpStream>,
+/// A [`SidecarLink`] over a worker's stdin and stdout.
+///
+/// Two threads keep every wait bounded: a writer takes frames from a channel (a worker that stops
+/// reading blocks only that thread) and a reader loops `wire::read_frame` on stdout. Both report
+/// into one channel the exchange waits on with a timeout. Both end with their pipe.
+pub struct StdioLink {
+    requests: Option<mpsc::Sender<Vec<u8>>>,
+    replies: mpsc::Receiver<SttResult<String>>,
     broken: bool,
 }
 
-impl WsLink {
-    fn exchange_inner(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String> {
-        let deadline = Instant::now() + timeout;
-        self.socket.get_ref().set_write_timeout(Some(timeout))?;
-        self.socket
-            .send(Message::Binary(frame.to_vec().into()))
-            .map_err(map_ws_error)?;
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(timed_out());
-            }
-            self.socket.get_ref().set_read_timeout(Some(remaining))?;
-            match self.socket.read().map_err(map_ws_error)? {
-                Message::Text(text) => return Ok(text.as_str().to_owned()),
-                Message::Binary(_) => {
-                    return Err(SttError::Sidecar(
-                        "the sidecar answered with a binary message".into(),
-                    ))
+impl StdioLink {
+    pub fn new(mut stdin: Box<dyn Write + Send>, mut stdout: Box<dyn Read + Send>) -> Self {
+        let (reply_tx, replies) = mpsc::channel();
+        let (requests, request_rx) = mpsc::channel::<Vec<u8>>();
+        let write_errors = reply_tx.clone();
+        let spawned = thread::Builder::new()
+            .name("stt-link-writer".into())
+            .spawn(move || {
+                while let Ok(frame) = request_rx.recv() {
+                    let written = stdin.write_all(&frame).and_then(|()| stdin.flush());
+                    if let Err(error) = written {
+                        let _ = write_errors.send(Err(SttError::Sidecar(format!(
+                            "could not write to the worker: {error}"
+                        ))));
+                        return;
+                    }
                 }
-                Message::Close(_) => {
-                    return Err(SttError::Sidecar(
-                        "the sidecar closed the connection".into(),
-                    ))
-                }
-                // Keep-alive traffic does not end the exchange; the deadline still applies.
-                Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => {}
-            }
+            })
+            .and_then(|_| {
+                thread::Builder::new()
+                    .name("stt-link-reader".into())
+                    .spawn(move || loop {
+                        let item = match wire::read_frame(&mut stdout, wire::MAX_REPLY_BYTES) {
+                            Ok(Some(payload)) => String::from_utf8(payload).map_err(|_| {
+                                SttError::Sidecar("the worker replied with invalid UTF-8".into())
+                            }),
+                            Ok(None) => {
+                                Err(SttError::Sidecar("the worker closed its output".into()))
+                            }
+                            Err(error) => Err(error),
+                        };
+                        let stop = item.is_err();
+                        if reply_tx.send(item).is_err() || stop {
+                            return;
+                        }
+                    })
+            });
+        Self {
+            requests: Some(requests),
+            replies,
+            // Without its threads the link can not work: it fails on first use.
+            broken: spawned.is_err(),
         }
     }
 }
 
-impl SidecarLink for WsLink {
+impl SidecarLink for StdioLink {
     fn exchange(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String> {
         if self.broken {
             return Err(SttError::Sidecar(
                 "the link failed earlier and must be reopened".into(),
             ));
         }
-        if timeout.is_zero() {
-            return Err(timed_out());
-        }
         let result = self.exchange_inner(frame, timeout);
         if result.is_err() {
             self.broken = true;
+            // Closing the request channel ends the writer thread.
+            self.requests = None;
         }
         result
     }
 }
 
-fn timed_out() -> SttError {
-    SttError::Sidecar("the sidecar did not answer in time".into())
+impl StdioLink {
+    fn exchange_inner(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String> {
+        if timeout.is_zero() {
+            return Err(timed_out());
+        }
+        let sent = self
+            .requests
+            .as_ref()
+            .is_some_and(|requests| requests.send(frame.to_vec()).is_ok());
+        if !sent {
+            return Err(SttError::Sidecar("the worker is not reading".into()));
+        }
+        match self.replies.recv_timeout(timeout) {
+            Ok(reply) => reply,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(timed_out()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(SttError::Sidecar("the worker closed its output".into()))
+            }
+        }
+    }
 }
 
-fn map_ws_error(error: WsError) -> SttError {
-    match error {
-        WsError::Io(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-            ) =>
-        {
-            timed_out()
-        }
-        WsError::ConnectionClosed | WsError::AlreadyClosed => {
-            SttError::Sidecar("the sidecar closed the connection".into())
-        }
-        other => SttError::Sidecar(format!("websocket error: {other}")),
-    }
+fn timed_out() -> SttError {
+    SttError::Sidecar("the sidecar did not answer in time".into())
 }
 
 #[cfg(test)]

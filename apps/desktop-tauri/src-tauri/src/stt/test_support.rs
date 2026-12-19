@@ -1,5 +1,5 @@
 //! Fakes shared by the tests of the speech-to-text service: a process spawner and its children, a
-//! process inspector, a websocket connector with a script, an HTTP source, a clock, and a harness
+//! process inspector, a link connector with a script, an HTTP source, a clock, and a harness
 //! that wires them into a real [`SttService`] over a scratch directory. Nothing here touches the
 //! network, a real process or a real model.
 
@@ -19,6 +19,7 @@ use super::catalog::{Catalog, ModelEntry};
 use super::download::{DiskSpace, HttpBody, HttpSource, Syncer};
 use super::engine::{LinkConnector, SidecarLink};
 use super::process::{Child, ProcessInspector, SpawnSpec, Spawner};
+use super::process::{Pipes, StdinHandle};
 use super::service::{Clock, Killer, ServiceConfig, Services, SttService};
 use super::{SttError, SttPaths, SttResult};
 
@@ -85,15 +86,18 @@ impl FakeClock {
         *lock(&self.offset) += by;
     }
 
+    #[allow(dead_code)]
     pub fn elapsed(&self) -> Duration {
         *lock(&self.offset)
     }
 
+    #[allow(dead_code)]
     pub fn sleeps(&self) -> Vec<Duration> {
         lock(&self.sleeps).clone()
     }
 
     /// Runs `hook` inside every sleep (before time moves).
+    #[allow(dead_code)]
     pub fn on_sleep(&self, hook: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.on_sleep) = Some(hook);
     }
@@ -167,6 +171,13 @@ impl Child for FakeChild {
 
     fn stderr_tail(&self) -> String {
         lock(&self.state.stderr).clone()
+    }
+
+    fn take_pipes(&mut self) -> Option<Pipes> {
+        Some((
+            StdinHandle::new(Box::new(io::sink())),
+            Box::new(io::empty()),
+        ))
     }
 }
 
@@ -274,7 +285,7 @@ impl ProcessInspector for FakeInspector {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The websocket link.
+// The stdio link.
 // ---------------------------------------------------------------------------------------------
 
 pub const READY_REPLY: &str =
@@ -299,17 +310,15 @@ pub struct LinkScript {
     default_reply: Mutex<Option<String>>,
     frames: Mutex<Vec<Vec<u8>>>,
     connects: AtomicUsize,
-    connect_failures: AtomicUsize,
-    connect_always_fails: AtomicBool,
-    /// Runs inside every successful connect (a test uses it to spend fake time there).
-    on_connect: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Runs at the start of every exchange (a test uses it to stop the service mid-start).
+    on_exchange: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// The timeout each exchange was given.
     exchange_timeouts: Mutex<Vec<Duration>>,
 }
 
 impl LinkScript {
-    pub fn on_connect(&self, hook: Arc<dyn Fn() + Send + Sync>) {
-        *lock(&self.on_connect) = Some(hook);
+    pub fn on_exchange(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.on_exchange) = Some(hook);
     }
 
     pub fn exchange_timeouts(&self) -> Vec<Duration> {
@@ -328,19 +337,6 @@ impl LinkScript {
         *lock(&self.default_reply) = Some(body.to_string());
     }
 
-    pub fn fail_first_connects(&self, count: usize) {
-        self.connect_failures.store(count, Ordering::SeqCst);
-    }
-
-    pub fn never_connects(&self) {
-        self.connect_always_fails.store(true, Ordering::SeqCst);
-    }
-
-    /// Undoes [`Self::never_connects`].
-    pub fn connects_again(&self) {
-        self.connect_always_fails.store(false, Ordering::SeqCst);
-    }
-
     pub fn connects(&self) -> usize {
         self.connects.load(Ordering::SeqCst)
     }
@@ -355,26 +351,11 @@ pub struct FakeConnector {
 }
 
 impl LinkConnector for FakeConnector {
-    fn connect(&self, _port: u16, _timeout: Duration) -> SttResult<Box<dyn SidecarLink>> {
+    fn connect(&self, _pipes: Pipes) -> Box<dyn SidecarLink> {
         self.script.connects.fetch_add(1, Ordering::SeqCst);
-        if self.script.connect_always_fails.load(Ordering::SeqCst) {
-            return Err(SttError::Sidecar("connection refused".into()));
-        }
-        let failing = self
-            .script
-            .connect_failures
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok();
-        if failing {
-            return Err(SttError::Sidecar("connection refused".into()));
-        }
-        let hook = lock(&self.script.on_connect).clone();
-        if let Some(hook) = hook {
-            hook();
-        }
-        Ok(Box::new(FakeLink {
+        Box::new(FakeLink {
             script: Arc::clone(&self.script),
-        }))
+        })
     }
 }
 
@@ -384,6 +365,10 @@ struct FakeLink {
 
 impl SidecarLink for FakeLink {
     fn exchange(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String> {
+        let hook = lock(&self.script.on_exchange).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         lock(&self.script.exchange_timeouts).push(timeout);
         lock(&self.script.frames).push(frame.to_vec());
         let step = lock(&self.script.steps).pop_front();
@@ -593,7 +578,7 @@ pub struct Options {
 pub fn test_config() -> ServiceConfig {
     ServiceConfig {
         readiness_timeout: Duration::from_secs(5),
-        probe_interval: Duration::from_millis(100),
+        stop_grace: Duration::ZERO,
         decode_timeout: Duration::from_secs(2),
         idle_after: Duration::from_secs(10 * 60),
         threads: 2,
