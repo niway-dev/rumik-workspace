@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { TeamMark } from "./team-mark";
 
 const styles = stylex.create({
@@ -103,6 +104,30 @@ const styles = stylex.create({
     width: "480px",
     zIndex: 2,
   },
+  // Centered over a dimmed board (v7 `Main` modal): 720px wide, 40px from the top, and it grows
+  // with its content until it would pass 40px from the bottom, then scrolls inside.
+  peekModal: {
+    bottom: "auto",
+    left: "50%",
+    maxHeight: "calc(100% - 80px)",
+    maxWidth: "calc(100% - 32px)",
+    right: "auto",
+    top: "40px",
+    transform: "translateX(-50%)",
+    width: "720px",
+    zIndex: 3,
+  },
+  // The whole content row, under the header rows.
+  peekFull: { left: 0, width: "100%", zIndex: 3 },
+  backdrop: {
+    backgroundColor: "rgba(0,0,0,.55)",
+    borderStyle: "none",
+    cursor: "default",
+    inset: 0,
+    padding: 0,
+    position: "absolute",
+    zIndex: 2,
+  },
 });
 
 export type IssuesScreenHeaderProps = {
@@ -160,16 +185,45 @@ export type IssuesScreenContentProps = {
    * by itself.
    */
   peek?: ReactNode;
+  /**
+   * Closes the peek from a click on the dimmed board behind the modal layout. Without it the
+   * backdrop still dims, and the peek closes from its own Close button or Escape.
+   */
+  onDismissPeek?(): void;
 };
 
-/** The content row: the board or list (min width 0, scrolls) and, when open, the peek over it. */
-function Content({ children, peek }: IssuesScreenContentProps) {
+/**
+ * The content row: the board or list (min width 0, scrolls) and, when open, the peek, placed by the
+ * device's peek layout (`usePeekLayout`): over the right side, centered as a modal, or over the
+ * whole row.
+ */
+function Content({ children, peek, onDismissPeek }: IssuesScreenContentProps) {
+  const [layout] = usePeekLayout();
+  const open = !(peek === undefined || peek === null || peek === false);
   return (
     <div {...stylex.props(styles.content)}>
       <div {...stylex.props(styles.main)}>{children}</div>
-      {peek === undefined || peek === null || peek === false ? null : (
-        <div {...stylex.props(styles.peek)}>{peek}</div>
-      )}
+      {open && layout === "modal" ? (
+        <button
+          type="button"
+          aria-label="Close peek"
+          tabIndex={-1}
+          onClick={onDismissPeek}
+          {...stylex.props(styles.backdrop)}
+        />
+      ) : null}
+      {open ? (
+        <div
+          data-peek-layout={layout}
+          {...stylex.props(
+            styles.peek,
+            layout === "modal" && styles.peekModal,
+            layout === "full" && styles.peekFull,
+          )}
+        >
+          {peek}
+        </div>
+      ) : null}
     </div>
   );
 }

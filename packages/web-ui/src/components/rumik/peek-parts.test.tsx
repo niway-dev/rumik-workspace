@@ -7,6 +7,7 @@ import { IssuePeekHeader } from "./issue-peek-header";
 import { peekPriorityOptions } from "./issue-peek/peek-options";
 import { IssueSubIssues, type SubIssue } from "./issue-sub-issues";
 import { useSheetPresence } from "../ui/sheet-presence";
+import { getPeekLayout, PEEK_LAYOUT_STORAGE_KEY } from "../../lib/peek-layout-preference";
 
 afterEach(() => {
   cleanup();
@@ -161,12 +162,34 @@ describe("IssuePeekHeader", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("links the full page when the app has a route", () => {
-    render(<IssuePeekHeader position={null} fullPageHref="/issues/ENG-1" onClose={vi.fn()} />);
-    expect(screen.getByRole("link", { name: /Full page/ })).toHaveAttribute(
-      "href",
-      "/issues/ENG-1",
+  it("switches the device-wide peek layout from Full page and the side/modal pair", async () => {
+    globalThis.localStorage.removeItem(PEEK_LAYOUT_STORAGE_KEY);
+    const user = userEvent.setup();
+    render(<IssuePeekHeader position={null} onClose={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Side peek" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
+    await user.click(screen.getByRole("button", { name: "Center modal" }));
+    expect(getPeekLayout()).toBe("modal");
+    expect(screen.getByRole("button", { name: "Center modal" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Full page" }));
+    expect(getPeekLayout()).toBe("full");
+    // Pressed again, Full page goes back to the side peek.
+    expect(screen.getByRole("button", { name: "Exit full page" })).not.toHaveAttribute(
+      "aria-pressed",
+    );
+    await user.click(screen.getByRole("button", { name: "Exit full page" }));
+    expect(getPeekLayout()).toBe("side");
+    expect(globalThis.localStorage.getItem(PEEK_LAYOUT_STORAGE_KEY)).toBe("side");
+  });
+
+  it("hides the layout controls when asked", () => {
+    render(<IssuePeekHeader position={null} hideLayoutControls onClose={vi.fn()} />);
+    expect(screen.queryByRole("group", { name: "Open as" })).toBeNull();
   });
 });
 

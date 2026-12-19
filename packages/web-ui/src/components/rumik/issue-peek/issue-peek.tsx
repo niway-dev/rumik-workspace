@@ -7,6 +7,7 @@ import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
+import { usePeekLayout } from "../../../lib/peek-layout-preference";
 import { DEFAULT_PEEK_COPY, type IssuePeekCopy } from "./peek-options";
 
 /*
@@ -33,6 +34,16 @@ const styles = stylex.create({
     // Peek pointer contract: see "The peek floats over the board" in docs/features/issues.md.
     pointerEvents: "auto",
   },
+  // The modal layout: a card with a border on every side, round corners and the floating shadow.
+  modal: {
+    borderColor: v5.line2,
+    borderRadius: "12px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.shadow,
+  },
+  // The full layout covers the row: no edge to draw, nothing under it to shade.
+  full: { borderLeftWidth: 0, boxShadow: "none" },
   // While it leaves, the drawer no longer takes the pointer or the focus.
   leaving: { pointerEvents: "none" },
   // The design's section rhythm (v5 `Main` peek): 18px between the blocks, and each divided block
@@ -181,6 +192,7 @@ export function IssuePeek({
   /** Closes the peek on Escape; the menus portal out of the drawer, so their own Escape is not ours. */
   onEscape?(): void;
 }) {
+  const [layout] = usePeekLayout();
   return (
     <aside
       aria-label="Issue peek"
@@ -202,7 +214,13 @@ export function IssuePeek({
               }
             }
       }
-      {...stylex.props(styles.drawer, ...motion, leaving && styles.leaving)}
+      {...stylex.props(
+        styles.drawer,
+        layout === "modal" && styles.modal,
+        layout === "full" && styles.full,
+        ...motion,
+        leaving && styles.leaving,
+      )}
     >
       {children}
     </aside>

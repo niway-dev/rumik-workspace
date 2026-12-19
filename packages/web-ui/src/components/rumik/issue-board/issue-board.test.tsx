@@ -109,6 +109,22 @@ describe("IssueBoard pointer", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("opens a card on a click anywhere on it, not only on the title", async () => {
+    const { onMove, onOpen } = setup();
+    await userEvent.click(cardEl("b"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("does not open a card after a drag", () => {
+    const { onOpen } = setup();
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 400, 60);
+    pointer("pointerUp", 400, 60);
+    fireEvent.click(cardEl("a"));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("does not start a drag below the 4px threshold", () => {
     const { onMove } = setup();
     pointer("pointerDown", 20, 60, cardEl("a"));

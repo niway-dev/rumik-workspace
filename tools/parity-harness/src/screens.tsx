@@ -275,7 +275,6 @@ function Peek({ description }: { description?: ReactNode }) {
         onPrevious={noop}
         onNext={noop}
         onCopyLink={noop}
-        fullPageHref="#"
       >
         {null}
       </IssuePeekHeader>

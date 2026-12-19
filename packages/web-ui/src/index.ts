@@ -66,6 +66,13 @@ export {
   useSidebarWidth,
 } from "./lib/sidebar-width-preferences";
 export type { SidebarId } from "./lib/sidebar-width-preferences";
+export {
+  getPeekLayout,
+  PEEK_LAYOUT_STORAGE_KEY,
+  setPeekLayout,
+  usePeekLayout,
+} from "./lib/peek-layout-preference";
+export type { PeekLayout } from "./lib/peek-layout-preference";
 export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";

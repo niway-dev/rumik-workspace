@@ -2,15 +2,17 @@ import * as stylex from "@stylexjs/stylex";
 import {
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Link2,
   Maximize2,
+  Minimize2,
   PanelRight,
+  SquareSquare,
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { Button } from "../ui/button";
 
 const styles = stylex.create({
@@ -39,8 +41,11 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
     color: v5.ink,
+    cursor: "pointer",
     display: "inline-flex",
+    fontFamily: "inherit",
     fontSize: "12.5px",
     gap: "6px",
     height: "28px",
@@ -48,7 +53,8 @@ const styles = stylex.create({
     textDecoration: "none",
     whiteSpace: "nowrap",
   },
-  // The design's two-icon segmented control: split (this peek, pressed) and full (the full page).
+  fullPageOn: { backgroundColor: v5.hov },
+  // The design's two-icon segmented control (v7 `Main`): side peek and centered modal.
   modes: {
     borderColor: v5.line,
     borderRadius: radii.chip,
@@ -82,13 +88,11 @@ export type IssuePeekHeaderProps = {
   onPrevious?(): void;
   /** Steps to the issue below; absent when there is none. */
   onNext?(): void;
-  /** Where the full page of the issue lives; the button is absent when the app has no such route. */
-  fullPageHref?: string;
   /**
-   * Opens the issue's full page from the split/full control. The control shows only when the app
-   * passes this handler, so a peek without a full-page route has no control.
+   * Hides the layout controls (Full page, side, modal). They switch the device-wide peek layout
+   * (`usePeekLayout`), which `IssuesScreenLayout.Content` reads to place the peek.
    */
-  onOpenFullPage?(): void;
+  hideLayoutControls?: boolean;
   onCopyLink?(): void;
   onClose(): void;
   /** Extra controls before Close (the "…" menu). */
@@ -96,7 +100,7 @@ export type IssuePeekHeaderProps = {
 };
 
 /**
- * The top bar of the issue peek (v5 `Main`): Full page, the split/full control, the `n / m` position with previous and next
+ * The top bar of the issue peek (v7 `Main`): Full page, the side/modal control, the `n / m` position with previous and next
  * (`K` and `J` on the web), copy link, the "…" menu, close. Every part but Close is optional, so a
  * peek without a full-page route, a list position or a link to copy shows only what it can do.
  */
@@ -104,44 +108,15 @@ export function IssuePeekHeader({
   position,
   onPrevious,
   onNext,
-  fullPageHref,
-  onOpenFullPage,
+  hideLayoutControls = false,
   onCopyLink,
   onClose,
   children,
 }: IssuePeekHeaderProps) {
   return (
     <div {...stylex.props(styles.head)}>
-      {fullPageHref === undefined ? null : (
-        <a href={fullPageHref} {...stylex.props(styles.fullPage)}>
-          <ExternalLink size={13} aria-hidden />
-          Full page
-        </a>
-      )}
+      {hideLayoutControls ? null : <LayoutControls />}
       <span {...stylex.props(styles.grow)} />
-      {onOpenFullPage === undefined ? null : (
-        <div role="group" aria-label="Open as" {...stylex.props(styles.modes)}>
-          <button
-            type="button"
-            aria-label="Split peek"
-            aria-pressed="true"
-            title="Split peek"
-            {...stylex.props(styles.mode, styles.modeOn)}
-          >
-            <PanelRight size={13} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Full page"
-            aria-pressed="false"
-            title="Open full page"
-            onClick={onOpenFullPage}
-            {...stylex.props(styles.mode)}
-          >
-            <Maximize2 size={13} aria-hidden />
-          </button>
-        </div>
-      )}
       {position === null ? null : (
         <span aria-label="Position in the list" {...stylex.props(styles.position)}>
           {position.index + 1} / {position.total}
@@ -187,5 +162,48 @@ export function IssuePeekHeader({
         <X size={16} aria-hidden />
       </Button>
     </div>
+  );
+}
+
+/** Full page (from full, the same button says Exit full page and goes back to the side peek) and the side/modal pair. */
+function LayoutControls() {
+  const [layout, setLayout] = usePeekLayout();
+  const full = layout === "full";
+  return (
+    <>
+      <button
+        type="button"
+        // The label carries the state ("Exit full page" while full), so no aria-pressed: a
+        // pressed "Exit full page" would read as the opposite state.
+        title={full ? "Exit full page" : "Full page"}
+        onClick={() => setLayout(full ? "side" : "full")}
+        {...stylex.props(styles.fullPage, full && styles.fullPageOn)}
+      >
+        {full ? <Minimize2 size={13} aria-hidden /> : <Maximize2 size={13} aria-hidden />}
+        {full ? "Exit full page" : "Full page"}
+      </button>
+      <div role="group" aria-label="Open as" {...stylex.props(styles.modes)}>
+        <button
+          type="button"
+          aria-label="Side peek"
+          aria-pressed={layout === "side"}
+          title="Side peek"
+          onClick={() => setLayout("side")}
+          {...stylex.props(styles.mode, layout === "side" && styles.modeOn)}
+        >
+          <PanelRight size={13} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Center modal"
+          aria-pressed={layout === "modal"}
+          title="Center modal"
+          onClick={() => setLayout("modal")}
+          {...stylex.props(styles.mode, layout === "modal" && styles.modeOn)}
+        >
+          <SquareSquare size={13} aria-hidden />
+        </button>
+      </div>
+    </>
   );
 }

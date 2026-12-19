@@ -1089,6 +1089,7 @@ export function TeamIssuesScreen({
           }
         />
         <IssuesScreenLayout.Content
+          onDismissPeek={() => onPeekChange(null)}
           peek={
             // No selection, no peek: the layout keeps no space for an empty one.
             peekShown ? (
