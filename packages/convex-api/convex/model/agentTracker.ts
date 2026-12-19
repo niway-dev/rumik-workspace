@@ -140,6 +140,7 @@ export type AgentIssuePatch = Pick<
   | "priority"
   | "labelIds"
   | "projectId"
+  | "sprintId"
   | "assigneeMemberId"
   | "startDate"
   | "dueDate"

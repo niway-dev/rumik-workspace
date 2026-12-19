@@ -19,6 +19,8 @@ export const updateTeam = guardedMutation({
     name: v.optional(v.string()),
     key: v.optional(v.string()),
     description: v.optional(v.string()),
+    /** An IANA zone name; `null` makes the team inherit the workspace's zone. */
+    timezone: v.optional(v.union(v.string(), v.null())),
   },
   handler: (ctx, args) => model.updateTeam(ctx, ctx.access, args),
 });

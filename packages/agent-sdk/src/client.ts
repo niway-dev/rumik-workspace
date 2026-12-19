@@ -115,6 +115,8 @@ export type UpdateIssueInput = {
     priority?: number;
     labels?: string[];
     project?: string | null;
+    /** The id of an open sprint of the issue's team; `null` clears it. */
+    sprintId?: string | null;
     assigneeMemberId?: string | null;
     startDate?: string | null;
     dueDate?: string | null;

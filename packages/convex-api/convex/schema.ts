@@ -172,6 +172,28 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
+  /**
+   * A time box of one team (scope `team:<id>`). `startsOn` and `endsOn` are civil dates in the
+   * team's zone, inclusive; sprints of one team never overlap. `closingAt` marks a rollover under
+   * way (its target is `rolloverToSprintId`, fixed when it starts) and `closedAt` that it finished.
+   */
+  sprints: defineTable({
+    ...rootFields,
+    teamId: v.string(),
+    /** Per team, 1, 2, 3...; assigned by the server and never reused. */
+    number: v.number(),
+    name: v.optional(v.string()),
+    startsOn: v.string(),
+    endsOn: v.string(),
+    closingAt: v.optional(v.number()),
+    closedAt: v.optional(v.number()),
+    rolloverToSprintId: v.optional(v.string()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_team", ["workspaceId", "teamId", "startsOn"])
+    .index("by_open_end", ["archivedAt", "closedAt", "endsOn"]),
+
   issues: defineTable({
     ...rootFields,
     number: v.number(),
@@ -197,7 +219,8 @@ export default defineSchema({
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
-    .index("by_ws_spec_doc", ["workspaceId", "specDocId"]),
+    .index("by_ws_spec_doc", ["workspaceId", "specDocId"])
+    .index("by_ws_sprint", ["workspaceId", "sprintId"]),
 
   // A folder of the docs bank, in a `ws`, `team:` or `user:` scope. Docs are always leaves of a
   // folder (or of the scope root), never the other way round.

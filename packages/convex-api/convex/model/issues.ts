@@ -5,6 +5,7 @@ import {
   type ScopeKey,
   type OperationSource,
 } from "@rumik/domain/scope";
+import { isOpenSprint } from "@rumik/domain/sprints";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
@@ -13,6 +14,7 @@ import { formatIssueKey, parseIssueKey } from "../lib/issueKey";
 import { canRead, canWrite } from "../lib/policy";
 import { loadLabel } from "./labels";
 import { loadProject } from "./projects";
+import { loadSprint } from "./sprints";
 import { loadStatus } from "./statuses";
 import { loadTeam } from "./teams";
 import { validateDate, validateDateOrder } from "./validation";
@@ -157,6 +159,21 @@ async function validateProjectId(ctx: ReadCtx, access: Access, teamId: string, i
     throw appError("VALIDATION", "The project is outside the issue's scope", {
       field: "projectId",
     });
+  }
+}
+
+async function validateSprintId(ctx: ReadCtx, access: Access, teamId: string, id: string) {
+  let sprint: Doc<"sprints">;
+  try {
+    sprint = await loadSprint(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "The sprint does not exist", { field: "sprintId" });
+  }
+  if (sprint.teamId !== teamId) {
+    throw appError("VALIDATION", "The sprint belongs to another team", { field: "sprintId" });
+  }
+  if (!isOpenSprint(sprint)) {
+    throw appError("VALIDATION", "The sprint is closed", { field: "sprintId", reason: "closed" });
   }
 }
 
@@ -421,6 +438,8 @@ export type IssuePatch = {
   labelIds?: string[];
   assigneeMemberId?: string | null;
   projectId?: string | null;
+  /** A sprint of the issue's team that is open; `null` takes the issue out of its sprint. */
+  sprintId?: string | null;
   parentIssueId?: string | null;
   estimate?: number | null;
   startDate?: string | null;
@@ -487,6 +506,13 @@ export async function applyIssueUpdate(
       await validateProjectId(ctx, access, issue.teamId, patch.projectId);
     }
     changed("projectId", patch.projectId ?? undefined, issue.projectId, patch.projectId);
+  }
+  if (patch.sprintId !== undefined) {
+    // Leaving a sprint is always allowed, even a closed one; entering needs an open sprint of the team.
+    if (patch.sprintId !== null && patch.sprintId !== issue.sprintId) {
+      await validateSprintId(ctx, access, issue.teamId, patch.sprintId);
+    }
+    changed("sprintId", patch.sprintId ?? undefined, issue.sprintId, patch.sprintId);
   }
   if (patch.parentIssueId !== undefined) {
     if (patch.parentIssueId !== null) {

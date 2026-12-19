@@ -44,6 +44,11 @@ export function canWriteStatus(a: Access, teamId: string): boolean {
   return a.isAdmin || a.leadTeamIds.has(teamId);
 }
 
+/** Sprints are a team's cadence: an admin or the team's lead writes them, never an agent. */
+export function canWriteSprint(a: Access, teamId: string): boolean {
+  return a.actor.kind === "member" && (a.isAdmin || a.leadTeamIds.has(teamId));
+}
+
 /** Labels: `ws` scope needs an admin, a team scope an admin or the team's lead. Any other scope is denied. */
 export function canWriteLabel(a: Access, scope: string): boolean {
   const parsed = parseOrNull(scope);
@@ -304,6 +309,14 @@ export const policy: Policy = {
       allow(canWriteProject(a, row.scopeKey), "No permission to write this project"),
   },
   issues: { mode: "scoped" },
+  // Read with the team. Written only by a member who is an admin or a lead of the team: an agent
+  // never governs, and the rollover job writes through the raw database like `leases:expire`.
+  sprints: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey),
+    insert: (a, row) => allow(canWriteSprint(a, row.teamId), "No permission to write this sprint"),
+    modify: (a, row) => allow(canWriteSprint(a, row.teamId), "No permission to write this sprint"),
+  },
   // Read like the issue. An agent with the `lease` scope writes it through the model functions that
   // check the token; a team member writes in the team's scope; an admin who is not in the team can
   // still force release (a member actor only: an agent is never an admin).

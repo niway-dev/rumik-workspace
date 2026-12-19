@@ -340,6 +340,7 @@ const issuePatch = v.object({
   priority: v.optional(v.number()),
   labelIds: v.optional(v.array(v.string())),
   projectId: v.optional(nullableString),
+  sprintId: v.optional(nullableString),
   assigneeMemberId: v.optional(nullableString),
   startDate: v.optional(nullableString),
   dueDate: v.optional(nullableString),

@@ -26,6 +26,8 @@ export default defineConfig({
     // Saved views (filter schema, day math, evaluator, refs, presets), consumed as
     // `@rumik/domain/views`.
     views: "src/views/index.ts",
+    // Sprint dates, state, overlap and rollover target, consumed as `@rumik/domain/sprints`.
+    sprints: "src/sprints/index.ts",
   },
 
   exports: {

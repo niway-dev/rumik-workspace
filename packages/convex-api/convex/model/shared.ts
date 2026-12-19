@@ -34,6 +34,7 @@ export type WriteCtx = {
     teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
     clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
+    sprintHasIssues: (sprintId: string) => Promise<boolean>;
   };
 };
 

@@ -5,7 +5,12 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access, type AppendOperationInput } from "../lib/guard";
 import { requireAdmin, requireMemberActor, requireTeamManager } from "./access";
 import { insertDefaultStatuses, mintDefaultStatusIds } from "./defaultStatuses";
-import { validateDescription, validateName, validateUppercaseKey } from "./validation";
+import {
+  validateDescription,
+  validateName,
+  validateTimezone,
+  validateUppercaseKey,
+} from "./validation";
 
 type TeamRole = Doc<"teamMembers">["role"];
 
@@ -203,12 +208,23 @@ export async function createTeam(
 export async function updateTeam(
   ctx: WriteCtx,
   access: Access,
-  input: { teamId: string; name?: string; key?: string; description?: string },
+  input: {
+    teamId: string;
+    name?: string;
+    key?: string;
+    description?: string;
+    timezone?: string | null;
+  },
 ): Promise<null> {
   requireMemberActor(access);
   const team = await loadTeam(ctx, access, input.teamId);
   requireTeamManager(access, team.id);
-  const patch: { name?: string; key?: string; description?: string | null } = {};
+  const patch: {
+    name?: string;
+    key?: string;
+    description?: string | null;
+    timezone?: string | null;
+  } = {};
   if (input.name !== undefined) {
     const name = validateName(input.name, "name");
     if (name !== team.name) patch.name = name;
@@ -225,13 +241,19 @@ export async function updateTeam(
     const description = validateDescription(input.description);
     if (description !== (team.description ?? null)) patch.description = description;
   }
+  if (input.timezone !== undefined) {
+    // `null` clears it: the team then follows the workspace's zone (its sprints end there).
+    const timezone = input.timezone === null ? null : validateTimezone(input.timezone);
+    if (timezone !== (team.timezone ?? null)) patch.timezone = timezone;
+  }
   if (Object.keys(patch).length === 0) return null;
 
   const rev = team.rev + 1;
   await ctx.db.patch(team._id, {
     ...patch,
-    // A `null` description removes the stored field (patching with `undefined` unsets it).
+    // A `null` description or time zone removes the stored field (patching with `undefined` unsets it).
     ...(patch.description === null ? { description: undefined } : {}),
+    ...(patch.timezone === null ? { timezone: undefined } : {}),
     rev,
     updatedAt: Date.now(),
   } as Parameters<typeof ctx.db.patch<"teams">>[1]);

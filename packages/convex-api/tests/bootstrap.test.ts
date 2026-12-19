@@ -126,7 +126,7 @@ describe("bootstrapScope", () => {
     await bad(bootstrap(alice, `team:${s.teamB}`, { tableIndex: 99, cursor: null }), "ACCESS_LOST");
 
     // A warm scope with a bad tableIndex or cursor is VALIDATION.
-    for (const tableIndex of [-1, 9, 10, 1.5, Number.NaN]) {
+    for (const tableIndex of [-1, 10, 11, 1.5, Number.NaN]) {
       await bad(bootstrap(alice, `team:${s.teamA}`, { tableIndex, cursor: null }), "VALIDATION");
     }
     await bad(bootstrap(alice, "ws", { tableIndex: 9, cursor: null }), "VALIDATION");

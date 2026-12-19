@@ -284,6 +284,12 @@ export type RawLookups = {
   /** Does any `attachments` row, whoever owns it, hold this file? */
   storageReferenced(storageId: Id<"_storage">): Promise<boolean>;
   /**
+   * Does any live (not archived) issue of the caller's workspace sit in this sprint? Raw db:
+   * an admin who is not in the team cannot read the team's issues through the policy db, and a
+   * sprint must not be archived behind a reader's back.
+   */
+  sprintHasIssues(sprintId: string): Promise<boolean>;
+  /**
    * The live agents of the caller's workspace with the teams they can act in, as the only thing
    * that leaves `agents` and `agentKeys` for a reader who is not their delegator (the policy of
    * both tables stays as it is). See `readAgentDirectory`.
@@ -462,6 +468,15 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
           };
     },
     agentDirectory: () => readAgentDirectory(db, access.workspaceId, Date.now()),
+    sprintHasIssues: async (sprintId) => {
+      const rows = db
+        .query("issues")
+        .withIndex("by_ws_sprint", (q) =>
+          q.eq("workspaceId", access.workspaceId).eq("sprintId", sprintId),
+        );
+      for await (const issue of rows) if (issue.archivedAt === undefined) return true;
+      return false;
+    },
     storageReferenced: async (storageId) =>
       (await db
         .query("attachments")
