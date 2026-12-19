@@ -311,6 +311,9 @@ pub struct LinkScript {
     connects: AtomicUsize,
     /// Runs at the start of every exchange (a test uses it to stop the service mid-start).
     on_exchange: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Runs each time the service connects to a freshly spawned worker, before it registers the
+    /// start (a test uses it to stop the service in that window).
+    on_connect: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// The timeout each exchange was given.
     exchange_timeouts: Mutex<Vec<Duration>>,
 }
@@ -318,6 +321,10 @@ pub struct LinkScript {
 impl LinkScript {
     pub fn on_exchange(&self, hook: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.on_exchange) = Some(hook);
+    }
+
+    pub fn on_connect(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.on_connect) = Some(hook);
     }
 
     pub fn exchange_timeouts(&self) -> Vec<Duration> {
@@ -352,6 +359,10 @@ pub struct FakeConnector {
 impl LinkConnector for FakeConnector {
     fn connect(&self, _pipes: Pipes) -> Box<dyn SidecarLink> {
         self.script.connects.fetch_add(1, Ordering::SeqCst);
+        let hook = lock(&self.script.on_connect).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         Box::new(FakeLink {
             script: Arc::clone(&self.script),
         })

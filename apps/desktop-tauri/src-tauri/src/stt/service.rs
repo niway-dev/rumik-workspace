@@ -854,13 +854,18 @@ impl SttService {
         };
         let link = self.services.connector.connect(pipes);
         let process = Arc::new(Mutex::new(process));
-        {
+        let cancelled = {
             let mut core = self.core();
-            if core.generation != generation {
-                lock(&process).stop();
-                return Err("the sidecar was stopped while it was starting".into());
+            let cancelled = core.generation != generation;
+            if !cancelled {
+                core.starting = Some(Arc::clone(&process));
             }
-            core.starting = Some(Arc::clone(&process));
+            cancelled
+        };
+        if cancelled {
+            // Stopping can wait the whole grace, so it happens after the core lock is released.
+            lock(&process).stop();
+            return Err("the sidecar was stopped while it was starting".into());
         }
         let ready = self.await_ready(&process, link, engine, generation);
         let handed_over = {

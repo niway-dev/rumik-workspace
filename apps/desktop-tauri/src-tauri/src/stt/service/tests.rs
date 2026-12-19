@@ -1130,3 +1130,41 @@ fn a_failure_kills_the_worker_at_once_without_a_grace_wait() {
     assert!(began.elapsed() < Duration::from_secs(5), "no 30 s grace");
     assert_eq!(harness.spawner.child(0).kills(), 1);
 }
+
+#[test]
+fn status_is_not_blocked_while_a_start_cancelled_before_it_registered_stops_its_worker() {
+    let grace = Duration::from_millis(800);
+    let harness = Harness::with(Options {
+        stop_grace: Some(grace),
+        ..Options::default()
+    });
+    harness.put_model();
+    harness.script.reply(READY_REPLY);
+    // The start is cancelled after its worker spawned and connected, before `core.starting` is set.
+    {
+        let service = Arc::clone(&harness.service);
+        harness.script.on_connect(Arc::new(move || service.stop()));
+    }
+
+    let starter = {
+        let service = Arc::clone(&harness.service);
+        std::thread::spawn(move || service.start(MODEL_ID))
+    };
+
+    // Ask for the status until the start has given up, timing every call: with the abandoned worker
+    // stopped under the lock, one of these calls would wait out the grace.
+    let mut slowest = Duration::ZERO;
+    while !starter.is_finished() {
+        let asked = Instant::now();
+        let _ = harness.service.status();
+        slowest = slowest.max(asked.elapsed());
+    }
+    let error = starter.join().expect("start thread").unwrap_err();
+    assert!(error.contains("stopped while it was starting"), "{error}");
+    assert!(
+        slowest < grace / 2,
+        "status() waited {slowest:?} behind the abandoned worker's stop"
+    );
+    assert_eq!(harness.spawner.child(0).kills(), 1, "the worker is killed");
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+}
