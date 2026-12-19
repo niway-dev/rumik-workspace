@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ShortcutAction, ShortcutEntry, ShortcutsReport } from "@/bindings";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
+import { isCapturingShortcut } from "@/lib/shortcut-capture";
 import { ShortcutsSettingsCard } from "./shortcuts-settings-card";
 
 const link = { newNote: "new", toggleRecord: "record", openNotes: "open" } as const;
@@ -63,6 +64,29 @@ describe("ShortcutsSettingsCard", () => {
     await user.click(screen.getByRole("button", { name: "Change: New Quick Note" }));
     await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
     await waitFor(() => expect(fake.set).toHaveBeenCalledWith("newNote", "Ctrl+Shift+N"));
+  });
+
+  it("makes the tab shortcuts stand down while it records, and only then", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    renderWithProviders(<ShortcutsSettingsCard api={api(report())} />);
+    await user.click(await screen.findByRole("button", { name: "Change: New Quick Note" }));
+    expect(isCapturingShortcut()).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(isCapturingShortcut()).toBe(false);
+  });
+
+  it("shows a cleared shortcut as not set once", async () => {
+    installFakeApi();
+    const cleared = report({
+      entries: [
+        entry("newNote", { accelerator: null, state: "unassigned" }),
+        entry("toggleRecord"),
+        entry("openNotes"),
+      ],
+    });
+    renderWithProviders(<ShortcutsSettingsCard api={api(cleared)} />);
+    expect(await screen.findByText("Not set")).toBeInTheDocument();
   });
 
   it("clears and resets", async () => {

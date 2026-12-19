@@ -15,6 +15,12 @@ export const tauriDeepLinkSource: DeepLinkSource = {
 };
 
 /**
+ * Rust parks a URL and then emits it, so a link can reach the listener just after the drain took it
+ * from the inbox. For this long after the drain the same URL is still treated as that one delivery.
+ */
+export const DEEP_LINK_DRAIN_GRACE_MS = 1500;
+
+/**
  * Feeds every `rumik://` URL to `onUrl`. Listens first, then drains what arrived earlier, so
  * nothing is lost between the two; a URL seen on both paths while draining is handled a single
  * time, and every event after that is handled as it arrives.
@@ -30,12 +36,15 @@ export function useDeepLinks(
     let active = true;
     let unlisten: (() => void) | null = null;
     const seen = new Set<string>();
-    let draining = true;
+    let drainedAt: number | null = null;
     const deliver = (url: string) => {
       if (!active) return;
-      if (draining) {
+      const inGrace = drainedAt === null || Date.now() - drainedAt < DEEP_LINK_DRAIN_GRACE_MS;
+      if (inGrace) {
         if (seen.has(url)) return;
         seen.add(url);
+      } else if (seen.size > 0) {
+        seen.clear();
       }
       handler.current(url);
     };
@@ -49,10 +58,9 @@ export function useDeepLinks(
       } catch (error: unknown) {
         console.error("[deep-link] failed to listen for rumik:// links", error);
       } finally {
-        // From here on Rust only emits, never parks, so a repeat is a new event: a shortcut pressed
-        // twice sends the same URL twice, and both presses must act.
-        draining = false;
-        seen.clear();
+        // After the grace period a repeat is a new event: a shortcut pressed twice sends the same URL
+        // twice, and both presses must act.
+        drainedAt = Date.now();
       }
     })();
 

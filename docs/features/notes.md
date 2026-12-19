@@ -60,7 +60,8 @@ The web app has the data layer but no Notes screen.
   Ctrl, Alt or Super, and saves only what it could parse.
 - **A shortcut press is a deep link.** The press calls the same relay as a browser redirect, so
   `rumik://notes/new`, `/record` and `/open` do exactly what the shortcuts do. That is the
-  Wayland fallback: Wayland gives apps no global shortcuts, so the card lists
+  Wayland fallback: Wayland gives apps no global shortcuts (an XWayland grab fires only while an X11 window has focus), so
+  nothing is registered there, every row reads unavailable and the card lists
   `xdg-open rumik://notes/new` (and the other two) to bind in the desktop's keyboard settings; for a
   combination another app owns it shows the link itself. `NoteActionBus` carries the action to the
   signed-in shell, parks the latest one for 30 s if no shell is mounted yet (a cold launch from a

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { setCapturingShortcut } from "@/lib/shortcut-capture";
 import { commands, type ShortcutAction, type ShortcutsReport } from "@/bindings";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -55,6 +56,8 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
   useEffect(() => {
     if (recording === null) return;
     const action = recording;
+    // The tab shortcuts stand down while a combination is being chosen.
+    setCapturingShortcut(true);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -68,7 +71,10 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
       void run(() => api.set(action, accelerator));
     };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      setCapturingShortcut(false);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
     // `run` only closes over setters and `api`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording, api]);
@@ -86,7 +92,9 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
             <p className={styles.hint} title={entry.detail ?? undefined}>
               {recording === entry.action
                 ? t("shortcuts.recording")
-                : `${entry.accelerator ?? t("shortcuts.notSet")} · ${t(`shortcuts.states.${entry.state}`)}`}
+                : entry.accelerator === null
+                  ? t("shortcuts.notSet")
+                  : `${entry.accelerator} · ${t(`shortcuts.states.${entry.state}`)}`}
             </p>
           </div>
           <div>

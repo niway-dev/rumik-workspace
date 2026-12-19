@@ -268,35 +268,30 @@ fn a_session_without_global_shortcuts_is_reported_unavailable() {
 }
 
 #[test]
-fn wayland_recommends_the_fallback_even_when_registration_succeeds() {
-    let service = ShortcutService::new(
-        temp_file(),
-        Platform::Other,
-        true,
-        Box::new(FakeBackend::default()),
-    );
+fn wayland_registers_nothing_and_recommends_the_link_fallback() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = ShortcutService::new(temp_file(), Platform::Other, true, Box::new(backend));
     let report = service.report();
     assert!(report.wayland);
     assert!(report.fallback_recommended);
     assert_eq!(
         entry(&report, ShortcutAction::NewNote).state,
-        ShortcutRegistration::Active
+        ShortcutRegistration::Unavailable
     );
+    assert_eq!(*calls.lock().unwrap(), vec!["clear".to_string()]);
 }
 
 #[test]
-fn wayland_is_read_from_the_session_type() {
-    assert_eq!(
-        is_wayland_session(Some("wayland")),
-        cfg!(target_os = "linux")
-    );
-    assert_eq!(
-        is_wayland_session(Some("Wayland\n")),
-        cfg!(target_os = "linux")
-    );
-    assert!(!is_wayland_session(Some("x11")));
-    assert!(!is_wayland_session(Some("")));
-    assert!(!is_wayland_session(None));
+fn wayland_is_read_from_the_session_type_or_the_display() {
+    let linux = cfg!(target_os = "linux");
+    assert_eq!(is_wayland_session(Some("wayland"), None), linux);
+    assert_eq!(is_wayland_session(Some("Wayland\n"), None), linux);
+    assert_eq!(is_wayland_session(Some("tty"), Some("wayland-0")), linux);
+    assert_eq!(is_wayland_session(None, Some("wayland-0")), linux);
+    assert!(!is_wayland_session(Some("x11"), Some("wayland-0")));
+    assert!(!is_wayland_session(Some(""), Some("")));
+    assert!(!is_wayland_session(None, None));
 }
 
 #[test]
