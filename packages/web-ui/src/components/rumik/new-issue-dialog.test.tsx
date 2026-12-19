@@ -514,3 +514,32 @@ describe("NewIssueDialog images (AC16, AC17)", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("NewIssueDialog initial values", () => {
+  const description = {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "From a note" }] }],
+  };
+
+  it("opens the first issue with the title, description and priority it was given", async () => {
+    const { onSubmit, user } = setup({
+      initialValues: { title: "Ship it", description, priority: 2 },
+    });
+    expect(screen.getByDisplayValue("Ship it")).toBeInTheDocument();
+    await screen.findByText("From a note");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    const values = onSubmit.mock.calls[0]![0];
+    expect(values.title).toBe("Ship it");
+    expect(values.priority).toBe(2);
+    expect(JSON.parse(values.descriptionJson!)).toEqual(description);
+  });
+
+  it("starts the next issue of Create more blank", async () => {
+    const { onSubmit, user } = setup({ initialValues: { title: "Ship it", description } });
+    await user.click(screen.getByRole("switch", { name: /Create more/ }));
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByPlaceholderText("Issue title")).toHaveValue(""));
+    expect(screen.queryByText("From a note")).not.toBeInTheDocument();
+  });
+});

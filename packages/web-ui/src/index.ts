@@ -186,12 +186,19 @@ export {
 export type {
   NewIssueDialogProps,
   NewIssueImageUploads,
+  NewIssueInitialValues,
   NewIssueLabel,
   NewIssueMember,
   NewIssueProject,
   NewIssueStatus,
   NewIssueValues,
 } from "./components/rumik/new-issue-dialog";
+export { NoteDiff, type NoteDiffLine, type NoteDiffProps } from "./components/rumik/note-diff";
+export {
+  AgentHandoffDialog,
+  type AgentHandoffDialogProps,
+  type AgentHandoffLabels,
+} from "./components/rumik/agent-handoff-dialog";
 export { CommentsView } from "./components/rumik/comments-view";
 export { CommentMarkdown } from "./components/rumik/comment-markdown";
 export type { CommentSuggestion } from "./components/rumik/comment-suggest";
