@@ -166,6 +166,12 @@ describe("ops API: allowlist routes", () => {
       emails: ["ana@example.com", "zed@example.com"],
     });
     expect(status.status).toBe(200);
+    const asked = (await status.json()) as {
+      data: { entries: { emailNormalized: string; status: string }[] };
+    };
+    expect(asked.data.entries.map((e) => [e.emailNormalized, e.status])).toEqual([
+      ["ana@example.com", "approved"],
+    ]);
 
     const revoked = await call(t, "allowlist.revoke", { email: "ana@example.com" });
     expect(await revoked.json()).toMatchObject({

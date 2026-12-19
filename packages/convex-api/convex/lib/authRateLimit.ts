@@ -1,3 +1,6 @@
+// First statement: `convex/tsconfig.json` loads no Node types, so `process.env` needs this
+// module-scoped declaration.
+declare const process: { env: Record<string, string | undefined> };
 import { httpActionGeneric, type HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { hashToken } from "./tokens";
