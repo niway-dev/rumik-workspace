@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use super::audio::ogg_opus::AudioChannels;
 use super::audio::recording::{self, Hooks, RateLimit, RecordingCell, Started};
 use super::capture::CaptureHandle;
 use super::events::DictationNotice;
+use super::meeting::SessionMode;
 use super::service::{lock, Inner, Shared};
 use super::settings::DictationSettings;
 
@@ -26,13 +28,16 @@ const MSG_NO_AUDIO_STORE: &str =
 pub(super) struct Teardown {
     pub generation: u64,
     pub handle: Option<Box<dyn CaptureHandle>>,
+    /// The system-audio capture of a meeting.
+    pub system_handle: Option<Box<dyn CaptureHandle>>,
     pub recording: Option<Arc<RecordingCell>>,
 }
 
 impl Teardown {
-    /// Stops the capture first, so the last audio reaches the recorder before it is closed.
+    /// Stops both captures first, so the last audio reaches the recorder before it is closed.
     pub fn run(self, shared: &Shared) {
         drop(self.handle);
+        drop(self.system_handle);
         if let Some(cell) = self.recording {
             shared.finish_recording(self.generation, &cell);
         }
@@ -49,6 +54,7 @@ impl Shared {
         settings: &DictationSettings,
         note_id: &str,
         profile_key: &str,
+        mode: SessionMode,
     ) -> Result<Started, String> {
         let Some(saving) = self.audio.as_ref() else {
             return Err(MSG_NO_AUDIO_STORE.to_string());
@@ -84,7 +90,18 @@ impl Shared {
             }),
             failed,
         };
-        recording::begin(saving, settings.retention, profile_key, note_id, hooks).map_err(|error| {
+        recording::begin(
+            saving,
+            settings.retention,
+            profile_key,
+            note_id,
+            match mode {
+                SessionMode::Dictation => AudioChannels::Mono,
+                SessionMode::Meeting => AudioChannels::Stereo,
+            },
+            hooks,
+        )
+        .map_err(|error| {
             format!("Audio could not be saved: {error}. Dictation keeps running without it.")
         })
     }

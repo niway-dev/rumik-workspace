@@ -8,6 +8,7 @@ import {
   type ModelStatus,
   type Retention,
   type SttStatus,
+  type SystemAudioSupport,
 } from "@/bindings";
 import { formatBytes } from "@/features/notes/note-audio-model";
 import { Button } from "@/ui/button";
@@ -21,6 +22,8 @@ export type DictationSettingsApi = {
   status(): Promise<SttStatus>;
   install(modelId: string): Promise<unknown>;
   cancelInstall(): Promise<unknown>;
+  /** Whether this machine can capture system audio; reading it keeps no device open. */
+  meetingSupport(): Promise<SystemAudioSupport>;
 };
 
 const tauriApi: DictationSettingsApi = {
@@ -29,6 +32,7 @@ const tauriApi: DictationSettingsApi = {
   status: () => commands.sttStatus(),
   install: (modelId) => commands.sttInstall(modelId),
   cancelInstall: () => commands.sttCancelInstall(),
+  meetingSupport: () => commands.meetingSupport(),
 };
 
 const RETENTIONS = [
@@ -42,6 +46,8 @@ const NO_CHANGE: DictationSettingsPatch = {
   modelId: null,
   saveAudio: null,
   retention: null,
+  meetingEnabled: null,
+  meetingConsentAccepted: null,
 };
 
 const reasonOf = (error: unknown): string =>
@@ -67,6 +73,9 @@ export function DictationSettingsCard({
   const [status, setStatus] = useState<SttStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [support, setSupport] = useState<SystemAudioSupport | null>(null);
+  // The member flipped meeting mode on before accepting the participant consent.
+  const [askConsent, setAskConsent] = useState(false);
   // Set from the click on Install until the status shows how the install ended.
   const [starting, setStarting] = useState(false);
   const live = useRef(true);
@@ -95,6 +104,12 @@ export function DictationSettingsCard({
         if (live.current) setSettings(next);
       })
       // No native core (a browser preview, a test): the card stays empty.
+      .catch(() => {});
+    api
+      .meetingSupport()
+      .then((next) => {
+        if (live.current) setSupport(next);
+      })
       .catch(() => {});
     void refreshStatus();
     return () => {
@@ -296,6 +311,86 @@ export function DictationSettingsCard({
           ))}
         </Select>
       </div>
+
+      <div className={styles.row}>
+        <div>
+          <label className={styles.label} htmlFor="meeting-enabled">
+            {t("meetingEnableLabel")}
+          </label>
+          <p className={styles.hint}>{t("meetingEnableHint")}</p>
+          {settings.enabled ? null : <p className={styles.hint}>{t("meetingNeedsDictation")}</p>}
+          {support === null || support.supported ? null : (
+            <p className={styles.hint}>
+              {t("meetingUnsupported", { reason: support.reason ?? "" })}
+            </p>
+          )}
+        </div>
+        <input
+          id="meeting-enabled"
+          type="checkbox"
+          role="switch"
+          className={styles.switch}
+          checked={settings.meetingEnabled}
+          disabled={
+            busy ||
+            (!settings.meetingEnabled &&
+              (!settings.enabled || (support !== null && !support.supported)))
+          }
+          onChange={(event) => {
+            if (!event.target.checked) {
+              setAskConsent(false);
+              void write({ meetingEnabled: false });
+            } else if (settings.meetingConsentAccepted) {
+              void write({ meetingEnabled: true });
+            } else {
+              // The consent comes first: nothing is written until it is accepted.
+              setAskConsent(true);
+            }
+          }}
+        />
+      </div>
+
+      {askConsent && !settings.meetingConsentAccepted ? (
+        <div className={styles.notice} role="note">
+          <p className={styles.noticeTitle}>{t("meetingConsentTitle")}</p>
+          <p className={styles.hint}>{t("meetingConsentBody")}</p>
+          <div className={styles.stack}>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                setAskConsent(false);
+                void write({ meetingConsentAccepted: true, meetingEnabled: true });
+              }}
+            >
+              {t("meetingConsentAccept")}
+            </Button>
+            <Button variant="ghost" onClick={() => setAskConsent(false)}>
+              {t("meetingConsentDecline")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {settings.meetingEnabled ? (
+        <>
+          <p className={styles.hint}>{t("meetingHeadphones")}</p>
+          <p className={styles.hint}>{t("meetingPermissionHint")}</p>
+        </>
+      ) : null}
+
+      {settings.meetingConsentAccepted ? (
+        <div className={styles.row}>
+          <p className={styles.hint}>{t("meetingConsentAccepted")}</p>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void write({ meetingConsentAccepted: false })}
+          >
+            {t("meetingConsentWithdraw")}
+          </Button>
+        </div>
+      ) : null}
 
       <p className={styles.hint}>{t("microphoneHint")}</p>
       {failure === null ? null : <p role="alert">{failure}</p>}

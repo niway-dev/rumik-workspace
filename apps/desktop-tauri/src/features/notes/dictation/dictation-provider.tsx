@@ -22,6 +22,7 @@ export const TEARDOWN_STOP_MS = 8_000;
 
 const IDLE: DictationSnapshot = {
   phase: "idle",
+  mode: "dictation",
   noteId: null,
   savingAudio: false,
   error: null,
@@ -34,6 +35,10 @@ export type Dictation = {
   snapshot: DictationSnapshot;
   /** Starts dictating into the note, or stops when it is already listening. */
   toggleInNote(noteId: string): Promise<void>;
+  /** Starts a meeting (microphone as `Me`, system audio as `Them`) into the note. */
+  startMeetingInNote(noteId: string): Promise<void>;
+  /** Whether meeting mode is on and this machine can capture system audio; reads state only. */
+  meetingAvailability(): Promise<MeetingAvailability>;
   /** Ends capture and resolves once the last phrases are delivered (or after the timeout). */
   stop(): Promise<void>;
   /** A screen shows a note: its editor takes the dictated text while registered. */
@@ -46,10 +51,24 @@ export type Dictation = {
   isEnabled(): Promise<boolean>;
 };
 
+/** What the meeting button needs to know before it offers a meeting. */
+export type MeetingAvailability = {
+  /** The member turned meeting mode on (which needs the participant consent). */
+  enabled: boolean;
+  /** This machine can capture system audio. */
+  supported: boolean;
+  /** Why it cannot, as a sentence for the member. */
+  reason: string | null;
+};
+
+const UNAVAILABLE: MeetingAvailability = { enabled: false, supported: false, reason: null };
+
 const noop = () => {};
 const INERT: Dictation = {
   snapshot: IDLE,
   toggleInNote: async () => {},
+  startMeetingInNote: async () => {},
+  meetingAvailability: async () => UNAVAILABLE,
   stop: async () => {},
   registerSink: () => noop,
   dismissNotice: noop,
@@ -142,6 +161,15 @@ export function DictationProvider({
     () => ({
       snapshot,
       toggleInNote: async (noteId) => controller?.toggle(noteId),
+      startMeetingInNote: async (noteId) => controller?.start(noteId, "meeting"),
+      meetingAvailability: async () => {
+        try {
+          return await api.meetingAvailability();
+        } catch {
+          // Unknown means unavailable: nothing may start from a setting that could not be read.
+          return UNAVAILABLE;
+        }
+      },
       stop: async () => controller?.stop(),
       registerSink,
       dismissNotice: (id) => controller?.dismissNotice(id),

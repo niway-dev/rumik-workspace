@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::catalog::{AudioCatalog, AudioPaths};
 use super::fs::{AudioFileSystem, StdAudioFs};
+use super::ogg_opus::AudioChannels;
 use super::recorder::{
     AudioRecorder, FailureCallback, GapCallback, RecorderConfig, RecorderPusher,
 };
@@ -126,13 +127,14 @@ fn new_audio_id(now_ms: i64) -> String {
 /// How many stray part files `begin` steps over before it gives up.
 const MAX_STRAY_PARTS: u32 = 16;
 
-/// Creates `<part dir>/part-<n>.ogg` and its row. When the row cannot be stored the file is
+/// Creates `<part dir>/part-<n>.ogg` and its row, mono or stereo (`channels`). When the row cannot be stored the file is
 /// closed and removed again, so no recorder or file is left without a row.
 pub fn begin(
     saving: &AudioSaving,
     retention: Retention,
     profile_key: &str,
     note_id: &str,
+    channels: AudioChannels,
     hooks: Hooks,
 ) -> DictationResult<Started> {
     let dir = saving.paths.part_dir(profile_key, note_id)?;
@@ -149,6 +151,7 @@ pub fn begin(
             part_index,
             RecorderConfig {
                 queue_samples: saving.queue_samples.unwrap_or(defaults.queue_samples),
+                channels,
                 finish_timeout: saving.finish_timeout,
                 serial: None,
                 on_gap: Some(Arc::clone(&hooks.on_gap)),
@@ -172,7 +175,11 @@ pub fn begin(
         note_id: note_id.to_string(),
         part_index,
         rel_path: note_audio_rel_path(note_id, part_index),
-        channel_mode: "mono".to_string(),
+        channel_mode: match channels {
+            AudioChannels::Mono => "mono",
+            AudioChannels::Stereo => "stereo",
+        }
+        .to_string(),
         duration_ms: 0,
         bytes: 0,
         peaks_rel_path: Some(format!("{note_id}/part-{part_index}.peaks.bin")),

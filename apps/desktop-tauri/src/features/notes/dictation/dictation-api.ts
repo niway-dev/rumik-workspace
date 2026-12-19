@@ -1,5 +1,6 @@
 import { commands, events } from "@/bindings";
 import type { DictationApi } from "./dictation-controller";
+import type { MeetingAvailability } from "./dictation-provider";
 
 /** What the host (the provider and the record action) needs beyond the controller's own port. */
 export type DictationHostApi = DictationApi & {
@@ -7,6 +8,8 @@ export type DictationHostApi = DictationApi & {
   cancel(): Promise<unknown>;
   /** Whether the member turned dictation on; reading it never touches the microphone. */
   isEnabled(): Promise<boolean>;
+  /** Meeting mode's switch and what this machine can capture; reading it never opens a device. */
+  meetingAvailability(): Promise<MeetingAvailability>;
 };
 
 /** The generated dictation commands and events, behind the controller's port. */
@@ -26,11 +29,23 @@ export function createTauriDictationApi(): DictationHostApi {
   };
   return {
     start: (noteId, profileKey) => commands.dictationStart(noteId, profileKey),
+    startMeeting: (noteId, profileKey) => commands.meetingStart(noteId, profileKey),
     stop: () => commands.dictationStop(),
     retarget: (noteId) => commands.dictationRetarget(noteId),
     status: () => commands.dictationStatus(),
     cancel: () => commands.dictationCancel(),
     isEnabled: async () => (await commands.dictationGetSettings()).enabled,
+    meetingAvailability: async () => {
+      const [settings, support] = await Promise.all([
+        commands.dictationGetSettings(),
+        commands.meetingSupport(),
+      ]);
+      return {
+        enabled: settings.enabled && settings.meetingEnabled,
+        supported: support.supported,
+        reason: support.reason,
+      };
+    },
     onStateChanged: (listener) => subscribe(events.dictationStateChanged, listener),
     onSegment: (listener) => subscribe(events.sttTranscriptSegment, listener),
     onNotice: (listener) => subscribe(events.dictationNotice, listener),

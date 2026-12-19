@@ -16,6 +16,10 @@
 //! - [`audio`] is the opt-in local recording: an Ogg Opus writer, the waveform peaks and the
 //!   bounded recorder queue that keeps disk and encoding away from transcription.
 //!
+//! - [`meeting`] is meeting mode: the microphone (`Me`) and the system audio (`Them`) in one
+//!   session, with speaker labels and one stereo recording. [`system_capture`] is the system-audio
+//!   side of the capture seam.
+//!
 //! `resample` and `segmenter` are pure signal processing: no device, no thread, no Tauri. Audio
 //! never leaves the Rust core; only the text that comes back from the engine is sent to the webview.
 
@@ -25,10 +29,12 @@ pub mod capture;
 pub mod commands;
 pub mod cpal_backend;
 pub mod events;
+pub mod meeting;
 pub mod resample;
 pub mod segmenter;
 pub mod service;
 pub mod settings;
+pub mod system_capture;
 mod worker;
 
 use thiserror::Error;

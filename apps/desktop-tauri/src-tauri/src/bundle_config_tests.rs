@@ -50,13 +50,15 @@ fn the_asset_protocol_stays_off() {
 }
 
 #[test]
-fn the_info_plist_explains_the_microphone() {
+fn the_info_plist_explains_the_microphone_and_the_system_audio() {
     assert!(INFO_PLIST.contains("<key>NSMicrophoneUsageDescription</key>"));
     assert!(INFO_PLIST.contains(
         "<string>Rumik uses the microphone only when you start dictation in a note. \
          Audio is transcribed on this device.</string>"
     ));
-    assert_eq!(INFO_PLIST.matches("<key>").count(), 1);
+    assert!(INFO_PLIST.contains("<key>NSAudioCaptureUsageDescription</key>"));
+    assert!(INFO_PLIST.contains("only while a meeting is being transcribed"));
+    assert_eq!(INFO_PLIST.matches("<key>").count(), 2);
 }
 
 #[test]

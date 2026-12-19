@@ -119,6 +119,79 @@ pub fn decode(bytes: &[u8]) -> Decoded {
     }
 }
 
+/// What a parsed stereo Ogg Opus file holds, split into its two channels.
+#[derive(Debug)]
+pub struct DecodedStereo {
+    /// The channel count `OpusHead` announces.
+    pub head_channels: u8,
+    pub pre_skip: u16,
+    /// The granule position of the last page.
+    pub last_granule: u64,
+    /// Every decoded sample-frame, pre-skip included, split by channel.
+    pub all_left: Vec<f32>,
+    pub all_right: Vec<f32>,
+    /// The channels with the pre-skip and anything past the last granule removed.
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+}
+
+/// Parses and decodes a complete stereo file with the `opus` crate's stereo decoder.
+pub fn decode_stereo(bytes: &[u8]) -> DecodedStereo {
+    let mut reader = PacketReader::new(Cursor::new(bytes.to_vec()));
+    let head = reader.read_packet_expected().expect("OpusHead");
+    assert_eq!(&head.data[..8], b"OpusHead");
+    assert_eq!(head.data.len(), 19, "channel mapping family 0 has no table");
+    assert_eq!(head.data[18], 0, "mapping family 0");
+    let head_channels = head.data[9];
+    let pre_skip = u16::from_le_bytes([head.data[10], head.data[11]]);
+    let _tags = reader.read_packet_expected().expect("OpusTags");
+
+    let mut decoder = Decoder::new(SAMPLE_RATE, Channels::Stereo).unwrap();
+    let (mut all_left, mut all_right) = (Vec::new(), Vec::new());
+    let mut last_granule = 0;
+    while let Some(packet) = reader.read_packet().expect("a valid Ogg page") {
+        let mut out = vec![0f32; FRAME_SAMPLES * 2];
+        let got = decoder
+            .decode_float(&packet.data, &mut out, false)
+            .expect("a decodable packet");
+        assert_eq!(
+            got, FRAME_SAMPLES,
+            "decode_float returns frames per channel"
+        );
+        for &[left, right] in out.as_chunks::<2>().0 {
+            all_left.push(left);
+            all_right.push(right);
+        }
+        if packet.last_in_page() {
+            last_granule = packet.absgp_page();
+        }
+    }
+    let keep = (last_granule.saturating_sub(u64::from(pre_skip)) / 3) as usize;
+    let skip = usize::from(pre_skip) / 3;
+    let trim = |all: &[f32]| {
+        all.iter()
+            .copied()
+            .skip(skip)
+            .take(keep)
+            .collect::<Vec<_>>()
+    };
+    DecodedStereo {
+        head_channels,
+        pre_skip,
+        last_granule,
+        left: trim(&all_left),
+        right: trim(&all_right),
+        all_left,
+        all_right,
+    }
+}
+
+/// Interleaves two equally long channels as L, R, L, R...
+pub fn interleave(left: &[f32], right: &[f32]) -> Vec<f32> {
+    assert_eq!(left.len(), right.len());
+    left.iter().zip(right).flat_map(|(&l, &r)| [l, r]).collect()
+}
+
 /// A fresh empty directory under the system temp dir, removed by the caller or left to the OS.
 pub fn temp_dir(label: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);

@@ -22,6 +22,10 @@ use specta::Type;
 
 use crate::stt::validate_model_id;
 
+/// Why a patch that turns meeting mode on without consent is refused.
+pub const MSG_CONSENT_FIRST: &str =
+    "Meeting mode needs the participant consent first. Review it in Settings.";
+
 /// The bundled catalog's speech model.
 pub const DEFAULT_MODEL_ID: &str = "parakeet-tdt-0.6b-v3-int8";
 
@@ -66,6 +70,11 @@ pub struct DictationSettings {
     /// Keep a local Opus copy of the audio next to the note. Off by default.
     pub save_audio: bool,
     pub retention: Retention,
+    /// Meeting mode (the microphone plus the system audio) is off until the member turns it on,
+    /// and it can only be on after the participant consent was accepted.
+    pub meeting_enabled: bool,
+    /// The member accepted the participant-consent notice for capturing other people's voices.
+    pub meeting_consent_accepted: bool,
 }
 
 impl Default for DictationSettings {
@@ -75,6 +84,8 @@ impl Default for DictationSettings {
             model_id: DEFAULT_MODEL_ID.to_string(),
             save_audio: false,
             retention: Retention::default(),
+            meeting_enabled: false,
+            meeting_consent_accepted: false,
         }
     }
 }
@@ -87,6 +98,8 @@ pub struct DictationSettingsPatch {
     pub model_id: Option<String>,
     pub save_audio: Option<bool>,
     pub retention: Option<Retention>,
+    pub meeting_enabled: Option<bool>,
+    pub meeting_consent_accepted: Option<bool>,
 }
 
 /// The file steps of a write, behind a trait so a test can fail one of them.
@@ -157,11 +170,22 @@ impl DictationSettingsStore {
             }
         }
         let mut cache = self.cache();
+        let consent = patch
+            .meeting_consent_accepted
+            .unwrap_or(cache.meeting_consent_accepted);
+        let meeting_enabled = patch.meeting_enabled.unwrap_or(cache.meeting_enabled);
+        // Consent gates the mode itself: it cannot be switched on without it, and withdrawing
+        // consent switches it off in the same write.
+        if meeting_enabled && !consent && patch.meeting_enabled == Some(true) {
+            return Err(MSG_CONSENT_FIRST.to_string());
+        }
         let next = DictationSettings {
             enabled: patch.enabled.unwrap_or(cache.enabled),
             model_id: patch.model_id.unwrap_or_else(|| cache.model_id.clone()),
             save_audio: patch.save_audio.unwrap_or(cache.save_audio),
             retention: patch.retention.unwrap_or(cache.retention),
+            meeting_enabled: meeting_enabled && consent,
+            meeting_consent_accepted: consent,
         };
         if next == *cache {
             return Ok(next);
@@ -215,6 +239,12 @@ fn read(path: &Path) -> DictationSettings {
     let Ok(value) = serde_json::from_str::<Value>(&text) else {
         return defaults;
     };
+    let consent = value["meetingConsentAccepted"]
+        .as_bool()
+        .unwrap_or(defaults.meeting_consent_accepted);
+    let meeting_enabled = value["meetingEnabled"]
+        .as_bool()
+        .unwrap_or(defaults.meeting_enabled);
     DictationSettings {
         enabled: value["enabled"].as_bool().unwrap_or(defaults.enabled),
         model_id: value["modelId"]
@@ -227,6 +257,8 @@ fn read(path: &Path) -> DictationSettings {
             .as_str()
             .and_then(Retention::parse)
             .unwrap_or(defaults.retention),
+        meeting_enabled: meeting_enabled && consent,
+        meeting_consent_accepted: consent,
     }
 }
 
@@ -271,6 +303,7 @@ mod tests {
                 save_audio: Some(true),
                 retention: Some(Retention::Manual),
                 model_id: Some("other-model_1.2".into()),
+                ..Default::default()
             })
             .unwrap();
         let again = DictationSettingsStore::load(path.clone()).get();
@@ -441,5 +474,86 @@ mod tests {
         assert_eq!(store.get(), on_disk);
         armed.store(false, Ordering::SeqCst);
         assert!(store.set(patch_enabled()).is_ok());
+    }
+    fn consent_patch() -> DictationSettingsPatch {
+        DictationSettingsPatch {
+            meeting_consent_accepted: Some(true),
+            ..Default::default()
+        }
+    }
+
+    fn meeting_patch(on: bool) -> DictationSettingsPatch {
+        DictationSettingsPatch {
+            meeting_enabled: Some(on),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn meeting_mode_and_its_consent_are_off_by_default() {
+        let dir = temp_dir("meeting-defaults");
+        let settings = DictationSettingsStore::load(dir.join("dictation.json")).get();
+        assert!(!settings.meeting_enabled);
+        assert!(!settings.meeting_consent_accepted);
+    }
+
+    #[test]
+    fn meeting_mode_cannot_be_turned_on_without_consent() {
+        let dir = temp_dir("meeting-no-consent");
+        let path = dir.join("dictation.json");
+        let store = DictationSettingsStore::load(path.clone());
+        assert_eq!(
+            store.set(meeting_patch(true)),
+            Err(MSG_CONSENT_FIRST.to_string())
+        );
+        assert!(!store.get().meeting_enabled);
+        assert!(!path.exists(), "a refused patch writes nothing");
+    }
+
+    #[test]
+    fn consent_and_the_mode_can_be_accepted_in_one_patch_and_survive_a_reload() {
+        let dir = temp_dir("meeting-roundtrip");
+        let path = dir.join("dictation.json");
+        let store = DictationSettingsStore::load(path.clone());
+        store
+            .set(DictationSettingsPatch {
+                meeting_enabled: Some(true),
+                meeting_consent_accepted: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let again = DictationSettingsStore::load(path).get();
+        assert!(again.meeting_enabled && again.meeting_consent_accepted);
+    }
+
+    #[test]
+    fn withdrawing_consent_turns_the_mode_off_in_the_same_write() {
+        let dir = temp_dir("meeting-withdraw");
+        let store = DictationSettingsStore::load(dir.join("dictation.json"));
+        store.set(consent_patch()).unwrap();
+        store.set(meeting_patch(true)).unwrap();
+        assert!(store.get().meeting_enabled);
+        let after = store
+            .set(DictationSettingsPatch {
+                meeting_consent_accepted: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!after.meeting_enabled && !after.meeting_consent_accepted);
+    }
+
+    #[test]
+    fn a_hand_edited_file_cannot_enable_meeting_mode_without_consent() {
+        let dir = temp_dir("meeting-hand-edit");
+        let path = dir.join("dictation.json");
+        std::fs::write(&path, r#"{"meetingEnabled":true}"#).unwrap();
+        let settings = DictationSettingsStore::load(path.clone()).get();
+        assert!(!settings.meeting_enabled);
+        std::fs::write(
+            &path,
+            r#"{"meetingEnabled":true,"meetingConsentAccepted":true}"#,
+        )
+        .unwrap();
+        assert!(DictationSettingsStore::load(path).get().meeting_enabled);
     }
 }

@@ -8,8 +8,11 @@ use ogg::PacketReader;
 
 use super::*;
 use crate::dictation::audio::fs::StdAudioFs;
+use crate::dictation::audio::ogg_opus::AudioChannels;
 use crate::dictation::audio::ogg_opus::OggOpusWriter;
-use crate::dictation::audio::test_support::{decode, goertzel, temp_dir, tone};
+use crate::dictation::audio::test_support::{
+    decode, decode_stereo, goertzel, interleave, temp_dir, tone,
+};
 
 /// Blocks sink writes while closed.
 struct Gate {
@@ -591,4 +594,189 @@ fn a_flag_proves_the_gate_helper_blocks() {
     gate.set(true);
     thread.join().unwrap();
     assert!(released.load(Ordering::SeqCst));
+}
+
+fn stereo_config() -> RecorderConfig {
+    RecorderConfig {
+        channels: AudioChannels::Stereo,
+        ..config()
+    }
+}
+
+#[test]
+fn the_default_recorder_is_mono_and_a_part_reports_its_layout() {
+    assert_eq!(RecorderConfig::default().channels, AudioChannels::Mono);
+    let dir = temp_dir("recorder-layout");
+    let mono = AudioRecorder::start(dir.clone(), 1, config()).unwrap();
+    assert_eq!(mono.finish().unwrap().channels, AudioChannels::Mono);
+    let stereo = AudioRecorder::start(dir.clone(), 2, stereo_config()).unwrap();
+    assert_eq!(stereo.finish().unwrap().channels, AudioChannels::Stereo);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn stereo_chunks_arrive_in_order_on_the_right_channels() {
+    let dir = temp_dir("recorder-stereo-order");
+    let interleaved = interleave(&tone(440.0, 2.0, 0.5), &tone(880.0, 2.0, 0.5));
+    let recorder = AudioRecorder::start(dir.clone(), 1, stereo_config()).unwrap();
+    // 777 is odd: each piece ends mid frame, and the recorder drops that half frame, so use an
+    // even size here and test the odd one separately.
+    for piece in interleaved.chunks(778) {
+        recorder.push(piece);
+    }
+    let part = recorder.finish().unwrap();
+    assert_eq!(part.duration_ms, 2_000);
+    assert!(part.gaps.is_empty());
+    let on_disk = std::fs::read(dir.join("part-1.ogg")).unwrap();
+    assert_eq!(part.bytes, on_disk.len() as u64);
+
+    let mut direct = Vec::new();
+    let mut writer = OggOpusWriter::with_channels(&mut direct, 7, AudioChannels::Stereo).unwrap();
+    writer.write(&interleaved).unwrap();
+    writer.finish().unwrap();
+    assert_eq!(on_disk, direct);
+
+    let decoded = decode_stereo(&on_disk);
+    assert!(goertzel(&decoded.left, 440.0) > 1_000.0 * goertzel(&decoded.left, 880.0));
+    assert!(goertzel(&decoded.right, 880.0) > 1_000.0 * goertzel(&decoded.right, 440.0));
+    // One peak per 20 ms window, whatever the channel count.
+    assert_eq!(
+        std::fs::read(dir.join("part-1.peaks.bin")).unwrap().len(),
+        100
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_odd_stereo_chunk_loses_its_half_frame_instead_of_shifting_the_channels() {
+    let dir = temp_dir("recorder-stereo-odd");
+    let left = tone(440.0, 2.0, 0.5);
+    let right = tone(880.0, 2.0, 0.5);
+    let interleaved = interleave(&left, &right);
+    let recorder = AudioRecorder::start(dir.clone(), 1, stereo_config()).unwrap();
+    // The first chunk is 1 s of frames plus a stray left value; the second starts on a frame.
+    let split = 2 * 16_000;
+    recorder.push(&interleaved[..split + 1]);
+    recorder.push(&interleaved[split..]);
+    let part = recorder.finish().unwrap();
+
+    assert_eq!(part.duration_ms, 2_000, "the stray value is not a frame");
+    assert!(part.gaps.is_empty(), "dropping a half frame is not a gap");
+    let decoded = decode_stereo(&std::fs::read(dir.join("part-1.ogg")).unwrap());
+    assert_eq!(decoded.left.len(), 32_000);
+    assert!(goertzel(&decoded.left, 440.0) > 1_000.0 * goertzel(&decoded.left, 880.0));
+    assert!(goertzel(&decoded.right, 880.0) > 1_000.0 * goertzel(&decoded.right, 440.0));
+
+    // A chunk of one value has no frame at all.
+    let recorder = AudioRecorder::start(dir.clone(), 2, stereo_config()).unwrap();
+    recorder.push(&[0.5]);
+    assert_eq!(recorder.finish().unwrap().duration_ms, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_stereo_gap_is_silence_on_both_channels_and_as_long_as_the_mono_gap() {
+    // The same scenario as the mono slow-encoder test, in frames: 2 s taken, 5 x 1 s queued,
+    // four seconds dropped, 1 s after.
+    let dir = temp_dir("recorder-stereo-slow");
+    let fs = TestFs::new();
+    let gate = Arc::clone(&fs.gate);
+    let gaps_seen = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&gaps_seen);
+    let recorder = start_with(
+        fs,
+        &dir,
+        RecorderConfig {
+            on_gap: Some(Arc::new(move |start, duration| {
+                seen.lock().unwrap().push((start, duration));
+            })),
+            ..stereo_config()
+        },
+    );
+    let stereo_tone =
+        |seconds: f32| interleave(&tone(440.0, seconds, 0.5), &tone(880.0, seconds, 0.5));
+
+    gate.set(false);
+    recorder.push(&stereo_tone(2.0));
+    wait_until("the encoder to take the first chunk", || {
+        recorder.queued_samples() == 0
+    });
+    for _ in 0..9 {
+        recorder.push(&stereo_tone(1.0));
+    }
+    assert_eq!(
+        recorder.queued_samples(),
+        5 * 16_000,
+        "the queue counts frames, not values"
+    );
+    assert_eq!(*gaps_seen.lock().unwrap(), vec![(7_000, 1_000)]);
+
+    gate.set(true);
+    wait_until("the queue to drain", || recorder.queued_samples() == 0);
+    recorder.push(&interleave(
+        &tone(700.0, 1.0, 0.5),
+        &tone(1_300.0, 1.0, 0.5),
+    ));
+    let part = recorder.finish().unwrap();
+
+    assert_eq!(
+        part.gaps,
+        vec![Gap {
+            start_ms: 7_000,
+            duration_ms: 4_000
+        }],
+        "the same gap the mono recorder reports"
+    );
+    assert_eq!(part.duration_ms, 12_000);
+    let decoded = decode_stereo(&std::fs::read(dir.join("part-1.ogg")).unwrap());
+    assert_eq!(decoded.left.len(), 12 * 16_000);
+    assert_eq!(decoded.right.len(), 12 * 16_000);
+    // Stay 100 ms away from the edges: the codec smears a tone a little into the silence.
+    let range = 7 * 16_000 + 1_600..11 * 16_000 - 1_600;
+    let after = 11 * 16_000 + 1_600..;
+    for (name, channel, freq) in [
+        ("left", &decoded.left, 700.0),
+        ("right", &decoded.right, 1_300.0),
+    ] {
+        let silent = &channel[range.clone()];
+        let tail = &channel[after.clone()];
+        assert!(
+            goertzel(tail, freq) > 1_000.0 * goertzel(silent, freq),
+            "{name} has silence in the gap and audio after it"
+        );
+        let peak = silent.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.01, "{name} gap peak {peak}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_stereo_gap_at_the_very_end_is_silence_on_both_channels() {
+    let dir = temp_dir("recorder-stereo-tail");
+    let fs = TestFs::new();
+    let gate = Arc::clone(&fs.gate);
+    let recorder = start_with(fs, &dir, stereo_config());
+    let chunk = |seconds: f32| interleave(&tone(440.0, seconds, 0.5), &tone(880.0, seconds, 0.5));
+    gate.set(false);
+    recorder.push(&chunk(2.0));
+    wait_until("the encoder to take the first chunk", || {
+        recorder.queued_samples() == 0
+    });
+    for _ in 0..7 {
+        recorder.push(&chunk(1.0));
+    }
+    gate.set(true);
+    let part = recorder.finish().unwrap();
+    assert_eq!(part.gaps.len(), 1);
+    assert_eq!(part.duration_ms, 9_000);
+    let decoded = decode_stereo(&std::fs::read(dir.join("part-1.ogg")).unwrap());
+    assert_eq!(decoded.left.len(), 9 * 16_000);
+    let tail = 7 * 16_000 + 1_600..;
+    for channel in [&decoded.left, &decoded.right] {
+        let peak = channel[tail.clone()]
+            .iter()
+            .fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.01, "tail peak {peak}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
