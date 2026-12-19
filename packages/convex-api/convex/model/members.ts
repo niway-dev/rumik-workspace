@@ -12,6 +12,7 @@ type ReadCtx = { db: GenericDatabaseReader<DataModel> };
 type WriteCtx = {
   db: GenericDatabaseWriter<DataModel>;
   sys: {
+    db: GenericDatabaseReader<DataModel>;
     appendOperation: (op: AppendOperationInput) => Promise<unknown>;
     bumpAccessVersion: (memberId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
@@ -129,7 +130,7 @@ export async function reactivateMember(
   if (target.status === "active") return null;
   // Reactivating re-adds an active seat: without this check, suspending and reactivating members
   // would let a trial workspace grow past its member cap.
-  await requireTrialMemberQuota(ctx.db, access.workspaceId);
+  await requireTrialMemberQuota(ctx.db, ctx.sys.db, access.workspaceId);
   await changeMember(ctx, target, { status: "active" });
   return null;
 }

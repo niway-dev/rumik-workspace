@@ -62,7 +62,7 @@ export async function createAgent(
   input: { name: string },
 ): Promise<{ agentId: string }> {
   requireMemberActor(access);
-  requireTrialAgentKeysAllowed();
+  await requireTrialAgentKeysAllowed(ctx.sys.db, access.workspaceId);
   const name = input.name.trim();
   if (name.length < 1 || name.length > MAX_NAME_LENGTH) {
     throw appError("VALIDATION", `name must be 1 to ${MAX_NAME_LENGTH} characters`, {
@@ -175,7 +175,7 @@ export async function mintAgentKey(
   },
 ): Promise<{ keyId: string; key: string; keyPrefix: string; expiresAt?: number }> {
   requireMemberActor(access);
-  requireTrialAgentKeysAllowed();
+  await requireTrialAgentKeysAllowed(ctx.sys.db, access.workspaceId);
   const agent = await loadOwnAgent(ctx, access, input.agentId);
   if (agent.status !== "active") throw appError("NOT_FOUND", "Agent not found");
 

@@ -43,8 +43,15 @@ export const setWorkspaceQuota = internalMutation({
         existing?.alertThresholds ?? [...QUOTA_ALERT_THRESHOLDS],
       updatedAt: Date.now(),
       ...(pct === undefined ? {} : { budgetUsedPct: pct }),
-      // The tier setter never changes the storage plan: `replace` would drop it otherwise.
+      // The tier setter never changes the storage plan or trial overrides: `replace` would drop them otherwise.
       ...(existing?.plan === undefined ? {} : { plan: existing.plan }),
+      ...(existing?.maxMembers === undefined ? {} : { maxMembers: existing.maxMembers }),
+      ...(existing?.maxIssues === undefined ? {} : { maxIssues: existing.maxIssues }),
+      ...(existing?.maxDocs === undefined ? {} : { maxDocs: existing.maxDocs }),
+      ...(existing?.allowAgentKeys === undefined
+        ? {}
+        : { allowAgentKeys: existing.allowAgentKeys }),
+      ...(existing?.note === undefined ? {} : { note: existing.note }),
     };
     // The setter states the whole row: an omitted `budgetUsedPct` clears the old one, so recovering
     // to `normal` without a figure cannot leave a stale 140% behind.
@@ -114,15 +121,16 @@ export const getWorkspaceQuota = guardedQuery({
       .withIndex("by_ws", (q) => q.eq("workspaceId", ctx.access.workspaceId))
       .first();
     if (row === null) return { ...empty, enforced: true };
+    const tier = row.tier ?? "normal";
+    const alertThresholds = row.alertThresholds ?? [...QUOTA_ALERT_THRESHOLDS];
     return {
       enforced: true,
-      tier: row.tier,
+      tier,
       budgetUsedPct: row.budgetUsedPct ?? null,
-      alertThresholds: row.alertThresholds,
+      alertThresholds,
       // A capped tier is a 100% state whatever the stored percentage says, so the screen always
       // explains why agents are slowed or paused.
-      alertLevel:
-        row.tier === "normal" ? alertLevelFor(row.budgetUsedPct, row.alertThresholds) : 100,
+      alertLevel: tier === "normal" ? alertLevelFor(row.budgetUsedPct, alertThresholds) : 100,
     };
   },
 });

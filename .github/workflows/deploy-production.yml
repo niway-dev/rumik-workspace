@@ -29,12 +29,18 @@ name: Deploy to Production
 #                          `GH_APP_*` here and synced to Convex as `GITHUB_APP_*`
 #   GH_APP_ENCRYPTION_KEY  optional — encrypts GitHub tokens (defaults to BETTER_AUTH_SECRET)
 # GitHub Environment `production` variables (also accepted as secrets):
-#   EMAIL_PROVIDER         optional — `cloudflare` | `resend` | `none`
-#   MAIL_FROM              required when EMAIL_PROVIDER is `cloudflare` or `resend`
-#   MAIL_REPLY_TO          optional — Reply-To header (e.g. contacto@niway.dev)
-#   GH_APP_MANIFEST_SETUP_ENABLED      optional — `true` lets an instance operator create the App
-#   INSTANCE_OPERATOR_EMAILS           optional — comma-separated emails of the instance operators
-#   SITE_URL               optional override (defaults to repository var VITE_WEB_URL)
+#   EMAIL_PROVIDER                   optional — `cloudflare` | `resend` | `none`
+#   MAIL_FROM                        required when EMAIL_PROVIDER is `cloudflare` or `resend`
+#   MAIL_REPLY_TO                    optional — Reply-To header (e.g. contacto@niway.dev)
+#   GH_APP_MANIFEST_SETUP_ENABLED    optional — `true` lets an instance operator create the App
+#   INSTANCE_OPERATOR_EMAILS         optional — comma-separated emails of the instance operators
+#   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
+#   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
+#   TRIAL_MAX_WORKSPACES             optional positive int override (default 1 when TRIAL_SANDBOX_MODE=true)
+#   TRIAL_MAX_MEMBERS_PER_WORKSPACE  optional positive int override (default 3 when TRIAL_SANDBOX_MODE=true)
+#   TRIAL_MAX_ISSUES_PER_WORKSPACE   optional positive int override (default 500 when TRIAL_SANDBOX_MODE=true)
+#   TRIAL_MAX_DOCS_PER_WORKSPACE     optional positive int override (default 50 when TRIAL_SANDBOX_MODE=true)
+#   TRIAL_ALLOW_AGENT_KEYS           optional — `true` | `false` (default `false` when TRIAL_SANDBOX_MODE=true)
 # Repository variables:
 #   VITE_CONVEX_URL        production Convex cloud URL (@public in the app schema)
 #   VITE_CONVEX_SITE_URL   production Convex site URL (@public in the app schema)
@@ -113,6 +119,12 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET }}
+          TRIAL_SANDBOX_MODE: ${{ vars.TRIAL_SANDBOX_MODE || secrets.TRIAL_SANDBOX_MODE }}
+          TRIAL_MAX_WORKSPACES: ${{ vars.TRIAL_MAX_WORKSPACES || secrets.TRIAL_MAX_WORKSPACES }}
+          TRIAL_MAX_MEMBERS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_MEMBERS_PER_WORKSPACE || secrets.TRIAL_MAX_MEMBERS_PER_WORKSPACE }}
+          TRIAL_MAX_ISSUES_PER_WORKSPACE: ${{ vars.TRIAL_MAX_ISSUES_PER_WORKSPACE || secrets.TRIAL_MAX_ISSUES_PER_WORKSPACE }}
+          TRIAL_MAX_DOCS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_DOCS_PER_WORKSPACE || secrets.TRIAL_MAX_DOCS_PER_WORKSPACE }}
+          TRIAL_ALLOW_AGENT_KEYS: ${{ vars.TRIAL_ALLOW_AGENT_KEYS || secrets.TRIAL_ALLOW_AGENT_KEYS }}
         run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions

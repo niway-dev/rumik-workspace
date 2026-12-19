@@ -4,6 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWrite, requireWrite } from "../lib/policy";
+import { rateLimit } from "../lib/rateLimits";
 import { claimAttachments, orphanUnreferenced } from "./attachments";
 import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
@@ -297,6 +298,7 @@ export async function saveBody(
   ctx: WriteCtx,
   access: Access,
   input: RootRef & { operationId: string; baseRev: number; content: unknown },
+  options: { skipRateLimit?: boolean } = {},
 ): Promise<{ rev: number }> {
   const replay = await findChildReplay(ctx, access, input.operationId, {
     rootKind: input.rootKind,
@@ -338,6 +340,21 @@ export async function saveBody(
 
   // Claim before committing: a refused image leaves the body and the attachment rows untouched.
   const referenced = await claimAttachments(ctx, access, input, input.content);
+
+  if (!options.skipRateLimit) {
+    const now = Date.now();
+    // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
+    const limit = await rateLimit(ctx.sys, {
+      name: "bodySaves",
+      key: `${access.workspaceId}:${access.actor.id}`,
+      throws: false,
+    });
+    if (!limit.ok) {
+      throw appError("RATE_LIMITED", "Too many saves in a short time; try again later", {
+        retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+      });
+    }
+  }
   const { rev } = await commitBody(
     ctx,
     { workspaceId: access.workspaceId, actor: access.actor },
@@ -542,6 +559,7 @@ export async function addComment(
   ctx: WriteCtx,
   access: Access,
   input: RootRef & { operationId: string; parentCommentId?: string; body: string },
+  options: { skipRateLimit?: boolean } = {},
 ): Promise<{ commentId: string }> {
   const replay = await findChildReplay(ctx, access, input.operationId, {
     rootKind: input.rootKind,
@@ -560,6 +578,21 @@ export async function addComment(
     if (parent === null || parent.rootId !== root.id) {
       throw appError("VALIDATION", "The parent comment does not exist on this root", {
         field: "parentCommentId",
+      });
+    }
+  }
+
+  if (!options.skipRateLimit) {
+    const now = Date.now();
+    // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
+    const limit = await rateLimit(ctx.sys, {
+      name: "commentCreates",
+      key: `${access.workspaceId}:${access.actor.id}`,
+      throws: false,
+    });
+    if (!limit.ok) {
+      throw appError("RATE_LIMITED", "Too many comments in a short time; try again later", {
+        retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
       });
     }
   }

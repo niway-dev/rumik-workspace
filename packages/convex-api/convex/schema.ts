@@ -774,17 +774,26 @@ export default defineSchema({
     .index("by_provider_guid", ["provider", "deliveryGuid"])
     .index("by_redelivered", ["redeliveredAt"]),
 
-  // serverOnly and never synced: the degradation tier of one workspace, set by an internal mutation
-  // (`workspaceQuotas:setWorkspaceQuota`) and read only while `USAGE_DEGRADATION_ENFORCED` is "true".
+  // serverOnly and never synced: per-workspace quota configuration — usage degradation tier
+  // (`workspaceQuotas:setWorkspaceQuota`, gated by `USAGE_DEGRADATION_ENFORCED`), storage plan
+  // (`workspaceQuotas:setWorkspacePlan`, gated by `STORAGE_QUOTA_ENFORCED`), and Early Access
+  // trial cap overrides (`workspaces:setWorkspaceQuota`, gated by `TRIAL_SANDBOX_MODE`).
   workspaceQuotas: defineTable({
     workspaceId: v.string(),
-    tier: v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap")),
+    /** Degradation tier (`lib/usagePolicy.ts`); absent on a trial-override-only row, which reads as `normal`. */
+    tier: v.optional(v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap"))),
     /** Budget alert thresholds in percent: 75, 90 and 100 unless the operator sets others. */
-    alertThresholds: v.array(v.number()),
+    alertThresholds: v.optional(v.array(v.number())),
     /** Percent of the budget used when the tier was last set; absent when unknown. */
     budgetUsedPct: v.optional(v.number()),
     /** The storage plan (`lib/storagePlans.ts`): `free`, `pro` or `enterprise`. No row, or no plan, reads as `free`. */
     plan: v.optional(v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"))),
+    /** Operator-only per-workspace trial quota overrides (Rumik Cloud Early Access). */
+    maxMembers: v.optional(v.number()),
+    maxIssues: v.optional(v.number()),
+    maxDocs: v.optional(v.number()),
+    allowAgentKeys: v.optional(v.boolean()),
+    note: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
 

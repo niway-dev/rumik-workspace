@@ -33,7 +33,7 @@ const ERROR_COPY: Record<ErrorCode, string> = {
   LAST_OWNER: "A workspace needs at least one active owner.",
   ALREADY_MEMBER: "Already a member.",
   TRIAL_LIMIT_REACHED:
-    "This trial sandbox reached its limit. Set up your own Rumik server to keep going.",
+    "This workspace reached a Rumik Cloud Early Access limit. Contact us for higher limits.",
   RATE_LIMITED: "Too many requests. Wait a moment and try again.",
   QUOTA_EXCEEDED:
     "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume.",
@@ -56,12 +56,64 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   },
 };
 
+export type TrialLimitResource = "workspaces" | "members" | "issues" | "docs" | "agents";
+
+const TRIAL_LIMIT_NOUNS: Record<
+  Exclude<TrialLimitResource, "agents">,
+  { singular: string; plural: string; scope: string }
+> = {
+  workspaces: { singular: "workspace", plural: "workspaces", scope: "per account" },
+  members: { singular: "member", plural: "members", scope: "per workspace" },
+  issues: { singular: "issue", plural: "issues", scope: "per workspace" },
+  docs: { singular: "doc", plural: "docs", scope: "per workspace" },
+};
+
+function isTrialLimitResource(value: string | undefined): value is TrialLimitResource {
+  return (
+    value === "agents" ||
+    (value !== undefined && Object.prototype.hasOwnProperty.call(TRIAL_LIMIT_NOUNS, value))
+  );
+}
+
+/**
+ * Specific user-facing Rumik Cloud Early Access copy for a `TRIAL_LIMIT_REACHED` resource.
+ * Shared by `trialQuotas.ts` (as the server error message) and `errorCopy` (on clients).
+ */
+export function trialLimitCopy(resource: TrialLimitResource, limit?: number): string {
+  if (resource === "agents") {
+    return "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.";
+  }
+  const noun = TRIAL_LIMIT_NOUNS[resource];
+  const qualifier = resource === "members" ? " (including pending invitations)" : "";
+  if (limit !== undefined && Number.isSafeInteger(limit) && limit > 0) {
+    const label = limit === 1 ? noun.singular : noun.plural;
+    return `Rumik Cloud Early Access allows at most ${limit} ${label}${qualifier} ${noun.scope}. Contact us for higher limits.`;
+  }
+  const prefix =
+    resource === "workspaces"
+      ? "You reached the Rumik Cloud Early Access"
+      : "This workspace reached the Rumik Cloud Early Access";
+  return `${prefix} ${noun.singular}${qualifier} limit. Contact us for higher limits.`;
+}
+
 /**
  * The copy a member reads for an error: the code's copy (the field's, when it has one) wins, the
- * server `message` only for an unknown code. Shared by the web and the desktop, which read the
- * same codes.
+ * server `message` only for an unknown code or a specific `TRIAL_LIMIT_REACHED` reason. Shared by
+ * the web and the desktop, which read the same codes.
  */
-export function errorCopy(code: string, message: string, field?: string): string {
+export function errorCopy(
+  code: string,
+  message: string,
+  field?: string,
+  resource?: string,
+  limit?: number,
+): string {
+  if (code === "TRIAL_LIMIT_REACHED") {
+    if (isTrialLimitResource(resource)) return trialLimitCopy(resource, limit);
+    const trimmed = message.trim();
+    if (trimmed !== "") return trimmed;
+    return ERROR_COPY.TRIAL_LIMIT_REACHED;
+  }
   const byField = field === undefined ? undefined : FIELD_COPY[code as ErrorCode]?.[field];
   return (
     byField ??
@@ -88,6 +140,10 @@ export type ErrorData = {
   reason?: string;
   /** The input that failed, for a code that names one (a taken `slug`, a taken team `key`). */
   field?: string;
+  /** The capped resource for `TRIAL_LIMIT_REACHED` (`workspaces`, `members`, `issues`, `docs`, `agents`). */
+  resource?: string;
+  /** The cap value that was reached for `TRIAL_LIMIT_REACHED`. */
+  limit?: number;
 };
 
 /**
@@ -106,7 +162,7 @@ export function errorData(error: unknown): ErrorData | null {
     return null;
   const data: unknown = (error as { data?: unknown }).data;
   if (typeof data !== "object" || data === null) return null;
-  const { code, message, opSeq, reason, field } = data as Record<string, unknown>;
+  const { code, message, opSeq, reason, field, resource, limit } = data as Record<string, unknown>;
   if (typeof code !== "string" || typeof message !== "string") return null;
   return {
     code: code as ErrorCode,
@@ -114,6 +170,8 @@ export function errorData(error: unknown): ErrorData | null {
     ...(typeof opSeq === "number" ? { opSeq } : {}),
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof field === "string" ? { field } : {}),
+    ...(typeof resource === "string" ? { resource } : {}),
+    ...(typeof limit === "number" && Number.isFinite(limit) ? { limit } : {}),
   };
 }
 
@@ -121,7 +179,7 @@ export function errorData(error: unknown): ErrorData | null {
 export function errorMessage(error: unknown): string {
   const data = errorData(error);
   if (data === null) return FALLBACK_COPY;
-  return errorCopy(data.code, data.message, data.field);
+  return errorCopy(data.code, data.message, data.field, data.resource, data.limit);
 }
 
 /**

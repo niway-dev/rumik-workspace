@@ -345,13 +345,18 @@ async function importIssue(
     ...(item.startDate === undefined ? {} : { startDate: item.startDate }),
     ...(item.dueDate === undefined ? {} : { dueDate: item.dueDate }),
   });
-  await saveBody(g, g.access, {
-    operationId: newLogicalId(),
-    rootKind: "issue",
-    rootId: created.issueId,
-    baseRev: 0,
-    content: JSON.parse(item.contentJson) as unknown,
-  });
+  await saveBody(
+    g,
+    g.access,
+    {
+      operationId: newLogicalId(),
+      rootKind: "issue",
+      rootId: created.issueId,
+      baseRev: 0,
+      content: JSON.parse(item.contentJson) as unknown,
+    },
+    { skipRateLimit: true },
+  );
   return { outcome: "created", rumikId: created.issueId, key: created.key, notes };
 }
 
@@ -401,12 +406,17 @@ async function importComment(
     if (parentCommentId === undefined)
       notes.push("parent comment is not imported; posted at top level");
   }
-  const { commentId } = await addComment(author, author.access, {
-    operationId: newLogicalId(),
-    rootKind: "issue",
-    rootId: issueId,
-    ...(parentCommentId === undefined ? {} : { parentCommentId }),
-    body: text.body,
-  });
+  const { commentId } = await addComment(
+    author,
+    author.access,
+    {
+      operationId: newLogicalId(),
+      rootKind: "issue",
+      rootId: issueId,
+      ...(parentCommentId === undefined ? {} : { parentCommentId }),
+      body: text.body,
+    },
+    { skipRateLimit: true },
+  );
   return { outcome: "created", rumikId: commentId, notes };
 }
