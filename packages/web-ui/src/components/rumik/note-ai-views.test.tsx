@@ -35,6 +35,18 @@ describe("NoteDiff", () => {
     expect(items[1]).toHaveTextContent("Removed: b");
     expect(screen.getByRole("list", { name: "Changes" })).toBeInTheDocument();
   });
+
+  it("keeps the kind names in the accessibility tree instead of hiding them", () => {
+    render(
+      <NoteDiff
+        label="Changes"
+        kindLabels={{ add: "Added", remove: "Removed", same: "Kept" }}
+        lines={[{ kind: "add", text: "c" }]}
+      />,
+    );
+    const name = screen.getByText("Added:");
+    expect(name.closest("[hidden],[aria-hidden='true']")).toBeNull();
+  });
 });
 
 describe("AgentHandoffDialog", () => {

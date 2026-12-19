@@ -1,8 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
 import {
   buildHandoffText,
+  diffLines,
   isArtifactKey,
   type FeatureTicket,
   type FormalDoc,
@@ -37,6 +38,7 @@ const styles = stylex.create({
     gap: "10px",
     padding: "12px",
   },
+  closed: { display: "none" },
   row: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   muted: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
   heading: { color: v5.ink2, fontSize: "12.5px", fontWeight: 600, margin: 0 },
@@ -127,12 +129,16 @@ export function NoteAiPanel({
   const [teamId, setTeamId] = useState("");
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
+  // The caller's `getEditor` is a fresh function on every render; the latest one is read through a
+  // ref so a parent re-render (a save, a title edit) never reloads the rows or clears the selection.
+  const editorOf = useRef(getEditor);
+  editorOf.current = getEditor;
 
   const refresh = useCallback(() => {
-    const content = getEditor()?.getContent();
+    const content = editorOf.current()?.getContent();
     setRows(content === undefined ? [] : blockRows(content));
     setSelected(new Set());
-  }, [getEditor]);
+  }, []);
 
   useEffect(() => {
     if (open) refresh();
@@ -153,7 +159,7 @@ export function NoteAiPanel({
 
   const start = useCallback(
     async (task: "summary" | "doc" | "ticket" | "askAi") => {
-      const editor = getEditor();
+      const editor = editorOf.current();
       if (editor === null) return;
       generation.current += 1;
       const mine = generation.current;
@@ -179,7 +185,7 @@ export function NoteAiPanel({
         setState({ phase: "error", message: reasonOf(error) });
       }
     },
-    [getEditor, question, run, selected],
+    [question, run, selected],
   );
 
   const cancel = () => {
@@ -190,7 +196,7 @@ export function NoteAiPanel({
   };
 
   const apply = (result: NoteAiResult) => {
-    const editor = getEditor();
+    const editor = editorOf.current();
     const outcome =
       editor === null
         ? { ok: false as const, reason: "refused" as const }
@@ -208,134 +214,137 @@ export function NoteAiPanel({
       return next;
     });
 
-  if (!open) {
-    return (
-      <div {...stylex.props(styles.root)}>
+  const running = state.phase === "running";
+  const busy = running || readOnly || !isConfigured;
+
+  // Collapsing only hides the panel: the proposal, a create in flight and its idempotent ids stay
+  // mounted, so reopening never offers a second create for a document that may already exist.
+  return (
+    <>
+      {open ? null : (
         <div {...stylex.props(styles.row)}>
           <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
             {t("toggleOpen")}
           </Button>
         </div>
-      </div>
-    );
-  }
-
-  const running = state.phase === "running";
-  const busy = running || readOnly || !isConfigured;
-
-  return (
-    <section aria-label={t("title")} {...stylex.props(styles.panel)}>
-      <div {...stylex.props(styles.row)}>
-        <h3 {...stylex.props(styles.heading)}>{t("title")}</h3>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          {t("toggleClose")}
-        </Button>
-      </div>
-      {isConfigured ? (
-        <p {...stylex.props(styles.muted)}>{t("privacy")}</p>
-      ) : (
-        <p role="status" {...stylex.props(styles.muted)}>
-          {t("notConfigured")}
-        </p>
       )}
-      <div {...stylex.props(styles.root)}>
-        <p {...stylex.props(styles.heading)}>{t("selectionHeading")}</p>
-        {rows.length === 0 ? (
-          <p {...stylex.props(styles.muted)}>{t("selectionEmpty")}</p>
-        ) : (
-          <>
-            <p {...stylex.props(styles.muted)}>{t("selectionHint")}</p>
-            <ul {...stylex.props(styles.blocks)}>
-              {rows.map((row) => (
-                <li key={row.index} {...stylex.props(styles.block)}>
-                  <label {...stylex.props(styles.block)}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(row.index)}
-                      onChange={() => toggle(row.index)}
-                      aria-label={t("blockLabel", { text: row.preview })}
-                    />
-                    <span>{row.preview}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        <div {...stylex.props(styles.row)}>
-          <Button size="sm" variant="ghost" onClick={refresh}>
-            {t("refresh")}
-          </Button>
-        </div>
-      </div>
-      <div {...stylex.props(styles.row)}>
-        <Button size="sm" disabled={busy} onClick={() => void start("summary")}>
-          {t("summarize")}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => void start("doc")}>
-          {t("makeDoc")}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => void start("ticket")}>
-          {t("makeTicket")}
-        </Button>
-      </div>
-      <form
-        {...stylex.props(styles.row)}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!busy && question.trim() !== "") void start("askAi");
-        }}
+      <section
+        aria-label={t("title")}
+        hidden={!open}
+        {...stylex.props(styles.panel, !open && styles.closed)}
       >
-        <input
-          aria-label={t("askLabel")}
-          placeholder={t("askPlaceholder")}
-          value={question}
-          maxLength={2000}
-          onChange={(event) => setQuestion(event.target.value)}
-          {...stylex.props(styles.askInput)}
-        />
-        <Button size="sm" type="submit" disabled={busy || question.trim() === ""}>
-          {t("ask")}
-        </Button>
-      </form>
-      {running ? (
-        <div role="status" {...stylex.props(styles.row)}>
-          <span {...stylex.props(styles.muted)}>{t("running")}</span>
-          <Button size="sm" variant="ghost" onClick={cancel}>
-            {t("cancel")}
+        <div {...stylex.props(styles.row)}>
+          <h3 {...stylex.props(styles.heading)}>{t("title")}</h3>
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            {t("toggleClose")}
           </Button>
         </div>
-      ) : null}
-      {state.phase === "error" ? (
-        <div role="alert" {...stylex.props(styles.row)}>
-          <p {...stylex.props(styles.error)}>{t("failed", { reason: state.message })}</p>
-          <Button size="sm" variant="ghost" onClick={() => setState({ phase: "idle" })}>
-            {t("discard")}
+        {isConfigured ? (
+          <p {...stylex.props(styles.muted)}>{t("privacy")}</p>
+        ) : (
+          <p role="status" {...stylex.props(styles.muted)}>
+            {t("notConfigured")}
+          </p>
+        )}
+        <div {...stylex.props(styles.root)}>
+          <p {...stylex.props(styles.heading)}>{t("selectionHeading")}</p>
+          {rows.length === 0 ? (
+            <p {...stylex.props(styles.muted)}>{t("selectionEmpty")}</p>
+          ) : (
+            <>
+              <p {...stylex.props(styles.muted)}>{t("selectionHint")}</p>
+              <ul {...stylex.props(styles.blocks)}>
+                {rows.map((row) => (
+                  <li key={row.index} {...stylex.props(styles.block)}>
+                    <label {...stylex.props(styles.block)}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(row.index)}
+                        onChange={() => toggle(row.index)}
+                        aria-label={t("blockLabel", { text: row.preview })}
+                      />
+                      <span>{row.preview}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div {...stylex.props(styles.row)}>
+            <Button size="sm" variant="ghost" onClick={refresh}>
+              {t("refresh")}
+            </Button>
+          </div>
+        </div>
+        <div {...stylex.props(styles.row)}>
+          <Button size="sm" disabled={busy} onClick={() => void start("summary")}>
+            {t("summarize")}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void start("doc")}>
+            {t("makeDoc")}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void start("ticket")}>
+            {t("makeTicket")}
           </Button>
         </div>
-      ) : null}
-      {notice === null ? null : (
-        <p role="status" {...stylex.props(styles.muted)}>
-          {notice}
-        </p>
-      )}
-      {state.phase === "result" ? (
-        <ResultView
-          key={generation.current}
-          result={state.result}
-          online={online}
-          profileKey={profileKey}
-          noteId={noteId}
-          teams={teams}
-          teamId={teamId}
-          onTeamChange={setTeamId}
-          createDoc={createDoc}
-          onApply={() => apply(state.result)}
-          onDiscard={() => setState({ phase: "idle" })}
-          onOpenTeam={onOpenTeam}
-        />
-      ) : null}
-    </section>
+        <form
+          {...stylex.props(styles.row)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && question.trim() !== "") void start("askAi");
+          }}
+        >
+          <input
+            aria-label={t("askLabel")}
+            placeholder={t("askPlaceholder")}
+            value={question}
+            maxLength={2000}
+            onChange={(event) => setQuestion(event.target.value)}
+            {...stylex.props(styles.askInput)}
+          />
+          <Button size="sm" type="submit" disabled={busy || question.trim() === ""}>
+            {t("ask")}
+          </Button>
+        </form>
+        {running ? (
+          <div role="status" {...stylex.props(styles.row)}>
+            <span {...stylex.props(styles.muted)}>{t("running")}</span>
+            <Button size="sm" variant="ghost" onClick={cancel}>
+              {t("cancel")}
+            </Button>
+          </div>
+        ) : null}
+        {state.phase === "error" ? (
+          <div role="alert" {...stylex.props(styles.row)}>
+            <p {...stylex.props(styles.error)}>{t("failed", { reason: state.message })}</p>
+            <Button size="sm" variant="ghost" onClick={() => setState({ phase: "idle" })}>
+              {t("discard")}
+            </Button>
+          </div>
+        ) : null}
+        {notice === null ? null : (
+          <p role="status" {...stylex.props(styles.muted)}>
+            {notice}
+          </p>
+        )}
+        {state.phase === "result" ? (
+          <ResultView
+            key={generation.current}
+            result={state.result}
+            online={online}
+            profileKey={profileKey}
+            noteId={noteId}
+            teams={teams}
+            teamId={teamId}
+            onTeamChange={setTeamId}
+            createDoc={createDoc}
+            onApply={() => apply(state.result)}
+            onDiscard={() => setState({ phase: "idle" })}
+            onOpenTeam={onOpenTeam}
+          />
+        ) : null}
+      </section>
+    </>
   );
 }
 
@@ -392,13 +401,13 @@ function ResultView({
     return (
       <DocResult
         doc={proposal.value as FormalDoc}
-        markdown={proposal.markdown}
         blocks={proposal.blocks}
         online={online}
         profileKey={profileKey}
         noteId={noteId}
         createDoc={createDoc}
         onDiscard={onDiscard}
+        compare={<Compare result={result} />}
       />
     );
   }
@@ -408,7 +417,7 @@ function ResultView({
     <div {...stylex.props(styles.root)}>
       <p {...stylex.props(styles.heading)}>{t("ticketHeading")}</p>
       <p {...stylex.props(styles.heading)}>{ticket.title}</p>
-      <pre {...stylex.props(styles.muted)}>{proposal.markdown}</pre>
+      <Compare result={result} />
       {teams.length === 0 ? (
         <p {...stylex.props(styles.muted)}>{t("noTeams")}</p>
       ) : (
@@ -450,24 +459,36 @@ function ResultView({
   );
 }
 
+/** The covered text of the note beside the proposal, so nothing moves into a shared artifact unread. */
+function Compare({ result }: { result: NoteAiResult }) {
+  const t = useTranslations("noteAi");
+  return (
+    <NoteDiff
+      lines={diffLines(result.before, result.proposal.markdown)}
+      label={t("compareLabel")}
+      kindLabels={{ add: t("kindAdd"), remove: t("kindRemove"), same: t("kindSame") }}
+    />
+  );
+}
+
 function DocResult({
   doc,
-  markdown,
   blocks,
   online,
   profileKey,
   noteId,
   createDoc,
   onDiscard,
+  compare,
 }: {
   doc: FormalDoc;
-  markdown: string;
   blocks: unknown[];
   online: boolean;
   profileKey: string | null;
   noteId: string;
   createDoc: NoteAiPanelProps["createDoc"];
   onDiscard(): void;
+  compare: ReactNode;
 }) {
   const t = useTranslations("noteAi");
   const [title, setTitle] = useState(doc.title);
@@ -508,7 +529,7 @@ function DocResult({
           {...stylex.props(styles.askInput)}
         />
       </label>
-      <pre {...stylex.props(styles.muted)}>{markdown}</pre>
+      {compare}
       <p {...stylex.props(styles.muted)}>{t("docScope")}</p>
       {online ? null : (
         <p role="status" {...stylex.props(styles.muted)}>

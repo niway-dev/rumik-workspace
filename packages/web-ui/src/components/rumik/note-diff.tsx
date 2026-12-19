@@ -29,6 +29,18 @@ const styles = stylex.create({
     wordBreak: "break-word",
   },
   mark: { color: v5.ink3, userSelect: "none" },
+  // Visually hidden but still read by a screen reader (the `hidden` attribute removes it from both).
+  srOnly: {
+    borderWidth: 0,
+    clip: "rect(0 0 0 0)",
+    height: "1px",
+    margin: "-1px",
+    overflow: "hidden",
+    padding: 0,
+    position: "absolute",
+    whiteSpace: "nowrap",
+    width: "1px",
+  },
   same: { color: v5.ink2 },
   add: { backgroundColor: "color-mix(in srgb, #3FB950 18%, transparent)" },
   remove: {
@@ -71,7 +83,7 @@ export function NoteDiff({ lines, label, kindLabels }: NoteDiffProps) {
             {MARKS[line.kind]}
           </span>
           <span>
-            <span hidden>{kindLabels[line.kind]}: </span>
+            <span {...stylex.props(styles.srOnly)}>{kindLabels[line.kind]}: </span>
             {line.text === "" ? " " : line.text}
           </span>
         </li>

@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
@@ -32,21 +33,30 @@ function setup(over: Partial<NoteAiPanelProps> = {}, initial: unknown = doc("Alp
   const run = vi.fn();
   const createDoc = vi.fn(async () => ({ docId: "d1", key: "DOC-9" }));
   const onOpenTeam = vi.fn();
-  const view = renderWithProviders(
-    <NoteAiPanel
-      noteId="n1"
-      profileKey="abc.db"
-      online
-      readOnly={false}
-      teams={[{ id: "t1", name: "Core" }]}
-      getEditor={() => editor}
-      createDoc={createDoc}
-      onOpenTeam={onOpenTeam}
-      run={run}
-      configured
-      {...over}
-    />,
-  );
+  function Harness() {
+    const [, setTick] = useState(0);
+    return (
+      <>
+        <button type="button" onClick={() => setTick((n) => n + 1)}>
+          re-render parent
+        </button>
+        <NoteAiPanel
+          noteId="n1"
+          profileKey="abc.db"
+          online
+          readOnly={false}
+          teams={[{ id: "t1", name: "Core" }]}
+          getEditor={() => editor}
+          createDoc={createDoc}
+          onOpenTeam={onOpenTeam}
+          run={run}
+          configured
+          {...over}
+        />
+      </>
+    );
+  }
+  const view = renderWithProviders(<Harness />);
   return { editor, run, createDoc, onOpenTeam, view, set: (next: unknown) => (content = next) };
 }
 
@@ -173,5 +183,46 @@ describe("NoteAiPanel", () => {
     expect((writeText.mock.calls[1] as unknown as [string])[0]).toContain(
       "/audio/a1.opus, /audio/a2.opus",
     );
+  });
+
+  it("keeps the checked blocks when the parent re-renders", async () => {
+    const t = setup();
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Beta/ }));
+    // A new `getEditor` function on every render, as NoteView passes it.
+    await userEvent.click(screen.getByRole("button", { name: "re-render parent" }));
+    expect((screen.getByRole("checkbox", { name: /Beta/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("keeps a created document across hide and reopen, so Create cannot run twice", async () => {
+    const t = setup();
+    t.run.mockResolvedValue(answer({ title: "Spec", markdown: "Body" }));
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make a doc" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create document" }));
+    await screen.findByText("Created DOC-9.");
+    await userEvent.click(screen.getByRole("button", { name: "Hide AI tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    expect(screen.getByText("Created DOC-9.")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Create document" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(t.createDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the source beside the proposal for a doc and for a ticket before any action", async () => {
+    const t = setup();
+    t.run.mockResolvedValueOnce(answer({ title: "Spec", markdown: "Formal body" }));
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make a doc" }));
+    const docDiff = await screen.findByRole("list", { name: "Changes to your note" });
+    expect(docDiff.textContent).toContain("Alpha");
+    expect(docDiff.textContent).toContain("Formal body");
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    t.run.mockResolvedValueOnce(answer({ title: "T", description: "Ticket body", priority: 1 }));
+    await userEvent.click(screen.getByRole("button", { name: "Make a ticket" }));
+    const ticketDiff = await screen.findByRole("list", { name: "Changes to your note" });
+    expect(ticketDiff.textContent).toContain("Alpha");
+    expect(ticketDiff.textContent).toContain("Ticket body");
   });
 });
