@@ -5,6 +5,8 @@
 use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode};
 
 use crate::ade;
+use crate::ai::commands as ai;
+use crate::ai::service as ai_service;
 use crate::auth_session;
 use crate::deep_link;
 use crate::dictation::audio::commands as note_audio;
@@ -72,6 +74,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_set_config,
             ade::ade_run,
             ade::ade_run_task,
+            ai::ai_providers_list,
+            ai::ai_provider_save,
+            ai::ai_provider_remove,
+            ai::ai_key_set,
+            ai::ai_key_clear,
+            ai::ai_stream_start,
+            ai::ai_stream_cancel,
             shortcuts::shortcuts_get,
             shortcuts::shortcuts_set,
             shortcuts::shortcuts_reset,
@@ -106,7 +115,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             markdown_drop::MarkdownDrop,
             dictation_events::DictationStateChanged,
             dictation_events::SttTranscriptSegment,
-            dictation_events::DictationNotice
+            dictation_events::DictationNotice,
+            ai_service::AiStreamChunk
         ])
         // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)
