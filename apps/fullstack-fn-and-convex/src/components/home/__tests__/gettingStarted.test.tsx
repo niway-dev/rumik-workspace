@@ -20,7 +20,16 @@ vi.mock("@tanstack/react-query", () => ({
     return { data: queryData[getFunctionName(options.queryKey[1] as never)] };
   },
 }));
-vi.mock("@rumik/sync-react", () => ({ useGettingStarted: () => ({ state, update }) }));
+// The real hook hands out a new `update` whenever the replica row changes; `freshUpdate` mimics it.
+let freshUpdate = false;
+vi.mock("@rumik/sync-react", () => ({
+  useGettingStarted: () => ({
+    state,
+    update: freshUpdate
+      ? (patch: unknown) => (update as (p: unknown) => Promise<void>)(patch)
+      : update,
+  }),
+}));
 vi.mock("@/components/directory/directory-support", () => ({
   useWorkspaceAgents: (_workspaceId: string, enabled: boolean) => (enabled ? agents : undefined),
 }));
@@ -50,7 +59,9 @@ const section = (props: { isAdmin?: boolean; hasIssues?: boolean } = {}) => (
 
 beforeEach(() => {
   navigate.mockReset();
-  update.mockClear();
+  update.mockReset();
+  update.mockImplementation(async () => {});
+  freshUpdate = false;
   onNewIssue.mockReset();
   queryData = { "members:listMembers": [{ memberId: "m1" }] };
   agents = [];
@@ -103,6 +114,24 @@ describe("Getting started on Home", () => {
     );
     rerender(section({ hasIssues: true }));
     expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("retries a refused latch once, not on every render", async () => {
+    state = { status: "ready", progress: seeded() };
+    update.mockImplementation(async () => {
+      throw new Error("refused");
+    });
+    freshUpdate = true;
+    const { rerender } = render(section({ hasIssues: true }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    for (let i = 0; i < 4; i += 1) {
+      rerender(section({ hasIssues: true }));
+      await Promise.resolve();
+    }
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    rerender(section({ hasIssues: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it("does not read invitations for a plain member", () => {

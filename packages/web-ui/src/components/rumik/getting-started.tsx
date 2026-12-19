@@ -207,7 +207,7 @@ export function GettingStartedChip({
 }
 
 export type CoachMarkProps = {
-  /** "Tip 1 of 2": the caption and the dialog's name. */
+  /** "Tip 1 of 2": the caption and the group's accessible name. */
   step: string;
   title: string;
   body: ReactNode;
@@ -226,8 +226,7 @@ export type CoachMarkProps = {
 export function CoachMark(props: CoachMarkProps) {
   return (
     <div
-      role="dialog"
-      aria-modal={false}
+      role="group"
       aria-label={props.step}
       {...stylex.props(
         styles.coach,

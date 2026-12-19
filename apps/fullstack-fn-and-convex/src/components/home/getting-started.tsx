@@ -80,7 +80,8 @@ function stonesOf(view: ChecklistView) {
 /**
  * Which items live data already shows as done: another member or a pending invitation, any issue
  * in the member's teams, an active agent in the workspace, a GitHub installation. The queries run
- * only while the checklist is open.
+ * while the stored list is incomplete, hidden or not, so the sidebar chip's count stays right; they
+ * stop once every item is done.
  */
 function useDerivedItems(
   workspaceId: string,
@@ -114,12 +115,17 @@ function useLatch(
 ) {
   const key = view?.toLatch.join(",") ?? "";
   const sent = useRef("");
+  const retries = useRef(0);
   useEffect(() => {
     if (key === "" || sent.current === key) return;
     sent.current = key;
     update({ done: key.split(",") as ChecklistItemId[] }).catch(() => {
-      // Try again on the next change: the replica keeps the derived item ticked meanwhile.
-      sent.current = "";
+      // One retry, on the next change: a write the server keeps refusing must not loop. The card
+      // still shows the derived item ticked, and the next visit to Home tries again.
+      if (retries.current < 1) {
+        retries.current += 1;
+        sent.current = "";
+      }
     });
   }, [key, update]);
 }

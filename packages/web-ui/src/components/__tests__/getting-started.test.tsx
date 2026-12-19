@@ -85,7 +85,7 @@ describe("GettingStartedChip", () => {
 });
 
 describe("CoachMark", () => {
-  it("is a named, non-modal dialog with its two actions", () => {
+  it("is a named group with its two actions", () => {
     const onPrimary = vi.fn();
     const onSecondary = vi.fn();
     render(
@@ -100,8 +100,7 @@ describe("CoachMark", () => {
         placement="top-end"
       />,
     );
-    const tip = screen.getByRole("dialog", { name: "Tip 1 of 2" });
-    expect(tip.getAttribute("aria-modal")).toBe("false");
+    const tip = screen.getByRole("group", { name: "Tip 1 of 2" });
     fireEvent.click(within(tip).getByRole("button", { name: "Next" }));
     fireEvent.click(within(tip).getByRole("button", { name: "Skip tips" }));
     expect(onPrimary).toHaveBeenCalledOnce();

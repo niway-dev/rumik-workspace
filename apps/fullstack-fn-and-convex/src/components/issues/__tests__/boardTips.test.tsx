@@ -52,11 +52,11 @@ describe("board tips", () => {
     const store = await seed([], SEEDED);
     const { engine } = renderInSync(<TeamIssues {...screenProps} />, store);
 
-    const first = await screen.findByRole("dialog", { name: "Tip 1 of 2" });
+    const first = await screen.findByRole("group", { name: "Tip 1 of 2" });
     expect(first.textContent).toContain(`${team.key}-1`);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    await screen.findByRole("dialog", { name: "Tip 2 of 2" });
+    await screen.findByRole("group", { name: "Tip 2 of 2" });
     fireEvent.click(screen.getByRole("button", { name: "Got it" }));
     expect(engine.write).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -69,20 +69,20 @@ describe("board tips", () => {
   it("skips straight to tip 2 once the team has an issue", async () => {
     const store = await seed([issueRow("i1", 1, { title: "First" })], SEEDED);
     renderInSync(<TeamIssues {...screenProps} />, store);
-    expect(await screen.findByRole("dialog", { name: "Tip 2 of 2" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Tip 1 of 2" })).toBeNull();
+    expect(await screen.findByRole("group", { name: "Tip 2 of 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Tip 1 of 2" })).toBeNull();
   });
 
   it("shows nothing once dismissed, or to a member who never ran the first-run flow", async () => {
     const dismissed = await seed([], { ...SEEDED, boardTipsDone: true });
     const { unmount } = renderInSync(<TeamIssues {...screenProps} />, dismissed);
     expect(await screen.findByRole("button", { name: /New issue/ })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: /Tip/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /Tip/ })).toBeNull();
     unmount();
 
     const invited = await seed([]);
     renderInSync(<TeamIssues {...screenProps} />, invited);
     expect(await screen.findByRole("button", { name: /New issue/ })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: /Tip/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /Tip/ })).toBeNull();
   });
 });
