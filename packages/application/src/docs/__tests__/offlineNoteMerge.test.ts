@@ -63,6 +63,30 @@ describe("reconcileOfflineNoteDraft", () => {
     expect(await t.store.getOfflineNoteDraft("n1")).toBeNull();
   });
 
+  it("keeps a newer draft written while the older one was being published", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const newer = doc("a", "b spoken offline", "c", "typed during the save");
+    const save = t.deps.saveBody;
+    t.deps.saveBody = async (input) => {
+      const saved = await save(input);
+      // The member kept typing while the network save was in flight.
+      await t.store.putOfflineNoteDraft({
+        noteId: "n1",
+        scopeKey: "user:me",
+        baseBodyRev: 1,
+        baseContent: doc("a", "b", "c"),
+        draftContent: newer,
+        updatedAt: 20,
+      });
+      return saved;
+    };
+
+    await reconcileOfflineNoteDraft(t.deps, "n1");
+
+    expect((await t.store.getOfflineNoteDraft("n1"))?.draftContent).toEqual(newer);
+  });
+
   it("saves a note created offline over revision 0", async () => {
     const t = setup(null, {
       baseBodyRev: 0,

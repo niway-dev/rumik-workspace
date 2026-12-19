@@ -2,6 +2,7 @@
 // `offline-drafts.ts` and `offline-doc-merge.ts`: a note draft is the body typed offline plus the
 // body it started from, the merge session is the doc one (a note conflict opens in the same
 // resolution view), and the draft is deleted only once it was published or discarded.
+import { cacheNoteBody } from "./note-body-cache";
 import { useCallback, useMemo } from "react";
 import {
   publishResolvedNoteMerge,
@@ -81,12 +82,25 @@ export type OfflineNoteMergeOptions = Omit<
  */
 export function useOfflineNoteMerge(options: OfflineNoteMergeOptions): OfflineDocMerge {
   const { noteId, deps, ...rest } = options;
-  const { store } = useSyncEngine();
+  const { store, reader } = useSyncEngine();
   const draft = useOfflineNoteDraft(noteId);
   const actions = useOfflineNoteDraftActions();
   // A queued create leaves the outbox when it commits, which is the cue to try the draft again.
   const status = useSyncStatus();
-  const mergeDeps = (): OfflineNoteMergeDeps => ({ store, ...deps });
+  // A body the merge published is the confirmed one: keep it for the offline reopen.
+  const mergeDeps = (): OfflineNoteMergeDeps => ({
+    store,
+    ...deps,
+    saveBody: async (input) => {
+      const saved = await deps.saveBody(input);
+      await cacheNoteBody(store, reader, {
+        noteId: input.noteId,
+        rev: saved.rev,
+        content: input.content,
+      }).catch(() => undefined);
+      return saved;
+    },
+  });
   const backend: MergeBackend = {
     hasDraft: draft !== null && draft !== undefined,
     reconcile: () => reconcileOfflineNoteDraft(mergeDeps(), noteId),

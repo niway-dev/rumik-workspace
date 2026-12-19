@@ -82,3 +82,8 @@ The web app has the data layer but no Notes screen.
   orphaned-drafts notice instead of exporting during a purge; nothing is deleted without an export.
 - Adding `notes` to `BOOTSTRAP_TABLES.user` triggers the one-time sync-schema backfill described in
   [scoped-sync](scoped-sync.md).
+- Replaying a `saveNoteBody` whose revision is no longer the head answers `CONFLICT`, because the
+  first call's revision is not stored; the client then merges instead of assuming it saved.
+- Publishing an offline merge deletes the draft after re-reading it: a draft typed in the gap
+  between the read and the delete is kept, but the check is not atomic, so a write landing inside
+  that last instant can still be lost.

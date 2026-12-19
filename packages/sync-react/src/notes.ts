@@ -13,6 +13,7 @@ import type { LocalRow, OfflineNoteDraft } from "@rumik/domain/repositories";
 import { blocksToMarkdown } from "@rumik/markdown";
 import { useReplicaRows, useReplicaScopes, useReplicaSnapshot, useSyncEngine } from "./hooks";
 import { OFFLINE_NOTE_DRAFTS_TABLE } from "./replica-reader";
+import { cacheNoteBody } from "./note-body-cache";
 import { useOfflineNoteDraft } from "./offline-note-merge";
 
 export type NoteMode = "quick" | "meeting";
@@ -143,11 +144,14 @@ export function useNoteBody(
 ): NoteBodyState {
   const { store, reader } = useSyncEngine();
   const draft = useOfflineNoteDraft(noteId);
+  const hasDraft = draft !== null && draft !== undefined;
   // The app may pass a new object on every render; the effect must not restart for that.
   const serverRef = useRef(server);
   serverRef.current = server;
   const [loaded, setLoaded] = useState<{
     noteId: string;
+    /** Whether a draft existed when this was loaded: the load is redone once the draft is gone. */
+    forDraft: boolean;
     value:
       | { kind: "server"; rev: number; content: unknown }
       | { kind: "cache"; rev: number; content: unknown }
@@ -168,45 +172,37 @@ export function useNoteBody(
           const body = await serverRef.current.getNoteBody(noteId);
           if (cancelled) return;
           if (body === null) {
-            setLoaded({ noteId, value: { kind: "new" } });
+            setLoaded({ noteId, forDraft: hasDraft, value: { kind: "new" } });
             return;
           }
           if (row !== null) {
-            await store.applyBatch({
-              upserts: [
-                {
-                  table: "bodies",
-                  id: noteId,
-                  scopeKey: row.scopeKey,
-                  rev: body.rev,
-                  data: {
-                    rootId: noteId,
-                    rev: body.rev,
-                    headRev: body.headRev ?? 0,
-                    schemaVersion: 1,
-                    content: body.content,
-                  },
-                },
-              ],
-              deletes: [],
+            await cacheNoteBody(store, reader, {
+              noteId,
+              rev: body.rev,
+              headRev: body.headRev ?? 0,
+              content: body.content,
             });
-            reader.touch(["bodies"]);
           }
           if (!cancelled)
-            setLoaded({ noteId, value: { kind: "server", rev: body.rev, content: body.content } });
+            setLoaded({
+              noteId,
+              forDraft: hasDraft,
+              value: { kind: "server", rev: body.rev, content: body.content },
+            });
           return;
         } catch {
           // Reached the end of the connection: fall through to the stored copy.
         }
       }
       if (pendingCreate) {
-        setLoaded({ noteId, value: { kind: "new" } });
+        setLoaded({ noteId, forDraft: hasDraft, value: { kind: "new" } });
         return;
       }
       const cached = await store.getRow("bodies", noteId);
       if (cancelled) return;
       setLoaded({
         noteId,
+        forDraft: hasDraft,
         value:
           cached === null
             ? { kind: "none" }
@@ -216,7 +212,7 @@ export function useNoteBody(
     return () => {
       cancelled = true;
     };
-  }, [store, reader, noteId, online]);
+  }, [store, reader, noteId, online, hasDraft]);
 
   return useMemo<NoteBodyState>(() => {
     if (draft === undefined) return { status: "loading" };
@@ -231,7 +227,10 @@ export function useNoteBody(
         ...noteBodySize(draft.draftContent),
       };
     }
-    if (loaded === null || loaded.noteId !== noteId) return { status: "loading" };
+    // A load made while a draft existed predates the merge that removed it: read it again.
+    if (loaded === null || loaded.noteId !== noteId || loaded.forDraft !== hasDraft) {
+      return { status: "loading" };
+    }
     const { value } = loaded;
     if (value.kind === "none") return { status: "unavailable" };
     const content = value.kind === "new" ? EMPTY_DOC : value.content;
@@ -244,7 +243,7 @@ export function useNoteBody(
       hasDraft: false,
       ...noteBodySize(content),
     };
-  }, [draft, loaded, noteId]);
+  }, [draft, loaded, noteId, hasDraft]);
 }
 
 /** A refusal with its own reason, shown to the member as is. */
@@ -378,6 +377,12 @@ export function useNoteActions(
           content: input.content,
           operationId: newLogicalId(),
         });
+        // Offline reopen shows what was just saved, not the revision this device last fetched.
+        await cacheNoteBody(store, reader, {
+          noteId: input.noteId,
+          rev: saved.rev,
+          content: input.content,
+        }).catch(() => undefined);
         return { mode: "saved", rev: saved.rev };
       } catch {
         return keep("refused");

@@ -16,6 +16,7 @@ import {
   useNotes,
   useOfflineNoteMerge,
   useOrphanedNoteDrafts,
+  useSyncEngine,
   type NoteServer,
 } from "../index";
 
@@ -233,6 +234,31 @@ describe("useNoteActions", () => {
     });
   });
 
+  it("keeps the saved body so the note reopens offline at the revision just written", async () => {
+    const { store, wrapper } = await harness();
+    await store.applyBatch({ upserts: [noteRow("n1")], deletes: [] });
+    const fake = fakeServer({ rev: 1, content: doc("a") });
+    const { result } = renderHook(() => useNoteActions("w1", fake.server), { wrapper });
+    await waitFor(() => expect(result.current).toBeDefined());
+
+    await result.current.saveNoteBody({
+      noteId: "n1",
+      content: doc("a", "b"),
+      baseRev: 1,
+      baseContent: doc("a"),
+    });
+
+    const offline = renderHook(() => useNoteBody("n1", fake.server, false), { wrapper });
+    await waitFor(() =>
+      expect(offline.result.current).toMatchObject({
+        status: "ready",
+        source: "cache",
+        content: doc("a", "b"),
+        baseRev: 2,
+      }),
+    );
+  });
+
   it("never drops text over the cap: it stays as the draft and says so", async () => {
     const { store, wrapper } = await harness();
     await store.applyBatch({ upserts: [noteRow("n1")], deletes: [] });
@@ -326,6 +352,43 @@ describe("useNoteBody", () => {
     const { result } = renderHook(() => useNoteBody(noteId, fake.server, false), { wrapper });
     await waitFor(() =>
       expect(result.current).toMatchObject({ status: "ready", source: "new", baseRev: 0 }),
+    );
+  });
+});
+
+describe("useNoteBody after a merge", () => {
+  it("shows the merged body, not the one loaded before the draft was published", async () => {
+    const { store, wrapper } = await harness({ online: true });
+    await store.applyBatch({ upserts: [noteRow("n1")], deletes: [] });
+    const fake = fakeServer({ rev: 1, content: doc("a") });
+    await store.putOfflineNoteDraft({
+      noteId: "n1",
+      scopeKey: SCOPE,
+      baseBodyRev: 1,
+      baseContent: doc("a"),
+      draftContent: doc("a", "typed offline"),
+      updatedAt: 5,
+    });
+    const body = renderHook(
+      () => ({ body: useNoteBody("n1", fake.server, true), sync: useSyncEngine() }),
+      { wrapper },
+    );
+    await waitFor(() => expect(body.result.current.body).toMatchObject({ source: "draft" }));
+
+    // The reconnect merge publishes the draft and removes it.
+    fake.setBody({ rev: 2, content: doc("a", "typed offline") });
+    await act(async () => {
+      await store.deleteOfflineNoteDraft("n1");
+      body.result.current.sync.reader.touch(["$offlineNoteDrafts"]);
+    });
+
+    await waitFor(() =>
+      expect(body.result.current.body).toMatchObject({
+        status: "ready",
+        source: "server",
+        content: doc("a", "typed offline"),
+        baseRev: 2,
+      }),
     );
   });
 });
