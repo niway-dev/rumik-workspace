@@ -32,7 +32,8 @@ pub struct DictationStateChanged {
     pub session_id: String,
     pub note_id: Option<String>,
     pub device: Option<String>,
-    /// Audio is being saved next to the note (unit 4.5; always false until then).
+    /// A recorder is running and its audio is being saved on this device. True only after the
+    /// recorder started, and false again when it ends or fails.
     pub saving_audio: bool,
     pub error: Option<String>,
 }
@@ -67,7 +68,8 @@ pub struct SttTranscriptSegment {
 pub struct DictationNotice {
     pub session_id: String,
     /// `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
-    /// transcribed) or `"device"`.
+    /// transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
+    /// be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
     pub kind: String,
     pub message: String,
 }

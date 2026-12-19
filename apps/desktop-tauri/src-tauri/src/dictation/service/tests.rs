@@ -138,6 +138,16 @@ struct Rig {
 }
 
 fn rig_with(stt: FakeTranscriber, enabled: bool, config: ServiceConfig) -> Rig {
+    rig_build(stt, enabled, config, |_| None)
+}
+
+/// `audio` gets the rig's folder (settings and, by convention, the saved audio live under it).
+fn rig_build(
+    stt: FakeTranscriber,
+    enabled: bool,
+    config: ServiceConfig,
+    audio: impl FnOnce(&std::path::Path) -> Option<AudioSaving>,
+) -> Rig {
     let dir = std::env::temp_dir().join(format!("dictation-svc-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let settings = Arc::new(DictationSettingsStore::load(dir.join("dictation.json")));
@@ -152,12 +162,14 @@ fn rig_with(stt: FakeTranscriber, enabled: bool, config: ServiceConfig) -> Rig {
     let capture = FakeCapture::new();
     let events = RecordingEvents::default();
     let stt = Arc::new(stt);
-    let service = Arc::new(DictationService::with_config(
+    let audio = audio(&dir);
+    let service = Arc::new(DictationService::with_audio(
         settings,
         Arc::new(capture.clone()),
         stt.clone(),
         Arc::new(events.clone()),
         config,
+        audio,
     ));
     Rig {
         service,
@@ -203,6 +215,9 @@ impl Drop for Rig {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+
+mod audio;
+mod audio_rig;
 
 #[test]
 fn start_is_refused_while_dictation_is_off_by_default() {
@@ -577,20 +592,29 @@ fn turning_dictation_off_cancels_a_live_session() {
 
 #[test]
 fn changing_the_model_cancels_a_live_session_but_other_settings_do_not() {
+    // No audio store is wired in this rig, so a recorder cannot start whatever the setting says.
     let r = rig(FakeTranscriber::says(&[]));
-    r.listen();
     r.service
         .update_settings(DictationSettingsPatch {
-            retention: Some(Retention::Days90),
             save_audio: Some(true),
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(r.phase(), DictationPhase::Listening);
+    r.listen();
     assert!(
         !r.service.status().saving_audio,
-        "no recorder exists before 4.5"
+        "a recorder that could not start is not reported as saving"
     );
+    assert_eq!(r.events.notices().len(), 1);
+    assert_eq!(r.events.notices()[0].kind, "audio");
+
+    r.service
+        .update_settings(DictationSettingsPatch {
+            retention: Some(Retention::Days90),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(r.phase(), DictationPhase::Listening);
 
     r.service
         .update_settings(DictationSettingsPatch {

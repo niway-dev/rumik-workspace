@@ -16,12 +16,20 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::audio::recorder::RecorderPusher;
+use super::audio::recording::RecordingCell;
 use super::events::{DictationNotice, SttTranscriptSegment};
 use super::segmenter::{Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
 
 /// How often an idle worker looks at the flags when no audio arrives.
 const POLL: Duration = Duration::from_millis(100);
+
+/// The saved recording of the session: every frame the worker receives is pushed into it too.
+pub(super) struct WorkerAudio {
+    pub pusher: RecorderPusher,
+    pub cell: Arc<RecordingCell>,
+}
 
 /// The channel and flags the capture side shares with the worker.
 pub(super) struct WorkerInput {
@@ -30,6 +38,8 @@ pub(super) struct WorkerInput {
     pub finish: Arc<AtomicBool>,
     /// Set by the capture sink when the channel was full and a chunk was dropped.
     pub overflowed: Arc<AtomicBool>,
+    /// `None` unless `saveAudio` was on and its recorder started.
+    pub audio: Option<WorkerAudio>,
 }
 
 pub(super) struct Worker {
@@ -81,11 +91,13 @@ impl Worker {
         let generation = self.generation;
         let outcome = catch_unwind(AssertUnwindSafe(|| self.work()));
         if outcome.is_err() {
-            let handle = shared.fail_session(
+            let teardown = shared.fail_session(
                 generation,
                 "Dictation stopped unexpectedly. Start it again.".to_string(),
             );
-            drop(handle);
+            if let Some(teardown) = teardown {
+                teardown.run(&shared);
+            }
         }
     }
 
@@ -103,6 +115,11 @@ impl Worker {
                 self.drain_until = Some(Instant::now() + self.shared.config.drain_deadline);
                 if let Some(segment) = self.segmenter.flush() {
                     self.enqueue(segment);
+                }
+                // Every frame of the session was pushed by now: the part ends here, and the
+                // status stops saying audio is saved while the last phrases are still decoded.
+                if let Some(audio) = &self.input.audio {
+                    self.shared.finish_recording(self.generation, &audio.cell);
                 }
             }
             match self.queue.pop_front() {
@@ -163,6 +180,10 @@ impl Worker {
     }
 
     fn feed(&mut self, chunk: &[f32]) {
+        if let Some(audio) = &self.input.audio {
+            // Never blocks: a slow disk becomes a gap in the file, not a wait here.
+            audio.pusher.push(chunk);
+        }
         for segment in self.segmenter.push(chunk) {
             self.enqueue(segment);
         }

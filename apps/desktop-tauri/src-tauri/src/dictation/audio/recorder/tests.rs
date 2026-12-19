@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -6,6 +7,7 @@ use std::time::{Duration, Instant};
 use ogg::PacketReader;
 
 use super::*;
+use crate::dictation::audio::fs::StdAudioFs;
 use crate::dictation::audio::ogg_opus::OggOpusWriter;
 use crate::dictation::audio::test_support::{decode, goertzel, temp_dir, tone};
 
@@ -386,6 +388,43 @@ fn a_failing_disk_write_fails_finish_but_never_the_capture_side() {
     );
     assert!(matches!(result, Err(DictationError::Io(_))), "{result:?}");
     assert!(!dir.join("part-1.peaks.bin").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_first_write_failure_is_reported_once_while_the_capture_side_goes_on() {
+    let dir = temp_dir("recorder-failure-callback");
+    let probe = TestFs::new();
+    let counter = Arc::clone(&probe.sink_writes);
+    let probe_dir = temp_dir("recorder-failure-probe");
+    drop(start_with(probe, &probe_dir, config()));
+    let header_writes = counter.load(Ordering::SeqCst);
+    let _ = std::fs::remove_dir_all(probe_dir);
+    let reports = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&reports);
+    let recorder = start_with(
+        TestFs {
+            sink_writes_ok: Some(header_writes),
+            ..TestFs::new()
+        },
+        &dir,
+        RecorderConfig {
+            on_failure: Some(Arc::new(move |why| sink.lock().unwrap().push(why))),
+            ..config()
+        },
+    );
+    for _ in 0..3 {
+        recorder.push(&tone(440.0, 1.0, 0.5));
+        wait_until("the encoder to drain", || recorder.queued_samples() == 0);
+    }
+    wait_until("the failure report", || !reports.lock().unwrap().is_empty());
+    recorder.push(&tone(440.0, 1.0, 0.5));
+    wait_until("the encoder to drain again", || {
+        recorder.queued_samples() == 0
+    });
+    assert_eq!(reports.lock().unwrap().len(), 1, "one report per failure");
+    assert!(reports.lock().unwrap()[0].contains("injected disk write failure"));
+    assert!(recorder.finish().is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
 

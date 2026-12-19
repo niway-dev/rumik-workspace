@@ -11,7 +11,6 @@
 //! stops at the last granule gets back exactly the samples that were written.
 
 use std::collections::hash_map::RandomState;
-use std::fs::File;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 
@@ -233,12 +232,14 @@ impl<W: Write> OggOpusWriter<W> {
     }
 
     /// Finishes the stream and drops the underlying writer.
+    #[cfg(test)]
     pub fn finish(self) -> DictationResult<WriterStats> {
         self.finish_into().map(|(stats, _)| stats)
     }
 }
 
-impl OggOpusWriter<File> {
+#[cfg(test)]
+impl OggOpusWriter<std::fs::File> {
     /// Finishes the stream and fsyncs the file, so a power cut right after cannot lose the tail.
     pub fn finish_file(self) -> DictationResult<WriterStats> {
         let (stats, file) = self.finish_into()?;
@@ -248,7 +249,8 @@ impl OggOpusWriter<File> {
 }
 
 /// Flushes a file's data and metadata to disk.
-pub fn sync_file(file: &File) -> io::Result<()> {
+#[cfg(test)]
+pub fn sync_file(file: &std::fs::File) -> io::Result<()> {
     file.sync_all()
 }
 

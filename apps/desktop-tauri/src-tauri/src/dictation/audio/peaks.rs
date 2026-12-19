@@ -6,6 +6,7 @@
 /// One 20 ms window at 16 kHz.
 const WINDOW_SAMPLES: usize = 320;
 /// Peaks per second of audio.
+#[allow(dead_code)] // 4.6: the player reads the peaks file at this rate
 pub const PEAKS_PER_SECOND: usize = 50;
 
 #[derive(Debug, Default)]

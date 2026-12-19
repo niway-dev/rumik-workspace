@@ -20,6 +20,7 @@
 //! never leaves the Rust core; only the text that comes back from the engine is sent to the webview.
 
 pub mod audio;
+mod audio_hooks;
 pub mod capture;
 pub mod commands;
 pub mod cpal_backend;
@@ -41,7 +42,6 @@ pub enum DictationError {
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     /// The audio store could not be read or written.
-    #[allow(dead_code)] // 4.5: the audio recorder reports store failures with it
     #[error("storage error: {0}")]
     Storage(String),
 }

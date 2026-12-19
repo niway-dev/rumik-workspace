@@ -153,7 +153,7 @@ impl From<ReplicaError> for ReplicaErrorDto {
             ReplicaError::Db(_) => Self::Db { message },
             ReplicaError::Io(_) => Self::Io { message },
             ReplicaError::Json(_) => Self::Json { message },
-            ReplicaError::Invalid(_) => Self::Invalid { message },
+            ReplicaError::Invalid(_) | ReplicaError::UnsafePath(_) => Self::Invalid { message },
         }
     }
 }

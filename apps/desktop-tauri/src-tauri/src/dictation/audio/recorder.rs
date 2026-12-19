@@ -9,7 +9,7 @@
 //! `part-<n>.peaks.bin` and `part-<n>.gaps.json` (each written to a temporary name, fsynced and
 //! renamed, so a reader never sees half of one).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::fs::{AudioFileSystem, AudioSink, StdAudioFs};
+use super::fs::{AudioFileSystem, AudioSink};
 use super::ogg_opus::{OggOpusWriter, WriterStats, SAMPLE_RATE};
 use super::peaks::PeakTracker;
 use crate::dictation::{DictationError, DictationResult};
@@ -37,6 +37,10 @@ const DROP_TIMEOUT: Duration = Duration::from_secs(2);
 /// Called with `(startMs, durationMs)` when a new gap opens.
 pub type GapCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
+/// Called once, from the encoder thread, with why the file stopped growing (a full disk, a
+/// revoked folder). The capture side keeps pushing; `finish` reports the same failure.
+pub type FailureCallback = Arc<dyn Fn(String) + Send + Sync>;
+
 pub struct RecorderConfig {
     /// Most samples that may wait in the queue. Five seconds by default.
     pub queue_samples: usize,
@@ -46,6 +50,8 @@ pub struct RecorderConfig {
     pub serial: Option<u32>,
     /// Fires once per new gap (a drop right after another one extends it silently).
     pub on_gap: Option<GapCallback>,
+    /// Fires once, on the first write error of the encoder.
+    pub on_failure: Option<FailureCallback>,
 }
 
 impl Default for RecorderConfig {
@@ -55,6 +61,7 @@ impl Default for RecorderConfig {
             finish_timeout: Duration::from_secs(10),
             serial: None,
             on_gap: None,
+            on_failure: None,
         }
     }
 }
@@ -119,6 +126,7 @@ struct Shared {
     /// Dropped samples at the very end, which no later chunk carries to the encoder.
     tail_silence: Mutex<u64>,
     on_gap: Option<GapCallback>,
+    on_failure: Option<FailureCallback>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -211,9 +219,10 @@ struct PartNames {
 }
 
 impl AudioRecorder {
-    /// Creates `<dir>/part-<part_index>.ogg` and starts the encoder thread.
+    /// Creates `<dir>/part-<part_index>.ogg` and starts the encoder thread, on the real disk.
+    #[cfg(test)]
     pub fn start(dir: PathBuf, part_index: u32, config: RecorderConfig) -> DictationResult<Self> {
-        Self::start_with(Arc::new(StdAudioFs), dir, part_index, config)
+        Self::start_with(Arc::new(super::fs::StdAudioFs), dir, part_index, config)
     }
 
     pub fn start_with(
@@ -248,6 +257,7 @@ impl AudioRecorder {
                 queue_limit: config.queue_samples,
                 tail_silence: Mutex::new(0),
                 on_gap: config.on_gap,
+                on_failure: config.on_failure,
             });
             let (result_tx, result_rx) = mpsc::channel();
             let worker_shared = Arc::clone(&shared);
@@ -279,6 +289,7 @@ impl AudioRecorder {
 
     /// Queues `samples` for the encoder. Never blocks: when the encoder is more than the queue
     /// size behind, the chunk is dropped and counted as a gap. Ignored after `finish`.
+    #[cfg(test)]
     pub fn push(&self, samples: &[f32]) {
         self.shared.push(samples);
     }
@@ -362,10 +373,6 @@ impl AudioRecorder {
         Ok(())
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-
     #[cfg(test)]
     fn queued_samples(&self) -> usize {
         self.shared.queued.load(Ordering::SeqCst)
@@ -393,6 +400,7 @@ fn encode_loop(
         writer: Some(writer),
         peaks: PeakTracker::new(),
         error: None,
+        on_failure: shared.on_failure.clone(),
     };
     while let Ok(message) = rx.recv() {
         shared
@@ -410,6 +418,7 @@ struct EncoderState {
     writer: Option<OggOpusWriter<Box<dyn AudioSink>>>,
     peaks: PeakTracker,
     error: Option<DictationError>,
+    on_failure: Option<FailureCallback>,
 }
 
 impl EncoderState {
@@ -421,6 +430,9 @@ impl EncoderState {
         if let Err(error) = writer.write(samples) {
             // Stop writing: a failed stream is not extended with more pages.
             self.writer = None;
+            if let Some(callback) = &self.on_failure {
+                callback(error.to_string());
+            }
             self.error = Some(error);
         }
     }

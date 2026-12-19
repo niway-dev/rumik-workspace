@@ -53,7 +53,9 @@ pub fn run() {
 
             let config_dir = app.path().app_config_dir()?;
 
-            app.manage(replica::Replicas::default());
+            // One replica connection, shared with dictation's audio catalog through a clone.
+            let replicas = replica::Replicas::default();
+            app.manage(replicas.clone());
             app.manage(deep_link::DeepLinkInbox::default());
             app.manage(oauth_loopback::LoopbackListeners::default());
             // Debug builds keep sessions in a user-only file: a macOS keychain item is bound to the
@@ -120,14 +122,23 @@ pub fn run() {
             }
 
             // Native dictation: off until the member turns it on. Building the service opens no
-            // device and starts no thread; the microphone is read from Rust only.
-            app.manage(Arc::new(dictation::service::DictationService::new(
+            // device and starts no thread; the microphone is read from Rust only. Saved audio (off
+            // until the member opts in) goes under `<app data>/note-audio`, listed in the replica.
+            let audio_saving = dictation::audio::recording::AudioSaving::system(
+                Arc::new(dictation::audio::catalog::ReplicaCatalog::new(replicas)),
+                dictation::audio::catalog::AudioPaths::new(
+                    app.path().app_data_dir()?.join("note-audio"),
+                ),
+            );
+            app.manage(Arc::new(dictation::service::DictationService::with_audio(
                 Arc::new(dictation::settings::DictationSettingsStore::load(
                     config_dir.join("dictation.json"),
                 )),
                 Arc::new(dictation::cpal_backend::CpalBackend::new()),
                 dictation_transcriber,
                 Arc::new(dictation::commands::TauriEvents::new(app.handle().clone())),
+                dictation::service::ServiceConfig::default(),
+                Some(audio_saving),
             )));
 
             settings::apply_theme(app.handle(), initial.theme);

@@ -27,11 +27,14 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use super::audio::catalog::{profile_stem, valid_note_id};
+use super::audio::recording::{self, AudioSaving, RecordingCell};
+use super::audio_hooks::Teardown;
 use super::capture::{CaptureBackend, CaptureHandle};
 use super::events::{DictationEvents, DictationPhase, DictationStateChanged, Transcriber};
 use super::segmenter::SegmenterConfig;
 use super::settings::{DictationSettings, DictationSettingsPatch, DictationSettingsStore};
-use super::worker::{Worker, WorkerInput};
+use super::worker::{Worker, WorkerAudio, WorkerInput};
 use super::DictationError;
 
 const MSG_OFF: &str = "Dictation is off. Turn it on in Settings.";
@@ -63,16 +66,12 @@ impl Default for ServiceConfig {
     }
 }
 
-/// What the unit that saves audio (4.5) needs to know about the running session.
-#[allow(dead_code)] // 4.5: read by the audio recorder
 pub(super) struct Session {
     pub generation: u64,
     pub session_id: String,
     pub note_id: String,
-    /// Which profile database the note belongs to (4.5 puts the audio under it).
-    pub profile_key: String,
-    /// 4.5 sets this when a recorder runs; it is always false until then.
-    pub saving_audio: bool,
+    /// The part being saved, when `saveAudio` was on and its recorder started.
+    recording: Option<Arc<RecordingCell>>,
     handle: Option<Box<dyn CaptureHandle>>,
     worker: Option<JoinHandle<()>>,
     finish: Arc<AtomicBool>,
@@ -93,6 +92,8 @@ pub(super) struct Shared {
     pub config: ServiceConfig,
     settings: Arc<DictationSettingsStore>,
     backend: Arc<dyn CaptureBackend>,
+    /// What saving audio needs; `None` when the app did not wire it.
+    pub audio: Option<AudioSaving>,
     live_workers: Arc<AtomicUsize>,
 }
 
@@ -123,19 +124,23 @@ impl Shared {
     }
 
     /// Ends the session of the current generation: bumps the generation (so its worker delivers
-    /// nothing more) and hands back the capture handle, which the caller drops outside the lock.
-    fn end_session_locked(inner: &mut Inner) -> Option<Box<dyn CaptureHandle>> {
+    /// nothing more) and hands back what the caller releases outside the lock.
+    fn end_session_locked(inner: &mut Inner) -> Option<Teardown> {
         inner.generation += 1;
         let mut session = inner.session.take()?;
         if let Some(worker) = session.worker.take() {
             inner.retired.push(worker);
         }
-        session.handle.take()
+        Some(Teardown {
+            generation: session.generation,
+            handle: session.handle.take(),
+            recording: session.recording.take(),
+        })
     }
 
     /// Ends the session `generation` with an `Error` status, unless it already ended.
-    /// Returns the capture handle to drop outside the lock.
-    pub fn fail_session(&self, generation: u64, message: String) -> Option<Box<dyn CaptureHandle>> {
+    /// Returns what to release outside the lock.
+    pub fn fail_session(&self, generation: u64, message: String) -> Option<Teardown> {
         let mut inner = lock(&self.inner);
         if inner.generation != generation {
             return None;
@@ -144,11 +149,11 @@ impl Shared {
             .session
             .as_ref()
             .map(|s| (s.session_id.clone(), s.note_id.clone()));
-        let handle = Self::end_session_locked(&mut inner);
+        let teardown = Self::end_session_locked(&mut inner);
         let (session_id, note_id) = ids.unzip();
         let status = Self::error_status(session_id.unwrap_or_default(), note_id, message);
         self.publish_locked(&mut inner, status);
-        handle
+        teardown
     }
 
     /// The worker of `generation` finished draining: the session is over and dictation is idle.
@@ -187,15 +192,9 @@ pub struct DictationService {
 }
 
 /// `note_id`: 1 to 64 of `[A-Za-z0-9_-]`; `profile_key`: 32 lowercase hex digits, optionally
-/// followed by `.db`. Both end up in file names (4.5), so nothing else gets through.
+/// followed by `.db`. Both end up in file names, so nothing else gets through.
 fn plain_ids(note_id: &str, profile_key: &str) -> bool {
-    let note = (1..=64).contains(&note_id.len())
-        && note_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    let hex = profile_key.strip_suffix(".db").unwrap_or(profile_key);
-    let profile = hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    note && profile
+    valid_note_id(note_id) && profile_stem(profile_key).is_some()
 }
 
 fn device_message(error: &DictationError) -> String {
@@ -206,6 +205,7 @@ fn device_message(error: &DictationError) -> String {
 }
 
 impl DictationService {
+    #[cfg(test)]
     pub fn new(
         settings: Arc<DictationSettingsStore>,
         backend: Arc<dyn CaptureBackend>,
@@ -221,12 +221,26 @@ impl DictationService {
         )
     }
 
+    #[cfg(test)]
     pub fn with_config(
         settings: Arc<DictationSettingsStore>,
         backend: Arc<dyn CaptureBackend>,
         transcriber: Arc<dyn Transcriber>,
         events: Arc<dyn DictationEvents>,
         config: ServiceConfig,
+    ) -> Self {
+        Self::with_audio(settings, backend, transcriber, events, config, None)
+    }
+
+    /// Like [`Self::with_config`], with what saving audio needs. Without it a session never
+    /// records, whatever `saveAudio` says.
+    pub fn with_audio(
+        settings: Arc<DictationSettingsStore>,
+        backend: Arc<dyn CaptureBackend>,
+        transcriber: Arc<dyn Transcriber>,
+        events: Arc<dyn DictationEvents>,
+        config: ServiceConfig,
+        audio: Option<AudioSaving>,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -241,6 +255,7 @@ impl DictationService {
                 config,
                 settings,
                 backend,
+                audio,
                 live_workers: Arc::new(AtomicUsize::new(0)),
             }),
         }
@@ -313,9 +328,7 @@ impl DictationService {
                 generation,
                 session_id: session_id.clone(),
                 note_id: note_id.to_string(),
-                profile_key: profile_key.to_string(),
-                // 4.5: `settings.save_audio` decides whether a recorder starts here.
-                saving_audio: false,
+                recording: None,
                 handle: None,
                 worker: None,
                 finish: Arc::clone(&finish),
@@ -344,12 +357,13 @@ impl DictationService {
         let weak: Weak<Shared> = Arc::downgrade(shared);
         let on_error = Box::new(move |message: String| {
             let Some(shared) = weak.upgrade() else { return };
-            if let Some(handle) = shared.fail_session(generation, message) {
+            if let Some(teardown) = shared.fail_session(generation, message) {
                 // This runs on the capture's own thread: the handle joins that thread when
-                // dropped, so another thread must drop it.
+                // dropped (and the recording waits for its encoder), so another thread must
+                // release them.
                 let _ = std::thread::Builder::new()
                     .name("dictation-reaper".into())
-                    .spawn(move || drop(handle));
+                    .spawn(move || teardown.run(&shared));
             }
         });
 
@@ -372,6 +386,23 @@ impl DictationService {
             }
         };
 
+        // The microphone is open and its audio waits in the channel, so the part's file and row
+        // are created now: a device that cannot open leaves no file behind. A failure here is a
+        // notice, never the end of dictation.
+        let (started, audio_error) = if settings.save_audio {
+            match shared.begin_audio(generation, &session_id, &settings, note_id, profile_key) {
+                Ok(started) => (Some(started), None),
+                Err(message) => (None, Some(message)),
+            }
+        } else {
+            (None, None)
+        };
+        let finish_unused = |started: Option<recording::Started>| {
+            if let Some(started) = started {
+                shared.finish_recording(generation, &started.cell);
+            }
+        };
+
         let mut inner = lock(&shared.inner);
         if inner.generation != generation {
             // Cancelled (or the device died) while it was opening.
@@ -382,9 +413,14 @@ impl DictationService {
                 .unwrap_or_else(|| "Dictation was cancelled.".to_string());
             drop(inner);
             drop(handle);
+            finish_unused(started);
             return Err(message);
         }
         let device = handle.device_name();
+        let audio = started.as_ref().map(|s| WorkerAudio {
+            pusher: s.pusher.clone(),
+            cell: Arc::clone(&s.cell),
+        });
         let worker = Worker::new(
             Arc::clone(shared),
             generation,
@@ -395,6 +431,7 @@ impl DictationService {
                 rx,
                 finish,
                 overflowed,
+                audio,
             },
         );
         let guard = WorkerGuard::new(&shared.live_workers);
@@ -411,22 +448,28 @@ impl DictationService {
                 shared.publish_locked(&mut inner, status);
                 drop(inner);
                 drop(handle);
+                finish_unused(started);
                 return Err(message);
             }
         };
         if let Some(session) = inner.session.as_mut() {
             session.handle = Some(handle);
             session.worker = Some(join);
+            session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
         }
+        // `saving_audio` is true only now that the recorder runs.
         let status = DictationStateChanged {
             phase: DictationPhase::Listening,
-            session_id,
+            session_id: session_id.clone(),
             note_id: Some(note_id.to_string()),
             device: Some(device),
-            saving_audio: false,
+            saving_audio: started.is_some(),
             error: None,
         };
         shared.publish_locked(&mut inner, status);
+        if let Some(message) = audio_error {
+            shared.notice_locked(&inner, generation, &session_id, "audio", &message);
+        }
         Ok(())
     }
 
@@ -464,20 +507,22 @@ impl DictationService {
         Ok(())
     }
 
-    /// Discards the session at once: nothing more is delivered, even by a decode in flight.
-    /// Also clears an `Error` status.
+    /// Discards the session at once: nothing more is delivered, even by a decode in flight. The
+    /// saved audio is closed (bounded wait) and kept. Also clears an `Error` status.
     pub fn cancel(&self) {
-        let handle = {
+        let teardown = {
             let mut inner = lock(&self.shared.inner);
             if inner.session.is_none() && inner.status.phase == DictationPhase::Idle {
                 return;
             }
-            let handle = Shared::end_session_locked(&mut inner);
+            let teardown = Shared::end_session_locked(&mut inner);
             self.shared
                 .publish_locked(&mut inner, DictationStateChanged::idle());
-            handle
+            teardown
         };
-        drop(handle);
+        if let Some(teardown) = teardown {
+            teardown.run(&self.shared);
+        }
     }
 
     /// `cancel`, then waits (up to two seconds) for the worker threads. Called once at exit.

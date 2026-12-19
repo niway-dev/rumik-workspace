@@ -242,7 +242,8 @@ export type DictationNotice = {
 	sessionId: string,
 	/**
 	 *  `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
-	 *  transcribed) or `"device"`.
+	 *  transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
+	 *  be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
 	 */
 	kind: string,
 	message: string,
@@ -284,7 +285,10 @@ export type DictationStateChanged = {
 	sessionId: string,
 	noteId: string | null,
 	device: string | null,
-	/**  Audio is being saved next to the note (unit 4.5; always false until then). */
+	/**
+	 *  A recorder is running and its audio is being saved on this device. True only after the
+	 *  recorder started, and false again when it ends or fails.
+	 */
 	savingAudio: boolean,
 	error: string | null,
 };

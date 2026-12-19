@@ -38,6 +38,15 @@ pub enum Retention {
 }
 
 impl Retention {
+    /// Days a saved part is kept; `None` for `manual` (kept until the member deletes it).
+    pub fn days(self) -> Option<u32> {
+        match self {
+            Self::Days30 => Some(30),
+            Self::Days90 => Some(90),
+            Self::Manual => None,
+        }
+    }
+
     fn parse(text: &str) -> Option<Self> {
         match text {
             "30d" => Some(Self::Days30),

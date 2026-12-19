@@ -7,15 +7,17 @@
 //!   slow disk loses audio (recorded as a gap) but never stalls transcription. [`fs`] is the file
 //!   seam it writes through.
 //!
-//! Nothing here touches Tauri, SQLite or the replica; a later unit stores the rows.
+//! - [`catalog`] lists each part in the replica's `local_note_audio` table and builds the folder
+//!   it is written to; [`recording`] ties a recorder to its row for one dictation session.
+//!
+//! Nothing here touches Tauri; the dictation service decides when to record and what to say.
 
-// 4.5 wires the recorder into the dictation service; until then only the tests call it.
-#![allow(dead_code)]
-
+pub mod catalog;
 pub mod fs;
 pub mod ogg_opus;
 pub mod peaks;
 pub mod recorder;
+pub mod recording;
 
 #[cfg(test)]
 pub(crate) mod test_support;
