@@ -1,7 +1,7 @@
 ---
 title: The rumik CLI
 description: The rumik command line over /agent/v1 for people and coding agents, its config and auth, exit codes and --json, issue commands, the Working Session Snapshot, online documents, the Git-style docs checkout, the Linear import and the agent skill
-lastVerified: 2026-12-17
+lastVerified: 2026-12-18
 paths:
   - packages/cli/src
   - packages/cli/tests
@@ -73,7 +73,10 @@ The MCP server over the same SDK is `rumik-mcp`, described in [mcp](mcp.md). `bu
 - **The checkout refuses a folder that looks like the desktop mirror:** the mirror syncs on its own and a second writer would fight it. There is no marker file in the mirror, so the test is a heuristic (two of the `workspace`, `teams` and `drafts` folders side by side) that errs toward refusing. _Reopen when:_ the mirror writes a marker file.
 - **Import ids are derived, not stored:** `deriveId(workspace, team, Linear id)` makes the second run a replay without a server table, and works for a user who only has a key. _Rejected:_ the importer's `linearImportMap` (it needs the deployment owner's `convex run`). _Reopen when:_ the server's replay window is shorter than the time between two runs of the same import; then a re-run could duplicate, and a map route is needed.
 - **The import writes through the public key API, so a key without `publish` gets drafts and no comments:** `comments.create` needs `publish` and a draft has no key to comment on. The run says so instead of failing. _Reopen when:_ a changeset can carry comments.
-- **The CLI depends on the private `@rumik/linear-importer` for the Linear reads:** one GraphQL reader instead of two that drift. The CLI is MIT while the importer is not published, so a published CLI needs either the importer package published or its `linear.ts` and `convert.ts` moved into a shared MIT package. _Reopen when:_ the CLI is first published to npm.
+- **The CLI reads Linear through the private `@rumik/linear-importer`, bundled into the published package:** one GraphQL reader instead of two that drift. `rumik-cli` is MIT and the importer is not published, so the build inlines it (`noExternal: [/.*/]`, see [ci-and-release](ci-and-release.md)) and npm users never resolve it. Rejected: publishing the importer, or copying `linear.ts` and `convert.ts` into a shared MIT package. _Reopen when:_ a second consumer needs the Linear reader outside this repository.
+- **`rumik-cli` and `rumik-mcp` are published unscoped (0.1.1 on npm):** `npx rumik-cli` is what agents already run, and a Bun-built Node 20+ bundle needs no install step. Rejected: the scoped `@rumik/cli` name the design started with, and a standalone binary. _Reopen when:_ a user without Node needs the CLI.
+- **`import linear` is one issue and its comments per call, throttled by the key's write bucket:** it honors `Retry-After`, so a team of a few hundred issues takes minutes and thousands take hours. Rejected: an import key class with a larger bucket, or bulk routes, until the wait hurts. _Reopen when:_ a real import takes longer than a person will wait.
+- **The session snapshot is not excluded from Git by the CLI:** `.rumik/sessions/` holds issue text and there is no `rumik init`, so a repository's own `.gitignore` or `.git/info/exclude` must list `.rumik/`. Rejected: editing `.gitignore` for the user. _Reopen when:_ a snapshot is committed by accident.
 
 ## Gotchas
 
