@@ -10,6 +10,7 @@ paths:
   - packages/sync-react/src/notes.ts
   - packages/sync-react/src/offline-note-merge.ts
   - apps/desktop-tauri/src/features/notes
+  - apps/desktop-tauri/src-tauri/src/dictation
 ---
 
 ## What it does
@@ -35,7 +36,7 @@ The web app has the data layer but no Notes screen.
   `user:` feed like `memberPrefs`; `noteBodies` is not, so no body text ever crosses the feed.
 - **Replica (step 5, `replica-v5.sql`, shared by desktop and web).** `note_search` (FTS5 over title and
   excerpt) with `note_search_ids`, `offline_note_drafts` (a twin of `offline_doc_drafts`) and
-  `local_note_audio` (Desktop-only, never synced; Layer 4 fills it). `apply_batch` keeps `note_search` in
+  `local_note_audio` (Desktop-only, never synced; Layer 4 fills it, see below). `apply_batch` keeps `note_search` in
   step with `notes` rows.
 - **Offline.** `useNoteActions().createNote` mints a UUIDv7 note id and operation id, writes the
   optimistic row, queues `notes:createNote` and starts a draft at `base_body_rev 0`. `saveNoteBody`
@@ -80,7 +81,16 @@ The web app has the data layer but no Notes screen.
   is not a keydown): the press is taken and does nothing.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
-  a new note until the dictation layer lands.
+  toggles dictation (below); with dictation off it opens a new note and says so.
+
+## Dictation and local audio (Layer 4)
+
+Opt-in and off by default: Settings turns Dictation on, installs the model (about 670 MB, once) and shows the audio options. Then the `record` shortcut or link creates a note and starts listening; pressing it again stops. Spoken sentences arrive as paragraphs in the note, in order.
+
+- **Size.** From 85% of the 512 KiB cap the note shows a notice; before the cap the controller creates `<title> (part N)`, links the two notes with plain `Continued in:` / `Continued from:` lines and keeps listening, so nothing spoken is dropped. A single segment larger than the cap is split into paragraphs of at most 16 KiB.
+- **Where text lands.** The note being dictated registers a sink with the controller; with no sink (the note is not on screen) text is buffered in memory and the note is opened 3 s after stopping so it lands. Quitting during a session cancels it: text not yet written is lost (known limit). Signing out or switching server stops the session within a bounded wait, cancels what is left and opens the notes that still hold buffered text, but the buffer is dropped with the controller, so text that no editor has taken by then is lost too (known limit).
+- **Audio.** With "Save audio on this device" on, each session writes Ogg Opus parts under `note-audio/<profile>/<noteId>/` and the note shows a player per part (`rumik-audio:` ranges), a waveform and Delete audio (text stays). Parts expire after 30 days, 90 days or never (Settings); a global indicator says "Saving audio" while one is written. Nothing is uploaded or synced.
+- **Limits.** Dictation needs the Layer 3 model and the Parakeet runtime for the OS (Linux x64, macOS and Windows x64 per the compiled manifest); the sidecar listens on every network interface while it runs (open risk, see [desktop-tauri](desktop-tauri.md#dictation-and-local-audio-layer-4)). Meeting mode (system audio) is Layer 7.
 
 ## Local speech recognition (engine only)
 
@@ -90,7 +100,7 @@ probe and a `ys_log_probs` confidence gate. Nothing downloads or starts until a 
 it yet, and no audio crosses IPC. Notes do not depend on it: the editor, offline drafts and the shortcuts work
 with the engine absent. The mechanism, its limits and the decisions are in
 [desktop-tauri](desktop-tauri.md#local-speech-recognition-layer-3); microphone capture, rollover into a
-continuation note and `rumik-audio:` land in Layer 4.
+continuation note and `rumik-audio:` are Layer 4 (above).
 
 ## Contracts
 
@@ -98,8 +108,9 @@ continuation note and `rumik-audio:` land in Layer 4.
   member's own `user:` scope. Every agent is denied whatever its `personalScope`; an admin never holds
   another member's `user:` scope. Every `notes:*` function is `governance` in `functionClasses.ts`, and
   no `/agent/v1` route, CLI command or MCP tool touches notes.
-- **No silent text loss.** `purge_scope` never deletes `offline_note_drafts` or `local_note_audio`
-  rows; a draft is deleted only after an export succeeds. A body past 512 KiB stays a local draft with
+- **No silent text loss.** `purge_scope` never deletes `offline_note_drafts`; a draft is deleted only
+  after an export succeeds. It does delete `local_note_audio` rows and files for the `user:` scope (audio
+  is device-only and has no export), and `replica_clear` removes `note-audio/<profile>/`. A body past 512 KiB stays a local draft with
   `overLimit` set and is never trimmed.
 
 ## Decisions
@@ -116,6 +127,7 @@ continuation note and `rumik-audio:` land in Layer 4.
   show none). _Reopen when:_ the list needs more than 240 characters.
 - **`noteBodies.headRev` mirrors `bodies.headRev`.** A client uses it to tell whether a cached body is
   stale. _Reopen when:_ notes stop caching bodies on the replica.
+- **Dictation continues in a linked part, never in a dropped sentence.** Plain `Continued in/from` paragraphs, not `[[ghost links]]` (they create docs). _Rejected:_ trimming or pausing at the cap. _Reopen when:_ notes get a typed link field.
 - **One note holds separable sections (audio, transcript, Ask-AI, formalized) with whole-note or block
   selection.** Only the scratchpad exists in Layer 1. _Rejected:_ one note per click. _Reopen when:_
   notes routinely pass 512 KiB before rollover.

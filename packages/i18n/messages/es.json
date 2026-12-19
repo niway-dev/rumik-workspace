@@ -327,7 +327,14 @@
     "orphanedIntro": "Perdiste acceso al lugar donde escribiste notas sin conexión. El texto se conserva en este dispositivo hasta que lo exportes o lo descartes.",
     "orphanedRegion": "Notas sin conexión que ya no puedes sincronizar",
     "export": "Exportar",
-    "discard": "Descartar"
+    "discard": "Descartar",
+    "dictationListening": "Dictando en esta nota",
+    "dictationStarting": "Iniciando el micrófono",
+    "dictationFinishing": "Terminando las últimas palabras",
+    "dictationFailed": "El dictado no pudo funcionar: {reason}",
+    "dictationNearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva.",
+    "openPreviousPart": "Abrir la parte anterior",
+    "openNextPart": "Abrir la parte siguiente"
   },
   "shortcuts": {
     "title": "Atajos de Quick Notes",
@@ -339,7 +346,7 @@
       },
       "toggleRecord": {
         "label": "Activar o pausar el dictado",
-        "hint": "Abre una nota nueva para dictar. La transcripción de voz llega en una actualización posterior, así que por ahora solo abre la nota."
+        "hint": "Inicia o detiene el dictado en una nota nueva. Mientras el dictado esté desactivado en Ajustes, solo abre la nota."
       },
       "openNotes": {
         "label": "Abrir Notas",
@@ -364,5 +371,69 @@
     "fallbackWaylandBody": "Asigna estos comandos a teclas en la configuración de teclado de tu escritorio. Cada uno trae Rumik al frente y ejecuta la acción.",
     "fallbackConflictTitle": "Algunos atajos no se pudieron registrar",
     "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema."
+  },
+  "dictation": {
+    "regionLabel": "Dictado",
+    "dictating": "Dictando",
+    "starting": "Iniciando el micrófono",
+    "finishing": "Terminando las últimas palabras",
+    "failed": "El dictado se detuvo: {reason}",
+    "savingAudio": "Guardando audio",
+    "stop": "Detener",
+    "stopLabel": "Detener el dictado",
+    "openNote": "Abrir nota: {title}",
+    "untitled": "Nota sin título",
+    "dismiss": "Descartar",
+    "dismissLabel": "Descartar: {message}",
+    "offNotice": "El dictado está desactivado. Actívalo en Ajustes.",
+    "nearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva."
+  },
+  "dictationSettings": {
+    "title": "Dictado",
+    "description": "Escribe notas hablando. La voz se reconoce en este equipo.",
+    "enableLabel": "Dictado",
+    "enableHint": "Desactivado por defecto. Activarlo no descarga ni inicia nada hasta que lo pidas.",
+    "securityTitle": "Exposición de red mientras dictas",
+    "securityBody": "Mientras el dictado funciona, el motor local de voz acepta conexiones en todas las interfaces de red de este equipo. Usa el dictado en redes de confianza.",
+    "modelTitle": "Modelo de voz",
+    "unsupported": "El dictado local todavía no está disponible en este sistema operativo.",
+    "noModel": "Esta versión no incluye ningún modelo de voz.",
+    "modelSize": "{name}: unos {size}, se descarga una sola vez y funciona en este dispositivo.",
+    "modelSizeUnknown": "{name}: se descarga una sola vez y funciona en este dispositivo.",
+    "installed": "Instalado. Funciona en este dispositivo.",
+    "needInstall": "Instala el modelo de voz antes de usar el dictado.",
+    "install": "Instalar",
+    "resume": "Reanudar descarga",
+    "cancel": "Cancelar",
+    "phaseRuntime": "Descargando el motor de voz",
+    "phaseModel": "Descargando el modelo de voz",
+    "progress": "{phase}: {done} de {total}",
+    "progressUnknown": "{phase}",
+    "progressLabel": "Progreso de la instalación",
+    "installCancelled": "Se canceló la descarga. Reanúdala para continuar.",
+    "installFailed": "La descarga falló: {reason}. Reanúdala para intentarlo de nuevo.",
+    "saveAudioLabel": "Guardar el audio en este dispositivo",
+    "saveAudioHint": "Se guarda como Ogg Opus solo en este equipo, nunca se sube, unos 15 MB por hora. Un indicador de grabación queda encendido mientras se guarda el audio.",
+    "retentionLabel": "Conservar el audio guardado",
+    "retention30d": "30 días",
+    "retention90d": "90 días",
+    "retentionManual": "Hasta que yo lo borre",
+    "microphoneHint": "La primera vez que dictes, el sistema te pedirá acceso al micrófono. Permítelo para Rumik.",
+    "saveFailed": "No se pudo guardar este ajuste: {reason}",
+    "statusFailed": "No se pudo leer el estado del modelo de voz: {reason}"
+  },
+  "noteAudio": {
+    "region": "Audio guardado",
+    "part": "Parte {number}",
+    "expires": "vence el {date}",
+    "kept": "se conserva",
+    "unavailable": "Este audio ya no está disponible.",
+    "delete": "Borrar audio",
+    "deleteBusy": "Deja de dictar en esta nota antes de borrar su audio.",
+    "confirmText": "¿Borrar el audio guardado de esta nota? El texto se conserva.",
+    "confirm": "Borrar audio",
+    "keep": "Conservar audio",
+    "deleteFailed": "No se pudo borrar el audio: {reason}",
+    "audioLabel": "Audio de la parte {number}"
   }
 }

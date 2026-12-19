@@ -7,6 +7,9 @@ use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode}
 use crate::ade;
 use crate::auth_session;
 use crate::deep_link;
+use crate::dictation::audio::commands as note_audio;
+use crate::dictation::commands as dictation;
+use crate::dictation::events as dictation_events;
 use crate::markdown_drop;
 use crate::mirror::commands as mirror;
 use crate::oauth_loopback;
@@ -78,6 +81,16 @@ pub fn builder() -> Builder<tauri::Wry> {
             stt::stt_cancel_install,
             stt::stt_start,
             stt::stt_stop,
+            dictation::dictation_get_settings,
+            dictation::dictation_set_settings,
+            dictation::dictation_status,
+            dictation::dictation_start,
+            dictation::dictation_retarget,
+            dictation::dictation_stop,
+            dictation::dictation_cancel,
+            note_audio::note_audio_list,
+            note_audio::note_audio_peaks,
+            note_audio::note_audio_delete,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
@@ -88,7 +101,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::SettingsChanged,
             window::CloseTabRequested,
             deep_link::DeepLinkReceived,
-            markdown_drop::MarkdownDrop
+            markdown_drop::MarkdownDrop,
+            dictation_events::DictationStateChanged,
+            dictation_events::SttTranscriptSegment,
+            dictation_events::DictationNotice
         ])
         // A failed command rejects the promise, like any async call.
         .error_handling(ErrorHandlingMode::Throw)

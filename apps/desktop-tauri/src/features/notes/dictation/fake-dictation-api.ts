@@ -1,0 +1,62 @@
+import { vi } from "vitest";
+import type {
+  DictationNotice,
+  DictationPhase,
+  DictationStateChanged,
+  SttTranscriptSegment,
+} from "@/bindings";
+import type { DictationHostApi } from "./dictation-api";
+
+/** A dictation API with no microphone: every call is a spy and the events are fired by the test. */
+export function fakeDictationApi(options: { enabled?: boolean } = {}) {
+  const states = new Set<(state: DictationStateChanged) => void>();
+  const segments = new Set<(segment: SttTranscriptSegment) => void>();
+  const notices = new Set<(notice: DictationNotice) => void>();
+  const idle = (): DictationStateChanged => ({
+    phase: "idle",
+    sessionId: "",
+    noteId: null,
+    device: null,
+    savingAudio: false,
+    error: null,
+  });
+  const api = {
+    start: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
+    stop: vi.fn(async (): Promise<unknown> => null),
+    retarget: vi.fn(async (_noteId: string): Promise<unknown> => null),
+    status: vi.fn(async () => idle()),
+    cancel: vi.fn(async (): Promise<unknown> => null),
+    isEnabled: vi.fn(async () => options.enabled ?? false),
+    onStateChanged: (listener: (state: DictationStateChanged) => void) => {
+      states.add(listener);
+      return () => states.delete(listener);
+    },
+    onSegment: (listener: (segment: SttTranscriptSegment) => void) => {
+      segments.add(listener);
+      return () => segments.delete(listener);
+    },
+    onNotice: (listener: (notice: DictationNotice) => void) => {
+      notices.add(listener);
+      return () => notices.delete(listener);
+    },
+  } satisfies DictationHostApi;
+  return {
+    api,
+    emitState(phase: DictationPhase, extra: Partial<DictationStateChanged> = {}) {
+      const state: DictationStateChanged = {
+        ...idle(),
+        phase,
+        ...(phase === "idle" ? {} : { sessionId: "s1", noteId: "n1" }),
+        ...extra,
+      };
+      for (const listener of states) listener(state);
+    },
+    emitSegment(text: string, noteId = "n1") {
+      for (const listener of segments) listener({ sessionId: "s1", noteId, seq: 0, text });
+    },
+    emitNotice(kind: string, message: string) {
+      for (const listener of notices) listener({ sessionId: "s1", kind, message });
+    },
+    listenerCount: () => states.size + segments.size + notices.size,
+  };
+}

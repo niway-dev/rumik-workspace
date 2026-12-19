@@ -141,6 +141,25 @@ export const commands = {
 	sttStart: (modelId: string) => __TAURI_INVOKE<null>("stt_start", { modelId }),
 	/**  Stops the sidecar (killing its process tree) and clears a failure. */
 	sttStop: () => __TAURI_INVOKE<null>("stt_stop"),
+	dictationGetSettings: () => __TAURI_INVOKE<DictationSettings>("dictation_get_settings"),
+	/**  Turning dictation off, or changing the model, ends a running session. */
+	dictationSetSettings: (patch: DictationSettingsPatch) => __TAURI_INVOKE<DictationSettings>("dictation_set_settings", { patch }),
+	dictationStatus: () => __TAURI_INVOKE<DictationStateChanged>("dictation_status"),
+	/**  Opens the microphone for a note and returns once it records (or why it does not). */
+	dictationStart: (noteId: string, profileKey: string) => __TAURI_INVOKE<null>("dictation_start", { noteId, profileKey }),
+	/**
+	 *  Moves the running session to another note (a continuation note) without closing the
+	 *  microphone. Finishing and opening the saved audio parts touches the disk, so it runs on the
+	 *  blocking pool.
+	 */
+	dictationRetarget: (noteId: string) => __TAURI_INVOKE<null>("dictation_retarget", { noteId }),
+	/**  Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`. */
+	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
+	/**  Discards the session and anything not yet delivered. */
+	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
+	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
+	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
+	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -171,8 +190,11 @@ export const commands = {
 export const events = {
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
+	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
+	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
 };
 
 /* Types */
@@ -226,6 +248,62 @@ export type CursorDto = {
  */
 export type DeepLinkReceived = {
 	url: string,
+};
+
+/**  Something the member should see that is not a failure of the whole session. */
+export type DictationNotice = {
+	sessionId: string,
+	/**
+	 *  `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
+	 *  transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
+	 *  be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
+	 */
+	kind: string,
+	message: string,
+};
+
+/**  Where a dictation session is. */
+export type DictationPhase = "idle" | 
+/**  The device is being opened. Nothing records yet. */
+"starting" | 
+/**  The device is open and audio is being captured. */
+"listening" | 
+/**  Capture ended; the last phrases are still being transcribed. */
+"draining" | "error";
+
+export type DictationSettings = {
+	/**  Off until the member turns dictation on. */
+	enabled: boolean,
+	modelId: string,
+	/**  Keep a local Opus copy of the audio next to the note. Off by default. */
+	saveAudio: boolean,
+	retention: Retention,
+};
+
+/**  A partial update: a field left out keeps its value. */
+export type DictationSettingsPatch = {
+	enabled: boolean | null,
+	modelId: string | null,
+	saveAudio: boolean | null,
+	retention: Retention | null,
+};
+
+/**
+ *  The state of dictation, as the status call returns it and the event pushes it. `Listening`
+ *  is only ever reported while a capture stream is running.
+ */
+export type DictationStateChanged = {
+	phase: DictationPhase,
+	/**  Empty while idle. */
+	sessionId: string,
+	noteId: string | null,
+	device: string | null,
+	/**
+	 *  A recorder is running and its audio is being saved on this device. True only after the
+	 *  recorder started, and false again when it ends or fails.
+	 */
+	savingAudio: boolean,
+	error: string | null,
 };
 
 export type DropPhase = 
@@ -346,6 +424,18 @@ export type ModelStatus = {
 	supported: boolean,
 };
 
+/**  One saved part, as the player lists it. Times are milliseconds since the Unix epoch. */
+export type NoteAudioDto = {
+	audioId: string,
+	partIndex: number,
+	durationMs: number | null,
+	bytes: number | null,
+	createdAt: number | null,
+	/**  `None` for the `manual` retention. */
+	expiresAt: number | null,
+	hasPeaks: boolean,
+};
+
 /**
  *  A doc edited offline: the body it started from and the one the user is writing. The
  *  two bodies travel as JSON text, like a synced row.
@@ -403,6 +493,9 @@ export type RejectedItemDto = {
  *  file) get their own code; every other database failure is `DB`.
  */
 export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "NEWER_SCHEMA"; message: string } | { code: "BUSY"; message: string } | { code: "FULL"; message: string } | { code: "CORRUPT"; message: string } | { code: "DB"; message: string } | { code: "IO"; message: string } | { code: "JSON"; message: string } | { code: "INVALID"; message: string };
+
+/**  How long saved dictation audio is kept before it is deleted. */
+export type Retention = "30d" | "90d" | "manual";
 
 /**  A root whose hydration is done (`hydrated`) or still pending. */
 export type RootKeyDto = {
@@ -495,6 +588,15 @@ export type SttStatus = {
 	engine: EngineState,
 	install: InstallStatus | null,
 	catalogProblems: string[],
+};
+
+/**  One transcribed phrase. Text only: the samples never leave the Rust core. */
+export type SttTranscriptSegment = {
+	sessionId: string,
+	noteId: string,
+	/**  Increases by one per delivered phrase within a session. */
+	seq: number | null,
+	text: string,
 };
 
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
