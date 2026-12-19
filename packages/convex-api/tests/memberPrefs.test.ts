@@ -267,3 +267,64 @@ describe("memberPrefs", () => {
     );
   });
 });
+
+// An agent never reaches these writes: `memberPrefs:updateMemberPrefs` is a governance function
+// (`lib/functionClasses.ts`), refused for agents before its handler runs.
+describe("gettingStarted (AC1)", () => {
+  it("seeds on the first write and merges done and skipped as unions, done winning", async () => {
+    const { s, write, prefsOf, operations } = await setup();
+    await write(s.alice, { gettingStarted: { role: "design", done: ["workspace", "teams"] } });
+    const [seeded] = await prefsOf(s.alice.memberId);
+    expect(seeded?.gettingStarted).toMatchObject({
+      role: "design",
+      done: ["workspace", "teams"],
+      skipped: [],
+      hidden: false,
+      boardTipsDone: false,
+    });
+    expect(seeded?.gettingStarted?.startedAt).toBeGreaterThan(0);
+
+    // Two devices: one skips the agent step, the other finishes keys; then the agent is done.
+    await write(s.alice, { gettingStarted: { skipped: ["agent", "github"] } });
+    await write(s.alice, { gettingStarted: { done: ["keys"] } });
+    await write(s.alice, { gettingStarted: { done: ["agent"], hidden: true } });
+    const [row] = await prefsOf(s.alice.memberId);
+    expect(row?.gettingStarted).toMatchObject({
+      role: "design",
+      done: ["workspace", "teams", "keys", "agent"],
+      skipped: ["github"],
+      hidden: true,
+    });
+    expect(row?.gettingStarted?.startedAt).toBe(seeded?.gettingStarted?.startedAt);
+    const ops = (await operations()).filter(
+      (op) => op.rootKind === "memberPrefs" && op.rootId === s.alice.memberId,
+    );
+    expect(ops.at(-1)?.patch).toEqual({ gettingStarted: row?.gettingStarted });
+  });
+
+  it("adds gettingStarted to an existing row and writes nothing for a no-op", async () => {
+    const { s, write, prefsOf, operations } = await setup();
+    await write(s.alice, { weekStartsOn: 3 });
+    await write(s.alice, { gettingStarted: { done: ["workspace"] } });
+    await write(s.alice, { gettingStarted: { done: ["workspace"] } });
+    const [row] = await prefsOf(s.alice.memberId);
+    expect(row).toMatchObject({ rev: 2, weekStartsOn: 3 });
+    expect(row?.gettingStarted?.done).toEqual(["workspace"]);
+    const ops = (await operations()).filter(
+      (op) => op.rootKind === "memberPrefs" && op.rootId === s.alice.memberId,
+    );
+    expect(ops).toHaveLength(2);
+  });
+
+  it("refuses an unknown item or role, and touches nobody else's row", async () => {
+    const { s, write, prefsOf } = await setup();
+    await expect(write(s.alice, { gettingStarted: { done: ["coffee"] } })).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
+    await expect(write(s.alice, { gettingStarted: { role: "ceo" } })).rejects.toMatchObject(
+      code("VALIDATION"),
+    );
+    await write(s.alice, { gettingStarted: { done: ["workspace"] } });
+    expect(await prefsOf(s.bob.memberId)).toHaveLength(0);
+  });
+});

@@ -444,6 +444,20 @@ export default defineSchema({
     pins: v.array(v.any()),
     /** Team id to view ref. */
     defaultViewsByTeam: v.record(v.string(), v.any()),
+    /**
+     * Getting started progress, seeded by the first-run flow (`@rumik/domain/onboarding`). Absent
+     * for members who never ran it, who then see no checklist.
+     */
+    gettingStarted: v.optional(
+      v.object({
+        role: v.optional(v.string()),
+        done: v.array(v.string()),
+        skipped: v.array(v.string()),
+        hidden: v.boolean(),
+        boardTipsDone: v.boolean(),
+        startedAt: v.number(),
+      }),
+    ),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_member", ["workspaceId", "memberId"])

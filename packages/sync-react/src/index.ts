@@ -81,6 +81,8 @@ export type { MyDay, MyDayItem, MyDayView } from "./my-day";
 export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
 export type { GitHubAccount, GitHubAccountSnapshot } from "./github-account";
 export { deviceTimeZone, readPrefsSnapshot, useMemberPrefs, zoneNoticeOf } from "./member-prefs";
+export { useGettingStarted } from "./getting-started";
+export type { GettingStartedState, UseGettingStarted } from "./getting-started";
 export type { MemberPrefs, PrefsSnapshot } from "./member-prefs";
 export {
   NEWER_VERSION_MESSAGE,
