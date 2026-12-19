@@ -131,6 +131,16 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **Cleanup:** `replica_clear` (sign-out, server removal) removes `note-audio/<profile>/` after cancelling a live session; a purge of the `user:` scope deletes the audio rows and files too (drafts still survive a purge). The folder removal is tried three times; if it still fails, sign-out goes on and the files stay on disk with no row pointing at them, because the retention sweep reads rows (known limit: only the next sign-out of that profile removes them). Turning "Save audio" off during a session closes the current part at once; turning dictation off or switching the model cancels the session. Deleting audio never touches note text.
 - **macOS:** `Info.plist` (`NSMicrophoneUsageDescription`) and `Entitlements.plist` (`com.apple.security.device.audio-input` only) are bundled; Linux CI installs `libasound2-dev` and `cmake` (the `opus` crate builds libopus statically).
 
+## Bring-your-own-key AI (Layer 6)
+
+`src-tauri/src/ai/` streams a note AI answer from a provider the member chose (feature: [notes](notes.md)). Commands: `ai_providers_list`, `ai_provider_save`, `ai_provider_remove`, `ai_key_set`, `ai_key_clear`, `ai_stream_start`, `ai_stream_cancel`; event `ai-stream-chunk` (`requestId`, `seq`, a payload of `delta`, `done`, `error` or `cancelled`).
+
+- **Seams are traits:** `SecretBackend` (OS keychain through `keyring`, or a dev file in debug builds, like the session key), `Transport` (`reqwest` blocking with rustls and ring, no redirects, no cookies, no proxy for loopback Ollama) and `AiSink` (the Tauri event emitter). Tests use fakes: no network, keychain or microphone in CI.
+- **Config in `ai-providers.json`** (config folder, atomic write with fsync): id, kind, label, base URL, model; never a key. A provider is also capped (16) and its id, label and model are validated.
+- **Wire formats:** Anthropic and OpenAI and Gemini server-sent events, Ollama NDJSON, OpenAI-compatible chat completions. One decoder per kind, with a 1 MiB line cap and a 16 384 output-token cap.
+- **Lock order:** the active-request map is taken alone and released before any I/O; a request thread never holds it while emitting.
+- **Webview surface:** the main window gets these commands and the event, and still no http, shell, fs or process permission.
+
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
@@ -219,6 +229,10 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **A rollover moves the live session instead of restarting it:** `dictation_retarget` swaps the delivery note and the audio part without closing the microphone, so no spoken word falls in the gap of a stop and a start. _Rejected:_ stop then start on the new note. _Reopen when:_ the continuation flow changes.
 - **`rumik-audio:` serves ids, never paths, and every miss looks the same:** no oracle for which ids exist, 1 MiB per range for WebKitGTK scrubbing. _Rejected:_ the asset protocol. _Reopen when:_ audio playback is needed on the web.
 - **Purging the `user:` scope deletes local audio:** unlike a draft, audio has no export path and the spec lists scope purge among the cleanup triggers. _Reopen when:_ an audio export exists.
+
+- **BYOK keys live in the OS keychain behind a write-only command:** `ai_key_set` and `ai_key_clear` exist, a read does not. Debug builds use `ai-keys.dev.json` (the same reason as the session key: an unsigned rebuild cannot read its own keychain item on macOS). _Rejected:_ a key in the webview, or a stronghold file. _Reopen when:_ a provider offers short-lived tokens the webview may hold.
+- **A key is bound to the address it was typed for:** changing a provider's kind or origin deletes the key. _Rejected:_ keeping it and trusting the renderer to re-enter it. _Reopen when:_ a provider has several first-party hosts.
+- **The model is one id the core resolves, and `https` is required:** only Ollama on loopback may use `http`, and no redirect is followed. _Reopen when:_ a self-hosted provider needs a private-CA `http` address (it would need an explicit, per-provider opt-in).
 
 ## Gotchas
 
