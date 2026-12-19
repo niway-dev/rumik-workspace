@@ -3,9 +3,11 @@
 //!
 //! Order matters. A running dictation session is cancelled first (it would otherwise keep writing
 //! into a folder that is being removed, and its `finish` writes a row), then the rows go with the
-//! replica's own transaction, and the folder is removed last, best effort: a folder that cannot be
-//! removed is a logged warning, never a failed sign-out (the next sweep and the next sign-out
-//! find the rows already gone and try the folder again).
+//! replica's own transaction, and the folder is removed last, best effort: it is tried a few times
+//! (a virus scanner or an indexer can hold a file for a moment), and a folder that still cannot be
+//! removed is a logged warning, never a failed sign-out. The retention sweep reads rows, so it
+//! does not find those files again; only the next sign-out of the same profile removes them
+//! (known limit, listed in the feature doc).
 
 use std::io;
 use std::path::Path;
@@ -44,14 +46,24 @@ pub fn cancel_session_of(control: &dyn SessionControl, profile_key: &str) {
     }
 }
 
-/// Removes the profile's audio folder. A failure is logged and swallowed.
+/// How many times the folder removal is tried, and the wait between tries.
+const REMOVE_TRIES: u32 = 3;
+const REMOVE_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Removes the profile's audio folder, retrying a few times. A failure is logged and swallowed.
 pub fn remove_audio_dir(
     paths: &AudioPaths,
     profile_key: &str,
     remove: &dyn Fn(&Path) -> io::Result<()>,
 ) {
-    if let Err(error) = remove_profile_dir_with(paths, profile_key, remove) {
-        eprintln!("could not remove the recorded audio of a profile: {error}");
+    for attempt in 1..=REMOVE_TRIES {
+        match remove_profile_dir_with(paths, profile_key, remove) {
+            Ok(_) => return,
+            Err(error) if attempt == REMOVE_TRIES => {
+                eprintln!("could not remove the recorded audio of a profile: {error}");
+            }
+            Err(_) => std::thread::sleep(REMOVE_WAIT),
+        }
     }
 }
 
@@ -94,6 +106,7 @@ pub fn purge_scope<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -214,6 +227,36 @@ mod tests {
         clear_profile(&rig.replicas, &rig.control, &rig.paths, &rig.key, &refuse).unwrap();
         assert!(rig.dir(PROFILE).exists(), "the folder is still there");
         assert_eq!(rig.rows(), 0, "the replica is cleared all the same");
+    }
+
+    #[test]
+    fn a_transient_removal_failure_is_retried() {
+        let rig = Rig::new(None);
+        let calls = AtomicUsize::new(0);
+        let flaky = |dir: &Path| {
+            if calls.fetch_add(1, Ordering::SeqCst) < 2 {
+                Err(io::Error::other("injected transient failure"))
+            } else {
+                real_remove(dir)
+            }
+        };
+        remove_audio_dir(&rig.paths, &rig.key, &flaky);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert!(!rig.dir(PROFILE).exists(), "the third try removed it");
+        assert!(rig.dir(OTHER).exists());
+    }
+
+    #[test]
+    fn a_removal_that_keeps_failing_is_swallowed_after_three_tries() {
+        let rig = Rig::new(None);
+        let calls = AtomicUsize::new(0);
+        let refuse = |_: &Path| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(io::Error::other("injected removal failure"))
+        };
+        remove_audio_dir(&rig.paths, &rig.key, &refuse);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert!(rig.dir(PROFILE).exists());
     }
 
     #[test]

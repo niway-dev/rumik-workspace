@@ -16,6 +16,10 @@ import { fitsHardLimit, planDictationAppend, splitDictationText } from "./rollov
 export const DEFAULT_STOP_GRACE_MS = 3000;
 /** How long `stop()` waits for the Rust core to reach Idle before it reports done anyway. */
 export const STOP_IDLE_TIMEOUT_MS = 25_000;
+/** How soon a refused delivery is tried again (a note's editor loads after its screen opens). */
+export const SINK_RETRY_MS = 200;
+/** Tries before a refusing sink is left to the grace timer: about 5 s. */
+export const SINK_RETRY_LIMIT = 25;
 
 /** What a note on screen offers the controller (the note editor behind the screen). */
 export type DictationSink = {
@@ -117,6 +121,9 @@ export class DictationController {
   /** A continuation note created whose retarget failed: reused, never created twice. */
   private readonly continuations = new Map<string, Continuation>();
   private readonly queued = new Set<string>();
+  /** Delivery retries after a sink refused: tries so far, and the timer of the next one. */
+  private readonly retries = new Map<string, number>();
+  private readonly retryTimers = new Map<string, unknown>();
   private readonly warned = new Set<string>();
   private readonly idleWaiters = new Set<() => void>();
   private readonly unsubscribes: Array<() => void>;
@@ -356,11 +363,32 @@ export class DictationController {
         // The switch failed: the old note takes the text while it still fits under the hard cap.
         append = fitsHardLimit(sink.bodyBytes(), text);
       }
-      if (!append || !sink.appendParagraph(text)) return;
+      if (!append) return;
+      if (!sink.appendParagraph(text)) {
+        // The editor is not ready yet (a note opened with buffered text): try again shortly,
+        // so the text shows without waiting for the next phrase.
+        this.retryLater(noteId);
+        return;
+      }
+      this.retries.delete(noteId);
       rolledOver = false;
       queue.shift();
       if (queue.length === 0) this.buffers.delete(noteId);
     }
+  }
+
+  private retryLater(noteId: string): void {
+    if (this.disposed || this.retryTimers.has(noteId)) return;
+    const tries = this.retries.get(noteId) ?? 0;
+    if (tries >= SINK_RETRY_LIMIT) return;
+    this.retries.set(noteId, tries + 1);
+    this.retryTimers.set(
+      noteId,
+      this.timers.setTimeout(() => {
+        this.retryTimers.delete(noteId);
+        this.schedule(noteId);
+      }, SINK_RETRY_MS),
+    );
   }
 
   /** Moves the dictation to a continuation note; returns its id, or null with the text kept. */
@@ -432,6 +460,8 @@ export class DictationController {
     this.unsubscribes.length = 0;
     if (this.graceTimer !== null) this.timers.clearTimeout(this.graceTimer);
     this.graceTimer = null;
+    for (const timer of this.retryTimers.values()) this.timers.clearTimeout(timer);
+    this.retryTimers.clear();
     for (const wake of this.idleWaiters) wake();
     this.listeners.clear();
   }

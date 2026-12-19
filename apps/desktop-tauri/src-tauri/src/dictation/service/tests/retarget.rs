@@ -2,9 +2,12 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::audio_rig::*;
 use super::*;
+use crate::dictation::service::lock;
+use crate::dictation::worker::lock_slot;
 
 const NEXT: &str = "note_2";
 
@@ -337,4 +340,53 @@ fn a_cancel_while_the_new_part_opens_wins_and_leaves_no_open_recorder() {
         .states()
         .iter()
         .all(|s| s.note_id.as_deref() != Some(NEXT)));
+}
+
+/// The worker holds the audio slot while it feeds the recorder, and a recorder gap report takes the
+/// state lock from there. A retarget that took the two locks the other way round would wait on the
+/// slot with the state lock in hand, while the worker waits on the state lock: a deadlock.
+#[test]
+fn a_gap_report_while_the_worker_holds_the_slot_does_not_deadlock_a_retarget() {
+    let a = audio_rig(Options::default());
+    a.listen();
+    a.capture.push(&speech(1_500));
+    a.wait_audio_written(NOTE, 0);
+
+    let shared = Arc::clone(&a.service.shared);
+    let (generation, session_id, slot) = {
+        let inner = lock(&shared.inner);
+        let session = inner.session.as_ref().unwrap();
+        (
+            inner.generation,
+            session.session_id.clone(),
+            Arc::clone(&session.audio),
+        )
+    };
+
+    // Thread H plays the worker: slot first, then the state lock, as the recorder's gap callback
+    // does. Both threads are detached so a regression fails on the timeout, not by hanging the scope.
+    let held = Arc::new(std::sync::Barrier::new(2));
+    let (h_shared, h_held) = (Arc::clone(&shared), Arc::clone(&held));
+    std::thread::spawn(move || {
+        let _slot = lock_slot(&slot);
+        h_held.wait();
+        std::thread::sleep(Duration::from_millis(300));
+        let inner = lock(&h_shared.inner);
+        h_shared.notice_locked(&inner, generation, &session_id, "gap", "x");
+    });
+    held.wait();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let service = Arc::clone(&a.service);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        tx.send(service.retarget(NEXT)).ok();
+    });
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)),
+        Ok(Ok(())),
+        "the retarget finished"
+    );
+    assert_eq!(a.service.status().note_id.as_deref(), Some(NEXT));
+    assert!(a.notice_kinds().contains(&"gap".to_string()));
 }

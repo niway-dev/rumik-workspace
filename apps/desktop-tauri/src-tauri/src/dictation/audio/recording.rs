@@ -18,7 +18,7 @@ use super::recorder::{
     AudioRecorder, FailureCallback, GapCallback, RecorderConfig, RecorderPusher,
 };
 use crate::dictation::settings::Retention;
-use crate::dictation::DictationResult;
+use crate::dictation::{DictationError, DictationResult};
 use crate::replica::note_audio::{note_audio_rel_path, NoteAudioRow};
 
 const DAY_MS: i64 = 86_400_000;
@@ -123,6 +123,9 @@ fn new_audio_id(now_ms: i64) -> String {
     format!("au-{now_ms:x}-{random:08x}")
 }
 
+/// How many stray part files `begin` steps over before it gives up.
+const MAX_STRAY_PARTS: u32 = 16;
+
 /// Creates `<part dir>/part-<n>.ogg` and its row. When the row cannot be stored the file is
 /// closed and removed again, so no recorder or file is left without a row.
 pub fn begin(
@@ -133,20 +136,36 @@ pub fn begin(
     hooks: Hooks,
 ) -> DictationResult<Started> {
     let dir = saving.paths.part_dir(profile_key, note_id)?;
-    let part_index = saving.catalog.next_part_index(profile_key, note_id)?;
+    let mut part_index = saving.catalog.next_part_index(profile_key, note_id)?;
     let defaults = RecorderConfig::default();
-    let recorder = AudioRecorder::start_with(
-        Arc::clone(&saving.fs),
-        dir.clone(),
-        part_index,
-        RecorderConfig {
-            queue_samples: saving.queue_samples.unwrap_or(defaults.queue_samples),
-            finish_timeout: saving.finish_timeout,
-            serial: None,
-            on_gap: Some(hooks.on_gap),
-            on_failure: Some(hooks.on_failure),
-        },
-    )?;
+    // A crash between creating a part's file and storing its row leaves a file no row knows about,
+    // and `create_new` refuses to overwrite it: skip to the next free index instead of failing
+    // for good. The stray file is removed with the note's folder.
+    let mut taken = 0u32;
+    let recorder = loop {
+        let started = AudioRecorder::start_with(
+            Arc::clone(&saving.fs),
+            dir.clone(),
+            part_index,
+            RecorderConfig {
+                queue_samples: saving.queue_samples.unwrap_or(defaults.queue_samples),
+                finish_timeout: saving.finish_timeout,
+                serial: None,
+                on_gap: Some(Arc::clone(&hooks.on_gap)),
+                on_failure: Some(Arc::clone(&hooks.on_failure)),
+            },
+        );
+        match started {
+            Ok(recorder) => break recorder,
+            Err(DictationError::Io(error))
+                if error.kind() == std::io::ErrorKind::AlreadyExists && taken < MAX_STRAY_PARTS =>
+            {
+                taken += 1;
+                part_index += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let created_at = (saving.clock)();
     let row = NoteAudioRow {
         audio_id: new_audio_id(created_at),

@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::audio_rig::*;
 use super::*;
@@ -349,4 +350,84 @@ fn ids_that_are_not_plain_are_refused_before_any_path_is_built() {
     assert!(!a.root.exists());
     assert!(a.catalog.index_calls.lock().unwrap().is_empty());
     assert_eq!(a.capture.starts(), 0);
+}
+
+#[test]
+fn turning_save_audio_off_mid_session_closes_the_part_and_dictation_goes_on() {
+    let a = audio_rig(Options {
+        texts: vec!["after the switch"],
+        ..Options::default()
+    });
+    a.listen();
+    a.capture.push(&speech(1_500));
+    a.wait_audio_written(NOTE, 0);
+    assert!(a.service.status().saving_audio);
+
+    a.service
+        .update_settings(DictationSettingsPatch {
+            save_audio: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(!a.service.status().saving_audio);
+    assert_eq!(a.service.status().phase, DictationPhase::Listening);
+    let rows = a.catalog.rows();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].bytes > 0, "the row has the real size");
+    assert_eq!(a.catalog.finished.lock().unwrap().len(), 1);
+    assert!(a.ends_cleanly(NOTE, 0));
+    let before = std::fs::metadata(a.part_path(NOTE, 0)).unwrap().len();
+
+    a.capture.push(&burst());
+    a.wait_segments(1);
+    assert_eq!(a.events.segments()[0].text, "after the switch");
+    std::thread::sleep(Duration::from_millis(200));
+    let after = std::fs::metadata(a.part_path(NOTE, 0)).unwrap().len();
+    assert_eq!(before, after, "no frame reaches the closed part");
+
+    a.service.stop().unwrap();
+    a.wait_phase(DictationPhase::Idle);
+    assert_eq!(a.catalog.rows().len(), 1, "no second row");
+    assert!(a.events.notices().is_empty());
+}
+
+#[test]
+fn turning_save_audio_off_without_a_session_only_changes_the_setting() {
+    let a = audio_rig(Options::default());
+    let after = a
+        .service
+        .update_settings(DictationSettingsPatch {
+            save_audio: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!after.save_audio);
+    assert_eq!(a.service.status().phase, DictationPhase::Idle);
+    assert!(a.catalog.rows().is_empty());
+    assert!(a.events.all().is_empty());
+}
+
+#[test]
+fn a_stray_part_file_without_a_row_is_stepped_over() {
+    let a = audio_rig(Options::default());
+    let stray = a.part_path(NOTE, 0);
+    std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
+    std::fs::write(&stray, b"junk bytes").unwrap();
+
+    a.listen();
+    assert!(a.service.status().saving_audio);
+    a.capture.push(&speech(1_500));
+    a.wait_audio_written(NOTE, 1);
+    a.service.stop().unwrap();
+    a.wait_phase(DictationPhase::Idle);
+
+    let rows = a.catalog.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].part_index, 1);
+    assert_eq!(rows[0].rel_path, "note_1/part-1.ogg");
+    assert!(rows[0].bytes > 0);
+    assert!(a.ends_cleanly(NOTE, 1));
+    assert_eq!(std::fs::read(&stray).unwrap(), b"junk bytes");
+    assert!(a.events.notices().is_empty());
 }

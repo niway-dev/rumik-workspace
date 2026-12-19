@@ -307,8 +307,32 @@ impl DictationService {
         let after = self.shared.settings.set(patch)?;
         if (before.enabled && !after.enabled) || before.model_id != after.model_id {
             self.cancel();
+        } else if before.save_audio && !after.save_audio {
+            self.stop_saving_audio();
         }
         Ok(after)
+    }
+
+    /// Ends the recording of a running session while dictation goes on: the member turned
+    /// "Save audio" off, so no further frame may reach the file. The part written so far stays.
+    fn stop_saving_audio(&self) {
+        let shared = &self.shared;
+        // A retarget in flight may be about to install a new part: wait for it, then detach that.
+        let _serial = lock(&shared.retarget_serial);
+        let target = {
+            let inner = lock(&shared.inner);
+            inner
+                .session
+                .as_ref()
+                .map(|session| (inner.generation, Arc::clone(&session.audio)))
+        };
+        let Some((generation, slot)) = target else {
+            return;
+        };
+        let detached = lock_slot(&slot).take();
+        if let Some(audio) = detached {
+            shared.finish_recording(generation, &audio.cell);
+        }
     }
 
     #[cfg(test)]
@@ -344,6 +368,12 @@ impl DictationService {
                     DictationPhase::Draining => Err(MSG_FINISHING.to_string()),
                     _ => Err(MSG_OTHER_NOTE.to_string()),
                 };
+            }
+            // Consent is checked again under the state lock. `update_settings` stores the new
+            // settings before it cancels, and cancel takes this same lock, so a start that gets
+            // past this line is registered before that cancel runs and is ended by it.
+            if !shared.settings.get().enabled {
+                return Err(MSG_OFF.to_string());
             }
             inner.generation += 1;
             let generation = inner.generation;
@@ -446,6 +476,15 @@ impl DictationService {
             finish_unused(started);
             return Err(message);
         }
+        // "Save audio" may have been turned off while the device opened. `update_settings` stores
+        // the setting before it looks for a recorder to close, and it takes this lock to do so, so
+        // checking here means either this part is dropped now or that call closes it afterwards.
+        let mut started = started;
+        let revoked = if started.is_some() && !shared.settings.get().save_audio {
+            started.take()
+        } else {
+            None
+        };
         let device = handle.device_name();
         let audio = Arc::new(Mutex::new(started.as_ref().map(|s| WorkerAudio {
             pusher: s.pusher.clone(),
@@ -500,6 +539,8 @@ impl DictationService {
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
         }
+        drop(inner);
+        finish_unused(revoked);
         Ok(())
     }
 
@@ -515,7 +556,7 @@ impl DictationService {
             return Err(MSG_BAD_IDS.to_string());
         }
         let _serial = lock(&shared.retarget_serial);
-        let (generation, session_id, profile_key, saving) = {
+        let (generation, session_id, profile_key, saving, slot) = {
             let inner = lock(&shared.inner);
             let Some(session) = inner.session.as_ref() else {
                 return Err(MSG_NOT_LISTENING.to_string());
@@ -531,6 +572,7 @@ impl DictationService {
                 session.session_id.clone(),
                 session.profile_key.clone(),
                 inner.status.saving_audio,
+                Arc::clone(&session.audio),
             )
         };
 
@@ -546,22 +588,25 @@ impl DictationService {
             None => (None, None),
         };
 
+        // Lock order: the audio slot first, then `inner`. The worker holds the slot while a push
+        // may report a gap, and that report takes `inner`, so the reverse order could deadlock.
+        let mut slot_guard = lock_slot(&slot);
         let mut inner = lock(&shared.inner);
-        let current =
-            inner.generation == generation && inner.status.phase == DictationPhase::Listening;
-        let slot = inner
-            .session
-            .as_ref()
-            .filter(|_| current)
-            .map(|s| Arc::clone(&s.audio));
-        let Some(slot) = slot else {
+        let current = inner.generation == generation
+            && inner.status.phase == DictationPhase::Listening
+            && inner
+                .session
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(&s.audio, &slot));
+        if !current {
             // Cancelled, stopped or failed while the new part was opening: nothing moves.
             drop(inner);
+            drop(slot_guard);
             if let Some(started) = started {
                 shared.finish_recording(generation, &started.cell);
             }
             return Err(MSG_NOT_LISTENING.to_string());
-        };
+        }
         let new_cell = started.as_ref().map(|s| Arc::clone(&s.cell));
         let old_cell = {
             let Some(session) = inner.session.as_mut() else {
@@ -571,18 +616,19 @@ impl DictationService {
             std::mem::replace(&mut session.recording, new_cell)
         };
         // From this swap on, the worker's frames go to the new part.
-        *lock_slot(&slot) = started.map(|s| WorkerAudio {
+        *slot_guard = started.map(|s| WorkerAudio {
             pusher: s.pusher,
             cell: s.cell,
         });
         let mut status = inner.status.clone();
         status.note_id = Some(note_id.to_string());
-        status.saving_audio = lock_slot(&slot).is_some();
+        status.saving_audio = slot_guard.is_some();
         shared.publish_locked(&mut inner, status);
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
         }
         drop(inner);
+        drop(slot_guard);
         if let Some(cell) = old_cell {
             shared.finish_part(generation, &cell, false);
         }

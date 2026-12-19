@@ -8,6 +8,8 @@ import { NOTE_BODY_LIMIT_BYTES } from "@rumik/sync-react";
 import { describe, expect, it, vi } from "vitest";
 import {
   DictationController,
+  SINK_RETRY_LIMIT,
+  SINK_RETRY_MS,
   type DictationApi,
   type DictationSink,
   type DictationTimers,
@@ -226,6 +228,35 @@ describe("DictationController delivery", () => {
     t.emitSegment("three");
     await t.controller.settled();
     expect(sink.texts).toEqual(["one", "two", "three"]);
+  });
+
+  it("retries a refusing sink on its own, so text shows without another phrase", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("one");
+    await t.controller.settled();
+    expect(sink.texts).toEqual([]);
+    sink.accepting = true;
+    t.fire(SINK_RETRY_MS);
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one"]);
+  });
+
+  it("stops retrying a sink that never accepts after the limit", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("one");
+    for (let i = 0; i < SINK_RETRY_LIMIT + 5; i += 1) {
+      await t.controller.settled();
+      t.fire(SINK_RETRY_MS);
+    }
+    await t.controller.settled();
+    expect(t.timers.filter((entry) => entry.ms === SINK_RETRY_MS)).toHaveLength(SINK_RETRY_LIMIT);
+    expect(sink.texts).toEqual([]);
   });
 
   it("ignores blank segments and splits an oversized one into paragraphs", async () => {

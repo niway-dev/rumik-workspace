@@ -72,6 +72,8 @@ struct FakeTranscriber {
     panics: bool,
     entered: AtomicUsize,
     delay: Duration,
+    /// Runs inside `model_installed`: lets a test change the world between two checks of `start`.
+    on_model_check: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeTranscriber {
@@ -83,6 +85,7 @@ impl FakeTranscriber {
             panics: false,
             entered: AtomicUsize::new(0),
             delay: Duration::ZERO,
+            on_model_check: Mutex::new(None),
         }
     }
 
@@ -125,6 +128,9 @@ impl Transcriber for FakeTranscriber {
     }
 
     fn model_installed(&self, _model_id: &str) -> bool {
+        if let Some(hook) = self.on_model_check.lock().unwrap().as_ref() {
+            hook();
+        }
         *self.installed.lock().unwrap()
     }
 }
@@ -218,6 +224,7 @@ impl Drop for Rig {
 
 mod audio;
 mod audio_rig;
+mod consent;
 mod retarget;
 
 #[test]
