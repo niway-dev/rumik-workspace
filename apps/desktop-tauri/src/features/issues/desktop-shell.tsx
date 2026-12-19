@@ -39,6 +39,7 @@ import { DesktopMembersSettings } from "@/features/directory/desktop-members-set
 import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
 import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
+import { DictationSettingsCard } from "@/features/settings/dictation-settings-card";
 import { ShortcutsSettingsCard } from "@/features/settings/shortcuts-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -519,6 +520,7 @@ function DesktopShellBody() {
               />
               <AdeSettingsCard />
               <ShortcutsSettingsCard />
+              <DictationSettingsCard />
               <MirrorSettingsCard />
               {workspace === null ? null : (
                 <DesktopMembersSettings workspaceId={workspace.id} webUrl={webUrl} />

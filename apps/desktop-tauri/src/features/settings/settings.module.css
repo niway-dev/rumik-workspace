@@ -47,3 +47,21 @@
   overflow-x: auto;
   white-space: pre;
 }
+
+.progress {
+  display: block;
+  width: 100%;
+  margin: 0.375rem 0;
+}
+
+.switch {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.375rem;
+}

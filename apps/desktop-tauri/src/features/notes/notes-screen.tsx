@@ -36,10 +36,11 @@ import {
   type DescriptionEditorHandle,
 } from "@rumik/web-ui";
 import { mergeReviewCopy } from "@rumik/sync-react";
-import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
+import { NoteAudio } from "./note-audio";
 import { createNoteAndDictate } from "./dictation/create-and-dictate";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictation } from "./dictation/dictation-provider";
@@ -379,6 +380,7 @@ function NoteView({
 }) {
   const t = useTranslations("notes");
   const client = useConvexClient();
+  const replicaKey = useReplicaKey();
   const server = useNoteServer(workspaceId);
   const actions = useNoteActions(workspaceId, server);
   const note = notes?.find((entry) => entry.id === noteId);
@@ -554,6 +556,7 @@ function NoteView({
         </p>
       ) : null}
       <DictationNoteStatus noteId={noteId} onOpenNote={onOpenNote} />
+      <NoteAudio noteId={noteId} profileKey={replicaKey} />
       {online ? null : <p {...stylex.props(styles.note)}>{t("offlineNotice")}</p>}
       {online && review !== null ? (
         <p {...stylex.props(styles.note)}>

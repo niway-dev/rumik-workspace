@@ -1,0 +1,160 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { NoteAudioDto } from "@/bindings";
+import { installFakeApi } from "@/test/fake-api";
+import { renderWithProviders } from "@/test/render";
+import { DictationProvider } from "./dictation/dictation-provider";
+import { fakeDictationApi } from "./dictation/fake-dictation-api";
+import { NoteAudio, type NoteAudioApi } from "./note-audio";
+
+function part(over: Partial<NoteAudioDto> = {}): NoteAudioDto {
+  return {
+    audioId: "a1",
+    partIndex: 0,
+    durationMs: 65_000,
+    bytes: 1_200_000,
+    createdAt: Date.UTC(2026, 11, 1),
+    expiresAt: Date.UTC(2027, 0, 5, 12),
+    hasPeaks: true,
+    ...over,
+  };
+}
+
+function fakeAudio(initial: NoteAudioDto[]) {
+  let parts = initial;
+  const api = {
+    list: vi.fn(async (_profileKey: string, _noteId: string) => parts),
+    peaks: vi.fn(async (_profileKey: string, _audioId: string) => [0, 127, 64, 10]),
+    remove: vi.fn(async (_profileKey: string, _noteId: string): Promise<unknown> => {
+      parts = [];
+      return 1;
+    }),
+  } satisfies NoteAudioApi;
+  return { api, set: (next: NoteAudioDto[]) => (parts = next) };
+}
+
+function setup(audio: ReturnType<typeof fakeAudio>, profileKey: string | null = "abc.db") {
+  const dictation = fakeDictationApi();
+  installFakeApi();
+  const view = renderWithProviders(
+    <DictationProvider
+      api={dictation.api}
+      profileKey={() => "abc.db"}
+      createContinuationNote={async () => "c"}
+      openNote={() => {}}
+      noteTitle={() => ""}
+      isViewing={() => true}
+    >
+      <NoteAudio noteId="n1" profileKey={profileKey} api={audio.api} />
+    </DictationProvider>,
+  );
+  return { ...dictation, view };
+}
+
+describe("NoteAudio", () => {
+  it("renders nothing and runs only the list command for a note without audio", async () => {
+    const audio = fakeAudio([]);
+    const t = setup(audio);
+    await waitFor(() => expect(audio.api.list).toHaveBeenCalledTimes(1));
+    expect(t.view.container.querySelector("section")).toBeNull();
+    expect(audio.api.peaks).not.toHaveBeenCalled();
+    expect(audio.api.remove).not.toHaveBeenCalled();
+  });
+
+  it("runs no command without an open replica", async () => {
+    const audio = fakeAudio([part()]);
+    setup(audio, null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(audio.api.list).not.toHaveBeenCalled();
+  });
+
+  it("lists each part with its details and a player that only carries the audio id", async () => {
+    const audio = fakeAudio([part(), part({ audioId: "a2", partIndex: 1, expiresAt: null })]);
+    const t = setup(audio);
+    expect(await screen.findByText(/^Part 1 · 1:05 · 1\.2 MB · expires on /)).toBeInTheDocument();
+    expect(screen.getByText("Part 2 · 1:05 · 1.2 MB · kept")).toBeInTheDocument();
+    const players = [...t.view.container.querySelectorAll("audio")];
+    expect(players).toHaveLength(2);
+    expect(players[0]?.getAttribute("preload")).toBe("none");
+    expect(players[0]?.getAttribute("src")).toMatch(
+      /^(rumik-audio:\/\/localhost|http:\/\/rumik-audio\.localhost)\/a1$/,
+    );
+    expect(t.view.container.innerHTML).not.toMatch(/\.ogg|\/home\/|[A-Z]:\\/);
+  });
+
+  it("draws a hidden waveform from the peaks", async () => {
+    const t = setup(fakeAudio([part()]));
+    await screen.findByText(/^Part 1/);
+    await waitFor(() => expect(t.view.container.querySelector("svg rect")).not.toBeNull());
+    const svg = t.view.container.querySelector("svg");
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(svg?.querySelectorAll("rect")).toHaveLength(4);
+  });
+
+  it("shows a short message when the audio can no longer be played", async () => {
+    const t = setup(fakeAudio([part()]));
+    await screen.findByText(/^Part 1/);
+    act(() => {
+      t.view.container.querySelector("audio")?.dispatchEvent(new Event("error"));
+    });
+    expect(await screen.findByText("This audio is no longer available.")).toBeInTheDocument();
+  });
+
+  it("confirms before deleting, says the text is kept, then refreshes the list", async () => {
+    const user = userEvent.setup();
+    const audio = fakeAudio([part()]);
+    const t = setup(audio);
+    await user.click(await screen.findByRole("button", { name: "Delete audio" }));
+    expect(audio.api.remove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("The text is kept.");
+    await user.click(
+      within(dialog.parentElement as HTMLElement).getByRole("button", { name: "Keep audio" }),
+    );
+    expect(audio.api.remove).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Delete audio" }));
+    await user.click(screen.getByRole("button", { name: "Delete audio" }));
+    expect(audio.api.remove).toHaveBeenCalledExactlyOnceWith("abc.db", "n1");
+    await waitFor(() => expect(t.view.container.querySelector("section")).toBeNull());
+  });
+
+  it("is disabled while this note is dictated, and reloads when dictation stops", async () => {
+    const audio = fakeAudio([part()]);
+    const t = setup(audio);
+    const del = await screen.findByRole("button", { name: "Delete audio" });
+    expect(del).toBeEnabled();
+    const lists = audio.api.list.mock.calls.length;
+    act(() => t.emitState("listening", { noteId: "n1" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete audio" })).toBeDisabled(),
+    );
+
+    audio.set([part(), part({ audioId: "a2", partIndex: 1 })]);
+    act(() => t.emitState("idle"));
+    expect(await screen.findByText(/^Part 2/)).toBeInTheDocument();
+    expect(audio.api.list.mock.calls.length).toBeGreaterThan(lists);
+    expect(screen.getByRole("button", { name: "Delete audio" })).toBeEnabled();
+  });
+
+  it("stays enabled while another note is dictated", async () => {
+    const t = setup(fakeAudio([part()]));
+    await screen.findByRole("button", { name: "Delete audio" });
+    act(() => t.emitState("listening", { noteId: "other" }));
+    expect(screen.getByRole("button", { name: "Delete audio" })).toBeEnabled();
+  });
+
+  it("shows a failed delete in an alert and keeps the player", async () => {
+    const user = userEvent.setup();
+    const audio = fakeAudio([part()]);
+    audio.api.remove.mockRejectedValueOnce("note is busy");
+    setup(audio);
+    await user.click(await screen.findByRole("button", { name: "Delete audio" }));
+    await user.click(screen.getByRole("button", { name: "Delete audio" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not delete the audio: note is busy",
+    );
+    expect(screen.getByText(/^Part 1/)).toBeInTheDocument();
+  });
+});
