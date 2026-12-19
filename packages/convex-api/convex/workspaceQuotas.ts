@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import { appError } from "./lib/errors";
 import { guardedQuery } from "./lib/guard";
 import {
@@ -13,7 +13,8 @@ const tierValidator = v.union(v.literal("normal"), v.literal("soft_cap"), v.lite
 const planValidator = v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"));
 
 /**
- * Sets the degradation tier of one workspace; the only writer of `workspaceQuotas`. Internal: an
+ * Sets the degradation tier of one workspace; the only writer of the tier fields of `workspaceQuotas`
+ * (the cap overrides are `setWorkspaceQuota` in `workspaces.ts` and the ops `overrideQuota`). Internal: an
  * operator runs it (`npx convex run workspaceQuotas:setWorkspaceQuota`) or a sync from the metering
  * API calls it. Nothing on a read path writes this table. Always callable, so raising a cap is never
  * gated by the cap.
@@ -65,6 +66,32 @@ export const setWorkspaceQuota = internalMutation({
 });
 
 /**
+ * Sets the storage plan of one workspace and leaves its tier and trial overrides alone. Shared by
+ * `setWorkspacePlan` and the `/ops/v1/quotas.override` route.
+ */
+export async function applyWorkspacePlan(
+  ctx: Pick<MutationCtx, "db">,
+  workspaceId: string,
+  plan: "free" | "pro" | "enterprise",
+): Promise<void> {
+  const existing = await ctx.db
+    .query("workspaceQuotas")
+    .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+    .first();
+  if (existing === null) {
+    await ctx.db.insert("workspaceQuotas", {
+      workspaceId,
+      tier: "normal",
+      alertThresholds: [...QUOTA_ALERT_THRESHOLDS],
+      plan,
+      updatedAt: Date.now(),
+    });
+  } else {
+    await ctx.db.patch(existing._id, { plan, updatedAt: Date.now() });
+  }
+}
+
+/**
  * Sets the storage plan of one workspace (`free`, `pro` or `enterprise`; decision 10) and leaves its
  * degradation tier alone. Internal: an operator runs it
  * (`npx convex run workspaceQuotas:setWorkspacePlan '{"workspaceId":"...","plan":"pro"}'`). It only
@@ -73,21 +100,7 @@ export const setWorkspaceQuota = internalMutation({
 export const setWorkspacePlan = internalMutation({
   args: { workspaceId: v.string(), plan: planValidator },
   handler: async (ctx, args): Promise<null> => {
-    const existing = await ctx.db
-      .query("workspaceQuotas")
-      .withIndex("by_ws", (q) => q.eq("workspaceId", args.workspaceId))
-      .first();
-    if (existing === null) {
-      await ctx.db.insert("workspaceQuotas", {
-        workspaceId: args.workspaceId,
-        tier: "normal",
-        alertThresholds: [...QUOTA_ALERT_THRESHOLDS],
-        plan: args.plan,
-        updatedAt: Date.now(),
-      });
-    } else {
-      await ctx.db.patch(existing._id, { plan: args.plan, updatedAt: Date.now() });
-    }
+    await applyWorkspacePlan(ctx, args.workspaceId, args.plan);
     return null;
   },
 });

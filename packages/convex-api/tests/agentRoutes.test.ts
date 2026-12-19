@@ -9,6 +9,7 @@ import { DESKTOP_AUTH_ROUTES } from "../convex/lib/desktopRoutes";
 import { FILE_ROUTES, type FileRouteDef } from "../convex/lib/fileRoutes";
 import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
 import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
+import { OPS_ROUTES } from "../convex/lib/opsRoutes";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace } from "./helpers";
 
@@ -45,6 +46,8 @@ const TRANSPORT_FILES = [
   "lib/githubRoutes.ts",
   "lib/fileRoutes.ts",
   "lib/desktopRoutes.ts",
+  "lib/opsRoutes.ts",
+  "opsApi.ts",
 ];
 
 describe("AC6: no auth context in the agent transport", () => {
@@ -100,12 +103,14 @@ export function unregisteredRoutes(
   githubTable: readonly { method: string; path: string }[] = [],
   files: readonly Pick<FileRouteDef, "method" | "pathPrefix">[] = [],
   desktopTable: readonly { method: string; path: string }[] = [],
+  opsTable: readonly Pick<{ name: string }, "name">[] = [],
 ): string[] {
   const known = new Set([
     ...table.map((route) => `POST /agent/v1/${route.name}`),
     ...githubTable.map((route) => `${route.method} ${route.path}`),
     ...files.map((route) => `${route.method} ${route.pathPrefix}*`),
     ...desktopTable.map((route) => `${route.method} ${route.path}`),
+    ...opsTable.map((route) => `POST /ops/v1/${route.name}`),
   ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
@@ -155,8 +160,14 @@ describe("AC7: the route table", () => {
         GITHUB_ROUTES,
         FILE_ROUTES,
         DESKTOP_AUTH_ROUTES,
+        OPS_ROUTES,
       ),
     ).toEqual([]);
+    for (const route of OPS_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `POST /ops/v1/${route.name}`,
+      );
+    }
     for (const route of DESKTOP_AUTH_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
         `${route.method} ${route.path}`,
@@ -192,6 +203,24 @@ describe("AC7: the route table", () => {
         [{ method: "POST", path: "/webhooks/github" }],
       ),
     ).toEqual(["POST /webhooks/other"]);
+  });
+
+  it("shapes OPS_ROUTES names as <noun>.<verb>, and flags an ops route that is not listed", () => {
+    for (const route of OPS_ROUTES) expect(route.name).toMatch(/^[a-z]+\.[a-z]+$/);
+    expect(
+      unregisteredRoutes(
+        [
+          ["/ops/v1/allowlist.approve", "POST"],
+          ["/ops/v1/allowlist.drop", "POST"],
+        ],
+        new Set(),
+        [],
+        [],
+        [],
+        [],
+        [{ name: "allowlist.approve" }],
+      ),
+    ).toEqual(["POST /ops/v1/allowlist.drop"]);
   });
 
   it("the checker flags a stray route", () => {
