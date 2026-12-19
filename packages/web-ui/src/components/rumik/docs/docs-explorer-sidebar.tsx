@@ -595,12 +595,17 @@ export function DocsExplorerSidebar({
           ) : null}
         </div>
       </div>
-      <div {...stylex.props(styles.headline)}>
-        <span {...stylex.props(styles.headlineTitle)}>{headline?.title ?? "Docs"}</span>
-        {headline?.detail === undefined ? null : (
-          <span {...stylex.props(styles.meta)}>{headline.detail}</span>
-        )}
-      </div>
+      {/* In the panel the area title already says "Docs": only the scope and count remain. */}
+      {inPanel && headline?.detail === undefined ? null : (
+        <div {...stylex.props(styles.headline)}>
+          {inPanel ? null : (
+            <span {...stylex.props(styles.headlineTitle)}>{headline?.title ?? "Docs"}</span>
+          )}
+          {headline?.detail === undefined ? null : (
+            <span {...stylex.props(styles.meta)}>{headline.detail}</span>
+          )}
+        </div>
+      )}
       <div {...stylex.props(styles.searchRow)}>
         <label {...stylex.props(styles.searchField)}>
           <Search size={13} aria-hidden />

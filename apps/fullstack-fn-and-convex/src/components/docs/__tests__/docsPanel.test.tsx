@@ -80,6 +80,8 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(screen.getByRole("region", { name: "SHARED WITH CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Workspace" })).not.toBeInTheDocument();
+    // The panel's own title says "Docs"; the explorer keeps only the scope and the count.
+    expect(screen.queryByText(/^Docs$/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc is waiting in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
