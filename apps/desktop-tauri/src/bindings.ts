@@ -122,6 +122,21 @@ export const commands = {
 	adeRunTask: (prompt: string, task: AdeTask) => __TAURI_INVOKE<string>("ade_run_task", { prompt, task }),
 	/**  Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes. */
 	adeCancel: () => __TAURI_INVOKE<void>("ade_cancel"),
+	aiProvidersList: () => __TAURI_INVOKE<ProviderView[]>("ai_providers_list"),
+	aiProviderSave: (config: ProviderConfig) => __TAURI_INVOKE<ProviderView>("ai_provider_save", { config }),
+	aiProviderRemove: (providerId: string) => __TAURI_INVOKE<null>("ai_provider_remove", { providerId }),
+	/**
+	 *  Stores a key in the keychain. The renderer sends it once, from a password field it clears
+	 *  afterwards; nothing ever sends it back.
+	 */
+	aiKeySet: (providerId: string, key: string) => __TAURI_INVOKE<ProviderView>("ai_key_set", { providerId, key }),
+	aiKeyClear: (providerId: string) => __TAURI_INVOKE<ProviderView>("ai_key_clear", { providerId }),
+	/**
+	 *  Starts a streamed request. It returns as soon as the request is accepted; chunks follow as
+	 *  events and end with exactly one `done`, `error` or `cancelled`.
+	 */
+	aiStreamStart: (requestId: string, providerId: string, prompt: string) => __TAURI_INVOKE<null>("ai_stream_start", { requestId, providerId, prompt }),
+	aiStreamCancel: (requestId: string) => __TAURI_INVOKE<boolean>("ai_stream_cancel", { requestId }),
 	/**
 	 *  The key combinations, their status per action, and whether the session needs the
 	 *  `xdg-open rumik://notes/*` fallback.
@@ -196,6 +211,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	aiStreamChunk: makeEvent<AiStreamChunk>("ai-stream-chunk"),
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
@@ -238,6 +254,25 @@ export type AdeTask =
 "noteFormalize" | 
 /**  Answer a question about a note: 60 s. */
 "askAi";
+
+/**  One event on the `ai-stream-chunk` channel. */
+export type AiStreamChunk = {
+	requestId: string,
+	/**  Starts at 0 and grows by one per chunk of a request. */
+	seq: number,
+	payload: AiStreamPayload,
+};
+
+/**  What one chunk of a request carries. */
+export type AiStreamPayload = 
+/**  More of the answer. Concatenate the `text` of every delta, in order. */
+{ type: "delta"; text: string } | 
+/**  The provider finished the answer. */
+{ type: "done" } | 
+/**  The request failed. The message is safe to show: it holds no key. */
+{ type: "error"; message: string } | 
+/**  The member cancelled, and the connection was dropped. */
+{ type: "cancelled" };
 
 export type AppSettings = {
 	locale: Locale,
@@ -489,6 +524,37 @@ export type OutboxItemDto = {
 	scopeKey: string,
 	createdAt: number | null,
 	attempts: number | null,
+};
+
+/**  The non-secret configuration of one provider, as `ai-providers.json` stores it. */
+export type ProviderConfig = {
+	id: string,
+	kind: ProviderKind,
+	label: string,
+	/**  Empty means the kind's default address. */
+	baseUrl: string,
+	model: string,
+};
+
+export type ProviderKind = "anthropic" | "openai" | "gemini" | "ollama" | 
+/**  Any server that speaks the OpenAI chat-completions protocol, at an `https` address. */
+"openaiCompatible";
+
+/**
+ *  A provider as the renderer sees it: the configuration and whether a key is stored. The key
+ *  itself has no field here, so no command can return it.
+ */
+export type ProviderView = {
+	id: string,
+	kind: ProviderKind,
+	label: string,
+	baseUrl: string,
+	model: string,
+	hasKey: boolean,
+	/**  The note text goes to this host when the member runs a request with this provider. */
+	host: string,
+	/**  True when the host is this machine (Ollama on loopback): the text never leaves the device. */
+	local: boolean,
 };
 
 /**

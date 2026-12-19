@@ -10,9 +10,23 @@ import {
 } from "@rumik/domain/docs";
 import { AgentHandoffDialog, Button, NativeSelect, NoteDiff } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { commands } from "@/bindings";
+import { commands, type ProviderView } from "@/bindings";
 import { useAdeConfigured } from "@/features/docs/use-ade-resolver";
+import {
+  createByokRun,
+  createTauriAiProvidersApi,
+  createTauriAiStreamApi,
+  type AiProvidersApi,
+  type AiStreamApi,
+} from "./ai-adapter";
 import { NOTE_AI_CODEC, cancelNoteAi, runNoteAi } from "./note-ai-runner";
+import {
+  AI_PROVIDERS_CHANGED,
+  CLI_RUNNER,
+  readStoredRunner,
+  runnableProviders,
+  storeRunner,
+} from "./note-ai-runner-choice";
 import {
   applyResult,
   blockRows,
@@ -60,6 +74,19 @@ const styles = stylex.create({
     gap: "8px",
     listStyle: "none",
   },
+  live: {
+    borderColor: v5.line,
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    fontSize: "12.5px",
+    margin: 0,
+    maxHeight: "160px",
+    overflowY: "auto",
+    padding: "6px 8px",
+    whiteSpace: "pre-wrap",
+  },
   askInput: {
     backgroundColor: "transparent",
     borderColor: v5.line,
@@ -92,6 +119,9 @@ export type NoteAiPanelProps = {
   run?: NoteAiRun;
   cancelRun?: () => Promise<void>;
   configured?: boolean;
+  /** Test seams for the bring-your-own-key providers; the app reads them from the Rust core. */
+  providersApi?: AiProvidersApi;
+  streamApi?: AiStreamApi;
 };
 
 const priorityCode = (value: number | undefined): 0 | 1 | 2 | 3 | 4 =>
@@ -118,11 +148,26 @@ export function NoteAiPanel({
   run = runNoteAi,
   cancelRun = cancelNoteAi,
   configured,
+  providersApi,
+  streamApi,
 }: NoteAiPanelProps) {
   const t = useTranslations("noteAi");
   const adeConfigured = useAdeConfigured();
-  const isConfigured = configured ?? adeConfigured;
   const [open, setOpen] = useState(false);
+  const [providers, setProviders] = useState<ProviderView[]>([]);
+  const [runner, setRunner] = useState<string>(readStoredRunner);
+  // The streamed text so far, shown read-only while the request runs. It is never applied: only
+  // the validated proposal is.
+  const [live, setLive] = useState("");
+  const providersOf = useRef(providersApi);
+  providersOf.current = providersApi;
+  const streamsOf = useRef(streamApi);
+  streamsOf.current = streamApi;
+  const usable = useMemo(() => runnableProviders(providers), [providers]);
+  const provider = usable.find((candidate) => candidate.id === runner) ?? null;
+  // A removed provider, or a key that was cleared, falls back to the CLI instead of a dead choice.
+  const usesProvider = provider !== null;
+  const isConfigured = usesProvider || (configured ?? adeConfigured);
   const [rows, setRows] = useState<ReturnType<typeof blockRows>>([]);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [question, setQuestion] = useState("");
@@ -155,6 +200,36 @@ export function NoteAiPanel({
     if (open) refresh();
   }, [open, refresh, noteId]);
 
+  const loadProviders = useCallback(async () => {
+    try {
+      const api = providersOf.current ?? createTauriAiProvidersApi();
+      setProviders(await api.list());
+    } catch {
+      setProviders([]);
+    }
+  }, []);
+
+  // Providers are read when the panel opens and again when Settings changes one.
+  useEffect(() => {
+    if (!open) return;
+    void loadProviders();
+    window.addEventListener(AI_PROVIDERS_CHANGED, loadProviders);
+    return () => window.removeEventListener(AI_PROVIDERS_CHANGED, loadProviders);
+  }, [open, loadProviders]);
+
+  const chooseRunner = (next: string) => {
+    setRunner(next);
+    storeRunner(next);
+  };
+
+  const activeRun: NoteAiRun = useMemo(
+    () =>
+      provider === null
+        ? run
+        : createByokRun(streamsOf.current ?? createTauriAiStreamApi(), provider.id),
+    [provider, run],
+  );
+
   // Leaving the note drops a run in flight, its answer and the CLI process; hiding the panel
   // keeps the run going.
   useEffect(
@@ -180,17 +255,22 @@ export function NoteAiPanel({
       const controller = new AbortController();
       abort.current = controller;
       setNotice(null);
+      setLive("");
       setState({ phase: "running", task });
-      inFlight.current = true;
+      // Only the CLI is a process to kill; a provider request is cancelled through its signal.
+      inFlight.current = provider === null;
       try {
         const result = await runNoteAiRequest({
           task,
           ...(task === "askAi" ? { question } : {}),
           content: editor.getContent(),
           selected,
-          run,
+          run: activeRun,
           codec: NOTE_AI_CODEC,
           signal: controller.signal,
+          onDelta: (text) => {
+            if (generation.current === mine) setLive(text);
+          },
         });
         if (generation.current !== mine) return;
         inFlight.current = false;
@@ -201,7 +281,7 @@ export function NoteAiPanel({
         setState({ phase: "error", message: reasonOf(error) });
       }
     },
-    [question, run, selected],
+    [question, activeRun, provider, selected],
   );
 
   const cancel = () => {
@@ -256,7 +336,30 @@ export function NoteAiPanel({
             {t("toggleClose")}
           </Button>
         </div>
-        {isConfigured ? (
+        {usable.length > 0 ? (
+          <label {...stylex.props(styles.row)}>
+            <span {...stylex.props(styles.muted)}>{t("runWith")}</span>
+            <NativeSelect
+              value={usesProvider ? runner : CLI_RUNNER}
+              disabled={running}
+              onChange={(event) => chooseRunner(event.target.value)}
+            >
+              <option value={CLI_RUNNER}>{t("runWithCli")}</option>
+              {usable.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+        ) : null}
+        {provider !== null ? (
+          <p role="note" {...stylex.props(styles.muted)}>
+            {provider.local
+              ? t("privacyLocal", { host: provider.host })
+              : t("privacyRemote", { host: provider.host })}
+          </p>
+        ) : isConfigured ? (
           <p {...stylex.props(styles.muted)}>{t("privacy")}</p>
         ) : (
           <p role="status" {...stylex.props(styles.muted)}>
@@ -329,6 +432,14 @@ export function NoteAiPanel({
             <Button size="sm" variant="ghost" onClick={cancel}>
               {t("cancel")}
             </Button>
+          </div>
+        ) : null}
+        {running && live !== "" ? (
+          <div {...stylex.props(styles.root)}>
+            <p {...stylex.props(styles.muted)}>{t("liveHeading")}</p>
+            <pre aria-label={t("liveLabel")} {...stylex.props(styles.live)}>
+              {live}
+            </pre>
           </div>
         ) : null}
         {state.phase === "error" ? (
