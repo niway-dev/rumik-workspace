@@ -12,6 +12,7 @@ export type NavIcon =
   | "docs"
   | "agents"
   | "issues"
+  | "sprints"
   | "draft"
   | "settings"
   | "integrations"
@@ -26,6 +27,7 @@ export type NavTarget =
   | { kind: "workspace-docs" }
   | { kind: "team-issues"; teamId: string }
   | { kind: "team-docs"; teamId: string }
+  | { kind: "team-sprints"; teamId: string }
   /** The Workspace page: what a workspace is, who is in it, its teams and what each role can do. */
   | { kind: "workspace" }
   /** A team's overview page: its lead, members, agents and, for a member, its work. */
@@ -74,6 +76,7 @@ export type NavCopy = {
   teams: string;
   overview: string;
   issues: string;
+  sprints: string;
   docs: string;
   privateDrafts: string;
   workspace: string;
@@ -92,6 +95,7 @@ export const DEFAULT_NAV_COPY: NavCopy = {
   teams: "Teams",
   overview: "Overview",
   issues: "Issues",
+  sprints: "Sprints",
   docs: "Docs",
   privateDrafts: "Private drafts",
   workspace: "Workspace",
@@ -125,6 +129,8 @@ export type WorkspaceNavInput = {
      * Both apps turn it on: the web opens the pages as routes, the desktop as tabs.
      */
     directory?: boolean;
+    /** The app has the Sprints screen: each team lists a `Sprints` row between Issues and Docs. */
+    sprints?: boolean;
   };
   /** The row and section words; a missing one stays English (`DEFAULT_NAV_COPY`). */
   copy?: Partial<NavCopy>;
@@ -135,9 +141,14 @@ export function sameTarget(a: NavTarget | null, b: NavTarget): boolean {
   if (a === null) return false;
   if (a.kind === "team-issues" && b.kind === "team-issues") return a.teamId === b.teamId;
   if (a.kind === "team-docs" && b.kind === "team-docs") return a.teamId === b.teamId;
+  if (a.kind === "team-sprints" && b.kind === "team-sprints") return a.teamId === b.teamId;
   if (a.kind === "team" && b.kind === "team") return a.teamId === b.teamId;
   return (
-    a.kind === b.kind && a.kind !== "team-issues" && a.kind !== "team-docs" && a.kind !== "team"
+    a.kind === b.kind &&
+    a.kind !== "team-issues" &&
+    a.kind !== "team-docs" &&
+    a.kind !== "team-sprints" &&
+    a.kind !== "team"
   );
 }
 
@@ -184,6 +195,7 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
       entries: teams.map((team): NavTeam => {
         const issuesTarget: NavTarget = { kind: "team-issues", teamId: team.id };
         const docsTarget: NavTarget = { kind: "team-docs", teamId: team.id };
+        const sprintsTarget: NavTarget = { kind: "team-sprints", teamId: team.id };
         const count = openIssues?.get(team.id);
         const overviewTarget: NavTarget = { kind: "team", teamId: team.id };
         const children = [
@@ -202,6 +214,13 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
             current,
             count === undefined ? { level: 1 } : { count, level: 1 },
           ),
+          ...(options.sprints === true
+            ? [
+                link(`${team.id}:sprints`, copy.sprints, "sprints", sprintsTarget, current, {
+                  level: 1,
+                }),
+              ]
+            : []),
           link(`${team.id}:docs`, copy.docs, "docs", docsTarget, current, { level: 1 }),
         ];
         return {

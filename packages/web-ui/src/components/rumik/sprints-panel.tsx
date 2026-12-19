@@ -1,0 +1,414 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Button } from "../ui/button";
+import { Field, FieldLabel } from "../ui/field";
+import { Input } from "../ui/input";
+import { Chip } from "./chip";
+import { DatePicker } from "./date-picker";
+
+const styles = stylex.create({
+  root: { display: "flex", flexDirection: "column", gap: "20px" },
+  bar: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "10px",
+    justifyContent: "space-between",
+  },
+  zone: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  section: { display: "flex", flexDirection: "column", gap: "8px" },
+  sectionTitle: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: "10.5px",
+    letterSpacing: "0.08em",
+    margin: 0,
+    textTransform: "uppercase",
+  },
+  list: { display: "flex", flexDirection: "column", margin: 0, padding: 0 },
+  row: {
+    alignItems: "center",
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    color: v5.ink,
+    display: "flex",
+    flexWrap: "wrap",
+    fontSize: "13px",
+    gap: "12px",
+    listStyle: "none",
+    minHeight: "44px",
+    paddingBlock: "8px",
+  },
+  main: { display: "flex", flex: "1 1 220px", flexDirection: "column", gap: "2px", minWidth: 0 },
+  label: { fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  dates: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "11.5px" },
+  count: { color: v5.ink2, fontSize: "12px", whiteSpace: "nowrap" },
+  actions: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px" },
+  form: {
+    alignItems: "flex-end",
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "12px",
+    padding: "12px",
+  },
+  nameField: { flex: "1 1 200px", minWidth: "160px" },
+  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  notice: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    fontSize: "12.5px",
+    margin: 0,
+    padding: "10px 12px",
+  },
+});
+
+/** The colour of a sprint's state dot: green while it runs, amber once it overran, else quiet. */
+const STATE_DOT: Record<SprintsPanelItem["state"], string | undefined> = {
+  upcoming: undefined,
+  active: "#3FB984",
+  ended: "#E0AE5B",
+  closing: "#56B6C2",
+  closed: undefined,
+};
+
+export type SprintsPanelItem = {
+  id: string;
+  /** `Sprint 12`, or `Sprint 12: Hardening`. */
+  label: string;
+  name: string | null;
+  /** `YYYY-MM-DD`, first and last day, inclusive. */
+  startsOn: string;
+  endsOn: string;
+  state: "upcoming" | "active" | "ended" | "closing" | "closed";
+  /** Takes issues: not closed, closing or archived. */
+  open: boolean;
+  issueCount: number;
+  /** The open sprint that follows this one, where its unfinished issues would go. */
+  nextLabel: string | null;
+};
+
+export type SprintDraft = { name: string | null; startsOn: string; endsOn: string };
+
+export type SprintsPanelCopy = {
+  zone: (zone: string) => string;
+  newSprint: string;
+  create: string;
+  save: string;
+  cancel: string;
+  edit: string;
+  close: string;
+  archive: string;
+  archiveBlocked: string;
+  name: string;
+  namePlaceholder: string;
+  startsOn: string;
+  endsOn: string;
+  open: string;
+  closed: string;
+  empty: string;
+  readOnly: string;
+  states: Record<SprintsPanelItem["state"], string>;
+  issues: (count: number) => string;
+  closeTitle: (label: string) => string;
+  closeBody: (label: string, nextLabel: string | null) => string;
+  closeConfirm: string;
+};
+
+export const DEFAULT_SPRINTS_COPY: SprintsPanelCopy = {
+  zone: (zone) => `Sprints start and end in ${zone}.`,
+  newSprint: "New sprint",
+  create: "Create sprint",
+  save: "Save",
+  cancel: "Cancel",
+  edit: "Edit",
+  close: "Close sprint",
+  archive: "Archive",
+  archiveBlocked: "Move its issues out before archiving",
+  name: "Name (optional)",
+  namePlaceholder: "Hardening",
+  startsOn: "Starts on",
+  endsOn: "Ends on",
+  open: "Open",
+  closed: "Closed",
+  empty: "No sprints yet.",
+  readOnly: "Only team leads and admins manage sprints.",
+  states: {
+    upcoming: "Upcoming",
+    active: "Active",
+    ended: "Ended, closing soon",
+    closing: "Closing",
+    closed: "Closed",
+  },
+  issues: (count) => `${count} ${count === 1 ? "issue" : "issues"}`,
+  closeTitle: (label) => `Close ${label}?`,
+  closeBody: (label, nextLabel) =>
+    nextLabel === null
+      ? `Issues that are not done or canceled leave ${label} and have no sprint, because no later sprint exists. Done and canceled issues stay in ${label}.`
+      : `Issues that are not done or canceled move to ${nextLabel}. Done and canceled issues stay in ${label}.`,
+  closeConfirm: "Close sprint",
+};
+
+export type SprintsPanelProps = {
+  /** Open sprints first, then closed ones (what `useTeamSprints` returns). */
+  sprints: readonly SprintsPanelItem[];
+  /** The IANA zone the team's sprints end in. */
+  zone: string;
+  /** The dates a new sprint starts with: the day after the last open sprint, two weeks long. */
+  defaultDraft: SprintDraft;
+  /** A team lead or an admin of the workspace: may create, edit, close and archive. */
+  canManage: boolean;
+  /** A write is in flight: the buttons that send it are disabled. */
+  busy?: boolean;
+  /** The last write's refusal (an overlap, a name that is too long), shown above the list. */
+  error?: string | null;
+  onCreate(draft: SprintDraft): void;
+  onUpdate(id: string, draft: SprintDraft): void;
+  onArchive(id: string): void;
+  onClose(id: string): void;
+  copy?: SprintsPanelCopy;
+};
+
+/**
+ * A team's sprints: the open ones, then the closed ones, with create, edit, close and archive for
+ * those who manage them. Closing asks first, because it moves issues. Plain props: the app wires
+ * the mutations, this component holds only the form state.
+ */
+export function SprintsPanel({
+  sprints,
+  zone,
+  defaultDraft,
+  canManage,
+  busy = false,
+  error = null,
+  onCreate,
+  onUpdate,
+  onArchive,
+  onClose,
+  copy = DEFAULT_SPRINTS_COPY,
+}: SprintsPanelProps) {
+  const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [closing, setClosing] = useState<SprintsPanelItem | null>(null);
+  const openSprints = sprints.filter((sprint) => sprint.state !== "closed");
+  const closedSprints = sprints.filter((sprint) => sprint.state === "closed");
+
+  const renderRow = (sprint: SprintsPanelItem) => {
+    if (editingId === sprint.id) {
+      return (
+        <li key={sprint.id} {...stylex.props(styles.row)}>
+          <SprintForm
+            initial={{ name: sprint.name, startsOn: sprint.startsOn, endsOn: sprint.endsOn }}
+            submitLabel={copy.save}
+            busy={busy}
+            copy={copy}
+            onSubmit={(draft) => {
+              onUpdate(sprint.id, draft);
+              setEditingId(null);
+            }}
+            onCancel={() => setEditingId(null)}
+          />
+        </li>
+      );
+    }
+    const manageable = canManage && sprint.state !== "closed" && sprint.state !== "closing";
+    return (
+      <li key={sprint.id} {...stylex.props(styles.row)}>
+        <div {...stylex.props(styles.main)}>
+          <span {...stylex.props(styles.label)}>{sprint.label}</span>
+          <span {...stylex.props(styles.dates)}>
+            {sprint.startsOn} → {sprint.endsOn}
+          </span>
+        </div>
+        <Chip dotColor={STATE_DOT[sprint.state]}>{copy.states[sprint.state]}</Chip>
+        <span {...stylex.props(styles.count)}>{copy.issues(sprint.issueCount)}</span>
+        {manageable ? (
+          <div {...stylex.props(styles.actions)}>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(sprint.id)}>
+              {copy.edit}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setClosing(sprint)}
+            >
+              {copy.close}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy || sprint.issueCount > 0}
+              title={sprint.issueCount > 0 ? copy.archiveBlocked : undefined}
+              onClick={() => onArchive(sprint.id)}
+            >
+              {copy.archive}
+            </Button>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
+  return (
+    <div {...stylex.props(styles.root)}>
+      <div {...stylex.props(styles.bar)}>
+        <p {...stylex.props(styles.zone)}>{copy.zone(zone)}</p>
+        {canManage && !creating ? (
+          <Button type="button" size="sm" onClick={() => setCreating(true)}>
+            {copy.newSprint}
+          </Button>
+        ) : null}
+      </div>
+      {canManage ? null : <p {...stylex.props(styles.notice)}>{copy.readOnly}</p>}
+      {error ? (
+        <p role="alert" {...stylex.props(styles.error)}>
+          {error}
+        </p>
+      ) : null}
+      {creating ? (
+        <SprintForm
+          initial={defaultDraft}
+          submitLabel={copy.create}
+          busy={busy}
+          copy={copy}
+          onSubmit={(draft) => {
+            onCreate(draft);
+            setCreating(false);
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      ) : null}
+      {sprints.length === 0 ? <p {...stylex.props(styles.muted)}>{copy.empty}</p> : null}
+      {openSprints.length > 0 ? (
+        <section {...stylex.props(styles.section)}>
+          <h2 {...stylex.props(styles.sectionTitle)}>{copy.open}</h2>
+          <ul {...stylex.props(styles.list)}>{openSprints.map(renderRow)}</ul>
+        </section>
+      ) : null}
+      {closedSprints.length > 0 ? (
+        <section {...stylex.props(styles.section)}>
+          <h2 {...stylex.props(styles.sectionTitle)}>{copy.closed}</h2>
+          <ul {...stylex.props(styles.list)}>{closedSprints.map(renderRow)}</ul>
+        </section>
+      ) : null}
+      <AlertDialog
+        open={closing !== null}
+        onOpenChange={(open) => (open ? undefined : setClosing(null))}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {closing === null ? "" : copy.closeTitle(closing.label)}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {closing === null ? "" : copy.closeBody(closing.label, closing.nextLabel)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={() => {
+                if (closing !== null) onClose(closing.id);
+                setClosing(null);
+              }}
+            >
+              {copy.closeConfirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function SprintForm(props: {
+  initial: SprintDraft;
+  submitLabel: string;
+  busy: boolean;
+  copy: SprintsPanelCopy;
+  onSubmit(draft: SprintDraft): void;
+  onCancel(): void;
+}) {
+  const { initial, submitLabel, busy, copy, onSubmit, onCancel } = props;
+  const [name, setName] = useState(initial.name ?? "");
+  const [startsOn, setStartsOn] = useState(initial.startsOn);
+  const [endsOn, setEndsOn] = useState(initial.endsOn);
+  const valid = startsOn !== "" && endsOn !== "" && startsOn <= endsOn;
+  return (
+    <form
+      {...stylex.props(styles.form)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        const trimmed = name.trim();
+        onSubmit({ name: trimmed === "" ? null : trimmed, startsOn, endsOn });
+      }}
+    >
+      <Field style={styles.nameField}>
+        <FieldLabel htmlFor="sprint-name">{copy.name}</FieldLabel>
+        <Input
+          id="sprint-name"
+          value={name}
+          placeholder={copy.namePlaceholder}
+          maxLength={80}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sprint-starts-on">{copy.startsOn}</FieldLabel>
+        <DatePicker
+          id="sprint-starts-on"
+          label={copy.startsOn}
+          value={startsOn}
+          max={endsOn || undefined}
+          onChange={(value) => setStartsOn(value ?? "")}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sprint-ends-on">{copy.endsOn}</FieldLabel>
+        <DatePicker
+          id="sprint-ends-on"
+          label={copy.endsOn}
+          value={endsOn}
+          min={startsOn || undefined}
+          onChange={(value) => setEndsOn(value ?? "")}
+        />
+      </Field>
+      <div {...stylex.props(styles.actions)}>
+        <Button type="submit" size="sm" disabled={busy || !valid}>
+          {submitLabel}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          {copy.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -88,6 +88,26 @@ describe("IssuePeekProperties", () => {
     ...over,
   });
 
+  it("shows a Sprint row only when the app passes one, and picks a sprint", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<IssuePeekProperties {...props()} />);
+    expect(screen.queryByText("Sprint")).toBeNull();
+
+    const onChange = vi.fn();
+    const sprint = {
+      value: "",
+      options: [
+        { value: "", label: "No sprint" },
+        { value: "sp1", label: "Sprint 1" },
+      ],
+      onChange,
+    };
+    rerender(<IssuePeekProperties {...props({ sprint })} />);
+    await user.click(screen.getByRole("combobox", { name: "Sprint: No sprint" }));
+    await user.click(await screen.findByRole("option", { name: "Sprint 1" }));
+    expect(onChange).toHaveBeenCalledWith("sp1");
+  });
+
   it("picks a status and ignores a pick of the value already shown", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

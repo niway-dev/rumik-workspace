@@ -211,3 +211,5 @@ export type {
 export { buildDocAudience, useDocAudience } from "./doc-audience";
 export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
+export { toSprintItems, useTeamSprints } from "./sprints";
+export type { SprintItem, TeamSprints } from "./sprints";

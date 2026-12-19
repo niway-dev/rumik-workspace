@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultSprintDates,
   isFinishedCategory,
   isOpenSprint,
   isSprintDue,
@@ -147,5 +148,31 @@ describe("helpers", () => {
     expect(isFinishedCategory(undefined)).toBe(false);
     expect(isOpenSprint(sprint("a", "2026-12-07", "2026-12-20"))).toBe(true);
     expect(isOpenSprint(sprint("a", "2026-12-07", "2026-12-20", { archivedAt: 1 }))).toBe(false);
+  });
+});
+
+describe("defaultSprintDates", () => {
+  it("starts today, for two weeks, when the team has no sprint", () => {
+    expect(defaultSprintDates([], "2026-12-18")).toEqual({
+      startsOn: "2026-12-18",
+      endsOn: "2026-12-31",
+    });
+  });
+
+  it("starts the day after the last live sprint ends", () => {
+    const rows = [
+      sprint("a", "2026-12-07", "2026-12-20"),
+      sprint("b", "2026-12-21", "2027-01-03", { archivedAt: 1 }),
+    ];
+    expect(defaultSprintDates(rows, "2026-12-18")).toEqual({
+      startsOn: "2026-12-21",
+      endsOn: "2027-01-03",
+    });
+  });
+
+  it("starts today when every sprint already ended", () => {
+    expect(
+      defaultSprintDates([sprint("a", "2026-11-01", "2026-11-14")], "2026-12-18").startsOn,
+    ).toBe("2026-12-18");
   });
 });

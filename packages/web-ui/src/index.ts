@@ -84,6 +84,13 @@ export { SidebarItem } from "./components/rumik/sidebar-item";
 export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
 export { PageHeader } from "./components/rumik/page-header";
+export { DEFAULT_SPRINTS_COPY, SprintsPanel } from "./components/rumik/sprints-panel";
+export type {
+  SprintDraft,
+  SprintsPanelCopy,
+  SprintsPanelItem,
+  SprintsPanelProps,
+} from "./components/rumik/sprints-panel";
 export { SyncStatus } from "./components/rumik/sync-status";
 export { StatusGlyph } from "./components/rumik/status-glyph";
 export type { StatusCategory } from "./components/rumik/status-glyph";
@@ -227,6 +234,7 @@ export {
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
+  peekSprintOptions,
   peekStatusOptions,
 } from "./components/rumik/issue-peek/peek-options";
 export type {
@@ -234,6 +242,7 @@ export type {
   PeekLabelRow,
   PeekMemberRow,
   PeekProjectRow,
+  PeekSprintRow,
   PeekStatusRow,
 } from "./components/rumik/issue-peek/peek-options";
 export type {

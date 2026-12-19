@@ -5,6 +5,7 @@ import {
   errorCopy,
   errorData,
   errorMessage,
+  sprintErrorMessage,
   uploadErrorMessage,
 } from "../convex/lib/errors";
 
@@ -134,6 +135,30 @@ describe("uploadErrorMessage", () => {
     });
     expect(uploadErrorMessage(own)).toBe("Only PNG, JPEG, GIF and WebP images can be added.");
     expect(uploadErrorMessage(new TypeError("Failed to fetch"))).toBe(
+      "Something went wrong. Try again.",
+    );
+  });
+});
+
+describe("sprintErrorMessage", () => {
+  it("shows the message of a refused sprint write", () => {
+    expect(
+      sprintErrorMessage(
+        appError("VALIDATION", "These dates overlap another sprint of the team", {
+          field: "startsOn",
+        }),
+      ),
+    ).toBe("These dates overlap another sprint of the team");
+    expect(sprintErrorMessage(appError("CONFLICT", "The sprint is closed"))).toBe(
+      "The sprint is closed",
+    );
+  });
+
+  it("keeps the code's copy for any other error", () => {
+    expect(sprintErrorMessage(appError("FORBIDDEN", "raw"))).toBe(
+      "You don't have permission to do that.",
+    );
+    expect(sprintErrorMessage(new TypeError("Failed to fetch"))).toBe(
       "Something went wrong. Try again.",
     );
   });

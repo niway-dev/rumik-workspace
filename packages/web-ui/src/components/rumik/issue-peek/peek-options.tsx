@@ -35,6 +35,11 @@ export type IssuePeekCopy = {
   noProject: string;
   archivedProject: string;
   noEstimate: string;
+  /** The Sprint row's name and its empty value; the row exists only when the app passes `sprint`. */
+  sprint?: string;
+  noSprint?: string;
+  /** A sprint the issue names that is no longer listed (archived). */
+  archivedSprint?: string;
   /** The action that opens the date fields while no date is set. */
   addDates?: string;
   /** The note after a lease chip: the lease renews while the agent heartbeats. */
@@ -59,6 +64,9 @@ export const DEFAULT_PEEK_COPY: IssuePeekCopy = {
   noProject: "No project",
   archivedProject: "Archived project",
   noEstimate: "No estimate",
+  sprint: "Sprint",
+  noSprint: "No sprint",
+  archivedSprint: "Archived sprint",
   addDates: "Add dates",
   renewsOnHeartbeat: "renews on heartbeat",
   releaseLease: "Release",
@@ -190,6 +198,30 @@ export function peekProjectOptions(
     ...(current == null || projects.some((row) => row.id === current)
       ? []
       : [{ value: current, label: copy.archivedProject }]),
+  ];
+}
+
+/** A sprint row: `open` sprints take issues, the others only show when the issue already sits in one. */
+export type PeekSprintRow = { id: string; label: string; open: boolean };
+
+/**
+ * "No sprint", the open sprints, and the sprint the issue already names when it is not open any
+ * more (closed, so it still reads as itself) or not listed (archived).
+ */
+export function peekSprintOptions(
+  sprints: readonly PeekSprintRow[],
+  current: string | null,
+  copy: Pick<IssuePeekCopy, "noSprint" | "archivedSprint"> = DEFAULT_PEEK_COPY,
+): ChipOption[] {
+  const noSprint = copy.noSprint ?? DEFAULT_PEEK_COPY.noSprint ?? "No sprint";
+  const archived = copy.archivedSprint ?? DEFAULT_PEEK_COPY.archivedSprint ?? "Archived sprint";
+  const kept = current == null ? undefined : sprints.find((row) => row.id === current);
+  return [
+    { value: "", label: noSprint },
+    ...sprints.filter((row) => row.open).map((row) => ({ value: row.id, label: row.label })),
+    ...(current == null || kept?.open
+      ? []
+      : [{ value: current, label: kept === undefined ? archived : kept.label }]),
   ];
 }
 

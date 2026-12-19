@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { peekLabelChange } from "./peek-options";
+import { peekLabelChange, peekSprintOptions } from "./peek-options";
 
 const labels = [
   { id: "bug", name: "Bug", color: "#f00" },
@@ -24,5 +24,37 @@ describe("peekLabelChange", () => {
       "fresh",
       "ux",
     ]);
+  });
+});
+
+describe("peekSprintOptions", () => {
+  const sprints = [
+    { id: "a", label: "Sprint 1", open: false },
+    { id: "b", label: "Sprint 2", open: true },
+    { id: "c", label: "Sprint 3: Hardening", open: true },
+  ];
+
+  it("offers No sprint and the open sprints only", () => {
+    expect(peekSprintOptions(sprints, null).map((option) => option.label)).toEqual([
+      "No sprint",
+      "Sprint 2",
+      "Sprint 3: Hardening",
+    ]);
+  });
+
+  it("keeps the closed sprint an issue sits in, under its own name", () => {
+    expect(peekSprintOptions(sprints, "a").map((option) => option.label)).toEqual([
+      "No sprint",
+      "Sprint 2",
+      "Sprint 3: Hardening",
+      "Sprint 1",
+    ]);
+  });
+
+  it("names a sprint that is not listed any more", () => {
+    expect(peekSprintOptions(sprints, "gone").at(-1)).toEqual({
+      value: "gone",
+      label: "Archived sprint",
+    });
   });
 });

@@ -28,6 +28,8 @@ export type IssueLike = {
   labelIds: string[];
   assigneeMemberId?: string;
   projectId?: string;
+  /** The sprint the issue is in (`sprints` logical id), if any. */
+  sprintId?: string;
   /** The doc that specifies the issue (`docs` row id), if any. */
   specDocId?: string;
   /** The issue this one is a sub-issue of (`issues` logical id), if any. */
