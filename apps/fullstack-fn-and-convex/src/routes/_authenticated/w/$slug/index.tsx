@@ -11,5 +11,11 @@ function WorkspaceHome() {
   const { slug } = Route.useParams();
   const workspace = useWorkspaceBySlug(slug);
   if (workspace.status !== "ready") return null;
-  return <HomeScreen slug={slug} workspaceId={workspace.workspaceId} />;
+  return (
+    <HomeScreen
+      slug={slug}
+      workspaceId={workspace.workspaceId}
+      isAdmin={workspace.role === "owner" || workspace.role === "admin"}
+    />
+  );
 }

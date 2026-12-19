@@ -26,6 +26,7 @@ import { useOpenChangeset, useReplicaRows, useSyncEngine, useSyncStatus } from "
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
 import { SyncFooter } from "@/components/sync/sync-footer";
+import { GettingStartedSidebarChip } from "@/components/home/getting-started";
 import { useSignOut } from "@/hooks/use-session";
 
 /**
@@ -285,6 +286,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       <RumikSidebarSearch onOpen={openCommandMenu} />
       <RumikSidebarBody>
         <RumikSidebarNav sections={nav} resolve={resolve} />
+        <GettingStartedSidebarChip slug={slug} />
       </RumikSidebarBody>
       <RumikSidebarFooter>
         <SyncFooter />

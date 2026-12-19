@@ -263,6 +263,19 @@ export type {
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
 export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
+export {
+  CoachCode,
+  CoachMark,
+  GettingStartedCard,
+  GettingStartedChip,
+  GettingStartedHidden,
+} from "./components/rumik/getting-started";
+export type {
+  CoachMarkProps,
+  GettingStartedCardProps,
+  GettingStartedCopy,
+  GettingStartedRow,
+} from "./components/rumik/getting-started";
 export { HomeView } from "./components/rumik/home-view";
 export type {
   HomeActionKeys,

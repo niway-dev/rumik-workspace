@@ -156,6 +156,8 @@ export type HomeViewProps<
   onOpenIssue: (issue: I) => void;
   onOpenDoc: (doc: D) => void;
   onOpenTeam: (teamKey: string) => void;
+  /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
+  banner?: ReactNode;
 };
 
 /** A copy string with one `{key}` marker, split around it for the key cap. */
@@ -218,6 +220,8 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
             <ActionKeys keys={props.keys.search} />
           </Button>
         </div>
+
+        {props.banner ?? null}
 
         <div {...stylex.props(styles.columns)}>
           <div {...stylex.props(styles.column)}>
