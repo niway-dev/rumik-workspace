@@ -56,6 +56,10 @@ describe("isSprintDue", () => {
     expect(isSprintDue(s, teamToday(Date.parse("2026-03-28T23:00:00Z"), "Europe/Madrid"))).toBe(
       true,
     );
+    // After the switch Madrid is UTC+2, so the 30th starts at 22:00Z the 29th; a fixed UTC+1
+    // offset would still read the 29th at 22:00Z.
+    expect(teamToday(Date.parse("2026-03-29T21:59:00Z"), "Europe/Madrid")).toBe("2026-03-29");
+    expect(teamToday(Date.parse("2026-03-29T22:00:00Z"), "Europe/Madrid")).toBe("2026-03-30");
   });
 });
 
