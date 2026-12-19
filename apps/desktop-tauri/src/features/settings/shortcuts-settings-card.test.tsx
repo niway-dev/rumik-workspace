@@ -97,6 +97,19 @@ describe("ShortcutsSettingsCard", () => {
     expect(screen.queryByText("Press the new keys, or Esc to cancel")).not.toBeInTheDocument();
   });
 
+  it("pauses the OS shortcuts again when the window regains focus while recording", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const fake = api(report());
+    renderWithProviders(<ShortcutsSettingsCard api={fake} />);
+    await user.click(await screen.findByRole("button", { name: "Change: New Quick Note" }));
+    expect(fake.pause).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(fake.pause).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a cleared shortcut as not set once", async () => {
     installFakeApi();
     const cleared = report({

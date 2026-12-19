@@ -81,9 +81,13 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
     // `docs/features/notes.md`: the Rust core also ends the pause when the window loses focus or hides.
     const cancel = () => setRecording(null);
     window.addEventListener("keydown", onKeyDown, true);
+    // The core may have ended the pause while the webview missed `blur`: pause again on return.
+    const repause = () => void api.pause().catch(() => {});
+    window.addEventListener("focus", repause);
     window.addEventListener("blur", cancel);
     window.addEventListener("pagehide", cancel);
     return () => {
+      window.removeEventListener("focus", repause);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("pagehide", cancel);
       setCapturingShortcut(false);
