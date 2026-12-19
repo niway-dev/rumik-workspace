@@ -70,6 +70,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             shortcuts::shortcuts_get,
             shortcuts::shortcuts_set,
             shortcuts::shortcuts_reset,
+            shortcuts::shortcuts_pause,
+            shortcuts::shortcuts_resume,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,

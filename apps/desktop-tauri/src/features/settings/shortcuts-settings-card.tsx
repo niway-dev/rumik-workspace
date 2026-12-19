@@ -11,12 +11,19 @@ type ShortcutsApi = {
   get(): Promise<ShortcutsReport>;
   set(action: ShortcutAction, accelerator: string | null): Promise<ShortcutsReport>;
   reset(action: ShortcutAction): Promise<ShortcutsReport>;
+  /** Hands the combinations back to the OS while a new one is being pressed. */
+  pause(): Promise<void>;
+  resume(): Promise<ShortcutsReport>;
 };
 
 const tauriShortcutsApi: ShortcutsApi = {
   get: () => commands.shortcutsGet(),
   set: (action, accelerator) => commands.shortcutsSet(action, accelerator),
   reset: (action) => commands.shortcutsReset(action),
+  pause: async () => {
+    await commands.shortcutsPause();
+  },
+  resume: () => commands.shortcutsResume(),
 };
 
 /**
@@ -58,6 +65,8 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
     const action = recording;
     // The tab shortcuts stand down while a combination is being chosen.
     setCapturingShortcut(true);
+    // A registered combination would fire its action instead of reaching this listener.
+    void api.pause().catch(() => {});
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -73,6 +82,10 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       setCapturingShortcut(false);
+      void api
+        .resume()
+        .then((next) => setReport(next))
+        .catch(() => {});
       window.removeEventListener("keydown", onKeyDown, true);
     };
     // `run` only closes over setters and `api`.

@@ -40,6 +40,8 @@ function api(initial: ShortcutsReport) {
     get: vi.fn(async () => initial),
     set: vi.fn(async (_a: ShortcutAction, _acc: string | null) => initial),
     reset: vi.fn(async (_a: ShortcutAction) => initial),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => initial),
   };
 }
 
@@ -69,11 +71,16 @@ describe("ShortcutsSettingsCard", () => {
   it("makes the tab shortcuts stand down while it records, and only then", async () => {
     installFakeApi();
     const user = userEvent.setup();
-    renderWithProviders(<ShortcutsSettingsCard api={api(report())} />);
+    const fake = api(report());
+    renderWithProviders(<ShortcutsSettingsCard api={fake} />);
     await user.click(await screen.findByRole("button", { name: "Change: New Quick Note" }));
     expect(isCapturingShortcut()).toBe(true);
+    // The OS shortcuts are handed back while recording, so a bound combination cannot fire.
+    expect(fake.pause).toHaveBeenCalledTimes(1);
+    expect(fake.resume).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(isCapturingShortcut()).toBe(false);
+    expect(fake.resume).toHaveBeenCalledTimes(1);
   });
 
   it("shows a cleared shortcut as not set once", async () => {

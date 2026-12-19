@@ -411,6 +411,22 @@ impl ShortcutService {
         Ok(self.build_report(&inner))
     }
 
+    /// Hands every combination back to the OS while the member is pressing keys to choose a new
+    /// one: a registered combination would fire its action instead of reaching the card.
+    pub fn pause(&self) {
+        let _guard = self.lock();
+        if let Err(error) = self.backend.unregister_all() {
+            eprintln!("failed to pause the global shortcuts: {error:?}");
+        }
+    }
+
+    /// Registers everything again after [`Self::pause`] and reports.
+    pub fn resume(&self) -> ShortcutsReport {
+        let mut inner = self.lock();
+        self.apply(&mut inner);
+        self.build_report(&inner)
+    }
+
     /// Puts the action back on its default for this OS.
     pub fn reset(&self, action: ShortcutAction) -> Result<ShortcutsReport, String> {
         let default = Bindings::defaults(self.platform)
@@ -551,6 +567,20 @@ pub fn shortcuts_set(
     accelerator: Option<String>,
 ) -> Result<ShortcutsReport, String> {
     service.set(action, accelerator.as_deref())
+}
+
+/// Unregisters every combination while Settings records a new one.
+#[tauri::command]
+#[specta::specta]
+pub fn shortcuts_pause(service: State<'_, ShortcutService>) {
+    service.pause();
+}
+
+/// Registers the combinations again once recording ends.
+#[tauri::command]
+#[specta::specta]
+pub fn shortcuts_resume(service: State<'_, ShortcutService>) -> ShortcutsReport {
+    service.resume()
 }
 
 /// Puts one action back on its default combination.

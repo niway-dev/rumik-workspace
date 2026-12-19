@@ -124,6 +124,10 @@ export const commands = {
 	shortcutsSet: (action: ShortcutAction, accelerator: string | null) => __TAURI_INVOKE<ShortcutsReport>("shortcuts_set", { action, accelerator }),
 	/**  Puts one action back on its default combination. */
 	shortcutsReset: (action: ShortcutAction) => __TAURI_INVOKE<ShortcutsReport>("shortcuts_reset", { action }),
+	/**  Unregisters every combination while Settings records a new one. */
+	shortcutsPause: () => __TAURI_INVOKE<void>("shortcuts_pause"),
+	/**  Registers the combinations again once recording ends. */
+	shortcutsResume: () => __TAURI_INVOKE<ShortcutsReport>("shortcuts_resume"),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
