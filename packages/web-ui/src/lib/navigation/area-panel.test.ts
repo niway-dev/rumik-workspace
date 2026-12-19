@@ -65,6 +65,12 @@ describe("buildAreaPanel", () => {
     expect(model.sections[1]).toMatchObject({ id: "pins", items: [{ label: "Roadmap" }] });
   });
 
+  it("Home lists the two Home screens that exist while the filters are off", () => {
+    const model = build({ area: "home", homeFilters: false, homeCounts: { today: 2 } });
+    expect(labels(model)).toEqual(["My work", "Today", "This week"]);
+    expect(model.sections[0]!.items[1]).toMatchObject({ target: { kind: "this-week" } });
+  });
+
   it("Home omits the pins section when the member has none", () => {
     expect(build({ area: "home" }).sections.map((s) => s.id)).toEqual(["my-work"]);
   });
@@ -108,7 +114,7 @@ describe("buildAreaPanel", () => {
   it("Settings on the web shows the admin pages to admins only", () => {
     const rows = (isAdmin: boolean) =>
       build({ area: "settings", isAdmin }).sections[1]!.items.map((i) => i.label);
-    expect(rows(false)).toEqual(["Workspace", "Teams", "General"]);
+    expect(rows(false)).toEqual(["Workspace", "Teams"]);
     expect(rows(true)).toEqual([
       "Workspace",
       "Teams",

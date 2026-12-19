@@ -12,6 +12,8 @@ const MOD_SHIFT = { mod: true, shift: true } as const;
 const DESKTOP = ["desktop"] as const;
 const WEB = ["web"] as const;
 
+const chord = (...keys: string[]): Binding => ({ type: "sequence", keys });
+
 const everywhere = (binding: Binding): BindingRow => ({ binding });
 const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRow => ({
   apps: DESKTOP,
@@ -62,6 +64,34 @@ export const SHORTCUTS = defineShortcuts([
     menu: WEB,
     lesson: "Search everything, locally",
     rows: [{ apps: WEB, binding: key("/") }],
+  },
+  // The area chords. The web app handles them from layer 2 of the navigation work; the desktop
+  // adds its rows (and `G N`, `G C`) when its shell mounts the rail, so its list never shows a
+  // chord that does nothing.
+  {
+    id: "go-home",
+    label: "Go to Home",
+    menu: WEB,
+    rows: [{ apps: WEB, binding: chord("g", "h") }],
+  },
+  {
+    id: "go-issues",
+    label: "Go to Issues",
+    menu: WEB,
+    lesson: "Go to Issues",
+    rows: [{ apps: WEB, binding: chord("g", "i") }],
+  },
+  {
+    id: "go-docs",
+    label: "Go to Docs",
+    menu: WEB,
+    rows: [{ apps: WEB, binding: chord("g", "d") }],
+  },
+  {
+    id: "go-settings",
+    label: "Go to Settings",
+    menu: WEB,
+    rows: [{ apps: WEB, binding: chord("g", "s") }],
   },
   {
     id: "tab-new",

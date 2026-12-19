@@ -84,6 +84,11 @@ export type RailProps = {
   /** The area on screen: the area of the route (web) or of the active tab (desktop). */
   area: AreaId;
   resolve: AreaResolver;
+  /**
+   * The areas of the main list, in rail order. Default: every area the app has. An app whose area
+   * has no screen yet leaves it out (the web rail has no Calendar until that screen exists).
+   */
+  areas?: readonly AreaId[];
   /** The rail's accessible name. */
   label?: string;
   /** Per-area words, for the tooltip and the accessible name; a missing one stays English. */
@@ -150,6 +155,7 @@ export function Rail({
   app,
   area,
   resolve,
+  areas,
   label = "Areas",
   areaLabels,
   newLabel = "New",
@@ -173,7 +179,11 @@ export function Rail({
   );
   return (
     <nav aria-label={label} {...stylex.props(styles.rail)}>
-      <div {...stylex.props(styles.group)}>{areasForApp(app).map((entry) => item(entry.id))}</div>
+      <div {...stylex.props(styles.group)}>
+        {areasForApp(app)
+          .filter((entry) => areas === undefined || areas.includes(entry.id))
+          .map((entry) => item(entry.id))}
+      </div>
       <div {...stylex.props(styles.spacer)} />
       <div {...stylex.props(styles.group)}>
         {onNew === undefined ? null : (

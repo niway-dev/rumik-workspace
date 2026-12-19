@@ -23,6 +23,7 @@ export type PanelTarget =
 
 export type PanelIcon =
   | "today"
+  | "week"
   | "assigned"
   | "created"
   | "pin"
@@ -81,6 +82,7 @@ export type PanelCopy = {
   areas: Record<AreaId, string>;
   myWork: string;
   today: string;
+  thisWeek: string;
   assignedToMe: string;
   createdByMe: string;
   pins: string;
@@ -103,6 +105,7 @@ export const DEFAULT_PANEL_COPY: PanelCopy = {
   areas: Object.fromEntries(AREAS.map((area) => [area.id, area.label])) as Record<AreaId, string>,
   myWork: "My work",
   today: "Today",
+  thisWeek: "This week",
   assignedToMe: "Assigned to me",
   createdByMe: "Created by me",
   pins: "Pins",
@@ -133,6 +136,11 @@ export type AreaPanelInput = {
   openIssues?: ReadonlyMap<string, number>;
   /** Counts of Home's filters; a missing one shows no count. */
   homeCounts?: Partial<{ today: number; assigned: number; created: number }>;
+  /**
+   * Home's "assigned to me" and "created by me" filters. Default true. An app whose Home cannot
+   * filter yet passes false: the panel then lists the two Home screens it has (Today, This week).
+   */
+  homeFilters?: boolean;
   /** The member's pins, shown under Home's filters. */
   pins?: readonly { id: string; label: string }[];
   /** Admin-only settings rows (members, integrations, usage) appear for admins on the web. */
@@ -191,27 +199,32 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
     case "home": {
       const counts = input.homeCounts ?? {};
       const withCount = (count: number | undefined) => (count === undefined ? {} : { count });
+      const filters = input.homeFilters !== false;
       sections.push({
         id: "my-work",
         label: copy.myWork,
         items: [
           link("today", copy.today, "today", { kind: "today" }, current, withCount(counts.today)),
-          link(
-            "assigned",
-            copy.assignedToMe,
-            "assigned",
-            { kind: "filter", filter: "assigned" },
-            current,
-            withCount(counts.assigned),
-          ),
-          link(
-            "created",
-            copy.createdByMe,
-            "created",
-            { kind: "filter", filter: "created" },
-            current,
-            withCount(counts.created),
-          ),
+          ...(filters
+            ? [
+                link(
+                  "assigned",
+                  copy.assignedToMe,
+                  "assigned",
+                  { kind: "filter", filter: "assigned" },
+                  current,
+                  withCount(counts.assigned),
+                ),
+                link(
+                  "created",
+                  copy.createdByMe,
+                  "created",
+                  { kind: "filter", filter: "created" },
+                  current,
+                  withCount(counts.created),
+                ),
+              ]
+            : [link("this-week", copy.thisWeek, "week", { kind: "this-week" }, current)]),
         ],
       });
       const pins = input.pins ?? [];
@@ -319,9 +332,9 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
       ];
       // The workspace settings pages exist on the web only; the desktop has its own device page.
       if (app === "web") {
-        workspace.push(link("general", copy.general, "general", { kind: "general" }, current));
         if (input.isAdmin === true) {
           workspace.push(
+            link("general", copy.general, "general", { kind: "general" }, current),
             link("members", copy.members, "members", { kind: "members" }, current),
             link(
               "integrations",
