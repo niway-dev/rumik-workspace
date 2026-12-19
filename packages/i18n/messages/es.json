@@ -118,6 +118,9 @@
     "project": "Proyecto",
     "projectValue": "Proyecto: {name}",
     "noProject": "Sin proyecto",
+    "sprint": "Sprint",
+    "noSprint": "Sin sprint",
+    "archivedSprint": "Sprint archivado",
     "actions": {
       "menu": "Acciones de la incidencia",
       "archive": "Archivar incidencia",
@@ -210,6 +213,7 @@
     "teams": "Equipos",
     "overview": "Resumen",
     "issues": "Incidencias",
+    "sprints": "Sprints",
     "docs": "Docs",
     "privateDrafts": "Borradores privados",
     "workspace": "Espacio de trabajo",
@@ -249,5 +253,39 @@
     "greetingEvening": "{hasName, select, yes {Buenas noches, {name}} other {Buenas noches}}",
     "summaryAssigned": "{count, plural, =0 {Ninguna incidencia asignada a ti} one {# incidencia asignada a ti} other {# incidencias asignadas a ti}}",
     "summaryLeases": "{count, plural, one {# arrendamiento de agente en curso} other {# arrendamientos de agente en curso}}"
+  },
+  "sprints": {
+    "title": "Sprints de {team}",
+    "zone": "Los sprints empiezan y terminan en {zone}.",
+    "loading": "Cargando sprints",
+    "newSprint": "Nuevo sprint",
+    "create": "Crear sprint",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "edit": "Editar",
+    "close": "Cerrar sprint",
+    "archive": "Archivar",
+    "archiveBlocked": "Saca sus incidencias antes de archivarlo",
+    "name": "Nombre (opcional)",
+    "namePlaceholder": "Estabilización",
+    "startsOn": "Empieza el",
+    "endsOn": "Termina el",
+    "open": "Abiertos",
+    "closed": "Cerrados",
+    "empty": "Aún no hay sprints.",
+    "readOnly": "Solo los líderes del equipo y los administradores gestionan los sprints.",
+    "states": {
+      "upcoming": "Próximo",
+      "active": "Activo",
+      "ended": "Terminado, se cierra pronto",
+      "closing": "Cerrando",
+      "closed": "Cerrado"
+    },
+    "issues": "{count, plural, one {# incidencia} other {# incidencias}}",
+    "closeTitle": "¿Cerrar {label}?",
+    "closeBodyNext": "Las incidencias que no estén hechas ni canceladas pasan a {next}. Las hechas y canceladas se quedan en {label}.",
+    "closeBodyNone": "Las incidencias que no estén hechas ni canceladas salen de {label} y quedan sin sprint, porque no hay un sprint posterior. Las hechas y canceladas se quedan en {label}.",
+    "closeConfirm": "Cerrar sprint",
+    "offline": "Los sprints se escriben en línea. Vuelve a conectarte para cambiarlos."
   }
 }

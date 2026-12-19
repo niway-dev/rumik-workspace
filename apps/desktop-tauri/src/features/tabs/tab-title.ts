@@ -71,6 +71,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   const teamName =
     typeof name === "string" && name !== "" ? name : typeof key === "string" ? key : "";
   if (teamName === "") return lost;
+  if (location.kind === "sprints") return shown(`${teamName} · Sprints`);
   if (location.peekIssueId === null) {
     const viewName = viewTitle(location.view, rows);
     return shown(viewName === null ? teamName : `${teamName} · ${viewName}`);

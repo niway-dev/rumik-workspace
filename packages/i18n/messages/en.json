@@ -118,6 +118,9 @@
     "project": "Project",
     "projectValue": "Project: {name}",
     "noProject": "No project",
+    "sprint": "Sprint",
+    "noSprint": "No sprint",
+    "archivedSprint": "Archived sprint",
     "actions": {
       "menu": "Issue actions",
       "archive": "Archive issue",
@@ -210,6 +213,7 @@
     "teams": "Teams",
     "overview": "Overview",
     "issues": "Issues",
+    "sprints": "Sprints",
     "docs": "Docs",
     "privateDrafts": "Private drafts",
     "workspace": "Workspace",
@@ -249,5 +253,39 @@
     "greetingEvening": "{hasName, select, yes {Good evening, {name}} other {Good evening}}",
     "summaryAssigned": "{count, plural, =0 {No issues assigned to you} one {# issue assigned to you} other {# issues assigned to you}}",
     "summaryLeases": "{count, plural, one {# agent lease running} other {# agent leases running}}"
+  },
+  "sprints": {
+    "title": "{team} sprints",
+    "zone": "Sprints start and end in {zone}.",
+    "loading": "Loading sprints",
+    "newSprint": "New sprint",
+    "create": "Create sprint",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "close": "Close sprint",
+    "archive": "Archive",
+    "archiveBlocked": "Move its issues out before archiving",
+    "name": "Name (optional)",
+    "namePlaceholder": "Hardening",
+    "startsOn": "Starts on",
+    "endsOn": "Ends on",
+    "open": "Open",
+    "closed": "Closed",
+    "empty": "No sprints yet.",
+    "readOnly": "Only team leads and admins manage sprints.",
+    "states": {
+      "upcoming": "Upcoming",
+      "active": "Active",
+      "ended": "Ended, closing soon",
+      "closing": "Closing",
+      "closed": "Closed"
+    },
+    "issues": "{count, plural, one {# issue} other {# issues}}",
+    "closeTitle": "Close {label}?",
+    "closeBodyNext": "Issues that are not done or canceled move to {next}. Done and canceled issues stay in {label}.",
+    "closeBodyNone": "Issues that are not done or canceled leave {label} and have no sprint, because no later sprint exists. Done and canceled issues stay in {label}.",
+    "closeConfirm": "Close sprint",
+    "offline": "Sprints are written online. Reconnect to change them."
   }
 }
