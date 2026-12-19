@@ -14,6 +14,8 @@ const styles = stylex.create({
     outlineWidth: "2px",
     userSelect: "none",
   },
+  // The whole card opens the issue, so all of it shows the hand, not only the title.
+  clickable: { cursor: "pointer" },
   lifted: { boxShadow: v5.shadow, transform: "scale(1.02)" },
   flash: { boxShadow: `0 0 0 2px ${v5Accent.acc}` },
   placeholder: {
@@ -91,11 +93,25 @@ export function BoardCard({
       aria-describedby={describedBy}
       tabIndex={roving ? 0 : -1}
       onPointerDown={onPointerDown}
+      onClick={(event) => {
+        // A click anywhere on the card opens it, as in Linear; a press that moved past the drag
+        // threshold is a drag, and the board swallows its click. The title button and any other
+        // control inside (a chip's link, the lease's Release) handle their own click.
+        if ((event.target as Element).closest("button, a, input, [role='menu']") !== null) return;
+        // The same rule as the title button: a draft with no key and nothing queued has no peek.
+        if (item.issueKey === null && !item.unsynced) return;
+        onOpen(event);
+      }}
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
       onFocus={onFocus}
       onBlur={onBlur}
-      {...stylex.props(styles.wrap, lifted && styles.lifted, flash && styles.flash)}
+      {...stylex.props(
+        styles.wrap,
+        item.issueKey !== null || item.unsynced ? styles.clickable : null,
+        lifted && styles.lifted,
+        flash && styles.flash,
+      )}
     >
       <CardFace item={item} selected={selected} onOpen={onOpen} onAuxClick={onAuxClick} />
     </div>

@@ -1011,6 +1011,7 @@ function TeamIssuesView({
           }
         />
         <IssuesScreenLayout.Content
+          onDismissPeek={() => setSearch({ peek: undefined })}
           peek={
             sheet.mounted && peekToShow !== null ? (
               <PeekDrawer
