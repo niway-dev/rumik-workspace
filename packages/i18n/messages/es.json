@@ -59,6 +59,36 @@
     "clear": "Desactivar",
     "saveFailed": "No se pudo guardar la configuración de la CLI de IA."
   },
+  "aiProviders": {
+    "title": "Proveedores de IA (tu propia clave)",
+    "description": "Usa las herramientas de IA de la nota con tu propia cuenta en un proveedor, o con Ollama en este equipo. La clave se guarda en el llavero del sistema y no se vuelve a mostrar.",
+    "empty": "Aún no hay proveedores. Agrega uno abajo.",
+    "addHeading": "Agregar un proveedor",
+    "kindLabel": "Proveedor",
+    "kind": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "gemini": "Google Gemini",
+      "ollama": "Ollama (este equipo)",
+      "openaiCompatible": "Servidor compatible con OpenAI"
+    },
+    "nameLabel": "Nombre",
+    "modelLabel": "Modelo",
+    "baseUrlLabel": "Dirección (opcional en Ollama; en el resto, solo https)",
+    "newKeyLabel": "Clave de API",
+    "keyHint": "El texto con el que ejecutes una petición se envía a la dirección del proveedor. Ollama en este equipo no sale de él. La clave no se vuelve a mostrar.",
+    "add": "Agregar proveedor",
+    "hostRemote": "envía el texto a {host}",
+    "hostLocal": "se queda en este equipo ({host})",
+    "keyStored": "Hay una clave guardada.",
+    "keyMissing": "Sin clave: este proveedor no se ofrece hasta que agregues una.",
+    "keyFor": "Clave de API de {name}",
+    "keyPlaceholder": "Pega una clave nueva",
+    "saveKey": "Guardar clave",
+    "clearKey": "Quitar clave",
+    "remove": "Quitar proveedor",
+    "saveFailed": "No se pudo guardar el proveedor."
+  },
   "mirror": {
     "title": "Espejo Markdown",
     "description": "Mantiene una carpeta de archivos .md al día con tus docs, para editarlos en cualquier editor. Un archivo que editas nunca se sobrescribe: se convierte en una edición de tu borrador privado y lo publicas desde ahí.",
@@ -492,6 +522,12 @@
     "handoffKeyHint": "La clave existe cuando creas el ticket. Pégala aquí (por ejemplo RMK-12).",
     "handoffKeyInvalid": "Usa una clave como RMK-12.",
     "handoffAudio": "Mencionar también el archivo de audio local:",
-    "handoffKeyPlaceholder": "la clave del ticket"
+    "handoffKeyPlaceholder": "la clave del ticket",
+    "runWith": "Ejecutar con",
+    "runWithCli": "CLI de IA en este equipo",
+    "privacyRemote": "El texto que elijas se envía por internet a {host}, con la clave de API que guardaste. No se aplica nada hasta que lo revises.",
+    "privacyLocal": "El texto que elijas va a {host}, en este equipo, y no sale de él. No se aplica nada hasta que lo revises.",
+    "liveHeading": "Respuesta hasta ahora (sin aplicar)",
+    "liveLabel": "Respuesta en curso"
   }
 }

@@ -59,6 +59,36 @@
     "clear": "Turn off",
     "saveFailed": "Could not save the AI CLI settings."
   },
+  "aiProviders": {
+    "title": "AI providers (your own key)",
+    "description": "Run the note AI tools with your own account at a provider, or with Ollama on this computer. The key is stored in your system keychain and is never shown again.",
+    "empty": "No provider yet. Add one below.",
+    "addHeading": "Add a provider",
+    "kindLabel": "Provider",
+    "kind": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "gemini": "Google Gemini",
+      "ollama": "Ollama (this computer)",
+      "openaiCompatible": "OpenAI-compatible server"
+    },
+    "nameLabel": "Name",
+    "modelLabel": "Model",
+    "baseUrlLabel": "Address (optional for Ollama, https only otherwise)",
+    "newKeyLabel": "API key",
+    "keyHint": "The text you run a request on is sent to the provider's address. Ollama on this computer never leaves it. The key is never shown again.",
+    "add": "Add provider",
+    "hostRemote": "sends text to {host}",
+    "hostLocal": "stays on this computer ({host})",
+    "keyStored": "A key is stored.",
+    "keyMissing": "No key stored: this provider is not offered until you add one.",
+    "keyFor": "API key for {name}",
+    "keyPlaceholder": "Paste a new key",
+    "saveKey": "Save key",
+    "clearKey": "Remove key",
+    "remove": "Remove provider",
+    "saveFailed": "Could not save the provider."
+  },
   "mirror": {
     "title": "Markdown mirror",
     "description": "Keeps a folder of .md files in step with your docs, for editing in any editor. A file you edit is never written over: it becomes an edit in your private draft, and you publish it from there.",
@@ -492,6 +522,12 @@
     "handoffKeyHint": "The key exists once you create the ticket. Paste it here (for example RMK-12).",
     "handoffKeyInvalid": "Use a key like RMK-12.",
     "handoffAudio": "Also mention the local audio file:",
-    "handoffKeyPlaceholder": "the ticket key"
+    "handoffKeyPlaceholder": "the ticket key",
+    "runWith": "Run with",
+    "runWithCli": "AI CLI on this computer",
+    "privacyRemote": "The text you pick is sent over the internet to {host}, with the API key you saved. Nothing is applied until you review it.",
+    "privacyLocal": "The text you pick goes to {host}, on this computer, and does not leave it. Nothing is applied until you review it.",
+    "liveHeading": "Answer so far (not applied)",
+    "liveLabel": "Streamed answer"
   }
 }
