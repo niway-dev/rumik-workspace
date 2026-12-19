@@ -141,11 +141,6 @@ impl ChildState {
     pub fn kills(&self) -> usize {
         self.kills.load(Ordering::SeqCst)
     }
-
-    /// How many times the service asked whether the child exited (a stop's grace wait polls).
-    pub fn polls(&self) -> usize {
-        self.polls.load(Ordering::SeqCst)
-    }
 }
 
 struct FakeChild {

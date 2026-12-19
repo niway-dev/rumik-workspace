@@ -107,7 +107,8 @@ fn read_wav(path: &PathBuf) -> Vec<f32> {
     assert_eq!((channels, bits), (1, 16), "mono 16-bit PCM only");
     let samples: Vec<f32> = data
         .expect("a data chunk")
-        .chunks_exact(2)
+        .chunks(2)
+        .filter(|b| b.len() == 2)
         .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
         .collect();
     if rate == 16_000 {
