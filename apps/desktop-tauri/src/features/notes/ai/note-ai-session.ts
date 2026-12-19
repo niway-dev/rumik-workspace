@@ -17,7 +17,17 @@ import {
 /** Leaves room under the 512 KiB prompt cap of the Rust core for the instructions around the note. */
 export const MAX_NOTE_PROMPT_BYTES = 400 * 1024;
 
-export type NoteAiRun = (prompt: string, task: "noteFormalize" | "askAi") => Promise<string>;
+/** What a streaming runner may use: cancel the request and report the text received so far. */
+export type NoteAiRunOptions = {
+  signal?: AbortSignal;
+  onDelta?: (accumulated: string) => void;
+};
+
+export type NoteAiRun = (
+  prompt: string,
+  task: "noteFormalize" | "askAi",
+  options?: NoteAiRunOptions,
+) => Promise<string>;
 
 export type NoteAiEditor = {
   getContent(): unknown;
@@ -73,6 +83,7 @@ export async function runNoteAiRequest(input: {
   run: NoteAiRun;
   codec: MarkdownCodec;
   signal?: AbortSignal;
+  onDelta?: (accumulated: string) => void;
 }): Promise<NoteAiResult> {
   const snapshot = noteBlocks(input.content);
   const targets = targetIndexes(snapshot, input.selected);
@@ -88,7 +99,11 @@ export async function runNoteAiRequest(input: {
       text: before,
       ...(input.question === undefined ? {} : { question: input.question }),
     },
-    (prompt) => input.run(prompt, input.task === "askAi" ? "askAi" : "noteFormalize"),
+    (prompt) =>
+      input.run(prompt, input.task === "askAi" ? "askAi" : "noteFormalize", {
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+        ...(input.onDelta === undefined ? {} : { onDelta: input.onDelta }),
+      }),
     input.codec,
     input.signal === undefined ? undefined : { signal: input.signal },
   );

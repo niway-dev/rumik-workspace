@@ -27,6 +27,7 @@
     "@rumik/sync-react": "workspace:*",
     "@rumik/web-ui": "workspace:*",
     "@stylexjs/stylex": "catalog:",
+    "@tanstack/ai": "1.15.0",
     "@tauri-apps/api": "2.12.0",
     "@tiptap/react": "catalog:",
     "better-auth": "catalog:",

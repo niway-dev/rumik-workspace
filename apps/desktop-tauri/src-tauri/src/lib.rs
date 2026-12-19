@@ -1,4 +1,5 @@
 mod ade;
+mod ai;
 mod auth_session;
 mod bindings;
 #[cfg(test)]
@@ -78,6 +79,19 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             app.manage(auth_session::AuthSessionStore::os_keyring());
             app.manage(ade::AdeStore::load(config_dir.join("ade.json")));
+            // Bring-your-own-key AI: the provider list holds no secret; each key is its own keychain
+            // item (a user-only file in debug builds, like the sessions above).
+            #[cfg(debug_assertions)]
+            let ai_keys = ai::store::AiKeyStore::dev_file(
+                app.path().app_data_dir()?.join("ai-keys.dev.json"),
+            );
+            #[cfg(not(debug_assertions))]
+            let ai_keys = ai::store::AiKeyStore::os_keyring();
+            app.manage(std::sync::Arc::new(ai::service::AiService::new(
+                ai::store::ProviderStore::load(config_dir.join("ai-providers.json")),
+                ai_keys,
+                std::sync::Arc::new(ai::transport::ReqwestTransport),
+            )));
             app.manage(mirror::MirrorStore::load(config_dir.join("mirror.json")));
 
             let store = settings::SettingsStore::load(config_dir.join("settings.json"));
