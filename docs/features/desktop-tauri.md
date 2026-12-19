@@ -91,7 +91,7 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 
 ## Sandboxed ADE (Layer 7.3)
 
-`src-tauri/src/ade.rs` runs the member's AI CLI to propose a merge for an offline doc conflict (`ade_get_config`, `ade_set_config`, `ade_run`; the feature is in [docs-bank](docs-bank.md)). The preset is `claude` only. The config (`preset`, `binaryPath`) is stored in `ade.json` beside the settings, not in `AppSettings`. `ade_run` spawns the binary with a fixed argv, no shell, the prompt on stdin, in an empty temp directory, in its own process group; it kills the group at 30 s or at 128 KiB of stdout and answers with the text or a short error. Settings has the card to set it (`AdeSettingsCard`).
+`src-tauri/src/ade.rs` runs the member's AI CLI to propose a merge for an offline doc conflict (`ade_get_config`, `ade_set_config`, `ade_run`; the feature is in [docs-bank](docs-bank.md)). The preset is `claude` only. The config (`preset`, `binaryPath`) is stored in `ade.json` beside the settings, not in `AppSettings`. `ade_run` spawns the binary with a fixed argv, no shell, the prompt on stdin, in an empty temp directory, in its own process group; it kills the group at its task's limit (30 s for a merge, 60 s for a note task, see `ade_run_task`) or at 256 KiB of stdout and answers with the text or a short error. Settings has the card to set it (`AdeSettingsCard`).
 
 ## Desktop `.md` mirror (Layer 7.6)
 
@@ -138,6 +138,16 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **Locale parity:** the Rust `Locale` enum must equal `SUPPORTED_LOCALES`; `src/api/types.ts` asserts it at compile time, so a new locale fails `check-types` until Rust has it.
 
 ## Decisions
+
+- **`ade_run_task` classifies the run, one sandbox for all.** A merge keeps 30 s, a note task (`noteFormalize`,
+  `askAi`) gets 60 s, and the stdout cap is 256 KiB for both; argv, cwd, stdin and the process group do not
+  change. The timeout error names the limit that was hit. _Rejected:_ a second command with its own
+  spawn path (the sandbox would drift). _Reopen when:_ a task needs tools or the network.
+- **`note_audio_path` is the one command that returns an audio path, and only for the handoff.** It resolves
+  one part's file through the same jail as `rumik-audio:` (no symlink, an unsafe profile key is an error, an
+  unknown or deleted id is `None`), so the member can paste "the recording is here" into their own agent.
+  The webview still has no fs permission and no audio crosses IPC. _Rejected:_ letting the webview build the
+  path. _Reopen when:_ the handoff stops naming local files.
 
 - **Quick Notes shortcuts live in `shortcuts.json`, not in `AppSettings`:** `AppSettings` stays `Copy` and
   is emitted whole on every change; a map of strings would drop `Copy` and re-emit shortcuts with the theme.
