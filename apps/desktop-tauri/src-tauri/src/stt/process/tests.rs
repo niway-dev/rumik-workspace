@@ -319,7 +319,8 @@ fn a_failed_record_write_does_not_fail_the_launch() {
     };
 
     let mut sidecar =
-        SidecarProcess::launch(&spawner, &inspector, &syncer, &spec(), 1, &path).unwrap();
+        SidecarProcess::launch_with(&spawner, &inspector, &syncer, &spec(), 1, &path, false)
+            .unwrap();
 
     assert!(sidecar.is_running());
     assert!(!path.exists());
@@ -333,18 +334,138 @@ fn an_unreadable_start_time_does_not_fail_the_launch_and_writes_no_record() {
     let spawner = FakeSpawner::default();
     let inspector = FakeInspector::default();
 
-    let mut sidecar = SidecarProcess::launch(
+    let mut sidecar = SidecarProcess::launch_with(
         &spawner,
         &inspector,
         &FakeSyncer::default(),
         &spec(),
         1,
         &path,
+        false,
     )
     .unwrap();
 
     assert!(sidecar.is_running());
     assert!(!path.exists());
+}
+
+/// The two ways a record can be missing after a spawn.
+enum RecordFailure {
+    UnreadableStartTime,
+    FailedWrite,
+}
+
+/// Launches with the given policy and one failure injected; returns the result, the spawner (for
+/// its kill count) and the record path.
+fn launch_failing(
+    require_record: bool,
+    failure: RecordFailure,
+    dir: &TempDir,
+) -> (SttResult<SidecarProcess>, FakeSpawner, PathBuf) {
+    let path = dir.join("stt-pid.json");
+    let spawner = FakeSpawner::default();
+    let (inspector, syncer) = match failure {
+        RecordFailure::UnreadableStartTime => (FakeInspector::default(), FakeSyncer::default()),
+        RecordFailure::FailedWrite => (
+            FakeInspector::with(FAKE_PID, true, Some(1), None),
+            FakeSyncer {
+                fail_file: true,
+                ..FakeSyncer::default()
+            },
+        ),
+    };
+    let result = SidecarProcess::launch_with(
+        &spawner,
+        &inspector,
+        &syncer,
+        &spec(),
+        1,
+        &path,
+        require_record,
+    );
+    (result, spawner, path)
+}
+
+#[test]
+fn a_required_record_that_cannot_be_written_kills_the_tree_and_fails_the_launch() {
+    for failure in [
+        RecordFailure::UnreadableStartTime,
+        RecordFailure::FailedWrite,
+    ] {
+        let dir = TempDir::new();
+        let (result, spawner, path) = launch_failing(true, failure, &dir);
+
+        match result {
+            Err(SttError::Sidecar(message)) => {
+                assert!(message.contains("pid record"), "{message}");
+            }
+            _ => panic!("expected a sidecar error"),
+        }
+        assert_eq!(spawner.state.kills.load(Ordering::SeqCst), 1);
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+fn a_required_record_removes_a_stale_record_of_the_same_pid_it_could_not_replace() {
+    let dir = TempDir::new();
+    let path = dir.join("stt-pid.json");
+    write_record(
+        &path,
+        &record(FAKE_PID, 5, "/old/binary"),
+        &FakeSyncer::default(),
+    )
+    .unwrap();
+
+    let result = SidecarProcess::launch_with(
+        &FakeSpawner::default(),
+        &FakeInspector::default(),
+        &FakeSyncer::default(),
+        &spec(),
+        1,
+        &path,
+        true,
+    );
+
+    assert!(result.is_err());
+    assert!(!path.exists());
+}
+
+#[test]
+fn an_optional_record_that_cannot_be_written_keeps_the_sidecar_running() {
+    for failure in [
+        RecordFailure::UnreadableStartTime,
+        RecordFailure::FailedWrite,
+    ] {
+        let dir = TempDir::new();
+        let (result, spawner, path) = launch_failing(false, failure, &dir);
+
+        let mut sidecar = result.unwrap();
+        assert!(sidecar.is_running());
+        assert_eq!(spawner.state.kills.load(Ordering::SeqCst), 0);
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+fn a_required_record_that_is_written_keeps_the_sidecar_running() {
+    let dir = TempDir::new();
+    let path = dir.join("stt-pid.json");
+    let spawner = FakeSpawner::default();
+    let mut sidecar = SidecarProcess::launch_with(
+        &spawner,
+        &FakeInspector::with(FAKE_PID, true, Some(9), None),
+        &FakeSyncer::default(),
+        &spec(),
+        1,
+        &path,
+        true,
+    )
+    .unwrap();
+
+    assert!(sidecar.is_running());
+    assert!(path.exists());
+    assert_eq!(spawner.state.kills.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -776,6 +897,39 @@ mod real_processes {
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(child.try_wait().unwrap(), None);
         child.kill_tree();
+    }
+
+    #[test]
+    fn a_failed_stderr_thread_kills_and_reaps_the_child_before_the_error() {
+        let dir = TempDir::new();
+        let pid_file = dir.join("child.pid");
+        let script = format!("echo $$ > '{}'; exec sleep 300", pid_file.display());
+        let pid = std::cell::Cell::new(0u32);
+
+        let result = spawn_with_drain(&sh_spec(&script), &|_stderr, _tail| {
+            // Hold the failure until the child has written its pid, so the test knows it.
+            wait_until("the child pid file", || {
+                fs::read_to_string(&pid_file).is_ok_and(|s| s.trim().parse::<u32>().is_ok())
+            });
+            pid.set(
+                fs::read_to_string(&pid_file)
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap(),
+            );
+            Err(io::Error::other("injected thread failure"))
+        });
+
+        assert!(matches!(result, Err(SttError::Io(_))));
+        let pid = pid.get();
+        assert_ne!(pid, 0);
+        // Reaped, not merely killed: the pid no longer exists, not even as a zombie.
+        // SAFETY: signal 0 only checks that the process exists.
+        let exists = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        let errno = io::Error::last_os_error().raw_os_error();
+        assert_eq!(exists, -1);
+        assert_eq!(errno, Some(libc::ESRCH));
     }
 
     fn sleep_spec() -> SpawnSpec {

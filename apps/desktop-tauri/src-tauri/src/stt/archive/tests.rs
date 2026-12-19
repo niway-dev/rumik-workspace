@@ -367,6 +367,55 @@ fn caps_the_entry_count() {
 }
 
 #[test]
+fn bounds_the_whole_decompressed_stream_including_metadata_records() {
+    let limits = Limits {
+        max_bytes: 10,
+        max_entries: 3,
+    };
+    // A GNU long-name record is read in full by `tar` before the extraction loop sees the entry,
+    // so only a bound on the stream itself can stop its payload.
+    let bound = limits.max_bytes + limits.max_entries as u64 * 2048 + 1024 * 1024;
+    let payload_len = (bound as usize) * 2;
+    let mut name = b"top/".to_vec();
+    name.resize(payload_len, b'a');
+
+    let scratch = Scratch::new();
+    let mut builder = Builder::new(Vec::new());
+    let long = header(
+        b"././@LongLink",
+        EntryType::GNULongName,
+        payload_len as u64,
+        0o644,
+        b"",
+    );
+    builder
+        .get_mut()
+        .write_all(long.as_bytes())
+        .expect("write long-name header");
+    builder.get_mut().write_all(&name).expect("write long name");
+    let padding = (512 - payload_len % 512) % 512;
+    builder
+        .get_mut()
+        .write_all(&vec![0u8; padding])
+        .expect("pad to a block");
+    add_file(&mut builder, "top/short", 0o644, b"x");
+
+    let result = extract_tar_with(finish(builder).as_slice(), &scratch.dest, PREFIX, &limits);
+    match result {
+        Err(SttError::ArchiveRejected { entry, reason }) => {
+            assert_eq!(entry, "<stream>");
+            assert!(reason.contains("limit"), "{reason}");
+        }
+        other => panic!("expected the stream bound to reject, got {other:?}"),
+    }
+    assert_eq!(
+        fs::read_dir(&scratch.dest).expect("dest exists").count(),
+        0,
+        "nothing is written"
+    );
+}
+
+#[test]
 fn a_truncated_entry_is_an_io_error() {
     let scratch = Scratch::new();
     let mut builder = Builder::new(Vec::new());

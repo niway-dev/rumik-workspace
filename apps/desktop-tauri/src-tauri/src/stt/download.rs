@@ -896,6 +896,7 @@ fn promote_dir_with(
             if let Err(restore) = rename(&old, final_dir) {
                 eprintln!("[stt] could not restore {}: {restore}", final_dir.display());
             }
+            sync_after_rollback(syncer, parent);
             return Err(e.into());
         }
     } else {
@@ -916,6 +917,7 @@ fn promote_dir_with(
                 final_dir.display()
             );
         }
+        sync_after_rollback(syncer, parent);
         return Err(e.into());
     }
     if final_exists {
@@ -924,6 +926,70 @@ fn promote_dir_with(
         }
     }
     Ok(())
+}
+
+/// Makes a rollback rename durable too. The error the caller returns is the one that caused the
+/// rollback, so a failure here is logged and nothing else.
+fn sync_after_rollback(syncer: &dyn Syncer, parent: &Path) {
+    if let Err(e) = syncer.sync_dir(parent) {
+        eprintln!(
+            "[stt] could not sync {} after a rollback: {e}",
+            parent.display()
+        );
+    }
+}
+
+/// What [`recover_interrupted_swap`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoverOutcome {
+    /// The directory was in a consistent state (a leftover `.old` may have been cleaned up).
+    NothingToDo,
+    /// The app died between the two renames of a swap; the previous install is back.
+    RestoredOld,
+}
+
+/// Repairs a swap that [`promote_dir`] did not finish because the app died.
+///
+/// - `<final>.old` exists and `<final>` does not: the app died after moving the install aside and
+///   before moving the new one in. `.old` is renamed back and the parent is fsynced.
+/// - both exist: the swap completed and only the cleanup was missed; `.old` is removed (best
+///   effort, a failure is logged).
+/// - otherwise nothing happens.
+///
+/// Only renames: cheap enough to run when the service is built. If the rename fails nothing
+/// changed and the error is returned.
+pub fn recover_interrupted_swap(
+    final_dir: &Path,
+    syncer: &dyn Syncer,
+) -> io::Result<RecoverOutcome> {
+    recover_interrupted_swap_with(final_dir, syncer, &|from, to| fs::rename(from, to))
+}
+
+/// [`recover_interrupted_swap`] with the rename injected, so tests can fail it.
+fn recover_interrupted_swap_with(
+    final_dir: &Path,
+    syncer: &dyn Syncer,
+    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<RecoverOutcome> {
+    let old = sibling_with_suffix(final_dir, ".old").map_err(|e| match e {
+        SttError::Io(e) => e,
+        other => io::Error::other(other.to_string()),
+    })?;
+    let exists = |path: &Path| fs::symlink_metadata(path).is_ok();
+    if !exists(&old) {
+        return Ok(RecoverOutcome::NothingToDo);
+    }
+    if exists(final_dir) {
+        if let Err(e) = remove_path(&old) {
+            eprintln!("[stt] could not remove {}: {e}", old.display());
+        }
+        return Ok(RecoverOutcome::NothingToDo);
+    }
+    rename(&old, final_dir)?;
+    if let Some(parent) = final_dir.parent() {
+        syncer.sync_dir(parent)?;
+    }
+    Ok(RecoverOutcome::RestoredOld)
 }
 
 /// `<path><suffix>` next to `path`.

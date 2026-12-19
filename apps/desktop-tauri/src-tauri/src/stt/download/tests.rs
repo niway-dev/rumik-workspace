@@ -965,6 +965,139 @@ fn an_interrupted_swap_is_recovered_before_the_next_promote() {
     assert_eq!(fs::read(final_dir.join("previous")).unwrap(), b"1");
 }
 
+/// The parent directory is the only directory the swap touches, so its name is what the fake
+/// syncer records.
+fn parent_name(scratch: &Scratch) -> String {
+    format!("dir:{}", scratch.0.file_name().unwrap().to_string_lossy())
+}
+
+#[test]
+fn a_failing_second_rename_syncs_the_parent_after_putting_the_old_dir_back() {
+    let scratch = Scratch::new();
+    let partial = scratch.0.join("m.partial");
+    let final_dir = scratch.0.join("m");
+    dir_with(&partial, "new", "1");
+    dir_with(&final_dir, "old", "0");
+    let rename = |from: &Path, to: &Path| {
+        if from == partial && to == final_dir {
+            Err(io::Error::other("injected second rename failure"))
+        } else {
+            fs::rename(from, to)
+        }
+    };
+    let syncer = FakeSyncer::default();
+    assert!(promote_dir_with(&partial, &final_dir, &syncer, &rename).is_err());
+    assert_eq!(fs::read(final_dir.join("old")).unwrap(), b"0");
+    assert_eq!(syncer.calls(), vec![parent_name(&scratch)]);
+}
+
+#[test]
+fn undoing_the_swap_after_a_failed_parent_sync_syncs_the_parent_again_and_ignores_its_failure() {
+    let scratch = Scratch::new();
+    let partial = scratch.0.join("m.partial");
+    let final_dir = scratch.0.join("m");
+    dir_with(&partial, "new", "1");
+    dir_with(&final_dir, "old", "0");
+    let syncer = FakeSyncer {
+        fail_dir: Some(scratch.0.clone()),
+        ..FakeSyncer::default()
+    };
+    let err = promote_dir(&partial, &final_dir, &syncer).unwrap_err();
+    assert!(
+        err.to_string().contains("injected sync_dir failure"),
+        "the first failure is the one reported: {err}"
+    );
+    assert_eq!(fs::read(final_dir.join("old")).unwrap(), b"0");
+    assert!(partial.join("new").exists());
+    assert_eq!(
+        syncer.calls(),
+        vec![parent_name(&scratch), parent_name(&scratch)],
+        "once for the swap, once after the rollback"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// recover_interrupted_swap
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn recovery_restores_the_old_dir_after_a_crash_between_the_two_renames() {
+    let scratch = Scratch::new();
+    let partial = scratch.0.join("m.partial");
+    let final_dir = scratch.0.join("m");
+    let old = scratch.0.join("m.old");
+    dir_with(&partial, "new", "2");
+    dir_with(&old, "previous", "1");
+    let syncer = FakeSyncer::default();
+
+    let outcome = recover_interrupted_swap(&final_dir, &syncer).expect("recover");
+
+    assert_eq!(outcome, RecoverOutcome::RestoredOld);
+    assert_eq!(fs::read(final_dir.join("previous")).unwrap(), b"1");
+    assert!(!old.exists());
+    assert!(
+        partial.join("new").exists(),
+        "staging is left for the retry"
+    );
+    assert_eq!(syncer.calls(), vec![parent_name(&scratch)]);
+}
+
+#[test]
+fn recovery_removes_a_leftover_old_dir_when_the_swap_completed() {
+    let scratch = Scratch::new();
+    let final_dir = scratch.0.join("m");
+    let old = scratch.0.join("m.old");
+    dir_with(&final_dir, "new", "2");
+    dir_with(&old, "previous", "1");
+
+    let outcome = recover_interrupted_swap(&final_dir, &FakeSyncer::default()).expect("recover");
+
+    assert_eq!(outcome, RecoverOutcome::NothingToDo);
+    assert_eq!(fs::read(final_dir.join("new")).unwrap(), b"2");
+    assert!(!old.exists());
+}
+
+#[test]
+fn recovery_does_nothing_on_a_clean_install() {
+    let scratch = Scratch::new();
+    let syncer = FakeSyncer::default();
+
+    let missing = scratch.0.join("missing");
+    assert_eq!(
+        recover_interrupted_swap(&missing, &syncer).expect("recover"),
+        RecoverOutcome::NothingToDo
+    );
+
+    let installed = scratch.0.join("m");
+    dir_with(&installed, "new", "2");
+    assert_eq!(
+        recover_interrupted_swap(&installed, &syncer).expect("recover"),
+        RecoverOutcome::NothingToDo
+    );
+    assert_eq!(fs::read(installed.join("new")).unwrap(), b"2");
+    assert!(syncer.calls().is_empty());
+}
+
+#[test]
+fn a_failing_restore_leaves_the_state_untouched_and_is_reported() {
+    let scratch = Scratch::new();
+    let partial = scratch.0.join("m.partial");
+    let final_dir = scratch.0.join("m");
+    let old = scratch.0.join("m.old");
+    dir_with(&partial, "new", "2");
+    dir_with(&old, "previous", "1");
+    let syncer = FakeSyncer::default();
+    let rename = |_: &Path, _: &Path| Err(io::Error::other("injected restore failure"));
+
+    let err = recover_interrupted_swap_with(&final_dir, &syncer, &rename).unwrap_err();
+
+    assert!(err.to_string().contains("injected restore failure"));
+    assert!(!final_dir.exists());
+    assert_eq!(fs::read(old.join("previous")).unwrap(), b"1");
+    assert!(partial.join("new").exists());
+    assert!(syncer.calls().is_empty());
+}
+
 // ---------------------------------------------------------------------------------------------
 // download_runtime
 // ---------------------------------------------------------------------------------------------

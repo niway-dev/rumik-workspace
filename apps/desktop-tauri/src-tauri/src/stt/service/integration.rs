@@ -1,6 +1,9 @@
 //! The one test that runs the real sidecar: `sherpa-onnx-offline-websocket-server` with a real
-//! model, spoken to over a real websocket. It is `#[ignore]`d and also skips itself unless all
-//! three environment variables are set, so CI never needs a runtime, a model or audio.
+//! model, spoken to over a real websocket. It is `#[ignore]`d, so CI never needs a runtime, a
+//! model or audio; when it is selected (`--ignored`) and any of the three environment variables is
+//! missing it panics naming them, because a skip that passes could hide a regression of the
+//! `ys_log_probs` field. `apps/desktop-tauri/scripts/verify-stt-real.sh` is the release check that
+//! downloads the pinned files and runs it.
 //!
 //! Run it from `apps/desktop-tauri/src-tauri`:
 //!
@@ -21,7 +24,7 @@
 //! see a number and would silently keep every hallucination.
 //!
 //! It links the runtime and model folders into a scratch app-data directory with symlinks, so it
-//! runs on unix only; elsewhere it prints a skip line.
+//! runs on unix only; elsewhere the ignored test prints a skip line (there is nothing to run).
 
 use std::path::Path;
 
@@ -159,24 +162,65 @@ impl HttpSource for NoNetwork {
     }
 }
 
+#[test]
+fn missing_real_sidecar_inputs_are_named_in_the_failure() {
+    let only_wav = |name: &str| (name == "RUMIK_STT_WAV").then(|| PathBuf::from("/a.wav"));
+    let message = real_inputs(&only_wav).unwrap_err();
+    assert!(message.contains("RUMIK_STT_RUNTIME_DIR"), "{message}");
+    assert!(message.contains("RUMIK_STT_MODEL_DIR"), "{message}");
+    assert!(!message.contains("RUMIK_STT_WAV is"), "{message}");
+    assert!(message.contains("verify-stt-real.sh"), "{message}");
+
+    let all = |name: &str| Some(PathBuf::from(format!("/{name}")));
+    let (runtime, model, wav) = real_inputs(&all).unwrap();
+    assert_eq!(runtime, PathBuf::from("/RUMIK_STT_RUNTIME_DIR"));
+    assert_eq!(model, PathBuf::from("/RUMIK_STT_MODEL_DIR"));
+    assert_eq!(wav, PathBuf::from("/RUMIK_STT_WAV"));
+}
+
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
+}
+
+/// The runtime folder, the model folder and the wav that `stt_real_sidecar` needs, or a message
+/// naming every missing variable. `lookup` reads one variable.
+fn real_inputs(
+    lookup: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    const NAMES: [&str; 3] = [
+        "RUMIK_STT_RUNTIME_DIR",
+        "RUMIK_STT_MODEL_DIR",
+        "RUMIK_STT_WAV",
+    ];
+    let found = NAMES.map(lookup);
+    let missing: Vec<&str> = NAMES
+        .iter()
+        .zip(&found)
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| *name)
+        .collect();
+    if let [Some(runtime), Some(model), Some(wav)] = found {
+        return Ok((runtime, model, wav));
+    }
+    Err(format!(
+        "stt_real_sidecar was selected but {} not set. It is the regression test for the \
+         `ys_log_probs` reply field, so it must not pass without running. Run \
+         apps/desktop-tauri/scripts/verify-stt-real.sh, which downloads the pinned runtime, the \
+         Parakeet files and a test wav and sets the three variables, or see the module doc.",
+        match missing.as_slice() {
+            [one] => format!("{one} is"),
+            many => format!("{} are", many.join(", ")),
+        }
+    ))
 }
 
 #[cfg(unix)]
 #[test]
 #[ignore = "needs a real runtime, model and wav: see the module doc"]
 fn stt_real_sidecar() {
-    let (Some(runtime_dir), Some(model_dir), Some(wav)) = (
-        env_path("RUMIK_STT_RUNTIME_DIR"),
-        env_path("RUMIK_STT_MODEL_DIR"),
-        env_path("RUMIK_STT_WAV"),
-    ) else {
-        println!(
-            "stt_real_sidecar skipped: set RUMIK_STT_RUNTIME_DIR, RUMIK_STT_MODEL_DIR and RUMIK_STT_WAV"
-        );
-        return;
-    };
+    // `#[ignore]` means someone selected this test on purpose: a missing input is a failure, never
+    // a quiet pass.
+    let (runtime_dir, model_dir, wav) = real_inputs(&env_path).unwrap_or_else(|m| panic!("{m}"));
     let samples = parse_wav(&fs::read(&wav).expect("read the wav file")).unwrap_or_else(|reason| {
         panic!("{} is not usable: {reason}", wav.display());
     });

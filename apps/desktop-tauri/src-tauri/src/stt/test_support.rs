@@ -607,11 +607,17 @@ impl Fixture {
 // The harness.
 // ---------------------------------------------------------------------------------------------
 
+pub type PrepareHook = Box<dyn FnOnce(&SttPaths, &Fixture)>;
+
 pub type DropHook = Box<dyn Fn(&super::wire::GateOutcome) + Send + Sync>;
 
 pub struct Options {
     pub runtime: bool,
     pub drop_hook: Option<DropHook>,
+    /// Runs before the service is built, to leave a state on disk for its constructor to find.
+    pub prepare: Option<PrepareHook>,
+    /// Replaces the syncer that never fails.
+    pub syncer: Option<Arc<dyn Syncer>>,
 }
 
 impl Default for Options {
@@ -619,6 +625,8 @@ impl Default for Options {
         Self {
             runtime: true,
             drop_hook: None,
+            prepare: None,
+            syncer: None,
         }
     }
 }
@@ -665,6 +673,9 @@ impl Harness {
         let dir = TempDir::new();
         let paths = SttPaths::new(dir.path().join("data"));
         let fixture = Fixture::new();
+        if let Some(prepare) = options.prepare {
+            prepare(&paths, &fixture);
+        }
         let spawner = Arc::new(FakeSpawner::default());
         let inspector = Arc::new(FakeInspector::new());
         let script = Arc::new(LinkScript::default());
@@ -681,7 +692,7 @@ impl Harness {
             }),
             source: source.clone(),
             disk: Arc::new(FakeDisk),
-            syncer: Arc::new(FakeSyncer),
+            syncer: options.syncer.unwrap_or_else(|| Arc::new(FakeSyncer)),
             clock: clock.clone(),
             killer,
         };

@@ -13,6 +13,8 @@
 //! - **Any address but `127.0.0.1`.** [`WsConnector`] builds its address from `Ipv4Addr::LOCALHOST`
 //!   and a port, never from a hostname, so name resolution can not send audio anywhere else. Port 0
 //!   is refused: it means "any port" to `bind`, and to `connect` it would hide a lost port number.
+//!   This constrains the client only: the upstream sherpa-onnx server listens on every IPv4 interface and
+//!   has no bind option (see docs/features/desktop-tauri.md, "open risk").
 //! - **A wait without a limit.** Connecting, the handshake, sending and reading each carry a timeout;
 //!   a stuck sidecar becomes an error the service can recover from instead of a frozen recording.
 //! - **Reusing a link after a failure.** A timeout can leave half a message on the wire, so a link

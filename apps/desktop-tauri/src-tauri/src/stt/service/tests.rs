@@ -5,8 +5,8 @@ use serde_json::json;
 use super::*;
 use crate::stt::process::{read_record, PidRecord};
 use crate::stt::test_support::{
-    wait_for, FakeProc, Harness, Options, Step, FIRST_PID, MODEL_ID, READY_REPLY, START_TICKS,
-    WHISPER_ID,
+    wait_for, FakeProc, Fixture, Harness, Options, Step, FIRST_PID, MODEL_ID, READY_REPLY,
+    START_TICKS, WHISPER_ID,
 };
 
 fn speech(text: &str, log_probs: Option<&[f64]>) -> String {
@@ -67,6 +67,100 @@ fn building_the_service_and_asking_for_its_status_touches_nothing() {
     assert!(!model.installed);
     assert!(model.supported);
     assert_eq!(model.bytes, 6100.0);
+}
+
+/// `<dir>.old`, the name a swap moves the previous install to.
+fn old_of(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().expect("dir name").to_os_string();
+    name.push(".old");
+    dir.with_file_name(name)
+}
+
+/// Leaves the runtime and the model as a crash between the two renames of a swap leaves them:
+/// the installs sit at `<dir>.old` and the final directories are absent.
+fn interrupted_swap(paths: &SttPaths, fixture: &Fixture) {
+    let runtime = paths.runtime_dir(fixture.runtime.version);
+    let binary = fixture.runtime.binary_path(&runtime);
+    fs::create_dir_all(binary.parent().unwrap()).unwrap();
+    fs::write(&binary, b"#!/bin/true\n").unwrap();
+    fs::rename(&runtime, old_of(&runtime)).unwrap();
+
+    let model = paths.model_dir(MODEL_ID).unwrap();
+    fs::create_dir_all(&model).unwrap();
+    for (name, data) in &fixture.contents {
+        fs::write(model.join(name), data).unwrap();
+    }
+    fs::rename(&model, old_of(&model)).unwrap();
+}
+
+#[test]
+fn building_the_service_restores_an_install_left_aside_by_an_interrupted_swap() {
+    let harness = Harness::with(Options {
+        prepare: Some(Box::new(interrupted_swap)),
+        ..Options::default()
+    });
+    let model = harness.paths.model_dir(MODEL_ID).unwrap();
+    assert!(model.is_dir());
+    assert!(!old_of(&model).exists());
+    assert!(harness.runtime_dir().is_dir());
+    assert!(!old_of(&harness.runtime_dir()).exists());
+
+    let status = harness.service.status();
+    assert!(status.runtime_installed);
+    assert!(status.models[0].installed);
+    assert_eq!(status.engine, EngineState::Stopped);
+    assert_eq!(status.catalog_problems, vec!["problem entry: bad"]);
+}
+
+/// A syncer whose directory sync always fails, so a restore reports instead of finishing.
+struct BrokenDirSync;
+
+impl Syncer for BrokenDirSync {
+    fn sync_file(&self, _path: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn sync_dir(&self, _path: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("injected sync failure"))
+    }
+}
+
+#[test]
+fn a_failed_restore_becomes_a_status_problem_and_never_fails_the_constructor() {
+    let harness = Harness::with(Options {
+        prepare: Some(Box::new(interrupted_swap)),
+        syncer: Some(Arc::new(BrokenDirSync)),
+        ..Options::default()
+    });
+    let problems = harness.service.status().catalog_problems;
+    assert_eq!(problems[0], "problem entry: bad");
+    assert_eq!(problems.len(), 3, "the model and the runtime: {problems:?}");
+    assert!(
+        problems[1..]
+            .iter()
+            .all(|p| p.contains("injected sync failure")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn an_install_restores_an_interrupted_swap_before_any_download() {
+    let harness = Harness::installed();
+    let model = harness.paths.model_dir(MODEL_ID).unwrap();
+    let runtime = harness.runtime_dir();
+    fs::rename(&model, old_of(&model)).unwrap();
+    fs::rename(&runtime, old_of(&runtime)).unwrap();
+
+    harness.service.run_install(
+        &harness.fixture.entry,
+        &harness.fixture.runtime,
+        &CancelToken::new(),
+    );
+
+    assert_eq!(harness.source.opens(), 0, "nothing was downloaded");
+    assert!(model.is_dir() && !old_of(&model).exists());
+    assert!(runtime.is_dir() && !old_of(&runtime).exists());
+    assert_eq!(harness.service.status().install, None);
 }
 
 #[test]
@@ -744,6 +838,34 @@ fn the_idle_shutdown_never_fires_while_a_decode_is_in_flight() {
     assert_eq!(engine_of(&harness), EngineState::Ready);
     harness.clock.advance(Duration::from_secs(10 * 60));
     harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+}
+
+#[test]
+fn a_decode_invalidated_by_stop_returns_a_stable_error_not_the_transcript() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (proceed_tx, proceed_rx) = mpsc::channel();
+    harness.script.push(Step::Block {
+        started: started_tx,
+        proceed: proceed_rx,
+        reply: speech("words from a stopped recognizer", None),
+    });
+
+    let service = Arc::clone(&harness.service);
+    let decoder = std::thread::spawn(move || service.transcribe(MODEL_ID, &samples()));
+    started_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the decode started");
+
+    harness.service.stop();
+    proceed_tx.send(()).unwrap();
+
+    assert_eq!(
+        decoder.join().unwrap().unwrap_err(),
+        "the speech recognizer was stopped"
+    );
     assert_eq!(engine_of(&harness), EngineState::Stopped);
 }
 

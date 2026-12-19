@@ -16,6 +16,8 @@
 //!     as long as the child handle (a pool thread that retires would otherwise kill a healthy
 //!     sidecar).
 //!   - macOS has no equivalent, so the next start of Rumik reaps the orphan ([`reap_orphan`]).
+//!     That makes the pid record the only cleanup there, so on macOS a sidecar whose record
+//!     cannot be written is killed and the start fails ([`RECORD_REQUIRED`]).
 //!
 //! What it refuses, and why:
 //!
@@ -29,6 +31,8 @@
 //!   record is left as it was. A corrupt or missing record reads as "no record", never an error.
 //! - **An unjobbed sidecar on Windows.** If the Job Object cannot be created or the child cannot
 //!   be assigned to it, the child is killed and the start fails.
+//! - **A leaked child.** If the stderr thread cannot start after the child was spawned, the
+//!   whole tree is killed and reaped before the error returns.
 //! - **A blocked child.** stderr is drained by a thread into a bounded tail (8 KiB), so a chatty
 //!   sidecar never stalls on a full pipe; stdin and stdout are closed (the protocol is websocket).
 //!
@@ -54,6 +58,10 @@ mod windows;
 
 /// How much of the sidecar's stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
+
+/// macOS has neither `PR_SET_PDEATHSIG` nor a Job Object, so the pid record is the only way the
+/// next run can find a sidecar that outlived Rumik: there a sidecar without a record must not run.
+const RECORD_REQUIRED: bool = cfg!(target_os = "macos");
 
 /// Everything needed to start the sidecar.
 #[derive(Debug, Clone)]
@@ -88,35 +96,56 @@ pub struct SystemSpawner;
 
 impl Spawner for SystemSpawner {
     fn spawn(&self, spec: &SpawnSpec) -> SttResult<Box<dyn Child>> {
-        let mut command = Command::new(&spec.binary);
-        command
-            .args(&spec.args)
-            .current_dir(&spec.cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        for (key, value) in &spec.env {
-            command.env(key, value);
-        }
-        let (mut child, guard) = spawn_platform(command).map_err(|e| {
-            SttError::Sidecar(format!("could not start {}: {e}", spec.binary.display()))
-        })?;
-
-        let tail = Arc::new(Mutex::new(Vec::new()));
-        if let Some(stderr) = child.stderr.take() {
-            let tail = Arc::clone(&tail);
-            std::thread::Builder::new()
-                .name("stt-sidecar-stderr".into())
-                .spawn(move || drain_into_tail(stderr, &tail))
-                .map_err(SttError::Io)?;
-        }
-        Ok(Box::new(SystemChild {
-            child,
-            tail,
-            exit_code: None,
-            guard,
-        }))
+        spawn_with_drain(spec, &start_stderr_drain)
     }
+}
+
+/// The captured stderr of a sidecar, as the drain thread fills it.
+type StderrTail = Arc<Mutex<Vec<u8>>>;
+
+/// Starts the thread that drains `stderr` into `tail`.
+type StartDrain<'a> = &'a dyn Fn(std::process::ChildStderr, StderrTail) -> io::Result<()>;
+
+fn start_stderr_drain(stderr: std::process::ChildStderr, tail: StderrTail) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("stt-sidecar-stderr".into())
+        .spawn(move || drain_into_tail(stderr, &tail))
+        .map(|_| ())
+}
+
+/// Spawns the child and starts its stderr drain with `start_drain`. When the drain cannot start,
+/// the child is already running: kill its whole tree and reap it before returning the error,
+/// because dropping a bare `std::process::Child` does neither.
+fn spawn_with_drain(spec: &SpawnSpec, start_drain: StartDrain<'_>) -> SttResult<Box<dyn Child>> {
+    let mut command = Command::new(&spec.binary);
+    command
+        .args(&spec.args)
+        .current_dir(&spec.cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    for (key, value) in &spec.env {
+        command.env(key, value);
+    }
+    let (mut child, guard) = spawn_platform(command).map_err(|e| {
+        SttError::Sidecar(format!("could not start {}: {e}", spec.binary.display()))
+    })?;
+
+    let tail = Arc::new(Mutex::new(Vec::new()));
+    let stderr = child.stderr.take();
+    let mut child = SystemChild {
+        child,
+        tail: Arc::clone(&tail),
+        exit_code: None,
+        guard,
+    };
+    if let Some(stderr) = stderr {
+        if let Err(error) = start_drain(stderr, tail) {
+            child.kill_tree();
+            return Err(SttError::Io(error));
+        }
+    }
+    Ok(Box::new(child))
 }
 
 /// Reads until EOF, keeping only the last [`STDERR_TAIL_BYTES`].
@@ -594,8 +623,8 @@ pub struct SidecarProcess {
 }
 
 impl SidecarProcess {
-    /// Spawns the sidecar and records it. A failed spawn leaves no record; a failed record write
-    /// is logged and does not fail the start (the child is still grouped or jobbed).
+    /// Spawns the sidecar and records it, with [`RECORD_REQUIRED`] for the platform. A failed
+    /// spawn leaves no record.
     pub fn launch(
         spawner: &dyn Spawner,
         inspector: &dyn ProcessInspector,
@@ -604,27 +633,64 @@ impl SidecarProcess {
         port: u16,
         record_path: &Path,
     ) -> SttResult<Self> {
+        Self::launch_with(
+            spawner,
+            inspector,
+            syncer,
+            spec,
+            port,
+            record_path,
+            RECORD_REQUIRED,
+        )
+    }
+
+    /// [`Self::launch`] with an explicit policy. When `require_record` is false, a start time
+    /// that cannot be read or a record that cannot be written is logged and the child keeps
+    /// running (it is still grouped or jobbed). When it is true that child could be orphaned with
+    /// nothing to find it, so the tree is killed, no record is left and the start fails.
+    pub fn launch_with(
+        spawner: &dyn Spawner,
+        inspector: &dyn ProcessInspector,
+        syncer: &dyn Syncer,
+        spec: &SpawnSpec,
+        port: u16,
+        record_path: &Path,
+        require_record: bool,
+    ) -> SttResult<Self> {
         let child = spawner.spawn(spec)?;
         let pid = child.id();
-        let process = Self {
+        let mut process = Self {
             child,
             port,
             pid,
             record_path: record_path.to_path_buf(),
             stopped: false,
         };
-        match inspector.start_ticks(pid) {
+        let problem = match inspector.start_ticks(pid) {
             Some(started_at_ticks) => {
                 let record = PidRecord {
                     pid,
                     started_at_ticks,
                     binary_path: spec.binary.to_string_lossy().into_owned(),
                 };
-                if let Err(error) = write_record(record_path, &record, syncer) {
-                    eprintln!("stt: could not write the pid record: {error}");
-                }
+                write_record(record_path, &record, syncer)
+                    .err()
+                    .map(|error| format!("could not write the pid record: {error}"))
             }
-            None => eprintln!("stt: could not read the start time of pid {pid}; no pid record"),
+            None => Some(format!(
+                "could not read the start time of pid {pid}; no pid record"
+            )),
+        };
+        if let Some(problem) = problem {
+            if !require_record {
+                eprintln!("stt: {problem}");
+                return Ok(process);
+            }
+            // Kills the tree, then removes a record of this pid (a stale one included).
+            process.stop();
+            return Err(SttError::Sidecar(format!(
+                "the speech recognizer was not started because the pid record is required on this platform and {problem}"
+            )));
         }
         Ok(process)
     }

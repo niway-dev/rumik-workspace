@@ -11,15 +11,19 @@
 //! - a symlink, hardlink, device, fifo, sparse file or any other type that is not a plain file or
 //!   directory (links are how an archive plants a path that a later entry writes through);
 //! - a write through a symlink that already sits in the destination;
-//! - more entries or more uncompressed bytes than [`Limits`] allows (a decompression bomb).
+//! - more entries or more uncompressed bytes than [`Limits`] allows (a decompression bomb), where
+//!   the byte ceiling also bounds the whole decompressed stream, because `tar` reads GNU
+//!   long-name and PAX records in full before this loop sees the entry they belong to.
 //!
 //! It stops at the first rejected entry and leaves what it already wrote inside `dest`. The
 //! caller extracts into a fresh `<x>.extracting` directory and promotes it only on success, so a
 //! half-written tree is deleted, never used. Nothing is ever written outside `dest`.
 
+use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 
 use bzip2::read::BzDecoder;
 use tar::{Archive, EntryType};
@@ -87,6 +91,66 @@ pub fn extract_tar<R: Read>(
 }
 
 pub fn extract_tar_with<R: Read>(
+    reader: R,
+    dest: &Path,
+    strip_prefix: &str,
+    limits: &Limits,
+) -> SttResult<ExtractReport> {
+    let tripped = Rc::new(Cell::new(false));
+    let reader = LimitedReader::new(reader, stream_bound(limits), Rc::clone(&tripped));
+    match extract_entries(reader, dest, strip_prefix, limits) {
+        Err(SttError::Io(_)) if tripped.get() => Err(rejected(
+            "<stream>",
+            "decompressed stream size limit exceeded",
+        )),
+        other => other,
+    }
+}
+
+/// Room for the entries' data, a 2 KiB header-and-padding allowance per entry and 1 MiB for
+/// extended-header records.
+fn stream_bound(limits: &Limits) -> u64 {
+    limits
+        .max_bytes
+        .saturating_add((limits.max_entries as u64).saturating_mul(2048))
+        .saturating_add(1024 * 1024)
+}
+
+/// Fails with an I/O error once more than `remaining` bytes were read, and records that it did.
+struct LimitedReader<R> {
+    inner: R,
+    remaining: u64,
+    tripped: Rc<Cell<bool>>,
+}
+
+impl<R> LimitedReader<R> {
+    fn new(inner: R, bound: u64, tripped: Rc<Cell<bool>>) -> Self {
+        Self {
+            inner,
+            remaining: bound,
+            tripped,
+        }
+    }
+}
+
+impl<R: Read> Read for LimitedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        // Ask for one byte past the allowance so exceeding it is seen, not silently truncated.
+        let want = (buf.len() as u64).min(self.remaining.saturating_add(1)) as usize;
+        let read = self.inner.read(&mut buf[..want])?;
+        if read as u64 > self.remaining {
+            self.tripped.set(true);
+            return Err(io::Error::other("decompressed stream size limit exceeded"));
+        }
+        self.remaining -= read as u64;
+        Ok(read)
+    }
+}
+
+fn extract_entries<R: Read>(
     reader: R,
     dest: &Path,
     strip_prefix: &str,

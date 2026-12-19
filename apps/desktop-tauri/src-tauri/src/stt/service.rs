@@ -50,8 +50,8 @@ use specta::Type;
 
 use super::catalog::{Catalog, ModelEntry};
 use super::download::{
-    download_model, download_runtime, CancelToken, Deps, DiskSpace, FsSyncer, HttpBody, HttpSource,
-    Progress, ReqwestSource, Syncer, SystemDisk,
+    download_model, download_runtime, recover_interrupted_swap, CancelToken, Deps, DiskSpace,
+    FsSyncer, HttpBody, HttpSource, Progress, ReqwestSource, Syncer, SystemDisk,
 };
 use super::engine::{
     self, find_free_port, LinkConnector, SidecarLink, SttEngine, WsConnector, DEFAULT_THREADS,
@@ -283,16 +283,53 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Finishes or undoes a directory swap that the app died in the middle of, for every catalog
+/// model and the runtime. Cheap renames only. A failure is returned as a problem line, never
+/// raised: a broken restore must not stop the app from starting.
+fn recover_interrupted_installs(
+    paths: &SttPaths,
+    catalog: &Catalog,
+    runtime: Option<&RuntimeSpec>,
+    syncer: &dyn Syncer,
+) -> Vec<String> {
+    let mut dirs: Vec<(String, PathBuf)> = Vec::new();
+    for entry in catalog.models() {
+        match paths.model_dir(&entry.id) {
+            Ok(dir) => dirs.push((format!("model {}", entry.id), dir)),
+            Err(error) => eprintln!("[stt] no directory for model {:?}: {error}", entry.id),
+        }
+    }
+    if let Some(spec) = runtime {
+        dirs.push(("runtime".to_string(), paths.runtime_dir(spec.version)));
+    }
+    let mut problems = Vec::new();
+    for (what, dir) in dirs {
+        if let Err(error) = recover_interrupted_swap(&dir, syncer) {
+            problems.push(format!(
+                "could not restore the {what} after an interrupted update ({}): {error}",
+                dir.display()
+            ));
+        }
+    }
+    problems
+}
+
 impl SttService {
     /// Builds the service. Reads nothing from the network and starts nothing.
     pub fn new(
         paths: SttPaths,
         catalog: Catalog,
-        problems: Vec<String>,
+        mut problems: Vec<String>,
         runtime: Option<RuntimeSpec>,
         services: Services,
         config: ServiceConfig,
     ) -> Self {
+        problems.extend(recover_interrupted_installs(
+            &paths,
+            &catalog,
+            runtime.as_ref(),
+            &*services.syncer,
+        ));
         let now = services.clock.now();
         Self {
             paths,
@@ -669,6 +706,15 @@ impl SttService {
             }
         };
 
+        for problem in recover_interrupted_installs(
+            &self.paths,
+            &self.catalog,
+            Some(spec),
+            &*self.services.syncer,
+        ) {
+            eprintln!("[stt] {problem}");
+        }
+
         let runtime_dir = self.paths.runtime_dir(spec.version);
         if !spec.binary_path(&runtime_dir).is_file() {
             let work_dir = self.paths.root.join("runtimes").join("downloads");
@@ -905,10 +951,13 @@ impl SttService {
             core.last_used = self.services.clock.now();
             match result {
                 Ok(reply) => {
-                    if core.generation == generation {
-                        if let Some(running) = core.running.as_mut() {
-                            running.link = Some(link);
-                        }
+                    if core.generation != generation {
+                        // `stop()` or a model switch ran during the decode; the link was not
+                        // restored, and the reply belongs to a recognizer that no longer runs.
+                        return Err("the speech recognizer was stopped".to_string());
+                    }
+                    if let Some(running) = core.running.as_mut() {
+                        running.link = Some(link);
                     }
                     reply
                 }
