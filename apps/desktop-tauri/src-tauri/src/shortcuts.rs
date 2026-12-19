@@ -111,12 +111,16 @@ impl Bindings {
         }
     }
 
-    /// The per-OS defaults: `Cmd+Ctrl+N` / `Cmd+Ctrl+D` on macOS, `Ctrl+Alt+N` / `Ctrl+Alt+D`
-    /// elsewhere. Open Notes has none: it is reachable from the sidebar and the deep link.
+    /// The per-OS defaults, at most three keys each and clear of OS chords: `Cmd+Ctrl+N` /
+    /// `Ctrl+Alt+D` (Ctrl+Option+D) on macOS, where `Cmd+Ctrl+D` is Look Up in Dictionary and
+    /// `Cmd+Option+D` hides the Dock; `Ctrl+Alt+N` / `Alt+Shift+D` elsewhere, where `Ctrl+Alt+D` is
+    /// Show Desktop on KDE, Xfce and Cinnamon and `Ctrl+N` is the in-app New Issue key. Open Notes
+    /// has none: it is reachable from the sidebar and the deep link. A saved `shortcuts.json` keeps
+    /// its own values; only a missing field, a new install and Reset use these.
     pub fn defaults(platform: Platform) -> Self {
         let (new_note, toggle_record) = match platform {
-            Platform::Mac => ("Cmd+Ctrl+N", "Cmd+Ctrl+D"),
-            Platform::Other => ("Ctrl+Alt+N", "Ctrl+Alt+D"),
+            Platform::Mac => ("Cmd+Ctrl+N", "Ctrl+Alt+D"),
+            Platform::Other => ("Ctrl+Alt+N", "Alt+Shift+D"),
         };
         Self {
             new_note: Some(new_note.to_string()),
