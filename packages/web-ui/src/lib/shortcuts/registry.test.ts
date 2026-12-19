@@ -23,6 +23,7 @@ describe("the shortcut table", () => {
       "go-home",
       "go-issues",
       "go-docs",
+      "go-notes",
       "go-settings",
       "tab-new",
       "tab-reopen",
@@ -127,6 +128,26 @@ describe("conflicts", () => {
     expect(() => assertNoConflicts([chord("a"), chord("a")])).toThrow(/twice/);
   });
 
+  it("keeps a bare key off the first key of every real chord, on each app and system", () => {
+    const first = new Set<string>();
+    for (const definition of SHORTCUTS as readonly ShortcutDefinition[]) {
+      for (const row of definition.rows) {
+        if (row.binding.type === "sequence") first.add(row.binding.keys[0]!.toLowerCase());
+      }
+    }
+    expect([...first]).toEqual(["g"]);
+    for (const app of ["web", "desktop"] as const) {
+      for (const os of ["mac", "other"] as const) {
+        const bare = (SHORTCUTS as readonly ShortcutDefinition[])
+          .flatMap((definition) => rowsFor(definition, app, os))
+          .flatMap((row) => (row.binding.type === "key" ? [row.binding] : []))
+          .filter((binding) => !binding.mod && !binding.ctrl && !binding.alt)
+          .map((binding) => binding.key.toLowerCase());
+        expect(bare).not.toContain("g");
+      }
+    }
+  });
+
   it("finds a bare key that is also the first key of a chord", () => {
     const table: ShortcutDefinition[] = [
       entry("bare-g", "g"),
@@ -212,7 +233,7 @@ describe("the command menu's list", () => {
     });
   });
 
-  it("is the list the desktop showed before the registry", () => {
+  it("is the list the desktop showed before the registry, plus the area chords", () => {
     for (const [os, mod] of [
       ["mac", "⌘"],
       ["other", "Ctrl"],
@@ -221,6 +242,11 @@ describe("the command menu's list", () => {
         { label: "Command menu", keys: [mod, "K"] },
         { label: "New issue", keys: [mod, "N"] },
         { label: "New issue (outside fields; on docs: New doc)", keys: ["C"] },
+        { label: "Go to Home", keys: ["G", "H"] },
+        { label: "Go to Issues", keys: ["G", "I"] },
+        { label: "Go to Docs", keys: ["G", "D"] },
+        { label: "Go to Notes", keys: ["G", "N"] },
+        { label: "Go to Settings", keys: ["G", "S"] },
         { label: "New tab", keys: [mod, "T"] },
         { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
         { label: "Close the tab", keys: [mod, "W"] },

@@ -400,3 +400,68 @@ describe("clearTabsForProfile", () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 });
+
+describe("an envelope the previous build saved (version 2) loads unchanged", () => {
+  // Written by the build before the navigation rail: every kind it knew, a pinned tab, a per-tab
+  // history with a back entry, and a closed-tab stack. Frozen on purpose: never regenerate it from
+  // `sample()`, or the test would follow the code instead of guarding the saved data.
+  const FIXTURE = {
+    v: 2,
+    tabs: [
+      {
+        id: "pin",
+        pinned: true,
+        history: [
+          { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: null, view: "mine" },
+          { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: "i9" },
+        ],
+        historyIndex: 1,
+      },
+      {
+        id: "work",
+        pinned: false,
+        history: [
+          { kind: "home" },
+          { kind: "my-day", view: "today" },
+          { kind: "docs", docId: "d1", tab: "editor", teamId: "t1" },
+          { kind: "notes", noteId: "n1" },
+          { kind: "sprints", teamId: "t1" },
+          { kind: "team", teamId: "t1" },
+          { kind: "workspace" },
+          { kind: "settings" },
+        ],
+        historyIndex: 3,
+      },
+    ],
+    activeTabId: "work",
+    closedStack: [
+      {
+        history: [{ kind: "docs", docId: null, tab: "table" }],
+        historyIndex: 0,
+        pinned: false,
+        closedAt: 1_700_000_000_000,
+      },
+    ],
+  };
+
+  it("keeps the tabs, the pin, each history, the active tab and the closed stack", () => {
+    localStorage.setItem(KEY, JSON.stringify(FIXTURE));
+    const { v: _version, ...expected } = FIXTURE;
+    expect(loadTabs(PROFILE, () => "seed")).toEqual(expected);
+  });
+
+  it("saves and restores a calendar tab beside them", () => {
+    localStorage.setItem(KEY, JSON.stringify(FIXTURE));
+    const loaded = loadTabs(PROFILE, () => "seed");
+    const next = tabsReducer(loaded, {
+      type: "go",
+      location: { kind: "calendar" },
+      id: "cal",
+    } as never);
+    expect(saveTabs(PROFILE, next)).toBe(true);
+    const restored = loadTabs(PROFILE, () => "seed");
+    expect(restored).toEqual(next);
+    const active = restored.tabs.find((tab) => tab.id === restored.activeTabId)!;
+    expect(active.history[active.historyIndex]).toEqual({ kind: "calendar" });
+  });
+});

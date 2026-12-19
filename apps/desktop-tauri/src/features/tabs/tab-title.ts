@@ -48,6 +48,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   const shown = (title: string): TabTitle => ({ title, lost: false });
   if (location.kind === "settings") return shown("Settings");
   if (location.kind === "home") return shown("Home");
+  if (location.kind === "calendar") return shown("Calendar");
   if (location.kind === "workspace") return shown("Workspace");
   if (location.kind === "team") {
     // The roster and the team rows are in `ws`, so an overview needs no warm team scope: only a
