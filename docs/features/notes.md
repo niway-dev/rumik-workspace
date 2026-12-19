@@ -22,8 +22,8 @@ teammate, admin or agent can see it. On Desktop a member lists, searches, create
 notes, offline included; a note created or edited offline merges into the server copy on reconnect
 without losing text. Three global shortcuts (new Quick Note, toggle dictation, open Notes) work from
 any app and are customized in Settings; the Quick Note entry creates a note and puts the cursor in
-it. The Quick/Meeting mode, audio, dictation and AI formalization are
-later layers of the same stack (spec `docs/specs/2026-12-19-quick-notes-local-stt-formalization-design.md`).
+it. Dictation, local audio, meeting mode (microphone plus system audio, labelled `Me` and `Them`) and
+AI tools on a note (with a CLI or a bring-your-own-key provider) are described below.
 The web app has the data layer but no Notes screen.
 
 ## How it works
@@ -92,7 +92,7 @@ Opt-in and off by default: Settings turns Dictation on, installs the model (abou
 - **Size.** From 85% of the 512 KiB cap the note shows a notice; before the cap the controller creates `<title> (part N)`, links the two notes with plain `Continued in:` / `Continued from:` lines and keeps listening, so nothing spoken is dropped. A single segment larger than the cap is split into paragraphs of at most 16 KiB.
 - **Where text lands.** The note being dictated registers a sink with the controller; with no sink (the note is not on screen) text is buffered in memory and the note is opened 3 s after stopping so it lands. Quitting during a session cancels it: text not yet written is lost (known limit). Signing out or switching server stops the session within a bounded wait, cancels what is left and opens the notes that still hold buffered text, but the buffer is dropped with the controller, so text that no editor has taken by then is lost too (known limit).
 - **Audio.** With "Save audio on this device" on, each session writes Ogg Opus parts under `note-audio/<profile>/<noteId>/` and the note shows a player per part (`rumik-audio:` ranges), a waveform and Delete audio (text stays). Parts expire after 30 days, 90 days or never (Settings); a global indicator says "Saving audio" while one is written. Nothing is uploaded or synced.
-- **Limits.** Dictation needs the Layer 3 model and the Parakeet runtime for the OS (Linux x64, macOS and Windows x64 per the compiled manifest); the sidecar listens on every network interface while it runs (open risk, see [desktop-tauri](desktop-tauri.md#dictation-and-local-audio-layer-4)). Meeting mode (system audio) is Layer 7.
+- **Limits.** Dictation needs the Layer 3 model and the Parakeet runtime for the OS (Linux x64, macOS and Windows x64 per the compiled manifest); the sidecar listens on every network interface while it runs (open risk, see [desktop-tauri](desktop-tauri.md#dictation-and-local-audio-layer-4)). Meeting mode (system audio) is the next section.
 
 ## AI tools on a note (Layer 5)
 
@@ -117,6 +117,17 @@ The AI tools panel has a **Run with** selector: the AI CLI of Layer 5 (default) 
 - **Provider rules (Rust, `src-tauri/src/ai/`).** `https` is required, except Ollama on loopback (`localhost`, `127.0.0.1`, `::1`); no redirect is followed (it would carry the key elsewhere); a key is deleted when a provider's kind or address changes, so re-pointing a provider cannot make the core send a stored key to another server. Limits: 512 KiB prompt, 256 KiB answer, 4 requests in flight; remote 120 s overall and 30 s idle, local 300 s and 120 s. Neither the errors nor the streamed answer shown to the member contain the key (a key echoed by a proxy, split across deltas or longer than the error clip is replaced by `[key]`), and a provider change cannot race a request into sending a key to the wrong address.
 - **Opt-in as always.** Nothing is configured by default, so no note text leaves the device until the member adds a provider, picks it and presses a button. Dictation and audio saving stay off by default; the sherpa-onnx listener caveat from Layer 3 is unchanged and still open.
 - **Limits.** Not run against a real provider or a real OS keychain in CI (fake transport and a dev-file key backend, in debug builds only); macOS and Windows keychains are not verified; the pasted key crosses the webview once, on its way in. No provider catalog or token accounting; one answer per request.
+
+## Meeting mode (Layer 7)
+
+Opt-in twice and off by default: Settings > Dictation holds a **Meeting mode** switch that needs dictation on and shows a participant consent notice first (_Tell everyone in the meeting that you are transcribing it_). Accepting writes the consent and turns the mode on; **Withdraw consent** turns it off and ends a running meeting. With the mode on, a note shows **Start meeting**: the microphone is `Me`, the sound this computer plays is `Them`, and each phrase lands in the note as `Me: ...` or `Them: ...` (the labels are note text, not translated). **Stop meeting** drains the last phrases like dictation does.
+
+- **Consent is checked in Rust, not only in the UI.** `meeting_start` refuses while consent or the mode is missing, and checks again under the state lock, so a revoke that races a start cannot slip through. Revoking either ends a running meeting but never a plain dictation.
+- **Stereo audio.** With "Save audio on this device" on, a meeting writes one stereo Ogg Opus part per session: `Me` on the left, `Them` on the right (catalog `channel_mode` `stereo`, 48 kbps), the two sides paired by capture time (500 ms of skew is tolerated; a late side gets leading silence, a stalled one is padded, so a silent system side never shortens or stalls the file). The recording indicator and the player work as for dictation.
+- **One session, two captures.** The microphone starts first, then the system audio; if the second fails the first is closed and the error is shown. If the system capture dies mid-meeting the whole meeting ends as an error rather than silently becoming a one-sided note. A note never mixes a dictation and a meeting (`start` on the other mode is refused).
+- **Where system audio comes from.** Linux: the default sink's monitor through cpal's PulseAudio host (works over PipeWire's pulse server). macOS 14.6 or later: Core Audio loopback of the default output; older macOS shows why the button is missing. Windows: WASAPI loopback of the default output. `meeting_support` reports which, and the UI shows the reason instead of a button that would fail.
+- **Spike report (Linux, run here).** cpal's ALSA host lists no monitor sources on PipeWire, so it cannot capture system audio; the PulseAudio host lists `<default sink>.monitor` as an input device and delivered frames in a real capture on this machine (the `#[ignore]`d test `real_system_audio_capture_delivers_frames`, run with `cargo test --lib real_system_audio -- --ignored`). The `pipewire` feature was not used because it needs libpipewire development files at build time. The macOS and Windows paths come from reading cpal's backends and were **not run**.
+- **Limits.** Without headphones the microphone also hears the speakers, so `Them` is repeated as `Me` (Settings says to use headphones). Not run on macOS or Windows (permission prompt, `NSAudioCaptureUsageDescription`, entitlements) or on a PipeWire distribution other than this one. The player has no per-channel solo or mute, and phrases carry no timestamps. The sherpa-onnx listener caveat from Layer 3 still applies to meeting audio, so this stays opt-in and consent-gated.
 
 ## Local speech recognition (engine only)
 
@@ -158,6 +169,13 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   selection.** Only the scratchpad exists in Layer 1. _Rejected:_ one note per click. _Reopen when:_
   notes routinely pass 512 KiB before rollover.
 
+- **Meeting mode is its own opt-in with its own consent, and the Rust core enforces it.** A UI-only gate
+  could be skipped by any caller of the command, and capturing other people's voices needs the member to
+  have said they will tell them. _Rejected:_ reusing the dictation switch as consent. _Reopen when:_ a
+  per-meeting prompt is wanted instead of one standing consent.
+- **A meeting is one session with two captures, and losing the system side ends it.** A half-captured
+  meeting would look complete while missing everyone else. _Rejected:_ carrying on with the microphone
+  alone. _Reopen when:_ the UI can show a per-side "lost" state without the note looking whole.
 - **Note AI is propose, compare, apply; the model never writes.** The answer is a Zod shape plus an
   editor-dialect Markdown parse, shown beside the old text, and applied by a button; Apply refuses when
   the covered blocks changed. _Rejected:_ applying on arrival with undo only (a dictated sentence typed
