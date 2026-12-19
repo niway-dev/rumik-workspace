@@ -63,9 +63,8 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
   useEffect(() => {
     if (recording === null) return;
     const action = recording;
-    // The tab shortcuts stand down while a combination is being chosen.
+    // See "Shortcuts and the Quick Note entry" in `docs/features/notes.md`.
     setCapturingShortcut(true);
-    // A registered combination would fire its action instead of reaching this listener.
     void api.pause().catch(() => {});
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -79,8 +78,15 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
       setRecording(null);
       void run(() => api.set(action, accelerator));
     };
+    // Hiding the window to the tray or switching away ends the recording, so the shortcuts are
+    // registered again while the app keeps running without a visible window.
+    const cancel = () => setRecording(null);
     window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("pagehide", cancel);
     return () => {
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("pagehide", cancel);
       setCapturingShortcut(false);
       void api
         .resume()

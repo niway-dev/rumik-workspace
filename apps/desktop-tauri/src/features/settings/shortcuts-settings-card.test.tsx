@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ShortcutAction, ShortcutEntry, ShortcutsReport } from "@/bindings";
@@ -81,6 +81,20 @@ describe("ShortcutsSettingsCard", () => {
     await user.keyboard("{Escape}");
     expect(isCapturingShortcut()).toBe(false);
     expect(fake.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the recording and registers the shortcuts again when the window loses focus", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const fake = api(report());
+    renderWithProviders(<ShortcutsSettingsCard api={fake} />);
+    await user.click(await screen.findByRole("button", { name: "Change: New Quick Note" }));
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(isCapturingShortcut()).toBe(false);
+    expect(fake.resume).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Press the new keys, or Esc to cancel")).not.toBeInTheDocument();
   });
 
   it("shows a cleared shortcut as not set once", async () => {

@@ -135,8 +135,7 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
   useEffect(() => {
     // True when a shell took the press: it has tab state to act on and no dialog is open.
     const closeFromMenu = () => {
-      // Cmd+W reaches the webview as this native menu event, not as a keydown: while Settings
-      // records a shortcut the press is taken and does nothing.
+      // Taken and ignored while Settings records a shortcut (`docs/features/notes.md`).
       if (isCapturingShortcut()) return true;
       if (latest.current.tabs.state === null || isModalOpen(document)) return false;
       closeActiveTab(latest.current);

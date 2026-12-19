@@ -70,7 +70,11 @@ The web app has the data layer but no Notes screen.
   listener starting counts as the same delivery (Rust parks a link and then emits it), so a second
   press that fast on a cold start is dropped; later ones act. While Settings records a combination
   the core unregisters every shortcut (`shortcuts_pause`) and registers them again after
-  (`shortcuts_resume`), so pressing a bound combination cannot fire its action.
+  (`shortcuts_resume`), so pressing a bound combination cannot fire its action. Recording ends
+  when the window loses focus or hides to the tray, and `shortcuts_get` ends a pause nobody resumed
+  (a reload mid-recording), so a bound shortcut is never left dead. The tab and chrome shortcuts
+  stand down while recording, and so does the macOS native-menu Cmd+W (`CloseTabRequested`, which
+  is not a keydown): the press is taken and does nothing.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
   a new note until the dictation layer lands.
