@@ -160,10 +160,8 @@ impl LinkConnector for WsConnector {
         let stream = TcpStream::connect_timeout(&addr, timeout)
             .map_err(|e| SttError::Sidecar(format!("cannot reach the sidecar on {addr}: {e}")))?;
         // The handshake runs on a blocking stream, so its reads and writes need limits too.
-        // What the TCP connect used is not given to the handshake again. This bounds each socket
-        // read and write, not the handshake as a whole: a peer that answers in small pieces could
-        // stretch it. The peer is our own sidecar on loopback, so a hard bound is not worth a
-        // deadline-tracking stream wrapper.
+        // Bounds each socket read and write, not the handshake as a whole; see
+        // docs/features/desktop-tauri.md, "The sidecar handshake is bounded per socket read".
         let left = timeout
             .saturating_sub(started.elapsed())
             .max(Duration::from_millis(1));
