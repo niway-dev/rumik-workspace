@@ -11,6 +11,9 @@ export default defineConfig({
     repositories: "src/repositories/index.ts",
     // Branch names and pull request issue references, consumed as `@rumik/domain/git`.
     git: "src/git/index.ts",
+    // Getting started checklist items, roles and the progress merge, consumed as
+    // `@rumik/domain/onboarding`.
+    onboarding: "src/onboarding/index.ts",
     // Scope primitives (logical ids, scope keys, actors, operation envelope),
     // consumed as `@rumik/domain/scope`.
     scope: "src/scope/index.ts",

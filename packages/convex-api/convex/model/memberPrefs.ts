@@ -1,3 +1,9 @@
+import {
+  applyGettingStartedPatch,
+  gettingStartedPatchSchema,
+  readGettingStarted,
+  type GettingStartedPatch,
+} from "@rumik/domain/onboarding";
 import { scopeKey } from "@rumik/domain/scope";
 import {
   defaultViewRefSchema,
@@ -25,6 +31,8 @@ export type MemberPrefsPatch = {
   pins?: unknown[];
   /** Team id to view ref, merged by key; `null` removes a key. */
   defaultViewsByTeam?: Record<string, unknown>;
+  /** Getting started progress: `done` and `skipped` add to the stored lists, the rest overwrite. */
+  gettingStarted?: unknown;
   /**
    * The branch-copy migration sends its old per-device value with this: the toggle is written only
    * while no value is stored, so a device that has not caught up cannot overwrite another's choice.
@@ -50,6 +58,16 @@ function parsePins(raw: unknown[]): PinRef[] {
     pins.push(parsed.data);
   }
   return pins;
+}
+
+function parseGettingStarted(raw: unknown): GettingStartedPatch {
+  const parsed = gettingStartedPatchSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw appError("VALIDATION", "Getting started progress is not valid", {
+      field: "gettingStarted",
+    });
+  }
+  return parsed.data;
 }
 
 function mergeDefaults(
@@ -133,6 +151,8 @@ export async function updateMemberPrefs(
     });
   }
   const pins = input.pins === undefined ? undefined : parsePins(input.pins);
+  const gettingStarted =
+    input.gettingStarted === undefined ? undefined : parseGettingStarted(input.gettingStarted);
 
   const row: Prefs | null = await ctx.db
     .query("memberPrefs")
@@ -161,6 +181,9 @@ export async function updateMemberPrefs(
       ...(typeof input.weekStartsOn === "number" ? { weekStartsOn: input.weekStartsOn } : {}),
       pins: pins ?? [],
       defaultViewsByTeam: defaults,
+      ...(gettingStarted === undefined
+        ? {}
+        : { gettingStarted: applyGettingStartedPatch(null, gettingStarted, now) }),
     };
     await ctx.db.insert("memberPrefs", created);
     await ctx.sys.appendOperation({
@@ -207,6 +230,22 @@ export async function updateMemberPrefs(
     if (!same(merged, row.defaultViewsByTeam)) {
       set.defaultViewsByTeam = merged;
       patch.defaultViewsByTeam = merged;
+    }
+  }
+  if (gettingStarted !== undefined) {
+    const merged = applyGettingStartedPatch(
+      readGettingStarted(row.gettingStarted),
+      gettingStarted,
+      now,
+    );
+    // Key order is not part of the value: compare sorted entries, so a no-op writes nothing.
+    const sorted = (value: unknown) =>
+      value === undefined
+        ? undefined
+        : Object.entries(value as object).sort(([a], [b]) => (a < b ? -1 : 1));
+    if (!same(sorted(merged), sorted(row.gettingStarted))) {
+      set.gettingStarted = merged;
+      patch.gettingStarted = merged;
     }
   }
   if (Object.keys(patch).length === 0) return null;
