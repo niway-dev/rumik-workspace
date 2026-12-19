@@ -27,6 +27,7 @@ import {
 import { DocsPanel } from "@/components/docs/docs-panel";
 import { GettingStartedSidebarChip } from "@/components/home/getting-started";
 import { AccountMenu } from "@/components/nav/account-menu";
+import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
 import { SyncFooter } from "@/components/sync/sync-footer";
@@ -62,10 +63,19 @@ const PANEL_ACTIVE = { exact: true, includeSearch: true, includeHash: true } as 
  * right area with their search values untouched. Teams live inside the Issues panel; the docs
  * explorer is the Docs panel.
  */
-export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, children }: Props) {
+export function WorkspaceShell(props: Props) {
+  // The provider sits above the body: the rail's New button reads the registry (`useOpenNewIssue`).
+  return (
+    <CommandRegistryProvider>
+      <ShellBody {...props} />
+    </CommandRegistryProvider>
+  );
+}
+
+function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Props) {
   const router = useRouter();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const search = useSearch({ strict: false }) as { view?: string };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const { signOutLocal } = useSyncEngine();
@@ -109,7 +119,7 @@ export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, chil
   );
 
   const area: AreaId = areaOfWebPath(pathname) ?? "home";
-  const current = panelTargetOfPath(pathname, base, memberTeams, search);
+  const current = panelTargetOfPath(pathname, base, memberTeams, { ...search, hash });
   const docsLocation = docsLocationOf(pathname, slug);
   const teamKeyOnScreen = memberTeams.find(
     (team) => current !== null && "teamId" in current && current.teamId === team.id,
@@ -219,7 +229,7 @@ export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, chil
           render: (
             <Link
               activeOptions={PANEL_ACTIVE}
-              to="/w/$slug/team/$teamKey"
+              to="/w/$slug/team/$teamKey/settings"
               params={{ slug, teamKey: teamKeyOf(target.teamId) }}
             />
           ),
@@ -350,7 +360,7 @@ export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, chil
   );
 
   return (
-    <CommandRegistryProvider>
+    <>
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         rail={{
@@ -376,6 +386,7 @@ export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, chil
           header: switcher,
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
+              <PrivateDraftEntry slug={slug} liveTeams={teams} />
               <GettingStartedSidebarChip slug={slug} />
               <SyncFooter />
             </div>
@@ -399,6 +410,6 @@ export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, chil
         open={menuOpen}
         onOpenChange={setMenuOpen}
       />
-    </CommandRegistryProvider>
+    </>
   );
 }

@@ -17,7 +17,7 @@ export function panelTargetOfPath(
   pathname: string,
   base: string,
   teams: readonly TeamRef[],
-  search: { view?: string | undefined },
+  search: { view?: string | undefined; hash?: string | undefined },
 ): PanelTarget | null {
   if (pathname === base || pathname === `${base}/`) return { kind: "home" };
   const fixed: Record<string, PanelTarget> = {
@@ -33,6 +33,8 @@ export function panelTargetOfPath(
     [`${base}/settings/integrations`]: { kind: "integrations" },
     [`${base}/settings/usage`]: { kind: "usage" },
   };
+  // Workspace and Teams are one page; the Teams row is its `#teams` anchor.
+  if (pathname === `${base}/workspace` && search.hash === "teams") return { kind: "teams" };
   const exact = fixed[pathname];
   if (exact !== undefined) return exact;
   const match = /^(.*)\/team\/([^/]+)(?:\/(issues|docs|sprints|settings)(\/.*)?)?\/?$/.exec(
@@ -43,8 +45,10 @@ export function panelTargetOfPath(
   if (teamId === undefined) return null;
   switch (match[3]) {
     case undefined:
+      // The overview is in the Issues area (AC22): the team's Issues row stands for it.
+      return { kind: "team-issues", teamId };
     case "settings":
-      // The overview and the team's settings are pages of the Settings area's team list.
+      // The team's settings are a page of the Settings area's team list.
       return { kind: "team", teamId };
     case "issues":
       // `?view=` picks a preset or a saved view; the default (and "all-issues") is the Issues row.

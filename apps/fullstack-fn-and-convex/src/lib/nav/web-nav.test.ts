@@ -17,6 +17,10 @@ describe("panelTargetOfPath", () => {
     expect(target("/w/acme/this-week")).toEqual({ kind: "this-week" });
     expect(target("/w/acme/docs")).toEqual({ kind: "workspace-docs" });
     expect(target("/w/acme/workspace")).toEqual({ kind: "workspace" });
+    // Workspace and Teams are one page: the Teams row is its `#teams` anchor.
+    expect(panelTargetOfPath("/w/acme/workspace", "/w/acme", teams, { hash: "teams" })).toEqual({
+      kind: "teams",
+    });
     expect(target("/w/acme/teams")).toEqual({ kind: "teams" });
     expect(target("/w/acme/preferences")).toEqual({ kind: "settings" });
     expect(target("/w/acme/settings/agents")).toEqual({ kind: "agents" });
@@ -27,7 +31,8 @@ describe("panelTargetOfPath", () => {
   });
 
   it("maps a team's routes to that team", () => {
-    expect(target("/w/acme/team/ENG")).toEqual({ kind: "team", teamId: "t1" });
+    // The overview is in the Issues area (AC22): the team's Issues row stands for it.
+    expect(target("/w/acme/team/ENG")).toEqual({ kind: "team-issues", teamId: "t1" });
     expect(target("/w/acme/team/DES/issues")).toEqual({ kind: "team-issues", teamId: "t2" });
     expect(target("/w/acme/team/ENG/sprints")).toEqual({ kind: "team-sprints", teamId: "t1" });
     expect(target("/w/acme/team/ENG/docs")).toEqual({ kind: "team-docs", teamId: "t1" });

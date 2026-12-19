@@ -40,14 +40,20 @@ vi.mock("@/components/docs/docs-panel", () => ({
     <div>Docs explorer {teamKey ?? "workspace"}</div>
   ),
 }));
-const openNewIssue = vi.fn();
-vi.mock("@/components/command-menu/workspace-commands", () => ({
-  useOpenNewIssue: () => openNewIssue,
+vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/command-menu/workspace-commands")>()),
   WorkspaceCommandMenu: ({ open }: { open: boolean }) =>
     open ? <div>Command menu open</div> : null,
 }));
 
+import { useCommandHandler } from "@rumik/web-ui";
 import { WorkspaceShell } from "../workspace-shell";
+
+const newIssueHandler = vi.fn();
+function IssuesScreen() {
+  useCommandHandler("new-issue", newIssueHandler);
+  return <p>Issues screen</p>;
+}
 
 const issuesSearch = (search: Record<string, unknown>) => ({
   layout: search.layout === "list" || search.layout === "calendar" ? search.layout : "board",
@@ -96,12 +102,17 @@ async function mount(initial: string, { isAdmin = false } = {}) {
       getParentRoute: () => root,
       path: "/w/$slug/team/$teamKey/issues",
       validateSearch: issuesSearch,
-      component: page("Issues screen"),
+      component: IssuesScreen,
     }),
     createRoute({
       getParentRoute: () => root,
       path: "/w/$slug/team/$teamKey/sprints",
       component: page("Sprints screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/settings",
+      component: page("Team settings screen"),
     }),
     createRoute({
       getParentRoute: () => root,
@@ -290,6 +301,33 @@ describe("the Settings panel", () => {
     expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
   });
 
+  it("opens a team's settings from its row, staying in Settings, and marks Teams apart from Workspace", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/workspace", { isAdmin: true });
+    const panel = await screen.findByRole("complementary", { name: "Settings" });
+    await user.click(within(panel).getByRole("link", { name: "Core" }));
+    await screen.findByText("Team settings screen");
+    expect(selectedArea()).toEqual(["Settings"]);
+    expect(
+      within(await screen.findByRole("complementary", { name: "Settings" }))
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent),
+    ).toEqual(["Core"]);
+
+    await act(() => router.navigate({ to: "/w/acme/workspace" as never, hash: "teams" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Settings" }))
+          .getAllByRole("link")
+          .filter((link) => link.getAttribute("aria-current") === "page")
+          // The workspace name above the rows also points at this page.
+          .map((link) => link.textContent)
+          .filter((label) => label !== "Acme"),
+      ).toEqual(["Teams"]),
+    );
+  });
+
   it("shows a member no admin page", async () => {
     await mount("/w/acme/workspace");
     const panel = await screen.findByRole("complementary", { name: "Settings" });
@@ -353,13 +391,26 @@ describe("the area chords (AC10, AC11)", () => {
 });
 
 describe("the rail's New, Search and account", () => {
-  it("opens the command menu from Search and starts an issue from New", async () => {
+  it("opens the command menu from Search", async () => {
     const user = userEvent.setup();
     await mount("/w/acme");
     await user.click(within(rail()).getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Command menu open")).toBeInTheDocument();
+  });
+
+  it("starts an issue from New: on Issues the screen's composer opens, elsewhere it goes there first", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/team/CORE/issues");
+    await screen.findByText("Issues screen");
     await user.click(within(rail()).getByRole("button", { name: "New" }));
-    expect(openNewIssue).toHaveBeenCalledTimes(1);
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+
+    await act(() => router.navigate({ to: "/w/acme/today" as never }));
+    await screen.findByText("Today screen");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await screen.findByText("Issues screen");
+    // The request waits for the composer's screen to mount, then fires.
+    await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the workspace switcher in the panel and the sync state in its foot", async () => {
