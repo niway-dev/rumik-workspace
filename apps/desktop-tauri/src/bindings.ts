@@ -128,6 +128,19 @@ export const commands = {
 	shortcutsPause: () => __TAURI_INVOKE<void>("shortcuts_pause"),
 	/**  Registers the combinations again once recording ends. */
 	shortcutsResume: () => __TAURI_INVOKE<ShortcutsReport>("shortcuts_resume"),
+	/**  What is installed, what the engine is doing and how far an install got. */
+	sttStatus: () => __TAURI_INVOKE<SttStatus>("stt_status"),
+	/**
+	 *  Downloads the runtime (when missing) and the model on a worker thread. Opt-in: nothing else
+	 *  in the app downloads speech-to-text files.
+	 */
+	sttInstall: (modelId: string) => __TAURI_INVOKE<null>("stt_install", { modelId }),
+	/**  Stops a running install at its next chunk. */
+	sttCancelInstall: () => __TAURI_INVOKE<void>("stt_cancel_install"),
+	/**  Starts the sidecar and returns once it can decode. */
+	sttStart: (modelId: string) => __TAURI_INVOKE<null>("stt_start", { modelId }),
+	/**  Stops the sidecar (killing its process tree) and clears a failure. */
+	sttStop: () => __TAURI_INVOKE<null>("stt_stop"),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -229,6 +242,32 @@ export type DroppedFile = {
 	text: string,
 };
 
+/**  What the engine is doing right now. */
+export type EngineState = 
+/**  This platform has no runtime, or no catalog model has an engine. */
+{ state: "unsupported" } | 
+/**  The runtime or every runnable model is missing. */
+{ state: "notInstalled" } | 
+/**  Installed and not running (never started, stopped, or shut down after being idle). */
+{ state: "stopped" } | { state: "starting" } | 
+/**  The process is alive and answered a decode. */
+{ state: "ready" } | { state: "failed"; message: string };
+
+export type InstallPhase = "runtime" | "model";
+
+/**
+ *  The latest (or last) install. While it runs `error` is `None` and `cancelled` is false; a
+ *  finished install that succeeded leaves no status at all (the model reads `installed`).
+ */
+export type InstallStatus = {
+	phase: InstallPhase,
+	file: string,
+	doneBytes: number | null,
+	totalBytes: number | null,
+	error: string | null,
+	cancelled: boolean,
+};
+
 /**  One atomic write. Every list may be absent in TypeScript, so each defaults to empty. */
 export type LocalBatchDto = {
 	upserts?: LocalRowDto[],
@@ -291,6 +330,20 @@ export type MirrorProfileDto = {
 	deploymentUrl: string,
 	userId: string,
 	workspaceId: string,
+};
+
+/**  One catalog model as the Settings screen shows it. */
+export type ModelStatus = {
+	id: string,
+	displayName: string,
+	license: string,
+	languages: string[],
+	/**  Size of all its files, in bytes. */
+	bytes: number | null,
+	/**  Every file is on disk with the catalog size (no hashing on a status call). */
+	installed: boolean,
+	/**  The app has an engine for this model's adapter; when false it can be listed, never run. */
+	supported: boolean,
 };
 
 /**
@@ -433,6 +486,15 @@ export type ShortcutsReport = {
 export type SkippedFile = {
 	path: string,
 	reason: string,
+};
+
+export type SttStatus = {
+	supported: boolean,
+	runtimeInstalled: boolean,
+	models: ModelStatus[],
+	engine: EngineState,
+	install: InstallStatus | null,
+	catalogProblems: string[],
 };
 
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */
