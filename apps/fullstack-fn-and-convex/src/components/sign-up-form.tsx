@@ -11,6 +11,7 @@ import { controlStyles } from "@/components/auth-shell";
 import { CheckEmail } from "@/components/auth/check-email";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
+import { InviteOnlyNotice } from "@/components/auth/invite-only-notice";
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
@@ -57,6 +58,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
 
   return (
     <div {...stylex.props(controlStyles.form)}>
+      <InviteOnlyNotice />
       <GoogleAuthButton redirect={redirect} />
       <form
         onSubmit={(e) => {

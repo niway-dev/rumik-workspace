@@ -49,6 +49,8 @@ export const R2_VARIABLES = [
   "R2_BUCKET",
 ] as const;
 const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
+/** Must match `MIN_OPS_SECRET_LENGTH` in `packages/convex-api/convex/lib/opsRoutes.ts`. */
+export const MIN_OPS_API_SECRET_LENGTH = 32;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -208,6 +210,9 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
     desired.set("EMAIL_PROVIDER", rawProvider);
   }
 
+  const signup = planSignupGate(env, desired, notices);
+  if (signup !== null) return { error: signup };
+
   const github = planGitHubVariables(env, desired, notices);
   if (github !== null) return { error: github };
 
@@ -254,6 +259,51 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   }
 
   return { desired, requireOnDeployment, notices };
+}
+
+/**
+ * Adds the invite-only sign-up variables to `desired`; returns an error message, or `null`.
+ * `SIGNUP_INVITE_ONLY` is strict: only `true` or `false` is accepted, so a typo (`yes`, `TRUE`)
+ * fails the deploy instead of silently opening or closing sign-up. Left unset it is not written
+ * (a missing GitHub variable never reopens a gate already closed on the deployment).
+ * `OPS_API_SECRET` must be at least 32 characters when set, and it is only ever passed to Convex
+ * through stdin: it appears in no message, notice or log line. Unset, the deployment keeps its
+ * value, and the operator API stays off where there is none (docs/features/env-config.md).
+ */
+function planSignupGate(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const opsSecret = trimmed(env, "OPS_API_SECRET");
+  if (opsSecret !== undefined) {
+    if (opsSecret.length < MIN_OPS_API_SECRET_LENGTH) {
+      return `OPS_API_SECRET must be at least ${MIN_OPS_API_SECRET_LENGTH} characters when set. Generate one with: openssl rand -base64 48`;
+    }
+    desired.set("OPS_API_SECRET", opsSecret);
+  } else {
+    notices.push(
+      "OPS_API_SECRET is not set in GitHub Environment production: keeping the existing Convex deployment value. The operator API answers 404 while the deployment has none.",
+    );
+  }
+
+  const inviteOnly = parseStrictBool(env, "SIGNUP_INVITE_ONLY");
+  if (!inviteOnly.ok) return inviteOnly.error;
+  if (inviteOnly.value === undefined) {
+    notices.push(
+      "SIGNUP_INVITE_ONLY is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set it to true (invite-only) or false (open sign-up) explicitly.",
+    );
+  } else {
+    // After OPS_API_SECRET: when both are set, the operator route that approves emails is ready
+    // before sign-up closes.
+    desired.set("SIGNUP_INVITE_ONLY", inviteOnly.value);
+    if (inviteOnly.value === "true" && opsSecret === undefined) {
+      notices.push(
+        "SIGNUP_INVITE_ONLY is true but OPS_API_SECRET is not set here: sign-up closes, and nobody can approve an email through the operator API unless the deployment already has the secret.",
+      );
+    }
+  }
+  return null;
 }
 
 /**

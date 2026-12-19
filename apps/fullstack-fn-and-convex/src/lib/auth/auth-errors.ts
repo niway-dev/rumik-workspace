@@ -17,6 +17,8 @@ const BY_CODE: Record<string, string> = {
   INVALID_TOKEN: "This link is invalid or has expired. Request a new one.",
   PASSWORD_TOO_SHORT: "That password is too short.",
   PASSWORD_TOO_LONG: "That password is too long.",
+  SIGNUP_WAITLIST_ONLY:
+    "Sign-up is invite-only right now. Use the email your invitation was sent to, or ask for access.",
 };
 
 const NETWORK_FAILURE = /failed to fetch|network ?error|load failed|networkerror/i;
@@ -59,6 +61,11 @@ export function oauthErrorNotice(code: string): OAuthNotice {
       return {
         title: "This email already has an account",
         body: "It was created with a password and isn't linked to Google. Sign in with that password, or use “Forgot password?” to set a new one.",
+      };
+    case "signup_waitlist_only":
+      return {
+        title: "Sign-up is invite-only right now",
+        body: "This Google account has no invitation yet. Use the email your invitation was sent to, or ask for access.",
       };
     case "access_denied":
       return {

@@ -1,8 +1,16 @@
 import { describe, expect, it } from "bun:test";
 
+import { MIN_OPS_SECRET_LENGTH } from "../packages/convex-api/convex/lib/opsRoutes";
 import { DEFAULT_TRIAL_LIMITS } from "../packages/convex-api/convex/lib/trialQuotas";
-import { buildProdEnvPlan, parseEnvNames, syncProd } from "./env-sync-convex-prod";
+import {
+  buildProdEnvPlan,
+  MIN_OPS_API_SECRET_LENGTH,
+  parseEnvNames,
+  syncProd,
+} from "./env-sync-convex-prod";
 import type { RunResult, Runner } from "./infisical";
+
+const OPS_SECRET = "ops-secret-value-that-is-long-enough-123456";
 
 const BASE_ENV = {
   CONVEX_DEPLOY_KEY: "prod:deafening-kangaroo-399|secret-deploy-key",
@@ -154,6 +162,8 @@ describe("buildProdEnvPlan", () => {
       EMAIL_PROVIDER: " None ",
       MAIL_REPLY_TO: "x@y.dev",
       TRIAL_SANDBOX_MODE: "false",
+      SIGNUP_INVITE_ONLY: "false",
+      OPS_API_SECRET: OPS_SECRET,
     });
     expect("desired" in explicit && explicit.desired.get("EMAIL_PROVIDER")).toBe("none");
     expect("desired" in explicit && explicit.desired.has("MAIL_REPLY_TO")).toBe(false);
@@ -351,6 +361,93 @@ const R2_ENV = {
   R2_SECRET_ACCESS_KEY: "secret-test",
   R2_BUCKET: "rumik-files",
 };
+
+describe("the operator secret floor", () => {
+  it("equals the length below which the route treats the secret as unset", () => {
+    expect(MIN_OPS_API_SECRET_LENGTH).toBe(MIN_OPS_SECRET_LENGTH);
+  });
+});
+
+describe("buildProdEnvPlan: the invite-only sign-up gate", () => {
+  it("leaves SIGNUP_INVITE_ONLY and OPS_API_SECRET untouched when unset, with a notice for each", () => {
+    const res = buildProdEnvPlan(BASE_ENV);
+    expect("desired" in res && res.desired.has("SIGNUP_INVITE_ONLY")).toBe(false);
+    expect("desired" in res && res.desired.has("OPS_API_SECRET")).toBe(false);
+    const notices = "notices" in res ? res.notices.join(" ") : "";
+    expect(notices).toContain("SIGNUP_INVITE_ONLY is not set");
+    expect(notices).toContain("OPS_API_SECRET is not set");
+  });
+
+  it("writes the secret first and the gate last, so approvals are possible before sign-up closes", () => {
+    const res = buildProdEnvPlan({
+      ...BASE_ENV,
+      SIGNUP_INVITE_ONLY: " true ",
+      OPS_API_SECRET: `  ${OPS_SECRET}  `,
+    });
+    if (!("desired" in res)) throw new Error(res.error);
+    const keys = [...res.desired.keys()];
+    expect(res.desired.get("OPS_API_SECRET")).toBe(OPS_SECRET);
+    expect(res.desired.get("SIGNUP_INVITE_ONLY")).toBe("true");
+    expect(keys.indexOf("OPS_API_SECRET")).toBeLessThan(keys.indexOf("SIGNUP_INVITE_ONLY"));
+    expect(res.notices.join(" ")).not.toContain("SIGNUP_INVITE_ONLY is not set");
+  });
+
+  it("writes an explicit false so a deploy can reopen sign-up on purpose", () => {
+    const res = buildProdEnvPlan({ ...BASE_ENV, SIGNUP_INVITE_ONLY: "false" });
+    expect("desired" in res && res.desired.get("SIGNUP_INVITE_ONLY")).toBe("false");
+  });
+
+  it("refuses every SIGNUP_INVITE_ONLY value that is not true or false", () => {
+    for (const bad of ["yes", "TRUE", "1", "on", "enabled"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, SIGNUP_INVITE_ONLY: bad });
+      expect("error" in res && res.error).toContain("SIGNUP_INVITE_ONLY");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
+  });
+
+  it("warns when the gate closes with no operator secret set in the same run", () => {
+    const closed = buildProdEnvPlan({ ...BASE_ENV, SIGNUP_INVITE_ONLY: "true" });
+    expect("notices" in closed && closed.notices.join("\n")).toContain("nobody can approve");
+    const both = buildProdEnvPlan({
+      ...BASE_ENV,
+      SIGNUP_INVITE_ONLY: "true",
+      OPS_API_SECRET: OPS_SECRET,
+    });
+    expect("notices" in both && both.notices.join("\n")).not.toContain("nobody can approve");
+    const open = buildProdEnvPlan({ ...BASE_ENV, SIGNUP_INVITE_ONLY: "false" });
+    expect("notices" in open && open.notices.join("\n")).not.toContain("nobody can approve");
+  });
+
+  it("refuses a short OPS_API_SECRET without printing it", () => {
+    for (const short of ["x", "y".repeat(31)]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, OPS_API_SECRET: short });
+      expect("error" in res && res.error).toContain("OPS_API_SECRET must be at least 32");
+      expect("error" in res && res.error).not.toContain(short);
+    }
+    const ok = buildProdEnvPlan({ ...BASE_ENV, OPS_API_SECRET: "z".repeat(32) });
+    expect("desired" in ok && ok.desired.has("OPS_API_SECRET")).toBe(true);
+  });
+
+  it("passes the secret to Convex through stdin only and never logs it", () => {
+    const calls: { args: string[]; stdin?: string }[] = [];
+    const convex: Runner = (args, options): RunResult => {
+      calls.push({ args, stdin: options?.stdin });
+      if (args[1] === "get") return { exitCode: 1, stdout: "", stderr: "not found" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const logs: string[] = [];
+    const code = syncProd({
+      convex,
+      processEnv: { ...BASE_ENV, SIGNUP_INVITE_ONLY: "true", OPS_API_SECRET: OPS_SECRET },
+      log: (line) => logs.push(line),
+    });
+    expect(code).toBe(0);
+    const setCall = calls.find((c) => c.args[1] === "set" && c.args[2] === "OPS_API_SECRET");
+    expect(setCall).toEqual({ args: ["env", "set", "OPS_API_SECRET"], stdin: OPS_SECRET });
+    expect(calls.some((c) => c.args.some((arg) => arg.includes(OPS_SECRET)))).toBe(false);
+    expect(logs.join("\n")).not.toContain(OPS_SECRET);
+  });
+});
 
 describe("buildProdEnvPlan: the attachment store", () => {
   const storeEntries = (res: ReturnType<typeof buildProdEnvPlan>) =>

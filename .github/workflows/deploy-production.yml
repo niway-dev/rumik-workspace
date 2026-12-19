@@ -28,12 +28,16 @@ name: Deploy to Production
 #                          GitHub reserves the `GITHUB_` prefix for secret names, so they are named
 #                          `GH_APP_*` here and synced to Convex as `GITHUB_APP_*`
 #   GH_APP_ENCRYPTION_KEY  optional — encrypts GitHub tokens (defaults to BETTER_AUTH_SECRET)
+#   OPS_API_SECRET         optional — at least 32 characters; turns on the operator API `/ops/v1/*`
+#                          (unset keeps the Convex value, and the API answers 404 while it is unset)
 # GitHub Environment `production` variables (also accepted as secrets):
 #   EMAIL_PROVIDER                   optional — `cloudflare` | `resend` | `none`
 #   MAIL_FROM                        required when EMAIL_PROVIDER is `cloudflare` or `resend`
 #   MAIL_REPLY_TO                    optional — Reply-To header (e.g. contacto@niway.dev)
 #   GH_APP_MANIFEST_SETUP_ENABLED    optional — `true` lets an instance operator create the App
 #   INSTANCE_OPERATOR_EMAILS         optional — comma-separated emails of the instance operators
+#   SIGNUP_INVITE_ONLY               optional — `true` closes sign-up to the allowlist and invited emails; unset keeps the deployment value
+#   VITE_WAITLIST_URL                optional https URL of the "Request access" link; read at build time, not synced to Convex
 #   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
 #   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
 #   TRIAL_MAX_WORKSPACES             optional positive int override (default 1 when TRIAL_SANDBOX_MODE=true)
@@ -125,6 +129,8 @@ jobs:
           TRIAL_MAX_ISSUES_PER_WORKSPACE: ${{ vars.TRIAL_MAX_ISSUES_PER_WORKSPACE || secrets.TRIAL_MAX_ISSUES_PER_WORKSPACE }}
           TRIAL_MAX_DOCS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_DOCS_PER_WORKSPACE || secrets.TRIAL_MAX_DOCS_PER_WORKSPACE }}
           TRIAL_ALLOW_AGENT_KEYS: ${{ vars.TRIAL_ALLOW_AGENT_KEYS || secrets.TRIAL_ALLOW_AGENT_KEYS }}
+          SIGNUP_INVITE_ONLY: ${{ vars.SIGNUP_INVITE_ONLY || secrets.SIGNUP_INVITE_ONLY }}
+          OPS_API_SECRET: ${{ secrets.OPS_API_SECRET }}
         run: bun run env:sync-convex:prod
 
       - name: Deploy Convex functions
@@ -138,6 +144,7 @@ jobs:
         env:
           VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WAITLIST_URL: ${{ vars.VITE_WAITLIST_URL }}
         run: bun run build
 
       - name: Deploy to Cloudflare Workers
@@ -147,4 +154,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
           VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
+          VITE_WAITLIST_URL: ${{ vars.VITE_WAITLIST_URL }}
         run: bun run deploy

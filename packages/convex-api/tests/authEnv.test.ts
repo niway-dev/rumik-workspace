@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import { isGoogleOAuthEnabled, requireAuthEnv } from "../convex/lib/authEnv";
 import { newTest } from "./helpers";
 
@@ -82,12 +82,36 @@ describe("auth:getAuthProviders", () => {
 
   it("tells a signed-out caller whether Google is enabled, as booleans only", async () => {
     const t = newTest();
-    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({ google: false });
+    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({
+      google: false,
+      inviteOnly: false,
+    });
     vi.stubEnv("GOOGLE_CLIENT_ID", "id.apps.googleusercontent.com");
-    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({ google: false });
+    expect(await t.query(api.auth.getAuthProviders, {})).toEqual({
+      google: false,
+      inviteOnly: false,
+    });
     vi.stubEnv("GOOGLE_CLIENT_SECRET", "super-secret");
     const result = await t.query(api.auth.getAuthProviders, {});
-    expect(result).toEqual({ google: true });
+    expect(result).toEqual({ google: true, inviteOnly: false });
     expect(JSON.stringify(result)).not.toContain("super-secret");
+  });
+
+  it("reports inviteOnly only for the exact string true, and never an allowlist entry", async () => {
+    const t = newTest();
+    await t.mutation(internal.signupAllowlist.approveEmails, {
+      emails: ["secret.person@example.com"],
+    });
+    for (const value of ["", "false", "TRUE", "1", " true"]) {
+      vi.stubEnv("SIGNUP_INVITE_ONLY", value);
+      expect(await t.query(api.auth.getAuthProviders, {})).toEqual({
+        google: false,
+        inviteOnly: false,
+      });
+    }
+    vi.stubEnv("SIGNUP_INVITE_ONLY", "true");
+    const result = await t.query(api.auth.getAuthProviders, {});
+    expect(result).toEqual({ google: false, inviteOnly: true });
+    expect(JSON.stringify(result)).not.toContain("secret.person");
   });
 });
