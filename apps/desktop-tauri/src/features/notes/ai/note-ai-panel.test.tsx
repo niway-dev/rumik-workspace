@@ -186,7 +186,7 @@ describe("NoteAiPanel", () => {
   });
 
   it("keeps the checked blocks when the parent re-renders", async () => {
-    const t = setup();
+    setup();
     await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /Beta/ }));
     // A new `getEditor` function on every render, as NoteView passes it.
