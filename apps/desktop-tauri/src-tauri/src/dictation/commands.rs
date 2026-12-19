@@ -1,0 +1,110 @@
+//! The Tauri commands of native dictation: settings, status and three verbs.
+//!
+//! What they refuse, and why:
+//!
+//! - **Audio and paths.** No command takes or returns samples or a path. The microphone is opened
+//!   and read in Rust and only text events reach the webview, so `capabilities/default.json`
+//!   grants no audio permission (the test in `stt::commands` reads the file).
+//! - **Recording by default.** `dictation_start` refuses until the member turned dictation on and
+//!   installed the model.
+//! - **Blocking the UI.** `dictation_start` opens the device, which can take seconds, so it runs
+//!   on the blocking pool.
+
+use std::sync::Arc;
+
+use tauri::{AppHandle, State};
+use tauri_specta::Event;
+
+use super::events::{
+    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptSegment,
+};
+use super::service::DictationService;
+use super::settings::{DictationSettings, DictationSettingsPatch};
+
+/// Publishes the dictation events to every window.
+pub struct TauriEvents {
+    app: AppHandle,
+}
+
+impl TauriEvents {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl DictationEvents for TauriEvents {
+    fn state(&self, event: &DictationStateChanged) {
+        if let Err(error) = event.emit(&self.app) {
+            eprintln!("could not emit the dictation state: {error}");
+        }
+    }
+
+    fn segment(&self, event: &SttTranscriptSegment) {
+        if let Err(error) = event.emit(&self.app) {
+            eprintln!("could not emit a dictation phrase: {error}");
+        }
+    }
+
+    fn notice(&self, event: &DictationNotice) {
+        if let Err(error) = event.emit(&self.app) {
+            eprintln!("could not emit a dictation notice: {error}");
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn dictation_get_settings(service: State<'_, Arc<DictationService>>) -> DictationSettings {
+    service.settings()
+}
+
+/// Turning dictation off, or changing the model, ends a running session.
+#[tauri::command]
+#[specta::specta]
+pub fn dictation_set_settings(
+    service: State<'_, Arc<DictationService>>,
+    patch: DictationSettingsPatch,
+) -> Result<DictationSettings, String> {
+    service.update_settings(patch)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn dictation_status(service: State<'_, Arc<DictationService>>) -> DictationStateChanged {
+    service.status()
+}
+
+/// Opens the microphone for a note and returns once it records (or why it does not).
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_start(
+    service: State<'_, Arc<DictationService>>,
+    note_id: String,
+    profile_key: String,
+) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.start(&note_id, &profile_key))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_stop(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Dropping the capture handle can wait up to a second for the audio thread.
+    tauri::async_runtime::spawn_blocking(move || service.stop())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Discards the session and anything not yet delivered.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_cancel(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.cancel())
+        .await
+        .map_err(|error| error.to_string())
+}

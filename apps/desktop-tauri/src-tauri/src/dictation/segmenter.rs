@@ -28,11 +28,9 @@
 use std::collections::VecDeque;
 
 /// Sample rate the segmenter works at.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const RATE: usize = 16_000;
 
 /// Tuning of a [`Segmenter`]; durations are in milliseconds.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 #[derive(Debug, Clone, PartialEq)]
 pub struct SegmenterConfig {
     pub frame_ms: u32,
@@ -48,7 +46,6 @@ pub struct SegmenterConfig {
     pub floor_min: f32,
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 impl Default for SegmenterConfig {
     fn default() -> Self {
         Self {
@@ -67,7 +64,6 @@ impl Default for SegmenterConfig {
     }
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 impl SegmenterConfig {
     /// Short timings for tests that would otherwise need many seconds of audio.
     #[cfg(test)]
@@ -84,7 +80,6 @@ impl SegmenterConfig {
 }
 
 /// One stretch of speech, ready for the engine.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub samples: Vec<f32>,
@@ -96,7 +91,6 @@ pub struct Segment {
     pub peak: f32,
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 pub struct Segmenter {
     cfg: SegmenterConfig,
     frame_len: usize,
@@ -123,12 +117,10 @@ pub struct Segmenter {
     trailing: usize,
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 fn ms_to_samples(ms: u32) -> usize {
     ms as usize * RATE / 1000
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 impl Segmenter {
     pub fn new(cfg: SegmenterConfig) -> Self {
         let frame_len = ms_to_samples(cfg.frame_ms).max(1);
@@ -155,20 +147,24 @@ impl Segmenter {
     }
 
     /// Latest frame RMS, for a level meter.
+    #[allow(dead_code)] // no caller yet: a level meter or a reuse of the segmenter
     pub fn level(&self) -> f32 {
         self.level
     }
 
+    #[allow(dead_code)] // no caller yet: a level meter or a reuse of the segmenter
     pub fn is_speaking(&self) -> bool {
         self.speaking
     }
 
     /// Current noise floor estimate.
+    #[allow(dead_code)] // no caller yet: a level meter or a reuse of the segmenter
     pub fn noise_floor(&self) -> f32 {
         self.floor
     }
 
     /// Forgets everything, including the noise floor and the sample counter.
+    #[allow(dead_code)] // no caller yet: a level meter or a reuse of the segmenter
     pub fn reset(&mut self) {
         *self = Self::new(self.cfg.clone());
     }
@@ -293,7 +289,6 @@ impl Segmenter {
     }
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 fn make_segment(samples: Vec<f32>, start_sample: u64, forced_split: bool) -> Segment {
     let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     Segment {

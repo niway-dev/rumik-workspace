@@ -15,8 +15,6 @@
 //!
 //! Samples are never logged or stored here.
 
-#![allow(dead_code)] // wired by dictation service (layer 4.3)
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};

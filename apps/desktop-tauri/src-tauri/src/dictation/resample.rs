@@ -18,32 +18,22 @@
 use super::{DictationError, DictationResult};
 
 /// Output rate expected by the speech engine.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 pub const OUT_RATE: u32 = 16_000;
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const MIN_IN_RATE: u32 = 8_000;
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const MAX_IN_RATE: u32 = 192_000;
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const MAX_CHANNELS: u16 = 8;
 /// Upper edge of the pass band, in Hz.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const CUTOFF_HZ: f64 = 7_100.0;
 /// Zero crossings of the sinc kept on each side of the center.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const LOBES: usize = 20;
 /// Kaiser window shape: about 60 dB of stop-band rejection.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const KAISER_BETA: f64 = 6.0;
 /// Kernel table resolution, in entries per lobe.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const TABLE_RES: usize = 256;
 /// Dropped from the front of the history once this many samples are stale.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 const TRIM_THRESHOLD: usize = 8_192;
 
 /// Converts interleaved audio of any channel count and rate to 16 kHz mono.
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 pub struct Resampler {
     in_rate: u32,
     channels: usize,
@@ -64,7 +54,6 @@ pub struct Resampler {
     next_out: u64,
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term) = (1.0, 1.0);
     for k in 1..40 {
@@ -74,7 +63,6 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 fn sinc(x: f64) -> f64 {
     if x.abs() < 1e-12 {
         1.0
@@ -83,7 +71,6 @@ fn sinc(x: f64) -> f64 {
     }
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 impl Resampler {
     /// `in_rate` must be 8000..=192000 Hz and `channels` 1..=8.
     pub fn new(in_rate: u32, channels: u16) -> DictationResult<Self> {
@@ -124,7 +111,7 @@ impl Resampler {
     }
 
     /// Input samples (at the device rate) that must follow a position before its output exists.
-    #[allow(dead_code)] // wired by dictation service (layer 4.3)
+    #[allow(dead_code)] // no caller: the service never needs the resampler's latency
     pub fn latency_samples(&self) -> usize {
         if self.passthrough {
             0

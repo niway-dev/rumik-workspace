@@ -110,6 +110,7 @@ pub fn run() {
                 &config_dir.join("stt-catalog.json"),
             ));
             app.manage(Arc::clone(&stt));
+            let dictation_transcriber: Arc<dyn dictation::events::Transcriber> = stt.clone();
             stt::service::SttService::spawn_idle_monitor(Arc::clone(&stt));
             if let Err(error) = std::thread::Builder::new()
                 .name("stt-reap-orphans".into())
@@ -117,6 +118,17 @@ pub fn run() {
             {
                 eprintln!("could not start the speech-to-text orphan reap: {error}");
             }
+
+            // Native dictation: off until the member turns it on. Building the service opens no
+            // device and starts no thread; the microphone is read from Rust only.
+            app.manage(Arc::new(dictation::service::DictationService::new(
+                Arc::new(dictation::settings::DictationSettingsStore::load(
+                    config_dir.join("dictation.json"),
+                )),
+                Arc::new(dictation::cpal_backend::CpalBackend::new()),
+                dictation_transcriber,
+                Arc::new(dictation::commands::TauriEvents::new(app.handle().clone())),
+            )));
 
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
@@ -147,6 +159,10 @@ pub fn run() {
         // not the place to kill the sidecar. A crash skips both: the sidecar's own guards and the
         // next start's orphan reap cover that.
         if let RunEvent::Exit = event {
+            // Dictation first: it feeds the sidecar, which goes next.
+            if let Some(dictation) = app.try_state::<Arc<dictation::service::DictationService>>() {
+                dictation.shutdown();
+            }
             if let Some(stt) = app.try_state::<Arc<stt::service::SttService>>() {
                 stt.shutdown();
             }

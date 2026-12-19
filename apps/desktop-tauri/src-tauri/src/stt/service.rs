@@ -137,8 +137,6 @@ pub struct SttStatus {
 
 /// One decoded utterance. A dropped one (low confidence) has empty text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Read by Layer 4 dictation; no Layer 3 caller looks at the fields.
-#[allow(dead_code)]
 pub struct Transcript {
     pub text: String,
     pub dropped: bool,
@@ -440,6 +438,15 @@ impl SttService {
                 .map(|meta| meta.file_type().is_file() && meta.len() == file.bytes)
                 .unwrap_or(false)
         })
+    }
+
+    /// The runtime and every file of `model_id` are on disk, and the app has an engine for it.
+    pub fn model_ready(&self, model_id: &str) -> bool {
+        self.runtime_installed()
+            && self
+                .catalog
+                .get(model_id)
+                .is_some_and(|entry| entry.adapter.is_implemented() && self.model_installed(entry))
     }
 
     pub fn status(&self) -> SttStatus {
@@ -914,8 +921,7 @@ impl SttService {
     ///
     /// A failed exchange kills the sidecar, marks it `failed` and returns the error; the next
     /// call starts a fresh one.
-    // Layer 4 dictation calls this from Rust. Audio never crosses IPC, so no command does.
-    #[allow(dead_code)]
+    // Dictation calls this from Rust. Audio never crosses IPC, so no command does.
     pub fn transcribe(&self, model_id: &str, samples: &[f32]) -> Result<Transcript, String> {
         let (_, engine) = self.engine_for(model_id)?;
         let frame = engine
@@ -1011,3 +1017,22 @@ fn stderr_suffix(process: &SidecarProcess) -> String {
 mod integration;
 #[cfg(test)]
 mod tests;
+
+impl crate::dictation::events::Transcriber for SttService {
+    fn transcribe(
+        &self,
+        model_id: &str,
+        samples: &[f32],
+    ) -> Result<crate::dictation::events::TranscriptOut, String> {
+        SttService::transcribe(self, model_id, samples).map(|transcript| {
+            crate::dictation::events::TranscriptOut {
+                text: transcript.text,
+                dropped: transcript.dropped,
+            }
+        })
+    }
+
+    fn model_installed(&self, model_id: &str) -> bool {
+        self.model_ready(model_id)
+    }
+}

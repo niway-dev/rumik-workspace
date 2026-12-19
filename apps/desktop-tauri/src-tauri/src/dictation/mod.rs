@@ -9,35 +9,37 @@
 //! - [`capture`] is the microphone seam (a trait plus a fake for tests); [`cpal_backend`] is the
 //!   real backend on top of `cpal`.
 //!
+//! - [`settings`] is the opt-in switch (`dictation.json`); [`service`] ties capture, segmenter and
+//!   engine together on one worker thread and publishes the typed [`events`]; [`commands`] is the
+//!   whole surface the webview gets (settings, status, start, stop, cancel; never audio).
+//!
 //! `resample` and `segmenter` are pure signal processing: no device, no thread, no Tauri. Audio
 //! never leaves the Rust core; only the text that comes back from the engine is sent to the webview.
 
 pub mod capture;
+pub mod commands;
 pub mod cpal_backend;
+pub mod events;
 pub mod resample;
 pub mod segmenter;
+pub mod service;
+pub mod settings;
+mod worker;
 
 use thiserror::Error;
 
 /// Everything that can go wrong while capturing or preparing dictation audio.
 #[derive(Debug, Error)]
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 pub enum DictationError {
     /// The audio device is missing, refused access or reported an unsupported format.
     #[error("audio device: {0}")]
     Device(String),
-    /// Dictation is switched off in the settings.
-    #[error("dictation is disabled")]
-    Disabled,
-    /// A prerequisite (such as the speech model) is not installed yet.
-    #[error("dictation is not ready: {0}")]
-    NotReady(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
-    /// The settings or audio store could not be read or written.
+    /// The audio store could not be read or written.
+    #[allow(dead_code)] // 4.5: the audio recorder reports store failures with it
     #[error("storage error: {0}")]
     Storage(String),
 }
 
-#[allow(dead_code)] // wired by dictation service (layer 4.3)
 pub type DictationResult<T> = Result<T, DictationError>;

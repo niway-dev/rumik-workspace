@@ -5,8 +5,6 @@
 //! dropping the handle stops the capture. The real backend is `cpal_backend`; tests use
 //! [`fake::FakeCapture`], so no test touches a microphone.
 
-#![allow(dead_code)] // wired by dictation service (layer 4.3)
-
 use super::DictationResult;
 
 /// Receives 16 kHz mono `f32` frames, possibly from an audio thread. Never log or store them.

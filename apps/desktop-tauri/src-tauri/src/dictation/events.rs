@@ -1,0 +1,170 @@
+//! What the dictation service says and what it needs, as types and traits.
+//!
+//! Everything the webview receives is here, and none of it is audio: a phase, a piece of text, a
+//! notice. The service talks to the engine through [`Transcriber`] and to the webview through
+//! [`DictationEvents`], so a test drives it with fakes.
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri_specta::Event;
+
+/// Where a dictation session is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationPhase {
+    Idle,
+    /// The device is being opened. Nothing records yet.
+    Starting,
+    /// The device is open and audio is being captured.
+    Listening,
+    /// Capture ended; the last phrases are still being transcribed.
+    Draining,
+    Error,
+}
+
+/// The state of dictation, as the status call returns it and the event pushes it. `Listening`
+/// is only ever reported while a capture stream is running.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationStateChanged {
+    pub phase: DictationPhase,
+    /// Empty while idle.
+    pub session_id: String,
+    pub note_id: Option<String>,
+    pub device: Option<String>,
+    /// Audio is being saved next to the note (unit 4.5; always false until then).
+    pub saving_audio: bool,
+    pub error: Option<String>,
+}
+
+impl DictationStateChanged {
+    pub fn idle() -> Self {
+        Self {
+            phase: DictationPhase::Idle,
+            session_id: String::new(),
+            note_id: None,
+            device: None,
+            saving_audio: false,
+            error: None,
+        }
+    }
+}
+
+/// One transcribed phrase. Text only: the samples never leave the Rust core.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct SttTranscriptSegment {
+    pub session_id: String,
+    pub note_id: String,
+    /// Increases by one per delivered phrase within a session.
+    pub seq: f64,
+    pub text: String,
+}
+
+/// Something the member should see that is not a failure of the whole session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationNotice {
+    pub session_id: String,
+    /// `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
+    /// transcribed) or `"device"`.
+    pub kind: String,
+    pub message: String,
+}
+
+/// Where the service publishes. Called with the service's lock held, so an implementation must
+/// not call back into the service.
+pub trait DictationEvents: Send + Sync {
+    fn state(&self, event: &DictationStateChanged);
+    fn segment(&self, event: &SttTranscriptSegment);
+    fn notice(&self, event: &DictationNotice);
+}
+
+/// A decoded phrase. A `dropped` one was rejected by the confidence gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptOut {
+    pub text: String,
+    pub dropped: bool,
+}
+
+/// The speech engine, as the dictation service sees it.
+pub trait Transcriber: Send + Sync {
+    /// Decodes 16 kHz mono samples. May block for seconds (and start the engine first).
+    fn transcribe(&self, model_id: &str, samples: &[f32]) -> Result<TranscriptOut, String>;
+    /// The runtime and every file of the model are on disk.
+    fn model_installed(&self, model_id: &str) -> bool;
+}
+
+#[cfg(test)]
+pub mod fake {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Recorded {
+        State(DictationStateChanged),
+        Segment(SttTranscriptSegment),
+        Notice(DictationNotice),
+    }
+
+    /// Records every event in order. Clones share one log.
+    #[derive(Clone, Default)]
+    pub struct RecordingEvents {
+        log: Arc<Mutex<Vec<Recorded>>>,
+    }
+
+    impl RecordingEvents {
+        pub fn all(&self) -> Vec<Recorded> {
+            self.log.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        }
+
+        pub fn segments(&self) -> Vec<SttTranscriptSegment> {
+            self.all()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Recorded::Segment(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        pub fn notices(&self) -> Vec<DictationNotice> {
+            self.all()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Recorded::Notice(n) => Some(n),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        pub fn phases(&self) -> Vec<DictationPhase> {
+            self.all()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Recorded::State(s) => Some(s.phase),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn push(&self, event: Recorded) {
+            self.log
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(event);
+        }
+    }
+
+    impl DictationEvents for RecordingEvents {
+        fn state(&self, event: &DictationStateChanged) {
+            self.push(Recorded::State(event.clone()));
+        }
+        fn segment(&self, event: &SttTranscriptSegment) {
+            self.push(Recorded::Segment(event.clone()));
+        }
+        fn notice(&self, event: &DictationNotice) {
+            self.push(Recorded::Notice(event.clone()));
+        }
+    }
+}
