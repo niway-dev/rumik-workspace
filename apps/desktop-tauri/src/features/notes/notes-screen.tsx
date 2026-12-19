@@ -207,6 +207,8 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
   const server = useNoteServer(workspaceId);
   const actions = useNoteActions(workspaceId, server);
   const [failure, setFailure] = useState<string | null>(null);
+  // The note this screen just created: it opens with the caret in the text, ready to capture.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const creating = useRef(false);
 
   const create = useCallback(async () => {
@@ -216,6 +218,7 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
     try {
       setSearch("");
       const created = await actions.createNote();
+      setCreatedId(created.noteId);
       onNavigate(created.noteId);
     } catch (error) {
       setFailure(errorMessage(error));
@@ -295,6 +298,7 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
               workspaceId={workspaceId}
               noteId={noteId}
               notes={notes}
+              focusOnOpen={noteId === createdId}
               onArchived={() => onNavigate(null)}
             />
           )}
@@ -343,11 +347,13 @@ function NoteView({
   workspaceId,
   noteId,
   notes,
+  focusOnOpen,
   onArchived,
 }: {
   workspaceId: string;
   noteId: string;
   notes: NoteRow[] | undefined;
+  focusOnOpen: boolean;
   onArchived(): void;
 }) {
   const t = useTranslations("notes");
@@ -368,6 +374,22 @@ function NoteView({
   const lastSaved = useRef<{ rev: number; content: unknown } | null>(null);
   const bodyRef = useRef(body);
   bodyRef.current = body;
+  // A note made to capture an idea (a shortcut, a link, New note) takes typing at once. The editor
+  // mounts with the body, so the caret goes in on the next frame.
+  const bodyReady = body.status === "ready";
+  useEffect(() => {
+    if (!focusOnOpen || !bodyReady) return;
+    // The editor is created after the first paint, so retry for a few frames until it takes focus.
+    let frame = 0;
+    let tries = 0;
+    const attempt = () => {
+      tries += 1;
+      if (handle.current?.focus()) return;
+      if (tries < 10) frame = requestAnimationFrame(attempt);
+    };
+    frame = requestAnimationFrame(attempt);
+    return () => cancelAnimationFrame(frame);
+  }, [focusOnOpen, bodyReady]);
 
   const registry = useTabDirtyRegistry();
   useEffect(

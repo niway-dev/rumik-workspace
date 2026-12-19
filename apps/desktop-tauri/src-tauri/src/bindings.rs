@@ -12,6 +12,7 @@ use crate::mirror::commands as mirror;
 use crate::oauth_loopback;
 use crate::replica::commands as replica;
 use crate::settings;
+use crate::shortcuts;
 use crate::window;
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -66,6 +67,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_get_config,
             ade::ade_set_config,
             ade::ade_run,
+            shortcuts::shortcuts_get,
+            shortcuts::shortcuts_set,
+            shortcuts::shortcuts_reset,
+            shortcuts::shortcuts_pause,
+            shortcuts::shortcuts_resume,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,

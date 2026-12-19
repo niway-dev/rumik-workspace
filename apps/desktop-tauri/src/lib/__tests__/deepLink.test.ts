@@ -509,3 +509,22 @@ describe("startGoogleSignIn", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 });
+
+describe("parseDeepLink: notes actions", () => {
+  it.each(["new", "record", "open"] as const)("accepts rumik://notes/%s", (action) => {
+    expect(parseDeepLink(`rumik://notes/${action}`)).toEqual({
+      ok: true,
+      link: { kind: "notes", action },
+    });
+  });
+
+  it.each([
+    ["an unknown action", "rumik://notes/delete"],
+    ["no action", "rumik://notes/"],
+    ["a query", "rumik://notes/new?body=hi"],
+    ["a nested path", "rumik://notes/new/extra"],
+    ["another host", "rumik://note/new"],
+  ])("rejects %s", (_name, url) => {
+    expect(parseDeepLink(url).ok).toBe(false);
+  });
+});

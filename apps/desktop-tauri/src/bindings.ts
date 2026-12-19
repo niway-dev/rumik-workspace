@@ -116,6 +116,19 @@ export const commands = {
 	 */
 	adeRun: (prompt: string) => __TAURI_INVOKE<string>("ade_run", { prompt }),
 	/**
+	 *  The key combinations, their status per action, and whether the session needs the
+	 *  `xdg-open rumik://notes/*` fallback.
+	 */
+	shortcutsGet: () => __TAURI_INVOKE<ShortcutsReport>("shortcuts_get"),
+	/**  Sets one combination, or clears it with `null`. Rejects a malformed or duplicate one. */
+	shortcutsSet: (action: ShortcutAction, accelerator: string | null) => __TAURI_INVOKE<ShortcutsReport>("shortcuts_set", { action, accelerator }),
+	/**  Puts one action back on its default combination. */
+	shortcutsReset: (action: ShortcutAction) => __TAURI_INVOKE<ShortcutsReport>("shortcuts_reset", { action }),
+	/**  Unregisters every combination while Settings records a new one. */
+	shortcutsPause: () => __TAURI_INVOKE<void>("shortcuts_pause"),
+	/**  Registers the combinations again once recording ends. */
+	shortcutsResume: () => __TAURI_INVOKE<ShortcutsReport>("shortcuts_resume"),
+	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
@@ -376,6 +389,46 @@ export type ScannedFile = {
 
 /**  Emitted to every window whenever settings change, wherever the change came from. */
 export type SettingsChanged = AppSettings;
+
+/**  What a shortcut does. The wire name (`newNote`, …) is also the key in `shortcuts.json`. */
+export type ShortcutAction = "newNote" | "toggleRecord" | "openNotes";
+
+export type ShortcutEntry = {
+	action: ShortcutAction,
+	/**  Canonical when valid; the text as written when [`ShortcutRegistration::Invalid`]. */
+	accelerator: string | null,
+	defaultAccelerator: string | null,
+	state: ShortcutRegistration,
+	/**  The OS error or the reason, for a tooltip. English; the card's own copy is localized. */
+	detail: string | null,
+	/**  The `rumik://notes/*` link that does the same thing without a shortcut. */
+	deepLink: string,
+};
+
+/**  What happened when the combination was registered. */
+export type ShortcutRegistration = 
+/**  Registered with the OS. */
+"active" | 
+/**  The member cleared it. */
+"unassigned" | 
+/**  The stored text is not a usable key combination (a hand edit). */
+"invalid" | 
+/**  Another action holds the same combination. */
+"duplicate" | 
+/**  The OS or another app refused it. */
+"conflict" | 
+/**  This session has no global shortcuts (the plugin failed to start). */
+"unavailable";
+
+export type ShortcutsReport = {
+	entries: ShortcutEntry[],
+	wayland: boolean,
+	/**
+	 *  Wayland, or any combination the OS would not take: the card then offers the
+	 *  `xdg-open rumik://notes/*` commands to bind in the desktop's own keyboard settings.
+	 */
+	fallbackRecommended: boolean,
+};
 
 export type SkippedFile = {
 	path: string,

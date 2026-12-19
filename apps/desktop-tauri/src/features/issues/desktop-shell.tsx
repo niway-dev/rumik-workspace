@@ -39,6 +39,7 @@ import { DesktopMembersSettings } from "@/features/directory/desktop-members-set
 import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
 import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
+import { ShortcutsSettingsCard } from "@/features/settings/shortcuts-settings-card";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
 import { MemberPreferencesCard } from "@/features/settings/member-preferences-card";
@@ -52,6 +53,7 @@ import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
+import { useNoteActionRequests } from "@/features/notes/note-action-bus";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
@@ -245,6 +247,15 @@ function DesktopShellBody() {
     if (registry?.request("new-note") === true) return;
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
+  const openNotes = useCallback(() => {
+    dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
+  }, [dispatch]);
+  // Quick Notes from a global shortcut or a `rumik://notes/*` link. `record` opens a new note too:
+  // dictation arrives with the speech-to-text layers, and until then the note is the capture.
+  useNoteActionRequests((action) => {
+    if (action === "open") openNotes();
+    else createNote();
+  });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
   // `C` from any screen; the team issues screen claims it first with its own handler.
@@ -489,6 +500,7 @@ function DesktopShellBody() {
                 )}
               />
               <AdeSettingsCard />
+              <ShortcutsSettingsCard />
               <MirrorSettingsCard />
               {workspace === null ? null : (
                 <DesktopMembersSettings workspaceId={workspace.id} webUrl={webUrl} />
