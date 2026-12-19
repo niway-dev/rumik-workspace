@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
+import { AppShellSkeleton } from "@/features/boot/boot-splash";
 import { installFakeApi } from "@/test/fake-api";
 import { WindowChrome, WindowChromeProvider } from "../window-chrome";
 
@@ -113,5 +114,22 @@ describe("the window chrome as a macOS overlay title bar", () => {
     expect(native.listeners.size).toBe(1);
     view.unmount();
     expect(native.listeners.size).toBe(0);
+  });
+});
+
+describe("the window chrome behind the boot skeleton", () => {
+  it("keeps the Settings button while the skeleton draws its placeholder tab", () => {
+    render(
+      <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
+        <I18nRoot>
+          <WindowChromeProvider>
+            <WindowChrome />
+            <AppShellSkeleton />
+          </WindowChromeProvider>
+        </I18nRoot>
+      </SettingsProvider>,
+    );
+    // The placeholder is not a real tab bar, so Settings stays reachable without an account.
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
   });
 });

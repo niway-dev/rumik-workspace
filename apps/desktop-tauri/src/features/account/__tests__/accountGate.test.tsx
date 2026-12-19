@@ -56,6 +56,27 @@ function WorkspaceArea() {
 
 const PROFILE = { userId: USER_DOC_ID, workspaceId: WORKSPACE_A.workspaceId };
 
+/** A session store that answers `hasSession` as the keychain slot would, and nothing else. */
+function fakeSessionStore(stored: boolean): GateSessionStore {
+  const snapshot = {
+    hydrationState: "ready",
+    hydrationError: null,
+    persistenceError: null,
+    sealed: false,
+  } as const;
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    hasSession: () => stored,
+    hydrate: async () => {},
+    allowWrites: () => {},
+    clear: async () => {},
+  };
+}
+
+const splash = () => document.querySelector('[data-boot="splash"]');
+const skeleton = () => document.querySelector('[data-boot="skeleton"]');
+
 function setup(options: {
   authenticated?: boolean;
   signOutClearsSession?: boolean;
@@ -67,6 +88,7 @@ function setup(options: {
   onGoogleSignIn?: () => Promise<void>;
   externalSignInSignal?: number;
   onRetry?: () => void;
+  serverName?: string;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -86,6 +108,7 @@ function setup(options: {
         onGoogleSignIn={options.onGoogleSignIn}
         externalSignInSignal={options.externalSignInSignal}
         onRetry={options.onRetry}
+        serverName={options.serverName}
       >
         <WorkspaceArea />
       </AccountGate>
@@ -103,15 +126,90 @@ afterEach(() => {
 });
 
 describe("account gate routes each state", () => {
-  it("shows a splash while the session is pending", () => {
+  it("shows the splash, never bare Loading text, while the session is pending", () => {
     setup({ session: PENDING });
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(splash()).not.toBeNull();
+    expect(skeleton()).toBeNull();
+    expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
   });
 
   it("shows the sign-in screen when there is no session", () => {
     setup({ session: SIGNED_OUT });
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.getByText("https://web.example/auth/signup")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create an account" })).toBeInTheDocument();
+    expect(screen.queryByText("https://web.example/auth/signup")).not.toBeInTheDocument();
+  });
+
+  describe("the boot frames", () => {
+    it("shows sign-in at once when the keychain holds no session, before the socket or any timer", () => {
+      const convex = createFakeConvex();
+      convex.state.online = false;
+      setup({ session: PENDING, convex, sessionStore: fakeSessionStore(false) });
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(splash()).toBeNull();
+      expect(screen.queryByText("Connect to the internet to sign in.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the sign-in screen up past the offline timer when the keychain holds no session", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const convex = createFakeConvex();
+      convex.state.online = false;
+      setup({ session: PENDING, convex, sessionStore: fakeSessionStore(false) });
+      act(() => {
+        vi.advanceTimersByTime(3100);
+      });
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(screen.queryByText("Connect to the internet to sign in.")).not.toBeInTheDocument();
+    });
+
+    it("shows the app-shell skeleton while a stored session and a remembered profile open the account", () => {
+      localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+      setup({ session: PENDING, sessionStore: fakeSessionStore(true) });
+      expect(skeleton()).not.toBeNull();
+      expect(splash()).toBeNull();
+      expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
+    });
+
+    it("shows the splash, not a skeleton, when a stored session has no remembered profile", () => {
+      setup({ session: PENDING, sessionStore: fakeSessionStore(true) });
+      expect(splash()).not.toBeNull();
+      expect(skeleton()).toBeNull();
+    });
+
+    it("shows the splash, not a skeleton, when a profile is remembered but no session is stored", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+      const convex = createFakeConvex();
+      convex.state.online = false;
+      setup({ session: PENDING, convex, sessionStore: fakeSessionStore(false) });
+      expect(splash()).not.toBeNull();
+      expect(skeleton()).toBeNull();
+    });
+
+    it("names the server after 600 ms, and not before", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      setup({ session: PENDING, serverName: "swordfish-552" });
+      expect(screen.queryByText(/Reaching/)).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(700);
+      });
+      expect(screen.getByText("Reaching swordfish-552…")).toBeInTheDocument();
+    });
+
+    it("names the server on the skeleton too", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+      setup({
+        session: PENDING,
+        sessionStore: fakeSessionStore(true),
+        serverName: "swordfish-552",
+      });
+      act(() => {
+        vi.advanceTimersByTime(700);
+      });
+      expect(skeleton()).not.toBeNull();
+      expect(screen.getByText("Reaching swordfish-552…")).toBeInTheDocument();
+    });
   });
 
   it("tells a member without a workspace to create one on the web", async () => {
@@ -146,32 +244,68 @@ describe("account gate routes each state", () => {
   });
 
   describe("a launch that cannot open the account", () => {
-    it("stops saying Loading after a bounded wait and offers Retry and Sign out", async () => {
+    it("names the unreachable server after 3 s and offers Try again and Sign out", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const onRetry = vi.fn();
       // A stored session whose Convex token exchange never succeeds.
-      const { auth } = setup({ authenticated: false, onRetry });
+      const { auth } = setup({ authenticated: false, onRetry, serverName: "swordfish-552" });
 
-      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      expect(splash()).not.toBeNull();
       act(() => {
         vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS - 100);
       });
-      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      expect(splash()).not.toBeNull();
       act(() => {
         vi.advanceTimersByTime(200);
       });
 
-      expect(screen.getByText("Signing in is taking too long")).toBeInTheDocument();
-      expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+      expect(screen.getByText("Can't reach swordfish-552")).toBeInTheDocument();
+      expect(splash()).toBeNull();
       expect(screen.getByText("a@x.io")).toBeInTheDocument();
+      // No remembered profile, so there is no replica to work from; no switcher outside the provider.
+      expect(screen.queryByRole("button", { name: "Work offline" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Change server" })).not.toBeInTheDocument();
 
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await user.click(screen.getByRole("button", { name: "Try again" }));
       expect(onRetry).toHaveBeenCalledTimes(1);
 
       await user.click(screen.getByRole("button", { name: "Sign out" }));
       await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
       expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    });
+
+    it("offers Work offline only when a replica exists, and opens it", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+      // The socket is up but the token exchange never finishes: not an offline launch.
+      const { openStore } = setup({ authenticated: false, serverName: "swordfish-552" });
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Work offline" }));
+      expect(await screen.findByText("workspace area")).toBeInTheDocument();
+      expect(openStore).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives way to the workspace when the account opens after the card showed", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const convex = createFakeConvex({ workspaces: undefined, currentUser: undefined });
+      setup({ convex });
+      act(() => {
+        vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
+      });
+      expect(screen.getByText("Can't reach your server")).toBeInTheDocument();
+
+      convex.state.results.set("workspaces:listMyWorkspaces", [WORKSPACE_A]);
+      convex.state.results.set("auth:getCurrentUser", { _id: USER_DOC_ID });
+      // `useQuery` rereads on its own tick in the real client; a rerender stands in for it here.
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(await screen.findByText("workspace area", {}, { timeout: 3000 })).toBeInTheDocument();
     });
 
     it("clears the stored session on Sign out so the sign-in screen appears", async () => {
@@ -226,7 +360,7 @@ describe("account gate routes each state", () => {
 
       expect(await screen.findByText("Could not open your account")).toBeInTheDocument();
       expect(screen.getByText("a@x.io")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 
       await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
       await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
@@ -258,7 +392,7 @@ describe("account gate routes each state", () => {
     convex.state.online = false;
     setup({ session: SIGNED_OUT, convex });
     expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(splash()).not.toBeNull();
     act(() => {
       vi.advanceTimersByTime(3100);
     });
@@ -759,6 +893,7 @@ describe("account gate: browser sign-in", () => {
     const sessionStore: GateSessionStore = {
       getSnapshot: () => snapshot,
       subscribe: () => () => {},
+      hasSession: () => false,
       hydrate: async () => {},
       allowWrites: () => void calls.push("allowWrites"),
       clear: async () => {},

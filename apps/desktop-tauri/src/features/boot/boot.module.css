@@ -1,0 +1,297 @@
+/*
+ * The boot frames: the splash and the app-shell skeleton. Motion follows the boot prototype of the
+ * design system: the mark's bed fades in over 120 ms, the stones seat 20 to 125 ms in over 220 ms
+ * each, the status line rises after 600 ms. Reduced motion swaps every state instantly.
+ */
+
+.splash {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  height: 100%;
+  min-height: 0;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.mark {
+  overflow: visible;
+}
+
+.mark svg {
+  overflow: visible;
+}
+
+.mark rect {
+  animation: bed 120ms ease-out both;
+}
+
+.mark path {
+  animation-duration: 220ms;
+  animation-fill-mode: both;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* The nine pieces of the full mark, in source order: NW N NE E SE S SW W and the twelve-angled stone. */
+.mark path:nth-child(1) {
+  animation-name: from-nw;
+  animation-delay: 20ms;
+}
+.mark path:nth-child(2) {
+  animation-name: from-n;
+  animation-delay: 35ms;
+}
+.mark path:nth-child(3) {
+  animation-name: from-ne;
+  animation-delay: 50ms;
+}
+.mark path:nth-child(4) {
+  animation-name: from-e;
+  animation-delay: 65ms;
+}
+.mark path:nth-child(5) {
+  animation-name: from-se;
+  animation-delay: 80ms;
+}
+.mark path:nth-child(6) {
+  animation-name: from-s;
+  animation-delay: 95ms;
+}
+.mark path:nth-child(7) {
+  animation-name: from-sw;
+  animation-delay: 110ms;
+}
+.mark path:nth-child(8) {
+  animation-name: from-w;
+  animation-delay: 125ms;
+}
+.mark path:nth-child(9) {
+  animation-name: from-center;
+  animation-delay: 140ms;
+  transform-origin: 128px 135px;
+}
+
+.status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 12.5px;
+  animation: rise 160ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+@keyframes bed {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes from-nw {
+  from {
+    opacity: 0;
+    transform: translate(-26px, -26px);
+  }
+}
+@keyframes from-n {
+  from {
+    opacity: 0;
+    transform: translate(0, -30px);
+  }
+}
+@keyframes from-ne {
+  from {
+    opacity: 0;
+    transform: translate(26px, -26px);
+  }
+}
+@keyframes from-e {
+  from {
+    opacity: 0;
+    transform: translate(30px, 0);
+  }
+}
+@keyframes from-se {
+  from {
+    opacity: 0;
+    transform: translate(26px, 26px);
+  }
+}
+@keyframes from-s {
+  from {
+    opacity: 0;
+    transform: translate(0, 30px);
+  }
+}
+@keyframes from-sw {
+  from {
+    opacity: 0;
+    transform: translate(-26px, 26px);
+  }
+}
+@keyframes from-w {
+  from {
+    opacity: 0;
+    transform: translate(-30px, 0);
+  }
+}
+@keyframes from-center {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The shell skeleton: the real geometry, drawn before the replica can say what is in it. */
+.shell {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: var(--background);
+}
+
+.side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 8px;
+  background: var(--sidebar);
+}
+
+.sideRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+}
+
+.sideGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.main {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.board {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+
+.column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 244px;
+}
+
+.columnHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 200px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+
+.shellStatus {
+  position: absolute;
+  right: 0;
+  bottom: 14px;
+  left: 0;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  text-align: center;
+  animation: rise 160ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+/* `:nth-child(n)` matches the specificity of the per-stone rules above, so this wins over them. */
+@media (prefers-reduced-motion: reduce) {
+  .mark rect,
+  .mark path:nth-child(n),
+  .status,
+  .shellStatus {
+    animation: none;
+  }
+}
+
+.block {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}

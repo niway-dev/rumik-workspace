@@ -15,6 +15,8 @@ import {
   type AuthSessionStore,
   type AuthSessionStoreSnapshot,
 } from "@/lib/auth-session-store";
+import { AppShellSkeleton, BootSplash } from "@/features/boot/boot-splash";
+import { useServers } from "@/features/servers/servers-context";
 import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
@@ -37,9 +39,14 @@ const OFFLINE_WAIT_MS = 3000;
 
 /**
  * How long a launch with a stored session waits for the account to open (session, token exchange,
- * workspaces) before it stops saying "Loading…" and offers Retry and Sign out.
+ * workspaces) before it says the server is unreachable and offers Try again, Change server and,
+ * with a local replica, Work offline. A card that appears too early heals itself: when the account
+ * opens afterwards the card gives way to the workspace.
  */
-export const ACCOUNT_LOAD_TIMEOUT_MS = 10_000;
+export const ACCOUNT_LOAD_TIMEOUT_MS = 3000;
+
+/** How long the splash waits before it names the server it is waiting for. */
+export const REACHING_NOTICE_MS = 600;
 
 /** The part of the Better Auth client the gate uses. The session hook is the real one's shape. */
 export type GateAuthClient = SignInClient & {
@@ -49,7 +56,7 @@ export type GateAuthClient = SignInClient & {
 export type GateConvexClient = ConvexSyncClient;
 export type GateSessionStore = Pick<
   AuthSessionStore,
-  "getSnapshot" | "subscribe" | "hydrate" | "allowWrites" | "clear"
+  "getSnapshot" | "subscribe" | "hasSession" | "hydrate" | "allowWrites" | "clear"
 >;
 
 const FALLBACK_SESSION_SNAPSHOT: AuthSessionStoreSnapshot = {
@@ -80,6 +87,7 @@ export function AccountGate({
   onGoogleSignIn,
   externalSignInSignal = 0,
   serverLabel,
+  serverName,
   onRetry = () => window.location.reload(),
   children,
 }: {
@@ -97,11 +105,14 @@ export function AccountGate({
   externalSignInSignal?: number;
   /** The active server and its switcher, shown on the sign-in screen. */
   serverLabel?: ReactNode;
+  /** The host of the active server, named while the gate waits for it ("Reaching host…"). */
+  serverName?: string;
   /** Retries a launch that stopped waiting; defaults to reloading the window, which restarts the sign-in. */
   onRetry?: () => void;
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
+  const servers = useServers();
   const session = authClient.useSession();
   const signedIn = session.data !== null && session.data !== undefined;
   const online = useOnline(convexClient);
@@ -118,6 +129,7 @@ export function AccountGate({
   const [clearSessionError, setClearSessionError] = useState<string | null>(null);
   const [retryingKeychain, setRetryingKeychain] = useState(false);
   const [stalled, setStalled] = useState(false);
+  const [slow, setSlow] = useState(false);
 
   // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
   const lastSignal = useRef(externalSignInSignal);
@@ -147,6 +159,15 @@ export function AccountGate({
     setProfile(cached);
   }, [offlineLaunch, profile, cached]);
 
+  // The keychain slot is read before the gate mounts, so "no stored session" is a local fact: the
+  // sign-in form can show at once, with no wait for the socket or the offline timer. A launch with
+  // a remembered profile keeps the wait, because offline it opens that profile's replica.
+  const noStoredSession =
+    sessionStore !== undefined &&
+    sessionState.hydrationState === "ready" &&
+    !sessionStore.hasSession();
+  const earlySignIn = noStoredSession && cached === null && !signedIn;
+
   const query = signedIn && isAuthenticated && profile === null && !expired ? {} : "skip";
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
@@ -156,16 +177,29 @@ export function AccountGate({
   const waiting =
     profile === null &&
     !expired &&
+    !earlySignIn &&
     (session.isPending ||
       (signedIn && (!isAuthenticated || workspaces === undefined || currentUser === undefined)));
   useEffect(() => {
     if (!waiting) {
       setStalled(false);
+      setSlow(false);
       return;
     }
-    const id = setTimeout(() => setStalled(true), ACCOUNT_LOAD_TIMEOUT_MS);
-    return () => clearTimeout(id);
+    const slowId = setTimeout(() => setSlow(true), REACHING_NOTICE_MS);
+    const stalledId = setTimeout(() => setStalled(true), ACCOUNT_LOAD_TIMEOUT_MS);
+    return () => {
+      clearTimeout(slowId);
+      clearTimeout(stalledId);
+    };
   }, [waiting]);
+
+  // "Work offline" from the unreachable card: the same cached profile an offline launch opens.
+  const workOffline = useCallback(() => {
+    if (cached === null) return;
+    launchedOffline.current = true;
+    setProfile(cached);
+  }, [cached]);
 
   const effectiveClearSession = useCallback(async (): Promise<void> => {
     if (onClearSession) {
@@ -288,11 +322,11 @@ export function AccountGate({
     return withKeychainBanner(syncContent);
   }
 
-  if (offlineLaunch && !online && cached === null) {
+  if (offlineLaunch && !online && cached === null && !noStoredSession) {
     return <p className={styles.splash}>Connect to the internet to sign in.</p>;
   }
   // A cold offline launch reads no session yet: wait out the connection check before asking to sign in.
-  if (expired || (!session.isPending && !signedIn && (online || waited))) {
+  if (expired || earlySignIn || (!session.isPending && !signedIn && (online || waited))) {
     return (
       <SignInScreen
         authClient={authClient}
@@ -309,13 +343,18 @@ export function AccountGate({
     );
   }
   const noAccount = signedIn && isAuthenticated && currentUser === null;
-  if (noAccount || (waiting && stalled)) {
+  // A cached profile that an offline launch is about to open must not flash the card first.
+  const opensOffline = offlineLaunch && cached !== null;
+  if (noAccount || (waiting && stalled && !opensOffline)) {
     return (
       <GateProblem
         kind={noAccount ? "no-account" : "timeout"}
         email={sessionEmail(session.data)}
+        serverName={serverName}
         onRetry={onRetry}
         onSignOut={() => void endSession()}
+        onChangeServer={servers?.openSwitcher}
+        onWorkOffline={cached === null ? undefined : workOffline}
       />
     );
   }
@@ -326,7 +365,15 @@ export function AccountGate({
     currentUser === undefined ||
     currentUser === null
   ) {
-    return <p className={styles.splash}>Loading…</p>;
+    const status =
+      slow && serverName !== undefined && serverName !== "" ? `Reaching ${serverName}…` : undefined;
+    // A session is known (a remembered profile and a stored session): draw the shell's own
+    // geometry. Otherwise there may be nothing to show, and a skeleton would promise a workspace.
+    return cached !== null && !noStoredSession ? (
+      <AppShellSkeleton status={status} />
+    ) : (
+      <BootSplash status={status} />
+    );
   }
   const picker = (
     <WorkspacePicker

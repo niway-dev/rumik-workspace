@@ -39,6 +39,12 @@ export interface AuthSessionStore {
   getSnapshot(): AuthSessionStoreSnapshot;
   /** Subscribes to hydration, persistence error, and sealed-state changes. */
   subscribe(listener: () => void): () => void;
+  /**
+   * Whether the cache holds a session cookie that has not expired. It reads the in-memory cache
+   * only (no network, no keychain call), so it is a local fact the boot sequence can act on at
+   * once. A stored cookie the server has since revoked still answers `true`: the server decides.
+   */
+  hasSession(): boolean;
   /** Hydrates the in-memory cache from Rust secure storage and runs one-time legacy migration. */
   hydrate(): Promise<void>;
   /** Unseals the store so an explicit new sign-in can write cookies after `clear()`. */
@@ -416,12 +422,36 @@ export function createAuthSessionStore(
     await writeQueue;
   };
 
+  const hasSession = (): boolean => {
+    const raw = cache.get(cookieKey);
+    if (raw === undefined) return false;
+    try {
+      const cookies: unknown = JSON.parse(raw);
+      if (typeof cookies !== "object" || cookies === null) return false;
+      const now = Date.now();
+      return Object.entries(cookies).some(([name, entry]) => {
+        if (!name.includes("session_token")) return false;
+        if (typeof entry !== "object" || entry === null) return false;
+        const { value, expires } = entry as { value?: unknown; expires?: unknown };
+        if (typeof value !== "string" || value === "") return false;
+        if (typeof expires === "string") {
+          const at = Date.parse(expires);
+          if (!Number.isNaN(at) && at <= now) return false;
+        }
+        return true;
+      });
+    } catch {
+      return false;
+    }
+  };
+
   return {
     profileId,
     storagePrefix,
     storage,
     getSnapshot,
     subscribe,
+    hasSession,
     hydrate,
     allowWrites,
     clear,

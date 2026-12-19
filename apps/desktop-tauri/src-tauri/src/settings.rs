@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tauri::window::Color;
 use tauri::{AppHandle, Manager, State, Theme};
 use tauri_specta::Event;
 
@@ -152,6 +153,18 @@ pub fn apply_theme(app: &AppHandle, theme: ThemePreference) {
     };
     for window in app.webview_windows().values() {
         let _ = window.set_theme(native);
+        // The webview paints the theme background only once it loads; until then (and behind it on
+        // a resize) the native window shows this color, so it is never black or white by accident.
+        let resolved = native.or_else(|| window.theme().ok());
+        let _ = window.set_background_color(Some(window_background(resolved)));
+    }
+}
+
+/// The `--background` of the v5 themes: obsidian for dark (also the fallback), paper for light.
+fn window_background(theme: Option<Theme>) -> Color {
+    match theme {
+        Some(Theme::Light) => Color(0xF7, 0xF6, 0xF3, 0xFF),
+        _ => Color(0x0A, 0x0A, 0x09, 0xFF),
     }
 }
 
@@ -208,6 +221,23 @@ pub fn settings_set_theme(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_background_follows_the_resolved_theme() {
+        assert_eq!(
+            super::window_background(Some(Theme::Light)),
+            Color(0xF7, 0xF6, 0xF3, 0xFF)
+        );
+        assert_eq!(
+            super::window_background(Some(Theme::Dark)),
+            Color(0x0A, 0x0A, 0x09, 0xFF)
+        );
+        // An unknown theme falls back to the dark default, the color the config paints first.
+        assert_eq!(
+            super::window_background(None),
+            Color(0x0A, 0x0A, 0x09, 0xFF)
+        );
+    }
+
     use super::*;
 
     fn temp_path(name: &str) -> PathBuf {

@@ -16,15 +16,40 @@ const KIND_LABEL: Record<ServerKind, string> = {
   "self-hosted": "Self-hosted",
 };
 
-/** Opens the server and account switcher. Renders nothing outside `ServerSessionProvider`. */
+/** A server's host without the Convex suffix: `effervescent-swordfish-552.convex.site` becomes `effervescent-swordfish-552`. */
+export function shortHost(profile: Pick<ServerProfile, "convexSiteUrl">): string {
+  return serverHost(profile).replace(/\.convex\.(site|cloud)$/, "");
+}
+
+/**
+ * Opens the server and account switcher as a quiet pill: the short host and "Change", with the full
+ * URL as its tooltip. The dot is neutral on purpose: the switcher has no connectivity signal, and a
+ * green one would claim a connection nobody checked. Renders nothing outside `ServerSessionProvider`.
+ */
 export function ServerSwitcherButton() {
   const servers = useServers();
   if (servers === null) return null;
   const active = servers.profiles.find((profile) => profile.id === servers.activeServerId);
+  if (!active) {
+    return (
+      <Button type="button" variant="ghost" onClick={servers.openSwitcher}>
+        Servers
+      </Button>
+    );
+  }
+  const host = shortHost(active);
   return (
-    <Button type="button" variant="ghost" onClick={servers.openSwitcher}>
-      {active ? `Server: ${active.label}` : "Servers"}
-    </Button>
+    <button
+      type="button"
+      className={styles.serverPill}
+      title={active.convexSiteUrl}
+      aria-label={`Server ${host}. Change server`}
+      onClick={servers.openSwitcher}
+    >
+      <span className={styles.serverDot} aria-hidden="true" />
+      <span className={styles.serverName}>Server · {host}</span>
+      <span className={styles.serverChange}>Change</span>
+    </button>
   );
 }
 
