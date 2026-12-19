@@ -63,6 +63,7 @@ import {
   attachmentImageView,
   createImageUploadExtension,
   docImageView,
+  hasUploadInFlight,
   AttachFileButton,
   ImageUrlsProvider,
   uploadFiles,
@@ -866,6 +867,8 @@ export function DescriptionEditorView({
   replaceContentRef.current = (content) => {
     const target = editorRef.current;
     if (!target || target.isDestroyed || !target.isEditable || readOnlyRef.current) return false;
+    // A replacement rewrites the whole text, which would silently drop an image still uploading.
+    if (hasUploadInFlight(target)) return false;
     try {
       const next = target.state.schema.nodeFromJSON(content);
       if (next.type.name !== "doc") return false;

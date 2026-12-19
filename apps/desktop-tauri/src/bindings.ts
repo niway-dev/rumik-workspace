@@ -120,6 +120,8 @@ export const commands = {
 	 *  note). The renderer still sends a prompt and nothing else.
 	 */
 	adeRunTask: (prompt: string, task: AdeTask) => __TAURI_INVOKE<string>("ade_run_task", { prompt, task }),
+	/**  Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes. */
+	adeCancel: () => __TAURI_INVOKE<void>("ade_cancel"),
 	aiProvidersList: () => __TAURI_INVOKE<ProviderView[]>("ai_providers_list"),
 	aiProviderSave: (config: ProviderConfig) => __TAURI_INVOKE<ProviderView>("ai_provider_save", { config }),
 	aiProviderRemove: (providerId: string) => __TAURI_INVOKE<null>("ai_provider_remove", { providerId }),

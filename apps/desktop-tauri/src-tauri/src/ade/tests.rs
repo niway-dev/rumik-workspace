@@ -389,3 +389,55 @@ fn a_hostile_note_prompt_changes_neither_the_argv_nor_the_sandbox() {
         );
     }
 }
+
+#[test]
+fn a_cancelled_run_kills_the_cli_and_answers_cancelled() {
+    let dir = temp_dir();
+    let binary = script(&dir, "cli", "sleep 30 &\nwait");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+    let setter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        flag.store(true, Ordering::Release);
+    });
+    let started = Instant::now();
+    let err = (0..50)
+        .find_map(|_| {
+            match run_cli_until(&binary, &[], "x", Duration::from_secs(20), 4096, &cancel) {
+                Err(AdeError::Io(m)) if m.contains("busy") => {
+                    std::thread::sleep(Duration::from_millis(20));
+                    None
+                }
+                other => Some(other),
+            }
+        })
+        .unwrap()
+        .unwrap_err();
+    setter.join().unwrap();
+    assert!(matches!(err, AdeError::Cancelled), "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the sleeper outlived the cancel"
+    );
+}
+
+#[test]
+fn starting_a_run_cancels_the_one_before_it() {
+    let dir = temp_dir();
+    let store = AdeStore::load(dir.join("ade.json"));
+    let first = store.begin_run();
+    assert!(!first.load(Ordering::Acquire));
+    let second = store.begin_run();
+    assert!(
+        first.load(Ordering::Acquire),
+        "the older run must be told to stop"
+    );
+    assert!(!second.load(Ordering::Acquire));
+    store.cancel_run();
+    assert!(second.load(Ordering::Acquire));
+    // A finished older run does not clear the newer run's slot.
+    store.end_run(&first);
+    let third = store.begin_run();
+    assert!(second.load(Ordering::Acquire));
+    assert!(!third.load(Ordering::Acquire));
+}

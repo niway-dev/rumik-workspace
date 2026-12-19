@@ -542,4 +542,16 @@ describe("NewIssueDialog initial values", () => {
     await waitFor(() => expect(screen.getByPlaceholderText("Issue title")).toHaveValue(""));
     expect(screen.queryByText("From a note")).not.toBeInTheDocument();
   });
+
+  it("does not carry a prefilled priority into the next issue of Create more", async () => {
+    const { onSubmit, user } = setup({ initialValues: { title: "Ship it", priority: 2 } });
+    await user.click(screen.getByRole("switch", { name: /Create more/ }));
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByPlaceholderText("Issue title")).toHaveValue(""));
+    await user.type(screen.getByPlaceholderText("Issue title"), "Next");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1]![0].priority).toBe(0);
+  });
 });

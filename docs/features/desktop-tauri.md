@@ -91,7 +91,7 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 
 ## Sandboxed ADE (Layer 7.3)
 
-`src-tauri/src/ade.rs` runs the member's AI CLI to propose a merge for an offline doc conflict (`ade_get_config`, `ade_set_config`, `ade_run`; the feature is in [docs-bank](docs-bank.md)). The preset is `claude` only. The config (`preset`, `binaryPath`) is stored in `ade.json` beside the settings, not in `AppSettings`. `ade_run` spawns the binary with a fixed argv, no shell, the prompt on stdin, in an empty temp directory, in its own process group; it kills the group at its task's limit (30 s for a merge, 60 s for a note task, see `ade_run_task`) or at 256 KiB of stdout and answers with the text or a short error. Settings has the card to set it (`AdeSettingsCard`).
+`src-tauri/src/ade.rs` runs the member's AI CLI to propose a merge for an offline doc conflict (`ade_get_config`, `ade_set_config`, `ade_run`; the feature is in [docs-bank](docs-bank.md)). The preset is `claude` only. The config (`preset`, `binaryPath`) is stored in `ade.json` beside the settings, not in `AppSettings`. `ade_run` spawns the binary with a fixed argv, no shell, the prompt on stdin, in an empty temp directory, in its own process group; it kills the group at its task's limit (30 s for a merge, 60 s for a note task, see `ade_run_task`), at 256 KiB of stdout, or when `ade_cancel` is called (or another run starts: one run at a time) and answers with the text or a short error. Settings has the card to set it (`AdeSettingsCard`).
 
 ## Desktop `.md` mirror (Layer 7.6)
 
@@ -152,8 +152,11 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 
 - **`ade_run_task` classifies the run, one sandbox for all.** A merge keeps 30 s, a note task (`noteFormalize`,
   `askAi`) gets 60 s, and the stdout cap is 256 KiB for both; argv, cwd, stdin and the process group do not
-  change. The timeout error names the limit that was hit. _Rejected:_ a second command with its own
-  spawn path (the sandbox would drift). _Reopen when:_ a task needs tools or the network.
+  change. The timeout error names the limit that was hit. One run lives at a time: `AdeStore` holds the
+  cancel flag of the run in flight, a new run cancels it, and `ade_cancel` (Cancel, leaving the note) kills
+  the group. _Rejected:_ a second command with its own spawn path (the sandbox would drift), and only
+  ignoring the answer in the webview (the CLI would keep running and unbounded runs could pile up).
+  _Reopen when:_ a task needs tools or the network, or two AI runs must overlap.
 - **`note_audio_path` is the one command that returns an audio path, and only for the handoff.** It resolves
   one part's file through the same jail as `rumik-audio:` (no symlink, an unsafe profile key is an error, an
   unknown or deleted id is `None`), so the member can paste "the recording is here" into their own agent.

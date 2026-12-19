@@ -529,6 +529,12 @@ function showProgress(id: string, fraction: number) {
   element.style.setProperty("--upload-progress", `${percent}%`);
 }
 
+/** True while an upload placeholder sits in the document: replacing the whole text would drop it. */
+export function hasUploadInFlight(editor: Editor): boolean {
+  const set = uploadKey.getState(editor.state);
+  return set !== undefined && set.find().length > 0;
+}
+
 function findPlaceholder(editor: Editor, id: string): number | null {
   const set = uploadKey.getState(editor.state);
   const found = set?.find(undefined, undefined, (spec) => (spec as Placeholder).id === id)[0];

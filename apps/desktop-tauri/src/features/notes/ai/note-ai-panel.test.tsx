@@ -9,6 +9,7 @@ vi.mock("@/bindings", () => ({
   commands: {
     adeGetConfig: vi.fn(async () => ({ preset: "claude", binaryPath: "/usr/bin/claude" })),
     adeRunTask: vi.fn(),
+    adeCancel: vi.fn(async () => {}),
     noteAudioList: vi.fn(async () => [{ audioId: "a1" }, { audioId: "a2" }]),
     noteAudioPath: vi.fn(async (_profile: string, id: string) => `/audio/${id}.opus`),
   },
@@ -124,6 +125,35 @@ describe("NoteAiPanel", () => {
     release(answer({ title: "S", markdown: "Short" }));
     await waitFor(() => expect(screen.getByText(/Cancelled/)).toBeTruthy());
     expect(screen.queryByRole("list", { name: "Changes to your note" })).toBeNull();
+  });
+
+  it("stops the CLI run on Cancel, and only when one is running", async () => {
+    const cancelRun = vi.fn(async () => {});
+    const t = setup({ cancelRun });
+    t.run.mockImplementation(() => new Promise<string>(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(cancelRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the CLI run when the member leaves the note", async () => {
+    const cancelRun = vi.fn(async () => {});
+    const t = setup({ cancelRun });
+    t.run.mockImplementation(() => new Promise<string>(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    await screen.findByRole("button", { name: "Cancel" });
+    t.view.unmount();
+    expect(cancelRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call the cancel command when no run is in flight", async () => {
+    const cancelRun = vi.fn(async () => {});
+    const t = setup({ cancelRun });
+    await userEvent.click(screen.getByRole("button", { name: "AI tools" }));
+    t.view.unmount();
+    expect(cancelRun).not.toHaveBeenCalled();
   });
 
   it("creates a workspace document only after the preview, with the scope warning, and disables it offline", async () => {

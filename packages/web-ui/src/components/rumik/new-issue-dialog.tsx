@@ -373,6 +373,8 @@ function NewIssueContent({
     // A new issue needs new ids: reusing them would replay the create that just succeeded.
     setIds({ operationId: newId(), issueId: newId() });
     setTitle("");
+    // A priority that came from the caller's prefill must not carry into the blank issue.
+    if (initialValues?.priority !== undefined) setPriority(0);
     setDescription(null);
     setHasImage(false);
     setUploading(false);

@@ -74,6 +74,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             ade::ade_set_config,
             ade::ade_run,
             ade::ade_run_task,
+            ade::ade_cancel,
             ai::ai_providers_list,
             ai::ai_provider_save,
             ai::ai_provider_remove,

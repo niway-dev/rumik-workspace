@@ -19,7 +19,7 @@ import {
   type AiProvidersApi,
   type AiStreamApi,
 } from "./ai-adapter";
-import { NOTE_AI_CODEC, runNoteAi } from "./note-ai-runner";
+import { NOTE_AI_CODEC, cancelNoteAi, runNoteAi } from "./note-ai-runner";
 import {
   AI_PROVIDERS_CHANGED,
   CLI_RUNNER,
@@ -115,8 +115,9 @@ export type NoteAiPanelProps = {
   createDoc(input: { title: string; content: unknown; ids: SpawnIds }): Promise<SpawnedDoc>;
   /** Opens a team's issue screen, where the prefilled New issue dialog waits. */
   onOpenTeam(teamId: string): void;
-  /** Test seams; the app uses the sandboxed CLI run and the Rust audio path command. */
+  /** Test seams; the app uses the sandboxed CLI run and its cancel command. */
   run?: NoteAiRun;
+  cancelRun?: () => Promise<void>;
   configured?: boolean;
   /** Test seams for the bring-your-own-key providers; the app reads them from the Rust core. */
   providersApi?: AiProvidersApi;
@@ -145,6 +146,7 @@ export function NoteAiPanel({
   createDoc,
   onOpenTeam,
   run = runNoteAi,
+  cancelRun = cancelNoteAi,
   configured,
   providersApi,
   streamApi,
@@ -178,6 +180,15 @@ export function NoteAiPanel({
   // ref so a parent re-render (a save, a title edit) never reloads the rows or clears the selection.
   const editorOf = useRef(getEditor);
   editorOf.current = getEditor;
+  // Dropping a run must also stop the CLI process in the Rust core, not only ignore its answer.
+  const cancelOf = useRef(cancelRun);
+  cancelOf.current = cancelRun;
+  const inFlight = useRef(false);
+  const killRun = useCallback(() => {
+    if (!inFlight.current) return;
+    inFlight.current = false;
+    void cancelOf.current().catch(() => {});
+  }, []);
 
   const refresh = useCallback(() => {
     const content = editorOf.current()?.getContent();
@@ -219,13 +230,15 @@ export function NoteAiPanel({
     [provider, run],
   );
 
-  // Leaving the note (or closing the panel) drops a run in flight and its answer.
+  // Leaving the note drops a run in flight, its answer and the CLI process; hiding the panel
+  // keeps the run going.
   useEffect(
     () => () => {
       generation.current += 1;
       abort.current?.abort();
+      killRun();
     },
-    [noteId],
+    [noteId, killRun],
   );
 
   useEffect(() => {
@@ -244,6 +257,8 @@ export function NoteAiPanel({
       setNotice(null);
       setLive("");
       setState({ phase: "running", task });
+      // Only the CLI is a process to kill; a provider request is cancelled through its signal.
+      inFlight.current = provider === null;
       try {
         const result = await runNoteAiRequest({
           task,
@@ -258,18 +273,21 @@ export function NoteAiPanel({
           },
         });
         if (generation.current !== mine) return;
+        inFlight.current = false;
         setState({ phase: "result", result });
       } catch (error) {
         if (generation.current !== mine) return;
+        inFlight.current = false;
         setState({ phase: "error", message: reasonOf(error) });
       }
     },
-    [question, activeRun, selected],
+    [question, activeRun, provider, selected],
   );
 
   const cancel = () => {
     generation.current += 1;
     abort.current?.abort();
+    killRun();
     setState({ phase: "idle" });
     setNotice(t("cancelled"));
   };

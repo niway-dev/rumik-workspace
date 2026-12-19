@@ -496,7 +496,7 @@
     "applyAfter": "Insert below",
     "discard": "Discard",
     "changed": "The note changed while the AI worked. Nothing was applied; try again on the current text.",
-    "refused": "The editor could not take this text. Nothing was applied.",
+    "refused": "The editor could not take this text, or an image is still uploading. Nothing was applied.",
     "applied": "Applied. Undo with Ctrl+Z (Cmd+Z on a Mac) to get the old text back.",
     "docHeading": "Proposed document",
     "ticketHeading": "Proposed ticket",

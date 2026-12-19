@@ -48,6 +48,8 @@ pub enum AdeError {
     Timeout(u64),
     #[error("The AI CLI printed more than {} KiB.", MAX_STDOUT_BYTES / 1024)]
     OutputTooLarge,
+    #[error("The AI run was cancelled.")]
+    Cancelled,
     #[error("The AI CLI failed: {0}")]
     Failed(String),
     #[error("The AI CLI answered nothing.")]
@@ -133,12 +135,48 @@ pub struct AdeConfig {
 pub struct AdeStore {
     path: PathBuf,
     cache: Mutex<AdeConfig>,
+    /// The cancel flag of the run in flight, if any. One run at a time: starting another cancels
+    /// the one before it, so a Cancel followed by a new request never leaves two CLIs alive.
+    running: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl AdeStore {
     pub fn load(path: PathBuf) -> Self {
         let cache = Mutex::new(read_config(&path));
-        Self { path, cache }
+        Self {
+            path,
+            cache,
+            running: Mutex::new(None),
+        }
+    }
+
+    /// Registers a new run and cancels the previous one. The returned flag is the new run's.
+    fn begin_run(&self) -> Arc<AtomicBool> {
+        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(previous) = slot.take() {
+            previous.store(true, Ordering::Release);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        *slot = Some(Arc::clone(&flag));
+        flag
+    }
+
+    /// Asks the run in flight to stop; its process group is killed within a few milliseconds.
+    pub fn cancel_run(&self) {
+        let slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(flag) = slot.as_ref() {
+            flag.store(true, Ordering::Release);
+        }
+    }
+
+    fn end_run(&self, flag: &Arc<AtomicBool>) {
+        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if slot
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, flag))
+        {
+            *slot = None;
+        }
     }
 
     pub fn get(&self) -> AdeConfig {
@@ -324,12 +362,33 @@ fn exited_unreaped(child: &std::process::Child) -> bool {
 
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
 /// returns its stdout. The caller picks the binary and the argv; neither depends on the prompt.
+/// The app always runs [`run_cli_until`]; this uncancellable form is what most tests need.
+#[cfg(test)]
 pub fn run_cli(
     binary: &Path,
     args: &[&str],
     prompt: &str,
     timeout: Duration,
     max_stdout: usize,
+) -> Result<String, AdeError> {
+    run_cli_until(
+        binary,
+        args,
+        prompt,
+        timeout,
+        max_stdout,
+        &AtomicBool::new(false),
+    )
+}
+
+/// [`run_cli`] that also stops, killing the process group, once `cancel` is set.
+pub fn run_cli_until(
+    binary: &Path,
+    args: &[&str],
+    prompt: &str,
+    timeout: Duration,
+    max_stdout: usize,
+    cancel: &AtomicBool,
 ) -> Result<String, AdeError> {
     if prompt.len() > MAX_PROMPT_BYTES {
         return Err(AdeError::PromptTooLarge);
@@ -371,6 +430,11 @@ pub fn run_cli(
     let started = Instant::now();
     let mut outcome = None;
     let status = loop {
+        if cancel.load(Ordering::Acquire) {
+            outcome = Some(AdeError::Cancelled);
+            kill_tree(&mut child);
+            break None;
+        }
         if overflow.load(Ordering::Acquire) {
             outcome = Some(AdeError::OutputTooLarge);
             kill_tree(&mut child);
@@ -495,24 +559,36 @@ pub async fn ade_run_task(
     run_task(&store, prompt, task).await
 }
 
+/// Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes.
+#[tauri::command]
+#[specta::specta]
+pub fn ade_cancel(store: State<'_, AdeStore>) {
+    store.cancel_run();
+}
+
 async fn run_task(store: &AdeStore, prompt: String, task: AdeTask) -> Result<String, String> {
     let config = store.get();
     let (Some(preset), Some(path)) = (config.preset, config.binary_path) else {
         return Err(AdeError::NotConfigured.to_string());
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let cancel = store.begin_run();
+    let flag = Arc::clone(&cancel);
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let binary = validate_binary(preset, &path)?;
-        run_cli(
+        run_cli_until(
             &binary,
             preset.args(),
             &prompt,
             task.timeout(),
             MAX_STDOUT_BYTES,
+            &flag,
         )
     })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
+    .await;
+    store.end_run(&cancel);
+    result
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(all(test, unix))]
