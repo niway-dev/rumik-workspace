@@ -161,12 +161,34 @@ export function fakeEngine(
       return () => listeners.delete(listener);
     },
     getStatus: () => status,
-    write: vi.fn(async (input: { optimistic?: LocalRow }) => {
-      if (input.optimistic !== undefined) {
-        await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
-      }
-      emit();
-    }),
+    write: vi.fn(
+      async (input: { optimistic?: LocalRow; fn?: string; args?: object; scopeKey?: string }) => {
+        if (input.fn?.startsWith("notes:") === true) {
+          // A note write is queued like the real engine does: the note screens read the outbox.
+          const args = (input.args ?? {}) as Record<string, unknown>;
+          await store.enqueue(
+            {
+              operationId: String(args.operationId ?? `op-${Math.random()}`),
+              fn: input.fn,
+              args,
+              scopeKey: input.scopeKey ?? "",
+              createdAt: 0,
+              attempts: 0,
+            },
+            input.optimistic,
+          );
+        } else if (input.optimistic !== undefined) {
+          await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
+        }
+        emit();
+      },
+    ),
+    listOrphanedNoteDrafts: async () => {
+      const access = await store.getAccessState();
+      if (access === null) return [];
+      const held = new Set(access.scopes);
+      return (await store.listOfflineNoteDrafts()).filter((draft) => !held.has(draft.scopeKey));
+    },
     openBody: vi.fn(async () => (options.body === undefined ? null : options.body)),
     openBodySession: undefined as unknown,
     dismissRejected: vi.fn(async (operationId: string) => {

@@ -12,6 +12,8 @@ export type TitleRows = {
   views?: LocalRow[];
   /** The synced doc rows; a tab on one doc is titled with it. Absent reads as none. */
   docs?: LocalRow[];
+  /** The synced note rows; a tab on one note is titled with it. Absent reads as none. */
+  notes?: LocalRow[];
   /** The warm scope keys; `undefined` while the access state is still loading. */
   warm: ReadonlySet<string> | undefined;
 };
@@ -57,6 +59,11 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
     return label === "" ? lost : shown(`${label} · Overview`);
   }
   if (location.kind === "my-day") return shown(location.view === "today" ? "Today" : "This week");
+  if (location.kind === "notes") {
+    const note = (rows.notes ?? []).find((row) => row.id === location.noteId);
+    const title = note?.data.title;
+    return shown(typeof title === "string" && title !== "" ? title : "Notes");
+  }
   if (location.kind === "docs") {
     if (location.tab === "table") return shown("Knowledge bank");
     const doc = (rows.docs ?? []).find((row) => row.id === location.docId);

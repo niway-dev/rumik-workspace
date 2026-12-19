@@ -212,6 +212,13 @@ const Book = () => (
   </Icon>
 );
 
+const Note = () => (
+  <Icon>
+    <path d="M3 2.5h8v9H6.5L3 12.5v-10Z" />
+    <path d="M5.5 5.5h3M5.5 8h3" />
+  </Icon>
+);
+
 const Timer = () => (
   <Icon>
     <circle cx="7" cy="8" r="4.5" />
@@ -238,6 +245,7 @@ function TabMark({
   if (location.kind === "home") return <House />;
   if (location.kind === "my-day") return <Sun />;
   if (location.kind === "docs") return <Book />;
+  if (location.kind === "notes") return <Note />;
   if (location.kind === "workspace") return <Building />;
   if (location.kind === "sprints") return <Timer />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;

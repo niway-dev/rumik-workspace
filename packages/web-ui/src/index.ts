@@ -395,7 +395,10 @@ export type {
 } from "./components/rumik/docs/doc-inspector-drawer";
 export type { DocOutlineEntry } from "./components/rumik/docs/doc-outline";
 export { OrphanedDraftsNotice } from "./components/rumik/docs/orphaned-drafts-notice";
-export type { OrphanedDraftItem } from "./components/rumik/docs/orphaned-drafts-notice";
+export type {
+  OrphanedDraftItem,
+  OrphanedDraftsCopy,
+} from "./components/rumik/docs/orphaned-drafts-notice";
 export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
 export type {
   ConflictReasonKind,

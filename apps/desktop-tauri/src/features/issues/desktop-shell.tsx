@@ -52,6 +52,7 @@ import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
+import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import { MyDayScreen } from "./my-day-screen";
@@ -239,6 +240,11 @@ function DesktopShellBody() {
       id: createTabId(),
     });
   }, [registry, dispatch]);
+  // "Create new note" from anywhere: the Notes screen takes the request once it is mounted.
+  const createNote = useCallback(() => {
+    if (registry?.request("new-note") === true) return;
+    dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
+  }, [registry, dispatch]);
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
   // `C` from any screen; the team issues screen claims it first with its own handler.
@@ -252,6 +258,8 @@ function DesktopShellBody() {
       event.preventDefault();
       // On a docs screen `C` means New doc: the explorer registered a handler for it.
       if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
+      // On the Notes screen `C` means New note.
+      if (registryRef.current?.request("new-note", { wait: false }) === true) return;
       openNewIssueRef.current();
     };
     window.addEventListener("keydown", onKey);
@@ -297,19 +305,21 @@ function DesktopShellBody() {
         ? { kind: "home" }
         : location.kind === "my-day"
           ? { kind: location.view === "today" ? "today" : "this-week" }
-          : location.kind === "docs"
-            ? location.teamId === undefined
-              ? { kind: "workspace-docs" }
-              : { kind: "team-docs", teamId: location.teamId }
-            : location.kind === "team-issues"
-              ? { kind: "team-issues", teamId: location.teamId }
-              : location.kind === "sprints"
-                ? { kind: "team-sprints", teamId: location.teamId }
-                : location.kind === "settings"
-                  ? { kind: "settings" }
-                  : location.kind === "workspace"
-                    ? { kind: "workspace" }
-                    : { kind: "team", teamId: location.teamId };
+          : location.kind === "notes"
+            ? { kind: "notes" }
+            : location.kind === "docs"
+              ? location.teamId === undefined
+                ? { kind: "workspace-docs" }
+                : { kind: "team-docs", teamId: location.teamId }
+              : location.kind === "team-issues"
+                ? { kind: "team-issues", teamId: location.teamId }
+                : location.kind === "sprints"
+                  ? { kind: "team-sprints", teamId: location.teamId }
+                  : location.kind === "settings"
+                    ? { kind: "settings" }
+                    : location.kind === "workspace"
+                      ? { kind: "workspace" }
+                      : { kind: "team", teamId: location.teamId };
   const tSidebar = useTranslations("sidebar");
   const nav = buildWorkspaceNav({
     copy: {
@@ -318,6 +328,7 @@ function DesktopShellBody() {
       today: tSidebar("today"),
       thisWeek: tSidebar("thisWeek"),
       workspaceDocs: tSidebar("workspaceDocs"),
+      notes: tSidebar("notes"),
       agents: tSidebar("agents"),
       teams: tSidebar("teams"),
       issues: tSidebar("issues"),
@@ -344,6 +355,7 @@ function DesktopShellBody() {
     // screens (Integrations, Usage) are not here.
     options: {
       home: true,
+      notes: true,
       settings: true,
       integrations: false,
       usage: false,
@@ -370,6 +382,8 @@ function DesktopShellBody() {
         return at(myDay("this-week"));
       case "workspace-docs":
         return at(docsPlace());
+      case "notes":
+        return at({ kind: "notes", noteId: null });
       case "team-docs":
         return at(docsPlace(target.teamId));
       case "team-issues":
@@ -441,6 +455,7 @@ function DesktopShellBody() {
           commands={[
             { id: "new-issue", label: "Create new issue", keys: ["C"], run: openNewIssue },
             { id: "new-doc", label: "Create new doc", run: createDoc },
+            { id: "new-note", label: "Create new note", run: createNote },
             { id: "search-docs", label: "Search documents", run: searchDocs },
           ]}
           shortcuts={desktopShortcuts()}
@@ -546,6 +561,24 @@ function DesktopShellBody() {
                   })
                 }
                 onBack={() => openPlace(myDay("today"))}
+              />
+            )
+          ) : location?.kind === "notes" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>
+                The workspace is not available right now. Notes need it.
+              </p>
+            ) : (
+              <DesktopNotesScreen
+                workspaceId={workspace.id}
+                noteId={location.noteId}
+                onNavigate={(noteId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "notes", noteId },
+                    id: createTabId(),
+                  })
+                }
               />
             )
           ) : location?.kind === "sprints" ? (
