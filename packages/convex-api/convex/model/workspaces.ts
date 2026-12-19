@@ -5,6 +5,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import type { VerifiedIdentity } from "../lib/identity";
 import { toLogicalRow } from "../lib/rootKinds";
+import { rateLimit } from "../lib/rateLimits";
 import { requireTrialWorkspaceQuota } from "../lib/trialQuotas";
 import { requireAdmin, requireMemberActor } from "./access";
 import { createTeamRows } from "./teams";
@@ -55,6 +56,18 @@ export async function createWorkspace(
   await requireTrialWorkspaceQuota(ctx.db, identity.tokenIdentifier);
 
   const now = Date.now();
+  // Last before writes so validation, slug conflicts and trial caps never spend a token.
+  const limit = await rateLimit(ctx, {
+    name: "workspaceCreates",
+    key: identity.tokenIdentifier,
+    throws: false,
+  });
+  if (!limit.ok) {
+    throw appError("RATE_LIMITED", "Too many workspaces created in a short time; try again later", {
+      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+    });
+  }
+
   const workspaceId = newLogicalId();
   const memberId = newLogicalId();
   const actor: Actor = { kind: "member", id: memberId };

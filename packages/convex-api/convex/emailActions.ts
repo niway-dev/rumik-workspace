@@ -13,7 +13,9 @@ import {
   readEmailConfig,
   type EmailMessage,
 } from "./lib/email";
+import { appError } from "./lib/errors";
 import { guardedMutation } from "./lib/guard";
+import { rateLimit } from "./lib/rateLimits";
 import { requireTestEmailRecipient } from "./model/emailTest";
 
 /**
@@ -100,6 +102,18 @@ export const sendTestEmail = guardedMutation({
   args: {},
   handler: async (ctx) => {
     const to = requireTestEmailRecipient(ctx, ctx.access, {});
+    const now = Date.now();
+    // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
+    const limit = await rateLimit(ctx.sys, {
+      name: "testEmailSends",
+      key: ctx.access.workspaceId,
+      throws: false,
+    });
+    if (!limit.ok) {
+      throw appError("RATE_LIMITED", "Too many test emails in a short time; try again later", {
+        retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+      });
+    }
     await ctx.scheduler.runAfter(0, internal.emailActions.sendMessage, {
       to,
       subject: "Rumik test email",

@@ -867,7 +867,11 @@ describe("AC26: the new routes follow the 8a.1 rules", () => {
     for (let i = 0; i < 70; i += 1) {
       expect((await call(x.t, "comments.list", x.agent.key, { key: issue.key })).status).toBe(200);
     }
-    expect(await x.t.run((ctx) => ctx.db.query("rateLimits").collect())).toEqual([]);
+    expect(
+      (await x.t.run((ctx) => ctx.db.query("rateLimits").collect())).filter(
+        (b) => b.name === "agentKeyWrites",
+      ),
+    ).toEqual([]);
   });
 });
 

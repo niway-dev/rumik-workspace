@@ -4,7 +4,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "../_generated/dataModel";
-import { appError } from "./errors";
+import { appError, trialLimitCopy, type TrialLimitResource } from "./errors";
 
 /**
  * "Try Rumik" capped trial sandbox. The caps exist ONLY on a deployment whose
@@ -65,14 +65,7 @@ export function trialLimitsFromEnv(env: Env): TrialLimits | null {
 /** The limits of this deployment, or `null` when it is not a trial sandbox. */
 export const currentTrialLimits = (): TrialLimits | null => trialLimitsFromEnv(process.env);
 
-export type TrialResource = "workspaces" | "members" | "issues" | "docs" | "agents";
-
-const RESOURCE_COPY: Record<Exclude<TrialResource, "agents">, string> = {
-  workspaces: "workspace",
-  members: "member",
-  issues: "issue",
-  docs: "doc",
-};
+export type TrialResource = TrialLimitResource;
 
 /** Pure. Throws `TRIAL_LIMIT_REACHED` when `current` already holds the cap; creating one more is refused. */
 export function assertUnderTrialCap(
@@ -81,14 +74,41 @@ export function assertUnderTrialCap(
   max: number,
 ): void {
   if (current < max) return;
-  throw appError(
-    "TRIAL_LIMIT_REACHED",
-    `The trial sandbox allows at most ${max} ${RESOURCE_COPY[resource]}${max === 1 ? "" : "s"}`,
-    { resource, limit: max },
-  );
+  throw appError("TRIAL_LIMIT_REACHED", trialLimitCopy(resource, max), { resource, limit: max });
 }
 
 type Db = GenericDatabaseReader<DataModel>;
+
+/** Positive safe integer from a stored override, else `fallback`: a corrupt row never lifts a cap. */
+function positiveOverride(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * Resolves the effective limits for one workspace by merging any `serverOnly` `workspaceQuotas`
+ * row over the deployment's `TRIAL_*` defaults. Uncapped deployments (`base === null`) stay
+ * uncapped regardless of any stored override row.
+ */
+export async function effectiveWorkspaceTrialLimits(
+  sysDb: Db,
+  workspaceId: string,
+  base: TrialLimits | null = currentTrialLimits(),
+): Promise<TrialLimits | null> {
+  if (base === null) return null;
+  const override = await sysDb
+    .query("workspaceQuotas")
+    .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+    .first();
+  if (override === null) return base;
+  return {
+    maxWorkspaces: base.maxWorkspaces,
+    maxMembersPerWorkspace: positiveOverride(override.maxMembers, base.maxMembersPerWorkspace),
+    maxIssuesPerWorkspace: positiveOverride(override.maxIssues, base.maxIssuesPerWorkspace),
+    maxDocsPerWorkspace: positiveOverride(override.maxDocs, base.maxDocsPerWorkspace),
+    allowAgentKeys:
+      override.allowAgentKeys !== undefined ? override.allowAgentKeys : base.allowAgentKeys,
+  };
+}
 
 /** Before a person creates a workspace: they own fewer than `maxWorkspaces` already. */
 export async function requireTrialWorkspaceQuota(
@@ -106,25 +126,28 @@ export async function requireTrialWorkspaceQuota(
 }
 
 /**
- * Before a member row is added (an invitation accepted) or promised (an invitation created):
- * active members stay under `maxMembersPerWorkspace`. Pass `invitationsDb` (the server-only reader)
- * to count the pending, unexpired invitations as seats too.
+ * Before a member row is added (an invitation accepted or a suspended member reactivated) or
+ * promised (an invitation created): active members stay under the workspace's effective member cap.
+ * `sysDb` is the server-only reader (reads `workspaceQuotas` and, when `countPendingInvitations`
+ * is set, `invitations`).
  */
 export async function requireTrialMemberQuota(
-  db: Db,
+  membersDb: Db,
+  sysDb: Db,
   workspaceId: string,
-  options: { invitationsDb?: Db } = {},
-  limits: TrialLimits | null = currentTrialLimits(),
+  options: { countPendingInvitations?: boolean } = {},
+  baseLimits: TrialLimits | null = currentTrialLimits(),
 ): Promise<void> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null) return;
-  const active = await db
+  const active = await membersDb
     .query("members")
     .withIndex("by_ws_status", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"))
     .take(limits.maxMembersPerWorkspace);
   let total = active.length;
-  if (options.invitationsDb !== undefined && total < limits.maxMembersPerWorkspace) {
+  if (options.countPendingInvitations === true && total < limits.maxMembersPerWorkspace) {
     const now = Date.now();
-    const invitations = await options.invitationsDb
+    const invitations = await sysDb
       .query("invitations")
       .withIndex("by_ws_email", (q) => q.eq("workspaceId", workspaceId))
       .collect();
@@ -143,8 +166,9 @@ export async function requireTrialMemberQuota(
 export async function requireTrialIssueQuota(
   sysDb: Db,
   workspaceId: string,
-  limits: TrialLimits | null = currentTrialLimits(),
+  baseLimits: TrialLimits | null = currentTrialLimits(),
 ): Promise<void> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null) return;
   const counter = await sysDb
     .query("issueCounters")
@@ -161,8 +185,9 @@ export async function requireTrialIssueQuota(
 export async function requireTrialDocQuota(
   sysDb: Db,
   workspaceId: string,
-  limits: TrialLimits | null = currentTrialLimits(),
+  baseLimits: TrialLimits | null = currentTrialLimits(),
 ): Promise<void> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null) return;
   const counter = await sysDb
     .query("docCounters")
@@ -171,12 +196,15 @@ export async function requireTrialDocQuota(
   assertUnderTrialCap("docs", counter === null ? 0 : counter.next - 1, limits.maxDocsPerWorkspace);
 }
 
-/** Before an agent or an agent key is created. */
-export function requireTrialAgentKeysAllowed(
-  limits: TrialLimits | null = currentTrialLimits(),
-): void {
+/** Before an agent or an agent key is created. `sysDb` reads any per-workspace override. */
+export async function requireTrialAgentKeysAllowed(
+  sysDb: Db,
+  workspaceId: string,
+  baseLimits: TrialLimits | null = currentTrialLimits(),
+): Promise<void> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
   if (limits === null || limits.allowAgentKeys) return;
-  throw appError("TRIAL_LIMIT_REACHED", "Agent keys are not available in the trial sandbox", {
+  throw appError("TRIAL_LIMIT_REACHED", trialLimitCopy("agents"), {
     resource: "agents",
     limit: 0,
   });

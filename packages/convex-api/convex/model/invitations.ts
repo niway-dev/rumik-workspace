@@ -112,7 +112,9 @@ export async function createInvitation(
 
   // After the re-invite revoke above (a thrown error rolls the transaction back), so replacing
   // a pending invitation for the same email never counts that email twice.
-  await requireTrialMemberQuota(ctx.db, access.workspaceId, { invitationsDb: ctx.sys.db });
+  await requireTrialMemberQuota(ctx.db, ctx.sys.db, access.workspaceId, {
+    countPendingInvitations: true,
+  });
 
   const token = newInviteToken();
   const id = newLogicalId();
@@ -281,7 +283,7 @@ export async function acceptInvitation(
   }
   if (existing.length > 0) throw appError("MEMBER_REVOKED", "Membership is suspended");
 
-  await requireTrialMemberQuota(ctx.db, invitation.workspaceId);
+  await requireTrialMemberQuota(ctx.db, ctx.db, invitation.workspaceId);
 
   const memberId = newLogicalId();
   const actor: Actor = { kind: "member", id: memberId };
