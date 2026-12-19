@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import { useIssueCalendar } from "@rumik/sync-react";
 import { LONG_DOC } from "./reading-fixture";
 import {
   AppShell,
@@ -17,6 +18,7 @@ import {
   type DocsExplorerSectionView,
   FilterMenu,
   IssueBoard,
+  IssueCalendar,
   IssuePeek,
   IssuePeekActivity,
   IssuePeekBody,
@@ -195,7 +197,13 @@ const FILTER_GROUPS: FilterMenuGroup[] = [
   },
 ];
 
-function Toolbar({ filters, layout }: { filters: FilterMenuGroup[]; layout: "board" | "list" }) {
+function Toolbar({
+  filters,
+  layout,
+}: {
+  filters: FilterMenuGroup[];
+  layout: "board" | "list" | "calendar";
+}) {
   return (
     <IssuesScreenLayout.Toolbar
       start={
@@ -595,4 +603,93 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
 
 export function DocsDesktopScreen() {
   return <DocsScreen mirror />;
+}
+
+type CalendarSample = {
+  id: string;
+  issueKey: string;
+  title: string;
+  statusCategory: "unstarted" | "started" | "review" | "completed";
+  statusName: string;
+  dueDate: string | null;
+  startDate: string | null;
+  priority: number;
+  sortKey: string;
+};
+
+const calendarSample = (
+  n: number,
+  title: string,
+  statusCategory: CalendarSample["statusCategory"],
+  statusName: string,
+  dueDate: string | null,
+  priority = 3,
+  startDate: string | null = null,
+): CalendarSample => ({
+  id: `c${n}`,
+  issueKey: `DV-${n}`,
+  title,
+  statusCategory,
+  statusName,
+  dueDate,
+  startDate,
+  priority,
+  sortKey: String(n).padStart(3, "0"),
+});
+
+// December 2026, the "today" of the harness is the 18th.
+const CALENDAR_ITEMS: CalendarSample[] = [
+  calendarSample(1, "Draft the release notes", "started", "In Progress", "2026-12-03", 2),
+  calendarSample(2, "Fix the offline merge banner", "unstarted", "Todo", "2026-12-08"),
+  calendarSample(3, "Review the sync outbox limits", "review", "In Review", "2026-12-08", 1),
+  calendarSample(
+    4,
+    "Ship the desktop updater",
+    "started",
+    "In Progress",
+    "2026-12-15",
+    2,
+    "2026-12-10",
+  ),
+  calendarSample(5, "Retire the old export", "completed", "Done", "2026-12-16"),
+  calendarSample(6, "Agent lease expiry copy", "unstarted", "Todo", "2026-12-18", 1),
+  calendarSample(7, "Quota warning at 80%", "started", "In Progress", "2026-12-18", 2),
+  calendarSample(8, "Seed the demo workspace", "unstarted", "Todo", "2026-12-18"),
+  calendarSample(9, "Docs bank search ranking", "unstarted", "Todo", "2026-12-18", 4),
+  calendarSample(10, "Calendar: month grid", "review", "In Review", "2026-12-22", 2),
+  calendarSample(11, "Holiday freeze checklist", "unstarted", "Todo", "2026-12-23"),
+  calendarSample(12, "Year-end metrics", "unstarted", "Backlog", "2027-01-05"),
+  calendarSample(13, "Rename the Backlog status", "unstarted", "Backlog", null),
+  calendarSample(14, "Spike: calendar sync", "unstarted", "Backlog", null, 4),
+  calendarSample(15, "Onboarding checklist", "unstarted", "Todo", null, 2),
+];
+
+export function CalendarScreen() {
+  const [items, setItems] = useState(CALENDAR_ITEMS);
+  const write = useCallback(
+    async (item: CalendarSample, patch: { dueDate: string; startDate?: string }) => {
+      setItems((current) =>
+        current.map((row) => (row.id === item.id ? { ...row, ...patch } : row)),
+      );
+    },
+    [],
+  );
+  const calendar = useIssueCalendar({ items, today: "2026-12-18", weekStartsOn: 1, write });
+  const locked = new URLSearchParams(window.location.search).has("locked");
+  return (
+    <Shell>
+      <IssuesScreenLayout>
+        <Header selected="all" />
+        <Toolbar filters={FILTER_GROUPS.map((g) => ({ ...g, selected: [] }))} layout="calendar" />
+        <IssuesScreenLayout.Content>
+          <IssueCalendar
+            {...calendar}
+            selectedId={undefined}
+            moveBlock={() => (locked ? "You can view this team but not edit it" : null)}
+            onOpen={noop}
+          />
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
+    </Shell>
+  );
 }

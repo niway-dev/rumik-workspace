@@ -6,7 +6,7 @@
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
 > Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
 > shipped too; Layer 9b (the GitHub App, see [github-integration](features/github-integration.md)) is
-> shipped; Layer 8b (the typed `@rumik/agent-sdk` client, the `rumik` CLI and the `@rumik/mcp` server, see [cli](features/cli.md) and [mcp](features/mcp.md)) is built, and publishing a changeset that holds a document edit is too; Layers 5 and 6 remain planned.
+> shipped; Layer 8b (the typed `@rumik/agent-sdk` client, the `rumik` CLI and the `@rumik/mcp` server, see [cli](features/cli.md) and [mcp](features/mcp.md)) is built, and publishing a changeset that holds a document edit is too; Layer 5 (views, Today, This week and the month calendar, see [views](features/views.md)) is shipped; Layer 6 remains planned.
 
 ## Invariants
 

@@ -22,10 +22,12 @@ import {
   useWarmScope,
   viewRows,
   boardMoveBlock,
+  calendarMoveBlock,
+  useIssueCalendar,
   type TeamViewsState,
   type ViewRows,
 } from "@rumik/sync-react";
-import { isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
+import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
@@ -38,6 +40,7 @@ import {
   DraftsToggle,
   FilterMenu,
   Input,
+  IssueCalendar,
   IssuesScreenLayout,
   LayoutToggle,
   NewIssueDialog,
@@ -93,7 +96,7 @@ import {
 
 type PeekProps = ComponentProps<typeof PeekDrawer>;
 
-export type Layout = "board" | "list";
+export type Layout = "board" | "list" | "calendar";
 
 export type SearchChange = {
   layout?: Layout;
@@ -360,7 +363,9 @@ function ReplicaTeam(props: TeamIssuesProps) {
     members: data.members,
     projects: data.projects,
     view: props.view,
-    onSelect: (view) => props.onSearchChange({ view }),
+    layout: props.layout,
+    onSelect: (view, layout) =>
+      props.onSearchChange(layout === undefined ? { view } : { view, layout }),
   });
 
   const tips = useBoardTips();
@@ -551,7 +556,16 @@ function TeamIssuesView({
   const tabCounts =
     views === null ? undefined : viewCountsOf(cardItems, views.evalState, teamId, viewNames);
   const boardOffered = views === null || views.display.groupBy === "status";
-  const effectiveLayout: Layout = boardOffered ? layout : "list";
+  // The calendar needs the viewer's zone and week start, which the live admin view does not read.
+  const calendarOffered = views !== null;
+  const effectiveLayout: Layout =
+    layout === "calendar"
+      ? calendarOffered
+        ? "calendar"
+        : "board"
+      : boardOffered
+        ? layout
+        : "list";
   // The board keeps every status as a column, with the rows the view matched.
   const boardColumns: BoardColumn[] =
     rows.status === "ready" && views !== null
@@ -854,6 +868,32 @@ function TeamIssuesView({
   };
   const boardCanRelease = (item: BoardItem) => canReleaseLeaseOf(data.leases.get(item.id));
 
+  // The calendar moves a due date (and the start date with it) as one `updateIssue` patch, on the
+  // same path as a board move. It is refused in Draft mode and where the member cannot write.
+  const calendarItems = useMemo(
+    () =>
+      rows.status === "ready"
+        ? rows.groups.flatMap((group) =>
+            group.items.map((item) => ({ ...item, queued: queuedIds.has(item.id) })),
+          )
+        : [],
+    [rows, queuedIds],
+  );
+  const calendar = useIssueCalendar({
+    items: calendarItems,
+    today: views?.evalState.ctx.today ?? civilDateInZone(Date.now(), "UTC"),
+    weekStartsOn: views?.evalState.ctx.weekStartsOn ?? 1,
+    write: async (item, patch) => {
+      const issue = data.issues.find((row) => row.id === item.id);
+      if (issue === undefined) {
+        toast.error("This issue is no longer on this calendar.");
+        throw new Error("The moved issue is not in the rows.");
+      }
+      await saveEdit(issue, patch);
+      markQueued(issue.id);
+    },
+  });
+
   const actionsDisabledReason = issueActionsDisabledReason({
     readOnly: readOnly || writes === null,
     draftMode,
@@ -1104,6 +1144,16 @@ function TeamIssuesView({
               <p role="status" {...stylex.props(styles.status)}>
                 Syncing your workspace
               </p>
+            ) : effectiveLayout === "calendar" ? (
+              <IssueCalendar
+                {...calendar}
+                selectedId={peekIssue?.id}
+                moveBlock={(item) => calendarMoveBlock({ canWrite, draftMode }, item)}
+                onOpen={(item) => {
+                  const token = openTokenOf(item);
+                  if (token !== null) setSearch({ peek: token });
+                }}
+              />
             ) : effectiveLayout === "list" ? (
               <IssueList
                 groups={rows.groups}

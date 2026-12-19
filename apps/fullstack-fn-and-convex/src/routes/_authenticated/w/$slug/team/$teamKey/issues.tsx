@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/issu
   validateSearch: (
     search: Record<string, unknown>,
   ): { layout: Layout; peek: string | undefined; view?: string | undefined } => ({
-    layout: search.layout === "list" ? "list" : "board",
+    layout: search.layout === "list" || search.layout === "calendar" ? search.layout : "board",
     peek: typeof search.peek === "string" ? search.peek : undefined,
     view: typeof search.view === "string" && search.view !== "" ? search.view : undefined,
   }),

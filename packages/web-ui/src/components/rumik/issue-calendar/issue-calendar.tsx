@@ -1,0 +1,536 @@
+import * as stylex from "@stylexjs/stylex";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { StatusGlyph, type StatusCategory } from "../status-glyph";
+
+const styles = stylex.create({
+  root: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    minHeight: 0,
+    minWidth: 0,
+    width: "100%",
+  },
+  bar: {
+    alignItems: "center",
+    display: "flex",
+    flexShrink: 0,
+    gap: "4px",
+    paddingBlock: "8px",
+    paddingInline: "16px",
+  },
+  month: { color: v5.ink, fontSize: "14px", fontWeight: 500, margin: 0, marginInlineEnd: "8px" },
+  iconButton: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "4px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "24px",
+    justifyContent: "center",
+    width: "24px",
+  },
+  textButton: {
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontSize: "12px",
+    height: "24px",
+    paddingInline: "8px",
+  },
+  body: { display: "flex", flex: "1 1 auto", gap: "12px", minHeight: 0, paddingInline: "16px" },
+  gridArea: { display: "flex", flex: "1 1 auto", flexDirection: "column", minWidth: 0 },
+  weekdays: {
+    display: "grid",
+    flexShrink: 0,
+    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+  },
+  row: { display: "contents" },
+  weekday: { color: v5.ink3, fontSize: "11.5px", paddingBlock: "4px", paddingInline: "6px" },
+  weeks: {
+    borderColor: v5.line,
+    borderRadius: radii.card,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "grid",
+    flex: "1 1 auto",
+    gridAutoRows: "minmax(96px, 1fr)",
+    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+    marginBottom: "12px",
+    overflow: "auto",
+  },
+  day: {
+    borderColor: v5.line,
+    borderStyle: "solid",
+    borderWidth: "0 1px 1px 0",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    gap: "2px",
+    minHeight: 0,
+    minWidth: 0,
+    padding: "4px",
+  },
+  dayOutside: { backgroundColor: v5.col },
+  dayOver: { backgroundColor: v5Accent.accSoft, boxShadow: `inset 0 0 0 1px ${v5Accent.acc}` },
+  dayNumber: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderRadius: "50%",
+    color: v5.ink2,
+    display: "inline-flex",
+    flexShrink: 0,
+    fontSize: "11.5px",
+    height: "20px",
+    justifyContent: "center",
+    marginBottom: "2px",
+    minWidth: "20px",
+    paddingInline: "2px",
+  },
+  dayNumberOutside: { color: v5.ink3 },
+  dayNumberToday: { backgroundColor: v5Accent.acc, color: v5.ctaInk, fontWeight: 600 },
+  chip: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: v5.surf },
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    cursor: "pointer",
+    display: "flex",
+    flexShrink: 0,
+    fontFamily: "inherit",
+    fontSize: "12px",
+    gap: "5px",
+    height: "22px",
+    minWidth: 0,
+    outlineColor: v5Accent.acc,
+    outlineStyle: { ":focus-visible": "solid", default: "none" },
+    outlineWidth: "2px",
+    paddingInline: "5px",
+    textAlign: "start",
+    touchAction: "none",
+    userSelect: "none",
+    width: "100%",
+  },
+  chipSelected: { borderColor: v5Accent.acc },
+  chipLocked: { cursor: "default" },
+  chipDimmed: { opacity: 0.55 },
+  chipHeld: { opacity: 0.35 },
+  chipDraft: { borderColor: v5.dline, borderStyle: "dashed" },
+  chipKey: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "10.5px" },
+  chipTitle: {
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  queued: { color: v5.ink3, flexShrink: 0, fontSize: "10.5px" },
+  more: {
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "4px",
+    borderStyle: "none",
+    color: v5.ink3,
+    cursor: "pointer",
+    fontSize: "11.5px",
+    paddingBlock: "1px",
+    paddingInline: "5px",
+    textAlign: "start",
+  },
+  ghost: {
+    boxShadow: v5.shadow,
+    opacity: 0.96,
+    pointerEvents: "none",
+    position: "fixed",
+    width: "200px",
+    zIndex: 50,
+  },
+  tray: {
+    borderColor: v5.line,
+    borderRadius: radii.card,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "0 0 232px",
+    flexDirection: "column",
+    marginBottom: "12px",
+    marginTop: "28px",
+    minHeight: 0,
+    width: "232px",
+  },
+  trayClosed: { alignSelf: "flex-start", flex: "0 0 auto", width: "auto" },
+  trayHead: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderStyle: "none",
+    borderRadius: radii.card,
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    flexShrink: 0,
+    fontSize: "12px",
+    gap: "6px",
+    justifyContent: "space-between",
+    paddingBlock: "7px",
+    paddingInline: "10px",
+  },
+  trayCount: { color: v5.ink3 },
+  trayList: {
+    display: "flex",
+    flex: "1 1 auto",
+    flexDirection: "column",
+    gap: "2px",
+    minHeight: 0,
+    overflowY: "auto",
+    padding: "0 6px 6px",
+  },
+});
+
+/** The most issues a day cell lists before it offers "+N more". */
+export const CALENDAR_DAY_LIMIT = 3;
+/** Pixels the pointer must travel before a press becomes a drag; below it, it is a click. */
+const DRAG_THRESHOLD = 4;
+
+/** What the calendar needs of one issue. */
+export type CalendarCardItem = {
+  id: string;
+  /** `null` for a draft create, which has no number yet. */
+  issueKey: string | null;
+  title: string;
+  statusCategory: StatusCategory;
+  statusName: string;
+  specReview?: boolean;
+  draft?: boolean;
+  unsynced?: boolean;
+  /** A change to this issue waits in the outbox (offline). */
+  queued?: boolean;
+};
+
+export type CalendarDay = { date: string; inMonth: boolean };
+
+export type IssueCalendarProps<T extends CalendarCardItem> = {
+  /** Six rows of seven days, from the week start. */
+  weeks: readonly (readonly CalendarDay[])[];
+  /** The month on screen, such as "December 2026". */
+  monthLabel: string;
+  /** Seven short names, in the grid's column order. */
+  weekdayLabels: readonly string[];
+  /** The viewer's today, `YYYY-MM-DD`. */
+  today: string;
+  /** Each day's issues, in the order they are drawn. */
+  byDay: ReadonlyMap<string, readonly T[]>;
+  /** The issues without a due date, in the order they are drawn. */
+  unscheduled: readonly T[];
+  selectedId?: string | undefined;
+  onPreviousMonth(): void;
+  onNextMonth(): void;
+  onToday(): void;
+  /** Why an issue cannot be dragged right now (a tooltip), or `null`. */
+  moveBlock(item: T): string | null;
+  /** A drop on a day. The calendar keeps the card where it was dropped until the rows show it. */
+  onMove(item: T, day: string): void | Promise<unknown>;
+  onOpen(item: T, event?: MouseEvent<HTMLElement>): void;
+  onAuxClick?(item: T, event: MouseEvent<HTMLElement>): void;
+};
+
+type Held<T> = { item: T; x: number; y: number; over: string | null };
+type Press<T> = { item: T; pointerId: number; startX: number; startY: number; started: boolean };
+
+function dayAt(x: number, y: number): string | null {
+  if (typeof document.elementsFromPoint !== "function") return null;
+  for (const element of document.elementsFromPoint(x, y)) {
+    const day = (element as HTMLElement).dataset?.calendarDay;
+    if (day !== undefined) return day;
+  }
+  return null;
+}
+
+/**
+ * The month calendar of web and desktop: six weeks of days with the issues due on them, and a
+ * "No due date" tray beside the grid. A card is moved by the pointer (pointer events, never the
+ * HTML5 drag API: Tauri's file-drop handler breaks that on Windows); a drop on a day is reported
+ * through `onMove`. Layer 6 adds sprint bands behind the days through the same `byDay` shape.
+ */
+export function IssueCalendar<T extends CalendarCardItem>({
+  weeks,
+  monthLabel,
+  weekdayLabels,
+  today,
+  byDay,
+  unscheduled,
+  selectedId,
+  onPreviousMonth,
+  onNextMonth,
+  onToday,
+  moveBlock,
+  onMove,
+  onOpen,
+  onAuxClick,
+}: IssueCalendarProps<T>) {
+  const [trayOpen, setTrayOpen] = useState(true);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [held, setHeld] = useState<Held<T> | null>(null);
+  const press = useRef<Press<T> | null>(null);
+  const suppressClick = useRef(false);
+  const latest = useRef({ onMove });
+  latest.current = { onMove };
+
+  useEffect(() => {
+    const finish = (drop: boolean, event?: globalThis.PointerEvent) => {
+      const current = press.current;
+      press.current = null;
+      if (current === null || !current.started) return;
+      // The click that follows a drag must not open the issue. After Escape the button is usually
+      // still down, so the click comes when it is released: keep the flag until that release.
+      suppressClick.current = true;
+      const clear = () => setTimeout(() => (suppressClick.current = false), 0);
+      if (event === undefined) window.addEventListener("pointerup", clear, { once: true });
+      else clear();
+      setHeld(null);
+      if (!drop || event === undefined) return;
+      const day = dayAt(event.clientX, event.clientY);
+      if (day === null) return;
+      // A day shows three cards; open the target one so the dropped card is not hidden.
+      setExpanded((current) => new Set(current).add(day));
+      const result = latest.current.onMove(current.item, day);
+      void Promise.resolve(result).catch(() => {});
+    };
+    const onMovePointer = (event: globalThis.PointerEvent) => {
+      const current = press.current;
+      if (current === null || event.pointerId !== current.pointerId) return;
+      if (
+        !current.started &&
+        Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < DRAG_THRESHOLD
+      ) {
+        return;
+      }
+      current.started = true;
+      setHeld({
+        item: current.item,
+        x: event.clientX,
+        y: event.clientY,
+        over: dayAt(event.clientX, event.clientY),
+      });
+    };
+    const onUp = (event: globalThis.PointerEvent) => {
+      const current = press.current;
+      if (current === null || event.pointerId !== current.pointerId) return;
+      finish(event.type === "pointerup", event);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && press.current?.started) {
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    window.addEventListener("pointermove", onMovePointer);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointermove", onMovePointer);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+
+  // The key costs a third of a day cell's width, so the grid shows only the title and keeps the
+  // key in the tooltip; the tray has room for both.
+  const chip = (item: T, withKey: boolean) => {
+    const block = moveBlock(item);
+    const completed = item.statusCategory === "completed" || item.statusCategory === "canceled";
+    const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 || block !== null) return;
+      press.current = {
+        item,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        started: false,
+      };
+    };
+    return (
+      <button
+        key={item.id}
+        type="button"
+        data-calendar-card={item.id}
+        title={block ?? `${item.issueKey ?? "Draft"} ${item.title}`}
+        aria-label={`${item.issueKey ?? "Draft"} ${item.title}`}
+        aria-pressed={selectedId === item.id}
+        onPointerDown={onPointerDown}
+        onClick={(event) => {
+          if (suppressClick.current) return;
+          onOpen(item, event);
+        }}
+        onAuxClick={onAuxClick === undefined ? undefined : (event) => onAuxClick(item, event)}
+        {...stylex.props(
+          styles.chip,
+          selectedId === item.id && styles.chipSelected,
+          block !== null && styles.chipLocked,
+          completed && styles.chipDimmed,
+          item.draft === true && styles.chipDraft,
+          held?.item.id === item.id && styles.chipHeld,
+        )}
+      >
+        <StatusGlyph
+          category={item.statusCategory}
+          label={item.statusName}
+          specReview={item.specReview === true}
+        />
+        {withKey ? <span {...stylex.props(styles.chipKey)}>{item.issueKey ?? "DRAFT"}</span> : null}
+        <span {...stylex.props(styles.chipTitle)}>{item.title}</span>
+        {item.queued === true ? <span {...stylex.props(styles.queued)}>queued</span> : null}
+      </button>
+    );
+  };
+
+  return (
+    <div {...stylex.props(styles.root)}>
+      <div {...stylex.props(styles.bar)}>
+        <h2 aria-live="polite" {...stylex.props(styles.month)}>
+          {monthLabel}
+        </h2>
+        <button
+          type="button"
+          aria-label="Previous month"
+          onClick={onPreviousMonth}
+          {...stylex.props(styles.iconButton)}
+        >
+          <ChevronLeft size={15} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Next month"
+          onClick={onNextMonth}
+          {...stylex.props(styles.iconButton)}
+        >
+          <ChevronRight size={15} aria-hidden />
+        </button>
+        <button type="button" onClick={onToday} {...stylex.props(styles.textButton)}>
+          Today
+        </button>
+      </div>
+      <div {...stylex.props(styles.body)}>
+        <div {...stylex.props(styles.gridArea)}>
+          <div aria-hidden {...stylex.props(styles.weekdays)}>
+            {weekdayLabels.map((label) => (
+              <span key={label} {...stylex.props(styles.weekday)}>
+                {label}
+              </span>
+            ))}
+          </div>
+          <div role="grid" aria-label={monthLabel} {...stylex.props(styles.weeks)}>
+            {weeks.map((week) => (
+              <div key={week[0]!.date} role="row" {...stylex.props(styles.row)}>
+                {week.map((day) => {
+                  const issues = byDay.get(day.date) ?? [];
+                  const open = expanded.has(day.date);
+                  const shown = open ? issues : issues.slice(0, CALENDAR_DAY_LIMIT);
+                  const isToday = day.date === today;
+                  return (
+                    <div
+                      key={day.date}
+                      role="gridcell"
+                      data-calendar-day={day.date}
+                      aria-label={day.date}
+                      {...stylex.props(
+                        styles.day,
+                        !day.inMonth && styles.dayOutside,
+                        held?.over === day.date && styles.dayOver,
+                      )}
+                    >
+                      <span
+                        aria-current={isToday ? "date" : undefined}
+                        {...stylex.props(
+                          styles.dayNumber,
+                          !day.inMonth && styles.dayNumberOutside,
+                          isToday && styles.dayNumberToday,
+                        )}
+                      >
+                        {Number(day.date.slice(8, 10))}
+                      </span>
+                      {shown.map((item) => chip(item, false))}
+                      {issues.length > CALENDAR_DAY_LIMIT ? (
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          onClick={() =>
+                            setExpanded((current) => {
+                              const next = new Set(current);
+                              if (!next.delete(day.date)) next.add(day.date);
+                              return next;
+                            })
+                          }
+                          {...stylex.props(styles.more)}
+                        >
+                          {open ? "Show less" : `+${issues.length - CALENDAR_DAY_LIMIT} more`}
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <aside
+          aria-label="No due date"
+          {...stylex.props(styles.tray, !trayOpen && styles.trayClosed)}
+        >
+          <button
+            type="button"
+            aria-expanded={trayOpen}
+            onClick={() => setTrayOpen((current) => !current)}
+            {...stylex.props(styles.trayHead)}
+          >
+            <span>
+              No due date <span {...stylex.props(styles.trayCount)}>{unscheduled.length}</span>
+            </span>
+            <ChevronDown
+              size={14}
+              aria-hidden
+              style={{ transform: trayOpen ? undefined : "rotate(-90deg)" }}
+            />
+          </button>
+          {trayOpen ? (
+            <div {...stylex.props(styles.trayList)}>
+              {unscheduled.map((item) => chip(item, true))}
+            </div>
+          ) : null}
+        </aside>
+      </div>
+      {held === null ? null : (
+        <div
+          aria-hidden
+          style={{ left: held.x + 8, top: held.y + 8 }}
+          {...stylex.props(styles.ghost)}
+        >
+          <div {...stylex.props(styles.chip)}>
+            <StatusGlyph
+              category={held.item.statusCategory}
+              label={held.item.statusName}
+              specReview={held.item.specReview === true}
+            />
+            <span {...stylex.props(styles.chipKey)}>{held.item.issueKey ?? "DRAFT"}</span>
+            <span {...stylex.props(styles.chipTitle)}>{held.item.title}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

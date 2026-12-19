@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Kanban, List } from "lucide-react";
+import { CalendarDays, Kanban, List } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -28,27 +28,32 @@ const styles = stylex.create({
 });
 
 export type LayoutToggleProps = {
-  value: "board" | "list";
+  value: "board" | "list" | "calendar";
   /** Grouping other than by status has no board: the board button is then hidden. */
   boardOffered: boolean;
-  onChange(value: "board" | "list"): void;
+  onChange(value: "board" | "list" | "calendar"): void;
 };
 
-/** Board / list segmented icon toggle. */
+const LABELS = { board: "Board", list: "List", calendar: "Calendar" } as const;
+const ICONS = { board: Kanban, list: List, calendar: CalendarDays } as const;
+
+/** Board / list / calendar segmented icon toggle. */
 export function LayoutToggle({ value, boardOffered, onChange }: LayoutToggleProps) {
-  const options = boardOffered ? (["board", "list"] as const) : (["list"] as const);
+  const options = boardOffered
+    ? (["board", "list", "calendar"] as const)
+    : (["list", "calendar"] as const);
   return (
     <div role="group" aria-label="Layout" {...stylex.props(styles.group)}>
       {options.map((option) => {
         const on = value === option;
-        const Icon = option === "board" ? Kanban : List;
+        const Icon = ICONS[option];
         return (
           <button
             key={option}
             type="button"
-            aria-label={option === "board" ? "Board" : "List"}
+            aria-label={LABELS[option]}
             aria-pressed={on}
-            title={option === "board" ? "Board" : "List"}
+            title={LABELS[option]}
             onClick={() => onChange(option)}
             {...stylex.props(styles.button, on && styles.on)}
           >

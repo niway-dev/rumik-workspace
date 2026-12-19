@@ -588,12 +588,14 @@ function DesktopShellBody() {
               onLayoutChange={(layout) =>
                 dispatch({ type: "replace", location: { ...location, layout } })
               }
-              onViewChange={(view) => {
-                // All issues is the absence of the key, so one place has one location.
+              onViewChange={(view, nextLayout) => {
+                // All issues is the absence of the key, so one place has one location. A saved
+                // calendar view brings the calendar layout along, in the same location.
                 const { view: _current, ...rest } = location;
+                const moved = nextLayout === undefined ? rest : { ...rest, layout: nextLayout };
                 dispatch({
                   type: "replace",
-                  location: view === undefined ? rest : { ...rest, view },
+                  location: view === undefined ? moved : { ...moved, view },
                 });
               }}
               onPeekChange={(peekIssueId) =>
