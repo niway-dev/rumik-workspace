@@ -5,8 +5,9 @@
 //! `Copy`. This module owns the whole lifecycle in Rust, so the webview is granted no raw shortcut
 //! permission (`capabilities/default.json` lists none):
 //!
-//! - **Defaults per OS** that collide with neither the screenshot shortcut of macOS nor the
-//!   in-app New Issue key (`Ctrl+N`) of Linux and Windows.
+//! - **Defaults per OS**, at most three keys each, that avoid the macOS Look Up, Dock and
+//!   screenshot chords, Show Desktop on KDE, Xfce and Cinnamon, and the in-app New Issue key
+//!   (`Ctrl+N`) of Linux and Windows.
 //! - **A press is a deep link.** The handler builds the action's `rumik://notes/<action>` URL and
 //!   hands it to [`deep_link::handle_urls`], the same relay a browser or `xdg-open` uses. One path
 //!   serves the shortcut, the Wayland fallback and a cold launch, and the renderer owns the only

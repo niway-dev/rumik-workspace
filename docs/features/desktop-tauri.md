@@ -182,8 +182,10 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
   names Option `Alt` on every OS); Linux and Windows get `Ctrl+Alt+N` and `Alt+Shift+D`; Open Notes
   has no default. `Cmd+Ctrl+D` is Look Up in Dictionary and `Cmd+Option+D` hides the Dock on macOS;
   `Ctrl+Alt+D` is Show Desktop on KDE, Xfce and Cinnamon; `Ctrl+N` is the in-app New Issue key. A saved
-  `shortcuts.json` keeps its values (the file always holds all three fields), so only a new install, a
-  missing field and Reset use the new defaults. _Rejected:_ the first defaults `Cmd+Ctrl+D` and
+  `shortcuts.json` keeps its values (the file always holds all three fields and is written only by a
+  change or a Reset), so only an install that never saved, a missing field, a corrupt file and Reset use
+  the new defaults. Limit: with VoiceOver on, `Ctrl+Option` is its modifier, so a VoiceOver user rebinds
+  dictation. _Rejected:_ the first defaults `Cmd+Ctrl+D` and
   `Ctrl+Alt+D` (each one is taken by the OS on a common desktop); four-key chords (hard to press with
   one hand). _Reopen when:_ a supported desktop takes one of these defaults.
 - **A global shortcut press is a deep link:** `shortcuts.rs` calls `deep_link::handle_urls` with
