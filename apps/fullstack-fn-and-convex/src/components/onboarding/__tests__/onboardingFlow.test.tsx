@@ -162,7 +162,7 @@ describe("OnboardingFlow", () => {
 
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(STEP_TITLE.invite);
     await user.type(screen.getByLabelText("Email 1"), "ana@example.com");
-    // Enter on a typed email creates the link and stays, so it can be copied before moving on.
+    // Creating the link stays on the step, so it can be copied before moving on.
     await user.click(cta(/^Create link/));
 
     await waitFor(() =>
@@ -187,6 +187,74 @@ describe("OnboardingFlow", () => {
     expect(mutations["memberPrefs:updateMemberPrefs"]).toHaveBeenCalledWith(
       expect.objectContaining({ gettingStarted: { skipped: ["agent"] } }),
     );
+  });
+
+  it("keeps the server's teams when listTeams answers before getWorkspace", async () => {
+    queries["workspaces:listMyWorkspaces"] = [
+      { workspaceId: "ws1", name: "Cristian Tech", slug: "cristian-tech", role: "owner" },
+    ];
+    queries["teams:listTeams"] = [
+      {
+        teamId: "t9",
+        name: "Platform",
+        key: "PLAT",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ];
+    const user = userEvent.setup();
+    const props = {
+      sessionName: "Cristian",
+      workspaceSlug: "cristian-tech",
+      step: "invite",
+    } as const;
+    const { rerender } = render(<OnboardingFlow {...props} />);
+    // The teams are in; the workspace is not yet.
+    queries["workspaces:getWorkspace"] = {
+      workspaceId: "ws1",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    };
+    rerender(<OnboardingFlow {...props} />);
+
+    await user.type(await screen.findByLabelText("Email 1"), "ana@example.com");
+    await user.click(cta(/^Create link/));
+    await waitFor(() =>
+      expect(mutations["invitations:createInvitation"]).toHaveBeenCalledWith(
+        expect.objectContaining({ teamIds: ["t9"] }),
+      ),
+    );
+  });
+
+  it("refuses two invitation rows for the same email", async () => {
+    queries["workspaces:listMyWorkspaces"] = [
+      { workspaceId: "ws1", name: "Cristian Tech", slug: "cristian-tech", role: "owner" },
+    ];
+    queries["workspaces:getWorkspace"] = {
+      workspaceId: "ws1",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    };
+    queries["teams:listTeams"] = TEAMS;
+    const user = userEvent.setup();
+    render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="invite" />);
+
+    await user.type(await screen.findByLabelText("Email 1"), "a@x.com");
+    await user.click(screen.getByRole("button", { name: /Add another/ }));
+    await user.type(screen.getByLabelText("Email 2"), "A@x.com");
+
+    expect(screen.getByText("Already listed above")).toBeTruthy();
+    await user.click(cta(/invitation links?$/));
+    expect(mutations["invitations:createInvitation"]).not.toHaveBeenCalled();
   });
 
   it("does not claim every step is done after a reload mid-flow", async () => {

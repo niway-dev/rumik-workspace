@@ -7,6 +7,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { initialsFromName } from "./derive";
 import {
   DONE_COPY,
+  SHORTCUTS,
   STEP_COPY,
   countSkipped,
   placedLabel,
@@ -808,6 +809,11 @@ function urlOf(step: StepId, slug: string, teamKey: string, prefix: string) {
   }
 }
 
+/** The id the server or the draft gave a team row, never its key: that is empty while typing. */
+function teamRowKey(row: { id: string } | { teamId: string }): string {
+  return "id" in row ? row.id : row.teamId;
+}
+
 function AppWindow(props: StepPreviewProps) {
   const { step, draft, created, host } = props;
   const ws = workspaceName(draft, created);
@@ -853,7 +859,7 @@ function AppWindow(props: StepPreviewProps) {
           <div {...stylex.props(s.group)}>
             <span {...stylex.props(ui.cap, s.groupCap)}>Teams</span>
             {teams.map((row) => (
-              <span key={row.key} {...stylex.props(s.srow)}>
+              <span key={teamRowKey(row)} {...stylex.props(s.srow)}>
                 <span {...stylex.props(ui.teamMark)}>{markOf(row.name)}</span>
                 <span {...stylex.props(s.ellipsis)}>{row.name || "New team"}</span>
                 <span {...stylex.props(ui.mono, s.count)}>{row.key}</span>
@@ -1012,7 +1018,7 @@ function TeamBoard({ draft, created }: StepPreviewProps) {
         <span {...stylex.props(ui.cap)}>Sync feeds</span>
         <span {...stylex.props(ui.chip, ui.mono, s.smallChip)}>ws</span>
         {teams.map((row) => (
-          <span key={row.key} {...stylex.props(ui.chip, ui.mono, s.smallChip)}>
+          <span key={teamRowKey(row)} {...stylex.props(ui.chip, ui.mono, s.smallChip)}>
             team:{row.key || "…"}
           </span>
         ))}
@@ -1448,7 +1454,9 @@ function KeysPane({ draft, created }: StepPreviewProps) {
           {last === "inbox" ? "Inbox" : `${team.name} / Issues`}
         </span>
         <span {...stylex.props(s.grow)} />
-        <span {...stylex.props(ui.mono, s.sub)}>{draft.learned.length} of 4 learned</span>
+        <span {...stylex.props(ui.mono, s.sub)}>
+          {draft.learned.length} of {SHORTCUTS.length} learned
+        </span>
       </div>
       <div {...stylex.props(s.listWrap)}>
         {ROWS.map(([n, title]) => (

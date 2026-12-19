@@ -217,6 +217,7 @@ export function TextField({
   autoFocus,
 }: TextFieldProps) {
   const errorId = `${id}-error`;
+  const helpId = `${id}-help`;
   return (
     <div {...stylex.props(ui.field)}>
       {label !== undefined && (
@@ -244,7 +245,11 @@ export function TextField({
           disabled={disabled}
           aria-label={ariaLabel}
           aria-invalid={error !== undefined || undefined}
-          aria-describedby={error !== undefined ? errorId : undefined}
+          aria-describedby={
+            [error !== undefined ? errorId : null, help !== undefined ? helpId : null]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           // The flow moves focus to each step's first field on purpose: the step is the whole page.
           // oxlint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={autoFocus}
@@ -257,7 +262,11 @@ export function TextField({
           {error}
         </span>
       )}
-      {help !== undefined && <span {...stylex.props(ui.help)}>{help}</span>}
+      {help !== undefined && (
+        <span id={helpId} {...stylex.props(ui.help)}>
+          {help}
+        </span>
+      )}
     </div>
   );
 }

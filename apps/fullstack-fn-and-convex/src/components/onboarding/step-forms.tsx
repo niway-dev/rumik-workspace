@@ -12,7 +12,7 @@ import {
   ROLE_OPTIONS,
   SHORTCUTS,
   STEP_COPY,
-  STEP_IDS,
+  STONE_STEP_IDS,
   TEAM_SUGGESTIONS,
   linearImportCommand,
   shortcutOf,
@@ -22,6 +22,7 @@ import {
   type StepRecords,
 } from "./flow-model";
 import {
+  duplicateInviteIds,
   hasEmail,
   markOf,
   type CreatedWorkspace,
@@ -559,6 +560,7 @@ function InviteForm({
   linksBusy,
 }: StepFormProps) {
   const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined).length;
+  const repeated = duplicateInviteIds(draft.invites);
   return (
     <>
       <div {...stylex.props(ui.field)}>
@@ -575,6 +577,7 @@ function InviteForm({
               ariaLabel={`Email ${index + 1}`}
               placeholder="name@company.com"
               value={row.email}
+              error={repeated.has(row.id) ? "Already listed above" : undefined}
               disabled={row.link !== undefined}
               autoFocus={index === 0}
               onChange={(email) => onInvite(row.id, { email })}
@@ -973,7 +976,7 @@ function KeysForm({ draft, onShortcut }: StepFormProps) {
       <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
         <span {...stylex.props(styles.strong)}>Practice pad</span>
         <span aria-live="polite">
-          Click here, then press the keys. {draft.learned.length} of 4 learned.
+          Click here, then press the keys. {draft.learned.length} of {SHORTCUTS.length} learned.
         </span>
       </button>
     </>
@@ -981,13 +984,12 @@ function KeysForm({ draft, onShortcut }: StepFormProps) {
 }
 
 function DoneSummary({ records, resumed }: { records: StepRecords; resumed?: boolean }) {
-  const skipped = STEP_IDS.slice(1, 10).filter((id) => records[id] === "skipped").length;
+  const skipped = STONE_STEP_IDS.filter((id) => records[id] === "skipped").length;
   return (
     <>
       <ul {...stylex.props(styles.summary)}>
-        {STEP_IDS.slice(1, 10).map((id) => {
+        {STONE_STEP_IDS.map((id) => {
           const record = records[id];
-          if (id === "done" || id === "welcome") return null;
           return (
             <li key={id} {...stylex.props(styles.summaryRow)}>
               <span

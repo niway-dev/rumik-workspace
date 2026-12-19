@@ -62,6 +62,19 @@ export function hasEmail(row: InviteRow): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email.trim());
 }
 
+/** Rows that repeat an earlier row's email: the server would revoke the first one's link. */
+export function duplicateInviteIds(rows: ReadonlyArray<InviteRow>): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    if (!hasEmail(row)) continue;
+    const email = row.email.trim().toLowerCase();
+    if (seen.has(email)) duplicates.add(row.id);
+    else seen.add(email);
+  }
+  return duplicates;
+}
+
 /** Two letters for a team or workspace mark: "Core Sync" is CS, "Design" is DE. */
 export function markOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);

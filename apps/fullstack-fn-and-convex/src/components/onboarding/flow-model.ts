@@ -125,6 +125,11 @@ export function canSkip(id: StepId): boolean {
 /** The last step before the server has a workspace: its button creates it. */
 export const CREATE_STEP: StepId = "teams";
 
+/** The steps whose answers the create call sends, in order. */
+export const STEPS_BEFORE_CREATE = STEP_IDS.slice(0, stepIndex(CREATE_STEP) + 1) as ReadonlyArray<
+  Exclude<StepId, "done">
+>;
+
 /** Steps that need the workspace to exist. */
 export function needsWorkspace(id: StepId): boolean {
   return stepIndex(id) > stepIndex(CREATE_STEP);
@@ -164,8 +169,10 @@ export function primaryLabel(
 }
 
 /** The nine stones are steps 2 to 10: the welcome is the quarry and done is the wall. */
+export const STONE_STEP_IDS = STEP_IDS.slice(1, -1) as ReadonlyArray<Exclude<StepId, "done">>;
+
 export function stoneStates(current: StepId, records: StepRecords): StoneState[] {
-  return STEP_IDS.slice(1, 10).map((id) => statusOf(id, current, records));
+  return STONE_STEP_IDS.map((id) => statusOf(id, current, records));
 }
 
 export function statusOf(id: StepId, current: StepId, records: StepRecords): StoneState {
@@ -175,13 +182,13 @@ export function statusOf(id: StepId, current: StepId, records: StepRecords): Sto
 
 /** "4/11 · 30%": where the member is, and how much of steps 2 to 10 is behind them. */
 export function progressText(current: StepId, records: StepRecords): string {
-  const settled = STEP_IDS.slice(1, 10).filter((id) => records[id] !== undefined).length;
-  return `${stepIndex(current) + 1}/11 · ${Math.round((settled / 9) * 100)}%`;
+  const settled = STONE_STEP_IDS.filter((id) => records[id] !== undefined).length;
+  return `${stepIndex(current) + 1}/${STEP_IDS.length} · ${Math.round((settled / STONE_STEP_IDS.length) * 100)}%`;
 }
 
 export function placedLabel(records: StepRecords): string {
-  const placed = STEP_IDS.slice(1, 10).filter((id) => records[id] === "done").length;
-  return `${placed} of 9 stone pieces placed`;
+  const placed = STONE_STEP_IDS.filter((id) => records[id] === "done").length;
+  return `${placed} of ${STONE_STEP_IDS.length} stone pieces placed`;
 }
 
 /**
@@ -222,7 +229,7 @@ export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
 
 /**
  * Which shortcut a key press completes. `G I` is a sequence, so the previous key is passed in.
- * ⌘K is Ctrl+K off macOS, as everywhere else in the app.
+ * Either Cmd or Ctrl counts as the command key on every platform.
  */
 export function shortcutOf(
   event: { key: string; metaKey: boolean; ctrlKey: boolean },
@@ -255,7 +262,6 @@ export function linearImportCommand(teamKey: string): string {
   return `rumik import linear --from-team ENG --team ${teamKey}`;
 }
 
-/** The checklist line each pre-creation choice ends up as, for the Done summary. */
 export function summaryNote(record: StepRecord | undefined): string {
   if (record === "done") return "Done";
   if (record === "skipped") return "In Getting started";

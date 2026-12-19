@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { Button, RumikMark } from "@rumik/web-ui";
@@ -18,9 +18,11 @@ import { isIssuePrefix, isSlug, isUppercaseKey, keyFromName, prefixFromName } fr
 import { FlowMobileHeader, FlowRail } from "./flow-rail";
 import {
   CREATE_STEP,
+  SHORTCUTS,
   SKIP_ITEM,
   STEP_COPY,
   STEP_IDS,
+  STEPS_BEFORE_CREATE,
   canSkip,
   countSkipped,
   needsWorkspace,
@@ -32,6 +34,7 @@ import {
   type StepRecords,
 } from "./flow-model";
 import {
+  duplicateInviteIds,
   hasEmail,
   rowId,
   type CreatedWorkspace,
@@ -236,7 +239,7 @@ export function OnboardingFlow({
   const [linksBusy, setLinksBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
-  const seedTeams = useRef(false);
+  const keysWritten = useRef(false);
   // Set synchronously, so a second Enter before React re-renders cannot create twice.
   const inFlight = useRef(false);
   // A reload loses the skips made before it: the done step then stops claiming every step is done.
@@ -259,14 +262,16 @@ export function OnboardingFlow({
   );
   const teams = useQuery(api.teams.listTeams, workspaceId ? { workspaceId } : "skip");
 
+  // It waits for both answers, which can land in either order: the teams seed the flow once.
   useEffect(() => {
-    if (created !== null || resumed == null) return;
+    if (created !== null || resumed == null || teams === undefined) return;
     const step = resumeStep && needsWorkspace(resumeStep) ? resumeStep : "invite";
+    const rows = teams.map((t) => ({ teamId: t.teamId, name: t.name, key: t.key }));
     setCreated({
       workspaceId: resumed.workspaceId,
       slug: resumed.slug,
       name: resumed.name,
-      teams: [],
+      teams: rows,
     });
     setDraft((prev) => ({
       ...prev,
@@ -275,28 +280,20 @@ export function OnboardingFlow({
       slug: resumed.slug,
       issuePrefix: resumed.issuePrefix,
       timezone: resumed.timezone,
+      teams: rows.map((t) => ({ id: rowId(), name: t.name, key: t.key, keyEdited: true })),
     }));
-    seedTeams.current = true;
     setWasResumed(true);
     setRecords(resumedRecords(step, []));
     setCurrent(step);
-  }, [created, resumed, resumeStep]);
+  }, [created, resumed, resumeStep, teams]);
 
-  // Keep the server's teams on the created workspace: invitations need their ids. Keyed on the
-  // ids and keys, so a new array with the same teams changes nothing.
+  // Keep the server's teams on the created workspace: invitations need their ids. Keyed on each
+  // team's id, key and name, so a new array with the same teams changes nothing.
   const teamsKey = teams?.map((t) => `${t.teamId}:${t.key}:${t.name}`).join("|");
   useEffect(() => {
     if (teams === undefined) return;
     const rows = teams.map((t) => ({ teamId: t.teamId, name: t.name, key: t.key }));
     setCreated((prev) => (prev === null ? prev : { ...prev, teams: rows }));
-    // A resumed flow shows the server's teams; one created here already typed them.
-    if (seedTeams.current) {
-      seedTeams.current = false;
-      setDraft((prev) => ({
-        ...prev,
-        teams: rows.map((t) => ({ id: rowId(), name: t.name, key: t.key, keyEdited: true })),
-      }));
-    }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `teamsKey` stands for `teams`.
   }, [teamsKey]);
 
@@ -360,12 +357,21 @@ export function OnboardingFlow({
   };
 
   const onShortcut = (id: ShortcutId) => {
-    setDraft((prev) => {
-      const learned = prev.learned.includes(id) ? prev.learned : [...prev.learned, id];
-      if (learned.length === 4 && prev.learned.length < 4) writeProgress({ done: ["keys"] });
-      return { ...prev, learned, lastShortcut: id };
-    });
+    setDraft((prev) => ({
+      ...prev,
+      learned: prev.learned.includes(id) ? prev.learned : [...prev.learned, id],
+      lastShortcut: id,
+    }));
   };
+
+  // Learning every shortcut finishes the keys item once; the write stays out of the state updater.
+  const learnedAll = draft.learned.length === SHORTCUTS.length;
+  useEffect(() => {
+    if (!learnedAll || keysWritten.current) return;
+    keysWritten.current = true;
+    writeProgress({ done: ["keys"] });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `writeProgress` only reads the workspace id.
+  }, [learnedAll]);
 
   const onDraftAction = (to?: DraftStage) =>
     setDraft((prev) => ({ ...prev, draftStage: to ?? NEXT_STAGE[prev.draftStage] }));
@@ -381,6 +387,11 @@ export function OnboardingFlow({
     const teamId = firstTeamId();
     if (!workspaceId || teamId === undefined) {
       toast.error("Your teams are still loading. Try again in a moment.");
+      return false;
+    }
+    const repeated = duplicateInviteIds(draft.invites);
+    if (repeated.size > 0) {
+      toast.error("An email is listed twice. Remove one row: a second link replaces the first.");
       return false;
     }
     const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined);
@@ -506,8 +517,8 @@ export function OnboardingFlow({
     (row) => hasEmail(row) && row.link === undefined,
   ).length;
 
-  const valid = useMemo(() => {
-    switch (current) {
+  const stepValid = (step: StepId): boolean => {
+    switch (step) {
       case "welcome":
         return draft.displayName.trim() !== "";
       case "workspace":
@@ -525,14 +536,23 @@ export function OnboardingFlow({
           new Set(keys).size === keys.length
         );
       }
+      case "invite":
+        return duplicateInviteIds(draft.invites).size === 0;
       default:
         return true;
     }
-  }, [current, draft]);
+  };
+  const valid = stepValid(current);
 
   const primary = async () => {
     if (busy || linksBusy || !valid || inFlight.current) return;
     if (current === CREATE_STEP && created === null) {
+      // The rail can jump here from a step that is still empty; send the member back to it.
+      const unfinished = STEPS_BEFORE_CREATE.find((id) => !stepValid(id));
+      if (unfinished !== undefined && unfinished !== current) {
+        toast.error(`Finish "${STEP_COPY[unfinished].label}" first.`);
+        return goTo(unfinished);
+      }
       inFlight.current = true;
       return void create().finally(() => {
         inFlight.current = false;
