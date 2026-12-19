@@ -5,6 +5,7 @@
   (<https://claude.ai/artifact/9J9M8BwfS9bUzXNwo4HxmT#page-90ce75d1fdba>), artboards Nav-Map, Nav-Home,
   Nav-New, Nav-Work, Nav-Docs, Nav-Notes and Nav-Calendar. Build to that design; this spec records
   where the build departs from it and why.
+- **Build:** every layer runs in its own thread on `claudeAgent` / `claude-sonnet-5-5`, effort high, and launches the next layer on the same model and effort.
 - **Parent docs:** [workspace-and-teams](../features/workspace-and-teams.md), [docs-bank](../features/docs-bank.md),
   [desktop-tauri](../features/desktop-tauri.md), [views](../features/views.md), [sprints](../features/sprints.md),
   [notes](../features/notes.md), [web-ui-and-tokens](../features/web-ui-and-tokens.md), [architecture](../architecture.md).
