@@ -9,6 +9,7 @@ import { REPLICA_V1_SQL } from "../replica-v1.generated";
 import { REPLICA_V2_SQL } from "../replica-v2.generated";
 import { REPLICA_V3_SQL } from "../replica-v3.generated";
 import { REPLICA_V4_SQL } from "../replica-v4.generated";
+import { REPLICA_V5_SQL } from "../replica-v5.generated";
 
 const sqlPath = new URL("../replica-v1.sql", import.meta.url);
 const generatedPath = new URL("../replica-v1.generated.ts", import.meta.url);
@@ -56,7 +57,7 @@ describe("replica-v2.sql", () => {
   });
 
   it("has a generated module for every step the generator knows", () => {
-    expect(REPLICA_VERSIONS).toEqual([1, 2, 3, 4]);
+    expect(REPLICA_VERSIONS).toEqual([1, 2, 3, 4, 5]);
   });
 });
 
@@ -102,5 +103,45 @@ describe("replica-v4.sql", () => {
     expect(REPLICA_V4_SQL).toMatch(/rel_path TEXT NOT NULL UNIQUE/);
     expect(REPLICA_V4_SQL).toMatch(/synced_content_hash TEXT NOT NULL/);
     expect(REPLICA_V4_SQL).toMatch(/last_file_hash TEXT NOT NULL/);
+  });
+});
+
+describe("replica-v5.sql", () => {
+  it("is what the generated module exports, so desktop and web run the same DDL", () => {
+    const sql = readFileSync(new URL("../replica-v5.sql", import.meta.url), "utf8");
+    expect(REPLICA_V5_SQL).toBe(sql);
+    expect(readFileSync(new URL("../replica-v5.generated.ts", import.meta.url), "utf8")).toBe(
+      renderReplicaModule(5, sql),
+    );
+  });
+
+  it("only appends: it creates the note tables and touches no earlier table", () => {
+    for (const name of [
+      "note_search",
+      "note_search_ids",
+      "offline_note_drafts",
+      "local_note_audio",
+    ]) {
+      expect(REPLICA_V5_SQL).toMatch(new RegExp(`CREATE (VIRTUAL )?TABLE ${name}\\b`));
+    }
+    expect(REPLICA_V5_SQL).not.toMatch(/ALTER|DROP|DELETE|INSERT/);
+    expect(REPLICA_V5_SQL.match(/CREATE (VIRTUAL )?TABLE/g)).toHaveLength(4);
+  });
+
+  it("indexes title, excerpt and body_text with diacritics folded", () => {
+    expect(REPLICA_V5_SQL).toMatch(/id UNINDEXED, scope_key UNINDEXED, title, excerpt, body_text/);
+    expect(REPLICA_V5_SQL).toMatch(/unicode61 remove_diacritics 2/);
+  });
+
+  it("keeps the base and the draft as valid JSON text", () => {
+    expect(REPLICA_V5_SQL).toMatch(/CHECK \(json_valid\(base_content\)\)/);
+    expect(REPLICA_V5_SQL).toMatch(/CHECK \(json_valid\(draft_content\)\)/);
+  });
+
+  it("keeps the audio columns of the spec, one file per path", () => {
+    expect(REPLICA_V5_SQL).toMatch(/audio_id TEXT PRIMARY KEY/);
+    expect(REPLICA_V5_SQL).toMatch(/rel_path TEXT NOT NULL UNIQUE/);
+    expect(REPLICA_V5_SQL).toMatch(/peaks_rel_path TEXT,/);
+    expect(REPLICA_V5_SQL).toMatch(/deleted_at INTEGER\n/);
   });
 });

@@ -10,6 +10,7 @@ export type NavIcon =
   | "today"
   | "week"
   | "docs"
+  | "notes"
   | "agents"
   | "issues"
   | "sprints"
@@ -25,6 +26,8 @@ export type NavTarget =
   | { kind: "today" }
   | { kind: "this-week" }
   | { kind: "workspace-docs" }
+  /** The member's own Quick Notes (a desktop screen). */
+  | { kind: "notes" }
   | { kind: "team-issues"; teamId: string }
   | { kind: "team-docs"; teamId: string }
   | { kind: "team-sprints"; teamId: string }
@@ -72,6 +75,7 @@ export type NavCopy = {
   today: string;
   thisWeek: string;
   workspaceDocs: string;
+  notes: string;
   agents: string;
   teams: string;
   overview: string;
@@ -91,6 +95,7 @@ export const DEFAULT_NAV_COPY: NavCopy = {
   today: "Today",
   thisWeek: "This week",
   workspaceDocs: "Workspace Docs",
+  notes: "Notes",
   agents: "Agents",
   teams: "Teams",
   overview: "Overview",
@@ -129,6 +134,8 @@ export type WorkspaceNavInput = {
      * Both apps turn it on: the web opens the pages as routes, the desktop as tabs.
      */
     directory?: boolean;
+    /** The app has the Quick Notes screen: a `Notes` row follows Workspace Docs. Desktop only. */
+    notes?: boolean;
     /** The app has the Sprints screen: each team lists a `Sprints` row between Issues and Docs. */
     sprints?: boolean;
   };
@@ -184,6 +191,9 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
     link("today", copy.today, "today", { kind: "today" }, current),
     link("this-week", copy.thisWeek, "week", { kind: "this-week" }, current),
     link("workspace-docs", copy.workspaceDocs, "docs", { kind: "workspace-docs" }, current),
+    ...(options.notes === true
+      ? [link("notes", copy.notes, "notes", { kind: "notes" }, current)]
+      : []),
     link("agents", copy.agents, "agents", { kind: "agents" }, current),
   );
   sections.push({ id: "top", entries: top });

@@ -6,6 +6,7 @@ import {
   type ISyncTransport,
   type LocalRow,
   type OfflineDocDraft,
+  type OfflineNoteDraft,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { applyOp } from "./apply";
@@ -126,6 +127,11 @@ export type SyncEngineDeps = {
    * the member can still export or discard it. `purgeScope` itself never deletes a draft.
    */
   exportDraft?: (draft: OfflineDocDraft) => Promise<void>;
+  /**
+   * The same guard for offline note drafts (Quick Notes): a note draft of a lost scope is handed
+   * to this exporter (a Markdown or JSON file) before the purge, and removed only after it resolves.
+   */
+  exportNoteDraft?: (draft: OfflineNoteDraft) => Promise<void>;
 };
 
 export function createSyncEngine(deps: SyncEngineDeps) {
@@ -137,7 +143,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
  * one is internal (not exported from `index.ts`) so tests can drive the timers with a test clock.
  */
 export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
-  const { store, transport, now, prefetchBodies = false, exportDraft } = deps;
+  const { store, transport, now, prefetchBodies = false, exportDraft, exportNoteDraft } = deps;
 
   let status: SyncStatus = {
     state: "idle",
@@ -231,13 +237,24 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   /** Export-before-purge guard: a draft leaves the replica only once it was handed over. */
   async function exportDraftsOf(scopeKey: string): Promise<void> {
-    if (exportDraft === undefined) return;
-    for (const draft of await store.listOfflineDrafts({ scopeKey })) {
-      try {
-        await exportDraft(draft);
-        await store.deleteOfflineDraft(draft.docId);
-      } catch {
-        // Kept: the member can still export or discard it from the warning.
+    if (exportDraft !== undefined) {
+      for (const draft of await store.listOfflineDrafts({ scopeKey })) {
+        try {
+          await exportDraft(draft);
+          await store.deleteOfflineDraft(draft.docId);
+        } catch {
+          // Kept: the member can still export or discard it from the warning.
+        }
+      }
+    }
+    if (exportNoteDraft !== undefined) {
+      for (const draft of await store.listOfflineNoteDrafts({ scopeKey })) {
+        try {
+          await exportNoteDraft(draft);
+          await store.deleteOfflineNoteDraft(draft.noteId);
+        } catch {
+          // Kept, like a doc draft: its text exists nowhere else.
+        }
       }
     }
   }
@@ -249,6 +266,14 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     if (access === null) return [];
     const held = new Set(access.scopes);
     return (await store.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
+  }
+
+  /** Note drafts of scopes the member no longer holds, for the same warning as the doc ones. */
+  async function listOrphanedNoteDrafts(): Promise<OfflineNoteDraft[]> {
+    const access = await store.getAccessState();
+    if (access === null) return [];
+    const held = new Set(access.scopes);
+    return (await store.listOfflineNoteDrafts()).filter((draft) => !held.has(draft.scopeKey));
   }
 
   /** The synced table set a scope is known to hold: written when a snapshot completes, or adopted or shrunk by `reconcileSchema`. */
@@ -796,6 +821,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     openBodySession,
     dismissRejected,
     listOrphanedDrafts,
+    listOrphanedNoteDrafts,
     getStatus: (): SyncStatus => status,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

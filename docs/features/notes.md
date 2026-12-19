@@ -1,0 +1,89 @@
+---
+title: Notes
+description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, and the Desktop Notes screen
+lastVerified: 2026-12-19
+paths:
+  - packages/convex-api/convex/notes.ts
+  - packages/convex-api/convex/model/notes.ts
+  - packages/domain/src/sync/replica-v5.sql
+  - packages/application/src/docs/offline-note-merge.ts
+  - packages/sync-react/src/notes.ts
+  - packages/sync-react/src/offline-note-merge.ts
+  - apps/desktop-tauri/src/features/notes
+---
+
+## What it does
+
+A note is a private scratchpad: only its author reads it, it never takes a workspace `DOC-N`, and no
+teammate, admin or agent can see it. On Desktop a member lists, searches, creates, edits and archives
+notes, offline included; a note created or edited offline merges into the server copy on reconnect
+without losing text. The Quick/Meeting mode, audio, dictation, shortcuts and AI formalization are
+later layers of the same stack (spec `docs/specs/2026-12-19-quick-notes-local-stt-formalization-design.md`).
+The web app has the data layer but no Notes screen.
+
+## How it works
+
+- **Server.** `notes` (metadata) and `noteBodies` (ProseMirror JSON text, at most 512 KiB, `rev` as in
+  `bodies`) are two tables of their own, not a `docs` flag. `notes:createNote` inserts the row in the
+  caller's `user:<memberId>` scope (the client never names the scope) and appends a `create`
+  operation; `notes:saveNoteBody` checks `baseRev`, stores the body and appends a pointer operation plus
+  an `update` that carries only the bumped `rev` and the 240-character `excerpt`. `updateNote`,
+  `archiveNote`, `listNotes`, `getNote` and `getNoteBody` complete the set.
+- **Sync.** `note` is a root kind and `notes` is in `BOOTSTRAP_TABLES.user`, so the rows ride the
+  `user:` feed like `memberPrefs`; `noteBodies` is not, so no body text ever crosses the feed.
+- **Replica (step 5, `replica-v5.sql`, shared by desktop and web).** `note_search` (FTS5 over title and
+  excerpt) with `note_search_ids`, `offline_note_drafts` (a twin of `offline_doc_drafts`) and
+  `local_note_audio` (Desktop-only, never synced; Layer 4 fills it). `apply_batch` keeps `note_search` in
+  step with `notes` rows.
+- **Offline.** `useNoteActions().createNote` mints a UUIDv7 note id and operation id, writes the
+  optimistic row, queues `notes:createNote` and starts a draft at `base_body_rev 0`. `saveNoteBody`
+  saves straight to the server only when online, with no draft and no queued create, within the cap;
+  otherwise the whole text goes to the draft. `reconcileOfflineNoteDraft` waits for a queued create,
+  then fast-forwards when the server head equals the base, or runs the doc 3-way block merge when the
+  server is ahead; overlapping edits open the same conflict view docs use.
+- **UI.** `apps/desktop-tauri/src/features/notes`: list with search, New note (offline-capable), note
+  view with the `Private · Only you` badge, the shared page editor, a near-limit warning and an
+  over-limit error, and the orphaned-drafts notice with Export and Discard.
+
+## Contracts
+
+- **Member-only.** Both tables use a `rule` policy: the actor is a member and the row's scope is that
+  member's own `user:` scope. Every agent is denied whatever its `personalScope`; an admin never holds
+  another member's `user:` scope. Every `notes:*` function is `governance` in `functionClasses.ts`, and
+  no `/agent/v1` route, CLI command or MCP tool touches notes.
+- **No silent text loss.** `purge_scope` never deletes `offline_note_drafts` or `local_note_audio`
+  rows; a draft is deleted only after an export succeeds. A body past 512 KiB stays a local draft with
+  `overLimit` set and is never trimmed.
+
+## Decisions
+
+- **Dedicated `notes` and `noteBodies` tables, not a `docs` flag.** No `DOC-N` gaps, `bodies` and
+  `attachments` keep their two-root lookups, and no agent path can reach a note. _Rejected:_ a `docs`
+  flag, widening `rootKindValidator` or `bodies`. _Reopen when:_ notes must be shared live with
+  teammates or agents.
+- **Offline editing copies the doc drafts: base text plus a 3-way merge, bodies off the feed.** The feed
+  stays pointer-only and a 512 KiB autosave never amplifies into it. _Rejected:_ body text on the
+  `operations` feed. _Reopen when:_ the `user:` feed drops its write-amplification limits.
+- **The excerpt rides the feed, the body does not.** A pointer cannot update a row, and the sidebar needs
+  a preview without loading `noteBodies`. _Rejected:_ a client-side excerpt only (other devices would
+  show none). _Reopen when:_ the list needs more than 240 characters.
+- **`noteBodies.headRev` mirrors `bodies.headRev`.** A client uses it to tell whether a cached body is
+  stale. _Reopen when:_ notes stop caching bodies on the replica.
+- **One note holds separable sections (audio, transcript, Ask-AI, formalized) with whole-note or block
+  selection.** Only the scratchpad exists in Layer 1. _Rejected:_ one note per click. _Reopen when:_
+  notes routinely pass 512 KiB before rollover.
+
+## Gotchas
+
+- A note created on device A and never opened online on device B shows title and excerpt in search, but
+  its body is neither searchable nor editable offline there until fetched once online (`unavailable`).
+- `note_search` indexes title and excerpt only: cached bodies are not indexed yet.
+- The desktop sync provider passes no `exportNoteDraft` to the engine, so drafts surface in the
+  orphaned-drafts notice instead of exporting during a purge; nothing is deleted without an export.
+- Adding `notes` to `BOOTSTRAP_TABLES.user` triggers the one-time sync-schema backfill described in
+  [scoped-sync](scoped-sync.md).
+- Replaying a `saveNoteBody` whose revision is no longer the head answers `CONFLICT`, because the
+  first call's revision is not stored; the client then merges instead of assuming it saved.
+- Publishing an offline merge deletes the draft after re-reading it: a draft typed in the gap
+  between the read and the delete is kept, but the check is not atomic, so a write landing inside
+  that last instant can still be lost.

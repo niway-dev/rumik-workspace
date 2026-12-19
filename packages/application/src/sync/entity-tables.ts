@@ -22,6 +22,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   docFolder: "docFolders",
   doc: "docs",
   docGrant: "docGrants",
+  note: "notes",
 };
 
 /**

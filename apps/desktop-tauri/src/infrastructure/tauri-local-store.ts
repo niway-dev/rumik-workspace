@@ -4,6 +4,7 @@ import type {
   LocalBatch,
   LocalRow,
   OfflineDocDraft,
+  OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
 } from "@rumik/domain/repositories";
@@ -12,6 +13,7 @@ import {
   type LocalBatchDto,
   type LocalRowDto,
   type OfflineDraftDto,
+  type OfflineNoteDraftDto,
   type OutboxItemDto,
   type RejectedItemDto,
   type ReplicaErrorDto,
@@ -76,6 +78,7 @@ export type ReplicaCommands = Pick<
   | "replicaListRows"
   | "replicaSearchIssues"
   | "replicaSearchDocs"
+  | "replicaSearchNotes"
   | "replicaEnqueue"
   | "replicaListOutbox"
   | "replicaRemoveOutbox"
@@ -89,6 +92,10 @@ export type ReplicaCommands = Pick<
   | "replicaGetOfflineDraft"
   | "replicaListOfflineDrafts"
   | "replicaDeleteOfflineDraft"
+  | "replicaPutOfflineNoteDraft"
+  | "replicaGetOfflineNoteDraft"
+  | "replicaListOfflineNoteDrafts"
+  | "replicaDeleteOfflineNoteDraft"
 >;
 
 export type ReplicaProfile = { deploymentUrl: string; userId: string; workspaceId: string };
@@ -156,6 +163,17 @@ function toRejected(dto: RejectedItemDto): RejectedItem {
 function toDraft(dto: OfflineDraftDto): OfflineDocDraft {
   return {
     docId: dto.docId,
+    scopeKey: dto.scopeKey,
+    baseBodyRev: num(dto.baseBodyRev, "baseBodyRev"),
+    baseContent: JSON.parse(dto.baseContentJson) as unknown,
+    draftContent: JSON.parse(dto.draftContentJson) as unknown,
+    updatedAt: num(dto.updatedAt, "updatedAt"),
+  };
+}
+
+function toNoteDraft(dto: OfflineNoteDraftDto): OfflineNoteDraft {
+  return {
+    noteId: dto.noteId,
     scopeKey: dto.scopeKey,
     baseBodyRev: num(dto.baseBodyRev, "baseBodyRev"),
     baseContent: JSON.parse(dto.baseContentJson) as unknown,
@@ -261,6 +279,10 @@ export class TauriLocalStore implements ILocalStore {
     return (await this.native.replicaSearchDocs(this.key, text)).map(toRow);
   }
 
+  async searchNotes(text: string): Promise<LocalRow[]> {
+    return (await this.native.replicaSearchNotes(this.key, text)).map(toRow);
+  }
+
   async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
     await this.native.replicaEnqueue(
       this.key,
@@ -319,6 +341,34 @@ export class TauriLocalStore implements ILocalStore {
 
   async deleteOfflineDraft(docId: string): Promise<void> {
     await this.native.replicaDeleteOfflineDraft(this.key, docId);
+  }
+
+  async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    await this.native.replicaPutOfflineNoteDraft(this.key, {
+      noteId: draft.noteId,
+      scopeKey: draft.scopeKey,
+      baseBodyRev: draft.baseBodyRev,
+      baseContentJson: JSON.stringify(draft.baseContent),
+      draftContentJson: JSON.stringify(draft.draftContent),
+      updatedAt: draft.updatedAt,
+    });
+  }
+
+  async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
+    const dto = await this.native.replicaGetOfflineNoteDraft(this.key, noteId);
+    return dto === null ? null : toNoteDraft(dto);
+  }
+
+  async listOfflineNoteDrafts(filter?: { scopeKey?: string }): Promise<OfflineNoteDraft[]> {
+    const dtos = await this.native.replicaListOfflineNoteDrafts(
+      this.key,
+      filter?.scopeKey === undefined ? null : { scopeKey: filter.scopeKey },
+    );
+    return dtos.map(toNoteDraft);
+  }
+
+  async deleteOfflineNoteDraft(noteId: string): Promise<void> {
+    await this.native.replicaDeleteOfflineNoteDraft(this.key, noteId);
   }
 
   async listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {

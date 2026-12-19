@@ -53,6 +53,21 @@ export type OfflineDocDraft = {
   updatedAt: number;
 };
 
+/**
+ * An offline edit of a note body (Quick Notes, Layer 1), the twin of {@link OfflineDocDraft}.
+ * `baseBodyRev` is `noteBodies.rev` (0 for a note that was never saved) and `baseContent` the
+ * body the edit started from; both are fixed by the first put. `draftContent` is the latest
+ * ProseMirror JSON. `purgeScope` never deletes a draft: the app exports it first.
+ */
+export type OfflineNoteDraft = {
+  noteId: string;
+  scopeKey: string;
+  baseBodyRev: number;
+  baseContent: unknown;
+  draftContent: unknown;
+  updatedAt: number;
+};
+
 /** Message stored on an outbox item that a purge moved to the rejected list. */
 export const ACCESS_LOST_MESSAGE = "You lost access to this scope.";
 
@@ -85,6 +100,11 @@ export interface ILocalStore {
   searchIssues(text: string): Promise<LocalRow[]>;
   /** The same contract over `docs` rows and `doc_search`. */
   searchDocs(text: string): Promise<LocalRow[]>;
+  /**
+   * The same contract over `notes` rows and `note_search`, except that a query word may also be
+   * a prefix of a word of the note's `excerpt` (and of a cached body, once one is indexed).
+   */
+  searchNotes(text: string): Promise<LocalRow[]>;
   /** Atomic: the outbox insert and the optimistic row upsert, both or neither. */
   enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void>;
   /** `createdAt` order. */
@@ -108,6 +128,17 @@ export interface ILocalStore {
   listOfflineDrafts(filter?: { scopeKey?: string }): Promise<OfflineDocDraft[]>;
   /** Removes the draft of a doc; a missing one is not an error. */
   deleteOfflineDraft(docId: string): Promise<void>;
+  /**
+   * Saves the member's offline edit of a note body. The first put of a note fixes its base; a
+   * later put replaces only the draft and `updatedAt`.
+   */
+  putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void>;
+  /** `null` when the note has no draft. */
+  getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null>;
+  /** Every note draft, or the ones of one scope; oldest first. */
+  listOfflineNoteDrafts(filter?: { scopeKey?: string }): Promise<OfflineNoteDraft[]>;
+  /** Removes the draft of a note; a missing one is not an error. */
+  deleteOfflineNoteDraft(noteId: string): Promise<void>;
   /** Sign-out: empties everything, outbox and rejected included. */
   clear(): Promise<void>;
 }

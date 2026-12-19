@@ -1088,7 +1088,7 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
     store
@@ -1200,7 +1200,7 @@ fn a_v2_file_upgrades_to_v3_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     store
         .put_offline_draft(&draft("d1", "ws", 1.0, 5.0))
@@ -1221,13 +1221,13 @@ fn entry(doc_id: &str, scope: &str, rel_path: &str) -> super::manifest::MirrorEn
 }
 
 #[test]
-fn a_fresh_file_has_the_mirror_manifest_at_version_4() {
+fn a_fresh_file_has_the_mirror_manifest_and_the_note_tables_at_version_5() {
     let store = open();
     let version: i64 = store
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     assert!(store.list_mirror_entries(None).unwrap().is_empty());
 }
 
@@ -1331,4 +1331,259 @@ fn a_v3_file_upgrades_to_v4_in_place() {
         .put_mirror_entry(&entry("d1", "ws:w", "workspace/DOC-1-a.md"))
         .unwrap();
     assert_eq!(store.list_mirror_entries(None).unwrap().len(), 1);
+}
+
+// ---- notes (Quick Notes Layer 1, migration step 5) ------------------------------------------
+
+fn note_row(id: &str, scope: &str, title: &str, excerpt: &str, updated_at: f64) -> LocalRowDto {
+    row(
+        "notes",
+        id,
+        scope,
+        json!({ "id": id, "scopeKey": scope, "title": title, "excerpt": excerpt, "updatedAt": updated_at }),
+    )
+}
+
+fn note_ids(store: &ReplicaStore, text: &str) -> Vec<String> {
+    ids(store.search_notes(text).unwrap())
+}
+
+fn note_draft(note_id: &str, scope: &str, base_rev: f64, updated_at: f64) -> OfflineNoteDraftDto {
+    OfflineNoteDraftDto {
+        note_id: note_id.into(),
+        scope_key: scope.into(),
+        base_body_rev: base_rev,
+        base_content_json: doc("base").to_string(),
+        draft_content_json: doc("mine").to_string(),
+        updated_at,
+    }
+}
+
+#[test]
+fn a_v4_file_upgrades_to_v5_in_place_and_keeps_its_data() {
+    let path = temp_dir().join("v4.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../../../../../packages/domain/src/sync/replica-v1.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v3.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v4.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{\"id\":\"d1\",\"title\":\"Kept\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO offline_doc_drafts VALUES ('d1', 'ws', 1, '{}', '{}', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mirror_manifest VALUES ('d1', 'ws', 'workspace/DOC-1-a.md', 1, 'h', 'f', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let mut store = ReplicaStore::open(&path).unwrap();
+    let version: i64 = store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 5);
+    assert!(store.get_row("docs", "d1").unwrap().is_some());
+    assert!(store.get_offline_draft("d1").unwrap().is_some());
+    assert_eq!(store.list_mirror_entries(None).unwrap().len(), 1);
+    assert!(store.list_offline_note_drafts(None).unwrap().is_empty());
+    store
+        .apply_batch(&upserts(vec![note_row(
+            "n1",
+            "user:m1",
+            "After upgrade",
+            "",
+            1.0,
+        )]))
+        .unwrap();
+    assert_eq!(note_ids(&store, "after"), ["n1"]);
+    let audio: i64 = store
+        .conn
+        .query_row("SELECT count(*) FROM local_note_audio", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(audio, 0);
+}
+
+#[test]
+fn a_file_from_a_newer_build_than_this_one_is_still_refused() {
+    let path = temp_dir().join("v6.db");
+    let store = ReplicaStore::open(&path).unwrap();
+    store.conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    drop(store);
+    let err = ReplicaStore::open(&path).err().expect("must refuse");
+    assert!(matches!(err, ReplicaError::NewerSchema));
+}
+
+#[test]
+fn note_search_matches_title_and_excerpt_prefixes_with_diacritics_folded() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            note_row("n1", "user:m1", "Café standup", "Ship the notes layer", 5.0),
+            note_row("n2", "user:m1", "", "Reunión semanal con diseño", 6.0),
+            doc_row("d1", "team:A", "Café guide", 7.0),
+            issue("i1", "team:A", "Café issue", 8.0),
+        ]))
+        .unwrap();
+    assert_eq!(note_ids(&store, "cafe"), ["n1"]);
+    assert_eq!(note_ids(&store, "ship lay"), ["n1"]);
+    assert_eq!(note_ids(&store, "reunion"), ["n2"]);
+    assert!(note_ids(&store, "afe").is_empty());
+    assert!(note_ids(&store, "   ").is_empty());
+    assert_eq!(doc_ids(&store, "cafe"), ["d1"]);
+}
+
+#[test]
+fn note_search_skips_archived_notes_and_follows_edit_and_delete() {
+    let mut store = open();
+    let archived = row(
+        "notes",
+        "n2",
+        "user:m1",
+        json!({ "id": "n2", "title": "Alpha old", "excerpt": "x", "archivedAt": 3 }),
+    );
+    store
+        .apply_batch(&upserts(vec![
+            note_row("n1", "user:m1", "Alpha", "first", 1.0),
+            archived,
+        ]))
+        .unwrap();
+    assert_eq!(note_ids(&store, "alpha"), ["n1"]);
+    store
+        .apply_batch(&upserts(vec![note_row(
+            "n1", "user:m1", "Beta", "second", 2.0,
+        )]))
+        .unwrap();
+    assert!(note_ids(&store, "alpha").is_empty());
+    assert!(note_ids(&store, "first").is_empty());
+    assert_eq!(note_ids(&store, "second"), ["n1"]);
+    assert_eq!(count(&store, "note_search_ids"), 2);
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "notes".into(),
+                id: "n1".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(note_ids(&store, "beta").is_empty());
+    assert_eq!(count(&store, "note_search_ids"), 1);
+}
+
+#[test]
+fn offline_note_drafts_round_trip_list_by_scope_and_delete() {
+    let mut store = open();
+    assert_eq!(store.get_offline_note_draft("n1").unwrap(), None);
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 2.0, 20.0))
+        .unwrap();
+    store
+        .put_offline_note_draft(&note_draft("n2", "user:m2", 0.0, 10.0))
+        .unwrap();
+    assert_eq!(
+        store.get_offline_note_draft("n1").unwrap(),
+        Some(note_draft("n1", "user:m1", 2.0, 20.0))
+    );
+    let ids = |d: Vec<OfflineNoteDraftDto>| d.into_iter().map(|d| d.note_id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(store.list_offline_note_drafts(None).unwrap()),
+        ["n2", "n1"]
+    );
+    assert_eq!(
+        ids(store.list_offline_note_drafts(Some("user:m2")).unwrap()),
+        ["n2"]
+    );
+    // A note draft is never a doc draft.
+    assert!(store.list_offline_drafts(None).unwrap().is_empty());
+    store.delete_offline_note_draft("n1").unwrap();
+    store.delete_offline_note_draft("missing").unwrap();
+    assert_eq!(store.get_offline_note_draft("n1").unwrap(), None);
+}
+
+#[test]
+fn a_second_note_put_keeps_the_base_and_replaces_the_draft() {
+    let mut store = open();
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 2.0, 20.0))
+        .unwrap();
+    let mut later = note_draft("n1", "other", 9.0, 30.0);
+    later.base_content_json = doc("other base").to_string();
+    later.draft_content_json = doc("later").to_string();
+    store.put_offline_note_draft(&later).unwrap();
+    let kept = store.get_offline_note_draft("n1").unwrap().unwrap();
+    assert_eq!(kept.scope_key, "user:m1");
+    assert_eq!(kept.base_body_rev, 2.0);
+    assert_eq!(kept.base_content_json, doc("base").to_string());
+    assert_eq!(kept.draft_content_json, doc("later").to_string());
+    assert_eq!(kept.updated_at, 30.0);
+}
+
+#[test]
+fn offline_note_drafts_reject_invalid_json_and_fractional_numbers() {
+    let mut store = open();
+    let mut bad = note_draft("n1", "user:m1", 1.0, 5.0);
+    bad.draft_content_json = "{not json".into();
+    assert!(store.put_offline_note_draft(&bad).is_err());
+    assert!(store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 1.5, 5.0))
+        .is_err());
+    assert_eq!(store.get_offline_note_draft("n1").unwrap(), None);
+}
+
+#[test]
+fn purge_scope_keeps_note_drafts_and_clears_notes_and_their_search_rows() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            note_row("n1", "user:m1", "Shared plan", "", 1.0),
+            note_row("n2", "user:m2", "Shared plan", "", 1.0),
+        ]))
+        .unwrap();
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 0.0, 5.0))
+        .unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO local_note_audio (audio_id, note_id, part_index, rel_path, channel_mode, duration_ms, bytes, created_at)
+             VALUES ('a1', 'n1', 0, 'p/a1.ogg', 'mono', 1000, 10, 1)",
+            [],
+        )
+        .unwrap();
+    store.purge_scope("user:m1", 9).unwrap();
+    assert!(store.get_row("notes", "n1").unwrap().is_none());
+    assert_eq!(note_ids(&store, "shared"), ["n2"]);
+    assert_eq!(count(&store, "note_search"), 1);
+    assert_eq!(count(&store, "note_search_ids"), 1);
+    assert!(store.get_offline_note_draft("n1").unwrap().is_some());
+    // The audio layer retires these rows with their files; the purge leaves them.
+    assert_eq!(count(&store, "local_note_audio"), 1);
+}
+
+#[test]
+fn clear_empties_the_note_tables() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![note_row("n1", "user:m1", "Plan", "", 1.0)]))
+        .unwrap();
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 0.0, 5.0))
+        .unwrap();
+    store.clear().unwrap();
+    assert!(note_ids(&store, "plan").is_empty());
+    assert!(store.list_offline_note_drafts(None).unwrap().is_empty());
+    assert_eq!(count(&store, "note_search_ids"), 0);
 }

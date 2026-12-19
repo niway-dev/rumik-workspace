@@ -19,6 +19,7 @@ export type WriteCtx = {
     allocateIssueNumber: () => Promise<number>;
     allocateDocNumber: () => Promise<number>;
     canWriteDoc: (docId: string) => Promise<boolean>;
+    noteIdUsed: (noteId: string) => Promise<boolean>;
     patchDocOt: (
       docId: string,
       fields: { otEpoch?: number; otSession: Doc<"docs">["otSession"] },

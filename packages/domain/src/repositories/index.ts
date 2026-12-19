@@ -5,6 +5,7 @@ export type {
   LocalBatch,
   LocalRow,
   OfflineDocDraft,
+  OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
 } from "./local-store.repository";
