@@ -125,6 +125,13 @@ describe("buildAreaPanel", () => {
     ]);
   });
 
+  it("Settings leaves out Usage & Quotas where no metering API is set up", () => {
+    const rows = build({ area: "settings", isAdmin: true, usage: false }).sections[1]!.items.map(
+      (i) => i.label,
+    );
+    expect(rows).toEqual(["Workspace", "Teams", "General", "Members", "Integrations"]);
+  });
+
   it("Settings on the desktop has no web-only pages", () => {
     const model = build({ area: "settings", app: "desktop", isAdmin: true });
     expect(model.sections[1]!.items.map((i) => i.label)).toEqual(["Workspace", "Teams"]);

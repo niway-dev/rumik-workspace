@@ -1,0 +1,123 @@
+import type { AreaId, PanelTarget } from "@rumik/web-ui";
+import type { LocalRow } from "@rumik/domain/repositories";
+
+/**
+ * The web app's side of the rail + panel navigation, as pure functions: which panel row a URL
+ * lights up, where each rail area leads, and the open-issue counts of the Issues panel. The shell
+ * component only feeds these and renders the result.
+ */
+
+type TeamRef = { id: string; key: string };
+
+/**
+ * The place a URL shows, in the panel's app-neutral terms, so the matching row is selected.
+ * `null` for a path that is not a workspace screen or a team the member is not in.
+ */
+export function panelTargetOfPath(
+  pathname: string,
+  base: string,
+  teams: readonly TeamRef[],
+  search: { view?: string | undefined },
+): PanelTarget | null {
+  if (pathname === base || pathname === `${base}/`) return { kind: "home" };
+  const fixed: Record<string, PanelTarget> = {
+    [`${base}/today`]: { kind: "today" },
+    [`${base}/this-week`]: { kind: "this-week" },
+    [`${base}/docs`]: { kind: "workspace-docs" },
+    [`${base}/workspace`]: { kind: "workspace" },
+    [`${base}/teams`]: { kind: "teams" },
+    [`${base}/preferences`]: { kind: "settings" },
+    [`${base}/settings/agents`]: { kind: "agents" },
+    [`${base}/settings/general`]: { kind: "general" },
+    [`${base}/settings/members`]: { kind: "members" },
+    [`${base}/settings/integrations`]: { kind: "integrations" },
+    [`${base}/settings/usage`]: { kind: "usage" },
+  };
+  const exact = fixed[pathname];
+  if (exact !== undefined) return exact;
+  const match = /^(.*)\/team\/([^/]+)(?:\/(issues|docs|sprints|settings)(\/.*)?)?\/?$/.exec(
+    pathname,
+  );
+  if (match === null || match[1] !== base) return null;
+  const teamId = teams.find((entry) => entry.key === decodeURIComponent(match[2] ?? ""))?.id;
+  if (teamId === undefined) return null;
+  switch (match[3]) {
+    case undefined:
+    case "settings":
+      // The overview and the team's settings are pages of the Settings area's team list.
+      return { kind: "team", teamId };
+    case "issues":
+      // `?view=` picks a preset or a saved view; the default (and "all-issues") is the Issues row.
+      return search.view !== undefined && search.view !== "" && search.view !== "all-issues"
+        ? { kind: "team-views", teamId }
+        : { kind: "team-issues", teamId };
+    case "sprints":
+      return { kind: "team-sprints", teamId };
+    default:
+      return { kind: "team-docs", teamId };
+  }
+}
+
+export type AreaContext = {
+  slug: string;
+  /** The team the URL is on, if any. */
+  teamKey: string | undefined;
+  /** The member's first team, where Issues goes outside a team. */
+  firstTeamKey?: string | undefined;
+};
+
+export type RouteDescriptor = {
+  to: string;
+  params: Record<string, string>;
+  search?: Record<string, unknown>;
+};
+
+/**
+ * Where a rail area (or its `G` chord) goes on the web: the same place the old sidebar's row
+ * went. Issues keeps the team the member is in, else the first team, else Agents (a workspace
+ * with no team still has somewhere to land). `null` for an area with no web screen.
+ */
+export function areaDestination(area: AreaId, context: AreaContext): RouteDescriptor | null {
+  const { slug } = context;
+  switch (area) {
+    case "home":
+      return { to: "/w/$slug", params: { slug } };
+    case "issues": {
+      const teamKey = context.teamKey ?? context.firstTeamKey;
+      if (teamKey === undefined) return { to: "/w/$slug/settings/agents", params: { slug } };
+      return {
+        to: "/w/$slug/team/$teamKey/issues",
+        params: { slug, teamKey },
+        search: { layout: "board", peek: undefined },
+      };
+    }
+    case "docs":
+      return { to: "/w/$slug/docs", params: { slug }, search: { doc: undefined, tab: "editor" } };
+    case "settings":
+      return { to: "/w/$slug/preferences", params: { slug } };
+    case "notes":
+    case "calendar":
+      return null;
+  }
+}
+
+/** Open issues per team from the replica: live rows whose status is not completed or canceled. */
+export function openIssuesByTeam(
+  issues: readonly LocalRow[],
+  statuses: readonly LocalRow[],
+): Map<string, number> {
+  const categoryById = new Map(
+    statuses
+      .filter((row) => row.data.archivedAt === undefined)
+      .map((row) => [row.id, String(row.data.category)]),
+  );
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    if (issue.data.archivedAt !== undefined || !issue.scopeKey.startsWith("team:")) continue;
+    const category = categoryById.get(String(issue.data.statusId)) ?? "backlog";
+    if (category === "completed" || category === "canceled") continue;
+    const teamId = issue.scopeKey.slice("team:".length);
+    counts.set(teamId, (counts.get(teamId) ?? 0) + 1);
+  }
+  return counts;
+}

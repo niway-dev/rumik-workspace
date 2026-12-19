@@ -1,0 +1,404 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  CommandRegistryProvider,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  NavShell,
+  RumikMark,
+  RumikSidebarSwitcher,
+  areaOfWebPath,
+  buildAreaPanel,
+  type AreaId,
+  type AreaResolver,
+  type PanelResolver,
+  type PanelTarget,
+} from "@rumik/web-ui";
+import { api } from "@rumik/convex-api/convex/_generated/api";
+import { useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+
+import {
+  WorkspaceCommandMenu,
+  useOpenNewIssue,
+} from "@/components/command-menu/workspace-commands";
+import { DocsPanel } from "@/components/docs/docs-panel";
+import { GettingStartedSidebarChip } from "@/components/home/getting-started";
+import { AccountMenu } from "@/components/nav/account-menu";
+import { useAreaChords } from "@/components/nav/use-area-chords";
+import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
+import { SyncFooter } from "@/components/sync/sync-footer";
+import { useSignOut } from "@/hooks/use-session";
+import { docsLocationOf } from "@/lib/docs/docs-nav";
+import { areaDestination, openIssuesByTeam, panelTargetOfPath } from "@/lib/nav/web-nav";
+import { getUsageAvailability } from "@/lib/usage/usage-fns";
+
+/** The areas the web rail shows. Calendar and Notes join when their screens exist. */
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs"];
+
+type Props = {
+  slug: string;
+  workspaceId: string;
+  workspaceName: string;
+  isAdmin: boolean;
+  children: ReactNode;
+};
+
+const isPlainClick = (event: MouseEvent<HTMLElement>) =>
+  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+/**
+ * The router marks a link `aria-current` on its own, by route. Two panel rows can share a route
+ * (Issues and Views, Workspace and Teams), so the router's match is exact here and the panel's own
+ * `selected` decides the row.
+ */
+const PANEL_ACTIVE = { exact: true, includeSearch: true, includeHash: true } as const;
+
+/**
+ * The web app's navigation shell: the rail says where you are, the panel says what is inside, the
+ * route fills the rest. Both read the URL, so a deep link, a reload and Back/Forward land in the
+ * right area with their search values untouched. Teams live inside the Issues panel; the docs
+ * explorer is the Docs panel.
+ */
+export function WorkspaceShell({ slug, workspaceId, workspaceName, isAdmin, children }: Props) {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const search = useSearch({ strict: false }) as { view?: string };
+  const openNewIssue = useOpenNewIssue(slug, workspaceId);
+  const { signOutLocal } = useSyncEngine();
+  const { pending } = useSyncStatus();
+  const signOut = useSignOut(signOutLocal);
+  const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
+  const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
+  // Usage & Quotas exists only where a metering API is set up; the answer holds no secret.
+  const { data: usage } = useQuery({
+    queryKey: ["usage-availability"],
+    queryFn: () => getUsageAvailability(),
+    enabled: isAdmin,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const replicaTeams = useReplicaRows("teams");
+  const replicaIssues = useReplicaRows("issues");
+  const replicaStatuses = useReplicaRows("statuses");
+
+  const base = `/w/${slug}`;
+  // Live `listTeams` lists the member's teams; until it answers, the replica's teams stand in so
+  // the panel paints before Convex does.
+  const memberTeams = useMemo(
+    () =>
+      teams !== undefined
+        ? teams
+            .filter((team) => team.isMember)
+            .map((team) => ({ id: team.teamId, key: team.key, name: team.name }))
+        : (replicaTeams ?? [])
+            .filter((row) => row.data.archivedAt === undefined && typeof row.data.key === "string")
+            .map((row) => ({
+              id: row.id,
+              key: String(row.data.key),
+              name: String(row.data.name ?? row.data.key),
+            })),
+    [teams, replicaTeams],
+  );
+  const openIssues = useMemo(
+    () => openIssuesByTeam(replicaIssues ?? [], replicaStatuses ?? []),
+    [replicaIssues, replicaStatuses],
+  );
+
+  const area: AreaId = areaOfWebPath(pathname) ?? "home";
+  const current = panelTargetOfPath(pathname, base, memberTeams, search);
+  const docsLocation = docsLocationOf(pathname, slug);
+  const teamKeyOnScreen = memberTeams.find(
+    (team) => current !== null && "teamId" in current && current.teamId === team.id,
+  )?.key;
+  const destinationContext = {
+    slug,
+    teamKey: teamKeyOnScreen,
+    firstTeamKey: memberTeams[0]?.key,
+  };
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  // `⌘\` hides the panel while Docs is on screen; leaving Docs shows it again.
+  const [docsPanelHidden, setDocsPanelHidden] = useState(false);
+  useEffect(() => {
+    if (area !== "docs") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== "\\") return;
+      event.preventDefault();
+      setDocsPanelHidden((hidden) => !hidden);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [area]);
+  useEffect(() => {
+    if (area !== "docs") setDocsPanelHidden(false);
+  }, [area]);
+
+  const goToArea = (id: AreaId) => {
+    const destination = areaDestination(id, destinationContext);
+    if (destination === null) return;
+    void navigate(destination as never);
+  };
+  useAreaChords({
+    "go-home": () => goToArea("home"),
+    "go-issues": () => goToArea("issues"),
+    "go-docs": () => goToArea("docs"),
+    "go-settings": () => goToArea("settings"),
+  });
+
+  const resolveArea: AreaResolver = (id) => {
+    const destination = areaDestination(id, destinationContext);
+    if (destination === null) return {};
+    const href = router.buildLocation(destination as never).href;
+    return {
+      href,
+      onClick: (event) => {
+        // A modified click keeps the browser's own "open in a new tab".
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        void navigate(destination as never);
+      },
+    };
+  };
+
+  const model = buildAreaPanel({
+    area,
+    app: "web",
+    teams: memberTeams,
+    current,
+    openIssues,
+    isAdmin,
+    usage: usage?.configured === true,
+    homeFilters: false,
+  });
+
+  const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
+  const resolvePanel: PanelResolver = (target: PanelTarget) => {
+    switch (target.kind) {
+      case "home":
+        return { render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug" params={{ slug }} /> };
+      case "today":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/today" params={{ slug }} />,
+        };
+      case "this-week":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/this-week" params={{ slug }} />,
+        };
+      case "workspace-docs":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/docs"
+              params={{ slug }}
+              search={{ doc: undefined, tab: "editor" }}
+            />
+          ),
+        };
+      case "workspace":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/workspace" params={{ slug }} />,
+        };
+      case "teams":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/workspace"
+              params={{ slug }}
+              hash="teams"
+            />
+          ),
+        };
+      case "team":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/team/$teamKey"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+            />
+          ),
+        };
+      case "team-issues":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/team/$teamKey/issues"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+              search={{ layout: "board", peek: undefined }}
+            />
+          ),
+        };
+      case "team-views":
+        // Views are a switcher inside the team's issues; this row opens the one every member has.
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/team/$teamKey/issues"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+              search={{ layout: "board", peek: undefined, view: "my-active-work" }}
+            />
+          ),
+        };
+      case "team-sprints":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/team/$teamKey/sprints"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+            />
+          ),
+        };
+      case "team-docs":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/team/$teamKey/docs"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
+              search={{ doc: undefined, tab: "editor" }}
+            />
+          ),
+        };
+      case "agents":
+        return {
+          render: (
+            <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/agents" params={{ slug }} />
+          ),
+        };
+      case "general":
+        return {
+          render: (
+            <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/general" params={{ slug }} />
+          ),
+        };
+      case "settings":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/preferences" params={{ slug }} />,
+        };
+      case "members":
+        return {
+          render: (
+            <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/members" params={{ slug }} />
+          ),
+        };
+      case "integrations":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/settings/integrations"
+              params={{ slug }}
+            />
+          ),
+        };
+      case "usage":
+        return {
+          render: (
+            <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/usage" params={{ slug }} />
+          ),
+        };
+      // Home's filters and pins arrive with the Home rebuild; Notes has no web row.
+      case "filter":
+      case "pin":
+      case "notes":
+        return {};
+    }
+  };
+
+  const onSignOut = async () => {
+    if (pending > 0 && !window.confirm(unsyncedWarning(pending))) return;
+    try {
+      await signOut.mutateAsync();
+    } catch {
+      window.alert(SIGN_OUT_FAILED);
+    }
+  };
+
+  const switcher = (
+    <div style={{ padding: "8px 8px 0" }}>
+      <RumikSidebarSwitcher
+        name={workspaceName}
+        mark={<RumikMark size={18} />}
+        nameLink={{
+          render: <Link to="/w/$slug/workspace" params={{ slug }} />,
+          selected: pathname === `${base}/workspace`,
+        }}
+      >
+        <DropdownMenuLabel>{user?.email ?? ""}</DropdownMenuLabel>
+        {(workspaces ?? []).map((workspace) => (
+          <DropdownMenuItem
+            key={workspace.workspaceId}
+            onClick={() => navigate({ to: "/w/$slug", params: { slug: workspace.slug } })}
+          >
+            {workspace.name}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuItem onClick={() => navigate({ to: "/onboarding" })}>
+          <Plus size={14} aria-hidden /> Create workspace
+        </DropdownMenuItem>
+      </RumikSidebarSwitcher>
+    </div>
+  );
+
+  return (
+    <CommandRegistryProvider>
+      <NavShell
+        panelHidden={area === "docs" && docsPanelHidden}
+        rail={{
+          app: "web",
+          area,
+          areas: WEB_RAIL_AREAS,
+          resolve: resolveArea,
+          // The New menu arrives with its own layer; until then the button is the old compose.
+          onNew: openNewIssue,
+          onSearch: () => setMenuOpen(true),
+          account: (
+            <AccountMenu
+              email={user?.email ?? ""}
+              name={user?.name ?? ""}
+              onPreferences={() => navigate({ to: "/w/$slug/preferences", params: { slug } })}
+              onSignOut={() => void onSignOut()}
+            />
+          ),
+        }}
+        panel={{
+          model,
+          resolve: resolvePanel,
+          header: switcher,
+          footer: (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
+              <GettingStartedSidebarChip slug={slug} />
+              <SyncFooter />
+            </div>
+          ),
+          slots: {
+            "docs-explorer": (
+              <DocsPanel
+                slug={slug}
+                workspaceId={workspaceId}
+                {...(docsLocation?.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
+              />
+            ),
+          },
+        }}
+      >
+        {children}
+      </NavShell>
+      <WorkspaceCommandMenu
+        slug={slug}
+        workspaceId={workspaceId}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+      />
+    </CommandRegistryProvider>
+  );
+}

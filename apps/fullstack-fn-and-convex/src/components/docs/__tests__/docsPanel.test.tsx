@@ -32,7 +32,7 @@ vi.mock("@/hooks/use-workspace", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-import { DocsSidebar } from "../docs-sidebar";
+import { DocsPanel } from "../docs-panel";
 
 const doc = (id: string, number: number, scopeKey: string, title: string, extra = {}) =>
   row("docs", id, scopeKey, {
@@ -71,15 +71,15 @@ async function seeded() {
 
 const props = { slug: "acme", workspaceId: "w1" };
 
-describe("Docs Explorer sidebar (AC9)", () => {
-  it("shows Workspace, Search docs, the Inbox badge and the four trees", async () => {
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+describe("Docs Explorer panel (AC9, AC4)", () => {
+  it("shows Search docs, the Inbox badge and the four trees, and no back link (the rail is the way out)", async () => {
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH CORE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Workspace" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Workspace" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc is waiting in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
 
   it("opens the Workspace page at Where things live from a section's (?) (AC13)", async () => {
     navigate.mockClear();
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     const workspace = await screen.findByRole("region", { name: "WORKSPACE" });
     fireEvent.click(within(workspace).getByRole("button", { name: /^What is /i }));
@@ -104,7 +104,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
 
   it("opens a doc through the URL and creates a doc in a section", async () => {
     navigate.mockClear();
-    const { engine } = renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    const { engine } = renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     fireEvent.click(await screen.findByRole("button", { name: /Team runbook/ }));
     expect(navigate).toHaveBeenCalledWith(
@@ -131,7 +131,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
   it("names a new folder in an in-app dialog, never with window.prompt", async () => {
     createDoc.mockClear();
     const prompt = vi.spyOn(window, "prompt");
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     fireEvent.click(await screen.findByRole("button", { name: "New folder in PRIVATE" }));
     const name = screen.getByLabelText("Folder name");
@@ -164,7 +164,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
     renderInSync(
       <CommandRegistryProvider>
         <Grab />
-        <DocsSidebar {...props} teamKey="CORE" />
+        <DocsPanel {...props} teamKey="CORE" />
       </CommandRegistryProvider>,
       await seeded(),
     );
@@ -198,7 +198,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
     renderInSync(
       <CommandRegistryProvider>
         <Grab />
-        <DocsSidebar {...props} teamKey="CORE" />
+        <DocsPanel {...props} teamKey="CORE" />
       </CommandRegistryProvider>,
       await seeded(),
     );
@@ -211,7 +211,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
   });
 
   it("filters the trees by title and key", async () => {
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     fireEvent.change(await screen.findByLabelText("Filter docs"), { target: { value: "onboard" } });
     expect(await screen.findByRole("button", { name: /Onboarding/ })).toBeInTheDocument();
@@ -220,7 +220,7 @@ describe("Docs Explorer sidebar (AC9)", () => {
 
   it("imports a .md file as a private draft with its body in one call", async () => {
     createDoc.mockClear();
-    renderInSync(<DocsSidebar {...props} teamKey="CORE" />, await seeded());
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
     fireEvent.click(await screen.findByRole("button", { name: "Import" }));
     const input = await screen.findByLabelText("Choose Markdown files");

@@ -241,7 +241,7 @@ describe("NavShell", () => {
     expect(screen.getByRole("main")).toHaveTextContent("Content");
   });
 
-  it("drops the panel, and keeps the rail, when the app hides it", () => {
+  it("hides the panel, keeps it mounted and keeps the rail, when the app hides it", () => {
     render(
       <NavShell
         panelHidden
@@ -255,8 +255,8 @@ describe("NavShell", () => {
         <p>Content</p>
       </NavShell>,
     );
-    expect(screen.queryByText("Explorer")).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Areas" })).toBeInTheDocument();
+    expect(screen.getByText("Explorer")).not.toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Areas" })).toBeVisible();
   });
 
   it("shows the app's footer inside the panel", () => {

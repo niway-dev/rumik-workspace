@@ -224,15 +224,14 @@ export function roleLabel(role: MemberRole | null): string {
 
 /**
  * The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. The
- * wording and the keys of the first three come from the shortcut registry (the lesson shows the
- * macOS keys, since either Cmd or Ctrl counts); `G I` is taught before the area chords exist and
- * is not in the registry yet.
+ * wording and the keys of all four come from the shortcut registry (the lesson shows the macOS
+ * keys, since either Cmd or Ctrl counts). `G I` is the Issues area chord.
  */
 export const SHORTCUTS = [
   { id: "create", keys: lessonKeys("create"), label: lessonLabel("create") },
   { id: "command", keys: lessonKeys("command-menu"), label: lessonLabel("command-menu") },
   { id: "search", keys: lessonKeys("search-issues"), label: lessonLabel("search-issues") },
-  { id: "inbox", keys: ["G", "I"], label: "Go to Inbox" },
+  { id: "issues", keys: lessonKeys("go-issues"), label: lessonLabel("go-issues") },
 ] as const;
 
 function lessonKeys(id: RegistryShortcutId): string[] {
@@ -254,7 +253,7 @@ export function shortcutOf(
   if (event.metaKey || event.ctrlKey) return null;
   if (key === "c") return "create";
   if (key === "/") return "search";
-  if (key === "i" && previousKey === "g") return "inbox";
+  if (key === "i" && previousKey === "g") return "issues";
   return null;
 }
 

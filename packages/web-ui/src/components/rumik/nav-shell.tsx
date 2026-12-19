@@ -25,7 +25,10 @@ export function NavShell({ rail, panel, children, fill, panelHidden = false }: N
       sidebar={
         <>
           <Rail {...rail} />
-          {panelHidden ? null : <AreaPanel {...panel} />}
+          {/* Hidden, not unmounted: the screen in the panel keeps its state and key handlers. */}
+          <div style={{ display: panelHidden ? "none" : "contents" }}>
+            <AreaPanel {...panel} />
+          </div>
         </>
       }
     >

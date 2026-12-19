@@ -170,7 +170,7 @@ describe("Getting started on Home", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(label) }));
     }
     expect(update).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Go to Inbox/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Go to Issues/ }));
     expect(update).toHaveBeenCalledWith({ done: ["keys"] });
   });
 

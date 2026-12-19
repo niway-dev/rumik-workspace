@@ -37,7 +37,7 @@ paths:
   - packages/sync-react/src/hooks.ts
   - packages/sync-react/src/replica-draft.ts
   - apps/fullstack-fn-and-convex/src/hooks/use-draft.ts
-  - apps/fullstack-fn-and-convex/src/components/workspace-sidebar.tsx
+  - apps/fullstack-fn-and-convex/src/components/nav/workspace-shell.tsx
   - apps/fullstack-fn-and-convex/src/lib/sync/sync-provider.tsx
   - apps/fullstack-fn-and-convex/src/components/issues/team-issues.tsx
   - apps/fullstack-fn-and-convex/src/components/sync/sync-footer.tsx
