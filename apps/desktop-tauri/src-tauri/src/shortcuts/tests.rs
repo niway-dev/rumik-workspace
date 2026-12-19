@@ -55,19 +55,64 @@ fn entry(report: &ShortcutsReport, action: ShortcutAction) -> &ShortcutEntry {
 }
 
 #[test]
-fn defaults_avoid_the_screenshot_and_new_issue_shortcuts() {
+fn defaults_avoid_the_os_and_new_issue_shortcuts() {
     let mac = Bindings::defaults(Platform::Mac);
     assert_eq!(mac.get(ShortcutAction::NewNote), Some("Cmd+Ctrl+N"));
-    assert_eq!(mac.get(ShortcutAction::ToggleRecord), Some("Cmd+Ctrl+D"));
+    // Ctrl+Option+D: `Alt` is the canonical name of Option on every OS.
+    assert_eq!(mac.get(ShortcutAction::ToggleRecord), Some("Ctrl+Alt+D"));
     assert_eq!(mac.get(ShortcutAction::OpenNotes), None);
     let other = Bindings::defaults(Platform::Other);
     assert_eq!(other.get(ShortcutAction::NewNote), Some("Ctrl+Alt+N"));
-    assert_eq!(other.get(ShortcutAction::ToggleRecord), Some("Ctrl+Alt+D"));
+    assert_eq!(other.get(ShortcutAction::ToggleRecord), Some("Alt+Shift+D"));
     assert_eq!(other.get(ShortcutAction::OpenNotes), None);
-    // `Ctrl+N` is the in-app New Issue key on Linux and Windows.
-    for action in ShortcutAction::ALL {
-        assert_ne!(other.get(action), Some("Ctrl+N"));
+    // macOS: Look Up in Dictionary, Dock hiding, the screenshot chords.
+    for taken in [
+        "Cmd+Ctrl+D",
+        "Cmd+Alt+D",
+        "Cmd+Shift+3",
+        "Cmd+Shift+4",
+        "Cmd+Shift+5",
+    ] {
+        for action in ShortcutAction::ALL {
+            assert_ne!(mac.get(action), Some(taken));
+        }
     }
+    // Linux and Windows: Show Desktop on KDE, Xfce and Cinnamon; the in-app New Issue key.
+    for taken in ["Ctrl+Alt+D", "Ctrl+N"] {
+        for action in ShortcutAction::ALL {
+            assert_ne!(other.get(action), Some(taken));
+        }
+    }
+}
+
+#[test]
+fn every_default_has_at_most_three_keys() {
+    for platform in [Platform::Mac, Platform::Other] {
+        let defaults = Bindings::defaults(platform);
+        for action in ShortcutAction::ALL {
+            if let Some(raw) = defaults.get(action) {
+                assert!(
+                    raw.split('+').count() <= 3,
+                    "{raw} has more than three keys"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_saved_file_keeps_the_previous_defaults() {
+    // A member who saved before the defaults changed keeps what the file says.
+    let path = temp_file();
+    std::fs::write(
+        &path,
+        r#"{ "newNote": "Ctrl+Alt+N", "toggleRecord": "Ctrl+Alt+D", "openNotes": null }"#,
+    )
+    .unwrap();
+    let read = read_bindings(&path, Platform::Other);
+    assert_eq!(read.get(ShortcutAction::ToggleRecord), Some("Ctrl+Alt+D"));
+    assert_eq!(read.get(ShortcutAction::NewNote), Some("Ctrl+Alt+N"));
+    assert_eq!(read.get(ShortcutAction::OpenNotes), None);
 }
 
 #[test]
@@ -333,7 +378,7 @@ fn set_rejects_a_bad_or_duplicate_combination_without_writing() {
     let service = service(path.clone(), FakeBackend::default());
     assert!(service.set(ShortcutAction::NewNote, Some("N")).is_err());
     assert!(service
-        .set(ShortcutAction::NewNote, Some("alt+CTRL+d"))
+        .set(ShortcutAction::NewNote, Some("shift+ALT+d"))
         .unwrap_err()
         .contains("already used"));
     assert!(!path.exists(), "a refused change must not create the file");
@@ -459,7 +504,7 @@ fn pause_hands_the_combinations_back_and_resume_registers_them_again() {
         vec![
             "clear".to_string(),
             "newNote Ctrl+Alt+N".to_string(),
-            "toggleRecord Ctrl+Alt+D".to_string(),
+            "toggleRecord Alt+Shift+D".to_string(),
         ]
     );
     assert_eq!(

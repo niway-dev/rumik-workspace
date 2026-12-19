@@ -54,7 +54,7 @@ The web app has the data layer but no Notes screen.
 
 - **Rust registers, the webview only asks.** `src-tauri/src/shortcuts.rs` reads `shortcuts.json` in
   the app config folder (one accelerator or `null` per action: `newNote`, `toggleRecord`,
-  `openNotes`; defaults `Cmd+Ctrl+N` and `Cmd+Ctrl+D` on macOS, `Ctrl+Alt+N` and `Ctrl+Alt+D` elsewhere; Open Notes has none) and registers each with
+  `openNotes`; defaults `Cmd+Ctrl+N` and `Ctrl+Option+D` (stored as `Ctrl+Alt+D`) on macOS, `Ctrl+Alt+N` and `Alt+Shift+D` elsewhere; Open Notes has none; a saved file keeps its own values) and registers each with
   `tauri-plugin-global-shortcut`. A missing or corrupt file falls back to the defaults per field;
   a hand-edited combination that does not parse is reported `invalid` and never registered. The
   Settings card (`features/settings/shortcuts-settings-card.tsx`) shows the state of each one

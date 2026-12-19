@@ -5,8 +5,9 @@
 //! `Copy`. This module owns the whole lifecycle in Rust, so the webview is granted no raw shortcut
 //! permission (`capabilities/default.json` lists none):
 //!
-//! - **Defaults per OS** that collide with neither the screenshot shortcut of macOS nor the
-//!   in-app New Issue key (`Ctrl+N`) of Linux and Windows.
+//! - **Defaults per OS**, at most three keys each, that avoid the macOS Look Up, Dock and
+//!   screenshot chords, Show Desktop on KDE, Xfce and Cinnamon, and the in-app New Issue key
+//!   (`Ctrl+N`) of Linux and Windows.
 //! - **A press is a deep link.** The handler builds the action's `rumik://notes/<action>` URL and
 //!   hands it to [`deep_link::handle_urls`], the same relay a browser or `xdg-open` uses. One path
 //!   serves the shortcut, the Wayland fallback and a cold launch, and the renderer owns the only
@@ -111,12 +112,16 @@ impl Bindings {
         }
     }
 
-    /// The per-OS defaults: `Cmd+Ctrl+N` / `Cmd+Ctrl+D` on macOS, `Ctrl+Alt+N` / `Ctrl+Alt+D`
-    /// elsewhere. Open Notes has none: it is reachable from the sidebar and the deep link.
+    /// The per-OS defaults, at most three keys each and clear of OS chords: `Cmd+Ctrl+N` /
+    /// `Ctrl+Alt+D` (Ctrl+Option+D) on macOS, where `Cmd+Ctrl+D` is Look Up in Dictionary and
+    /// `Cmd+Option+D` hides the Dock; `Ctrl+Alt+N` / `Alt+Shift+D` elsewhere, where `Ctrl+Alt+D` is
+    /// Show Desktop on KDE, Xfce and Cinnamon and `Ctrl+N` is the in-app New Issue key. Open Notes
+    /// has none: it is reachable from the sidebar and the deep link. A saved `shortcuts.json` keeps
+    /// its own values; only a missing field, a new install and Reset use these.
     pub fn defaults(platform: Platform) -> Self {
         let (new_note, toggle_record) = match platform {
-            Platform::Mac => ("Cmd+Ctrl+N", "Cmd+Ctrl+D"),
-            Platform::Other => ("Ctrl+Alt+N", "Ctrl+Alt+D"),
+            Platform::Mac => ("Cmd+Ctrl+N", "Ctrl+Alt+D"),
+            Platform::Other => ("Ctrl+Alt+N", "Alt+Shift+D"),
         };
         Self {
             new_note: Some(new_note.to_string()),

@@ -177,6 +177,17 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
   is emitted whole on every change; a map of strings would drop `Copy` and re-emit shortcuts with the theme.
   The file follows `ade.json` and `mirror.json` (write-then-rename, per-field fallback on a corrupt file).
   _Rejected:_ extending `settings.json`. _Reopen when:_ `AppSettings` stops being `Copy` for another reason.
+- **The default Quick Notes shortcuts have at most three keys and avoid OS chords:** macOS gets
+  `Cmd+Ctrl+N` (new note) and `Ctrl+Option+D` (dictation, stored as `Ctrl+Alt+D` because `canonical`
+  names Option `Alt` on every OS); Linux and Windows get `Ctrl+Alt+N` and `Alt+Shift+D`; Open Notes
+  has no default. `Cmd+Ctrl+D` is Look Up in Dictionary and `Cmd+Option+D` hides the Dock on macOS;
+  `Ctrl+Alt+D` is Show Desktop on KDE, Xfce and Cinnamon; `Ctrl+N` is the in-app New Issue key. A saved
+  `shortcuts.json` keeps its values (the file always holds all three fields and is written only by a
+  change or a Reset), so only an install that never saved, a missing field, a corrupt file and Reset use
+  the new defaults. Limit: with VoiceOver on, `Ctrl+Option` is its modifier, so a VoiceOver user rebinds
+  dictation. _Rejected:_ the first defaults `Cmd+Ctrl+D` and
+  `Ctrl+Alt+D` (each one is taken by the OS on a common desktop); four-key chords (hard to press with
+  one hand). _Reopen when:_ a supported desktop takes one of these defaults.
 - **A global shortcut press is a deep link:** `shortcuts.rs` calls `deep_link::handle_urls` with
   `rumik://notes/<action>`, so one path serves the shortcut, the Wayland command (`xdg-open`) and a
   pasted link, and the renderer keeps owning parsing and trust. _Rejected:_ a second `NoteShortcut` event.
