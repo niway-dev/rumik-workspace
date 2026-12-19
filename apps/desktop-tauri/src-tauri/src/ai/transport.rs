@@ -2,9 +2,7 @@
 //! cancellation are tested with a scripted fake: no real provider, key or internet in CI. The real
 //! implementation is tested against a throwaway server on 127.0.0.1.
 
-use std::io::Read;
-use std::sync::mpsc;
-use std::thread;
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use super::wire::HttpRequest;
@@ -12,7 +10,6 @@ use super::wire::HttpRequest;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How much of an error body is read: enough for the provider's message, never a whole page.
 const MAX_ERROR_BODY: usize = 8 * 1024;
-const READ_BLOCK: usize = 8 * 1024;
 /// How often a waiting caller looks at the cancel flag.
 const POLL: Duration = Duration::from_millis(100);
 
@@ -37,7 +34,8 @@ pub enum TransportError {
 pub trait AiTransport: Send + Sync {
     /// POSTs the request and hands each block of the response body to `on_chunk`, which returns
     /// `false` to stop reading. `cancelled` is polled while waiting, so a stalled server does not
-    /// hold a cancel back. `Ok` means the body ended or the caller stopped it.
+    /// hold a cancel back. `Ok` means the body ended or the caller stopped it. When this returns,
+    /// the connection is closed: the caller may free whatever it holds for the request.
     fn post_stream(
         &self,
         request: &HttpRequest,
@@ -50,16 +48,11 @@ pub trait AiTransport: Send + Sync {
 /// `reqwest` over the same rustls + ring stack the updater uses. It never follows a redirect (a
 /// redirect would carry the key to another address) and keeps no cookie.
 ///
-/// The blocking reqwest builder has no read timeout, so the request runs on its own thread and the
-/// caller waits on a channel: it can stop on cancel or on silence. An abandoned thread ends at its
-/// next send (the receiver is gone) or at the whole-request deadline.
+/// The exchange runs on the calling thread, on a private current-thread runtime. Every wait is a
+/// short poll of the cancel flag and the two time limits, and leaving the function drops the
+/// response, the client and the runtime, which closes the socket: a cancel, a timeout and an early
+/// stop all end the connection before this returns, with no thread left holding it (or the key).
 pub struct ReqwestTransport;
-
-enum Message {
-    Head(Result<(), TransportError>),
-    Chunk(Vec<u8>),
-    End(Result<(), TransportError>),
-}
 
 fn network_error(error: &reqwest::Error) -> String {
     // `reqwest::Error`'s Display can hold the URL, so this text is built from its kind only.
@@ -74,77 +67,120 @@ fn network_error(error: &reqwest::Error) -> String {
     }
 }
 
-fn run_request(request: &HttpRequest, limits: Limits, tx: &mpsc::SyncSender<Message>) {
+fn body_error(error: &reqwest::Error) -> TransportError {
+    TransportError::Network(
+        if error.is_timeout() {
+            "The provider did not answer in time."
+        } else {
+            "The connection to the provider broke."
+        }
+        .to_string(),
+    )
+}
+
+fn too_slow() -> TransportError {
+    TransportError::Network("The provider did not answer in time.".to_string())
+}
+
+enum Next {
+    Block(Vec<u8>),
+    End,
+    Cancelled,
+}
+
+/// Waits for the next block of the body, polling the cancel flag and the time limits.
+async fn next_block(
+    response: &mut reqwest::Response,
+    started: Instant,
+    last: &mut Instant,
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Next, TransportError> {
+    let mut read = pin!(response.chunk());
+    loop {
+        if cancelled() {
+            return Ok(Next::Cancelled);
+        }
+        if started.elapsed() > limits.deadline || last.elapsed() > limits.idle {
+            return Err(too_slow());
+        }
+        match tokio::time::timeout(POLL, &mut read).await {
+            Ok(Ok(Some(bytes))) => {
+                *last = Instant::now();
+                return Ok(Next::Block(bytes.to_vec()));
+            }
+            Ok(Ok(None)) => return Ok(Next::End),
+            Ok(Err(error)) => return Err(body_error(&error)),
+            Err(_) => {}
+        }
+    }
+}
+
+async fn exchange(
+    request: &HttpRequest,
+    limits: Limits,
+    cancelled: &dyn Fn() -> bool,
+    on_chunk: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<(), TransportError> {
     // reqwest is built without a bundled TLS provider (the updater's setup); an error here only
     // means one is already installed.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::blocking::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(limits.deadline)
         .redirect(reqwest::redirect::Policy::none())
         .user_agent("rumik-desktop");
     if limits.direct {
         builder = builder.no_proxy();
     }
-    let client = match builder.build() {
-        Ok(client) => client,
-        Err(error) => {
-            let _ = tx.send(Message::Head(Err(TransportError::Network(network_error(
-                &error,
-            )))));
-            return;
-        }
-    };
+    let client = builder
+        .build()
+        .map_err(|error| TransportError::Network(network_error(&error)))?;
     let mut call = client.post(&request.url).body(request.body.clone());
     for (name, value) in &request.headers {
         call = call.header(*name, value);
     }
-    let mut response = match call.send() {
-        Ok(response) => response,
-        Err(error) => {
-            let _ = tx.send(Message::Head(Err(TransportError::Network(network_error(
-                &error,
-            )))));
-            return;
+    let started = Instant::now();
+    let mut last = started;
+    let mut sending = pin!(call.send());
+    let mut response = loop {
+        if cancelled() {
+            return Ok(());
+        }
+        if started.elapsed() > limits.deadline || last.elapsed() > limits.idle {
+            return Err(too_slow());
+        }
+        match tokio::time::timeout(POLL, &mut sending).await {
+            Ok(Ok(response)) => break response,
+            Ok(Err(error)) => return Err(TransportError::Network(network_error(&error))),
+            Err(_) => {}
         }
     };
+    last = Instant::now();
     let status = response.status();
     if !status.is_success() {
         let mut body = Vec::new();
-        let _ = (&mut response)
-            .take(MAX_ERROR_BODY as u64)
-            .read_to_end(&mut body);
-        let _ = tx.send(Message::Head(Err(TransportError::Status {
+        while body.len() < MAX_ERROR_BODY {
+            match next_block(&mut response, started, &mut last, limits, cancelled).await {
+                Ok(Next::Block(bytes)) => body.extend_from_slice(&bytes),
+                Ok(Next::Cancelled) => return Ok(()),
+                // The status is what matters: a body that breaks is read as far as it came.
+                Ok(Next::End) | Err(_) => break,
+            }
+        }
+        body.truncate(MAX_ERROR_BODY);
+        return Err(TransportError::Status {
             code: status.as_u16(),
             body: String::from_utf8_lossy(&body).into_owned(),
-        })));
-        return;
+        });
     }
-    if tx.send(Message::Head(Ok(()))).is_err() {
-        return;
-    }
-    let mut block = [0u8; READ_BLOCK];
     loop {
-        match response.read(&mut block) {
-            Ok(0) => {
-                let _ = tx.send(Message::End(Ok(())));
-                return;
-            }
-            Ok(n) => {
-                if tx.send(Message::Chunk(block[..n].to_vec())).is_err() {
-                    return;
+        match next_block(&mut response, started, &mut last, limits, cancelled).await? {
+            Next::Block(bytes) => {
+                if !on_chunk(&bytes) {
+                    return Ok(());
                 }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                let text = if error.kind() == std::io::ErrorKind::TimedOut {
-                    "The provider did not answer in time."
-                } else {
-                    "The connection to the provider broke."
-                };
-                let _ = tx.send(Message::End(Err(TransportError::Network(text.to_string()))));
-                return;
-            }
+            Next::End | Next::Cancelled => return Ok(()),
         }
     }
 }
@@ -157,53 +193,14 @@ impl AiTransport for ReqwestTransport {
         cancelled: &dyn Fn() -> bool,
         on_chunk: &mut dyn FnMut(&[u8]) -> bool,
     ) -> Result<(), TransportError> {
-        let (tx, rx) = mpsc::sync_channel::<Message>(4);
-        let owned = HttpRequest {
-            url: request.url.clone(),
-            headers: request.headers.clone(),
-            body: request.body.clone(),
-        };
-        thread::Builder::new()
-            .name("ai-stream".into())
-            .spawn(move || run_request(&owned, limits, &tx))
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
             .map_err(|_| TransportError::Network("Could not start the request.".to_string()))?;
-        let started = Instant::now();
-        let mut last = Instant::now();
-        let mut headed = false;
-        loop {
-            if cancelled() {
-                return Ok(());
-            }
-            if started.elapsed() > limits.deadline || last.elapsed() > limits.idle {
-                return Err(TransportError::Network(
-                    "The provider did not answer in time.".to_string(),
-                ));
-            }
-            match rx.recv_timeout(POLL) {
-                Ok(Message::Head(Ok(()))) => {
-                    headed = true;
-                    last = Instant::now();
-                }
-                Ok(Message::Head(Err(error))) | Ok(Message::End(Err(error))) => return Err(error),
-                Ok(Message::Chunk(bytes)) => {
-                    last = Instant::now();
-                    if !on_chunk(&bytes) {
-                        return Ok(());
-                    }
-                }
-                Ok(Message::End(Ok(()))) => return Ok(()),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return if headed {
-                        Ok(())
-                    } else {
-                        Err(TransportError::Network(
-                            "The connection to the provider failed.".to_string(),
-                        ))
-                    };
-                }
-            }
-        }
+        let result = runtime.block_on(exchange(request, limits, cancelled, on_chunk));
+        // Dropping the runtime stops the connection tasks, and with them any socket still open.
+        drop(runtime);
+        result
     }
 }
 
@@ -214,6 +211,7 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::thread;
 
     fn limits() -> Limits {
         Limits {
@@ -427,5 +425,91 @@ mod tests {
             });
         assert_eq!(result, Ok(()));
         assert_eq!(blocks, 2);
+    }
+
+    /// What the server sees once the client is gone: `true` when it read EOF or a reset.
+    fn serve_until_closed(
+        headed: &'static [u8],
+    ) -> (u16, Arc<AtomicBool>, Arc<Mutex<Option<Instant>>>) {
+        let closed = Arc::new(AtomicBool::new(false));
+        let at = Arc::new(Mutex::new(None));
+        let (closed_in, at_in) = (Arc::clone(&closed), Arc::clone(&at));
+        let (port, _) = serve(move |stream| {
+            stream.write_all(headed).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut block = [0u8; 64];
+            loop {
+                match stream.read(&mut block) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return,
+                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return,
+                    Err(_) => break,
+                }
+            }
+            *at_in.lock().unwrap() = Some(Instant::now());
+            closed_in.store(true, Ordering::SeqCst);
+        });
+        (port, closed, at)
+    }
+
+    #[test]
+    fn cancel_closes_the_connection_before_it_returns() {
+        let (port, closed, at) = serve_until_closed(
+            b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n",
+        );
+        let flag = Arc::new(AtomicBool::new(false));
+        let setter = Arc::clone(&flag);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::SeqCst);
+        });
+        let (result, got) = collect(port, "/x", &|| flag.load(Ordering::SeqCst), limits());
+        let returned = Instant::now();
+        assert_eq!(result, Ok(()));
+        assert_eq!(got, b"abc");
+        let until = Instant::now() + Duration::from_secs(2);
+        while !closed.load(Ordering::SeqCst) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            closed.load(Ordering::SeqCst),
+            "the server never saw the client disconnect"
+        );
+        let seen = at.lock().unwrap().unwrap();
+        assert!(
+            seen.saturating_duration_since(returned) < Duration::from_secs(1),
+            "the socket outlived the call"
+        );
+    }
+
+    #[test]
+    fn a_timeout_and_an_early_stop_also_close_the_connection() {
+        let head: &'static [u8] =
+            b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nabc\r\n";
+        let (port, closed, _) = serve_until_closed(head);
+        let quick = Limits {
+            idle: Duration::from_millis(300),
+            ..limits()
+        };
+        let (result, _) = collect(port, "/x", &|| false, quick);
+        assert!(matches!(result, Err(TransportError::Network(_))));
+        let until = Instant::now() + Duration::from_secs(2);
+        while !closed.load(Ordering::SeqCst) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(closed.load(Ordering::SeqCst), "idle timeout left it open");
+
+        let (port, closed, _) = serve_until_closed(head);
+        let result =
+            ReqwestTransport.post_stream(&request(port, "/x"), limits(), &|| false, &mut |_| false);
+        assert_eq!(result, Ok(()));
+        let until = Instant::now() + Duration::from_secs(2);
+        while !closed.load(Ordering::SeqCst) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(closed.load(Ordering::SeqCst), "an early stop left it open");
     }
 }

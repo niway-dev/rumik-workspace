@@ -19,7 +19,7 @@ use super::error::AiError;
 use super::provider::{origin_of, validate, ProviderConfig, ProviderKind, ProviderView};
 use super::store::{AiKeyStore, ProviderStore};
 use super::transport::{AiTransport, Limits, TransportError};
-use super::wire::{build_request, error_message_of_body, Step, StreamDecoder};
+use super::wire::{build_request, clip_message, error_message_of_body, Step, StreamDecoder};
 
 /// The same cap the CLI run has on its prompt (`ade.rs`).
 pub const MAX_PROMPT_BYTES: usize = 512 * 1024;
@@ -73,7 +73,13 @@ pub struct StartRequest {
     pub prompt: String,
 }
 
+/// Lock order. `config` is the outermost lock: it serializes every change to a provider or a key
+/// with the one read that pairs a provider with its key for a request, so a request never sends a
+/// key to an address it was not typed for. It is held across the store and keychain calls, and
+/// never across network I/O or an emit. `active` is taken alone, after `config` is released (or
+/// before it is taken), and the stores' own locks are taken only inside `config`.
 pub struct AiService {
+    config: Mutex<()>,
     providers: ProviderStore,
     keys: AiKeyStore,
     transport: Arc<dyn AiTransport>,
@@ -107,8 +113,70 @@ fn valid_request_id(id: &str) -> bool {
 /// back in its error.
 pub fn redact(text: &str, key: Option<&str>) -> String {
     match key {
-        Some(key) if key.len() >= 4 => text.replace(key, "[key]"),
+        Some(key) if key.len() >= MIN_KEY_FRAGMENT => text.replace(key, "[key]"),
         _ => text.to_string(),
+    }
+}
+
+/// A provider's error text made safe for the renderer: the key is removed from the whole message
+/// first, and only then is it cleaned and clipped, so a key of any length cannot survive the clip.
+fn scrub_error(message: &str, key: Option<&str>) -> String {
+    clip_message(&redact(message, key))
+}
+
+/// Shorter keys, and shorter held-back fragments, are not worth hiding: they would blank ordinary
+/// words.
+const MIN_KEY_FRAGMENT: usize = 4;
+
+/// Removes the key from streamed answer text, including a key that arrives split across two
+/// deltas: the end of each piece that could be the start of the key is held until the next piece
+/// shows whether it is.
+struct Redactor {
+    key: Option<String>,
+    held: String,
+}
+
+impl Redactor {
+    fn new(key: Option<&str>) -> Self {
+        Self {
+            key: key
+                .filter(|k| k.len() >= MIN_KEY_FRAGMENT)
+                .map(str::to_string),
+            held: String::new(),
+        }
+    }
+
+    /// Text safe to send now. A held tail is sent with the next piece, or marked by `finish`.
+    fn push(&mut self, text: &str) -> String {
+        let Some(key) = &self.key else {
+            return text.to_string();
+        };
+        let mut buffer = std::mem::take(&mut self.held);
+        buffer.push_str(text);
+        let buffer = buffer.replace(key.as_str(), "[key]");
+        let mut cut = buffer.len();
+        for (start, _) in buffer.char_indices() {
+            let tail = &buffer[start..];
+            if tail.len() >= key.len() {
+                continue;
+            }
+            if tail.len() >= MIN_KEY_FRAGMENT && key.starts_with(tail) {
+                cut = start;
+                break;
+            }
+        }
+        self.held = buffer[cut..].to_string();
+        buffer[..cut].to_string()
+    }
+
+    /// What is left when the answer ends: a held start of the key is never sent as it is.
+    fn finish(&mut self) -> String {
+        if self.held.is_empty() {
+            String::new()
+        } else {
+            self.held.clear();
+            "[key]".to_string()
+        }
     }
 }
 
@@ -124,7 +192,7 @@ fn status_message(code: u16, body: &str, key: Option<&str>) -> String {
         _ => "The provider had an error",
     };
     match error_message_of_body(body) {
-        Some(detail) => format!("{lead} (HTTP {code}): {}", redact(&detail, key)),
+        Some(detail) => format!("{lead} (HTTP {code}): {}", scrub_error(&detail, key)),
         None => format!("{lead} (HTTP {code})."),
     }
 }
@@ -136,6 +204,7 @@ impl AiService {
         transport: Arc<dyn AiTransport>,
     ) -> Self {
         Self {
+            config: Mutex::new(()),
             providers,
             keys,
             transport,
@@ -175,6 +244,7 @@ impl AiService {
     /// a renderer that could only re-point a provider cannot make the core send the key elsewhere.
     pub fn save_provider(&self, config: &ProviderConfig) -> Result<ProviderView, AiError> {
         let config = validate(config)?;
+        let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(previous) = self.providers.get(&config.id) {
             let before = origin_of(previous.kind, &previous.base_url)?.identity;
             let after = origin_of(config.kind, &config.base_url)?.identity;
@@ -187,6 +257,7 @@ impl AiService {
     }
 
     pub fn remove_provider(&self, id: &str) -> Result<(), AiError> {
+        let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
         // The key goes first: if the keychain refuses, the provider stays and the member can retry.
         self.keys.delete(id)?;
         self.providers.remove(id)?;
@@ -194,6 +265,7 @@ impl AiService {
     }
 
     pub fn set_key(&self, provider_id: &str, key: &str) -> Result<ProviderView, AiError> {
+        let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
         let config = self
             .providers
             .get(provider_id)
@@ -203,6 +275,7 @@ impl AiService {
     }
 
     pub fn clear_key(&self, provider_id: &str) -> Result<ProviderView, AiError> {
+        let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
         let config = self
             .providers
             .get(provider_id)
@@ -236,17 +309,23 @@ impl AiService {
                 "The text is too large for one request.".to_string(),
             ));
         }
-        let config = self
-            .providers
-            .get(&request.provider_id)
-            .ok_or_else(|| AiError::UnknownProvider(request.provider_id.clone()))?;
-        // Checked again here, not only when the file was read: this is the line that sends a key.
-        let config = validate(&config)?;
-        let origin = origin_of(config.kind, &config.base_url)?;
-        let key = self.keys.get(&config.id)?;
-        if config.kind.needs_key() && key.is_none() {
-            return Err(AiError::MissingKey);
-        }
+        // One snapshot of the provider and its key, taken under the config lock: a save or a key
+        // change cannot land between the two reads and pair a key with another address.
+        let (config, origin, key) = {
+            let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
+            let config = self
+                .providers
+                .get(&request.provider_id)
+                .ok_or_else(|| AiError::UnknownProvider(request.provider_id.clone()))?;
+            // Checked again here, not only when the file was read: this is the line that sends a key.
+            let config = validate(&config)?;
+            let origin = origin_of(config.kind, &config.base_url)?;
+            let key = self.keys.get(&config.id)?;
+            if config.kind.needs_key() && key.is_none() {
+                return Err(AiError::MissingKey);
+            }
+            (config, origin, key)
+        };
         let http = build_request(
             config.kind,
             &origin.base,
@@ -356,6 +435,7 @@ fn run(
         seq += 1;
     };
     let mut decoder = StreamDecoder::new(kind);
+    let mut redactor = Redactor::new(key);
     let mut total = 0usize;
     // The terminal chunk, once known. Nothing is emitted after it is set.
     let mut ended: Option<AiStreamPayload> = None;
@@ -383,7 +463,7 @@ fn run(
                 }
                 Step::Fail(message) => {
                     *ended = Some(AiStreamPayload::Error {
-                        message: redact(&message, key),
+                        message: scrub_error(&message, key),
                     });
                     break;
                 }
@@ -392,7 +472,12 @@ fn run(
         // Text before a failure is still sent: the renderer discards a failed answer as a whole.
         if !text.is_empty() {
             total += text.len();
-            emit(AiStreamPayload::Delta { text });
+            // Every delta is scrubbed, a key split across two of them included: a proxy that echoes
+            // the Authorization header into the answer must not reach the webview.
+            let safe = redactor.push(&text);
+            if !safe.is_empty() {
+                emit(AiStreamPayload::Delta { text: safe });
+            }
         }
     };
 
@@ -410,7 +495,7 @@ fn run(
             message: status_message(code, &body, key),
         },
         Err(TransportError::Network(message)) => AiStreamPayload::Error {
-            message: redact(&message, key),
+            message: scrub_error(&message, key),
         },
         Ok(()) => match ended {
             Some(done) => done,
@@ -425,6 +510,12 @@ fn run(
             }
         },
     };
+    if terminal == AiStreamPayload::Done {
+        let tail = redactor.finish();
+        if !tail.is_empty() {
+            emit(AiStreamPayload::Delta { text: tail });
+        }
+    }
     emit(terminal);
 }
 
@@ -923,5 +1014,170 @@ mod tests {
             Some(KEY)
         );
         assert!(!rig.service.clear_key("main").unwrap().has_key);
+    }
+
+    fn delta_block(text: &str) -> Vec<u8> {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}}}}]}}\n\n").into_bytes()
+    }
+
+    fn answer_blocks(parts: &[&str]) -> Vec<Vec<u8>> {
+        let mut blocks: Vec<Vec<u8>> = parts.iter().map(|p| delta_block(p)).collect();
+        blocks.push(b"data: [DONE]\n\n".to_vec());
+        blocks
+    }
+
+    #[test]
+    fn a_key_echoed_in_the_answer_is_removed_whole_or_split_across_deltas() {
+        let (first, second) = KEY.split_at(9);
+        let (a, b, c) = (&KEY[..5], &KEY[5..14], &KEY[14..]);
+        let cases: Vec<Vec<String>> = vec![
+            vec![format!("echo {KEY} end")],
+            vec![format!("echo {first}"), format!("{second} end")],
+            vec![format!("echo {a}"), b.to_string(), format!("{c} end")],
+            vec!["echo ".to_string(), KEY.to_string(), " end".to_string()],
+        ];
+        for parts in cases {
+            let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let rig = rig(Script::Chunks(answer_blocks(&refs)));
+            openai_provider(&rig);
+            let sink = Arc::new(RecordingSink::default());
+            start(&rig, "request-0001", &sink).unwrap();
+            let chunks = sink.finished();
+            assert_eq!(texts(&chunks), "echo [key] end", "{parts:?}");
+            assert!(!format!("{chunks:?}").contains(KEY));
+            assert!(!format!("{chunks:?}").contains(first), "{parts:?}");
+            assert_eq!(chunks.last().unwrap().payload, AiStreamPayload::Done);
+            assert_one_terminal_last(&chunks);
+        }
+    }
+
+    #[test]
+    fn a_trailing_start_of_the_key_is_never_sent_as_it_is_and_other_text_is_kept() {
+        let rig = rig(Script::Chunks(answer_blocks(&[
+            "Use sk-live",
+            " and then sk-li",
+        ])));
+        openai_provider(&rig);
+        let sink = Arc::new(RecordingSink::default());
+        start(&rig, "request-0001", &sink).unwrap();
+        let chunks = sink.finished();
+        // The first "sk-live" is a start of the key, but the next piece shows it is not the key.
+        assert_eq!(texts(&chunks), "Use sk-live and then [key]");
+        assert_one_terminal_last(&chunks);
+    }
+
+    #[test]
+    fn the_redactor_keeps_ordinary_text_and_only_holds_a_possible_key_start() {
+        let mut redactor = Redactor::new(Some("sk-live-secret-0123456789"));
+        assert_eq!(redactor.push("plain text"), "plain text");
+        assert_eq!(redactor.push("ends with sk-"), "ends with sk-");
+        // "sk-l" is long enough to be a fragment, so it waits for the next piece.
+        assert_eq!(redactor.push("then sk-l"), "then ");
+        assert_eq!(redactor.push("ater"), "sk-later");
+        assert_eq!(redactor.finish(), "");
+        // Multi-byte text never splits inside a character.
+        assert_eq!(redactor.push("héllo wörld ✓"), "héllo wörld ✓");
+        // No key, or a key too short to hide, passes everything.
+        assert_eq!(Redactor::new(None).push("abc"), "abc");
+        assert_eq!(Redactor::new(Some("abc")).push("abc"), "abc");
+    }
+
+    #[test]
+    fn a_key_longer_than_the_error_clip_is_removed_before_it_is_clipped() {
+        let long_key = format!("sk-{}", "k".repeat(400));
+        // The key starts inside the first 300 characters and ends far after them.
+        let message = format!("{}{long_key} tail", "x".repeat(120));
+        let body = format!("{{\"error\":{{\"message\":\"{message}\"}}}}");
+        let first = rig(Script::Fail(TransportError::Status { code: 401, body }));
+        first
+            .service
+            .save_provider(&config("main", "https://api.example.com/v1"))
+            .unwrap();
+        first.service.set_key("main", &long_key).unwrap();
+        let sink = Arc::new(RecordingSink::default());
+        start(&first, "request-0001", &sink).unwrap();
+        let chunks = sink.finished();
+        let AiStreamPayload::Error { message } = &chunks.last().unwrap().payload else {
+            panic!("expected an error, got {chunks:?}")
+        };
+        assert!(message.contains("[key]"), "{message}");
+        assert!(!message.contains("sk-kkkk"), "{message}");
+        assert!(!message.contains("kkkkkkkk"), "{message}");
+
+        // The same in a streamed error event.
+        let blocks = vec![format!(
+            "data: {{\"error\":{{\"message\":\"{}{long_key}\"}}}}\n\n",
+            "y".repeat(290)
+        )
+        .into_bytes()];
+        let second = rig(Script::Chunks(blocks));
+        second
+            .service
+            .save_provider(&config("main", "https://api.example.com/v1"))
+            .unwrap();
+        second.service.set_key("main", &long_key).unwrap();
+        let sink = Arc::new(RecordingSink::default());
+        start(&second, "request-0002", &sink).unwrap();
+        let chunks = sink.finished();
+        let AiStreamPayload::Error { message } = &chunks.last().unwrap().payload else {
+            panic!("expected an error, got {chunks:?}")
+        };
+        assert!(
+            !message.contains("sk-kk") && !message.contains("kkkk"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_save_or_key_change_never_pairs_a_key_with_another_address() {
+        let rig = rig(Script::Chunks(answer_blocks(&["ok"])));
+        let (key_a, key_b) = ("key-for-address-a-0001", "key-for-address-b-0002");
+        rig.service
+            .save_provider(&config("main", "https://a.example.com/v1"))
+            .unwrap();
+        rig.service.set_key("main", key_a).unwrap();
+        let service = Arc::clone(&rig.service);
+        let changer = thread::spawn(move || {
+            for _ in 0..150 {
+                service
+                    .save_provider(&config("main", "https://b.example.com/v1"))
+                    .unwrap();
+                service.set_key("main", key_b).unwrap();
+                service
+                    .save_provider(&config("main", "https://a.example.com/v1"))
+                    .unwrap();
+                service.set_key("main", key_a).unwrap();
+            }
+        });
+        let sink = Arc::new(RecordingSink::default());
+        for n in 0..600 {
+            let _ = rig.service.start(
+                StartRequest {
+                    request_id: format!("request-{n:06}"),
+                    provider_id: "main".to_string(),
+                    prompt: "Summarize".to_string(),
+                },
+                sink.clone(),
+            );
+        }
+        changer.join().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while rig.service.active_count() > 0 && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let seen = rig.transport.seen.lock().unwrap().clone();
+        assert!(!seen.is_empty());
+        for (url, headers, _) in seen {
+            let auth = headers
+                .iter()
+                .find(|h| h.starts_with("authorization:"))
+                .expect("an authorization header");
+            if url.contains("a.example.com") {
+                assert!(auth.ends_with(key_a), "{url} {auth}");
+            } else {
+                assert!(url.contains("b.example.com"), "{url}");
+                assert!(auth.ends_with(key_b), "{url} {auth}");
+            }
+        }
     }
 }

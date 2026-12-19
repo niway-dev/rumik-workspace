@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AiStreamChunk, AiStreamPayload } from "@/bindings";
 import { createByokRun, type AiStreamApi } from "./ai-adapter";
 
@@ -115,6 +115,28 @@ describe("createByokRun", () => {
     });
     await expect(run).rejects.toThrow("The request was cancelled.");
     expect(api.cancelled).toEqual([api.started[0]?.requestId]);
+    expect(api.listeners).toBe(0);
+  });
+
+  it("cancels again once a slow start returns, so an aborted request is not left running", async () => {
+    const controller = new AbortController();
+    const api = fakeApi(() => {});
+    let finishStart: () => void = () => {};
+    api.start = (requestId, providerId, prompt) => {
+      api.started.push({ requestId, providerId, prompt });
+      return new Promise<void>((resolve) => {
+        finishStart = resolve;
+      });
+    };
+    const run = createByokRun(api, "p1")("x", "askAi", { signal: controller.signal });
+    await vi.waitFor(() => expect(api.started).toHaveLength(1));
+    controller.abort();
+    await expect(run).rejects.toThrow("The request was cancelled.");
+    const id = api.started[0]?.requestId;
+    // The Rust core had not registered the request yet, so the first cancel found nothing.
+    expect(api.cancelled).toEqual([id]);
+    finishStart();
+    await vi.waitFor(() => expect(api.cancelled).toEqual([id, id]));
     expect(api.listeners).toBe(0);
   });
 

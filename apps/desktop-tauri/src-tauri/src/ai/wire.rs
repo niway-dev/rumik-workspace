@@ -315,8 +315,9 @@ enum Outcome {
     Nothing,
 }
 
-/// The provider's own message, clipped. The service also removes the key from it before it is sent
-/// anywhere.
+/// The provider's own message, whole. It is not clipped here: the service removes the key from the
+/// complete text first and clips after, so a key longer than the clip, or one that crosses its
+/// edge, cannot leave a fragment behind.
 fn error_message(value: &Value) -> Option<String> {
     let error = value.get("error")?;
     let message = match error {
@@ -326,7 +327,7 @@ fn error_message(value: &Value) -> Option<String> {
             .and_then(Value::as_str)
             .unwrap_or("The provider reported an error."),
     };
-    Some(clip(message))
+    Some(message.to_string())
 }
 
 /// The provider's error message from the body of a non-2xx answer, when it has one.
@@ -340,7 +341,9 @@ pub fn error_message_of_body(body: &str) -> Option<String> {
     error_message(&value)
 }
 
-fn clip(message: &str) -> String {
+/// Readable and short: no control characters, at most 300 characters. Apply it after the key has
+/// been removed.
+pub fn clip_message(message: &str) -> String {
     let message: String = message.chars().filter(|c| !c.is_control()).collect();
     let mut out: String = message.chars().take(MAX_ERROR_CHARS).collect();
     if message.chars().count() > MAX_ERROR_CHARS {
@@ -590,16 +593,19 @@ data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lo\"}]},\"finishReas
     }
 
     #[test]
-    fn a_provider_error_event_fails_with_its_clipped_message() {
+    fn a_provider_error_event_fails_with_its_whole_message_and_clipping_is_separate() {
         let long = "e".repeat(1000);
         let body = format!("data: {{\"error\":{{\"message\":\"bad\\nkey {long}\"}}}}\n\n");
         let (_, end) = outcome(&decode(ProviderKind::Openai, &body, 13));
         let Some(Step::Fail(message)) = end else {
             panic!("expected a failure")
         };
-        assert!(message.starts_with("badkey "));
-        assert!(message.chars().count() <= MAX_ERROR_CHARS + 1);
-        assert!(!message.contains('\n'));
+        // Whole, so the service can remove a key of any length before it clips.
+        assert_eq!(message.chars().count(), "bad\nkey ".len() + 1000);
+        let clipped = clip_message(&message);
+        assert!(clipped.starts_with("badkey "));
+        assert!(clipped.chars().count() <= MAX_ERROR_CHARS + 1);
+        assert!(!clipped.contains('\n'));
         let (_, end) = outcome(&decode(
             ProviderKind::Anthropic,
             "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",

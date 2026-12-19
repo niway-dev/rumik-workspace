@@ -90,6 +90,10 @@ export class TauriTextAdapter extends BaseTextAdapter<
     let wake: (() => void) | null = null;
     let aborted = signal?.aborted ?? false;
     let startError: string | null = null;
+    // The start command can wait on the OS keychain. A cancel that reaches Rust before it has
+    // registered the request finds nothing to stop, so a cancel is repeated once start returns.
+    let starting: Promise<void> | null = null;
+    let startSettled = false;
     const poke = () => {
       const fn = wake;
       wake = null;
@@ -124,10 +128,17 @@ export class TauriTextAdapter extends BaseTextAdapter<
         timestamp: Date.now(),
       } as StreamChunk;
 
-      this.streams.start(requestId, model, prompt).catch((error: unknown) => {
-        startError = messageOf(error);
-        poke();
-      });
+      starting = this.streams.start(requestId, model, prompt);
+      starting.then(
+        () => {
+          startSettled = true;
+        },
+        (error: unknown) => {
+          startSettled = true;
+          startError = messageOf(error);
+          poke();
+        },
+      );
 
       for (;;) {
         if (aborted) return;
@@ -186,7 +197,11 @@ export class TauriTextAdapter extends BaseTextAdapter<
       signal?.removeEventListener("abort", onAbort);
       unlisten();
       // The consumer left (abort or `break`) before the provider finished: drop the connection.
-      if (!finished) void this.streams.cancel(requestId).catch(() => {});
+      if (!finished) {
+        const cancel = () => void this.streams.cancel(requestId).catch(() => {});
+        cancel();
+        if (starting !== null && !startSettled) void starting.then(cancel, () => {});
+      }
     }
   }
 
