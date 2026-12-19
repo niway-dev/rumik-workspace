@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 
 /** Official Rumik Cusco display paths (`> 32px`), 256×256 stone coordinate space. */
-const FULL_PATHS: ReadonlyArray<{ id: string; d: string }> = [
+export const RUMIK_STONE_PATHS: ReadonlyArray<{ id: string; d: string }> = [
   {
     id: "NW",
     d: "M-0.0 12.0 Q0.0 0.0 12.0 0.0 L71.29 0.0 Q72.74 0.0 72.83 1.45 L76.27 54.77 Q76.37 56.22 74.92 56.08 L51.05 53.92 Q49.61 53.78 48.17 53.58 L1.44 46.9 Q-0.0 46.7 -0.0 45.25Z",
@@ -103,7 +103,7 @@ export function RumikMark({
   ...props
 }: RumikMarkProps) {
   const useMicro = variant === "micro" || (variant === "auto" && size <= 32);
-  const paths = useMicro ? MICRO_PATHS : FULL_PATHS;
+  const paths = useMicro ? MICRO_PATHS : RUMIK_STONE_PATHS;
   const accessibleLabel = ariaLabel ?? label;
 
   return (
