@@ -120,6 +120,8 @@ export const commands = {
 	 *  note). The renderer still sends a prompt and nothing else.
 	 */
 	adeRunTask: (prompt: string, task: AdeTask) => __TAURI_INVOKE<string>("ade_run_task", { prompt, task }),
+	/**  Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes. */
+	adeCancel: () => __TAURI_INVOKE<void>("ade_cancel"),
 	/**
 	 *  The key combinations, their status per action, and whether the session needs the
 	 *  `xdg-open rumik://notes/*` fallback.

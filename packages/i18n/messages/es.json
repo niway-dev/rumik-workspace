@@ -466,7 +466,7 @@
     "applyAfter": "Insertar debajo",
     "discard": "Descartar",
     "changed": "La nota cambió mientras la IA trabajaba. No se aplicó nada; inténtalo de nuevo sobre el texto actual.",
-    "refused": "El editor no pudo aceptar este texto. No se aplicó nada.",
+    "refused": "El editor no pudo aceptar este texto, o todavía se está subiendo una imagen. No se aplicó nada.",
     "applied": "Aplicado. Deshaz con Ctrl+Z (Cmd+Z en Mac) para recuperar el texto anterior.",
     "docHeading": "Documento propuesto",
     "ticketHeading": "Ticket propuesto",
