@@ -18,7 +18,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   PanelGroup,
   PanelIcon,
@@ -142,6 +142,10 @@ function PanelLinkRow({ entry, resolve }: { entry: PanelLink; resolve: PanelReso
 /** A team that opens and closes its rows. It is a disclosure, not a link: the rows are the places. */
 function PanelGroupRow({ group, resolve }: { group: PanelGroup; resolve: PanelResolver }) {
   const [open, setOpen] = useState(group.open);
+  // The member can navigate to another team while the panel stays mounted: that team opens.
+  useEffect(() => {
+    if (group.open) setOpen(true);
+  }, [group.open]);
   return (
     <div>
       <button

@@ -9,6 +9,7 @@ import {
   getPanelWidth,
   resetPanelWidthCache,
 } from "../../lib/navigation/panel-width";
+import { SIDEBAR_WIDTH_STORAGE_KEY } from "../../lib/sidebar-width-preferences";
 import { NavShell } from "./nav-shell";
 import { Rail } from "./rail";
 
@@ -143,6 +144,27 @@ describe("AreaPanel", () => {
     expect(design).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("opens the team the member navigates to while the panel stays mounted", () => {
+    const view = (current: PanelTarget) => (
+      <NavShell
+        rail={{ app: "web", area: "issues", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({ area: "issues", app: "web", teams, current }),
+          resolve: () => ({}),
+        }}
+      >
+        <p>Content</p>
+      </NavShell>
+    );
+    const { rerender } = render(view({ kind: "team-issues", teamId: "t1" }));
+    expect(screen.getByRole("button", { name: /Design/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    rerender(view({ kind: "team-issues", teamId: "t2" }));
+    expect(screen.getByRole("button", { name: /Design/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("renders the app's screen for Docs and Notes", () => {
     shell("desktop", "docs");
     expect(screen.getByText("Explorer")).toBeInTheDocument();
@@ -176,8 +198,10 @@ describe("AreaPanel", () => {
   });
 
   it("defaults to 272 px and ignores the old per-sidebar widths", () => {
-    window.localStorage.setItem("rumik.sidebarWidth.workspace", "240");
-    window.localStorage.setItem("rumik.sidebarWidth.docs", "256");
+    window.localStorage.setItem(
+      SIDEBAR_WIDTH_STORAGE_KEY,
+      JSON.stringify({ workspace: 240, docs: 256 }),
+    );
     resetPanelWidthCache();
     shell("web", "docs");
     expect(screen.getByRole("complementary", { name: "Docs" })).toHaveStyle({ width: "272px" });

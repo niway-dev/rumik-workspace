@@ -34,7 +34,7 @@ export type AppShellProps = {
   fill?: boolean;
 };
 
-/** Two columns: the sidebar (240px, max 256px) and the main canvas. */
+/** Two columns: the sidebar slot (a sidebar, or the rail and panel of `NavShell`) and the main canvas. */
 export function AppShell({ sidebar, children, fill = false }: AppShellProps) {
   return (
     <div {...stylex.props(styles.shell, fill && styles.fill)}>

@@ -1,6 +1,5 @@
 import { SHORTCUTS } from "./definitions";
-import { expandKey } from "./conflicts";
-import { assertNoConflicts } from "./conflicts";
+import { assertNoConflicts, expandKey } from "./conflicts";
 import { isShortcutSuppressed, type GuardOptions } from "./guard";
 import type { Binding, KeyBinding, ShortcutApp, ShortcutDefinition, ShortcutOs } from "./types";
 
