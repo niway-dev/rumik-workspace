@@ -90,7 +90,7 @@ fn engine_delegates_to_the_wire_module() {
     assert!(engine.utterance_frame(&[]).is_err());
     let decoded = engine.parse_reply(r#"{"text":"hi"}"#).unwrap();
     assert_eq!(decoded.text, "hi");
-    assert_eq!(engine.gate(&[0.25; 3_200], &decoded), GateOutcome::Keep);
+    assert_eq!(engine.silence_gate(&[0.25; 3_200]), GateOutcome::Keep);
     assert!(matches!(
         engine.silence_gate(&[0.0; 3_200]),
         GateOutcome::Drop { .. }

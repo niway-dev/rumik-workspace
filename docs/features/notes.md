@@ -134,7 +134,7 @@ Opt-in twice and off by default: Settings > Dictation holds a **Meeting mode** s
 Layer 3 adds the on-device engine that dictation will use: a self-exec worker process (the app's own
 executable as `--stt-worker`, running `transcribe-rs` over stdin and stdout pipes), a weight-only
 model catalog (Parakeet v3 first), a hash-verified staged downloader, a readiness probe and an energy
-plus filler-word gate. Nothing downloads or starts until a command asks, no screen calls
+plus minimum-voice gate. Nothing downloads or starts until a command asks, no screen calls
 it yet, and no audio crosses IPC. Notes do not depend on it: the editor, offline drafts and the shortcuts work
 with the engine absent. The mechanism, its limits and the decisions are in
 [desktop-tauri](desktop-tauri.md#local-speech-recognition-layer-3); microphone capture, rollover into a

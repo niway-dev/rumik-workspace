@@ -286,20 +286,17 @@ pub mod stt_test_frames {
         crate::stt::wire::encode_decode_request(samples).unwrap()
     }
 
-    /// The pre-decode gate: true when the service would drop `samples` without any decode.
+    /// The pre-decode gate: true when the service would drop `samples` (silent or too short) without any decode.
     pub fn dropped_before_decode(samples: &[f32]) -> bool {
         use crate::stt::wire::{silence_gate, GateOutcome};
         matches!(silence_gate(samples), GateOutcome::Drop { .. })
     }
 
-    /// The post-decode gate over a worker reply: the kept transcript, or `None` when dropped.
-    pub fn kept_text(samples: &[f32], reply: &str) -> Option<String> {
-        use crate::stt::wire::{gate, parse_reply, GateOutcome};
-        let decoded = parse_reply(reply).expect("a valid worker reply");
-        match gate(samples, &decoded) {
-            GateOutcome::Keep => Some(decoded.text.trim().to_string()),
-            GateOutcome::Drop { .. } => None,
-        }
+    /// The kept transcript of a worker reply (every reply to an utterance that passed the
+    /// pre-decode gate is kept).
+    pub fn kept_text(reply: &str) -> Option<String> {
+        let decoded = crate::stt::wire::parse_reply(reply).expect("a valid worker reply");
+        Some(decoded.text.trim().to_string())
     }
 
     /// Mono samples at `in_rate` resampled to 16 kHz with the app's own resampler.

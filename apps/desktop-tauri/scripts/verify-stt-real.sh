@@ -4,7 +4,9 @@
 # (the exact files pinned in stt-catalog.json) and the app's own gate, on:
 #
 #   - 3 s of digital silence and 2 s of low white noise: no transcript;
-#   - English and Spanish speech made with espeak-ng: the words come back.
+#   - four 2 ms clicks in 2 s: no transcript (too little voice to decode);
+#   - English and Spanish speech made with espeak-ng: the words come back;
+#   - the single spoken word "Thanks." (padded with 0.5 s of silence): kept, not dropped.
 #
 # It is NOT part of verify-rust.sh: it downloads about 670 MB once and loads a 1 GB model. Run it
 # by hand before a release that touches src-tauri/src/stt/, on Linux x64.
@@ -87,10 +89,12 @@ speak() {
 }
 speak en "The quick brown fox jumps over the lazy dog" en
 speak es "Hola, esto es una prueba de dictado" es
+speak en "Thanks." short
 
 cd "$APP_DIR/src-tauri"
 RUMIK_STT_MODEL_DIR="$MODEL_DIR" \
 RUMIK_STT_WAV_EN="$WORK/en.wav" \
 RUMIK_STT_WAV_ES="$WORK/es.wav" \
+RUMIK_STT_WAV_SHORT="$WORK/short.wav" \
   cargo test --test stt_real -- --ignored --nocapture --test-threads=1
 echo "verify-stt-real: OK"

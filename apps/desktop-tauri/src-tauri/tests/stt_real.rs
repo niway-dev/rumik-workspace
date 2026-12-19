@@ -5,7 +5,7 @@
 //! Environment (set by the script):
 //!
 //! - `RUMIK_STT_MODEL_DIR`: the verified model files.
-//! - `RUMIK_STT_WAV_EN`, `RUMIK_STT_WAV_ES`: 16-bit PCM mono WAV speech, any sample rate (the
+//! - `RUMIK_STT_WAV_EN`, `RUMIK_STT_WAV_ES`, `RUMIK_STT_WAV_SHORT` (a spoken "Thanks."): 16-bit PCM mono WAV speech, any sample rate (the
 //!   test resamples with the app's resampler). A test whose variable is unset skips and says so.
 #![cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 
@@ -62,13 +62,13 @@ impl Worker {
         String::from_utf8(payload).expect("UTF-8 reply")
     }
 
-    /// The app's path for one utterance: pre-decode gate, decode, post-decode gate.
+    /// The app's path for one utterance: pre-decode gate, then decode.
     fn transcribe(&mut self, samples: &[f32]) -> Option<String> {
         if frames::dropped_before_decode(samples) {
             return None;
         }
         let reply = self.exchange(&frames::utterance(samples));
-        frames::kept_text(samples, &reply)
+        frames::kept_text(&reply)
     }
 }
 
@@ -191,4 +191,36 @@ fn real_spanish_speech_is_transcribed() {
         text.to_lowercase().contains("prueba"),
         "espeak Spanish may be too poor for exact words; the text was {text:?}"
     );
+}
+
+#[test]
+#[ignore = "needs the real model files in RUMIK_STT_MODEL_DIR"]
+fn real_short_spoken_word_is_kept() {
+    let Some(word) = speech("RUMIK_STT_WAV_SHORT") else {
+        return;
+    };
+    // The segmenter hands the service whole utterances, with a little silence around the word.
+    let mut samples = vec![0.0_f32; 8_000];
+    samples.extend(word);
+    samples.extend(vec![0.0_f32; 8_000]);
+    let mut worker = Worker::start(&model_dir());
+    let text = worker.transcribe(&samples).expect("a spoken word is kept");
+    eprintln!("short word transcript: {text:?}");
+    assert!(text.to_lowercase().contains("thanks"), "{text:?}");
+}
+
+#[test]
+#[ignore = "needs the real model files in RUMIK_STT_MODEL_DIR"]
+fn real_clicks_yield_no_transcript() {
+    // Four 30-sample clicks (about 2 ms each) in 2 s: the model alone said "T" for this.
+    let mut clicks = vec![0.0_f32; 2 * 16_000];
+    for start in [4_000, 12_000, 20_000, 28_000] {
+        for (i, sample) in clicks[start..start + 30].iter_mut().enumerate() {
+            *sample = if i % 2 == 0 { 0.6 } else { -0.6 };
+        }
+    }
+    let mut worker = Worker::start(&model_dir());
+    assert_eq!(worker.transcribe(&clicks), None);
+    let raw = worker.exchange(&frames::utterance(&clicks));
+    eprintln!("raw model reply for 4 clicks (not gated): {raw}");
 }

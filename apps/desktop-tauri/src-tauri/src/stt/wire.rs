@@ -20,9 +20,11 @@
 //!   error, never text.
 //! - **Logging a transcript.** [`log_drop`] writes the reason and the text length only; what the
 //!   user said is private.
-//! - **Decoding silence.** `transcribe-rs` exposes no token scores, and the model turns 3 s of zeros
-//!   into "Yeah.". So [`is_silent`] refuses an utterance whose loudest 20 ms frame is quiet before
-//!   any decode, and [`gate`] drops a lone filler word said over less than 500 ms of voice.
+//! - **Decoding silence or a short sound.** `transcribe-rs` exposes no token scores, and the model
+//!   turns 3 s of zeros, or a click of 80 ms or less, into "Yeah." or "T". So [`silence_gate`]
+//!   refuses, before any decode, an utterance with no voiced 20 ms frame ([`DropReason::Silent`])
+//!   and one with under [`MIN_VOICED_MS`] of voice ([`DropReason::Short`]). Every reply the model
+//!   gives to an utterance that passes is kept: a word list dropped real "Thanks" and "Yeah".
 //!   A non-finite sample counts as silence, never as speech.
 
 use std::io::{Read, Write};
@@ -42,21 +44,9 @@ const FRAME_SAMPLES: usize = 320;
 /// `dictation/segmenter.rs` (`SegmenterConfig::default`).
 pub const VOICED_RMS: f32 = 0.01;
 
-/// A lone filler word said over less than this much voice is a hallucination.
-const MIN_VOICED_MS: usize = 500;
-
-/// Whole replies that are fillers the model invents over noise (compared after [`normalize`]).
-const FILLERS: &[&str] = &[
-    "yeah",
-    "you",
-    "thank you",
-    "thanks",
-    "uh",
-    "um",
-    "mm",
-    "hmm",
-    "bye",
-];
+/// An utterance with less voice than this is never decoded. Spoken single words measured 300 ms of
+/// voice or more; the sounds the model turned into words had 80 ms or less.
+pub const MIN_VOICED_MS: usize = 150;
 
 /// Samples in the readiness probe: 100 ms at [`SAMPLE_RATE`].
 const PROBE_SAMPLES: usize = 1_600;
@@ -217,17 +207,17 @@ pub fn parse_reply(reply: &str) -> SttResult<Decoded> {
 /// Why a segment was dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropReason {
-    /// The loudest 20 ms frame is below [`VOICED_RMS`]: nothing was said, no decode was made.
+    /// No 20 ms frame reaches [`VOICED_RMS`]: nothing was said, no decode was made.
     Silent,
-    /// The whole reply is a filler word over under 500 ms of voice.
-    Filler,
+    /// Some frame is voiced, but under [`MIN_VOICED_MS`] in total: a click or a burst, no decode.
+    Short,
 }
 
 impl DropReason {
     fn as_str(self) -> &'static str {
         match self {
             Self::Silent => "silent",
-            Self::Filler => "filler",
+            Self::Short => "short",
         }
     }
 }
@@ -252,46 +242,22 @@ fn voiced(rms: f32) -> bool {
     rms.is_finite() && rms >= VOICED_RMS
 }
 
-/// Whether no 20 ms frame of `samples` is voiced (also true for empty input): such an utterance is
-/// never sent to the model.
-pub fn is_silent(samples: &[f32]) -> bool {
-    !frame_rms(samples).any(voiced)
-}
-
 /// Milliseconds of voice: 20 ms for every voiced frame.
 fn voiced_ms(samples: &[f32]) -> usize {
     frame_rms(samples).filter(|rms| voiced(*rms)).count() * 20
 }
 
-/// Lowercase, with ASCII punctuation and whitespace trimmed from both ends.
-fn normalize(text: &str) -> String {
-    text.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
-        .to_lowercase()
-}
-
-/// The pre-decode check: [`GateOutcome::Drop`] with [`DropReason::Silent`] for a silent utterance.
+/// The pre-decode check: [`DropReason::Silent`] when no frame is voiced, [`DropReason::Short`] when
+/// the voice totals under [`MIN_VOICED_MS`], otherwise [`GateOutcome::Keep`].
 pub fn silence_gate(samples: &[f32]) -> GateOutcome {
-    if is_silent(samples) {
-        GateOutcome::Drop {
-            reason: DropReason::Silent,
-            text_len: 0,
-        }
-    } else {
-        GateOutcome::Keep
-    }
-}
-
-/// The post-decode check: drop a lone filler word said over under 500 ms of voice. Empty text is
-/// kept as empty text (nothing to log, nothing to type).
-pub fn gate(samples: &[f32], decoded: &Decoded) -> GateOutcome {
-    let normalized = normalize(&decoded.text);
-    if FILLERS.contains(&normalized.as_str()) && voiced_ms(samples) < MIN_VOICED_MS {
-        GateOutcome::Drop {
-            reason: DropReason::Filler,
-            text_len: decoded.text.chars().count(),
-        }
-    } else {
-        GateOutcome::Keep
+    let reason = match voiced_ms(samples) {
+        0 => DropReason::Silent,
+        ms if ms < MIN_VOICED_MS => DropReason::Short,
+        _ => return GateOutcome::Keep,
+    };
+    GateOutcome::Drop {
+        reason,
+        text_len: 0,
     }
 }
 
@@ -327,6 +293,10 @@ mod tests {
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn is_silent(samples: &[f32]) -> bool {
+        voiced_ms(samples) == 0
     }
 
     fn decoded(text: &str) -> Decoded {
@@ -519,73 +489,72 @@ mod tests {
     }
 
     #[test]
-    fn one_loud_frame_is_not_silent() {
+    fn one_loud_frame_is_not_silent_but_is_too_short() {
         let mut samples = vec![0.0; 16_000];
         samples[8_000..8_320].fill(0.02);
         assert!(!is_silent(&samples));
-        assert_eq!(silence_gate(&samples), GateOutcome::Keep);
+        assert_eq!(
+            silence_gate(&samples),
+            GateOutcome::Drop {
+                reason: DropReason::Short,
+                text_len: 0
+            }
+        );
     }
 
     #[test]
-    fn a_lone_filler_over_a_short_voice_is_dropped() {
-        for text in [
-            "Yeah.",
-            " you ",
-            "Thank you!",
-            "Thanks.",
-            "uh",
-            "Um,",
-            "mm",
-            "Hmm...",
-            "BYE",
-        ] {
+    fn a_voice_under_the_minimum_is_dropped_as_short() {
+        // The model invented "Yeah." and "T" over sounds of 80 ms or less.
+        for ms in [20, 40, 80, 140] {
             assert_eq!(
-                gate(&loud(200), &decoded(text)),
+                silence_gate(&loud(ms)),
                 GateOutcome::Drop {
-                    reason: DropReason::Filler,
-                    text_len: text.chars().count()
+                    reason: DropReason::Short,
+                    text_len: 0
                 },
-                "{text:?}"
+                "{ms} ms"
             );
         }
     }
 
     #[test]
-    fn the_filler_is_kept_over_a_long_voice_and_the_boundary() {
-        assert_eq!(gate(&loud(1_500), &decoded("Yeah.")), GateOutcome::Keep);
-        assert_eq!(gate(&loud(500), &decoded("Yeah.")), GateOutcome::Keep);
-        assert!(matches!(
-            gate(&loud(480), &decoded("Yeah.")),
-            GateOutcome::Drop { .. }
-        ));
+    fn a_voice_at_the_minimum_is_kept() {
+        // Spoken single words measured 300 ms of voice or more.
+        assert_eq!(silence_gate(&loud(160)), GateOutcome::Keep);
+        assert_eq!(silence_gate(&loud(300)), GateOutcome::Keep);
+        assert_eq!(silence_gate(&loud(1_500)), GateOutcome::Keep);
     }
 
     #[test]
     fn only_voiced_frames_count_toward_the_duration() {
-        // 2 s long, but only 200 ms voiced.
+        // 2 s long, but only 100 ms voiced, in two separate bursts.
+        let mut samples = quiet(900);
+        samples.extend(loud(60));
+        samples.extend(quiet(900));
+        samples.extend(loud(40));
+        assert_eq!(voiced_ms(&samples), 100);
+        assert!(matches!(
+            silence_gate(&samples),
+            GateOutcome::Drop {
+                reason: DropReason::Short,
+                ..
+            }
+        ));
+        // 2 s long with 200 ms voiced is kept.
         let mut samples = quiet(1_800);
         samples.extend(loud(200));
-        assert!(matches!(
-            gate(&samples, &decoded("Yeah.")),
-            GateOutcome::Drop { .. }
-        ));
-    }
-
-    #[test]
-    fn a_real_sentence_or_a_longer_phrase_is_kept() {
-        assert_eq!(
-            gate(&loud(200), &decoded("The quick brown fox")),
-            GateOutcome::Keep
-        );
-        assert_eq!(gate(&loud(200), &decoded("Yeah, sure")), GateOutcome::Keep);
-        assert_eq!(gate(&loud(200), &decoded("")), GateOutcome::Keep);
+        assert_eq!(silence_gate(&samples), GateOutcome::Keep);
     }
 
     #[test]
     fn drop_log_line_is_exact_and_has_no_text() {
         assert_eq!(
-            drop_log_line(DropReason::Filler, 12),
-            r#"stt: {"reason":"filler","textLen":12}"#
+            drop_log_line(DropReason::Short, 0),
+            r#"stt: {"reason":"short","textLen":0}"#
+        );
+        assert_eq!(
+            drop_log_line(DropReason::Silent, 0),
+            r#"stt: {"reason":"silent","textLen":0}"#
         );
     }
 

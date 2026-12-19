@@ -26,7 +26,7 @@ fn failed_message(harness: &Harness) -> String {
 }
 
 fn samples() -> Vec<f32> {
-    vec![0.25; 1600]
+    vec![0.25; 3200]
 }
 
 fn pid_record_exists(harness: &Harness) -> bool {
@@ -641,7 +641,7 @@ fn transcribe_starts_the_sidecar_and_returns_the_trimmed_text() {
     assert_eq!(frames.len(), 2);
     assert_eq!(
         frames[1].len(),
-        4 + 1 + 4 + 1600 * 4,
+        4 + 1 + 4 + 3200 * 4,
         "length, kind, rate, samples"
     );
     assert_eq!(engine_of(&harness), EngineState::Ready);
@@ -727,28 +727,41 @@ fn nan_samples_are_dropped_as_silence() {
 }
 
 #[test]
-fn a_filler_over_a_short_voice_is_dropped_and_logged_without_its_text() {
+fn a_short_burst_is_dropped_as_short_without_any_decode_request() {
     let (harness, logged) = recording_harness();
     harness.script.reply(READY_REPLY);
     harness.script.reply(&speech("Yeah."));
 
-    // 200 ms of voice inside a longer, quiet utterance.
+    // 40 ms of voice inside a longer, quiet utterance.
     let mut utterance = vec![0.001; 16_000];
-    utterance[4_000..7_200].fill(0.25);
+    utterance[4_000..4_640].fill(0.25);
     let transcript = harness.service.transcribe(MODEL_ID, &utterance).unwrap();
     assert_eq!(transcript, dropped());
     assert_eq!(
         *logged.lock().unwrap(),
         vec![GateOutcome::Drop {
-            reason: DropReason::Filler,
-            text_len: "Yeah.".len()
+            reason: DropReason::Short,
+            text_len: 0
         }]
     );
-    assert_eq!(
-        engine_of(&harness),
-        EngineState::Ready,
-        "a drop is not a failure"
-    );
+    assert_eq!(harness.spawner.spawns(), 0, "no worker is even started");
+    assert_eq!(harness.script.connects(), 0, "no decode request is sent");
+}
+
+#[test]
+fn a_short_spoken_word_is_kept_and_typed() {
+    let (harness, logged) = recording_harness();
+    harness.script.reply(READY_REPLY);
+    harness.script.reply(&speech("Yeah."));
+
+    // 300 ms of voice inside a longer, quiet utterance.
+    let mut utterance = vec![0.001; 16_000];
+    utterance[4_000..8_800].fill(0.25);
+    let transcript = harness.service.transcribe(MODEL_ID, &utterance).unwrap();
+    assert_eq!(transcript.text, "Yeah.");
+    assert!(!transcript.dropped);
+    assert!(logged.lock().unwrap().is_empty());
+    assert_eq!(engine_of(&harness), EngineState::Ready);
 }
 
 #[test]

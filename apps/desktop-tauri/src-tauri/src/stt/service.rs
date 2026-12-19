@@ -121,7 +121,7 @@ pub struct SttStatus {
     pub catalog_problems: Vec<String>,
 }
 
-/// One decoded utterance. A dropped one (silence or a filler word) has empty text.
+/// One decoded utterance. A dropped one (silence or a too short sound) has empty text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     pub text: String,
@@ -944,7 +944,7 @@ impl SttService {
         let frame = engine
             .utterance_frame(samples)
             .map_err(|error| error.to_string())?;
-        // Silence never reaches the model (it decodes zeros into "Yeah."): no start, no exchange.
+        // Silence and clicks never reach the model (it decodes them into "Yeah."): no start, no exchange.
         let silent = engine.silence_gate(samples);
         if matches!(silent, GateOutcome::Drop { .. }) {
             (self.on_drop)(&silent);
@@ -1006,14 +1006,6 @@ impl SttService {
         let decoded = engine
             .parse_reply(&reply)
             .map_err(|error| error.to_string())?;
-        let outcome = engine.gate(samples, &decoded);
-        if matches!(outcome, GateOutcome::Drop { .. }) {
-            (self.on_drop)(&outcome);
-            return Ok(Transcript {
-                text: String::new(),
-                dropped: true,
-            });
-        }
         Ok(Transcript {
             text: decoded.text.trim().to_string(),
             dropped: false,
