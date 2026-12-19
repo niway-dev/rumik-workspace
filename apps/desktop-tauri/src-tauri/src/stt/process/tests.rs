@@ -779,9 +779,20 @@ mod real_processes {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                exists
+                // A killed child that nobody waited for is a zombie: `kill(pid, 0)` still
+                // succeeds, so ask `ps` for its state (`Z...`).
+                exists && !is_zombie(pid)
             }
         }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_zombie(pid: u32) -> bool {
+        std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().starts_with('Z'))
+            .unwrap_or(false)
     }
 
     fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {

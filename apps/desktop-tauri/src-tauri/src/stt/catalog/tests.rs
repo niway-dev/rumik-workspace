@@ -245,6 +245,9 @@ fn ids_must_be_plain_slugs() {
         "é",
         "x.partial",
         "x.old",
+        "con",
+        "nul.v2",
+        "foo.",
         &"a".repeat(65),
     ] {
         let mut entry = user_entry();

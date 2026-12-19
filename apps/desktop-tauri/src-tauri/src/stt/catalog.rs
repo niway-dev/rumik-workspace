@@ -386,6 +386,15 @@ fn validate_id(id: &str) -> Result<(), String> {
     if id.ends_with(".partial") || id.ends_with(".old") {
         return Err("an id cannot end in .partial or .old".into());
     }
+    // The id is a directory name: Windows cannot create a device name and drops a trailing dot, so
+    // `foo.` and `foo` would be one directory.
+    if id.ends_with('.') {
+        return Err("an id cannot end in a dot".into());
+    }
+    let stem = id.split('.').next().unwrap_or("");
+    if RESERVED_NAMES.contains(&stem) {
+        return Err(format!("id {:?}: reserved device name", truncate(id)));
+    }
     Ok(())
 }
 

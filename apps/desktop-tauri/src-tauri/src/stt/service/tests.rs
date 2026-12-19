@@ -569,6 +569,77 @@ fn a_stop_during_a_start_abandons_it_and_kills_the_late_sidecar() {
     assert!(!pid_record_exists(&harness));
 }
 
+#[test]
+fn a_stop_kills_the_child_that_is_still_starting_at_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    let killed_when_stop_returned = Arc::new(AtomicUsize::new(usize::MAX));
+    {
+        let service = Arc::downgrade(&harness.service);
+        let spawner = Arc::clone(&harness.spawner);
+        let seen = Arc::clone(&killed_when_stop_returned);
+        harness.clock.on_sleep(Arc::new(move || {
+            if let Some(service) = service.upgrade() {
+                service.stop();
+                // Not "on the next probe": the kill happened inside `stop` itself.
+                seen.store(spawner.child(0).kills(), Ordering::SeqCst);
+            }
+        }));
+    }
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+    assert!(error.contains("stopped while it was starting"), "{error}");
+    assert_eq!(killed_when_stop_returned.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        harness.spawner.child(0).kills(),
+        1,
+        "killed once, not twice"
+    );
+    assert!(!pid_record_exists(&harness));
+}
+
+#[test]
+fn one_readiness_pass_never_runs_past_the_readiness_deadline() {
+    let harness = Harness::installed();
+    // Readiness 5 s, decode 2 s: a connect that burns 4.5 s leaves 0.5 s for the exchange.
+    {
+        let clock = Arc::clone(&harness.clock);
+        harness
+            .script
+            .on_connect(Arc::new(move || clock.advance(Duration::from_millis(4500))));
+    }
+    harness.script.reply(READY_REPLY);
+    harness.service.start(MODEL_ID).expect("ready");
+    let timeouts = harness.script.exchange_timeouts();
+    assert_eq!(timeouts.len(), 1);
+    assert!(
+        timeouts[0] <= Duration::from_millis(500),
+        "the exchange got {:?} of a 0.5 s remainder",
+        timeouts[0]
+    );
+}
+
+#[test]
+fn installing_an_already_installed_model_clears_a_stale_failure() {
+    let harness = Harness::new();
+    // The first attempt fails (nothing is served) and leaves its error in the status.
+    harness.service.install(MODEL_ID).expect("install starts");
+    wait_for("the failure", || finished(&harness));
+    assert!(harness.service.status().install.unwrap().error.is_some());
+
+    // The files appear by other means; the retry has nothing to do and must not keep the banner.
+    harness.put_runtime();
+    harness.put_model();
+    harness.service.install(MODEL_ID).expect("a no-op install");
+    let status = harness.service.status();
+    assert!(status.models[0].installed);
+    assert!(
+        status.install.is_none(),
+        "a stale failure stayed next to an installed model: {:?}",
+        status.install
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Liveness
 // ---------------------------------------------------------------------------------------------

@@ -155,7 +155,7 @@ impl SidecarLink for RecordingLink {
 struct NoNetwork;
 
 impl HttpSource for NoNetwork {
-    fn open(&self, _url: &str, _range_from: u64) -> SttResult<HttpBody> {
+    fn open(&self, _url: &str, _range_from: u64, _cancel: &CancelToken) -> SttResult<HttpBody> {
         Err(SttError::Download(
             "the integration test must not use the network".into(),
         ))
@@ -168,7 +168,7 @@ fn missing_real_sidecar_inputs_are_named_in_the_failure() {
     let message = real_inputs(&only_wav).unwrap_err();
     assert!(message.contains("RUMIK_STT_RUNTIME_DIR"), "{message}");
     assert!(message.contains("RUMIK_STT_MODEL_DIR"), "{message}");
-    assert!(!message.contains("RUMIK_STT_WAV is"), "{message}");
+    assert!(!message.contains("RUMIK_STT_WAV"), "{message}");
     assert!(message.contains("verify-stt-real.sh"), "{message}");
 
     let all = |name: &str| Some(PathBuf::from(format!("/{name}")));

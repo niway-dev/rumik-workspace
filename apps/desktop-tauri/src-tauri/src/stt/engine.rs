@@ -156,11 +156,17 @@ impl LinkConnector for WsConnector {
             return Err(SttError::Sidecar("connect timeout must not be zero".into()));
         }
         let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
+        let started = std::time::Instant::now();
         let stream = TcpStream::connect_timeout(&addr, timeout)
             .map_err(|e| SttError::Sidecar(format!("cannot reach the sidecar on {addr}: {e}")))?;
         // The handshake runs on a blocking stream, so its reads and writes need limits too.
-        stream.set_read_timeout(Some(timeout))?;
-        stream.set_write_timeout(Some(timeout))?;
+        // The whole connect, handshake included, shares one deadline: what the TCP connect used is
+        // not given to the handshake again.
+        let left = timeout
+            .saturating_sub(started.elapsed())
+            .max(Duration::from_millis(1));
+        stream.set_read_timeout(Some(left))?;
+        stream.set_write_timeout(Some(left))?;
         stream.set_nodelay(true)?;
         let url = format!("ws://{addr}/");
         let (socket, _response) =
