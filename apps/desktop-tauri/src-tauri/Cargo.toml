@@ -33,6 +33,15 @@ url = "2"
 # The replica: a profile's file name is a hash of who it belongs to, and titles are folded for search.
 sha2 = "0.10.9"
 unicode-normalization = "0.1.24"
+# The speech-to-text runtime ships as a tar.bz2; both crates are pure Rust (bzip2 0.6 defaults to libbz2-rs-sys), so CI needs no C toolchain for them.
+tar = "0.4"
+bzip2 = "0.6"
+# Model and runtime downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+# `rustls-no-provider` needs a crypto provider installed before the first client; the updater installs ring the same way, with the same feature set.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# The sidecar speaks websocket on 127.0.0.1 only: no TLS, no `url`/`http` client stack beyond the handshake, so default features (TLS, `use_native_tls`) stay off.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Per-profile auth sessions live in the OS keychain (macOS Keychain, Windows Credential Manager,
 # Linux Secret Service over D-Bus with pure-Rust crypto so CI needs no extra native libs).
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
@@ -45,6 +54,10 @@ tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 # The ADE kills the whole process group of a CLI that outlives its timeout.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Free disk space before a download (`GetDiskFreeSpaceExW`), and the sidecar's Job Object and process queries (`stt/process/windows.rs`); this branch is not compiled on Linux/macOS CI.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
