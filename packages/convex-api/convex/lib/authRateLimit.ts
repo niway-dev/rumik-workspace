@@ -1,0 +1,114 @@
+import { httpActionGeneric, type HttpRouter } from "convex/server";
+import { internal } from "../_generated/api";
+import { hashToken } from "./tokens";
+
+export type AuthLimitName =
+  | "authSignUp"
+  | "authVerificationEmail"
+  | "authPasswordReset"
+  | "authSignInEmail";
+
+export type AuthRateLimitedRoute = {
+  path: string;
+  limit: AuthLimitName;
+};
+
+const BASE = "/api/auth";
+
+/**
+ * The unauthenticated Better Auth routes that cost something when scripted: account creation, the
+ * two that send an email, and the password check. Each gets an exact `POST` route that takes a
+ * token for the caller's address, then hands the request on to Better Auth's own handler; a path
+ * match beats the `/api/auth/` prefix route, so nothing else about the routing changes. Reading a
+ * session and the social sign-in redirect stay on the prefix route and are never limited here.
+ * `tests/agentRoutes.test.ts` accepts exactly this table.
+ */
+export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = [
+  { path: `${BASE}/sign-up/email`, limit: "authSignUp" },
+  { path: `${BASE}/send-verification-email`, limit: "authVerificationEmail" },
+  { path: `${BASE}/request-password-reset`, limit: "authPasswordReset" },
+  { path: `${BASE}/sign-in/email`, limit: "authSignInEmail" },
+];
+
+/**
+ * The address the request came from, or `unknown`: the last `x-forwarded-for` hop, the one the
+ * platform's own proxy appended (the first hop is whatever the client wrote, and so is any header
+ * the platform does not set, such as `cf-connecting-ip` on a direct call). Without it, all such
+ * requests share one bucket, which fails closed instead of letting a missing header switch the
+ * limit off.
+ */
+export function clientAddress(headers: Headers): string {
+  const hops = (headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((hop) => hop.trim())
+    .filter((hop) => hop !== "");
+  return hops.length > 0 ? hops[hops.length - 1]! : "unknown";
+}
+
+/** The SHA-256 of the address in hex: the bucket key, so the table never holds an address. */
+export const addressKey = hashToken;
+
+/** Whole seconds a `Retry-After` header carries: at least 1, rounded up. */
+export function retryAfterSeconds(retryAfterMs: number): number {
+  return Math.max(1, Math.ceil(retryAfterMs / 1000));
+}
+
+type RunnableAction = {
+  _handler: (ctx: unknown, request: Request) => Promise<Response>;
+};
+
+/**
+ * Adds the exact `POST` routes of `AUTH_RATE_LIMITED_ROUTES`. Call after Better Auth's routes are
+ * registered: each new route delegates to the handler already answering that path (the one that
+ * adds CORS and normalizes the origin). A refused call is a `429` with `Retry-After` and a neutral
+ * body; it echoes the CORS headers for `trustedOrigins` so a browser or the desktop webview can
+ * read it. Preflight stays with the prefix route. `AUTH_RATE_LIMIT_DISABLED="true"` on the
+ * deployment passes every call straight through: the way out if the address turns out not to
+ * identify the person (every web user behind one proxy address), with no deploy needed.
+ */
+export function registerAuthRateLimits(
+  http: HttpRouter,
+  configuredOrigins: readonly string[],
+): void {
+  // A trailing slash on `SITE_URL` must not drop the CORS headers of a 429 (a browser would see a
+  // network failure instead of the status): compare origins without one.
+  const trustedOrigins = configuredOrigins.map((origin) => origin.replace(/\/+$/, ""));
+  for (const route of AUTH_RATE_LIMITED_ROUTES) {
+    const found = http.lookup(route.path, "POST");
+    if (found === null) throw new Error(`No auth handler registered for ${route.path}`);
+    const inner = found[0] as unknown as RunnableAction;
+    if (typeof inner._handler !== "function") {
+      throw new Error(
+        `The auth handler for ${route.path} has no _handler to delegate to: Convex changed httpAction`,
+      );
+    }
+    http.route({
+      path: route.path,
+      method: "POST",
+      handler: httpActionGeneric(async (ctx, request) => {
+        if (process.env.AUTH_RATE_LIMIT_DISABLED === "true") return inner._handler(ctx, request);
+        const verdict = await ctx.runMutation(internal.authRateLimit.consume, {
+          name: route.limit,
+          key: await addressKey(clientAddress(request.headers)),
+        });
+        if (verdict.ok) return inner._handler(ctx, request);
+        const headers = new Headers({
+          "content-type": "application/json",
+          "retry-after": String(retryAfterSeconds(verdict.retryAfterMs)),
+          "cache-control": "no-store",
+        });
+        const origin = request.headers.get("origin");
+        if (origin !== null && trustedOrigins.includes(origin)) {
+          headers.set("access-control-allow-origin", origin);
+          headers.set("access-control-allow-credentials", "true");
+          headers.set("access-control-expose-headers", "Retry-After, Set-Better-Auth-Cookie");
+          headers.append("vary", "Origin");
+        }
+        return new Response(
+          JSON.stringify({ code: "RATE_LIMITED", message: "Too many requests. Try again later." }),
+          { status: 429, headers },
+        );
+      }),
+    });
+  }
+}

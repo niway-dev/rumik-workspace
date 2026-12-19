@@ -4,6 +4,7 @@ import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
 import { DESKTOP_AUTH_ROUTES, desktopAuthRoute } from "./lib/desktopRoutes";
 import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { OPS_ROUTES, opsRoute } from "./lib/opsRoutes";
+import { registerAuthRateLimits } from "./lib/authRateLimit";
 import { authComponent, createAuth } from "./auth";
 
 const http = httpRouter();
@@ -11,6 +12,14 @@ const http = httpRouter();
 // `cors: true` allows the auth config's `trustedOrigins` (the web app and the desktop origins) and
 // the `Better-Auth-Cookie` header the desktop's cross-domain client sends.
 authComponent.registerRoutes(http, createAuth, { cors: true });
+
+// The same Better Auth routes are reachable on `<deployment>.convex.site` without the web app's
+// edge in front, so the ones a script can abuse (sign-up, the two email senders, email sign-in)
+// take a per-address token first. Persisted in Convex, so every isolate sees the same count.
+// `createAuth` only reads its context once a request runs, as `registerRoutes` itself relies on.
+const staticTrustedOrigins = createAuth({} as Parameters<typeof createAuth>[0]).options
+  .trustedOrigins;
+registerAuthRateLimits(http, Array.isArray(staticTrustedOrigins) ? staticTrustedOrigins : []);
 
 // The agent API: `POST /agent/v1/<name>`, one entry per route in `AGENT_ROUTES`. No CORS, and no
 // platform auth: the bearer is an `rmk_` key, resolved by the internal handler.
