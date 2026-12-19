@@ -441,6 +441,7 @@ function DesktopShellBody() {
                 }
                 label={tSidebar("privateDrafts")}
                 onOpen={(teamId, event) => openPlace(teamLocation(teamId), event)}
+                onAuxOpen={(teamId, event) => openInNewTab(teamLocation(teamId), event)}
               />
               <RumikSidebarFooter
                 trailing={

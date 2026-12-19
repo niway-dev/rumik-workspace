@@ -32,10 +32,13 @@ export function DesktopPrivateDraftEntry({
   draft,
   label,
   onOpen,
+  onAuxOpen,
 }: {
   draft: DesktopDraft | null;
   label: string;
   onOpen: (teamId: string, event?: MouseEvent<HTMLElement>) => void;
+  /** A middle click (or any other auxiliary button): the shell opens the place in a new tab. */
+  onAuxOpen: (teamId: string, event: MouseEvent<HTMLElement>) => void;
 }) {
   if (draft === null) return null;
   return (
@@ -46,6 +49,7 @@ export function DesktopPrivateDraftEntry({
         count={draft.count}
         icon={<DraftGlyph />}
         onClick={(event) => onOpen(draft.teamId, event)}
+        onAuxClick={(event) => onAuxOpen(draft.teamId, event)}
       />
     </section>
   );
