@@ -107,6 +107,8 @@ export type BoardItem = {
   /** Done and total sub-issues (a sub-issue is done when its status is in the completed category). */
   subIssues: { done: number; total: number } | null;
   dueDate: string | null;
+  /** What the calendar reads to keep a moved due date after the start date. */
+  startDate: string | null;
   createdAt?: number;
   updatedAt?: number;
 };
@@ -162,6 +164,7 @@ type Fields = {
   assigneeMemberId: string | null;
   projectId?: string | null;
   dueDate?: string | null;
+  startDate?: string | null;
   createdAt?: number;
   updatedAt?: number;
 };
@@ -192,6 +195,7 @@ function toItem(
     assigneeMemberId: fields.assigneeMemberId,
     projectId: fields.projectId ?? null,
     dueDate: fields.dueDate ?? null,
+    startDate: fields.startDate ?? null,
     ...(fields.createdAt === undefined ? {} : { createdAt: fields.createdAt }),
     ...(fields.updatedAt === undefined ? {} : { updatedAt: fields.updatedAt }),
     project: null,
@@ -299,6 +303,9 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
           ? (patch.projectId as string | null)
           : (issue.projectId ?? null),
         dueDate: has("dueDate") ? (patch.dueDate as string | null) : (issue.dueDate ?? null),
+        startDate: has("startDate")
+          ? (patch.startDate as string | null)
+          : (issue.startDate ?? null),
         createdAt: issue.createdAt,
         updatedAt: issue.updatedAt,
       },

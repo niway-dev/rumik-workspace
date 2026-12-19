@@ -9,7 +9,7 @@ export type DesktopLocation =
   | {
       kind: "team-issues";
       teamId: string;
-      layout: "list" | "board";
+      layout: "list" | "board" | "calendar";
       peekIssueId: string | null;
       /**
        * The view the screen opens: a team-screen preset id or a saved view's id. Absent means All
@@ -127,7 +127,7 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (record.kind !== "team-issues") return null;
   const { teamId, layout, peekIssueId, view } = record;
   if (typeof teamId !== "string" || teamId === "") return null;
-  if (layout !== "list" && layout !== "board") return null;
+  if (layout !== "list" && layout !== "board" && layout !== "calendar") return null;
   if (peekIssueId !== null && typeof peekIssueId !== "string") return null;
   // A view that is not a non-empty string is dropped, not the tab: it opens All issues.
   return {

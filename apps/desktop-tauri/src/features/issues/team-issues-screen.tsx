@@ -31,6 +31,8 @@ import {
   useWarmScope,
   viewRows,
   boardMoveBlock,
+  calendarMoveBlock,
+  useIssueCalendar,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
@@ -41,6 +43,7 @@ import {
   DraftsToggle,
   FilterMenu,
   IssueBoard,
+  IssueCalendar,
   IssueList as SharedIssueList,
   IssueRow,
   IssuesScreenLayout,
@@ -108,7 +111,7 @@ type CardItem = Pick<
 /** A drafted edit that cannot be queued, with copy the member can read. */
 class DraftEditError extends Error {}
 
-type Layout = "list" | "board";
+type Layout = "list" | "board" | "calendar";
 
 /** The private-draft state every tab shares. */
 export type DraftState = {
@@ -125,6 +128,14 @@ const styles = stylex.create({
   hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
   search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
   scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
+  calendarHost: {
+    display: "flex",
+    flex: "1 1 0",
+    flexDirection: "column",
+    minHeight: 0,
+    minWidth: 0,
+    overflow: "auto",
+  },
   boardHost: {
     display: "flex",
     flex: "1 1 0",
@@ -209,7 +220,7 @@ export function TeamIssuesScreen({
   view: string | undefined;
   onLayoutChange(layout: Layout): void;
   /** Picking a pill changes the tab's view in place: no history entry and no engine write. */
-  onViewChange(view: string | undefined): void;
+  onViewChange(view: string | undefined, layout?: "calendar"): void;
   /** A plain click on a card or row: the peek of this tab changes, with no history entry. */
   onPeekChange(issueId: string | null): void;
   /** A search result: the tab already showing that issue is focused, else this tab opens it. */
@@ -381,7 +392,8 @@ export function TeamIssuesScreen({
     projects,
     view,
     // All issues is the absence of a view, so one place has one key.
-    onSelect: (id) => onViewChange(id === "all-issues" ? undefined : id),
+    layout,
+    onSelect: (id, nextLayout) => onViewChange(id === "all-issues" ? undefined : id, nextLayout),
   });
   const viewNames = useMemo(
     () => ({ statuses: teamStatuses, members: memberRows, projects }),
@@ -397,7 +409,8 @@ export function TeamIssuesScreen({
   );
   // A board is a column per status, so only a view that groups by status can draw one.
   const boardOffered = views.display.groupBy === "status";
-  const effectiveLayout: Layout = boardOffered ? layout : "list";
+  const effectiveLayout: Layout =
+    layout === "calendar" ? "calendar" : boardOffered ? layout : "list";
   const shownGroups = rows.status === "ready" ? rows.groups.filter((g) => g.items.length > 0) : [];
   const emptyText =
     views.selection.kind === "preset" &&
@@ -861,6 +874,35 @@ export function TeamIssuesScreen({
       })),
     [cards, teamStatuses, rows, leases, queuedIds],
   );
+  // The month calendar writes a due date (and the start date with it) as one `updateIssue` patch,
+  // on the board's path. It is refused in Draft mode and where the member cannot write.
+  const calendarItems = useMemo(
+    () =>
+      rows.status === "ready"
+        ? rows.groups.flatMap((group) =>
+            group.items.map((item) => ({ ...item, queued: queuedIds.has(item.id) })),
+          )
+        : [],
+    [rows, queuedIds],
+  );
+  const calendar = useIssueCalendar({
+    items: calendarItems,
+    today: views.evalState.ctx.today,
+    weekStartsOn: views.evalState.ctx.weekStartsOn,
+    write: async (item, patch) => {
+      setMoveError(null);
+      try {
+        const saved = await write({ id: item.id, unsynced: item.unsynced === true, teamId }, patch);
+        if (!saved) throw new Error("The move was not written.");
+        markQueued(item.id);
+      } catch (error) {
+        setMoveError(
+          error instanceof DraftEditError ? error.message : "Could not move the issue. Try again.",
+        );
+        throw error;
+      }
+    },
+  });
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
   // While a search is shown, the body is its results, not this list: J and K have nothing to step.
   const searching = found !== null || text.trim() !== "";
@@ -970,6 +1012,32 @@ export function TeamIssuesScreen({
       <p role="status" {...stylex.props(styles.message)}>
         Syncing your workspace
       </p>
+    );
+  } else if (effectiveLayout === "calendar") {
+    body = (
+      <div {...stylex.props(styles.calendarHost)}>
+        {moveError === null ? null : (
+          <p role="alert" {...stylex.props(styles.moveError)}>
+            {moveError}
+          </p>
+        )}
+        <IssueCalendar
+          {...calendar}
+          selectedId={peekId ?? undefined}
+          moveBlock={(item) => calendarMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
+          onOpen={(item, event) => {
+            if (item.draft) return;
+            if (event !== undefined && (event.metaKey || event.ctrlKey))
+              onOpenIssueInNewTab(item.id);
+            else open(item.id);
+          }}
+          onAuxClick={(item, event) => {
+            if (item.draft || event.button !== 1) return;
+            event.preventDefault();
+            onOpenIssueInNewTab(item.id);
+          }}
+        />
+      </div>
     );
   } else if (shownGroups.length === 0) {
     body = <p {...stylex.props(styles.message)}>{emptyText}</p>;

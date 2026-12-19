@@ -88,6 +88,15 @@ export { IssueList } from "./components/rumik/issue-list";
 export type { IssueListGroup, IssueListItem } from "./components/rumik/issue-list";
 export { IssueBoard } from "./components/rumik/issue-board/issue-board";
 export type { IssueBoardProps } from "./components/rumik/issue-board/issue-board";
+export {
+  IssueCalendar,
+  CALENDAR_DAY_LIMIT,
+} from "./components/rumik/issue-calendar/issue-calendar";
+export type {
+  CalendarCardItem,
+  CalendarDay,
+  IssueCalendarProps,
+} from "./components/rumik/issue-calendar/issue-calendar";
 export { patchOf } from "./components/rumik/issue-board/board-model";
 export type {
   BoardCardItem,

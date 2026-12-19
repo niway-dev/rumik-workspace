@@ -88,7 +88,13 @@ export type TeamViewsInput = {
   projects: { id: string; name: string }[];
   /** The view the screen was opened on: a preset id or a saved view's row id (a URL or a tab). */
   view: string | undefined;
-  onSelect(view: string): void;
+  /**
+   * `layout` is `"calendar"` when the chosen saved view was stored as a calendar: the screen then
+   * opens that layout. It is absent for every other view, which keeps the layout the member has.
+   */
+  onSelect(view: string, layout?: "calendar"): void;
+  /** The layout the screen shows now: a view saved from the calendar is stored as one. */
+  layout?: "board" | "list" | "calendar";
 };
 
 /** What the team screen needs from the views layer: the selection, its filters and the toolbar menus. */
@@ -118,6 +124,19 @@ const displayEqual = (a: ViewDisplay, b: ViewDisplay) =>
 
 const isEmptyDraft = (filters: ViewFiltersV1) => isTeamOnlyFilter(filters);
 
+/**
+ * The display a new view stores: the calendar when the screen shows it, and otherwise a list or a
+ * board (a board only when the view groups by status, as the schema requires) in place of one.
+ */
+export function displayToSave(display: ViewDisplay, layout: TeamViewsInput["layout"]): ViewDisplay {
+  if (layout === "calendar") return { ...display, layout: "calendar" };
+  if (display.layout !== "calendar") return display;
+  return {
+    ...display,
+    layout: layout === "board" && display.groupBy === "status" ? "board" : "list",
+  };
+}
+
 /** The filters, the display and the "made by a newer version" flag of whatever is selected. */
 function selectionContent(
   selection: ViewSelection,
@@ -138,7 +157,7 @@ function selectionContent(
 
 /** The saved-views layer of a team screen on the replica: switcher, filter menu, display and the selection. */
 export function useTeamViews(input: TeamViewsInput): TeamViewsState {
-  const { team, statuses, labels, members, projects, view, onSelect } = input;
+  const { team, statuses, labels, members, projects, view, onSelect, layout } = input;
   const { views, ready: viewsReady } = useViews(team.teamId);
   const actions = useViewActions();
   const evalState = useViewEvalContext(team.teamId, statuses);
@@ -163,7 +182,9 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   // Moving to any view, or back to this one later, starts from the stored content, never from old edits.
   const select = (id: string) => {
     setEdits(null);
-    onSelect(id);
+    const stored = views.find((row) => row.id === id)?.display?.layout;
+    if (stored === "calendar") onSelect(id, "calendar");
+    else onSelect(id);
   };
 
   const differs =
@@ -195,11 +216,19 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     canSave,
     onSelect: select,
     onAdd: async () => {
-      const id = await actions.createView({ name: "Untitled view", filters, display });
+      const id = await actions.createView({
+        name: "Untitled view",
+        filters,
+        display: displayToSave(display, layout),
+      });
       select(id);
     },
     onSave: async (name) => {
-      const id = await actions.createView({ name, filters, display });
+      const id = await actions.createView({
+        name,
+        filters,
+        display: displayToSave(display, layout),
+      });
       select(id);
     },
     onRename: (id, name) => actions.renameView(id, name),

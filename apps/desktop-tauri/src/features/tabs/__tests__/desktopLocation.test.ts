@@ -227,3 +227,24 @@ describe("workspace and team overview locations", () => {
     expect(parseLocation({ kind: "team", teamId: 4 })).toBeNull();
   });
 });
+
+describe("calendar layout", () => {
+  const calendar: DesktopLocation = {
+    kind: "team-issues",
+    teamId: "t1",
+    layout: "calendar",
+    peekIssueId: null,
+  };
+
+  it("survives a round trip through the parser", () => {
+    expect(parseLocation(JSON.parse(JSON.stringify(calendar)))).toEqual(calendar);
+  });
+
+  it("still keys the team by the team alone", () => {
+    expect(dedupKey(calendar)).toBe("team:t1");
+  });
+
+  it("rejects an unknown layout", () => {
+    expect(parseLocation({ ...calendar, layout: "timeline" })).toBeNull();
+  });
+});

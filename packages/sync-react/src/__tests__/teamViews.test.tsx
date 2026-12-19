@@ -44,6 +44,7 @@ const item = (id: string, over: Partial<BoardItem> = {}): BoardItem => ({
   assigneeMemberId: null,
   projectId: null,
   dueDate: null,
+  startDate: null,
   ...over,
 });
 
