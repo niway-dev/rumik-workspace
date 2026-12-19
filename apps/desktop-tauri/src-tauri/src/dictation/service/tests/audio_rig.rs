@@ -34,6 +34,8 @@ fn header_writes() -> usize {
     count.load(Ordering::SeqCst)
 }
 
+type DirHook = Arc<dyn Fn(&Path) + Send + Sync>;
+
 /// The real file system with a folder that cannot be created, a disk that fails after the
 /// headers, or a disk that stalls after them until a gate opens.
 #[derive(Default, Clone)]
@@ -41,6 +43,10 @@ pub(super) struct FlakyFs {
     pub(super) fail_create_dir: bool,
     pub(super) fail_after_headers: bool,
     pub(super) stall_after_headers: Option<Arc<Gate>>,
+    /// A folder whose path contains this text cannot be created.
+    pub(super) fail_create_dir_containing: Option<&'static str>,
+    /// Called with every folder the recorder is about to create.
+    pub(super) on_create_dir: Option<DirHook>,
 }
 
 struct FlakySink {
@@ -78,6 +84,15 @@ impl AudioSink for FlakySink {
 
 impl AudioFileSystem for FlakyFs {
     fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
+        if let Some(hook) = &self.on_create_dir {
+            hook(dir);
+        }
+        if self
+            .fail_create_dir_containing
+            .is_some_and(|part| dir.to_string_lossy().contains(part))
+        {
+            return Err(io::Error::other("injected permission failure"));
+        }
         if self.fail_create_dir {
             return Err(io::Error::other("injected permission failure"));
         }

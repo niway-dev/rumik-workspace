@@ -313,7 +313,7 @@ fn an_old_session_never_touches_the_status_or_rows_of_a_newer_one() {
     // Late reports of the first session, whenever they arrive, change nothing.
     a.service
         .shared
-        .recorder_failed(old_generation, "old-session", "late failure");
+        .recorder_failed(old_generation, "old-session", "late failure", None);
     wait_for("the old part to be finished", || {
         a.catalog.finished.lock().unwrap().contains(&old_id)
     });

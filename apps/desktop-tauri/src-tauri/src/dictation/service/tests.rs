@@ -218,6 +218,7 @@ impl Drop for Rig {
 
 mod audio;
 mod audio_rig;
+mod retarget;
 
 #[test]
 fn start_is_refused_while_dictation_is_off_by_default() {

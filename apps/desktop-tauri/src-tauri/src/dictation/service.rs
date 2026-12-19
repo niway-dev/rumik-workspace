@@ -34,13 +34,14 @@ use super::capture::{CaptureBackend, CaptureHandle};
 use super::events::{DictationEvents, DictationPhase, DictationStateChanged, Transcriber};
 use super::segmenter::SegmenterConfig;
 use super::settings::{DictationSettings, DictationSettingsPatch, DictationSettingsStore};
-use super::worker::{Worker, WorkerAudio, WorkerInput};
+use super::worker::{lock_slot, AudioSlot, Worker, WorkerAudio, WorkerInput};
 use super::DictationError;
 
 const MSG_OFF: &str = "Dictation is off. Turn it on in Settings.";
 const MSG_NO_MODEL: &str = "Install the speech model in Settings first.";
 const MSG_OTHER_NOTE: &str = "Dictation is already running in another note.";
 const MSG_FINISHING: &str = "Dictation is finishing the last phrase. Try again in a moment.";
+const MSG_NOT_LISTENING: &str = "Dictation is not listening, so it cannot move to another note.";
 const MSG_BAD_IDS: &str = "Dictation could not start for this note.";
 
 /// Tuning of the pipeline; tests shrink it.
@@ -80,7 +81,9 @@ pub(super) struct Session {
     /// The profile the session records for, as the webview named it.
     pub profile_key: String,
     /// The part being saved, when `saveAudio` was on and its recorder started.
-    recording: Option<Arc<RecordingCell>>,
+    pub recording: Option<Arc<RecordingCell>>,
+    /// What the worker pushes audio into; a retarget swaps its content.
+    audio: Arc<AudioSlot>,
     handle: Option<Box<dyn CaptureHandle>>,
     worker: Option<JoinHandle<()>>,
     finish: Arc<AtomicBool>,
@@ -104,6 +107,8 @@ pub(super) struct Shared {
     /// What saving audio needs; `None` when the app did not wire it.
     pub audio: Option<AudioSaving>,
     live_workers: Arc<AtomicUsize>,
+    /// One retarget at a time: each starts a recorder outside the state lock.
+    retarget_serial: Mutex<()>,
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -266,6 +271,7 @@ impl DictationService {
                 backend,
                 audio,
                 live_workers: Arc::new(AtomicUsize::new(0)),
+                retarget_serial: Mutex::new(()),
             }),
         }
     }
@@ -352,6 +358,7 @@ impl DictationService {
                 note_id: note_id.to_string(),
                 profile_key: profile_key.to_string(),
                 recording: None,
+                audio: Arc::new(Mutex::new(None)),
                 handle: None,
                 worker: None,
                 finish: Arc::clone(&finish),
@@ -440,21 +447,20 @@ impl DictationService {
             return Err(message);
         }
         let device = handle.device_name();
-        let audio = started.as_ref().map(|s| WorkerAudio {
+        let audio = Arc::new(Mutex::new(started.as_ref().map(|s| WorkerAudio {
             pusher: s.pusher.clone(),
             cell: Arc::clone(&s.cell),
-        });
+        })));
         let worker = Worker::new(
             Arc::clone(shared),
             generation,
             session_id.clone(),
-            note_id.to_string(),
             settings.model_id,
             WorkerInput {
                 rx,
                 finish,
                 overflowed,
-                audio,
+                audio: Arc::clone(&audio),
             },
         );
         let guard = WorkerGuard::new(&shared.live_workers);
@@ -479,6 +485,7 @@ impl DictationService {
             session.handle = Some(handle);
             session.worker = Some(join);
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
+            session.audio = audio;
         }
         // `saving_audio` is true only now that the recorder runs.
         let status = DictationStateChanged {
@@ -492,6 +499,92 @@ impl DictationService {
         shared.publish_locked(&mut inner, status);
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
+        }
+        Ok(())
+    }
+
+    /// Moves the running session to `note_id` (a continuation note the webview just created)
+    /// without closing the microphone: phrases delivered from now on, including ones already
+    /// queued or being decoded, carry the new note and keep counting `seq`. When the session
+    /// saves audio, the current part is finished and a new one starts in the new note's folder;
+    /// frames that arrive in between go to the new part. Blocks while the files are closed and
+    /// opened, so callers run it off the UI thread.
+    pub fn retarget(&self, note_id: &str) -> Result<(), String> {
+        let shared = &self.shared;
+        if !valid_note_id(note_id) {
+            return Err(MSG_BAD_IDS.to_string());
+        }
+        let _serial = lock(&shared.retarget_serial);
+        let (generation, session_id, profile_key, saving) = {
+            let inner = lock(&shared.inner);
+            let Some(session) = inner.session.as_ref() else {
+                return Err(MSG_NOT_LISTENING.to_string());
+            };
+            if inner.status.phase != DictationPhase::Listening {
+                return Err(MSG_NOT_LISTENING.to_string());
+            }
+            if session.note_id == note_id {
+                return Ok(());
+            }
+            (
+                inner.generation,
+                session.session_id.clone(),
+                session.profile_key.clone(),
+                inner.status.saving_audio,
+            )
+        };
+
+        // The new part is created before the old one ends, outside the lock: the worker keeps
+        // feeding the old part until the swap below, and the new one from then on.
+        let next = saving.then(|| {
+            let settings = shared.settings.get();
+            shared.begin_audio(generation, &session_id, &settings, note_id, &profile_key)
+        });
+        let (started, audio_error) = match next {
+            Some(Ok(started)) => (Some(started), None),
+            Some(Err(message)) => (None, Some(message)),
+            None => (None, None),
+        };
+
+        let mut inner = lock(&shared.inner);
+        let current =
+            inner.generation == generation && inner.status.phase == DictationPhase::Listening;
+        let slot = inner
+            .session
+            .as_ref()
+            .filter(|_| current)
+            .map(|s| Arc::clone(&s.audio));
+        let Some(slot) = slot else {
+            // Cancelled, stopped or failed while the new part was opening: nothing moves.
+            drop(inner);
+            if let Some(started) = started {
+                shared.finish_recording(generation, &started.cell);
+            }
+            return Err(MSG_NOT_LISTENING.to_string());
+        };
+        let new_cell = started.as_ref().map(|s| Arc::clone(&s.cell));
+        let old_cell = {
+            let Some(session) = inner.session.as_mut() else {
+                return Err(MSG_NOT_LISTENING.to_string());
+            };
+            session.note_id = note_id.to_string();
+            std::mem::replace(&mut session.recording, new_cell)
+        };
+        // From this swap on, the worker's frames go to the new part.
+        *lock_slot(&slot) = started.map(|s| WorkerAudio {
+            pusher: s.pusher,
+            cell: s.cell,
+        });
+        let mut status = inner.status.clone();
+        status.note_id = Some(note_id.to_string());
+        status.saving_audio = lock_slot(&slot).is_some();
+        shared.publish_locked(&mut inner, status);
+        if let Some(message) = audio_error {
+            shared.notice_locked(&inner, generation, &session_id, "audio", &message);
+        }
+        drop(inner);
+        if let Some(cell) = old_cell {
+            shared.finish_part(generation, &cell, false);
         }
         Ok(())
     }

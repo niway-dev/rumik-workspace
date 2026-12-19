@@ -83,6 +83,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::dictation_set_settings,
             dictation::dictation_status,
             dictation::dictation_start,
+            dictation::dictation_retarget,
             dictation::dictation_stop,
             dictation::dictation_cancel,
             note_audio::note_audio_list,

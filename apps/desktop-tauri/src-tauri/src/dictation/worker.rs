@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::audio::recorder::RecorderPusher;
@@ -31,6 +31,10 @@ pub(super) struct WorkerAudio {
     pub cell: Arc<RecordingCell>,
 }
 
+/// The part being written, shared with the service: a retarget swaps it for a part in another
+/// note's folder while the worker keeps feeding it, so no frame falls between the two parts.
+pub(super) type AudioSlot = Mutex<Option<WorkerAudio>>;
+
 /// The channel and flags the capture side shares with the worker.
 pub(super) struct WorkerInput {
     pub rx: Receiver<Vec<f32>>,
@@ -38,15 +42,18 @@ pub(super) struct WorkerInput {
     pub finish: Arc<AtomicBool>,
     /// Set by the capture sink when the channel was full and a chunk was dropped.
     pub overflowed: Arc<AtomicBool>,
-    /// `None` unless `saveAudio` was on and its recorder started.
-    pub audio: Option<WorkerAudio>,
+    /// Empty unless `saveAudio` was on and its recorder started.
+    pub audio: Arc<AudioSlot>,
+}
+
+pub(super) fn lock_slot(slot: &AudioSlot) -> std::sync::MutexGuard<'_, Option<WorkerAudio>> {
+    slot.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub(super) struct Worker {
     shared: Arc<Shared>,
     generation: u64,
     session_id: String,
-    note_id: String,
     model_id: String,
     input: WorkerInput,
     segmenter: Segmenter,
@@ -64,7 +71,6 @@ impl Worker {
         shared: Arc<Shared>,
         generation: u64,
         session_id: String,
-        note_id: String,
         model_id: String,
         input: WorkerInput,
     ) -> Self {
@@ -73,7 +79,6 @@ impl Worker {
             shared,
             generation,
             session_id,
-            note_id,
             model_id,
             input,
             segmenter,
@@ -118,8 +123,11 @@ impl Worker {
                 }
                 // Every frame of the session was pushed by now: the part ends here, and the
                 // status stops saying audio is saved while the last phrases are still decoded.
-                if let Some(audio) = &self.input.audio {
-                    self.shared.finish_recording(self.generation, &audio.cell);
+                let cell = lock_slot(&self.input.audio)
+                    .as_ref()
+                    .map(|audio| Arc::clone(&audio.cell));
+                if let Some(cell) = cell {
+                    self.shared.finish_recording(self.generation, &cell);
                 }
             }
             match self.queue.pop_front() {
@@ -180,7 +188,7 @@ impl Worker {
     }
 
     fn feed(&mut self, chunk: &[f32]) {
-        if let Some(audio) = &self.input.audio {
+        if let Some(audio) = lock_slot(&self.input.audio).as_ref() {
             // Never blocks: a slow disk becomes a gap in the file, not a wait here.
             audio.pusher.push(chunk);
         }
@@ -226,15 +234,20 @@ impl Worker {
         }
     }
 
-    /// Publishes a phrase unless the session was cancelled meanwhile.
+    /// Publishes a phrase unless the session was cancelled meanwhile. The note is read here, under
+    /// the state lock, so a phrase delivered after a retarget goes to the new note, whenever it
+    /// was spoken or queued.
     fn deliver(&mut self, text: String) {
         let inner = lock(&self.shared.inner);
         if inner.generation != self.generation {
             return;
         }
+        let Some(session) = inner.session.as_ref() else {
+            return;
+        };
         self.shared.events.segment(&SttTranscriptSegment {
             session_id: self.session_id.clone(),
-            note_id: self.note_id.clone(),
+            note_id: session.note_id.clone(),
             seq: self.seq as f64,
             text,
         });

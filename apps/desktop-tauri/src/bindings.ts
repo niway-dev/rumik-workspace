@@ -143,6 +143,12 @@ export const commands = {
 	dictationStatus: () => __TAURI_INVOKE<DictationStateChanged>("dictation_status"),
 	/**  Opens the microphone for a note and returns once it records (or why it does not). */
 	dictationStart: (noteId: string, profileKey: string) => __TAURI_INVOKE<null>("dictation_start", { noteId, profileKey }),
+	/**
+	 *  Moves the running session to another note (a continuation note) without closing the
+	 *  microphone. Finishing and opening the saved audio parts touches the disk, so it runs on the
+	 *  blocking pool.
+	 */
+	dictationRetarget: (noteId: string) => __TAURI_INVOKE<null>("dictation_retarget", { noteId }),
 	/**  Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`. */
 	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
 	/**  Discards the session and anything not yet delivered. */

@@ -95,6 +95,11 @@ impl RecordingCell {
         self.slot.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
+    /// Whether `flag` is the failure flag of this recording's hooks.
+    pub fn has_failure_flag(&self, flag: &Arc<AtomicBool>) -> bool {
+        Arc::ptr_eq(&self.failed, flag)
+    }
+
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::SeqCst)
     }

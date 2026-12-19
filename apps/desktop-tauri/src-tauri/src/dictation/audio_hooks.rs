@@ -60,6 +60,7 @@ impl Shared {
         let gap_session = session_id.to_string();
         let failure_session = session_id.to_string();
         let failure_flag = Arc::clone(&failed);
+        let own_flag = Arc::clone(&failed);
         let hooks = Hooks {
             on_gap: Arc::new(move |_start_ms, _duration_ms| {
                 if !limit.allow(Instant::now()) {
@@ -78,7 +79,7 @@ impl Shared {
             on_failure: Arc::new(move |why| {
                 failure_flag.store(true, Ordering::SeqCst);
                 if let Some(shared) = weak.upgrade() {
-                    shared.recorder_failed(generation, &failure_session, &why);
+                    shared.recorder_failed(generation, &failure_session, &why, Some(&own_flag));
                 }
             }),
             failed,
@@ -113,13 +114,27 @@ impl Shared {
     }
 
     /// The encoder could not write any more: the status stops claiming that audio is saved and
-    /// transcription goes on.
-    pub(super) fn recorder_failed(&self, generation: u64, session_id: &str, why: &str) {
+    /// transcription goes on. A part that was already replaced by a retarget only raises the
+    /// notice: the part being written now still saves.
+    pub(super) fn recorder_failed(
+        &self,
+        generation: u64,
+        session_id: &str,
+        why: &str,
+        part: Option<&Arc<AtomicBool>>,
+    ) {
         let mut inner = lock(&self.inner);
         if inner.generation != generation {
             return;
         }
-        if inner.status.saving_audio {
+        let replaced = match (
+            part,
+            inner.session.as_ref().and_then(|s| s.recording.as_ref()),
+        ) {
+            (Some(flag), Some(current)) => !current.has_failure_flag(flag),
+            _ => false,
+        };
+        if inner.status.saving_audio && !replaced {
             let mut status = inner.status.clone();
             status.saving_audio = false;
             self.publish_locked(&mut inner, status);
@@ -139,6 +154,12 @@ impl Shared {
     /// Runs outside the state lock because closing the file waits for the encoder. When the
     /// session is still current, the status goes back to `saving_audio = false`.
     pub(super) fn finish_recording(&self, generation: u64, cell: &RecordingCell) {
+        self.finish_part(generation, cell, true);
+    }
+
+    /// [`Self::finish_recording`] for a part a retarget replaced: the session goes on saving into
+    /// the next part, so the status keeps `saving_audio` (`clear_saving` false).
+    pub(super) fn finish_part(&self, generation: u64, cell: &RecordingCell, clear_saving: bool) {
         let Some(recording) = cell.take() else {
             return;
         };
@@ -147,7 +168,7 @@ impl Shared {
         if inner.generation != generation {
             return;
         }
-        if inner.status.saving_audio {
+        if clear_saving && inner.status.saving_audio {
             let mut status = inner.status.clone();
             status.saving_audio = false;
             self.publish_locked(&mut inner, status);

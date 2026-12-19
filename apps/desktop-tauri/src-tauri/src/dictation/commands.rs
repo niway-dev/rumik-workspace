@@ -1,4 +1,4 @@
-//! The Tauri commands of native dictation: settings, status and three verbs.
+//! The Tauri commands of native dictation: settings, status and four verbs.
 //!
 //! What they refuse, and why:
 //!
@@ -84,6 +84,21 @@ pub async fn dictation_start(
 ) -> Result<(), String> {
     let service = Arc::clone(&service);
     tauri::async_runtime::spawn_blocking(move || service.start(&note_id, &profile_key))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Moves the running session to another note (a continuation note) without closing the
+/// microphone. Finishing and opening the saved audio parts touches the disk, so it runs on the
+/// blocking pool.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_retarget(
+    service: State<'_, Arc<DictationService>>,
+    note_id: String,
+) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.retarget(&note_id))
         .await
         .map_err(|error| error.to_string())?
 }
