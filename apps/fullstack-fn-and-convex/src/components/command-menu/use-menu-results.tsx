@@ -17,9 +17,11 @@ export const MENU_GROUP_LIMIT = 6;
 export function useMenuResults(query: string): MenuResultGroup[] {
   const { slug } = useParams({ from: "/_authenticated/w/$slug" });
   const navigate = useNavigate();
-  // Opening an issue keeps the layout the member is on (a list stays a list).
-  const { layout: current } = useSearch({ strict: false }) as { layout?: "board" | "list" };
-  const layout = current === "list" ? "list" : "board";
+  // Opening an issue keeps the layout the member is on (a list stays a list, a calendar a calendar).
+  const { layout: current } = useSearch({ strict: false }) as {
+    layout?: "board" | "list" | "calendar";
+  };
+  const layout = current === "list" || current === "calendar" ? current : "board";
   const issues = useIssueSearch(query);
   const docs = useDocSearch(query);
 

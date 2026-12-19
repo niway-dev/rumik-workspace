@@ -357,8 +357,8 @@ client from relations it holds, so a relation never tells a reader about an issu
 per-team default views are fields of `memberPrefs`, not tables of their own. A view stores filters,
 never row ids, and is evaluated against the client's store. The built-in views (`All issues`,
 `Active`, `Needs attention`, `Agent leases`, `My active work`, Today and This week) are presets in
-code; their exact filters, and who may edit or move a view, are in the
-[views](../features/views.md). Changing a view's visibility from `Private` to
+code; their exact filters live in `@rumik/domain/views` (the presets), and who may edit or move a
+view is recorded in [views](../features/views.md). Changing a view's visibility from `Private` to
 `Dev team` is a scope change and uses the exit and enter events; a view shared to a team must filter
 only that team. A missing default view falls back to the preset.
 

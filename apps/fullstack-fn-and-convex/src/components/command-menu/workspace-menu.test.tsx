@@ -12,11 +12,12 @@ import {
 } from "../issues/__tests__/replicaFixtures";
 
 const navigate = vi.fn();
+const search = vi.hoisted(() => ({ layout: "list" }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useLocation: () => ({ pathname: "/w/niway/team/CORE/issues" }),
   useParams: () => ({ slug: "niway" }),
-  useSearch: () => ({ layout: "list" }),
+  useSearch: () => search,
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: undefined, error: null, isFetching: false }),
@@ -24,7 +25,10 @@ vi.mock("@tanstack/react-query", () => ({
 
 import { WorkspaceCommandMenu } from "./workspace-commands";
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  search.layout = "list";
+});
 
 async function warmStore() {
   const store = new MemoryLocalStore();
@@ -70,6 +74,19 @@ describe("the workspace command menu", () => {
       search: { layout: "list", peek: "NIW-1" },
     });
     await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+  });
+
+  it("keeps the calendar layout when it opens an issue from the calendar", async () => {
+    search.layout = "calendar";
+    const user = await openMenu();
+    await user.keyboard("sync");
+    await screen.findByRole("option", { name: /Sync engine retries/ });
+    await user.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug: "niway", teamKey: "CORE" },
+      search: { layout: "calendar", peek: "NIW-1" },
+    });
   });
 
   it("opens a doc result in the docs screen on Enter after an arrow", async () => {
