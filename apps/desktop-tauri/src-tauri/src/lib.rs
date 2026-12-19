@@ -11,12 +11,15 @@ mod oauth_loopback;
 mod replica;
 mod settings;
 mod shortcuts;
+mod stt;
 mod tray;
 #[cfg(not(debug_assertions))]
 mod updater;
 mod window;
 
-use tauri::{Manager, WindowEvent};
+use std::sync::Arc;
+
+use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 /// Composition root. Everything the app depends on is constructed here — the
@@ -98,6 +101,22 @@ pub fn run() {
                 Box::new(hotkeys),
             ));
 
+            // Local speech-to-text. Building the service reads the catalog file and nothing else:
+            // no download and no process until the user installs and starts a model. The idle
+            // monitor and the reap of a sidecar a crashed run left behind run on their own threads.
+            let stt = Arc::new(stt::service::SttService::system(
+                stt::SttPaths::new(app.path().app_data_dir()?),
+                &config_dir.join("stt-catalog.json"),
+            ));
+            app.manage(Arc::clone(&stt));
+            stt::service::SttService::spawn_idle_monitor(Arc::clone(&stt));
+            if let Err(error) = std::thread::Builder::new()
+                .name("stt-reap-orphans".into())
+                .spawn(move || stt.reap_orphans())
+            {
+                eprintln!("could not start the speech-to-text orphan reap: {error}");
+            }
+
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
             #[cfg(target_os = "macos")]
@@ -121,13 +140,21 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the tauri application");
 
-    app.run(|_app, _event| {
-        // macOS: clicking the Dock icon brings the hidden window back. The path is
-        // fully qualified because `RunEvent::Reopen` only exists on macOS: an
-        // unconditional `use` is an unused import — a clippy error — everywhere else.
+    app.run(|app, event| {
+        // `Exit` is the last event, after every window is gone and on every way out (the tray's
+        // Quit, the OS shutting down, `app.exit`); `ExitRequested` can still be vetoed, so it is
+        // not the place to kill the sidecar. A crash skips both: the sidecar's own guards and the
+        // next start's orphan reap cover that.
+        if let RunEvent::Exit = event {
+            if let Some(stt) = app.try_state::<Arc<stt::service::SttService>>() {
+                stt.shutdown();
+            }
+        }
+        // macOS: clicking the Dock icon brings the hidden window back. `RunEvent::Reopen` only
+        // exists on macOS, so the match stays behind the cfg.
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = _event {
-            tray::show_main_window(_app);
+        if let RunEvent::Reopen { .. } = event {
+            tray::show_main_window(app);
         }
     });
 }

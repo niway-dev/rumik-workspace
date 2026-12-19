@@ -1,7 +1,7 @@
 ---
 title: Desktop app (Tauri)
 description: Local-first Tauri 2 desktop client that runs the shared use cases in the webview over a Rust SQLite core
-lastVerified: 2026-12-17
+lastVerified: 2026-12-19
 paths:
   - apps/desktop-tauri
   - apps/desktop-tauri/src-tauri/src/bindings.rs
@@ -12,6 +12,7 @@ paths:
   - apps/desktop-tauri/src-tauri/src/replica
   - apps/desktop-tauri/src-tauri/src/mirror.rs
   - apps/desktop-tauri/src-tauri/src/mirror
+  - apps/desktop-tauri/src-tauri/src/stt
   - apps/desktop-tauri/src/features/mirror
   - apps/desktop-tauri/src/features/directory
   - apps/desktop-tauri/src/infrastructure/tauri-local-store.ts
@@ -104,6 +105,17 @@ The peek (`issue-peek.tsx`) edits title (Enter or blur saves, the first Esc reve
 
 The sidebar's workspace name opens the Workspace page and each team's `Overview` row opens that team's overview, as two tab kinds (`{ kind: "workspace" }`, `{ kind: "team", teamId }`); both are shared `@rumik/web-ui` pages fed by the replica (see [workspace-and-teams](workspace-and-teams.md)). The overview's `dedupKey` is `overview:<teamId>`, so it is a different place from the team's issues (`team:<teamId>`). Agents, the viewer's join requests and the docs a team lends out are live queries over the sync provider's client (`useLiveQuery`, `watchQuery`); the writes (join, leave, request, description, members) are live mutations through `useAction`, which refuses offline with "This needs a connection." and shows a refusal in an alert above the page. Settings ends with the shared Members screen (invite, role, suspend, restore, remove); an invitation link is `<server web URL>/invite/<token>`. A team's own settings stay on the web: Settings on an overview opens it in the browser. A team's Sprints row opens a third tab kind, `{ kind: "sprints", teamId }` (`dedupKey` `sprints:<teamId>`, title `<team> · Sprints`), which renders the shared sprints panel over the replica and writes through live mutations (see [sprints](sprints.md)).
 
+## Local speech recognition (Layer 3)
+
+`src-tauri/src/stt/` runs speech-to-text in a child process, never in the app: `sherpa-onnx-offline-websocket-server` loaded with `parakeet-tdt-0.6b-v3-int8`. This layer ships the engine and its commands; dictation (microphone capture and writing into a note) is Layer 4, and no screen calls the commands yet.
+
+- **Nothing is downloaded or started until a command asks:** `stt_install(modelId)` downloads the runtime archive (24 MB on Linux) and the four model files (about 670 MB); `stt_start(modelId)` starts the sidecar; `stt_status` reads state and `stt_cancel_install` / `stt_stop` undo them. No command takes or returns audio. The only thing that runs at launch is a reaper for a sidecar a crashed run left behind.
+- **The runtime is compiled in:** `manifest.rs` holds the four release archives (macOS arm64 and x64, Linux x64, Windows x64) with their SHA-256. The model catalog (`stt-catalog.json`) names weights only: a user file at `<config>/stt-catalog.json` can add `.onnx`, `.txt` and `.json` files by Hugging Face repository, a 40-hex revision and a SHA-256, bound to a compiled adapter; it cannot carry a URL, a path, a binary or a mutable revision.
+- **Downloads are staged:** `<name>.partial` beside the final folder, `Range` resume, a streaming SHA-256 that re-hashes the resumed prefix, a disk-space check before the first byte, `fsync` of every file and directory, then one rename. A corrupt file is deleted and never promoted; a failed step leaves the installed folder as it was. The runtime archive is extracted through a jail that rejects `..`, absolute and drive paths, links, devices, entries outside the single top-level folder, and bombs (512 MiB, 10,000 entries).
+- **The sidecar is reachable only on `127.0.0.1`,** on an OS-assigned port. `Ready` means a real decode of 100 ms of digital silence returned valid JSON, and `status()` turns a dead child into `failed` instead of staying `ready`. Ten idle minutes stop it; the next decode starts it again.
+- **Orphans:** on Unix the child leads its own process group (`kill(-pid)`), on Linux it also gets `PDEATHSIG`, on Windows it is assigned to a Job Object with kill-on-close. `stt-pid.json` (`pid`, `startedAtTicks`, `binaryPath`) lets the next launch reap a leftover only when pid, start time and executable all match.
+- **The confidence gate:** the reply's `ys_log_probs` mean below `-0.3` drops the segment and logs `{ reason, meanLogProb, textLen }` (never the text). Missing or non-finite values mean no opinion. `stt_real_sidecar` (ignored, needs a real runtime, model and wav) fails loudly when the field is absent.
+
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
@@ -172,6 +184,10 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **The desktop board is the shared `IssueBoard`, writing through its own `write()`:** a move calls the screen's `write` with `patchOf(move)`, so it queues in the outbox offline and stages an `update` op in Draft mode exactly like a peek edit; a refusal shows above the board. The board's horizontal scroll still belongs to the tab (`initialScrollLeft`, `onScrollLeft`). _Rejected:_ a desktop-only board (two implementations of the same drag rules). _Reopen when:_ the desktop needs a gesture the web does not.
 - **The OS file drop is handled in Rust (`markdown_drop.rs`):** the main window's `DragDrop` event is read there and only `.md` text reaches the webview as the `markdown-drop` event, while the import dialog has armed it; see the docs bank decisions. _Rejected:_ a command that takes a path from the webview. _Reopen when:_ another screen needs dropped files.
 - **Team settings stay on the web; Members lives in the Settings tab:** the desktop needs the roster, invitations and role changes (the shared Members screen) but a team's members, join requests and labels are rare admin work that the web already has, so Settings on a team's overview opens it in the browser, as Agents and Preferences do. _Rejected:_ porting team settings to the desktop in this layer. _Reopen when:_ leads ask to manage their team without leaving the app.
+- **The STT runtime is compiled in and models are weight-only:** the sidecar is an executable, so its URL and SHA-256 live in the binary (`stt/manifest.rs`) and no file or catalog entry can name one; a user catalog may only register passive weights (`.onnx`, `.txt`, `.json`) with a pinned revision and hash, bound to an adapter compiled into the app. _Rejected:_ user-supplied binaries; the in-process `ort` crate (a model crash would take the app down, and the C++ build cost lands on every contributor). _Reopen when:_ Tauri mobile needs in-process ONNX.
+- **A sidecar the app cannot reap does not run:** every platform has a mechanism that kills the whole tree when Rumik dies (process group plus `PDEATHSIG`, Job Object) and `stt-pid.json` reaps the rest at the next launch, matching pid, start time and executable so a recycled pid is never killed. On Windows a failed job assignment kills the child and fails the start. _Rejected:_ killing by pid alone; trusting a graceful quit. _Reopen when:_ a platform offers no usable identity for a process.
+- **Readiness is a real decode, and the gate has a live test:** a connection or a log line is not `Ready`; the 100 ms silence probe must come back as valid JSON. The `ys_log_probs` gate is only real if the pinned sidecar returns the field, so `stt_real_sidecar` fails when it is absent (run on Linux x64 against sherpa-onnx 1.13.8 and Parakeet v3, 2026-12-19). _Rejected:_ a mocked field. _Reopen when:_ the pinned sidecar version changes.
+- **STT is Rust-only IPC:** the webview holds no `shell`, `fs`, `http`, process or `stt` permission (a test reads `capabilities/default.json`), and audio will go from the Rust capture straight to the service. _Rejected:_ sending samples through a command. _Reopen when:_ a web renderer must capture audio.
 
 ## Gotchas
 

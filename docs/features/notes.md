@@ -70,6 +70,16 @@ The web app has the data layer but no Notes screen.
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
   a new note until the dictation layer lands.
 
+## Local speech recognition (engine only)
+
+Layer 3 adds the on-device engine that dictation will use: a compiled-in `sherpa-onnx` runtime, a weight-only
+model catalog (Parakeet v3 first), a hash-verified staged downloader and a loopback sidecar with a readiness
+probe and a `ys_log_probs` confidence gate. Nothing downloads or starts until a command asks, no screen calls
+it yet, and no audio crosses IPC. Notes do not depend on it: the editor, offline drafts and the shortcuts work
+with the engine absent. The mechanism, its limits and the decisions are in
+[desktop-tauri](desktop-tauri.md#local-speech-recognition-layer-3); microphone capture, rollover into a
+continuation note and `rumik-audio:` land in Layer 4.
+
 ## Contracts
 
 - **Member-only.** Both tables use a `rule` policy: the actor is a member and the row's scope is that

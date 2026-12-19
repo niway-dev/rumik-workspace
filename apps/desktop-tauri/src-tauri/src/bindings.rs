@@ -13,6 +13,7 @@ use crate::oauth_loopback;
 use crate::replica::commands as replica;
 use crate::settings;
 use crate::shortcuts;
+use crate::stt::commands as stt;
 use crate::window;
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -70,6 +71,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             shortcuts::shortcuts_get,
             shortcuts::shortcuts_set,
             shortcuts::shortcuts_reset,
+            stt::stt_status,
+            stt::stt_install,
+            stt::stt_cancel_install,
+            stt::stt_start,
+            stt::stt_stop,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,

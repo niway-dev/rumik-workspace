@@ -1,0 +1,856 @@
+use std::sync::mpsc;
+
+use serde_json::json;
+
+use super::*;
+use crate::stt::process::{read_record, PidRecord};
+use crate::stt::test_support::{
+    wait_for, FakeProc, Harness, Options, Step, FIRST_PID, MODEL_ID, READY_REPLY, START_TICKS,
+    WHISPER_ID,
+};
+
+fn speech(text: &str, log_probs: Option<&[f64]>) -> String {
+    let mut reply = json!({
+        "lang": "en",
+        "text": text,
+        "tokens": ["a", "b"],
+        "timestamps": [0.0, 0.5],
+    });
+    if let Some(probs) = log_probs {
+        reply["ys_log_probs"] = json!(probs);
+    }
+    reply.to_string()
+}
+
+fn engine_of(harness: &Harness) -> EngineState {
+    harness.service.status().engine
+}
+
+fn failed_message(harness: &Harness) -> String {
+    match engine_of(harness) {
+        EngineState::Failed { message } => message,
+        other => panic!("expected failed, got {other:?}"),
+    }
+}
+
+fn samples() -> Vec<f32> {
+    vec![0.25; 1600]
+}
+
+fn pid_record_exists(harness: &Harness) -> bool {
+    read_record(&harness.paths.pid_file()).is_some()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn building_the_service_and_asking_for_its_status_touches_nothing() {
+    let harness = Harness::new();
+    let first = harness.service.status();
+    let second = harness.service.status();
+    assert_eq!(first, second);
+
+    assert_eq!(harness.source.opens(), 0, "no HTTP request");
+    assert_eq!(harness.spawner.spawns(), 0, "no process");
+    assert_eq!(harness.script.connects(), 0, "no websocket");
+    assert!(!harness.paths.root.exists(), "nothing written to disk");
+
+    assert!(first.supported);
+    assert!(!first.runtime_installed);
+    assert_eq!(first.engine, EngineState::NotInstalled);
+    assert_eq!(first.install, None);
+    assert_eq!(first.catalog_problems, vec!["problem entry: bad"]);
+    let model = &first.models[0];
+    assert_eq!(model.id, MODEL_ID);
+    assert!(!model.installed);
+    assert!(model.supported);
+    assert_eq!(model.bytes, 6100.0);
+}
+
+#[test]
+fn a_platform_without_a_runtime_is_unsupported_and_refuses_everything() {
+    let harness = Harness::with(Options {
+        runtime: false,
+        ..Options::default()
+    });
+    let status = harness.service.status();
+    assert!(!status.supported);
+    assert_eq!(status.engine, EngineState::Unsupported);
+    assert!(harness
+        .service
+        .install(MODEL_ID)
+        .unwrap_err()
+        .contains("not supported"));
+    assert!(harness.service.start(MODEL_ID).is_err());
+    assert_eq!(harness.source.opens(), 0);
+    assert_eq!(harness.spawner.spawns(), 0);
+}
+
+#[test]
+fn installed_files_make_the_engine_stopped_and_a_wrong_size_does_not_count() {
+    let harness = Harness::installed();
+    let status = harness.service.status();
+    assert!(status.runtime_installed);
+    assert!(status.models[0].installed);
+    assert_eq!(status.engine, EngineState::Stopped);
+
+    let file = harness
+        .paths
+        .model_dir(MODEL_ID)
+        .unwrap()
+        .join("tokens.txt");
+    fs::write(&file, b"short").unwrap();
+    let status = harness.service.status();
+    assert!(
+        !status.models[0].installed,
+        "a truncated file is not installed"
+    );
+    assert_eq!(status.engine, EngineState::NotInstalled);
+}
+
+#[test]
+fn a_model_with_no_engine_is_listed_but_never_installed_or_started() {
+    let harness = Harness::installed();
+    let status = harness.service.status();
+    let whisper = status.models.iter().find(|m| m.id == WHISPER_ID).unwrap();
+    assert!(!whisper.supported);
+    assert!(!whisper.installed);
+
+    let error = harness.service.install(WHISPER_ID).unwrap_err();
+    assert!(error.contains("cannot be run"), "{error}");
+    let error = harness.service.start(WHISPER_ID).unwrap_err();
+    assert!(error.contains("cannot be run"), "{error}");
+    assert_eq!(harness.source.opens(), 0);
+    assert_eq!(harness.spawner.spawns(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Install
+// ---------------------------------------------------------------------------------------------
+
+fn finished(harness: &Harness) -> bool {
+    harness
+        .service
+        .status()
+        .install
+        .is_none_or(|i| i.error.is_some() || i.cancelled)
+}
+
+#[test]
+fn install_downloads_the_runtime_then_the_model_and_reports_progress() {
+    let harness = Harness::new();
+    harness.serve_downloads();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    {
+        let service = Arc::downgrade(&harness.service);
+        let seen = Arc::clone(&seen);
+        harness.source.on_open(Arc::new(move || {
+            if let Some(service) = service.upgrade() {
+                seen.lock().unwrap().push(service.status().install);
+            }
+        }));
+    }
+
+    harness.service.install(MODEL_ID).expect("install");
+    assert!(
+        harness.service.status().install.is_some() || harness.service.status().models[0].installed,
+        "the install is visible at once"
+    );
+    wait_for("the install to finish", || {
+        harness.service.status().models[0].installed && harness.service.status().install.is_none()
+    });
+
+    let status = harness.service.status();
+    assert!(status.runtime_installed);
+    assert_eq!(status.install, None, "success leaves no install status");
+    assert_eq!(status.engine, EngineState::Stopped);
+    assert_eq!(
+        harness.spawner.spawns(),
+        0,
+        "installing never starts anything"
+    );
+
+    let urls = harness.source.urls();
+    assert_eq!(
+        urls[0], harness.fixture.runtime.url,
+        "the runtime comes first"
+    );
+    assert_eq!(urls.len(), 5, "runtime archive plus four model files");
+
+    let seen = seen.lock().unwrap();
+    let during: Vec<&InstallStatus> = seen.iter().flatten().collect();
+    assert_eq!(during.len(), 5);
+    assert!(during.iter().all(|s| s.error.is_none() && !s.cancelled));
+    assert_eq!(during[0].phase, InstallPhase::Runtime);
+    let model_steps: Vec<_> = during
+        .iter()
+        .filter(|s| s.phase == InstallPhase::Model)
+        .collect();
+    assert!(
+        !model_steps.is_empty(),
+        "model progress was published: {during:?}"
+    );
+    assert!(model_steps.iter().all(|s| s.total_bytes == 6100.0));
+    assert!(
+        model_steps
+            .iter()
+            .any(|s| s.done_bytes > 0.0 && !s.file.is_empty()),
+        "{during:?}"
+    );
+}
+
+#[test]
+fn install_skips_the_runtime_when_it_is_already_there() {
+    let harness = Harness::new();
+    harness.put_runtime();
+    harness.serve_downloads();
+    harness.service.install(MODEL_ID).expect("install");
+    wait_for("the model", || harness.service.status().models[0].installed);
+    wait_for("the install to end", || {
+        harness.service.status().install.is_none()
+    });
+    assert!(!harness
+        .source
+        .urls()
+        .contains(&harness.fixture.runtime.url.to_string()));
+}
+
+#[test]
+fn installing_what_is_installed_does_nothing() {
+    let harness = Harness::installed();
+    harness.service.install(MODEL_ID).expect("no-op");
+    assert_eq!(harness.source.opens(), 0);
+    assert_eq!(harness.service.status().install, None);
+}
+
+#[test]
+fn install_refuses_an_unknown_model_id() {
+    let harness = Harness::new();
+    let error = harness.service.install("nope").unwrap_err();
+    assert!(error.contains("unknown model"), "{error}");
+    let error = harness.service.install("../escape").unwrap_err();
+    assert!(error.contains("unknown model"), "{error}");
+    assert_eq!(harness.source.opens(), 0);
+}
+
+#[test]
+fn a_second_install_is_refused_while_one_runs() {
+    let harness = Harness::new();
+    harness.serve_downloads();
+    let (opened_tx, opened_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let opened_tx = Mutex::new(opened_tx);
+    let release_rx = Mutex::new(release_rx);
+    harness.source.on_open(Arc::new(move || {
+        let _ = opened_tx.lock().unwrap().send(());
+        let _ = release_rx
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10));
+    }));
+
+    harness.service.install(MODEL_ID).expect("first");
+    opened_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the first download started");
+    let error = harness.service.install(MODEL_ID).unwrap_err();
+    assert!(error.contains("already running"), "{error}");
+
+    for _ in 0..8 {
+        let _ = release_tx.send(());
+    }
+    wait_for("the first install to finish", || {
+        harness.service.status().models[0].installed && harness.service.status().install.is_none()
+    });
+}
+
+#[test]
+fn cancelling_stops_the_install_and_reports_it_cancelled() {
+    let harness = Harness::new();
+    harness.serve_downloads();
+    {
+        let service = Arc::downgrade(&harness.service);
+        harness.source.on_open(Arc::new(move || {
+            if let Some(service) = service.upgrade() {
+                service.cancel_install();
+            }
+        }));
+    }
+    harness.service.install(MODEL_ID).expect("install");
+    wait_for("the cancel", || finished(&harness));
+
+    let install = harness.service.status().install.expect("a status stays");
+    assert!(install.cancelled);
+    assert_eq!(install.error, None);
+    assert!(!harness.service.status().runtime_installed);
+    assert!(!harness.service.status().models[0].installed);
+
+    // The slot is free again: a new install is accepted.
+    harness.source.on_open(Arc::new(|| {}));
+    harness
+        .service
+        .install(MODEL_ID)
+        .expect("a retry is allowed");
+    wait_for("the retry", || harness.service.status().models[0].installed);
+}
+
+#[test]
+fn a_failed_download_is_reported_with_its_error() {
+    let harness = Harness::new();
+    // Nothing is served: the first request is a 404.
+    harness.service.install(MODEL_ID).expect("install starts");
+    wait_for("the failure", || finished(&harness));
+    let install = harness.service.status().install.expect("status");
+    assert!(!install.cancelled);
+    assert!(install.error.unwrap().contains("404"));
+    assert_eq!(harness.service.status().engine, EngineState::NotInstalled);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn start_needs_the_runtime_and_the_model() {
+    let harness = Harness::new();
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+    assert!(error.contains("runtime is not installed"), "{error}");
+    harness.put_runtime();
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+    assert!(error.contains("is not installed"), "{error}");
+    assert_eq!(harness.spawner.spawns(), 0);
+    assert_eq!(engine_of(&harness), EngineState::NotInstalled);
+}
+
+#[test]
+fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
+    let harness = Harness::installed();
+    harness.start_ready();
+
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    assert_eq!(harness.spawner.spawns(), 1);
+    let spec = harness.spawner.spec(0);
+    let runtime_dir = harness.runtime_dir();
+    assert_eq!(spec.binary, runtime_dir.join("bin/server"));
+    assert_eq!(spec.cwd, runtime_dir);
+    let args: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(args.iter().any(|a| a.starts_with("--port=")));
+    assert!(args.contains(&"--num-work-threads=2".to_string()));
+    assert!(args.contains(&"--model-type=nemo_transducer".to_string()));
+    assert_eq!(spec.env.len(), 1);
+    let lib = runtime_dir.join("lib");
+    assert!(spec.env[0]
+        .1
+        .to_string_lossy()
+        .starts_with(&*lib.to_string_lossy()));
+
+    let probe = &harness.script.frames()[0];
+    assert_eq!(
+        probe.len(),
+        8 + 6400,
+        "the readiness probe is 100 ms of silence"
+    );
+
+    let record = read_record(&harness.paths.pid_file()).expect("pid record");
+    assert_eq!(record.pid, FIRST_PID);
+    assert_eq!(record.started_at_ticks, START_TICKS);
+
+    // Asking again while it runs changes nothing.
+    harness.service.start(MODEL_ID).expect("idempotent");
+    assert_eq!(harness.spawner.spawns(), 1);
+}
+
+#[test]
+fn readiness_is_probed_again_until_the_link_answers() {
+    let harness = Harness::installed();
+    harness.script.fail_first_connects(3);
+    harness.start_ready();
+
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    assert_eq!(harness.script.connects(), 4);
+    assert_eq!(
+        harness.clock.sleeps(),
+        vec![Duration::from_millis(100); 3],
+        "one probe interval between attempts"
+    );
+}
+
+#[test]
+fn a_sidecar_that_never_answers_fails_the_start_and_is_killed() {
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+
+    assert!(error.contains("not ready after 5 s"), "{error}");
+    assert!(harness.clock.elapsed() >= Duration::from_secs(5));
+    assert_eq!(harness.spawner.child(0).kills(), 1, "no orphan");
+    assert!(!pid_record_exists(&harness), "no pid record");
+    assert_eq!(failed_message(&harness), error);
+}
+
+#[test]
+fn a_later_start_retries_after_a_failure() {
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    assert!(harness.service.start(MODEL_ID).is_err());
+    assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
+
+    harness.script.connects_again();
+    harness.script.reply(READY_REPLY);
+    harness.service.start(MODEL_ID).expect("the retry works");
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    assert_eq!(
+        harness.spawner.spawns(),
+        2,
+        "a fresh sidecar, not the failed one"
+    );
+    assert!(pid_record_exists(&harness));
+}
+
+#[test]
+fn a_child_that_exits_during_readiness_fails_with_its_stderr_tail() {
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    harness
+        .spawner
+        .doom_next(2, 3, "could not load the model\n");
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+
+    assert_eq!(error, "exited with 3: could not load the model");
+    assert_eq!(failed_message(&harness), error);
+    assert!(!pid_record_exists(&harness));
+    assert!(
+        harness.clock.elapsed() < Duration::from_secs(5),
+        "it did not wait for the timeout"
+    );
+}
+
+#[test]
+fn a_reply_that_is_not_json_is_not_ready() {
+    let harness = Harness::installed();
+    harness
+        .script
+        .set_default_reply("<html>not a decode</html>");
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+
+    assert!(error.contains("not ready"), "{error}");
+    assert!(error.contains("not valid JSON"), "{error}");
+    assert!(harness.script.connects() > 1, "it kept trying");
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+    assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
+}
+
+#[test]
+fn a_failed_spawn_is_a_failed_start_without_a_record() {
+    let harness = Harness::installed();
+    harness.spawner.fail_spawns();
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+    assert!(error.contains("injected spawn failure"), "{error}");
+    assert!(!pid_record_exists(&harness));
+    assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
+}
+
+#[test]
+fn a_stop_during_a_start_abandons_it_and_kills_the_late_sidecar() {
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    {
+        let service = Arc::downgrade(&harness.service);
+        harness.clock.on_sleep(Arc::new(move || {
+            if let Some(service) = service.upgrade() {
+                service.stop();
+            }
+        }));
+    }
+    let error = harness.service.start(MODEL_ID).unwrap_err();
+    assert!(error.contains("stopped while it was starting"), "{error}");
+    assert_eq!(engine_of(&harness), EngineState::Stopped, "not failed");
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+    assert!(!pid_record_exists(&harness));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Liveness
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn ready_turns_into_failed_when_the_child_exits() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+
+    harness
+        .spawner
+        .child(0)
+        .exit(2, "segfault in onnxruntime\n");
+    assert_eq!(
+        failed_message(&harness),
+        "exited with 2: segfault in onnxruntime"
+    );
+    assert!(!pid_record_exists(&harness), "the record goes with it");
+    // It stays failed; it never goes back to ready by itself.
+    assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
+
+    // A later start replaces the dead sidecar.
+    harness.script.reply(READY_REPLY);
+    harness.service.start(MODEL_ID).expect("restart");
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    assert_eq!(harness.spawner.spawns(), 2);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transcribe
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn transcribe_starts_the_sidecar_and_returns_the_trimmed_text() {
+    let harness = Harness::installed();
+    harness.script.reply(READY_REPLY);
+    harness
+        .script
+        .reply(&speech("  hello world \n", Some(&[-0.05, -0.1])));
+
+    let transcript = harness
+        .service
+        .transcribe(MODEL_ID, &samples())
+        .expect("transcript");
+    assert_eq!(transcript.text, "hello world");
+    assert!(!transcript.dropped);
+    assert_eq!(harness.spawner.spawns(), 1, "started on demand");
+
+    let frames = harness.script.frames();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[1].len(), 8 + 1600 * 4);
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+}
+
+#[test]
+fn transcribe_uses_the_running_sidecar_without_starting_another() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    harness.script.reply(&speech("one", None));
+    harness.script.reply(&speech("two", None));
+    assert_eq!(
+        harness
+            .service
+            .transcribe(MODEL_ID, &samples())
+            .unwrap()
+            .text,
+        "one"
+    );
+    assert_eq!(
+        harness
+            .service
+            .transcribe(MODEL_ID, &samples())
+            .unwrap()
+            .text,
+        "two"
+    );
+    assert_eq!(harness.spawner.spawns(), 1);
+    assert_eq!(harness.script.connects(), 1, "the link is reused");
+}
+
+#[test]
+fn a_low_confidence_segment_is_dropped_and_logged() {
+    let logged = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&logged);
+    let harness = Harness::with(Options {
+        drop_hook: Some(Box::new(move |outcome| {
+            sink.lock().unwrap().push(outcome.clone());
+        })),
+        ..Options::default()
+    });
+    harness.put_runtime();
+    harness.put_model();
+    harness.script.reply(READY_REPLY);
+    harness
+        .script
+        .reply(&speech("thanks for watching", Some(&[-1.0, -2.0])));
+
+    let transcript = harness
+        .service
+        .transcribe(MODEL_ID, &samples())
+        .expect("a drop is not an error");
+    assert_eq!(
+        transcript,
+        Transcript {
+            text: String::new(),
+            dropped: true
+        }
+    );
+    let logged = logged.lock().unwrap();
+    assert_eq!(
+        *logged,
+        vec![GateOutcome::Drop {
+            mean_log_prob: -1.5,
+            text_len: "thanks for watching".len()
+        }]
+    );
+    assert_eq!(
+        engine_of(&harness),
+        EngineState::Ready,
+        "a drop is not a failure"
+    );
+}
+
+#[test]
+fn a_reply_without_log_probs_is_kept() {
+    let logged = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&logged);
+    let harness = Harness::with(Options {
+        drop_hook: Some(Box::new(move |outcome| {
+            sink.lock().unwrap().push(outcome.clone());
+        })),
+        ..Options::default()
+    });
+    harness.put_runtime();
+    harness.put_model();
+    harness.script.reply(READY_REPLY);
+    harness.script.reply(&speech("kept as is", None));
+
+    let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
+    assert_eq!(transcript.text, "kept as is");
+    assert!(!transcript.dropped);
+    assert!(logged.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_exchange_error_stops_the_sidecar_and_the_next_call_restarts_it() {
+    let harness = Harness::installed();
+    harness.script.reply(READY_REPLY);
+    harness
+        .script
+        .push(Step::Fail("the sidecar did not answer in time".into()));
+    let error = harness
+        .service
+        .transcribe(MODEL_ID, &samples())
+        .unwrap_err();
+    assert!(error.contains("did not answer in time"), "{error}");
+    assert_eq!(
+        harness.spawner.child(0).kills(),
+        1,
+        "the sidecar is stopped"
+    );
+    assert!(!pid_record_exists(&harness));
+    assert!(failed_message(&harness).contains("did not answer in time"));
+
+    harness.script.reply(READY_REPLY);
+    harness.script.reply(&speech("back again", None));
+    let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
+    assert_eq!(transcript.text, "back again");
+    assert_eq!(harness.spawner.spawns(), 2);
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+}
+
+#[test]
+fn a_reply_that_does_not_parse_is_an_error_but_keeps_the_sidecar() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    harness.script.reply("garbage");
+    let error = harness
+        .service
+        .transcribe(MODEL_ID, &samples())
+        .unwrap_err();
+    assert!(error.contains("not valid JSON"), "{error}");
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+}
+
+#[test]
+fn transcribe_rejects_empty_audio_and_unknown_models_before_starting_anything() {
+    let harness = Harness::installed();
+    assert!(harness.service.transcribe(MODEL_ID, &[]).is_err());
+    assert!(harness.service.transcribe("nope", &samples()).is_err());
+    assert_eq!(harness.spawner.spawns(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Idle shutdown
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn an_idle_sidecar_is_stopped_after_ten_minutes_and_restarts_on_the_next_decode() {
+    let harness = Harness::installed();
+    harness.start_ready();
+
+    harness.clock.advance(Duration::from_secs(9 * 60 + 59));
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Ready, "not yet");
+
+    harness.clock.advance(Duration::from_secs(1));
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+    assert!(!pid_record_exists(&harness));
+
+    harness.script.reply(READY_REPLY);
+    harness.script.reply(&speech("after the idle stop", None));
+    let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
+    assert_eq!(transcript.text, "after the idle stop");
+    assert_eq!(harness.spawner.spawns(), 2);
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+}
+
+#[test]
+fn a_decode_resets_the_idle_clock() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    harness.clock.advance(Duration::from_secs(9 * 60));
+    harness.script.reply(&speech("still here", None));
+    harness.service.transcribe(MODEL_ID, &samples()).unwrap();
+    harness.clock.advance(Duration::from_secs(9 * 60));
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+}
+
+#[test]
+fn the_idle_shutdown_never_fires_while_a_decode_is_in_flight() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (proceed_tx, proceed_rx) = mpsc::channel();
+    harness.script.push(Step::Block {
+        started: started_tx,
+        proceed: proceed_rx,
+        reply: speech("slow words", None),
+    });
+
+    let service = Arc::clone(&harness.service);
+    let decoder = std::thread::spawn(move || service.transcribe(MODEL_ID, &samples()));
+    started_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the decode started");
+
+    harness.clock.advance(Duration::from_secs(11 * 60));
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    assert_eq!(
+        harness.spawner.child(0).kills(),
+        0,
+        "the decode was not cut"
+    );
+
+    proceed_tx.send(()).unwrap();
+    let transcript = decoder.join().unwrap().expect("transcript");
+    assert_eq!(transcript.text, "slow words");
+
+    // The decode just finished, so the clock restarted from that moment.
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+    harness.clock.advance(Duration::from_secs(10 * 60));
+    harness.service.tick_idle();
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+}
+
+#[test]
+fn the_idle_monitor_stops_the_sidecar_and_ends_with_the_service() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    harness.clock.advance(Duration::from_secs(11 * 60));
+
+    let handle = SttService::spawn_idle_monitor_every(
+        Arc::clone(&harness.service),
+        Duration::from_millis(5),
+    )
+    .expect("monitor thread");
+    wait_for("the monitor to stop the sidecar", || {
+        engine_of(&harness) == EngineState::Stopped
+    });
+    assert!(!handle.is_finished());
+
+    drop(harness);
+    wait_for("the monitor to end", || handle.is_finished());
+    handle.join().expect("the monitor did not panic");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stop, shutdown, orphans
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn stop_kills_the_tree_removes_the_record_and_is_idempotent() {
+    let harness = Harness::installed();
+    harness.service.stop();
+    harness.service.stop();
+    assert_eq!(harness.spawner.spawns(), 0, "stopping nothing does nothing");
+
+    harness.start_ready();
+    assert!(pid_record_exists(&harness));
+    harness.service.stop();
+    harness.service.stop();
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+    assert!(!pid_record_exists(&harness));
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+}
+
+#[test]
+fn stop_clears_a_failure() {
+    let harness = Harness::installed();
+    harness.script.never_connects();
+    assert!(harness.service.start(MODEL_ID).is_err());
+    assert!(matches!(engine_of(&harness), EngineState::Failed { .. }));
+    harness.service.stop();
+    assert_eq!(engine_of(&harness), EngineState::Stopped);
+}
+
+#[test]
+fn shutdown_stops_the_sidecar() {
+    let harness = Harness::installed();
+    harness.start_ready();
+    harness.service.shutdown();
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+    assert!(!pid_record_exists(&harness));
+}
+
+fn seed_record(harness: &Harness, pid: u32, ticks: u64) {
+    let record = PidRecord {
+        pid,
+        started_at_ticks: ticks,
+        binary_path: "/runtime/bin/server".into(),
+    };
+    fs::create_dir_all(&harness.paths.root).unwrap();
+    fs::write(
+        harness.paths.pid_file(),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn reaping_kills_a_leftover_sidecar_the_record_still_describes() {
+    let harness = Harness::new();
+    seed_record(&harness, 9001, 555);
+    harness.inspector.set(
+        9001,
+        FakeProc {
+            alive: true,
+            ticks: Some(555),
+            exe: Some("/runtime/bin/server".into()),
+        },
+    );
+    harness.service.reap_orphans();
+    assert_eq!(*harness.killed.lock().unwrap(), vec![9001]);
+    assert!(!pid_record_exists(&harness));
+}
+
+#[test]
+fn reaping_leaves_a_recycled_pid_alone() {
+    let harness = Harness::new();
+    seed_record(&harness, 9001, 555);
+    harness.inspector.set(
+        9001,
+        FakeProc {
+            alive: true,
+            ticks: Some(999),
+            exe: Some("/usr/bin/other".into()),
+        },
+    );
+    harness.service.reap_orphans();
+    assert!(harness.killed.lock().unwrap().is_empty());
+    assert!(!pid_record_exists(&harness), "only the stale record goes");
+}
