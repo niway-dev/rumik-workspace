@@ -178,13 +178,16 @@ fn write_bindings(path: &Path, bindings: &Bindings) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(
-        &tmp,
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&bindings.to_json()).map_err(std::io::Error::other)?
-        ),
-    )?;
+    let text = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&bindings.to_json()).map_err(std::io::Error::other)?
+    );
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
     std::fs::rename(tmp, path)
 }
 
@@ -237,11 +240,20 @@ pub fn canonical(raw: &str, platform: Platform) -> Result<(String, Shortcut), St
     Ok((parts.join("+"), shortcut))
 }
 
-/// Whether the session is Wayland, from `XDG_SESSION_TYPE`. Global shortcuts go through X11, which
-/// a Wayland compositor does not deliver to other apps, so this is where the fallback is needed.
-pub fn is_wayland_session(session_type: Option<&str>) -> bool {
-    cfg!(target_os = "linux")
-        && session_type.is_some_and(|value| value.trim().eq_ignore_ascii_case("wayland"))
+/// Whether the session is Wayland, from `XDG_SESSION_TYPE`, or from `WAYLAND_DISPLAY` when the
+/// session type is unset or `tty` (a launch from a terminal or a service). Global shortcuts go
+/// through X11, which a Wayland compositor does not deliver to other apps (an XWayland grab fires
+/// only while an X11 window has focus), so Wayland gets no registration and the link fallback.
+pub fn is_wayland_session(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let session = session_type.map(|value| value.trim().to_ascii_lowercase());
+    match session.as_deref() {
+        Some("wayland") => true,
+        None | Some("") | Some("tty") => wayland_display.is_some_and(|d| !d.trim().is_empty()),
+        Some(_) => false,
+    }
 }
 
 /// What happened when the combination was registered.
@@ -437,6 +449,16 @@ impl ShortcutService {
                         {
                             entry.state = ShortcutRegistration::Duplicate;
                             entry.detail = Some(format!("Same combination as {:?}.", holder));
+                        } else if self.wayland {
+                            // Not registered: an X11 grab under Wayland fires only while an X11
+                            // window has focus, so "active" would be a lie. The link fallback is
+                            // the way to bind it.
+                            taken.push((shortcut.id(), action));
+                            entry.state = ShortcutRegistration::Unavailable;
+                            entry.detail = Some(
+                                "Wayland gives apps no global shortcuts; bind the rumik:// link in your desktop's keyboard settings."
+                                    .to_string(),
+                            );
                         } else {
                             taken.push((shortcut.id(), action));
                             match self.backend.register(action, shortcut) {

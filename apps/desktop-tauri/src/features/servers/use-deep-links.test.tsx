@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { useDeepLinks, type DeepLinkSource } from "./use-deep-links";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEEP_LINK_DRAIN_GRACE_MS, useDeepLinks, type DeepLinkSource } from "./use-deep-links";
 
 function source(pending: string[]) {
   let emit: (url: string) => void = () => {};
@@ -27,14 +27,20 @@ describe("useDeepLinks", () => {
     await waitFor(() => expect(onUrl).toHaveBeenCalledTimes(1));
   });
 
-  it("delivers a repeated identical URL after the drain: a shortcut pressed twice acts twice", async () => {
+  it("drops the event copy of a URL the inbox just delivered, then delivers repeats", async () => {
     const onUrl = vi.fn();
-    const link = source([]);
+    const link = source(["rumik://notes/new"]);
     renderHook(() => useDeepLinks(onUrl, link.value));
-    await waitFor(() => expect(link.value.takePending).toBeDefined());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => expect(onUrl).toHaveBeenCalledTimes(1));
+    // Rust emits right after parking: the event lands once the drain is over.
+    link.emit("rumik://notes/new");
+    expect(onUrl).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + DEEP_LINK_DRAIN_GRACE_MS + 1);
     link.emit("rumik://notes/new");
     link.emit("rumik://notes/new");
-    expect(onUrl).toHaveBeenCalledTimes(2);
+    expect(onUrl).toHaveBeenCalledTimes(3);
   });
 });
+
+afterEach(() => vi.useRealTimers());

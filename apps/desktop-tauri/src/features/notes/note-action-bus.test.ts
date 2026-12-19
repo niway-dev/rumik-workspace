@@ -29,6 +29,21 @@ describe("NoteActionBus", () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a held key's auto-repeat as one press by sliding the window", () => {
+    const time = clock();
+    const bus = new NoteActionBus(time.now);
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    for (let step = 0; step < 6; step += 1) {
+      bus.request("new");
+      time.advance(NOTE_ACTION_DEBOUNCE_MS - 50);
+    }
+    expect(handler).toHaveBeenCalledTimes(1);
+    time.advance(NOTE_ACTION_DEBOUNCE_MS);
+    bus.request("new");
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
   it("does not debounce a different action", () => {
     const bus = new NoteActionBus(clock().now);
     const handler = vi.fn();

@@ -23,14 +23,14 @@ export class NoteActionBus {
 
   request(action: NoteAction): void {
     const at = this.now();
-    if (
+    const repeat =
       this.last !== null &&
       this.last.action === action &&
-      at - this.last.at < NOTE_ACTION_DEBOUNCE_MS
-    ) {
-      return;
-    }
+      at - this.last.at < NOTE_ACTION_DEBOUNCE_MS;
+    // The window slides on every request, suppressed ones included: a held key repeats every 30 to
+    // 50 ms and must stay one press until it is released.
     this.last = { action, at };
+    if (repeat) return;
     if (this.handler !== null) {
       this.handler(action);
       return;

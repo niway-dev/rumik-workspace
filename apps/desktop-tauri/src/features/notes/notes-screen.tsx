@@ -379,7 +379,15 @@ function NoteView({
   const bodyReady = body.status === "ready";
   useEffect(() => {
     if (!focusOnOpen || !bodyReady) return;
-    const frame = requestAnimationFrame(() => handle.current?.focus());
+    // The editor is created after the first paint, so retry for a few frames until it takes focus.
+    let frame = 0;
+    let tries = 0;
+    const attempt = () => {
+      tries += 1;
+      if (handle.current?.focus()) return;
+      if (tries < 10) frame = requestAnimationFrame(attempt);
+    };
+    frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
   }, [focusOnOpen, bodyReady]);
 

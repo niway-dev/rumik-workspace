@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isCapturingShortcut } from "@/lib/shortcut-capture";
 import { useDesktopTabs, type DesktopTabsApi } from "./desktop-tabs-provider";
 import { hideMainWindow, isMac, onCloseTabRequested } from "./native-window";
 import {
@@ -140,7 +141,7 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
     };
     shellClose = closeFromMenu;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isCapturingShortcut()) return;
       const shortcut = shortcutFor(event, isMac());
       if (shortcut === null || latest.current.tabs.state === null) return;
       // Claimed even while a dialog is open, and on a held key's repeats: the webview's own
@@ -184,7 +185,13 @@ export function useChromeShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const current = latest.current;
-      if (event.defaultPrevented || current === null || current.tabBarPresent) return;
+      if (
+        event.defaultPrevented ||
+        isCapturingShortcut() ||
+        current === null ||
+        current.tabBarPresent
+      )
+        return;
       if (shortcutFor(event, isMac())?.type !== "settings") return;
       event.preventDefault();
       if (!event.repeat && !isModalOpen(document)) current.toggleSettings();

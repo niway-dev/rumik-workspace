@@ -363,7 +363,6 @@
     "fallbackWaylandTitle": "Wayland no da atajos globales a las apps",
     "fallbackWaylandBody": "Asigna estos comandos a teclas en la configuración de teclado de tu escritorio. Cada uno trae Rumik al frente y ejecuta la acción.",
     "fallbackConflictTitle": "Algunos atajos no se pudieron registrar",
-    "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema.",
-    "copy": "Copiar"
+    "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema."
   }
 }

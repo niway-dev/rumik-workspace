@@ -363,7 +363,6 @@
     "fallbackWaylandTitle": "Wayland does not give apps global shortcuts",
     "fallbackWaylandBody": "Bind these commands to keys in your desktop's keyboard settings. Each one brings Rumik forward and runs the action.",
     "fallbackConflictTitle": "Some shortcuts could not be registered",
-    "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings.",
-    "copy": "Copy"
+    "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings."
   }
 }

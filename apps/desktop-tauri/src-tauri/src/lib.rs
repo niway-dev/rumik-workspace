@@ -91,7 +91,10 @@ pub fn run() {
             app.manage(shortcuts::ShortcutService::new(
                 config_dir.join("shortcuts.json"),
                 shortcuts::Platform::current(),
-                shortcuts::is_wayland_session(std::env::var("XDG_SESSION_TYPE").ok().as_deref()),
+                shortcuts::is_wayland_session(
+                    std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+                    std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+                ),
                 Box::new(hotkeys),
             ));
 
