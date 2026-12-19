@@ -26,6 +26,13 @@ const DAY_MS: i64 = 86_400_000;
 /// Milliseconds since the Unix epoch; injectable so a test fixes `created_at`.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+/// The wall clock in milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 /// Everything the service needs to save audio. Without it `saveAudio` cannot do anything and
 /// dictation says so instead of pretending to record.
 pub struct AudioSaving {
@@ -46,11 +53,7 @@ impl AudioSaving {
             catalog,
             paths,
             fs: Arc::new(StdAudioFs),
-            clock: Arc::new(|| {
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-            }),
+            clock: Arc::new(now_ms),
             queue_samples: None,
             finish_timeout: RecorderConfig::default().finish_timeout,
         }

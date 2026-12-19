@@ -13,11 +13,16 @@
 //! Nothing here touches Tauri; the dictation service decides when to record and what to say.
 
 pub mod catalog;
+pub mod cleanup;
+pub mod commands;
+pub mod files;
 pub mod fs;
+pub mod maintenance;
 pub mod ogg_opus;
 pub mod peaks;
 pub mod recorder;
 pub mod recording;
+pub mod scheduler;
 
 #[cfg(test)]
 pub(crate) mod test_support;

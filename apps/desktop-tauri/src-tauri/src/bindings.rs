@@ -7,6 +7,7 @@ use tauri_specta::{collect_commands, collect_events, Builder, ErrorHandlingMode}
 use crate::ade;
 use crate::auth_session;
 use crate::deep_link;
+use crate::dictation::audio::commands as note_audio;
 use crate::dictation::commands as dictation;
 use crate::dictation::events as dictation_events;
 use crate::markdown_drop;
@@ -84,6 +85,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::dictation_cancel,
+            note_audio::note_audio_list,
+            note_audio::note_audio_peaks,
+            note_audio::note_audio_delete,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,

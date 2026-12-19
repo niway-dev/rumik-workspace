@@ -141,11 +141,15 @@ fn marking_deleted_is_idempotent_and_keeps_the_first_time() {
 }
 
 #[test]
-fn deleting_every_row_empties_the_table() {
+fn purging_the_private_scope_deletes_every_row_and_other_scopes_keep_them() {
     let mut store = open();
     store.insert_note_audio(&row("a1", "n1", 0)).unwrap();
     store.insert_note_audio(&row("a2", "n2", 0)).unwrap();
-    store.delete_all_note_audio().unwrap();
+    for scope in ["team:t1", "ws", "users:m1", "workspace:w"] {
+        store.purge_scope(scope, 1).unwrap();
+    }
+    assert_eq!(store.list_all_note_audio().unwrap().len(), 2);
+    store.purge_scope("user:m1", 2).unwrap();
     assert!(store.list_all_note_audio().unwrap().is_empty());
     assert_eq!(store.next_note_audio_part_index("n1").unwrap(), 0);
 }

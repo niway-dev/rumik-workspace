@@ -29,6 +29,12 @@ pub fn profile_stem(profile_key: &str) -> Option<&str> {
     hex.then_some(stem)
 }
 
+/// The key `Replicas` knows a profile by (its 32 hex digits plus `.db`), or `None` when
+/// `profile_key` is not a plain profile key.
+pub fn replica_key(profile_key: &str) -> Option<String> {
+    profile_stem(profile_key).map(|stem| format!("{stem}.db"))
+}
+
 fn storage(error: impl std::fmt::Display) -> DictationError {
     DictationError::Storage(error.to_string())
 }
@@ -42,6 +48,13 @@ pub struct AudioPaths {
 impl AudioPaths {
     pub fn new(root: PathBuf) -> Self {
         Self { root }
+    }
+
+    /// `<root>/<profile stem>`: the folder that holds every part of one profile.
+    pub fn profile_dir(&self, profile_key: &str) -> DictationResult<PathBuf> {
+        let stem = profile_stem(profile_key)
+            .ok_or_else(|| DictationError::Storage("the profile key is not valid".to_string()))?;
+        Ok(self.root.join(stem))
     }
 
     /// `<root>/<profile stem>/<note id>`, or an error when either id is not plain.

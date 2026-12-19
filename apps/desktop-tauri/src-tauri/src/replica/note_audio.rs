@@ -4,7 +4,8 @@
 //! Desktop-only and never synced. The store only keeps rows: the files are written and removed by
 //! `crate::dictation::audio`. A row's `rel_path` is relative to the profile's audio folder
 //! (`<noteId>/part-<n>.ogg`) and is checked here, so a bad value can never reach a file operation.
-//! `purge_scope` leaves these rows alone; the audio layer retires them with their files.
+//! `purge_scope` deletes these rows only for the member's private scope (`user:`), where the
+//! folder goes with them; for any other scope it leaves them alone.
 
 use rusqlite::{params, OptionalExtension};
 
@@ -28,6 +29,13 @@ pub struct NoteAudioRow {
     /// `None` for the `manual` retention: the part is kept until the member deletes it.
     pub expires_at: Option<i64>,
     pub deleted_at: Option<i64>,
+}
+
+/// Whether purging `scope_key` removes every recorded part of the profile: only the member's
+/// private scope does (losing it ends the private notes the audio belongs to). A deliberate
+/// exception to "a purge keeps what lives only on this device" (offline drafts still survive).
+pub fn scope_purge_removes_audio(scope_key: &str) -> bool {
+    scope_key.starts_with("user:")
 }
 
 /// `<noteId>/part-<n>.ogg`: where a part lives under its profile's audio folder.
@@ -140,7 +148,6 @@ impl ReplicaStore {
         )?)
     }
 
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
     /// A live (not deleted) row.
     pub fn get_note_audio(&self, audio_id: &str) -> Result<Option<NoteAudioRow>> {
         Ok(self
@@ -156,7 +163,6 @@ impl ReplicaStore {
             .optional()?)
     }
 
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
     /// The note's live parts, in recording order.
     pub fn list_note_audio(&self, note_id: &str) -> Result<Vec<NoteAudioRow>> {
         let mut stmt = self.conn.prepare(&format!(
@@ -167,7 +173,6 @@ impl ReplicaStore {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
     /// Live parts whose expiry is at or before `now`, oldest expiry first. Parts with no expiry
     /// (`manual` retention) never appear.
     pub fn list_expired_note_audio(&self, now: i64) -> Result<Vec<NoteAudioRow>> {
@@ -180,7 +185,6 @@ impl ReplicaStore {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
     /// Soft-deletes a part: the row stays (it keeps its part number) and the first time wins.
     pub fn mark_note_audio_deleted(&mut self, audio_id: &str, now: i64) -> Result<()> {
         self.conn.execute(
@@ -191,7 +195,6 @@ impl ReplicaStore {
         Ok(())
     }
 
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
     /// Every row, deleted ones included, for the sweep that reconciles rows with files.
     pub fn list_all_note_audio(&self) -> Result<Vec<NoteAudioRow>> {
         let mut stmt = self.conn.prepare(&format!(
@@ -199,12 +202,6 @@ impl ReplicaStore {
         ))?;
         let rows = stmt.query_map([], audio_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
-    }
-
-    #[allow(dead_code)] // 4.6: the retention sweep and the audio commands read these rows
-    pub fn delete_all_note_audio(&mut self) -> Result<()> {
-        self.conn.execute("DELETE FROM local_note_audio", [])?;
-        Ok(())
     }
 }
 

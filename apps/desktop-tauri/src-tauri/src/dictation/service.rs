@@ -66,10 +66,19 @@ impl Default for ServiceConfig {
     }
 }
 
+/// Which profile and note a live session belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub profile_key: String,
+    pub note_id: String,
+}
+
 pub(super) struct Session {
     pub generation: u64,
     pub session_id: String,
     pub note_id: String,
+    /// The profile the session records for, as the webview named it.
+    pub profile_key: String,
     /// The part being saved, when `saveAudio` was on and its recorder started.
     recording: Option<Arc<RecordingCell>>,
     handle: Option<Box<dyn CaptureHandle>>,
@@ -265,6 +274,19 @@ impl DictationService {
         lock(&self.shared.inner).status.clone()
     }
 
+    /// The live session's profile and note, from the moment `start` accepted it until it ends.
+    /// Audio maintenance and deletion stay away from that note, and sign-out ends the session
+    /// whose profile it removes.
+    pub fn session_info(&self) -> Option<SessionInfo> {
+        lock(&self.shared.inner)
+            .session
+            .as_ref()
+            .map(|session| SessionInfo {
+                profile_key: session.profile_key.clone(),
+                note_id: session.note_id.clone(),
+            })
+    }
+
     pub fn settings(&self) -> DictationSettings {
         self.shared.settings.get()
     }
@@ -328,6 +350,7 @@ impl DictationService {
                 generation,
                 session_id: session_id.clone(),
                 note_id: note_id.to_string(),
+                profile_key: profile_key.to_string(),
                 recording: None,
                 handle: None,
                 worker: None,

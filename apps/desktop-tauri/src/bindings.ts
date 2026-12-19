@@ -147,6 +147,9 @@ export const commands = {
 	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
+	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
+	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
+	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -409,6 +412,18 @@ export type ModelStatus = {
 	installed: boolean,
 	/**  The app has an engine for this model's adapter; when false it can be listed, never run. */
 	supported: boolean,
+};
+
+/**  One saved part, as the player lists it. Times are milliseconds since the Unix epoch. */
+export type NoteAudioDto = {
+	audioId: string,
+	partIndex: number,
+	durationMs: number | null,
+	bytes: number | null,
+	createdAt: number | null,
+	/**  `None` for the `manual` retention. */
+	expiresAt: number | null,
+	hasPeaks: boolean,
 };
 
 /**

@@ -425,6 +425,22 @@ fn a_drain_past_its_deadline_discards_the_rest_with_a_notice() {
 }
 
 #[test]
+fn the_live_session_reports_its_profile_and_note_until_it_ends() {
+    let r = rig(FakeTranscriber::says(&[]));
+    assert_eq!(r.service.session_info(), None);
+    r.listen();
+    assert_eq!(
+        r.service.session_info(),
+        Some(SessionInfo {
+            profile_key: PROFILE.to_string(),
+            note_id: NOTE.to_string(),
+        })
+    );
+    r.service.cancel();
+    assert_eq!(r.service.session_info(), None);
+}
+
+#[test]
 fn cancel_during_a_drain_discards_what_is_left() {
     let gate = Arc::new(Gate::default());
     let r = rig(FakeTranscriber::blocked(&["tail"], &gate));

@@ -1569,8 +1569,8 @@ fn purge_scope_keeps_note_drafts_and_clears_notes_and_their_search_rows() {
     assert_eq!(count(&store, "note_search"), 1);
     assert_eq!(count(&store, "note_search_ids"), 1);
     assert!(store.get_offline_note_draft("n1").unwrap().is_some());
-    // The audio layer retires these rows with their files; the purge leaves them.
-    assert_eq!(count(&store, "local_note_audio"), 1);
+    // The private scope takes the recorded parts with it (its caller removes the files).
+    assert_eq!(count(&store, "local_note_audio"), 0);
 }
 
 #[test]

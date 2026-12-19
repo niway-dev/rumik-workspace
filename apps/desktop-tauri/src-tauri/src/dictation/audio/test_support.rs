@@ -131,3 +131,20 @@ pub fn temp_dir(label: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+/// A live part row for `note_id` with its Ogg, peaks and gap files named the way the recorder does.
+pub fn part_row(note_id: &str, part_index: u32) -> crate::replica::note_audio::NoteAudioRow {
+    crate::replica::note_audio::NoteAudioRow {
+        audio_id: format!("au-{note_id}-{part_index}"),
+        note_id: note_id.to_string(),
+        part_index,
+        rel_path: crate::replica::note_audio::note_audio_rel_path(note_id, part_index),
+        channel_mode: "mono".to_string(),
+        duration_ms: 1_000,
+        bytes: 10,
+        peaks_rel_path: Some(format!("{note_id}/part-{part_index}.peaks.bin")),
+        created_at: 1,
+        expires_at: None,
+        deleted_at: None,
+    }
+}

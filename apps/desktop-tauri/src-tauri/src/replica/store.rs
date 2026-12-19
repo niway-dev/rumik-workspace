@@ -5,6 +5,7 @@ use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction}
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
+use super::note_audio::scope_purge_removes_audio;
 use super::schema::{migrate, refuse_newer};
 use super::ReplicaError;
 
@@ -223,10 +224,15 @@ impl ReplicaStore {
             "DELETE FROM child_heads WHERE scope_key = ?1",
             "DELETE FROM mirror_manifest WHERE scope_key = ?1",
             // Deliberately absent: `offline_note_drafts` (like `offline_doc_drafts`, exported
-            // first) and `local_note_audio` (Desktop-only; the audio layer retires its rows with
-            // the files under `note-audio/<profileKey>/`).
+            // first). `local_note_audio` is handled below.
         ] {
             tx.execute(sql, [scope_key])?;
+        }
+        // Layer 4: the member's private scope takes every recorded part with it (the caller
+        // removes the files under `note-audio/<profileKey>/`). This deliberately changes the old
+        // "a purge never deletes local_note_audio rows" contract, for audio only.
+        if scope_purge_removes_audio(scope_key) {
+            tx.execute("DELETE FROM local_note_audio", [])?;
         }
         // The scope is no longer warm from this commit on, not only once the engine stores the
         // new access state: `put_mirror_entry` reads it to refuse a pass that was already running.
