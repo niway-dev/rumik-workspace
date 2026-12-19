@@ -63,7 +63,7 @@ already schedules.
 - **AC1** `updateMemberPrefs` accepts `gettingStarted`, validates item ids and roles, merges `done`
   and `skipped` as unions with done winning, overwrites the scalars, and an agent cannot write it.
 - **AC2** `useGettingStarted` reads the row from the replica, writes through the sync engine with an
-  optimistic row produced by the same merge, and reports `seeded: false` for a row without the field.
+  optimistic row produced by the same merge, and reports `status: "absent"` for a row without the field.
 - **AC3** `/onboarding` shows eleven steps; Enter continues; steps 5–10 offer "Skip for now"; the
   workspace and every team are created when the Teams step ends; a `CONFLICT` on `slug` or `key`
   returns to Workspace or Teams with the message under the field; the prefix and key rules and hints

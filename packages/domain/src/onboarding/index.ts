@@ -58,9 +58,8 @@ const storedSchema = z.object({
 
 /**
  * Reads a stored value, or `null` when there is none (or it is not an object). Ids this build does
- * not know are dropped rather than the whole object; because the server merges onto what this
- * returns, a write from an older server build drops them from the stored row too. The server and its
- * domain deploy together, so that only happens across a rollback.
+ * not know are dropped rather than the whole object. See `docs/features/workspace-and-teams.md`
+ * (Decisions) for what that means across a rollback.
  */
 export function readGettingStarted(raw: unknown): GettingStarted | null {
   if (raw === null || typeof raw !== "object") return null;
