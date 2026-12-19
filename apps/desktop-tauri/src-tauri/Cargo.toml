@@ -44,6 +44,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Native microphone capture for dictation: it avoids WebKitGTK `getUserMedia`, and audio never reaches the webview.
 cpal = "0.18"
+# Optional local audio: libopus bindings (system library through pkg-config, bundled cmake build as the fallback).
+opus = "0.4"
+# Optional local audio: the pure-Rust Ogg container writer (and reader, for the tests).
+ogg = "0.9"
 # Per-profile auth sessions live in the OS keychain (macOS Keychain, Windows Credential Manager,
 # Linux Secret Service over D-Bus with pure-Rust crypto so CI needs no extra native libs).
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }

@@ -13,9 +13,13 @@
 //!   engine together on one worker thread and publishes the typed [`events`]; [`commands`] is the
 //!   whole surface the webview gets (settings, status, start, stop, cancel; never audio).
 //!
+//! - [`audio`] is the opt-in local recording: an Ogg Opus writer, the waveform peaks and the
+//!   bounded recorder queue that keeps disk and encoding away from transcription.
+//!
 //! `resample` and `segmenter` are pure signal processing: no device, no thread, no Tauri. Audio
 //! never leaves the Rust core; only the text that comes back from the engine is sent to the webview.
 
+pub mod audio;
 pub mod capture;
 pub mod commands;
 pub mod cpal_backend;
