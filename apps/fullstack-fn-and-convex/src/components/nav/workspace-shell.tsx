@@ -108,6 +108,11 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     enabled: isAdmin,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  // A trial deployment shows the trial meter there too, with or without a metering API.
+  const { data: trialQuota } = useQuery({
+    ...convexQuery(api.workspaces.getTrialQuotaUsage, { workspaceId }),
+    enabled: isAdmin,
+  });
   const replicaTeams = useReplicaRows("teams");
   const replicaIssues = useReplicaRows("issues");
   const replicaStatuses = useReplicaRows("statuses");
@@ -203,7 +208,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     current,
     openIssues,
     isAdmin,
-    usage: usage?.configured === true,
+    usage: usage?.configured === true || trialQuota?.enforced === true,
     homeFilters: true,
     homeCounts: homePanel.counts,
     pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),

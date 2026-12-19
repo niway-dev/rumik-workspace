@@ -209,3 +209,84 @@ export async function requireTrialAgentKeysAllowed(
     limit: 0,
   });
 }
+
+export type TrialQuotaMeter = { used: number; limit: number };
+
+export type TrialQuotaUsage =
+  | { enforced: false }
+  | {
+      enforced: true;
+      limits: TrialLimits;
+      usage: {
+        /** Workspaces the caller owns (active owner memberships), against `maxWorkspaces`. */
+        workspaces: TrialQuotaMeter;
+        /** Active members plus live pending invitations, as an invitation is checked. */
+        members: TrialQuotaMeter;
+        /** Issue numbers ever allocated; archiving does not free quota. */
+        issues: TrialQuotaMeter;
+        docs: TrialQuotaMeter;
+        allowAgentKeys: boolean;
+      };
+    };
+
+/**
+ * What the trial meter shows: the effective limits of one workspace and how much of each is used,
+ * with the same counting the create paths enforce (the issue and doc counters, active members plus
+ * pending invitations, the caller's owner memberships in every workspace). `membersDb` reads this
+ * workspace's `members` (the guarded reader, which hides other workspaces' rows), `ownedWorkspaces`
+ * is the caller's owner count from the raw lookup `ctx.sys.ownedWorkspaceCount`, and `sysDb` reads
+ * the server-only tables. A read: it writes nothing and never returns a title, name or body.
+ * `{ enforced: false }` on a deployment that is not a trial.
+ */
+export async function readTrialQuotaUsage(
+  membersDb: Db,
+  sysDb: Db,
+  workspaceId: string,
+  ownedWorkspaces: number,
+  baseLimits: TrialLimits | null = currentTrialLimits(),
+): Promise<TrialQuotaUsage> {
+  const limits = await effectiveWorkspaceTrialLimits(sysDb, workspaceId, baseLimits);
+  if (limits === null) return { enforced: false };
+  const [activeMembers, invitations, issueCounter, docCounter] = await Promise.all([
+    membersDb
+      .query("members")
+      .withIndex("by_ws_status", (q) => q.eq("workspaceId", workspaceId).eq("status", "active"))
+      .collect(),
+    sysDb
+      .query("invitations")
+      .withIndex("by_ws_email", (q) => q.eq("workspaceId", workspaceId))
+      .collect(),
+    sysDb
+      .query("issueCounters")
+      .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+      .first(),
+    sysDb
+      .query("docCounters")
+      .withIndex("by_ws", (q) => q.eq("workspaceId", workspaceId))
+      .first(),
+  ]);
+  const now = Date.now();
+  const pending = invitations.filter(
+    (row) => row.acceptedAt === undefined && row.revokedAt === undefined && row.expiresAt >= now,
+  ).length;
+  return {
+    enforced: true,
+    limits,
+    usage: {
+      workspaces: {
+        used: ownedWorkspaces,
+        limit: limits.maxWorkspaces,
+      },
+      members: { used: activeMembers.length + pending, limit: limits.maxMembersPerWorkspace },
+      issues: {
+        used: issueCounter === null ? 0 : issueCounter.next - 1,
+        limit: limits.maxIssuesPerWorkspace,
+      },
+      docs: {
+        used: docCounter === null ? 0 : docCounter.next - 1,
+        limit: limits.maxDocsPerWorkspace,
+      },
+      allowAgentKeys: limits.allowAgentKeys,
+    },
+  };
+}

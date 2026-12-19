@@ -6,6 +6,7 @@ import {
   resolveTargetWorkspaceId,
 } from "./lib/quotaOverrides";
 import { guardedMutation, guardedQuery, identityMutation, identityQuery } from "./lib/guard";
+import { readTrialQuotaUsage, type TrialQuotaUsage } from "./lib/trialQuotas";
 import * as model from "./model/workspaces";
 
 export const createWorkspace = identityMutation({
@@ -38,6 +39,23 @@ export const updateWorkspace = guardedMutation({
     description: v.optional(v.string()),
   },
   handler: (ctx, args) => model.updateWorkspace(ctx, ctx.access, args),
+});
+
+/**
+ * The trial meter of Settings → Usage & Quotas: `{ enforced: false }` unless `TRIAL_SANDBOX_MODE`
+ * is exactly `true`, otherwise the workspace's effective limits and how much of each is used
+ * (caps, counts and a flag only). A read for any member of the workspace; it writes nothing, and it
+ * is never gated by the caps it reports, so a workspace at 100% still sees its meter and exports.
+ */
+export const getTrialQuotaUsage = guardedQuery({
+  args: {},
+  handler: async (ctx): Promise<TrialQuotaUsage> =>
+    readTrialQuotaUsage(
+      ctx.db,
+      ctx.sys.db,
+      ctx.access.workspaceId,
+      await ctx.sys.ownedWorkspaceCount(),
+    ),
 });
 
 /**
