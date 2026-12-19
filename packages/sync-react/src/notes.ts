@@ -162,10 +162,16 @@ export function useNoteBody(
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const row = await store.getRow("notes", noteId);
-      const pendingCreate = (await store.listOutbox()).some(
-        (item) => item.fn === "notes:createNote" && item.args.noteId === noteId,
-      );
+      let row: Awaited<ReturnType<typeof store.getRow>> = null;
+      let pendingCreate = false;
+      try {
+        row = await store.getRow("notes", noteId);
+        pendingCreate = (await store.listOutbox()).some(
+          (item) => item.fn === "notes:createNote" && item.args.noteId === noteId,
+        );
+      } catch {
+        // An unreadable replica falls through to the stored copy, then to `unavailable`.
+      }
       if (cancelled) return;
       if (online && !pendingCreate) {
         try {
@@ -176,12 +182,13 @@ export function useNoteBody(
             return;
           }
           if (row !== null) {
+            // A failed cache write must not discard the body the server just confirmed.
             await cacheNoteBody(store, reader, {
               noteId,
               rev: body.rev,
               headRev: body.headRev ?? 0,
               content: body.content,
-            });
+            }).catch(() => undefined);
           }
           if (!cancelled)
             setLoaded({
@@ -198,7 +205,7 @@ export function useNoteBody(
         setLoaded({ noteId, forDraft: hasDraft, value: { kind: "new" } });
         return;
       }
-      const cached = await store.getRow("bodies", noteId);
+      const cached = await store.getRow("bodies", noteId).catch(() => null);
       if (cancelled) return;
       setLoaded({
         noteId,
