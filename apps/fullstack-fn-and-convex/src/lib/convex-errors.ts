@@ -2,6 +2,7 @@
 export {
   errorData,
   errorMessage,
+  sprintErrorMessage,
   uploadErrorMessage,
   type ErrorData,
 } from "@rumik/convex-api/convex/lib/errors";

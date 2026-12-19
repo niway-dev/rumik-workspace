@@ -58,6 +58,7 @@ export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefine
     labelIds: Array.isArray(data.labelIds) ? (data.labelIds as string[]) : [],
     ...optional("assigneeMemberId", data.assigneeMemberId, "string"),
     ...optional("projectId", data.projectId, "string"),
+    ...optional("sprintId", data.sprintId, "string"),
     ...optional("specDocId", data.specDocId, "string"),
     ...optional("parentIssueId", data.parentIssueId, "string"),
     ...optional("estimate", data.estimate, "number"),

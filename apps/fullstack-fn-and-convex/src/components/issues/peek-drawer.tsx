@@ -27,10 +27,12 @@ import {
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
+  peekSprintOptions,
   peekStatusOptions,
   priorityName,
   PEEK_PRIORITIES,
   type IssueMoveTarget,
+  type PeekSprintRow,
   type Priority,
   type SubIssue,
 } from "@rumik/web-ui";
@@ -58,6 +60,7 @@ type Patch = {
   priority?: number;
   assigneeMemberId?: string | null;
   projectId?: string | null;
+  sprintId?: string | null;
   labelIds?: string[];
   startDate?: string | null;
   dueDate?: string | null;
@@ -89,6 +92,8 @@ type Props = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
+  /** The team's sprints, open first; the Sprint row is shown only when the team has one. */
+  sprints: PeekSprintRow[];
   onSave(issue: IssueLike, patch: Patch): Promise<void>;
   /** Where the issue sits among the ones the screen lists (zero-based index); `null` when it is not among them. */
   position: { index: number; total: number } | null;
@@ -179,6 +184,7 @@ function PeekBody({
   labels,
   members,
   projects,
+  sprints,
   onSave,
   autoStart,
   onAutoStartChange,
@@ -270,6 +276,15 @@ function PeekBody({
           onChange: (next) => save({ projectId: next === "" ? null : next }),
           onCreate: canCreate ? creatable.onCreateProject : undefined,
         }}
+        sprint={
+          sprints.length === 0 && view.sprintId == null
+            ? undefined
+            : {
+                value: view.sprintId ?? "",
+                options: peekSprintOptions(sprints, view.sprintId ?? null),
+                onChange: (next) => save({ sprintId: next === "" ? null : next }),
+              }
+        }
         dates={{
           startDate: view.startDate ?? null,
           dueDate: view.dueDate ?? null,
@@ -325,7 +340,7 @@ function PeekBody({
         rows={(activity.data ?? []).map((entry) => ({
           id: String(entry.rev),
           actor: entry.actor.name,
-          text: describeChange(entry.kind, entry.patch, { statuses, members }),
+          text: describeChange(entry.kind, entry.patch, { statuses, members, sprints }),
           time: formatActivityTime(entry.createdAt),
         }))}
       />
@@ -344,7 +359,7 @@ function formatActivityTime(ms: number): string {
 function describeChange(
   kind: string,
   patch: unknown,
-  lookup: { statuses: StatusRow[]; members: MemberRow[] },
+  lookup: { statuses: StatusRow[]; members: MemberRow[]; sprints: PeekSprintRow[] },
 ): string {
   if (kind === "create") return "created the issue";
   if (kind === "archive") return "archived the issue";
@@ -361,6 +376,11 @@ function describeChange(
     }
     if (field === "priority") return `priority to ${priorityName(Number(value) as Priority)}`;
     if (field === "projectId") return value === null ? "project to none" : "project";
+    if (field === "sprintId") {
+      return value === null || value === undefined
+        ? "sprint to none"
+        : `sprint to ${lookup.sprints.find((row) => row.id === value)?.label ?? "another sprint"}`;
+    }
     return field === "labelIds" ? "labels" : field;
   });
   return parts.length === 0 ? "changed the issue" : `changed ${parts.join(", ")}`;
