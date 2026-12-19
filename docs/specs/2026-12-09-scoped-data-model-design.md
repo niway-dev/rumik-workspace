@@ -52,7 +52,7 @@ Each decision's full record (what was rejected, consequences) is in section 13.
 | 7   | A personal document is a draft only its author sees; publishing moves it to a team or `ws` without its draft history                                                         | The owner's rule: publishing says whose it is; earlier drafts stay private                                                                                        | —                                                     |
 | 8   | Membership is app-owned Convex tables; agents are delegated actors that never perform governance actions                                                                     | Access is checked in the data's transaction; a hijacked agent cannot grant itself access                                                                          | Automation must outlive any one person                |
 | 9   | A sprint belongs to one team; an issue is in at most one sprint; a team move drops it                                                                                        | The team owns its cadence                                                                                                                                         | —                                                     |
-| 10  | The calendar is a month layout of a saved view over issue due dates; no calendar entity, no issue timeline ([Layer 5 spec](2026-12-12-views-and-today-design.md))            | Dates keep one source each: issue, sprint, project                                                                                                                | Meetings become a feature, or a roadmap is needed     |
+| 10  | The calendar is a month layout of a saved view over issue due dates; no calendar entity, no issue timeline ([views](../features/views.md))                                   | Dates keep one source each: issue, sprint, project                                                                                                                | Meetings become a feature, or a roadmap is needed     |
 | 11  | GitHub: only pull request state, through one GitHub App per deployment                                                                                                       | The owner asked for merged or not; no central service is allowed                                                                                                  | Someone needs GitHub issues or fields kept in step    |
 | 12  | A webhook only triggers a re-read of the pull request; a rule fires when its computed target changes                                                                         | GitHub neither orders nor reliably retries deliveries, and manual moves must stick                                                                                | —                                                     |
 | 13  | Document bodies and comments never ride the live feed; the feed carries revision pointers                                                                                    | The tiered sync invariant: subscribing everyone to every body blows up Convex I/O                                                                                 | Convex stops metering reactive reads                  |
@@ -71,7 +71,7 @@ Layers 0 to 3b (including the Layer 1 spikes and the desktop SQLite replica) are
 | 3b  | Shipped | Scoped sync: per-scope feed, exit and enter, access version, hydration, desktop SQLite replica, bodies on open                                                                                                                                                                           | AC4, AC22           | 🔴 High   | 3a         |
 | —   | Shipped | Sync-schema upgrade guard: a scope re-bootstraps when a build syncs more tables, PR #38                                                                                                                                                                                                  | AC23                | 🟡 Medium | 3b         |
 | 4   | Shipped | Moving an issue between teams (`moveIssue`, target `sortKey`, display names in activity), PR #37                                                                                                                                                                                         | AC7, AC8            | 🟡 Medium | 3b         |
-| 5   | Planned | Saved views, `memberPrefs`, Today, This week, month calendar: [Layer 5 spec](2026-12-12-views-and-today-design.md), PRs 5a.1–5b.2                                                                                                                                                        | AC9, AC21           | 🟡 Medium | 4, 9a      |
+| 5   | Shipped | Saved views, `memberPrefs`, Today, This week, month calendar: [views](../features/views.md), PRs 5a.1–5b.2                                                                                                                                                                               | AC9, AC21           | 🟡 Medium | 4, 9a      |
 | 6   | Planned | Sprints, manual and scheduled rollover; sprint bands on the month calendar                                                                                                                                                                                                               | AC14                | 🟢 Low    | 3a, 5      |
 | 7a  | Shipped | Docs bank in Convex: docs, folders, grants, live OT, offline drafts, agent routes, publish, `specDocId`, UI; see [docs-bank](../features/docs-bank.md)                                                                                                                                   | AC10, AC20          | 🔴 High   | 1, 3b, 4   |
 | 7b  | Shipped | Desktop `.md` mirror (`mirror_manifest`, replica step 4); `rumik docs checkout` stays with 8b, see [docs-bank](../features/docs-bank.md)                                                                                                                                                 | AC11                | 🔴 High   | 7a         |
@@ -358,7 +358,7 @@ per-team default views are fields of `memberPrefs`, not tables of their own. A v
 never row ids, and is evaluated against the client's store. The built-in views (`All issues`,
 `Active`, `Needs attention`, `Agent leases`, `My active work`, Today and This week) are presets in
 code; their exact filters, and who may edit or move a view, are in the
-[Layer 5 spec](2026-12-12-views-and-today-design.md). Changing a view's visibility from `Private` to
+[views](../features/views.md). Changing a view's visibility from `Private` to
 `Dev team` is a scope change and uses the exit and enter events; a view shared to a team must filter
 only that team. A missing default view falls back to the preset.
 
@@ -557,7 +557,7 @@ Layer 8 splits into **8a (server + UI)** and **8b (CLI + MCP)**:
   moves the start by the same amount, in the same patch. There is no hour, week or day grid, no
   external calendar sync, and no issue timeline (removed on 2026-12-12; reopen when a project roadmap
   is needed). Today, This week and the calendar are specified in the
-  [Layer 5 spec](2026-12-12-views-and-today-design.md).
+  [views](../features/views.md).
 - Drag is disabled where the member cannot write, including a team an admin only reads, and while
   desktop draft mode is on.
 
@@ -849,7 +849,7 @@ outlive any one person (service accounts).
 unfinished issues over ([Linear](https://linear.app/docs/use-cycles)); Plane's calendar is a layout
 over due dates ([Plane](https://docs.plane.so/core-concepts/issues/layouts)). The owner wants to see
 dates, nothing more; on 2026-12-12 the issue timeline was removed and the calendar narrowed to a
-month layout ([Layer 5 spec](2026-12-12-views-and-today-design.md)). _Rejected:_ a calendar event entity, which would give dates a
+month layout ([views](../features/views.md)). _Rejected:_ a calendar event entity, which would give dates a
 second source; overlapping sprints, which make rollover ambiguous. _Reopen when:_ meetings or events
 become a feature.
 

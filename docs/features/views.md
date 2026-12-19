@@ -1,9 +1,12 @@
 ---
 title: Views
-description: Saved views, the built-in presets, the filter bar, member preferences and the shared evaluator behind Today and This week
-lastVerified: 2026-12-13
+description: Saved views, the built-in presets, the filter bar, the month calendar, member preferences and the shared evaluator behind Today and This week
+lastVerified: 2026-12-18
 paths:
   - packages/domain/src/views
+  - packages/domain/src/views/calendar.ts
+  - packages/sync-react/src/issue-calendar.ts
+  - packages/web-ui/src/components/rumik/issue-calendar
   - packages/convex-api/convex/views.ts
   - packages/convex-api/convex/memberPrefs.ts
   - packages/sync-react/src/views.ts
@@ -26,10 +29,11 @@ A view is a saved question over a team's issues: a **filter** (which issues), a 
 - **Presets in code** — All issues, Active, Needs attention, Agent leases and My active work. They are never stored rows and never shared.
 - **Personal saved views** — a member saves the filters on screen under a name, renames it, archives it. They live in the member's `user:` scope, so only that member ever receives them, and the other app gets each change through sync.
 - **Today and This week** — presets over the same evaluator, on screens of their own (see [issues](issues.md#today-and-this-week)).
+- **Month calendar** — a third layout beside list and board: a six-week grid with each issue on its due date, and a collapsible "No due date" tray beside it. Dragging a card to another day, from the grid or the tray, changes its due date.
 
 The **filter bar** edits every v1 field: status type, status, assignee (`Me`, `Unassigned`, a member), priority, label, project, due (`Overdue`, `Today`, `Tomorrow`, `This week`, `No due date`) and agent lease. A present filter list that is empty is never written; unchecking the last option removes the field. Switching a view or editing the bar is local: it sends no request and no engine write. Only saving, renaming and archiving write.
 
-Shared-team views, pins, a team default view, the month calendar and a view settings editor are designed and deferred (see _Deferred_ below). The data model already stores everything they need.
+Shared-team views, pins, a team default view and a view settings editor are designed and deferred (see _Deferred_ below). The data model already stores everything they need.
 
 ## How it works
 
@@ -38,19 +42,22 @@ Shared-team views, pins, a team default view, the month calendar and a view sett
 3. **Context.** `useViewEvalContext` builds what the evaluator needs from the replica: who "me" is, today in the viewer's zone (a minute clock), the week start, the team's status categories and the lease map. The `user:` scope must have a cursor before `me` or a date can be read, and until then the screen says "Syncing your workspace" instead of showing wrong rows.
 4. **Rows are grouped by the view's display.** `groupViewItems` groups by status, priority, assignee, project or nothing and orders by manual position, priority, due date, updated or created time. A board is offered only when the view groups by status.
 5. **Saving.** `useViewActions` writes `views:createView` (with a client-made `viewId`), `views:updateView` and `views:archiveView` to the member's `user:` scope through the outbox, each with an optimistic row so the switcher updates at once. A name is trimmed, must not be blank and is at most 80 characters (the server's limit). Rename and archive are offered only on the member's private views; a team's shared view is listed read-only until the shared-views UI ships.
-6. **Desktop.** A team-issues tab location carries its `view`, so a view opens in a tab, survives a restart, and a pinned tab stays local to its device.
-7. **A view from a newer build.** A row whose `filters.v` this build does not know is listed with a notice ("made by a newer version"), shows no rows and cannot be renamed or edited; it can still be archived.
+6. **The calendar.** `placeOnCalendar` (in `@rumik/domain/views`) puts the screen's filtered issues on their `dueDate`, by priority and then `sortKey`; issues without a due date go to the tray. `monthGrid` draws six weeks from the member's week start and `calendarDropPatch` builds the patch of a drop. `useIssueCalendar` (`@rumik/sync-react`) holds the month on screen, applies the placement and keeps a dropped card on its new day until the rows show the date, the write fails or two seconds pass. `IssueCalendar` (`@rumik/web-ui`) is presentational: it draws the grid, handles the pointer drag and calls `onMove(item, day)`. Each app wires it to its own write path: web `saveEdit`, desktop `write`. A day lists three cards and a "+N more" toggle. The grid is date-only; only the "today" mark uses the viewer's zone.
+7. **Which layout opens.** The layout is `?layout=` on the web and a field of the desktop tab location; picking a saved view whose stored layout is `calendar` switches the screen to it. "Save as view" stores `calendar` when made from the calendar screen. Where the team's saved views are not loaded (an admin on a team they have not joined), the calendar is not offered.
+8. **Desktop.** A team-issues tab location carries its `view`, so a view opens in a tab, survives a restart, and a pinned tab stays local to its device.
+9. **A view from a newer build.** A row whose `filters.v` this build does not know is listed with a notice ("made by a newer version"), shows no rows and cannot be renamed or edited; it can still be archived.
 
 ## Contracts
 
 - `views` and `memberPrefs` are synced tables (`ROOT_KINDS`, `ENTITY_TABLES`, `BOOTSTRAP_TABLES`). A view lives in `user:<memberId>` or `team:<id>`; `memberPrefs` is one row per member, its id equal to the member id.
+- `@rumik/domain/views`: `monthStartOf`, `shiftMonth`, `monthGrid`, `placeOnCalendar`, `calendarDropPatch`. `@rumik/sync-react`: `useIssueCalendar`, `calendarMoveBlock`, `displayToSave`. `@rumik/web-ui`: `IssueCalendar`. `display.layout` already allowed `calendar`, so no schema, server or migration change.
 - Convex: `views:createView`, `updateView`, `archiveView`, `moveView`, `listTeamViews`, and `memberPrefs:updateMemberPrefs`. The server validates every id in a filter against the view's team on create, update and move.
 - `@rumik/sync-react`: `useViews(teamId)`, `useViewActions()`, `useViewEvalContext(teamId, statuses)`, `useMemberPrefs()`, `useMyDay`, `useClock`.
 - The lease map comes from synced `issueLeases` rows (shipped in Layer 8a, [agents](agents.md)); when no issue has an active lease it is empty and nothing throws.
 
 ## Decisions
 
-- **Layer 5 ships in three PRs and defers the rest until after the Linear cutover**: 5a.1 the whole data model and evaluator, 5b.1 Today, This week and the date fields, 5a.2 the filter bar, presets and personal views. Shared-view UI, pins, team defaults and the month calendar wait. 5a.1 keeps every field and rule, so the deferred UI needs no migration. _Rejected:_ four PRs before the cutover. _Reopen when:_ the Linear cutover ships, or a teammate needs shared views.
+- **Layer 5 shipped in four PRs and defers the rest until after the Linear cutover**: 5a.1 the whole data model and evaluator, 5b.1 Today, This week and the date fields, 5a.2 the filter bar, presets and personal views, 5b.2 the month calendar. Shared-view UI, pins and team defaults wait. 5a.1 keeps every field and rule, so the deferred UI needs no migration. _Rejected:_ four PRs before the cutover. _Reopen when:_ the Linear cutover ships, or a teammate needs shared views.
 - **Today and This week are presets in code over the shared evaluator, personal and cross-team**: "assigned to me" resolves per viewer and the data is in the replica. _Rejected:_ a server query `issues:myDay` (it fails offline on the desktop). _Reopen when:_ members want to save or share a variant of Today.
 - **Today's groups, in precedence, are Overdue, Today and Tomorrow**: due before today; due today, or status category `started` or `review`; due tomorrow. Completed, canceled and archived issues are hidden. The precedence puts each issue in exactly one group. _Rejected:_ showing started work under its due day. _Reopen when:_ members ask to see what they finished today.
 - **This week is Overdue, one group per day from today, then "In progress, no date this week"**: a date beats a status, so planned work sits on its day, and past days would only repeat Overdue. _Rejected:_ drawing past days. _Reopen when:_ members want a weekly review of finished work.
@@ -73,13 +80,17 @@ Shared-team views, pins, a team default view, the month calendar and a view sett
 - **A private draft create shows in a filtered list only when the filter names at most a team**: its status, assignee and labels are not on a synced row yet, so a narrower filter cannot judge it. _Rejected:_ evaluating drafts against filters (a draft would flicker in and out as the member edits it). _Reopen when:_ drafts become synced rows.
 - **Pure logic lives in `@rumik/domain`, shared presentation in `@rumik/web-ui`, and each app wires them to its replica**: the evaluator, grouping and the filter bar's option lists are pure; `ViewSwitcher` and `FilterBar` take plain props. No SQLite migration was needed. _Rejected:_ per-app copies of the evaluator. _Reopen when:_ a screen needs storage the generic rows cannot serve.
 - **The issue-level timeline is removed, and the `timeline` layout value does not exist**: bars from start to due date plan single tasks, a need nobody stated. _Rejected:_ keeping it "for later" in the layout union. _Reopen when:_ a project roadmap needs projects as bars over time.
-- **The month calendar, when it ships, is a grid of issues on `dueDate` with drag to change the date; no hour grid and no external calendar sync**: Linear has no issue calendar, Notion's is a database layout. A due date before `startDate`, or a drop from the tray on a day before `startDate`, moves `startDate` in the same patch, because the server rejects out-of-order dates. Drag is off where the member cannot write and while desktop draft mode is on. _Rejected:_ an hour grid or Google sync; two patches for one drag. _Reopen when:_ members ask to schedule work in hours, or meetings become a feature.
+- **The month calendar is a grid of issues on `dueDate` with drag to change the date; no hour grid, no week or day grid and no external calendar sync**: Linear has no issue calendar, Notion's is a database layout. It is one more `display.layout` value, so it applies the view's filters like list and board. _Rejected:_ an hour grid or Google sync. _Reopen when:_ members ask to schedule work in hours, or meetings become a feature.
+- **A calendar drop is one patch through the normal write path**: the due date moves to the day; a drop before `startDate` moves `startDate` in the same patch, by the same number of days (but never past the new due date), and a card with a start date after the day dropped from the tray gets that day as its start. The server rejects out-of-order dates (`validateDateOrder`), so two patches would fail halfway. The card shows on its new day at once and returns if the write fails, with the same error line as a board move. _Rejected:_ two patches for one drag. _Reopen when:_ the server accepts a date order that is fixed later.
+- **Calendar drag is off where it cannot work, with a tooltip that says why**: for a member who cannot write the team ("You can view this team but not edit it"), for a card still being created in a draft, and, on both apps, while draft mode is on ("Draft mode is on"), because a drafted date would not move the card until the draft is published. The grid still opens and cards still open their issue. _Rejected:_ allowing drag in draft mode on the web (the same snap-back). _Reopen when:_ the grid can show drafted dates.
+- **Unscheduled issues sit in a collapsible "No due date" tray beside the grid**: open by default, as in Notion, and dragging from it sets a date. _Rejected:_ hiding them (an issue without a date could not be scheduled from the calendar). _Reopen when:_ teams have so many undated issues that the tray needs paging or a search.
+- **Calendar drag uses pointer events, not the HTML5 drag API**: Tauri's file drop handling breaks the HTML5 API on Windows, and one implementation serves both apps. A drag starts after 4px, Escape cancels it, and the drop day is found with `document.elementsFromPoint`. _Rejected:_ a drag-and-drop library (a dependency for one screen). _Reopen when:_ keyboard-only scheduling needs a drag alternative; today a member sets dates in the issue peek.
+- **Sprint bands go behind the days later**: Layer 6 adds them as another layer in the day cells, which already receive their issues as a `byDay` map. Nothing about sprints is stored or drawn yet. _Reopen when:_ Layer 6 ships.
 
 ### Deferred after the Linear cutover
 
 Designed, not built or checked yet. Stored fields already exist, so none of these needs a migration.
 
-- **Month calendar (5b.2)**: issues on `dueDate`, an unscheduled "No due date" tray, drag to change the date, read-only where the member cannot write.
 - **Shared views UI**: team visibility and visibility moves from the UI, and the admin's read-only team views on the web. Workspace views stay out of scope.
 - **Sidebar pins** from `memberPrefs.pins`, and the **per-team default view** from `defaultViewsByTeam`.
 - **View settings editor** (group, order, fields). Until it ships, a saved view stores the screen's current layout with the preset's grouping and order.
