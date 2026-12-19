@@ -328,5 +328,42 @@
     "orphanedRegion": "Offline notes you can no longer sync",
     "export": "Export",
     "discard": "Discard"
+  },
+  "shortcuts": {
+    "title": "Quick Notes shortcuts",
+    "description": "Key combinations that work from any app and open a private note. Rumik can stay in the tray.",
+    "actions": {
+      "newNote": {
+        "label": "New Quick Note",
+        "hint": "Opens a new private note, ready to type."
+      },
+      "toggleRecord": {
+        "label": "Toggle dictation",
+        "hint": "Opens a new note for dictation. Speech-to-text arrives in a later update, so for now it only opens the note."
+      },
+      "openNotes": {
+        "label": "Open Notes",
+        "hint": "Shows your notes."
+      }
+    },
+    "states": {
+      "active": "Active",
+      "unassigned": "Not set",
+      "invalid": "Not a valid key combination",
+      "duplicate": "Already used by another Quick Notes shortcut",
+      "conflict": "Taken by the system or another app",
+      "unavailable": "Global shortcuts are not available in this session"
+    },
+    "notSet": "Not set",
+    "change": "Change",
+    "clear": "Clear",
+    "reset": "Reset",
+    "recording": "Press the new keys, or Esc to cancel",
+    "saveFailed": "Could not save the shortcut.",
+    "fallbackWaylandTitle": "Wayland does not give apps global shortcuts",
+    "fallbackWaylandBody": "Bind these commands to keys in your desktop's keyboard settings. Each one brings Rumik forward and runs the action.",
+    "fallbackConflictTitle": "Some shortcuts could not be registered",
+    "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings.",
+    "copy": "Copy"
   }
 }

@@ -35,6 +35,7 @@ import {
   type PendingInvite,
   type ServersApi,
 } from "./servers-context";
+import { noteActionBus } from "@/features/notes/note-action-bus";
 import { useDeepLinks, type DeepLinkSource } from "./use-deep-links";
 
 export interface ServerSessionProviderProps {
@@ -153,6 +154,12 @@ export function ServerSessionProvider({
       const { link } = parsed;
       if (link.kind === "join") {
         setJoinRequest({ serverOrigin: link.serverOrigin, inviteToken: link.inviteToken });
+        return;
+      }
+
+      // A Quick Notes shortcut or link: the signed-in shell acts on it (or holds it until there is one).
+      if (link.kind === "notes") {
+        noteActionBus.request(link.action);
         return;
       }
 

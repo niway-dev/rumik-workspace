@@ -328,5 +328,42 @@
     "orphanedRegion": "Notas sin conexión que ya no puedes sincronizar",
     "export": "Exportar",
     "discard": "Descartar"
+  },
+  "shortcuts": {
+    "title": "Atajos de Quick Notes",
+    "description": "Combinaciones de teclas que funcionan desde cualquier app y abren una nota privada. Rumik puede quedarse en la bandeja.",
+    "actions": {
+      "newNote": {
+        "label": "Nueva Quick Note",
+        "hint": "Abre una nota privada nueva, lista para escribir."
+      },
+      "toggleRecord": {
+        "label": "Activar o pausar el dictado",
+        "hint": "Abre una nota nueva para dictar. La transcripción de voz llega en una actualización posterior, así que por ahora solo abre la nota."
+      },
+      "openNotes": {
+        "label": "Abrir Notas",
+        "hint": "Muestra tus notas."
+      }
+    },
+    "states": {
+      "active": "Activo",
+      "unassigned": "Sin asignar",
+      "invalid": "No es una combinación de teclas válida",
+      "duplicate": "Ya lo usa otro atajo de Quick Notes",
+      "conflict": "Lo usa el sistema u otra app",
+      "unavailable": "Los atajos globales no están disponibles en esta sesión"
+    },
+    "notSet": "Sin asignar",
+    "change": "Cambiar",
+    "clear": "Quitar",
+    "reset": "Restablecer",
+    "recording": "Pulsa las teclas nuevas, o Esc para cancelar",
+    "saveFailed": "No se pudo guardar el atajo.",
+    "fallbackWaylandTitle": "Wayland no da atajos globales a las apps",
+    "fallbackWaylandBody": "Asigna estos comandos a teclas en la configuración de teclado de tu escritorio. Cada uno trae Rumik al frente y ejecuta la acción.",
+    "fallbackConflictTitle": "Algunos atajos no se pudieron registrar",
+    "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema.",
+    "copy": "Copiar"
   }
 }
