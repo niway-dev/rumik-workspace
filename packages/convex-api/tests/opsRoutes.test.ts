@@ -232,7 +232,7 @@ describe("ops API: quotas.override", () => {
 
     const body = {
       workspaceSlug: slug,
-      maxIssues: 500,
+      maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
       note: "design partner",
@@ -245,14 +245,14 @@ describe("ops API: quotas.override", () => {
     expect(view.data.slug).toBe(slug);
     expect(view.data.overrides).toEqual({
       maxMembers: null,
-      maxIssues: 500,
+      maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
       note: "design partner",
       plan: "pro",
     });
     expect(view.data.effectiveLimits).toMatchObject({
-      maxIssuesPerWorkspace: 500,
+      maxIssuesPerWorkspace: 700,
       maxDocsPerWorkspace: 80,
       allowAgentKeys: true,
     });

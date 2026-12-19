@@ -193,7 +193,7 @@ Follow the exact conventions of `lib/agentRoutes.ts`, `lib/githubRoutes.ts`, and
   - `apps/fullstack-fn-and-convex/src/components/sign-up-form.tsx` and the new `src/components/auth/invite-only-notice.tsx`:
     - Query `api.auth.getAuthProviders`.
     - When `inviteOnly === true`, show a subtle, calm banner above the form explaining that account creation is invite-only (approved email or workspace invitation required) and, if `ENV.VITE_WAITLIST_URL` is set, link to it (`Request access`).
-    - Map `SIGNUP_WAITLIST_ONLY` in `src/lib/auth/auth-errors.ts` (and Google OAuth callback error handling in `oauthErrorNotice` in `src/lib/auth/auth-errors.ts`) to clear, actionable copy without leaking whether another account exists.
+    - Map `SIGNUP_WAITLIST_ONLY` in `src/lib/auth/auth-errors.ts` (and Google OAuth callback error handling in `oauthErrorNotice` in `src/lib/auth/auth-errors.ts`) to clear, actionable copy. The refusal itself reveals that an unapproved email has no account (a 422 versus the generic answer for an existing one); see the sign-up gate decision in `docs/features/auth.md`.
 - **`scripts/env-sync-convex-prod.ts` & `docs/features/env-config.md`:**
   - Add `SIGNUP_INVITE_ONLY`: parsed with `parseStrictBool`. Like `TRIAL_SANDBOX_MODE`, omitting it in CI prints a notice and keeps the existing deployment value (fail-closed: never silently disables invite-only mode on prod). Explicit `"true"` or `"false"` writes it.
   - Add `OPS_API_SECRET`: optional; if set, validate length ≥ 32 chars (fail-closed on weak secret) and sync via stdin without logging value. If omitted, leave deployment unchanged (or explicit `"__CLEAR__"` not needed—document manual removal if retiring).
