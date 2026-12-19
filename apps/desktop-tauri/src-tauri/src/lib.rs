@@ -280,6 +280,37 @@ pub mod stt_test_frames {
     pub fn decode(samples: usize) -> Vec<u8> {
         crate::stt::wire::encode_decode_request(&vec![0.1_f32; samples]).unwrap()
     }
+
+    /// The request frame for real samples (the real-audio check in `tests/stt_real.rs`).
+    pub fn utterance(samples: &[f32]) -> Vec<u8> {
+        crate::stt::wire::encode_decode_request(samples).unwrap()
+    }
+
+    /// The pre-decode gate: true when the service would drop `samples` without any decode.
+    pub fn dropped_before_decode(samples: &[f32]) -> bool {
+        use crate::stt::wire::{silence_gate, GateOutcome};
+        matches!(silence_gate(samples), GateOutcome::Drop { .. })
+    }
+
+    /// The post-decode gate over a worker reply: the kept transcript, or `None` when dropped.
+    pub fn kept_text(samples: &[f32], reply: &str) -> Option<String> {
+        use crate::stt::wire::{gate, parse_reply, GateOutcome};
+        let decoded = parse_reply(reply).expect("a valid worker reply");
+        match gate(samples, &decoded) {
+            GateOutcome::Keep => Some(decoded.text.trim().to_string()),
+            GateOutcome::Drop { .. } => None,
+        }
+    }
+
+    /// Mono samples at `in_rate` resampled to 16 kHz with the app's own resampler.
+    pub fn to_16k(samples: &[f32], in_rate: u32) -> Vec<f32> {
+        let mut resampler = crate::dictation::resample::Resampler::new(in_rate, 1)
+            .expect("a supported sample rate");
+        let mut out = Vec::new();
+        resampler.process(samples, &mut out);
+        resampler.flush(&mut out);
+        out
+    }
 }
 
 /// The real process stack (spawner, pid record, stdio link) without the model, for the
