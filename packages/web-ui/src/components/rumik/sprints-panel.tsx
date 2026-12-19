@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -360,6 +360,13 @@ function SprintForm(props: {
   const [startsOn, setStartsOn] = useState(initial.startsOn);
   const [endsOn, setEndsOn] = useState(initial.endsOn);
   const valid = startsOn !== "" && endsOn !== "" && startsOn <= endsOn;
+  // The create form and a row's edit form can be open together, so each form owns its ids.
+  const idPrefix = useId();
+  const ids = {
+    name: `${idPrefix}-name`,
+    startsOn: `${idPrefix}-starts-on`,
+    endsOn: `${idPrefix}-ends-on`,
+  };
   return (
     <form
       {...stylex.props(styles.form)}
@@ -371,9 +378,9 @@ function SprintForm(props: {
       }}
     >
       <Field style={styles.nameField}>
-        <FieldLabel htmlFor="sprint-name">{copy.name}</FieldLabel>
+        <FieldLabel htmlFor={ids.name}>{copy.name}</FieldLabel>
         <Input
-          id="sprint-name"
+          id={ids.name}
           value={name}
           placeholder={copy.namePlaceholder}
           maxLength={80}
@@ -381,9 +388,9 @@ function SprintForm(props: {
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor="sprint-starts-on">{copy.startsOn}</FieldLabel>
+        <FieldLabel htmlFor={ids.startsOn}>{copy.startsOn}</FieldLabel>
         <DatePicker
-          id="sprint-starts-on"
+          id={ids.startsOn}
           label={copy.startsOn}
           value={startsOn}
           max={endsOn || undefined}
@@ -391,9 +398,9 @@ function SprintForm(props: {
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor="sprint-ends-on">{copy.endsOn}</FieldLabel>
+        <FieldLabel htmlFor={ids.endsOn}>{copy.endsOn}</FieldLabel>
         <DatePicker
-          id="sprint-ends-on"
+          id={ids.endsOn}
           label={copy.endsOn}
           value={endsOn}
           min={startsOn || undefined}

@@ -139,8 +139,11 @@ type TeamData = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
-  /** The team's sprints for the peek's Sprint property: open ones first, closed ones after. */
-  sprints: PeekSprintRow[];
+  /**
+   * The team's sprints for the peek's Sprint property: open ones first, closed ones after. `null`
+   * when they are not readable (an admin outside the team has no replica), which hides the row.
+   */
+  sprints: PeekSprintRow[] | null;
   /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
@@ -421,7 +424,7 @@ function LiveTeam(props: TeamIssuesProps) {
         (row) => row.scopeKey === "ws" || row.scopeKey === scope,
       ),
       // An admin outside the team reads no replica, so the Sprint property is not offered.
-      sprints: [],
+      sprints: null,
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],

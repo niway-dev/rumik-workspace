@@ -29,8 +29,7 @@ function TeamSprintsLoader(props: {
   isAdmin: boolean;
 }) {
   const { slug, teamKey, workspaceId, isAdmin } = props;
-  // The server answer carries the member's role; the replica one does not, and only a lead or an
-  // admin may write, so the screen waits for the server.
+  // Waits for the server answer, which carries the role: docs/features/sprints.md (Screens).
   const team = useTeamByKey(workspaceId, teamKey);
   if (team.status === "loading") return null;
   if (team.status === "missing") {
@@ -43,7 +42,7 @@ function TeamSprintsLoader(props: {
       </Notice>
     );
   }
-  // Sprints sync to the team's members: an admin outside the team has no replica of them.
+  // An admin outside the team has no sprint replica: docs/features/sprints.md (Screens).
   if (!team.isMember) {
     return (
       <Notice>

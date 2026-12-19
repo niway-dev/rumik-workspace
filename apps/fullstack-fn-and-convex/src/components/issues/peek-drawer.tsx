@@ -92,8 +92,11 @@ type Props = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
-  /** The team's sprints, open first; the Sprint row is shown only when the team has one. */
-  sprints: PeekSprintRow[];
+  /**
+   * The team's sprints, open first; the Sprint row is shown only when the team has one or the issue
+   * is in one. `null` means the sprints are not readable here, so the row is hidden.
+   */
+  sprints: PeekSprintRow[] | null;
   onSave(issue: IssueLike, patch: Patch): Promise<void>;
   /** Where the issue sits among the ones the screen lists (zero-based index); `null` when it is not among them. */
   position: { index: number; total: number } | null;
@@ -277,7 +280,7 @@ function PeekBody({
           onCreate: canCreate ? creatable.onCreateProject : undefined,
         }}
         sprint={
-          sprints.length === 0 && view.sprintId == null
+          sprints === null || (sprints.length === 0 && view.sprintId == null)
             ? undefined
             : {
                 value: view.sprintId ?? "",
@@ -340,7 +343,11 @@ function PeekBody({
         rows={(activity.data ?? []).map((entry) => ({
           id: String(entry.rev),
           actor: entry.actor.name,
-          text: describeChange(entry.kind, entry.patch, { statuses, members, sprints }),
+          text: describeChange(entry.kind, entry.patch, {
+            statuses,
+            members,
+            sprints: sprints ?? [],
+          }),
           time: formatActivityTime(entry.createdAt),
         }))}
       />

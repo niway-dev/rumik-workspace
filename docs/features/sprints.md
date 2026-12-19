@@ -45,7 +45,7 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 - **New sprint defaults** come from `defaultSprintDates`: the day after the last open sprint ends, or today, for 14 days.
 - **Sprint property in the issue peek**, on both apps, shown when the team has a sprint or the issue is in one. It offers `No sprint` and the open sprints; the sprint of an issue that is closed or archived stays visible and selected. It is a normal issue patch (`sprintId`), so it also works inside a private draft's `update` op (the draft field whitelist accepts it).
 - **Activity names the sprint**: the peek resolves `sprintId` in a patch to the sprint's label from the replica.
-- Only a lead of the team or an admin sees the controls; anyone else gets a read-only list and a notice. A member who has not joined the team sees `Join <team> to see its sprints` on the web.
+- Only a lead of the team or an admin sees the controls; anyone else gets a read-only list and a notice. A member who has not joined the team sees `Join <team> to see its sprints` on the web. The web screen waits for the server's team answer rather than the replica's, because only the server's carries the member's role; and sprints sync to the team's members, so an admin outside the team has no replica of them (the issue peek hides its Sprint row for that admin).
 
 ## Contracts
 
