@@ -40,6 +40,7 @@ import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-pro
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
+import { MeetingControls } from "./dictation/meeting-controls";
 import { NoteAudio } from "./note-audio";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
@@ -568,6 +569,7 @@ function NoteView({
         </p>
       ) : null}
       <DictationNoteStatus noteId={noteId} onOpenNote={onOpenNote} />
+      <MeetingControls noteId={noteId} />
       <NoteAudio noteId={noteId} profileKey={replicaKey} />
       <NoteAiPanel
         noteId={noteId}

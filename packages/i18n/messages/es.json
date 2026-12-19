@@ -364,7 +364,12 @@
     "dictationFailed": "El dictado no pudo funcionar: {reason}",
     "dictationNearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva.",
     "openPreviousPart": "Abrir la parte anterior",
-    "openNextPart": "Abrir la parte siguiente"
+    "openNextPart": "Abrir la parte siguiente",
+    "meetingStart": "Iniciar reunión",
+    "meetingStop": "Terminar reunión",
+    "meetingStarting": "Iniciando el micrófono y el audio del sistema",
+    "meetingListening": "Capturando la reunión: tu micrófono es Yo, el audio del sistema es Ellos",
+    "meetingOff": "El modo reunión está desactivado. Actívalo en Ajustes."
   },
   "shortcuts": {
     "title": "Atajos de Quick Notes",
@@ -416,7 +421,10 @@
     "dismiss": "Descartar",
     "dismissLabel": "Descartar: {message}",
     "offNotice": "El dictado está desactivado. Actívalo en Ajustes.",
-    "nearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva."
+    "nearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva.",
+    "meetingRegionLabel": "Reunión",
+    "meetingCapturing": "Capturando la reunión",
+    "meetingStopLabel": "Terminar reunión"
   },
   "dictationSettings": {
     "title": "Dictado",
@@ -450,7 +458,19 @@
     "retentionManual": "Hasta que yo lo borre",
     "microphoneHint": "La primera vez que dictes, el sistema te pedirá acceso al micrófono. Permítelo para Rumik.",
     "saveFailed": "No se pudo guardar este ajuste: {reason}",
-    "statusFailed": "No se pudo leer el estado del modelo de voz: {reason}"
+    "statusFailed": "No se pudo leer el estado del modelo de voz: {reason}",
+    "meetingEnableLabel": "Modo reunión",
+    "meetingEnableHint": "Desactivado por defecto. Captura tu micrófono y el sonido que reproduce este equipo, y etiqueta quién dijo qué: Yo y Ellos.",
+    "meetingNeedsDictation": "Activa primero el dictado: el modo reunión usa el mismo modelo de voz.",
+    "meetingUnsupported": "El modo reunión no está disponible aquí: {reason}",
+    "meetingHeadphones": "Usa auriculares. Sin ellos el micrófono también oye los altavoces y lo de Ellos se repite como Yo.",
+    "meetingPermissionHint": "En macOS, el sistema pide permiso para grabar el audio del sistema la primera vez.",
+    "meetingConsentTitle": "Antes de capturar a otras personas",
+    "meetingConsentBody": "El modo reunión transcribe el sonido que reproduce este equipo, que puede incluir voces de otras personas. Avisa a todos en la reunión de que la estás transcribiendo y respeta las normas sobre grabación de donde estés. El audio se procesa en este equipo y nunca se sube. Si además guardas el audio, un indicador de grabación permanece encendido.",
+    "meetingConsentAccept": "Avisaré a los participantes",
+    "meetingConsentDecline": "Ahora no",
+    "meetingConsentAccepted": "Consentimiento aceptado. Retirarlo desactiva el modo reunión.",
+    "meetingConsentWithdraw": "Retirar el consentimiento"
   },
   "noteAudio": {
     "region": "Audio guardado",

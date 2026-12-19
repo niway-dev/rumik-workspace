@@ -86,7 +86,8 @@ export function DictationIndicator({ onOpenNote }: { onOpenNote(noteId: string):
   const t = useTranslations("dictation");
   const dictation = useDictation();
   const notes = useNotes();
-  const { phase, noteId, targetNoteId, savingAudio, error, notices } = dictation.snapshot;
+  const { phase, mode, noteId, targetNoteId, savingAudio, error, notices } = dictation.snapshot;
+  const meeting = mode === "meeting";
   const shownId = targetNoteId ?? noteId;
   const stored = notes?.find((note) => note.id === shownId)?.title ?? "";
   const title = stored.trim() === "" ? t("untitled") : stored;
@@ -95,7 +96,9 @@ export function DictationIndicator({ onOpenNote }: { onOpenNote(noteId: string):
   if (!running && error === null && notices.length === 0) return null;
   const label =
     phase === "listening"
-      ? t("dictating")
+      ? meeting
+        ? t("meetingCapturing")
+        : t("dictating")
       : phase === "starting"
         ? t("starting")
         : phase === "draining"
@@ -107,7 +110,7 @@ export function DictationIndicator({ onOpenNote }: { onOpenNote(noteId: string):
       role="status"
       aria-live="polite"
       aria-atomic="false"
-      aria-label={t("regionLabel")}
+      aria-label={meeting ? t("meetingRegionLabel") : t("regionLabel")}
       {...stylex.props(styles.bar)}
     >
       {running ? (
@@ -130,7 +133,7 @@ export function DictationIndicator({ onOpenNote }: { onOpenNote(noteId: string):
           {savingAudio ? <span {...stylex.props(styles.badge)}>{t("savingAudio")}</span> : null}
           <button
             type="button"
-            aria-label={t("stopLabel")}
+            aria-label={meeting ? t("meetingStopLabel") : t("stopLabel")}
             onClick={() => void dictation.stop()}
             {...stylex.props(styles.button)}
           >

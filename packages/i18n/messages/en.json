@@ -364,7 +364,12 @@
     "dictationFailed": "Dictation could not run: {reason}",
     "dictationNearLimit": "This note is almost full; dictation will continue in a new part.",
     "openPreviousPart": "Open previous part",
-    "openNextPart": "Open next part"
+    "openNextPart": "Open next part",
+    "meetingStart": "Start meeting",
+    "meetingStop": "Stop meeting",
+    "meetingStarting": "Starting the microphone and the system audio",
+    "meetingListening": "Capturing the meeting: your microphone is Me, the system audio is Them",
+    "meetingOff": "Meeting mode is off. Turn it on in Settings."
   },
   "shortcuts": {
     "title": "Quick Notes shortcuts",
@@ -416,7 +421,10 @@
     "dismiss": "Dismiss",
     "dismissLabel": "Dismiss: {message}",
     "offNotice": "Dictation is off. Turn it on in Settings.",
-    "nearLimit": "This note is almost full; dictation will continue in a new part."
+    "nearLimit": "This note is almost full; dictation will continue in a new part.",
+    "meetingRegionLabel": "Meeting",
+    "meetingCapturing": "Capturing the meeting",
+    "meetingStopLabel": "Stop meeting"
   },
   "dictationSettings": {
     "title": "Dictation",
@@ -450,7 +458,19 @@
     "retentionManual": "Until I delete them",
     "microphoneHint": "The first time you dictate, your system asks for microphone access. Allow it for Rumik.",
     "saveFailed": "Could not save this setting: {reason}",
-    "statusFailed": "Could not read the speech model status: {reason}"
+    "statusFailed": "Could not read the speech model status: {reason}",
+    "meetingEnableLabel": "Meeting mode",
+    "meetingEnableHint": "Off by default. Captures your microphone and the sound this computer plays, and labels who said what: Me and Them.",
+    "meetingNeedsDictation": "Turn dictation on first: meeting mode uses the same speech model.",
+    "meetingUnsupported": "Meeting mode is not available here: {reason}",
+    "meetingHeadphones": "Use headphones. Without them the microphone also hears the speakers, and Them is repeated as Me.",
+    "meetingPermissionHint": "On macOS, the system asks for permission to record system audio the first time.",
+    "meetingConsentTitle": "Before you capture other people",
+    "meetingConsentBody": "Meeting mode transcribes the sound this computer plays, which can include other people's voices. Tell everyone in the meeting that you are transcribing it, and follow the rules about recording where you are. Audio is processed on this computer and never uploaded. If you also save audio, a recording indicator stays on.",
+    "meetingConsentAccept": "I will tell the participants",
+    "meetingConsentDecline": "Not now",
+    "meetingConsentAccepted": "Consent accepted. Withdrawing it turns meeting mode off.",
+    "meetingConsentWithdraw": "Withdraw consent"
   },
   "noteAudio": {
     "region": "Saved audio",

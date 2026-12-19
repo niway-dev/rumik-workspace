@@ -8,6 +8,7 @@ import type {
   DictationSettingsPatch,
   InstallStatus,
   SttStatus,
+  SystemAudioSupport,
 } from "@/bindings";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
@@ -44,29 +45,40 @@ const running: InstallStatus = {
   cancelled: false,
 };
 
-function fake(initial: Partial<DictationSettings> = {}, sttStatus: SttStatus = status()) {
+function fake(
+  initial: Partial<DictationSettings> = {},
+  sttStatus: SttStatus = status(),
+  support: SystemAudioSupport = { supported: true, reason: null },
+) {
   let stored: DictationSettings = {
     enabled: false,
     modelId: "m1",
     saveAudio: false,
     retention: "30d",
+    meetingEnabled: false,
+    meetingConsentAccepted: false,
     ...initial,
   };
   let current = sttStatus;
   const api = {
     getSettings: vi.fn(async () => stored),
     setSettings: vi.fn(async (patch: DictationSettingsPatch) => {
+      // Like the Rust store: the mode is on only while the consent stands.
+      const consent = patch.meetingConsentAccepted ?? stored.meetingConsentAccepted;
       stored = {
         enabled: patch.enabled ?? stored.enabled,
         modelId: patch.modelId ?? stored.modelId,
         saveAudio: patch.saveAudio ?? stored.saveAudio,
         retention: patch.retention ?? stored.retention,
+        meetingEnabled: (patch.meetingEnabled ?? stored.meetingEnabled) && consent,
+        meetingConsentAccepted: consent,
       };
       return stored;
     }),
     status: vi.fn(async () => current),
     install: vi.fn(async (_modelId: string): Promise<unknown> => null),
     cancelInstall: vi.fn(async (): Promise<unknown> => null),
+    meetingSupport: vi.fn(async () => support),
   } satisfies DictationSettingsApi;
   return {
     api,
@@ -232,6 +244,124 @@ describe("DictationSettingsCard", () => {
     });
     expect(await screen.findByText(es.dictationSettings.securityBody)).toBeInTheDocument();
     expect(es.dictationSettings.securityBody).toMatch(/todas las interfaces de red/);
+  });
+
+  describe("meeting mode", () => {
+    const meetingSwitch = () => screen.findByRole("switch", { name: "Meeting mode" });
+
+    it("is off by default, reads state only, and shows no consent or hints", async () => {
+      installFakeApi();
+      const f = fake({ enabled: true });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      expect(await meetingSwitch()).not.toBeChecked();
+      expect(f.api.setSettings).not.toHaveBeenCalled();
+      expect(screen.queryByText(en.dictationSettings.meetingConsentTitle)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Use headphones/)).not.toBeInTheDocument();
+    });
+
+    it("asks for the participant consent first and writes nothing until it is accepted", async () => {
+      installFakeApi();
+      const user = userEvent.setup();
+      const f = fake({ enabled: true });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      await user.click(await meetingSwitch());
+      expect(screen.getByText(en.dictationSettings.meetingConsentTitle)).toBeVisible();
+      expect(screen.getByText(en.dictationSettings.meetingConsentBody)).toBeVisible();
+      expect(f.api.setSettings).not.toHaveBeenCalled();
+      expect(await meetingSwitch()).not.toBeChecked();
+
+      await user.click(screen.getByRole("button", { name: "Not now" }));
+      expect(screen.queryByText(en.dictationSettings.meetingConsentTitle)).not.toBeInTheDocument();
+      expect(f.api.setSettings).not.toHaveBeenCalled();
+    });
+
+    it("accepting the consent turns the mode on in one write and shows the hints", async () => {
+      installFakeApi();
+      const user = userEvent.setup();
+      const f = fake({ enabled: true });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      await user.click(await meetingSwitch());
+      await user.click(screen.getByRole("button", { name: "I will tell the participants" }));
+      await waitFor(() =>
+        expect(screen.getByRole("switch", { name: "Meeting mode" })).toBeChecked(),
+      );
+      expect(f.api.setSettings).toHaveBeenCalledTimes(1);
+      expect(f.api.setSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ meetingConsentAccepted: true, meetingEnabled: true }),
+      );
+      expect(screen.getByText(/Use headphones/)).toBeVisible();
+      expect(screen.getByText(/asks for permission to record system audio/)).toBeVisible();
+      expect(screen.queryByText(en.dictationSettings.meetingConsentTitle)).not.toBeInTheDocument();
+    });
+
+    it("once the consent stands, the switch needs no new consent", async () => {
+      installFakeApi();
+      const user = userEvent.setup();
+      const f = fake({ enabled: true, meetingConsentAccepted: true });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      await user.click(await meetingSwitch());
+      await waitFor(() =>
+        expect(screen.getByRole("switch", { name: "Meeting mode" })).toBeChecked(),
+      );
+      expect(screen.queryByText(en.dictationSettings.meetingConsentTitle)).not.toBeInTheDocument();
+      expect(f.api.setSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ meetingEnabled: true, meetingConsentAccepted: null }),
+      );
+      await user.click(screen.getByRole("switch", { name: "Meeting mode" }));
+      await waitFor(() =>
+        expect(screen.getByRole("switch", { name: "Meeting mode" })).not.toBeChecked(),
+      );
+      expect(screen.getByText(en.dictationSettings.meetingConsentAccepted)).toBeVisible();
+    });
+
+    it("withdrawing the consent turns the mode off in the same write", async () => {
+      installFakeApi();
+      const user = userEvent.setup();
+      const f = fake({ enabled: true, meetingEnabled: true, meetingConsentAccepted: true });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      expect(await meetingSwitch()).toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Withdraw consent" }));
+      await waitFor(() =>
+        expect(screen.getByRole("switch", { name: "Meeting mode" })).not.toBeChecked(),
+      );
+      expect(f.api.setSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ meetingConsentAccepted: false, meetingEnabled: null }),
+      );
+      expect(screen.queryByRole("button", { name: "Withdraw consent" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Use headphones/)).not.toBeInTheDocument();
+    });
+
+    it("stays disabled with the reason when this machine cannot capture system audio", async () => {
+      installFakeApi();
+      const f = fake({ enabled: true }, status(), {
+        supported: false,
+        reason: "System audio capture needs macOS 14.6 or later.",
+      });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      expect(
+        await screen.findByText(
+          "Meeting mode is not available here: System audio capture needs macOS 14.6 or later.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Meeting mode" })).toBeDisabled();
+    });
+
+    it("needs dictation on first, and says so", async () => {
+      installFakeApi();
+      const f = fake({ enabled: false });
+      renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+      expect(await meetingSwitch()).toBeDisabled();
+      expect(screen.getByText(en.dictationSettings.meetingNeedsDictation)).toBeVisible();
+    });
+
+    it("says the consent and the headphones advice in both languages", () => {
+      for (const messages of [en, es]) {
+        expect(messages.dictationSettings.meetingConsentBody.length).toBeGreaterThan(80);
+        expect(messages.dictationSettings.meetingHeadphones.length).toBeGreaterThan(20);
+      }
+      expect(en.dictationSettings.meetingConsentBody).toMatch(/Tell everyone/);
+      expect(es.dictationSettings.meetingConsentBody).toMatch(/Avisa a todos/);
+    });
   });
 
   it("mentions the microphone prompt", async () => {

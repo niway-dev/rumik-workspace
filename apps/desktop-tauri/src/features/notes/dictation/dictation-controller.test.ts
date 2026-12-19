@@ -47,6 +47,7 @@ function setup(
   const noticeListeners = new Set<(notice: DictationNotice) => void>();
   const api = {
     start: vi.fn(async () => {}),
+    startMeeting: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     retarget: vi.fn(async (_noteId: string) => {
       if ((options.retargetFails ?? 0) > 0) {
@@ -120,6 +121,7 @@ function setup(
     extra: Partial<DictationStateChanged> = {},
   ): DictationStateChanged => ({
     phase,
+    mode: "dictation",
     sessionId: phase === "idle" ? "" : "s1",
     noteId: phase === "idle" ? null : "n1",
     device: null,
@@ -131,8 +133,14 @@ function setup(
     for (const listener of stateListeners) listener(stateOf(phase, extra));
   };
   let seq = 0;
-  const emitSegment = (text: string, sessionId = "s1", noteId = "n1") => {
-    for (const listener of segmentListeners) listener({ sessionId, noteId, seq: seq++, text });
+  const emitSegment = (
+    text: string,
+    sessionId = "s1",
+    noteId = "n1",
+    speaker: SttTranscriptSegment["speaker"] = null,
+  ) => {
+    for (const listener of segmentListeners)
+      listener({ sessionId, noteId, seq: seq++, text, speaker });
   };
   const emitNotice = (kind: string, message: string, sessionId = "s1") => {
     for (const listener of noticeListeners) listener({ sessionId, kind, message });
@@ -312,6 +320,56 @@ describe("DictationController delivery", () => {
     expect(sink.texts).toEqual(["one", "two"]);
     const near = t.controller.getSnapshot().notices.filter((entry) => entry.kind === "nearLimit");
     expect(near).toHaveLength(1);
+  });
+});
+
+describe("DictationController meeting mode", () => {
+  it("starts a meeting through its own command and mirrors the mode", async () => {
+    const t = setup();
+    await t.controller.start("n1", "meeting");
+    expect(t.api.startMeeting).toHaveBeenCalledExactlyOnceWith("n1", "profile-1");
+    expect(t.api.start).not.toHaveBeenCalled();
+    t.emitState("listening", { mode: "meeting" });
+    expect(t.controller.getSnapshot().mode).toBe("meeting");
+    t.emitState("idle");
+    expect(t.controller.getSnapshot().mode).toBe("dictation");
+  });
+
+  it("starts plain dictation through the dictation command", async () => {
+    const t = setup();
+    await t.controller.start("n1");
+    expect(t.api.start).toHaveBeenCalledExactlyOnceWith("n1", "profile-1");
+    expect(t.api.startMeeting).not.toHaveBeenCalled();
+  });
+
+  it("falls back to dictation and keeps the error when the meeting cannot start", async () => {
+    const t = setup();
+    t.api.startMeeting.mockRejectedValueOnce(new Error("consent first"));
+    await t.controller.start("n1", "meeting");
+    const snapshot = t.controller.getSnapshot();
+    expect(snapshot.mode).toBe("dictation");
+    expect(snapshot.error).toBe("consent first");
+    expect(snapshot.phase).toBe("idle");
+  });
+
+  it("writes each meeting phrase with its speaker label, in arrival order", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening", { mode: "meeting" });
+    t.emitSegment("hello there", "s1", "n1", "me");
+    t.emitSegment("  hi, thanks  ", "s1", "n1", "them");
+    t.emitSegment("   ", "s1", "n1", "them");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["Me: hello there", "Them: hi, thanks"]);
+  });
+
+  it("leaves a plain dictation phrase without a label", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    t.emitSegment("just me");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["just me"]);
   });
 });
 
