@@ -91,6 +91,19 @@ describe("SprintsPanel", () => {
     });
   });
 
+  it("keeps the form and what was typed when the write is refused, and closes it when accepted", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    setup({ onCreate });
+    await user.click(screen.getByRole("button", { name: "New sprint" }));
+    await user.type(screen.getByRole("textbox", { name: "Name (optional)" }), "Polish");
+    await user.click(screen.getByRole("button", { name: "Create sprint" }));
+    expect(screen.getByRole("textbox", { name: "Name (optional)" })).toHaveValue("Polish");
+    await user.click(screen.getByRole("button", { name: "Create sprint" }));
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("textbox", { name: "Name (optional)" })).toBeNull();
+  });
+
   it("shows no write controls to a member who cannot manage sprints", () => {
     setup({ canManage: false });
     expect(screen.getByText("Only team leads and admins manage sprints.")).toBeInTheDocument();

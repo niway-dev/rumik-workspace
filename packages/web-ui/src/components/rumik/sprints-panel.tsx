@@ -185,8 +185,9 @@ export type SprintsPanelProps = {
   busy?: boolean;
   /** The last write's refusal (an overlap, a name that is too long), shown above the list. */
   error?: string | null;
-  onCreate(draft: SprintDraft): void;
-  onUpdate(id: string, draft: SprintDraft): void;
+  /** Resolve `false` when the write was refused: the form stays open with what was typed. */
+  onCreate(draft: SprintDraft): Promise<boolean> | void;
+  onUpdate(id: string, draft: SprintDraft): Promise<boolean> | void;
   onArchive(id: string): void;
   onClose(id: string): void;
   copy?: SprintsPanelCopy;
@@ -225,9 +226,8 @@ export function SprintsPanel({
             submitLabel={copy.save}
             busy={busy}
             copy={copy}
-            onSubmit={(draft) => {
-              onUpdate(sprint.id, draft);
-              setEditingId(null);
+            onSubmit={async (draft) => {
+              if ((await onUpdate(sprint.id, draft)) !== false) setEditingId(null);
             }}
             onCancel={() => setEditingId(null)}
           />
@@ -297,9 +297,8 @@ export function SprintsPanel({
           submitLabel={copy.create}
           busy={busy}
           copy={copy}
-          onSubmit={(draft) => {
-            onCreate(draft);
-            setCreating(false);
+          onSubmit={async (draft) => {
+            if ((await onCreate(draft)) !== false) setCreating(false);
           }}
           onCancel={() => setCreating(false)}
         />
@@ -353,7 +352,7 @@ function SprintForm(props: {
   submitLabel: string;
   busy: boolean;
   copy: SprintsPanelCopy;
-  onSubmit(draft: SprintDraft): void;
+  onSubmit(draft: SprintDraft): Promise<void> | void;
   onCancel(): void;
 }) {
   const { initial, submitLabel, busy, copy, onSubmit, onCancel } = props;
@@ -368,7 +367,7 @@ function SprintForm(props: {
         event.preventDefault();
         if (!valid) return;
         const trimmed = name.trim();
-        onSubmit({ name: trimmed === "" ? null : trimmed, startsOn, endsOn });
+        void onSubmit({ name: trimmed === "" ? null : trimmed, startsOn, endsOn });
       }}
     >
       <Field style={styles.nameField}>

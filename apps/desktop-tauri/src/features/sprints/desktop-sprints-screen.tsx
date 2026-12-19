@@ -66,17 +66,20 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
   const { team, viewer } = overview;
   const canManage = viewer.isLead || viewer.isAdmin;
 
-  const run = async (action: () => Promise<unknown>) => {
+  /** Resolves `true` when the write went through; a refusal is shown and resolves `false`. */
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setError(null);
     if (!online) {
       setError(t("offline"));
-      return;
+      return false;
     }
     setBusy(true);
     try {
       await action();
+      return true;
     } catch (failure) {
       setError(sprintErrorMessage(failure));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -97,7 +100,7 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
           error={error}
           copy={copy}
           onCreate={(draft: SprintDraft) =>
-            void run(() =>
+            run(() =>
               client.mutation(api.sprints.createSprint, {
                 workspaceId,
                 operationId: newLogicalId(),
@@ -109,7 +112,7 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
             )
           }
           onUpdate={(id, draft) =>
-            void run(() =>
+            run(() =>
               client.mutation(api.sprints.updateSprint, {
                 workspaceId,
                 operationId: newLogicalId(),

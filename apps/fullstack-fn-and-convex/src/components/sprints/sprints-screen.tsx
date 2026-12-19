@@ -32,14 +32,17 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<unknown>, success?: string) => {
+  /** Resolves `true` when the write went through; a refusal is shown and resolves `false`. */
+  const run = async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       await action();
       if (success !== undefined) toast.success(success);
+      return true;
     } catch (failure) {
       setError(sprintErrorMessage(failure));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -59,7 +62,7 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
             busy={busy}
             error={error}
             onCreate={(draft: SprintDraft) =>
-              void run(() =>
+              run(() =>
                 createSprint({
                   workspaceId,
                   operationId: newLogicalId(),
@@ -71,7 +74,7 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
               )
             }
             onUpdate={(id, draft) =>
-              void run(() =>
+              run(() =>
                 updateSprint({
                   workspaceId,
                   operationId: newLogicalId(),
