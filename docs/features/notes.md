@@ -62,11 +62,23 @@ The web app has the data layer but no Notes screen.
 - **A shortcut press is a deep link.** The press calls the same relay as a browser redirect, so
   `rumik://notes/new`, `/record` and `/open` do exactly what the shortcuts do. That is the
   Wayland fallback: Wayland gives apps no global shortcuts (an XWayland grab fires only while an X11 window has focus), so
-  nothing is registered there, every row reads unavailable and the card lists
+  nothing is registered there, every row that has a combination reads unavailable (an unassigned,
+  invalid or duplicate row keeps its own state) and the card lists
   `xdg-open rumik://notes/new` (and the other two) to bind in the desktop's keyboard settings; for a
   combination another app owns it shows the link itself. `NoteActionBus` carries the action to the
   signed-in shell, parks the latest one for 30 s if no shell is mounted yet (a cold launch from a
-  link) and drops a repeat of the same action within 750 ms.
+  link) and drops a repeat of the same action within 750 ms. A link repeated inside 1.5 s of the
+  listener starting counts as the same delivery (Rust parks a link and then emits it), so a second
+  press that fast on a cold start is dropped; later ones act. While Settings records a combination
+  the core unregisters every shortcut (`shortcuts_pause`) and registers them again after
+  (`shortcuts_resume`), so pressing a bound combination cannot fire its action. Recording ends
+  when the window loses focus, and the Rust core ends any open pause itself when the window loses focus
+  or hides to the tray (it does not rely on the webview dispatching `blur`, which differs between
+  WKWebView, WebView2 and WebKitGTK) and when `shortcuts_get` is asked (a reload mid-recording), so a
+  bound shortcut is never left dead. While recording, the card pauses again when the window regains
+  focus, in case the core ended the pause and the webview missed `blur`. The tab and chrome shortcuts
+  stand down while recording, and so does the macOS native-menu Cmd+W (`CloseTabRequested`, which
+  is not a keydown): the press is taken and does nothing.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
   toggles dictation (below); with dictation off it opens a new note and says so.

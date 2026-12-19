@@ -305,9 +305,21 @@ pub struct LinkScript {
     connects: AtomicUsize,
     connect_failures: AtomicUsize,
     connect_always_fails: AtomicBool,
+    /// Runs inside every successful connect (a test uses it to spend fake time there).
+    on_connect: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// The timeout each exchange was given.
+    exchange_timeouts: Mutex<Vec<Duration>>,
 }
 
 impl LinkScript {
+    pub fn on_connect(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.on_connect) = Some(hook);
+    }
+
+    pub fn exchange_timeouts(&self) -> Vec<Duration> {
+        lock(&self.exchange_timeouts).clone()
+    }
+
     pub fn push(&self, step: Step) {
         lock(&self.steps).push_back(step);
     }
@@ -360,6 +372,10 @@ impl LinkConnector for FakeConnector {
         if failing {
             return Err(SttError::Sidecar("connection refused".into()));
         }
+        let hook = lock(&self.script.on_connect).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         Ok(Box::new(FakeLink {
             script: Arc::clone(&self.script),
         }))
@@ -371,7 +387,8 @@ struct FakeLink {
 }
 
 impl SidecarLink for FakeLink {
-    fn exchange(&mut self, frame: &[u8], _timeout: Duration) -> SttResult<String> {
+    fn exchange(&mut self, frame: &[u8], timeout: Duration) -> SttResult<String> {
+        lock(&self.script.exchange_timeouts).push(timeout);
         lock(&self.script.frames).push(frame.to_vec());
         let step = lock(&self.script.steps).pop_front();
         match step {
@@ -428,7 +445,12 @@ impl FakeSource {
 }
 
 impl HttpSource for FakeSource {
-    fn open(&self, url: &str, range_from: u64) -> SttResult<HttpBody> {
+    fn open(
+        &self,
+        url: &str,
+        range_from: u64,
+        _cancel: &crate::stt::download::CancelToken,
+    ) -> SttResult<HttpBody> {
         self.opens.fetch_add(1, Ordering::SeqCst);
         lock(&self.urls).push(url.to_string());
         let hook = lock(&self.observer).clone();

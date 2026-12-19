@@ -135,6 +135,8 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
   useEffect(() => {
     // True when a shell took the press: it has tab state to act on and no dialog is open.
     const closeFromMenu = () => {
+      // Taken and ignored while Settings records a shortcut (`docs/features/notes.md`).
+      if (isCapturingShortcut()) return true;
       if (latest.current.tabs.state === null || isModalOpen(document)) return false;
       closeActiveTab(latest.current);
       return true;
@@ -200,7 +202,7 @@ export function useChromeShortcuts() {
     chromeListeners += 1;
     const stopListening = onCloseTabRequested(() => {
       const current = latest.current;
-      if (current === null || isModalOpen(document)) return;
+      if (current === null || isModalOpen(document) || isCapturingShortcut()) return;
       if (shellClose?.()) return;
       // A tab bar without a shell to act (not a state the app reaches) is left alone, as before.
       if (current.tabBarPresent) return;

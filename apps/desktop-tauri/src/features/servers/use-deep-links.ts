@@ -58,8 +58,8 @@ export function useDeepLinks(
       } catch (error: unknown) {
         console.error("[deep-link] failed to listen for rumik:// links", error);
       } finally {
-        // After the grace period a repeat is a new event: a shortcut pressed twice sends the same URL
-        // twice, and both presses must act.
+        // After the grace period a repeat is a new event and is delivered. A press repeated inside
+        // the grace is treated as the same delivery (see `docs/features/notes.md`).
         drainedAt = Date.now();
       }
     })();

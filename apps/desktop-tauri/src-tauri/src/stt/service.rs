@@ -213,12 +213,12 @@ struct LazyReqwest {
 }
 
 impl HttpSource for LazyReqwest {
-    fn open(&self, url: &str, range_from: u64) -> SttResult<HttpBody> {
+    fn open(&self, url: &str, range_from: u64, cancel: &CancelToken) -> SttResult<HttpBody> {
         match self
             .client
             .get_or_init(|| ReqwestSource::new().map_err(|e| e.to_string()))
         {
-            Ok(source) => source.open(url, range_from),
+            Ok(source) => source.open(url, range_from, cancel),
             Err(reason) => Err(SttError::Download(reason.clone())),
         }
     }
@@ -250,6 +250,10 @@ struct Core {
     /// Bumped by every stop, failure and start, so a slow start or decode that finishes after
     /// the sidecar it belonged to was stopped knows to discard its result.
     generation: u64,
+    /// The child of a start that has not answered a decode yet. It lives here, and not only in
+    /// `launch`, so that `stop` and `shutdown` can kill it at once instead of waiting for the next
+    /// probe to notice that the start was abandoned.
+    starting: Option<Arc<Mutex<SidecarProcess>>>,
     decoding: bool,
     last_used: Instant,
 }
@@ -340,6 +344,7 @@ impl SttService {
                 phase: Phase::Stopped,
                 running: None,
                 generation: 0,
+                starting: None,
                 decoding: false,
                 last_used: now,
             }),
@@ -520,6 +525,9 @@ impl SttService {
     /// that is still in flight.
     fn halt_locked(core: &mut Core, phase: Phase) {
         core.generation += 1;
+        if let Some(starting) = core.starting.take() {
+            lock(&starting).stop();
+        }
         if let Some(mut running) = core.running.take() {
             running.process.stop();
         }
@@ -619,6 +627,11 @@ impl SttService {
             .model_dir(&entry.id)
             .map_err(|error| error.to_string())?;
         if self.runtime_installed() && self.model_installed(&entry) {
+            let mut slot = lock(&self.install);
+            if !slot.running {
+                // A failed or cancelled earlier attempt must not outlive the files that appeared.
+                slot.status = None;
+            }
             return Ok(());
         }
 
@@ -845,7 +858,7 @@ impl SttService {
             env: vec![(OsString::from(var), value)],
             cwd: runtime_dir.to_path_buf(),
         };
-        let mut process = SidecarProcess::launch(
+        let process = SidecarProcess::launch(
             &*self.services.spawner,
             &*self.services.inspector,
             &*self.services.syncer,
@@ -854,14 +867,39 @@ impl SttService {
             &self.paths.pid_file(),
         )
         .map_err(|error| error.to_string())?;
-        match self.await_ready(&mut process, engine, generation) {
-            Ok(link) => Ok(Running {
-                process,
-                link: Some(link),
-                model_id: model_id.to_string(),
-            }),
+        let process = Arc::new(Mutex::new(process));
+        {
+            let mut core = self.core();
+            if core.generation != generation {
+                lock(&process).stop();
+                return Err("the sidecar was stopped while it was starting".into());
+            }
+            core.starting = Some(Arc::clone(&process));
+        }
+        let ready = self.await_ready(&process, engine, generation);
+        let handed_over = {
+            let mut core = self.core();
+            // A stop during the start already killed the child and took this slot.
+            core.generation == generation && core.starting.take().is_some()
+        };
+        match ready {
+            Ok(link) if handed_over => {
+                let process = Arc::try_unwrap(process)
+                    .map_err(|_| "the sidecar handle is still shared".to_string())?
+                    .into_inner()
+                    .unwrap_or_else(|e| e.into_inner());
+                Ok(Running {
+                    process,
+                    link: Some(link),
+                    model_id: model_id.to_string(),
+                })
+            }
+            Ok(_) => {
+                lock(&process).stop();
+                Err("the sidecar was stopped while it was starting".into())
+            }
             Err(message) => {
-                process.stop();
+                lock(&process).stop();
                 Err(message)
             }
         }
@@ -872,7 +910,7 @@ impl SttService {
     /// server accepts sockets before its model can decode.
     fn await_ready(
         &self,
-        process: &mut SidecarProcess,
+        process: &Mutex<SidecarProcess>,
         engine: &dyn SttEngine,
         generation: u64,
     ) -> Result<Box<dyn SidecarLink>, String> {
@@ -881,27 +919,34 @@ impl SttService {
         let frame = engine.readiness_frame();
         let mut last_error = String::from("no attempt was made");
         loop {
-            if !process.is_running() {
-                return Err(exit_message(process));
-            }
+            // First: a stop kills the child itself, which must not read as an exit.
             if self.core().generation != generation {
                 return Err("the sidecar was stopped while it was starting".into());
+            }
+            if !lock(process).is_running() {
+                return Err(exit_message(&mut lock(process)));
             }
             let now = clock.now();
             if now >= deadline {
                 return Err(format!(
                     "the sidecar was not ready after {} s ({last_error}){}",
                     self.config.readiness_timeout.as_secs(),
-                    stderr_suffix(process)
+                    stderr_suffix(&lock(process))
                 ));
             }
             let attempt = (deadline - now).min(self.config.decode_timeout);
+            let port = lock(process).port();
             let probed = self
                 .services
                 .connector
-                .connect(process.port(), attempt)
+                .connect(port, attempt)
                 .and_then(|mut link| {
-                    let reply = link.exchange(&frame, attempt)?;
+                    // One deadline for the whole pass: the exchange gets what the connect left,
+                    // so a stalled handshake cannot push the start past the readiness timeout.
+                    let left = (deadline.saturating_duration_since(clock.now()))
+                        .min(self.config.decode_timeout)
+                        .max(Duration::from_millis(1));
+                    let reply = link.exchange(&frame, left)?;
                     engine.parse_reply(&reply)?;
                     Ok(link)
                 });

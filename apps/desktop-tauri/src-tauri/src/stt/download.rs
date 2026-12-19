@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -99,8 +99,9 @@ pub struct HttpBody {
 
 /// Where bytes come from. No `reqwest` type crosses this boundary.
 pub trait HttpSource: Send + Sync {
-    /// Starts a GET of `url`; `range_from > 0` asks for the bytes from that offset on.
-    fn open(&self, url: &str, range_from: u64) -> SttResult<HttpBody>;
+    /// Starts a GET of `url`; `range_from > 0` asks for the bytes from that offset on. A wait for
+    /// the response or for a chunk ends early with [`SttError::Cancelled`] once `cancel` is set.
+    fn open(&self, url: &str, range_from: u64, cancel: &CancelToken) -> SttResult<HttpBody>;
 }
 
 /// Free space on the volume that holds a path.
@@ -175,7 +176,7 @@ struct ResponseHead {
 type Chunk = io::Result<Vec<u8>>;
 
 impl HttpSource for ReqwestSource {
-    fn open(&self, url: &str, range_from: u64) -> SttResult<HttpBody> {
+    fn open(&self, url: &str, range_from: u64, cancel: &CancelToken) -> SttResult<HttpBody> {
         if !url.starts_with("https://") {
             return Err(SttError::Download("only https URLs are allowed".into()));
         }
@@ -211,9 +212,15 @@ impl HttpSource for ReqwestSource {
                 }
             })
             .map_err(|e| SttError::Download(format!("cannot start the download thread: {e}")))?;
-        let head = head_rx
-            .recv_timeout(READ_TIMEOUT)
-            .map_err(|_| SttError::Download("the server did not answer in 60 s".into()))??;
+        let head = match recv_cancellable(&head_rx, cancel) {
+            Ok(head) => head?,
+            Err(RecvStop::Cancelled) => return Err(SttError::Cancelled),
+            Err(_) => {
+                return Err(SttError::Download(
+                    "the server did not answer in 60 s".into(),
+                ))
+            }
+        };
         Ok(HttpBody {
             status_partial: head.status_partial,
             content_length: head.content_length,
@@ -221,6 +228,7 @@ impl HttpSource for ReqwestSource {
                 chunks: chunk_rx,
                 current: Vec::new(),
                 position: 0,
+                cancel: cancel.clone(),
             }),
         })
     }
@@ -267,12 +275,42 @@ struct WatchedBody {
     chunks: mpsc::Receiver<Chunk>,
     current: Vec<u8>,
     position: usize,
+    cancel: CancelToken,
+}
+
+/// How often a wait for the download thread looks at the cancel token.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
+
+enum RecvStop {
+    Cancelled,
+    Timeout,
+    Disconnected,
+}
+
+/// Waits up to [`READ_TIMEOUT`] for a value from the download thread, but looks at `cancel`
+/// every [`CANCEL_POLL`], so Cancel is not held back by a stalled server.
+fn recv_cancellable<T>(rx: &mpsc::Receiver<T>, cancel: &CancelToken) -> Result<T, RecvStop> {
+    let deadline = Instant::now() + READ_TIMEOUT;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(RecvStop::Cancelled);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(RecvStop::Timeout);
+        }
+        match rx.recv_timeout(left.min(CANCEL_POLL)) {
+            Ok(value) => return Ok(value),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(RecvStop::Disconnected),
+        }
+    }
 }
 
 impl Read for WatchedBody {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         if self.position >= self.current.len() {
-            match self.chunks.recv_timeout(READ_TIMEOUT) {
+            match recv_cancellable(&self.chunks, &self.cancel) {
                 Ok(Ok(chunk)) => {
                     if chunk.is_empty() {
                         return Ok(0);
@@ -281,10 +319,13 @@ impl Read for WatchedBody {
                     self.position = 0;
                 }
                 Ok(Err(e)) => return Err(e),
-                Err(mpsc::RecvTimeoutError::Timeout) => {
+                Err(RecvStop::Cancelled) => {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"))
+                }
+                Err(RecvStop::Timeout) => {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "no data for 60 s"))
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(RecvStop::Disconnected) => {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
                         "the download thread ended",
@@ -470,7 +511,7 @@ pub fn fetch_verified_file(
         if cancel.is_cancelled() {
             return Err(SttError::Cancelled);
         }
-        let mut body = source.open(url, done)?;
+        let mut body = source.open(url, done, cancel)?;
         if done > 0 && !body.status_partial {
             // The server ignored the range and is sending the file from its first byte.
             hasher = Sha256::new();

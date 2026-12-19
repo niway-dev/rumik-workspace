@@ -96,7 +96,7 @@ impl Read for FakeBody {
 }
 
 impl HttpSource for FakeSource {
-    fn open(&self, url: &str, range_from: u64) -> SttResult<HttpBody> {
+    fn open(&self, url: &str, range_from: u64, _cancel: &CancelToken) -> SttResult<HttpBody> {
         self.opens.fetch_add(1, Ordering::SeqCst);
         self.ranges
             .lock()
@@ -1346,7 +1346,10 @@ fn the_real_http_source_refuses_plain_http() {
         "ftp://example.test/x",
         "file:///etc/passwd",
     ] {
-        let err = source.open(url, 0).err().expect("refused");
+        let err = source
+            .open(url, 0, &CancelToken::new())
+            .err()
+            .expect("refused");
         assert!(matches!(err, SttError::Download(_)), "{url}");
     }
 }
@@ -1377,4 +1380,37 @@ fn cancel_tokens_share_their_flag() {
     assert!(!clone.is_cancelled());
     token.cancel();
     assert!(clone.is_cancelled());
+}
+
+#[test]
+fn a_wait_for_the_download_thread_ends_as_soon_as_the_token_is_cancelled() {
+    let (_keep_open, rx) = mpsc::channel::<u8>();
+    let cancel = CancelToken::new();
+    let remote = cancel.clone();
+    let started = std::time::Instant::now();
+    let canceller = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        remote.cancel();
+    });
+
+    let outcome = recv_cancellable(&rx, &cancel);
+
+    canceller.join().unwrap();
+    assert!(matches!(outcome, Err(RecvStop::Cancelled)));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "it waited for the 60 s read timeout"
+    );
+}
+
+#[test]
+fn a_wait_that_is_not_cancelled_still_gets_the_chunk() {
+    let (tx, rx) = mpsc::channel::<u8>();
+    tx.send(7).unwrap();
+    assert!(matches!(recv_cancellable(&rx, &CancelToken::new()), Ok(7)));
+    drop(tx);
+    assert!(matches!(
+        recv_cancellable(&rx, &CancelToken::new()),
+        Err(RecvStop::Disconnected)
+    ));
 }
