@@ -412,6 +412,87 @@ describe("DescriptionEditorView handle", () => {
   });
 });
 
+describe("DescriptionEditorView append", () => {
+  const withHandle = (props: Partial<DescriptionEditorViewProps> = {}) => {
+    const handle = createRef<DescriptionEditorHandle>();
+    const onDirtyChange = vi.fn<(dirty: boolean) => void>();
+    const view = setup({ editorHandleRef: handle, onDirtyChange, ...props });
+    return { handle, onDirtyChange, ...view };
+  };
+  const paragraphs = (content: unknown) =>
+    (content as { content: { type: string; content?: { text: string }[] }[] }).content.map((node) =>
+      (node.content ?? []).map((part) => part.text).join(""),
+    );
+
+  it("appends one paragraph at the end, dirty, and saves without a blur", async () => {
+    const { handle, onSave } = withHandle();
+    await editable();
+    act(() => {
+      expect(handle.current!.appendParagraph("Dictated line")).toBe(true);
+    });
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded", "Dictated line"]);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(paragraphs(onSave.mock.calls[0]![0].content)).toEqual(["Loaded", "Dictated line"]);
+    expect(onSave.mock.calls[0]![0].baseRev).toBe(7);
+  });
+
+  it("keeps the order of several appends and stores plain text without marks", async () => {
+    const { handle } = withHandle();
+    await editable();
+    act(() => {
+      handle.current!.appendParagraph("one *two*");
+      handle.current!.appendParagraph("three\nfour");
+    });
+    const content = handle.current!.getContent() as { content: { content: object[] }[] };
+    expect(paragraphs(content)).toEqual(["Loaded", "one *two*", "three four"]);
+    expect(content.content[1]!.content).toEqual([{ type: "text", text: "one *two*" }]);
+  });
+
+  it("reuses a trailing empty paragraph instead of leaving a blank line", async () => {
+    const { handle } = withHandle({
+      body: {
+        rev: 7,
+        content: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Loaded" }] },
+            { type: "paragraph" },
+          ],
+        },
+      },
+    });
+    await editable();
+    act(() => {
+      handle.current!.appendParagraph("Filled");
+    });
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded", "Filled"]);
+  });
+
+  it("does not take the focus", async () => {
+    const { handle } = withHandle();
+    const editor = await editable();
+    act(() => {
+      handle.current!.appendParagraph("Quiet");
+    });
+    expect(editor).not.toHaveFocus();
+  });
+
+  it("returns false and changes nothing while read-only", async () => {
+    const { handle, onSave } = withHandle({ readOnly: true });
+    await screen.findByRole("textbox", { name: "Description" });
+    expect(handle.current!.appendParagraph("No")).toBe(false);
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded"]);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("treats blank text as a no-op that succeeds", async () => {
+    const { handle } = withHandle();
+    await editable();
+    expect(handle.current!.appendParagraph("   ")).toBe(true);
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded"]);
+  });
+});
+
 describe("DescriptionEditorView collaboration", () => {
   it("offers its port once the body is loaded and takes it back on unmount", async () => {
     const onCollabPort = vi.fn();

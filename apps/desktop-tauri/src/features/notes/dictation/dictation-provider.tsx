@@ -1,0 +1,189 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import type { DictationHostApi } from "./dictation-api";
+import {
+  DictationController,
+  type DictationSink,
+  type DictationSnapshot,
+  type DictationTimers,
+} from "./dictation-controller";
+
+/** How long a sign-out or a server switch waits for the last phrases before it cancels. */
+export const TEARDOWN_STOP_MS = 8_000;
+
+const IDLE: DictationSnapshot = {
+  phase: "idle",
+  noteId: null,
+  savingAudio: false,
+  error: null,
+  notices: [],
+  targetNoteId: null,
+  links: [],
+};
+
+export type Dictation = {
+  snapshot: DictationSnapshot;
+  /** Starts dictating into the note, or stops when it is already listening. */
+  toggleInNote(noteId: string): Promise<void>;
+  /** Ends capture and resolves once the last phrases are delivered (or after the timeout). */
+  stop(): Promise<void>;
+  /** A screen shows a note: its editor takes the dictated text while registered. */
+  registerSink(noteId: string, sink: DictationSink): () => void;
+  dismissNotice(id: number): void;
+  dismissError(): void;
+  /** Shows a notice of the host's own (for example "dictation is off"). */
+  notify(kind: string, message: string): void;
+  /** The member's `enabled` setting; reading it never touches the microphone. */
+  isEnabled(): Promise<boolean>;
+};
+
+const noop = () => {};
+const INERT: Dictation = {
+  snapshot: IDLE,
+  toggleInNote: async () => {},
+  stop: async () => {},
+  registerSink: () => noop,
+  dismissNotice: noop,
+  dismissError: noop,
+  notify: noop,
+  isEnabled: async () => false,
+};
+
+const DictationContext = createContext<Dictation>(INERT);
+
+/** Dictation outside a provider (a screen rendered alone) is idle and does nothing. */
+export const useDictation = (): Dictation => useContext(DictationContext);
+
+export type DictationProviderProps = {
+  api: DictationHostApi;
+  /** The open replica's key; null while no replica is open (a start then fails with a message). */
+  profileKey(): string | null;
+  createContinuationNote(title: string, paragraphs: string[]): Promise<string>;
+  openNote(noteId: string): void;
+  noteTitle(noteId: string): string;
+  isViewing(noteId: string): boolean;
+  children: ReactNode;
+  timers?: DictationTimers;
+  stopGraceMs?: number;
+  stopTimeoutMs?: number;
+  teardownMs?: number;
+};
+
+/**
+ * Owns the one `DictationController` of the signed-in shell. Nothing here records: the controller
+ * starts only when a member presses the toggle, and the Rust core refuses unless dictation is on.
+ *
+ * Leaving the shell (sign-out, a server switch) never drops dictated text: it stops capture for a
+ * bounded time, cancels a session that did not end, opens the notes that still hold unflushed text
+ * and only then disposes the controller.
+ */
+export function DictationProvider({
+  api,
+  profileKey,
+  createContinuationNote,
+  openNote,
+  noteTitle,
+  isViewing,
+  children,
+  timers,
+  stopGraceMs,
+  stopTimeoutMs,
+  teardownMs = TEARDOWN_STOP_MS,
+}: DictationProviderProps) {
+  const [controller, setController] = useState<DictationController | null>(null);
+  // The ports read the latest props: the controller is built once per mount.
+  const ports = useRef({ profileKey, createContinuationNote, openNote, noteTitle, isViewing });
+  ports.current = { profileKey, createContinuationNote, openNote, noteTitle, isViewing };
+
+  useEffect(() => {
+    const created = new DictationController({
+      api,
+      createContinuationNote: (title, paragraphs) =>
+        ports.current.createContinuationNote(title, paragraphs),
+      openNote: (noteId) => ports.current.openNote(noteId),
+      profileKey: () => {
+        const key = ports.current.profileKey();
+        if (key === null) throw new Error("The workspace is not open yet.");
+        return key;
+      },
+      noteTitle: (noteId) => ports.current.noteTitle(noteId),
+      isViewing: (noteId) => ports.current.isViewing(noteId),
+      ...(timers === undefined ? {} : { timers }),
+      ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
+      ...(stopTimeoutMs === undefined ? {} : { stopTimeoutMs }),
+    });
+    setController(created);
+    // A session that already runs (the webview reloaded) is shown; this never starts one.
+    void created.sync();
+    return () => {
+      void leave(created, api, teardownMs, (noteId) => ports.current.openNote(noteId));
+    };
+    // The controller lives as long as the shell: its ports are read through `ports`.
+  }, [api, timers, stopGraceMs, stopTimeoutMs, teardownMs]);
+
+  const snapshot = useSyncExternalStore(
+    controller?.subscribe ?? subscribeNothing,
+    controller?.getSnapshot ?? getIdle,
+  );
+  const registerSink = useCallback(
+    (noteId: string, sink: DictationSink) => controller?.registerSink(noteId, sink) ?? noop,
+    [controller],
+  );
+  const value = useMemo<Dictation>(
+    () => ({
+      snapshot,
+      toggleInNote: async (noteId) => controller?.toggle(noteId),
+      stop: async () => controller?.stop(),
+      registerSink,
+      dismissNotice: (id) => controller?.dismissNotice(id),
+      dismissError: () => controller?.dismissError(),
+      notify: (kind, message) => controller?.notify(kind, message),
+      isEnabled: async () => {
+        try {
+          return await api.isEnabled();
+        } catch {
+          // Unknown means off: nothing may start from a setting that could not be read.
+          return false;
+        }
+      },
+    }),
+    [snapshot, controller, registerSink, api],
+  );
+  return <DictationContext.Provider value={value}>{children}</DictationContext.Provider>;
+}
+
+const subscribeNothing = () => noop;
+const getIdle = () => IDLE;
+
+/** Ends a controller without losing text: stop (bounded), cancel what is left, keep the buffers. */
+async function leave(
+  controller: DictationController,
+  api: DictationHostApi,
+  teardownMs: number,
+  openNote: (noteId: string) => void,
+): Promise<void> {
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      controller.stop(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, teardownMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (controller.getSnapshot().phase !== "idle") await api.cancel().catch(noop);
+    // Text that no screen took is kept in its note: opening it hands the note an editor to land in.
+    for (const noteId of controller.bufferedNoteIds()) openNote(noteId);
+  } finally {
+    controller.dispose();
+  }
+}

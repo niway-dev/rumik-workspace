@@ -8,11 +8,12 @@
 pub mod commands;
 pub mod dto;
 pub mod manifest;
+pub mod note_audio;
 mod schema;
 pub mod store;
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use sha2::{Digest, Sha256};
 
@@ -33,11 +34,15 @@ pub enum ReplicaError {
     /// Input that is well-typed but breaks a rule the store enforces itself.
     #[error("{0}")]
     Invalid(String),
+    /// A recorded-audio path that is not a plain relative one (absolute, `..`, a backslash...).
+    #[error("{0}")]
+    UnsafePath(String),
 }
 
-/// The open profile's key and its store. One profile is open at a time.
-#[derive(Default)]
-pub struct Replicas(Mutex<Option<(String, ReplicaStore)>>);
+/// The open profile's key and its store. One profile is open at a time. Clones share the same
+/// connection, so the commands and the dictation audio catalog see one replica.
+#[derive(Default, Clone)]
+pub struct Replicas(Arc<Mutex<Option<(String, ReplicaStore)>>>);
 
 impl Replicas {
     fn lock(&self) -> MutexGuard<'_, Option<(String, ReplicaStore)>> {
@@ -71,6 +76,18 @@ impl Replicas {
         match self.lock().as_mut() {
             Some((current, store)) if current == key => f(store),
             _ => Err(ReplicaError::NotOpen),
+        }
+    }
+
+    /// Runs `f` on whichever profile is open now, with its key, or `NotOpen`. For the audio
+    /// playback protocol, which only ever serves the open profile and knows no key.
+    pub fn with_open<T>(
+        &self,
+        f: impl FnOnce(&str, &mut ReplicaStore) -> Result<T, ReplicaError>,
+    ) -> Result<T, ReplicaError> {
+        match self.lock().as_mut() {
+            Some((key, store)) => f(key, store),
+            None => Err(ReplicaError::NotOpen),
         }
     }
 

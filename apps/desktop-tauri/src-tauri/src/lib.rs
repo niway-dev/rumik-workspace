@@ -1,7 +1,10 @@
 mod ade;
 mod auth_session;
 mod bindings;
+#[cfg(test)]
+mod bundle_config_tests;
 mod deep_link;
+mod dictation;
 mod error;
 mod markdown_drop;
 #[cfg(target_os = "macos")]
@@ -43,6 +46,14 @@ pub fn run() {
     }));
 
     let app = builder
+        // `<audio>` reads saved dictation audio here, with HTTP Range; the asset protocol stays
+        // off. The state is managed in `setup`; until then every request is a 404.
+        .register_uri_scheme_protocol(dictation::audio::protocol::SCHEME, |ctx, request| {
+            let state = ctx
+                .app_handle()
+                .try_state::<dictation::audio::protocol::AudioProtocol>();
+            dictation::audio::protocol::serve(state.as_deref(), &request)
+        })
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -52,7 +63,9 @@ pub fn run() {
 
             let config_dir = app.path().app_config_dir()?;
 
-            app.manage(replica::Replicas::default());
+            // One replica connection, shared with dictation's audio catalog through a clone.
+            let replicas = replica::Replicas::default();
+            app.manage(replicas.clone());
             app.manage(deep_link::DeepLinkInbox::default());
             app.manage(oauth_loopback::LoopbackListeners::default());
             // Debug builds keep sessions in a user-only file: a macOS keychain item is bound to the
@@ -109,6 +122,7 @@ pub fn run() {
                 &config_dir.join("stt-catalog.json"),
             ));
             app.manage(Arc::clone(&stt));
+            let dictation_transcriber: Arc<dyn dictation::events::Transcriber> = stt.clone();
             stt::service::SttService::spawn_idle_monitor(Arc::clone(&stt));
             if let Err(error) = std::thread::Builder::new()
                 .name("stt-reap-orphans".into())
@@ -116,6 +130,65 @@ pub fn run() {
             {
                 eprintln!("could not start the speech-to-text orphan reap: {error}");
             }
+
+            // Native dictation: off until the member turns it on. Building the service opens no
+            // device and starts no thread; the microphone is read from Rust only. Saved audio (off
+            // until the member opts in) goes under `<app data>/note-audio`, listed in the replica.
+            let audio_paths = dictation::audio::catalog::AudioPaths::new(
+                app.path().app_data_dir()?.join("note-audio"),
+            );
+            app.manage(audio_paths.clone());
+            app.manage(dictation::audio::protocol::AudioProtocol::new(
+                Arc::new(dictation::audio::protocol::ReplicaLookup::new(
+                    replicas.clone(),
+                )),
+                audio_paths.clone(),
+                Arc::new(dictation::audio::recording::now_ms),
+            ));
+            let audio_saving = dictation::audio::recording::AudioSaving::system(
+                Arc::new(dictation::audio::catalog::ReplicaCatalog::new(
+                    replicas.clone(),
+                )),
+                audio_paths.clone(),
+            );
+            let dictation_service = Arc::new(dictation::service::DictationService::with_audio(
+                Arc::new(dictation::settings::DictationSettingsStore::load(
+                    config_dir.join("dictation.json"),
+                )),
+                Arc::new(dictation::cpal_backend::CpalBackend::new()),
+                dictation_transcriber,
+                Arc::new(dictation::commands::TauriEvents::new(app.handle().clone())),
+                dictation::service::ServiceConfig::default(),
+                Some(audio_saving),
+            ));
+            app.manage(Arc::clone(&dictation_service));
+
+            // Retention sweep and crash recovery of the saved audio: once when a profile opens,
+            // then daily, on its own thread (started by the first `replica_open`).
+            let maintenance = dictation::audio::maintenance::Maintenance {
+                replicas,
+                paths: audio_paths,
+                fs: Arc::new(dictation::audio::fs::StdAudioFs),
+                clock: Arc::new(dictation::audio::recording::now_ms),
+                active_note: Arc::new(move |profile_key| {
+                    dictation_service
+                        .session_info()
+                        .filter(|info| {
+                            dictation::audio::catalog::profile_stem(&info.profile_key)
+                                == dictation::audio::catalog::profile_stem(profile_key)
+                        })
+                        .map(|info| info.note_id)
+                }),
+            };
+            app.manage(dictation::audio::scheduler::MaintenanceScheduler::new(
+                Arc::new(move |profile_key| {
+                    let report = maintenance.run(profile_key);
+                    if report != dictation::audio::maintenance::SweepReport::default() {
+                        eprintln!("audio maintenance: {report:?}");
+                    }
+                }),
+                dictation::audio::scheduler::DAILY,
+            ));
 
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
@@ -148,6 +221,15 @@ pub fn run() {
         // not the place to kill the sidecar. A crash skips both: the sidecar's own guards and the
         // next start's orphan reap cover that.
         if let RunEvent::Exit = event {
+            // Dictation first: it feeds the sidecar, which goes next.
+            if let Some(sweep) =
+                app.try_state::<dictation::audio::scheduler::MaintenanceScheduler>()
+            {
+                sweep.shutdown();
+            }
+            if let Some(dictation) = app.try_state::<Arc<dictation::service::DictationService>>() {
+                dictation.shutdown();
+            }
             if let Some(stt) = app.try_state::<Arc<stt::service::SttService>>() {
                 stt.shutdown();
             }

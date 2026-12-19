@@ -74,7 +74,17 @@ mod tests {
         let permissions = capability["permissions"].as_array().expect("permissions");
         assert!(!permissions.is_empty());
         for permission in permissions.iter().filter_map(|p| p.as_str()) {
-            for forbidden in ["shell", "process", "fs", "http", "stt", "global-shortcut"] {
+            for forbidden in [
+                "shell",
+                "process",
+                "fs",
+                "http",
+                "stt",
+                "global-shortcut",
+                "dictation",
+                "audio",
+                "microphone",
+            ] {
                 assert!(
                     !permission.contains(forbidden),
                     "{permission:?} grants {forbidden}: the sidecar is spawned from Rust only"

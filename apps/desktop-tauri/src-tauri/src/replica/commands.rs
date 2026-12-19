@@ -6,8 +6,14 @@
 //! The commands are `async` so SQLite work runs on Tauri's async runtime instead of
 //! the main thread: a bootstrap batch holds thousands of rows.
 
+use std::sync::Arc;
+
 use tauri::{AppHandle, Manager, State};
 
+use crate::dictation::audio::catalog::AudioPaths;
+use crate::dictation::audio::cleanup;
+use crate::dictation::audio::scheduler::MaintenanceScheduler;
+use crate::dictation::service::DictationService;
 use crate::mirror::commands::retire_files;
 use crate::mirror::MirrorStore;
 
@@ -26,6 +32,7 @@ fn message(error: ReplicaError) -> ReplicaErrorDto {
 pub async fn replica_open(
     app: AppHandle,
     replicas: State<'_, Replicas>,
+    maintenance: State<'_, MaintenanceScheduler>,
     deployment_url: String,
     user_id: String,
     workspace_id: String,
@@ -38,15 +45,20 @@ pub async fn replica_open(
             message: e.to_string(),
         })?
         .join("replicas");
-    replicas.open(&key, &dir.join(&key)).map_err(message)
+    let key = replicas.open(&key, &dir.join(&key)).map_err(message)?;
+    // The audio sweep runs on its own thread; this only tells it a profile is open.
+    maintenance.profile_opened(&key);
+    Ok(key)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn replica_close(
     replicas: State<'_, Replicas>,
+    maintenance: State<'_, MaintenanceScheduler>,
     profile_key: String,
 ) -> CommandResult<()> {
+    maintenance.profile_closed(&profile_key);
     replicas.close(&profile_key);
     Ok(())
 }
@@ -55,9 +67,15 @@ pub async fn replica_close(
 #[specta::specta]
 pub async fn replica_clear(
     replicas: State<'_, Replicas>,
+    service: State<'_, Arc<DictationService>>,
+    paths: State<'_, AudioPaths>,
     profile_key: String,
 ) -> CommandResult<()> {
-    replicas.with(&profile_key, |s| s.clear()).map_err(message)
+    // Sign-out and server removal: the recordings of this profile go with its rows.
+    cleanup::clear_profile(&replicas, &**service, &paths, &profile_key, &|dir| {
+        std::fs::remove_dir_all(dir)
+    })
+    .map_err(message)
 }
 
 #[tauri::command]
@@ -111,6 +129,8 @@ pub async fn replica_apply_batch(
 pub async fn replica_purge_scope(
     replicas: State<'_, Replicas>,
     mirror: State<'_, MirrorStore>,
+    service: State<'_, Arc<DictationService>>,
+    paths: State<'_, AudioPaths>,
     profile_key: String,
     scope_key: String,
     rejected_at: f64,
@@ -119,13 +139,22 @@ pub async fn replica_purge_scope(
     // is deleted, one with an edit moves to `conflicts/` (best effort, the purge never waits on it).
     // One lock for both steps: an entry written between the read and the purge could not be
     // retired otherwise.
-    let entries = replicas
-        .with(&profile_key, |s| {
+    // Purging the private (`user:`) scope also ends dictation and removes the recorded audio of
+    // the profile; any other scope leaves audio alone.
+    let entries = cleanup::purge_scope(
+        &replicas,
+        &**service,
+        &paths,
+        &profile_key,
+        &scope_key,
+        &|dir| std::fs::remove_dir_all(dir),
+        |s| {
             let entries = s.list_mirror_entries(Some(&scope_key))?;
             s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
             Ok(entries)
-        })
-        .map_err(message)?;
+        },
+    )
+    .map_err(message)?;
     retire_files(&mirror, &profile_key, &entries);
     Ok(())
 }

@@ -69,9 +69,20 @@ describe("the CSP and an attachment on Cloudflare R2", () => {
   // development), or a presigned GET on the R2 host; the composer previews from a `blob:` URL.
   it("lets a video play from a blob, the member's Convex site and the R2 host", () => {
     const media = directive("media-src");
-    expect(media).toEqual(["'self'", "blob:", "https:", "http://127.0.0.1:3211"]);
+    // The last two serve the local dictation audio (`rumik-audio:`; Windows and Android use the
+    // `.localhost` form); nothing else is added.
+    expect(media).toEqual([
+      "'self'",
+      "blob:",
+      "https:",
+      "http://127.0.0.1:3211",
+      "rumik-audio:",
+      "http://rumik-audio.localhost",
+    ]);
     // The same hosts `img-src` reads, so a file that loads as an image loads as a video.
-    for (const source of media ?? []) expect(directive("img-src")).toContain(source);
+    for (const source of (media ?? []).filter((entry) => !entry.includes("rumik-audio"))) {
+      expect(directive("img-src")).toContain(source);
+    }
   });
 
   it("does not open any other directive to media", () => {

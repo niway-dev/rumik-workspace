@@ -1,0 +1,596 @@
+import type {
+  DictationNotice,
+  DictationPhase,
+  DictationStateChanged,
+  SttTranscriptSegment,
+} from "@/bindings";
+import { NOTE_BODY_LIMIT_BYTES } from "@rumik/sync-react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  DictationController,
+  SINK_RETRY_LIMIT,
+  SINK_RETRY_MS,
+  type DictationApi,
+  type DictationSink,
+  type DictationTimers,
+} from "./dictation-controller";
+import { DICTATION_HEADROOM_BYTES, appendedBytes } from "./rollover";
+
+const FULL = NOTE_BODY_LIMIT_BYTES - DICTATION_HEADROOM_BYTES - 5;
+
+class FakeSink implements DictationSink {
+  texts: string[] = [];
+  accepting = true;
+  constructor(public bytes = 100) {}
+  appendParagraph(text: string): boolean {
+    if (!this.accepting) return false;
+    this.texts.push(text);
+    this.bytes += appendedBytes(text);
+    return true;
+  }
+  bodyBytes(): number {
+    return this.bytes;
+  }
+}
+
+function setup(
+  options: {
+    titles?: Record<string, string>;
+    viewing?: boolean;
+    autoSinks?: boolean;
+    createFails?: number;
+    retargetFails?: number;
+  } = {},
+) {
+  const stateListeners = new Set<(state: DictationStateChanged) => void>();
+  const segmentListeners = new Set<(segment: SttTranscriptSegment) => void>();
+  const noticeListeners = new Set<(notice: DictationNotice) => void>();
+  const api = {
+    start: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    retarget: vi.fn(async (_noteId: string) => {
+      if ((options.retargetFails ?? 0) > 0) {
+        options.retargetFails = (options.retargetFails ?? 0) - 1;
+        throw new Error("no session");
+      }
+    }),
+    status: vi.fn(async () => stateOf("idle")),
+    onStateChanged: (listener) => {
+      stateListeners.add(listener);
+      return () => stateListeners.delete(listener);
+    },
+    onSegment: (listener) => {
+      segmentListeners.add(listener);
+      return () => segmentListeners.delete(listener);
+    },
+    onNotice: (listener) => {
+      noticeListeners.add(listener);
+      return () => noticeListeners.delete(listener);
+    },
+  } satisfies DictationApi;
+
+  const timers: { ms: number; fn: () => void; cleared: boolean }[] = [];
+  const fakeTimers: DictationTimers = {
+    setTimeout: (fn, ms) => {
+      const entry = { ms, fn, cleared: false };
+      timers.push(entry);
+      return entry;
+    },
+    clearTimeout: (handle) => {
+      (handle as { cleared: boolean }).cleared = true;
+    },
+  };
+  const fire = (ms: number) => {
+    for (const entry of timers.filter((t) => t.ms === ms && !t.cleared)) {
+      entry.cleared = true;
+      entry.fn();
+    }
+  };
+
+  const sinks = new Map<string, FakeSink>();
+  const titles = options.titles ?? {};
+  let created = 0;
+  let controller!: DictationController;
+  const createContinuationNote = vi.fn(async (_title: string, _paragraphs: string[]) => {
+    if ((options.createFails ?? 0) > 0) {
+      options.createFails = (options.createFails ?? 0) - 1;
+      throw new Error("offline");
+    }
+    const id = `cont-${++created}`;
+    if (options.autoSinks) {
+      const sink = new FakeSink();
+      sinks.set(id, sink);
+      queueMicrotask(() => controller.registerSink(id, sink));
+    }
+    return id;
+  });
+  const openNote = vi.fn<(noteId: string) => void>();
+  controller = new DictationController({
+    api,
+    createContinuationNote,
+    openNote,
+    profileKey: () => "profile-1",
+    noteTitle: (noteId) => titles[noteId] ?? "",
+    isViewing: () => options.viewing ?? true,
+    timers: fakeTimers,
+  });
+
+  const stateOf = (
+    phase: DictationPhase,
+    extra: Partial<DictationStateChanged> = {},
+  ): DictationStateChanged => ({
+    phase,
+    sessionId: phase === "idle" ? "" : "s1",
+    noteId: phase === "idle" ? null : "n1",
+    device: null,
+    savingAudio: false,
+    error: null,
+    ...extra,
+  });
+  const emitState = (phase: DictationPhase, extra: Partial<DictationStateChanged> = {}) => {
+    for (const listener of stateListeners) listener(stateOf(phase, extra));
+  };
+  let seq = 0;
+  const emitSegment = (text: string, sessionId = "s1", noteId = "n1") => {
+    for (const listener of segmentListeners) listener({ sessionId, noteId, seq: seq++, text });
+  };
+  const emitNotice = (kind: string, message: string, sessionId = "s1") => {
+    for (const listener of noticeListeners) listener({ sessionId, kind, message });
+  };
+  const sink = (noteId: string, bytes?: number) => {
+    const entry = new FakeSink(bytes);
+    sinks.set(noteId, entry);
+    const unregister = controller.registerSink(noteId, entry);
+    return { sink: entry, unregister };
+  };
+  return {
+    controller,
+    api,
+    openNote,
+    createContinuationNote,
+    sinks,
+    timers,
+    fire,
+    emitState,
+    emitSegment,
+    emitNotice,
+    sink,
+    stateListeners,
+    segmentListeners,
+    noticeListeners,
+  };
+}
+
+describe("DictationController delivery", () => {
+  it("delivers segments to the target note's sink in arrival order", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    t.emitSegment("one");
+    t.emitSegment("two");
+    t.emitSegment("three");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one", "two", "three"]);
+  });
+
+  it("buffers while no sink is registered and flushes in order when it registers", async () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitSegment("one");
+    t.emitSegment("two");
+    await t.controller.settled();
+    expect(t.openNote).not.toHaveBeenCalled();
+    const { sink } = t.sink("n1");
+    t.emitSegment("three");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one", "two", "three"]);
+  });
+
+  it("opens the note when text is still unflushed 3 s after dictation went idle", async () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitSegment("lost?");
+    t.emitState("idle");
+    expect(t.timers.some((entry) => entry.ms === 3000)).toBe(true);
+    expect(t.openNote).not.toHaveBeenCalled();
+    t.fire(3000);
+    expect(t.openNote).toHaveBeenCalledExactlyOnceWith("n1");
+    // The note opens, its screen registers the sink, and the text lands.
+    const { sink } = t.sink("n1");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["lost?"]);
+  });
+
+  it("does not open the note when the sink took everything before the grace time", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    t.emitSegment("fine");
+    t.emitState("idle");
+    t.fire(3000);
+    await t.controller.settled();
+    expect(t.openNote).not.toHaveBeenCalled();
+    expect(sink.texts).toEqual(["fine"]);
+  });
+
+  it("keeps text queued when the sink refuses, then delivers it in order once it accepts", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("one");
+    await t.controller.settled();
+    expect(sink.texts).toEqual([]);
+    t.emitSegment("two");
+    await t.controller.settled();
+    expect(sink.texts).toEqual([]);
+    sink.accepting = true;
+    t.emitSegment("three");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one", "two", "three"]);
+  });
+
+  it("retries a refusing sink on its own, so text shows without another phrase", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("one");
+    await t.controller.settled();
+    expect(sink.texts).toEqual([]);
+    sink.accepting = true;
+    t.fire(SINK_RETRY_MS);
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one"]);
+  });
+
+  it("stops retrying a sink that never accepts after the limit", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("one");
+    for (let i = 0; i < SINK_RETRY_LIMIT + 5; i += 1) {
+      await t.controller.settled();
+      t.fire(SINK_RETRY_MS);
+    }
+    await t.controller.settled();
+    expect(t.timers.filter((entry) => entry.ms === SINK_RETRY_MS)).toHaveLength(SINK_RETRY_LIMIT);
+    expect(sink.texts).toEqual([]);
+  });
+
+  it("ignores blank segments and splits an oversized one into paragraphs", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    t.emitSegment("   ");
+    t.emitSegment("Sentence number one is here. ".repeat(1500));
+    await t.controller.settled();
+    expect(sink.texts.length).toBeGreaterThan(1);
+    expect(sink.texts.every((text) => text.endsWith("."))).toBe(true);
+  });
+
+  it("ignores segments and notices of a replaced session", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening", { sessionId: "s1" });
+    t.emitState("listening", { sessionId: "s2" });
+    t.emitSegment("stale", "s1");
+    t.emitNotice("decode", "stale notice", "s1");
+    t.emitSegment("fresh", "s2");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["fresh"]);
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+  });
+
+  it("mirrors the state into the snapshot and tells subscribers", async () => {
+    const t = setup();
+    const listener = vi.fn();
+    t.controller.subscribe(listener);
+    t.emitState("listening", { savingAudio: true });
+    expect(t.controller.getSnapshot()).toMatchObject({
+      phase: "listening",
+      noteId: "n1",
+      savingAudio: true,
+      targetNoteId: "n1",
+      error: null,
+    });
+    expect(listener).toHaveBeenCalled();
+    t.emitNotice("backlog", "skipped audio");
+    expect(t.controller.getSnapshot().notices).toMatchObject([
+      { kind: "backlog", message: "skipped audio" },
+    ]);
+  });
+
+  it("warns that a note is nearly full once, without blocking", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1", Math.floor(NOTE_BODY_LIMIT_BYTES * 0.86));
+    t.emitState("listening");
+    t.emitSegment("one");
+    t.emitSegment("two");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["one", "two"]);
+    const near = t.controller.getSnapshot().notices.filter((entry) => entry.kind === "nearLimit");
+    expect(near).toHaveLength(1);
+  });
+});
+
+describe("DictationController rollover", () => {
+  it("moves on to a continuation note once, in order, retargeting once", async () => {
+    const t = setup({ titles: { n1: "Plan" } });
+    const { sink: old } = t.sink("n1", 100);
+    t.emitState("listening");
+    t.emitSegment("A fits");
+    await t.controller.settled();
+    old.bytes = FULL;
+    t.emitSegment("B rolls over");
+    t.emitSegment("C follows");
+    await t.controller.settled();
+
+    expect(t.createContinuationNote).toHaveBeenCalledExactlyOnceWith("Plan (part 2)", [
+      "Continued from: Plan",
+    ]);
+    expect(t.api.retarget).toHaveBeenCalledExactlyOnceWith("cont-1");
+    expect(old.texts).toEqual(["A fits", "Continued in: Plan (part 2)"]);
+    expect(t.openNote).toHaveBeenCalledExactlyOnceWith("cont-1");
+    expect(t.controller.getSnapshot().targetNoteId).toBe("cont-1");
+
+    // A later segment goes to the new note, behind the two that waited for its screen.
+    t.emitSegment("D");
+    const { sink: next } = t.sink("cont-1");
+    await t.controller.settled();
+    expect(next.texts).toEqual(["B rolls over", "C follows", "D"]);
+  });
+
+  it("does not navigate away when the member is not looking at the full note", async () => {
+    const t = setup({ viewing: false });
+    const { sink } = t.sink("n1", FULL);
+    t.emitState("listening");
+    t.emitSegment("text");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["Continued in: Untitled (part 2)"]);
+    expect(t.openNote).not.toHaveBeenCalled();
+    expect(t.createContinuationNote).toHaveBeenCalledWith("Untitled (part 2)", [
+      "Continued from: Untitled",
+    ]);
+  });
+
+  it("rolls over twice in a row, numbering the parts", async () => {
+    const t = setup({ titles: { n1: "Plan", "cont-1": "Plan (part 2)" }, autoSinks: true });
+    const { sink: first } = t.sink("n1", FULL);
+    t.emitState("listening");
+    t.emitSegment("one");
+    await vi.waitFor(() => expect(t.sinks.get("cont-1")?.texts).toEqual(["one"]));
+    t.sinks.get("cont-1")!.bytes = FULL;
+    t.emitSegment("two");
+    await vi.waitFor(() => expect(t.sinks.get("cont-2")?.texts).toEqual(["two"]));
+    expect(t.createContinuationNote.mock.calls.map((call) => call[0])).toEqual([
+      "Plan (part 2)",
+      "Plan (part 3)",
+    ]);
+    expect(first.texts).toEqual(["Continued in: Plan (part 2)"]);
+    expect(t.sinks.get("cont-1")!.texts).toEqual(["one", "Continued in: Plan (part 3)"]);
+    expect(t.controller.getSnapshot().links).toEqual([
+      { from: "n1", to: "cont-1" },
+      { from: "cont-1", to: "cont-2" },
+    ]);
+    expect(t.api.retarget.mock.calls.map((call) => call[0])).toEqual(["cont-1", "cont-2"]);
+  });
+
+  it("puts a segment bigger than a whole note into continuation notes without dropping anything", async () => {
+    const t = setup({ autoSinks: true });
+    t.sink("n1", FULL);
+    t.emitState("listening");
+    const sentences = Array.from({ length: 22_000 }, (_, i) => `Sentence ${i} of a long talk.`);
+    t.emitSegment(sentences.join(" "));
+    await vi.waitFor(async () => {
+      await t.controller.settled();
+      const delivered = [...t.sinks.values()].flatMap((entry) => entry.texts);
+      expect(delivered.filter((text) => !text.startsWith("Continued")).join(" ")).toBe(
+        sentences.join(" "),
+      );
+    });
+    for (const entry of t.sinks.values()) {
+      expect(entry.bytes).toBeLessThanOrEqual(NOTE_BODY_LIMIT_BYTES);
+      for (const text of entry.texts)
+        expect(new TextEncoder().encode(text).length).toBeLessThan(16 * 1024);
+    }
+    expect(t.createContinuationNote.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the text, in order, when creating the note fails, and delivers it after a retry", async () => {
+    const t = setup({ createFails: 1 });
+    const { sink } = t.sink("n1", NOTE_BODY_LIMIT_BYTES - 50);
+    t.emitState("listening");
+    t.emitSegment("first text that is long enough not to fit under the hard cap".repeat(2));
+    await t.controller.settled();
+    expect(t.api.retarget).not.toHaveBeenCalled();
+    expect(sink.texts).toEqual([]);
+    expect(t.controller.getSnapshot().notices.some((entry) => entry.kind === "rollover")).toBe(
+      true,
+    );
+    t.emitSegment("second");
+    await t.controller.settled();
+    expect(t.api.retarget).toHaveBeenCalledTimes(1);
+    const { sink: next } = t.sink("cont-1");
+    await t.controller.settled();
+    expect(next.texts).toHaveLength(2);
+    expect(next.texts[0]!.startsWith("first text")).toBe(true);
+    expect(next.texts[1]).toBe("second");
+  });
+
+  it("appends to the old note when the switch fails and the text still fits under the cap", async () => {
+    const t = setup({ createFails: 1 });
+    const { sink } = t.sink("n1", FULL);
+    t.emitState("listening");
+    t.emitSegment("fits");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["fits"]);
+  });
+
+  it("reuses the continuation note when only the retarget failed", async () => {
+    const t = setup({ retargetFails: 1 });
+    const { sink } = t.sink("n1", NOTE_BODY_LIMIT_BYTES - 50);
+    t.emitState("listening");
+    t.emitSegment("x".repeat(100));
+    await t.controller.settled();
+    expect(t.createContinuationNote).toHaveBeenCalledTimes(1);
+    expect(t.controller.getSnapshot().targetNoteId).toBe("n1");
+    expect(sink.texts).toEqual([]);
+    t.emitSegment("y");
+    await t.controller.settled();
+    expect(t.createContinuationNote).toHaveBeenCalledTimes(1);
+    expect(t.api.retarget).toHaveBeenCalledTimes(2);
+    expect(t.controller.getSnapshot().targetNoteId).toBe("cont-1");
+    const { sink: next } = t.sink("cont-1");
+    await t.controller.settled();
+    expect(next.texts.map((text) => text[0])).toEqual(["x", "y"]);
+  });
+
+  it("writes the link into a closed note when it registers again", async () => {
+    const t = setup({ titles: { n1: "Plan" } });
+    const { sink, unregister } = t.sink("n1", FULL);
+    t.emitState("listening");
+    sink.accepting = false;
+    t.emitSegment("overflow");
+    await t.controller.settled();
+    // The refused link is parked; the old note takes it when it comes back.
+    unregister();
+    sink.accepting = true;
+    t.controller.registerSink("n1", sink);
+    expect(sink.texts).toEqual(["Continued in: Plan (part 2)"]);
+  });
+});
+
+describe("DictationController commands", () => {
+  it("starts on the note with the profile key and reports a failure without throwing", async () => {
+    const t = setup();
+    await t.controller.start("n1");
+    expect(t.api.start).toHaveBeenCalledWith("n1", "profile-1");
+    expect(t.controller.getSnapshot().targetNoteId).toBe("n1");
+
+    const failing = setup();
+    failing.api.start.mockRejectedValueOnce(new Error("no microphone"));
+    await failing.controller.start("n1");
+    expect(failing.controller.getSnapshot()).toMatchObject({
+      phase: "idle",
+      error: "no microphone",
+    });
+  });
+
+  it("toggles: idle starts, listening stops, starting and draining are ignored", async () => {
+    const t = setup();
+    await t.controller.toggle("n1");
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+
+    t.emitState("starting");
+    await t.controller.toggle("n1");
+    t.emitState("draining");
+    await t.controller.toggle("n1");
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+    expect(t.api.stop).not.toHaveBeenCalled();
+
+    t.emitState("listening");
+    const stopping = t.controller.toggle("n1");
+    await vi.waitFor(() => expect(t.api.stop).toHaveBeenCalledTimes(1));
+    t.emitState("idle");
+    await stopping;
+
+    await t.controller.toggle();
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("stop() waits for idle, delivering the draining segments first", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    let done = false;
+    const stopping = t.controller.stop().then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(t.api.stop).toHaveBeenCalled());
+    t.emitState("draining");
+    t.emitSegment("last words");
+    await Promise.resolve();
+    expect(done).toBe(false);
+    t.emitState("idle");
+    await stopping;
+    expect(sink.texts).toEqual(["last words"]);
+  });
+
+  it("stop() gives up waiting after 25 s", async () => {
+    const t = setup();
+    t.emitState("listening");
+    let done = false;
+    const stopping = t.controller.stop().then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(t.timers.some((entry) => entry.ms === 25_000)).toBe(true));
+    expect(done).toBe(false);
+    t.fire(25_000);
+    await stopping;
+    expect(done).toBe(true);
+  });
+
+  it("dispose stops listening, clears timers and is idempotent", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.emitState("listening");
+    t.emitSegment("delivered");
+    await t.controller.settled();
+    t.controller.dispose();
+    t.controller.dispose();
+    expect(t.stateListeners.size + t.segmentListeners.size + t.noticeListeners.size).toBe(0);
+    t.emitSegment("after");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["delivered"]);
+  });
+
+  it("unregistering a sink only removes that sink", async () => {
+    const t = setup();
+    const { unregister } = t.sink("n1");
+    const replacement = new FakeSink();
+    t.controller.registerSink("n1", replacement);
+    unregister();
+    t.emitState("listening");
+    t.emitSegment("goes to the replacement");
+    await t.controller.settled();
+    expect(replacement.texts).toEqual(["goes to the replacement"]);
+  });
+});
+
+describe("DictationController host helpers", () => {
+  it("names the notes that still hold unflushed text", async () => {
+    const t = setup();
+    expect(t.controller.bufferedNoteIds()).toEqual([]);
+    t.emitState("listening");
+    t.emitSegment("waiting");
+    await t.controller.settled();
+    expect(t.controller.bufferedNoteIds()).toEqual(["n1"]);
+    t.sink("n1");
+    await t.controller.settled();
+    expect(t.controller.bufferedNoteIds()).toEqual([]);
+  });
+
+  it("notify adds a dismissable notice and dismissError clears a start error", async () => {
+    const t = setup();
+    t.controller.notify("off", "Dictation is off.");
+    const [entry] = t.controller.getSnapshot().notices;
+    expect(entry).toMatchObject({ kind: "off", message: "Dictation is off." });
+    t.controller.dismissNotice(entry!.id);
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+
+    t.api.start.mockRejectedValueOnce(new Error("model missing"));
+    await t.controller.start("n1");
+    expect(t.controller.getSnapshot().error).toBe("model missing");
+    t.controller.dismissError();
+    expect(t.controller.getSnapshot().error).toBeNull();
+  });
+
+  it("an unreadable status leaves the snapshot idle with no error", async () => {
+    const t = setup();
+    t.api.status.mockRejectedValueOnce(new Error("no runtime"));
+    await t.controller.sync();
+    expect(t.controller.getSnapshot()).toMatchObject({ phase: "idle", error: null });
+  });
+});

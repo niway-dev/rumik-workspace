@@ -89,7 +89,8 @@ impl SttPaths {
     }
 }
 
-fn validate_model_id(id: &str) -> SttResult<()> {
+/// Accepts only a plain slug (`[a-z0-9._-]`, no leading dot, no `..`).
+pub(crate) fn validate_model_id(id: &str) -> SttResult<()> {
     let plain = !id.is_empty()
         && !id.starts_with('.')
         && !id.contains("..")

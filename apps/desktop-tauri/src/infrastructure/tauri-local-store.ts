@@ -205,7 +205,8 @@ export class TauriLocalStore implements ILocalStore {
 
   private constructor(
     native: ReplicaCommands,
-    private readonly key: string,
+    /** The profile key the Rust core returned from `replicaOpen`; dictation names its audio by it. */
+    readonly key: string,
   ) {
     this.native = native;
   }

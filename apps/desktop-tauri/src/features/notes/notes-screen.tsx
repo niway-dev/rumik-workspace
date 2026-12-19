@@ -36,9 +36,14 @@ import {
   type DescriptionEditorHandle,
 } from "@rumik/web-ui";
 import { mergeReviewCopy } from "@rumik/sync-react";
-import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { formatNoteDate } from "./note-format";
+import { DictationNoteStatus } from "./dictation/dictation-note-status";
+import { NoteAudio } from "./note-audio";
+import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { editorSink } from "./dictation/editor-sink";
+import { useDictation } from "./dictation/dictation-provider";
 import { useNoteServer } from "./use-note-server";
 
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -210,23 +215,37 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
   // The note this screen just created: it opens with the caret in the text, ready to capture.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const creating = useRef(false);
+  const dictation = useDictation();
+  const toggleInNote = dictation.toggleInNote;
 
-  const create = useCallback(async () => {
-    if (creating.current) return;
-    creating.current = true;
-    setFailure(null);
-    try {
-      setSearch("");
-      const created = await actions.createNote();
-      setCreatedId(created.noteId);
-      onNavigate(created.noteId);
-    } catch (error) {
-      setFailure(errorMessage(error));
-    } finally {
-      creating.current = false;
-    }
-  }, [actions, onNavigate]);
+  const create = useCallback(
+    async (record = false) => {
+      if (creating.current) return;
+      creating.current = true;
+      setFailure(null);
+      try {
+        setSearch("");
+        // With `record`, dictation starts once the note exists and is open. A start error is shown on
+        // the note and in the indicator, and the note stays as an ordinary empty note.
+        await createNoteAndDictate({
+          createNote: async () => {
+            const created = await actions.createNote();
+            setCreatedId(created.noteId);
+            return created.noteId;
+          },
+          open: onNavigate,
+          ...(record ? { dictate: toggleInNote } : {}),
+        });
+      } catch (error) {
+        setFailure(errorMessage(error));
+      } finally {
+        creating.current = false;
+      }
+    },
+    [actions, onNavigate, toggleInNote],
+  );
   useCommandHandler("new-note", () => void create());
+  useCommandHandler("record-note", () => void create(true));
 
   const shown = useMemo(() => {
     if (notes === undefined) return undefined;
@@ -300,6 +319,7 @@ export function DesktopNotesScreen({ workspaceId, noteId, onNavigate }: Props) {
               notes={notes}
               focusOnOpen={noteId === createdId}
               onArchived={() => onNavigate(null)}
+              onOpenNote={onNavigate}
             />
           )}
         </div>
@@ -349,15 +369,18 @@ function NoteView({
   notes,
   focusOnOpen,
   onArchived,
+  onOpenNote,
 }: {
   workspaceId: string;
   noteId: string;
   notes: NoteRow[] | undefined;
   focusOnOpen: boolean;
   onArchived(): void;
+  onOpenNote(noteId: string): void;
 }) {
   const t = useTranslations("notes");
   const client = useConvexClient();
+  const replicaKey = useReplicaKey();
   const server = useNoteServer(workspaceId);
   const actions = useNoteActions(workspaceId, server);
   const note = notes?.find((entry) => entry.id === noteId);
@@ -390,6 +413,18 @@ function NoteView({
     frame = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(frame);
   }, [focusOnOpen, bodyReady]);
+
+  // While this note is on screen, dictated text lands in its editor (one paragraph per phrase).
+  const dictation = useDictation();
+  const registerSink = dictation.registerSink;
+  useEffect(
+    () =>
+      registerSink(
+        noteId,
+        editorSink(() => handle.current),
+      ),
+    [registerSink, noteId],
+  );
 
   const registry = useTabDirtyRegistry();
   useEffect(
@@ -534,6 +569,8 @@ function NoteView({
           })}
         </p>
       ) : null}
+      <DictationNoteStatus noteId={noteId} onOpenNote={onOpenNote} />
+      <NoteAudio noteId={noteId} profileKey={replicaKey} />
       {online ? null : <p {...stylex.props(styles.note)}>{t("offlineNotice")}</p>}
       {online && review !== null ? (
         <p {...stylex.props(styles.note)}>

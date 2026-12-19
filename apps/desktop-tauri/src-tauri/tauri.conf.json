@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:3211; media-src 'self' blob: https: http://127.0.0.1:3211; connect-src ipc: http://ipc.localhost https: wss: http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:3211; media-src 'self' blob: https: http://127.0.0.1:3211 rumik-audio: http://rumik-audio.localhost; connect-src ipc: http://ipc.localhost https: wss: http://127.0.0.1:3210 ws://127.0.0.1:3210 http://127.0.0.1:3211"
     }
   },
   "bundle": {
@@ -41,7 +41,8 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "entitlements": "Entitlements.plist"
     }
   },
   "plugins": {
