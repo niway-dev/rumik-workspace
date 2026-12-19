@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import type { DesktopLocation } from "@/features/tabs/desktop-location";
+import {
+  areaOfLocation,
+  areaPlace,
+  panelTargetOfLocation,
+  placeOfPanelTarget,
+  teamIdOf,
+  VIEWS_ROW_PRESET,
+} from "../desktop-nav";
+
+const issues = (teamId: string, extra: Partial<{ view: string; layout: "list" | "board" }> = {}) =>
+  ({
+    kind: "team-issues",
+    teamId,
+    layout: "list",
+    peekIssueId: null,
+    ...extra,
+  }) satisfies DesktopLocation;
+
+// One location per kind: a new kind without a row in the matrix fails here, not on a blank rail.
+const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
+  home: { kind: "home" },
+  "my-day": { kind: "my-day", view: "today" },
+  "team-issues": issues("t1"),
+  sprints: { kind: "sprints", teamId: "t1" },
+  team: { kind: "team", teamId: "t1" },
+  docs: { kind: "docs", docId: null, tab: "editor" },
+  notes: { kind: "notes", noteId: null },
+  settings: { kind: "settings" },
+  workspace: { kind: "workspace" },
+  calendar: { kind: "calendar" },
+};
+
+describe("areaOfLocation", () => {
+  it.each([
+    ["home", "home"],
+    ["my-day", "home"],
+    ["team-issues", "issues"],
+    ["sprints", "issues"],
+    ["team", "issues"],
+    ["docs", "docs"],
+    ["notes", "notes"],
+    ["settings", "settings"],
+    ["workspace", "settings"],
+    ["calendar", "calendar"],
+  ] as const)("puts a %s tab in the %s area", (kind, area) => {
+    expect(areaOfLocation(EVERY_KIND[kind])).toBe(area);
+  });
+
+  it("reads no tab as Home, never as nothing", () => {
+    expect(areaOfLocation(null)).toBe("home");
+  });
+
+  it("reads a kind it has no row for as Home, so a restored tab never blanks the rail", () => {
+    expect(areaOfLocation({ kind: "from-the-future" } as never)).toBe("home");
+  });
+});
+
+describe("teamIdOf", () => {
+  it("names the team of the team screens and of nothing else", () => {
+    expect(teamIdOf(issues("t2"))).toBe("t2");
+    expect(teamIdOf({ kind: "team", teamId: "t3" })).toBe("t3");
+    expect(teamIdOf({ kind: "sprints", teamId: "t4" })).toBe("t4");
+    expect(teamIdOf({ kind: "home" })).toBeNull();
+    expect(teamIdOf(null)).toBeNull();
+  });
+});
+
+describe("areaPlace (a rail click and its G chord)", () => {
+  const teamIds = ["t1", "t2"];
+
+  it("sends Home, Docs, Notes and Settings to their one place", () => {
+    const at = (area: Parameters<typeof areaPlace>[0]) =>
+      areaPlace(area, { location: null, teamIds });
+    expect(at("home")).toEqual({ kind: "home" });
+    expect(at("docs")).toEqual({ kind: "docs", docId: null, tab: "editor" });
+    expect(at("notes")).toEqual({ kind: "notes", noteId: null });
+    expect(at("settings")).toEqual({ kind: "settings" });
+  });
+
+  it("sends Issues to the team on screen, else to the first team", () => {
+    expect(areaPlace("issues", { location: issues("t2"), teamIds })).toMatchObject({
+      kind: "team-issues",
+      teamId: "t2",
+    });
+    expect(areaPlace("issues", { location: { kind: "sprints", teamId: "t2" }, teamIds })).toEqual(
+      expect.objectContaining({ teamId: "t2" }),
+    );
+    expect(areaPlace("issues", { location: { kind: "home" }, teamIds })).toMatchObject({
+      teamId: "t1",
+    });
+  });
+
+  it("carries the member's layout into the next team's issues", () => {
+    expect(
+      areaPlace("issues", { location: issues("t2", { layout: "board" }), teamIds }),
+    ).toMatchObject({ layout: "board", peekIssueId: null });
+  });
+
+  it("has no Issues place for a member with no team, and none for Calendar yet", () => {
+    expect(areaPlace("issues", { location: null, teamIds: [] })).toBeNull();
+    expect(areaPlace("calendar", { location: null, teamIds })).toBeNull();
+  });
+});
+
+describe("panelTargetOfLocation (the row a tab lights up)", () => {
+  it("lights the matching row for each kind", () => {
+    expect(panelTargetOfLocation({ kind: "my-day", view: "this-week" })).toEqual({
+      kind: "this-week",
+    });
+    expect(panelTargetOfLocation({ kind: "my-day", view: "today" })).toEqual({ kind: "today" });
+    expect(panelTargetOfLocation(issues("t1"))).toEqual({ kind: "team-issues", teamId: "t1" });
+    expect(panelTargetOfLocation({ kind: "sprints", teamId: "t1" })).toEqual({
+      kind: "team-sprints",
+      teamId: "t1",
+    });
+    expect(panelTargetOfLocation({ kind: "team", teamId: "t1" })).toEqual({
+      kind: "team",
+      teamId: "t1",
+    });
+    expect(panelTargetOfLocation({ kind: "docs", docId: null, tab: "editor" })).toEqual({
+      kind: "workspace-docs",
+    });
+    expect(
+      panelTargetOfLocation({ kind: "docs", docId: null, tab: "editor", teamId: "t1" }),
+    ).toEqual({ kind: "team-docs", teamId: "t1" });
+  });
+
+  it("lights Views for a named view of a team's issues, and Issues for All issues", () => {
+    expect(panelTargetOfLocation(issues("t1", { view: "my-active-work" }))).toEqual({
+      kind: "team-views",
+      teamId: "t1",
+    });
+    expect(panelTargetOfLocation(issues("t1", { view: "all-issues" }))).toEqual({
+      kind: "team-issues",
+      teamId: "t1",
+    });
+  });
+
+  it("lights nothing for no tab or for Calendar, which has no rows yet", () => {
+    expect(panelTargetOfLocation(null)).toBeNull();
+    expect(panelTargetOfLocation({ kind: "calendar" })).toBeNull();
+  });
+
+  it("answers for every kind a tab can hold", () => {
+    for (const location of Object.values(EVERY_KIND)) {
+      expect(() => panelTargetOfLocation(location)).not.toThrow();
+    }
+  });
+});
+
+describe("placeOfPanelTarget (a panel row click)", () => {
+  const context = { location: issues("t1", { layout: "board" }), teamIds: ["t1", "t2"] };
+
+  it("opens another team's issues in the layout the member uses", () => {
+    expect(placeOfPanelTarget({ kind: "team-issues", teamId: "t2" }, context)).toEqual({
+      kind: "team-issues",
+      teamId: "t2",
+      layout: "board",
+      peekIssueId: null,
+    });
+  });
+
+  it("opens Views as the preset every member has", () => {
+    expect(placeOfPanelTarget({ kind: "team-views", teamId: "t2" }, context)).toMatchObject({
+      kind: "team-issues",
+      teamId: "t2",
+      view: VIEWS_ROW_PRESET,
+    });
+  });
+
+  it("opens Workspace and Teams as the one Workspace page", () => {
+    expect(placeOfPanelTarget({ kind: "workspace" }, context)).toEqual({ kind: "workspace" });
+    expect(placeOfPanelTarget({ kind: "teams" }, context)).toEqual({ kind: "workspace" });
+  });
+
+  it("opens no tab for a row that is not a desktop place", () => {
+    for (const kind of ["agents", "general", "members", "integrations", "usage"] as const) {
+      expect(placeOfPanelTarget({ kind }, context)).toBeNull();
+    }
+    expect(placeOfPanelTarget({ kind: "pin", pinId: "p" }, context)).toBeNull();
+    expect(placeOfPanelTarget({ kind: "filter", filter: "assigned" }, context)).toBeNull();
+  });
+});

@@ -1,0 +1,358 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { areasForApp } from "@rumik/web-ui";
+import { PROFILE, panelOf, railButton, renderShell } from "@/features/issues/__tests__/harness";
+import type { DesktopLocation } from "@/features/tabs/desktop-location";
+import { MAX_TABS } from "@/features/tabs/tabs-reducer";
+import { openTabsProfile } from "@/features/tabs/tabs-storage";
+
+vi.mock("@/features/settings/settings-page", () => ({
+  SettingsPage: () => <p>settings page</p>,
+}));
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.scrollIntoView = () => {};
+  // ProseMirror resolves a click's position with these; jsdom has no layout.
+  document.elementFromPoint = () => null;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+});
+beforeEach(() => {
+  localStorage.clear();
+  openTabsProfile(PROFILE);
+});
+
+type Shell = Awaited<ReturnType<typeof renderShell>>;
+type Area = "home" | "issues" | "docs" | "notes" | "settings";
+
+const issues = (teamId = "t1", peekIssueId: string | null = null): DesktopLocation => ({
+  kind: "team-issues",
+  teamId,
+  layout: "list",
+  peekIssueId,
+});
+const DOCS: DesktopLocation = { kind: "docs", docId: null, tab: "editor" };
+const NOTES: DesktopLocation = { kind: "notes", noteId: null };
+
+const send = (shell: Shell, action: Parameters<ReturnType<Shell["tabs"]>["dispatch"]>[0]) =>
+  act(async () => {
+    shell.tabs().dispatch(action);
+  });
+const activeLocation = (shell: Shell) => shell.tabs().active!.location;
+const tabCount = (shell: Shell) => shell.tabs().state!.tabs.length;
+/** The area the rail marks, read from the DOM, as a member sees it. */
+const markedArea = () =>
+  (["home", "issues", "docs", "notes", "settings"] as const).filter(
+    (area) => screen.getByTestId(`rail-${area}`).getAttribute("aria-current") === "page",
+  );
+const open = async (options: Parameters<typeof renderShell>[0] = {}) => {
+  const shell = await renderShell({ chrome: true, ...options });
+  const team =
+    options.landing === undefined || options.landing === "home" ? "Engineering" : "Operations";
+  await screen.findByRole("heading", { name: team });
+  return shell;
+};
+
+describe("the rail and panel sit inside the window chrome (AC6)", () => {
+  it("draws the rail and the panel below the tab bar", async () => {
+    await open();
+    const strip = screen.getByRole("tablist", { name: "Workspace tabs" }).closest("header")!;
+    const rail = screen.getByRole("navigation", { name: "Areas" });
+    const panel = await panelOf("issues");
+
+    expect(strip.compareDocumentPosition(rail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(rail.compareDocumentPosition(panel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(strip.contains(rail)).toBe(false);
+  });
+
+  it.each<[string, DesktopLocation, Area]>([
+    ["Home", { kind: "home" }, "home"],
+    ["Today", { kind: "my-day", view: "today" }, "home"],
+    ["a team's issues", issues("t2"), "issues"],
+    ["a team's sprints", { kind: "sprints", teamId: "t1" }, "issues"],
+    ["Docs", DOCS, "docs"],
+    ["Notes", NOTES, "notes"],
+    ["Settings", { kind: "settings" }, "settings"],
+    ["the Workspace page", { kind: "workspace" }, "settings"],
+  ])("marks the area of a tab showing %s", async (_name, location, area) => {
+    const shell = await open();
+    await send(shell, { type: "new-tab", location, id: "x" });
+
+    await waitFor(() => expect(markedArea()).toEqual([area]));
+    expect((await panelOf(area)).getAttribute("data-area")).toBe(area);
+  });
+
+  it("follows the active tab when the tab changes, never a stored area", async () => {
+    const shell = await open();
+    await send(shell, { type: "new-tab", location: DOCS, id: "docs", activate: false });
+    expect(markedArea()).toEqual(["issues"]);
+
+    await send(shell, { type: "activate", tabId: "docs" });
+    await waitFor(() => expect(markedArea()).toEqual(["docs"]));
+
+    await send(shell, { type: "activate", tabId: shell.tabs().state!.tabs[0]!.id });
+    await waitFor(() => expect(markedArea()).toEqual(["issues"]));
+  });
+
+  it("marks no rail area for a Calendar tab, and keeps the shell on screen", async () => {
+    const shell = await open();
+    await send(shell, { type: "new-tab", location: { kind: "calendar" }, id: "cal" });
+
+    expect(await screen.findByText("The Calendar is not available yet.")).toBeInTheDocument();
+    expect(markedArea()).toEqual([]);
+    expect(screen.getByRole("navigation", { name: "Areas" })).toBeInTheDocument();
+  });
+});
+
+describe("a rail click is the guarded go (AC7)", () => {
+  it("moves the active tab in place and keeps a history entry for Back and Forward", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+
+    await user.click(await railButton("docs"));
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "docs" }));
+    expect(tabCount(shell)).toBe(1);
+    expect(markedArea()).toEqual(["docs"]);
+
+    await send(shell, { type: "back" });
+    await waitFor(() => expect(markedArea()).toEqual(["issues"]));
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" });
+
+    await send(shell, { type: "forward" });
+    await waitFor(() => expect(markedArea()).toEqual(["docs"]));
+  });
+
+  it("focuses the tab that already shows the destination instead of opening one", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await send(shell, { type: "new-tab", location: DOCS, id: "docs", activate: false });
+
+    await user.click(await railButton("docs"));
+
+    expect(shell.tabs().state!.activeTabId).toBe("docs");
+    expect(tabCount(shell)).toBe(2);
+  });
+
+  it("keeps a pinned tab where it is and opens the destination in another tab", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    const pinnedId = shell.tabs().state!.activeTabId;
+    await send(shell, { type: "pin", tabId: pinnedId });
+
+    await user.click(await railButton("home"));
+
+    await waitFor(() => expect(tabCount(shell)).toBe(2));
+    expect(shell.tabs().state!.tabs.find((tab) => tab.id === pinnedId)!.history).toHaveLength(1);
+    expect(activeLocation(shell)).toEqual({ kind: "home" });
+    expect(markedArea()).toEqual(["home"]);
+  });
+
+  it("refuses at the tab cap: a pinned tab still stays put and no 21st tab opens", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    const pinnedId = shell.tabs().state!.activeTabId;
+    await send(shell, { type: "pin", tabId: pinnedId });
+    for (let index = 1; index < MAX_TABS; index += 1) {
+      await send(shell, {
+        type: "new-tab",
+        location: issues("t2", `i${index}`),
+        id: `filler-${index}`,
+        activate: false,
+      });
+    }
+    expect(tabCount(shell)).toBe(MAX_TABS);
+    await send(shell, { type: "activate", tabId: pinnedId });
+
+    await user.click(await railButton("docs"));
+
+    expect(tabCount(shell)).toBe(MAX_TABS);
+    expect(shell.tabs().state!.activeTabId).toBe(pinnedId);
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" });
+  });
+
+  it("opens a new tab on a Ctrl-click, and on a middle click", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+
+    await user.keyboard("{Control>}");
+    await user.click(await railButton("docs"));
+    await user.keyboard("{/Control}");
+    await waitFor(() => expect(tabCount(shell)).toBe(2));
+    expect(activeLocation(shell)).toMatchObject({ kind: "docs" });
+
+    fireEvent(await railButton("notes"), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await waitFor(() => expect(tabCount(shell)).toBe(3));
+  });
+
+  it("keeps the team on screen when Issues is clicked from that team's sprints", async () => {
+    const user = userEvent.setup();
+    const shell = await open({ landing: { teamId: "t2" } });
+    await send(shell, { type: "navigate", location: { kind: "sprints", teamId: "t2" }, id: "s" });
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "sprints" }));
+
+    await user.click(await railButton("issues"));
+
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t2" }),
+    );
+  });
+});
+
+describe("a rail click with unsaved text (AC7)", () => {
+  const conflict = () =>
+    new ConvexError({ code: "CONFLICT", message: "The body changed since you loaded it." });
+  const body = {
+    rev: 3,
+    content: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Steps" }] }],
+    },
+  };
+  const bar = () => screen.findByRole("group", { name: "Unsaved description changes" });
+
+  async function dirty(shell: Shell, user: ReturnType<typeof userEvent.setup>) {
+    await send(shell, { type: "navigate", location: issues("t1", "i1"), id: "x" });
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard("More ");
+    expect(shell.tabs().dirty.isDirty()).toBe(true);
+    return editor;
+  }
+
+  it("asks Stay or Discard when the text cannot be saved, and the area waits for the answer", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw conflict();
+    });
+    const shell = await open({ body, mutation });
+    const editor = await dirty(shell, user);
+
+    await user.click(await railButton("docs"));
+
+    expect(await bar()).toHaveTextContent("Unsaved description changes");
+    expect(markedArea()).toEqual(["issues"]);
+    expect(editor).toHaveTextContent("More Steps");
+
+    await user.click(within(await bar()).getByRole("button", { name: "Stay" }));
+    expect(markedArea()).toEqual(["issues"]);
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues" });
+
+    await user.click(await railButton("docs"));
+    await user.click(within(await bar()).getByRole("button", { name: "Discard & leave" }));
+    await waitFor(() => expect(markedArea()).toEqual(["docs"]));
+  });
+
+  it("does not run an area chord while the leave bar is up", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw conflict();
+    });
+    const shell = await open({ body, mutation });
+    await dirty(shell, user);
+    await user.click(await railButton("docs"));
+    const stay = within(await bar()).getByRole("button", { name: "Stay" });
+    stay.focus();
+
+    await user.keyboard("gn");
+
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues" });
+    expect(await bar()).toBeInTheDocument();
+  });
+});
+
+describe("the G area chords", () => {
+  it.each<[string, Area]>([
+    ["gh", "home"],
+    ["gd", "docs"],
+    ["gn", "notes"],
+    ["gs", "settings"],
+  ])("%s goes to %s", async (keys, area) => {
+    const user = userEvent.setup();
+    const shell = await open();
+
+    await user.keyboard(keys);
+
+    await waitFor(() => expect(markedArea()).toEqual([area]));
+    expect(tabCount(shell)).toBe(1);
+  });
+
+  it("goes to Issues with G I: the team on screen, else the first team", async () => {
+    const user = userEvent.setup();
+    const shell = await open({ landing: { teamId: "t2" } });
+    await send(shell, { type: "navigate", location: { kind: "sprints", teamId: "t2" }, id: "s" });
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "sprints" }));
+
+    await user.keyboard("gi");
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t2" }),
+    );
+
+    await user.keyboard("gh");
+    await waitFor(() => expect(markedArea()).toEqual(["home"]));
+    await user.keyboard("gi");
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" }),
+    );
+  });
+
+  it("stands down while the member types in a field", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    const search = await screen.findByRole("searchbox", { name: "Search issues" });
+    await user.click(search);
+
+    await user.keyboard("gd");
+
+    expect(search).toHaveValue("gd");
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues" });
+    expect(markedArea()).toEqual(["issues"]);
+  });
+
+  it("stands down while a dialog is open", async () => {
+    const user = userEvent.setup();
+    const shell = await open();
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.keyboard("{Control>}n{/Control}");
+    await screen.findByRole("dialog", { name: /New issue/ });
+    fireEvent.keyDown(document.body, { key: "g" });
+    fireEvent.keyDown(document.body, { key: "d" });
+
+    expect(activeLocation(shell)).toMatchObject({ kind: "team-issues" });
+  });
+});
+
+describe("the Notes area (AC9)", () => {
+  it("draws the Notes list in the panel, not as a column of its own", async () => {
+    const shell = await open();
+    await send(shell, { type: "go", location: NOTES, id: "n" });
+
+    const panel = await panelOf("notes");
+    const list = await within(panel).findByRole("navigation", { name: "Notes" });
+    expect(screen.getAllByRole("navigation", { name: "Notes" })).toEqual([list]);
+    expect(screen.getByTestId("rail-notes")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("is a desktop area: the desktop rail lists it and the web rail does not", () => {
+    expect(areasForApp("desktop").map((area) => area.id)).toContain("notes");
+    expect(areasForApp("web").map((area) => area.id)).not.toContain("notes");
+  });
+
+  it("puts the docs explorer in the panel too, with the doc beside it", async () => {
+    const user = userEvent.setup();
+    await open();
+
+    await user.click(await railButton("docs"));
+
+    const panel = await panelOf("docs");
+    expect(await within(panel).findByRole("navigation", { name: "Docs explorer" })).toBeVisible();
+    expect(screen.getAllByRole("navigation", { name: "Docs explorer" })).toHaveLength(1);
+  });
+});
