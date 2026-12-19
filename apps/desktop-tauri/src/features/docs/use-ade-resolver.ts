@@ -30,3 +30,8 @@ export function useAdeResolver(): ConflictResolver | undefined {
   }, []);
   return enabled ? claude : undefined;
 }
+
+/** Whether the member picked the Claude CLI in Settings; the note AI tools stay hidden until then. */
+export function useAdeConfigured(): boolean {
+  return useAdeResolver() !== undefined;
+}

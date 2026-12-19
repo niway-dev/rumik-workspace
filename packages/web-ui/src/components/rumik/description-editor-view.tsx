@@ -63,6 +63,7 @@ import {
   attachmentImageView,
   createImageUploadExtension,
   docImageView,
+  hasUploadInFlight,
   AttachFileButton,
   ImageUrlsProvider,
   uploadFiles,
@@ -273,6 +274,12 @@ export type DescriptionEditorHandle = {
    * read-only. Text that is empty after trimming is a no-op that reports `true`.
    */
   appendParagraph(text: string): boolean;
+  /**
+   * Replaces the whole document with `content` (a ProseMirror `doc` JSON) as one undoable step, dirty
+   * like typed text and saved right away when the editor is not focused. `false`, doing nothing,
+   * while the editor does not exist yet or is read-only, or when `content` does not fit the schema.
+   */
+  replaceContent(content: unknown): boolean;
   flush(): Promise<DescriptionFlushResult>;
 };
 
@@ -856,6 +863,24 @@ export function DescriptionEditorView({
     if (!target.isFocused) saveSoon.current();
     return true;
   };
+  const replaceContentRef = useRef<(content: unknown) => boolean>(() => false);
+  replaceContentRef.current = (content) => {
+    const target = editorRef.current;
+    if (!target || target.isDestroyed || !target.isEditable || readOnlyRef.current) return false;
+    // A replacement rewrites the whole text, which would silently drop an image still uploading.
+    if (hasUploadInFlight(target)) return false;
+    try {
+      const next = target.state.schema.nodeFromJSON(content);
+      if (next.type.name !== "doc") return false;
+      next.check();
+      const { state } = target;
+      target.view.dispatch(state.tr.replaceWith(0, state.doc.content.size, next.content));
+    } catch {
+      return false;
+    }
+    if (!target.isFocused) saveSoon.current();
+    return true;
+  };
   useImperativeHandle(
     editorHandleRef,
     () => ({
@@ -869,6 +894,7 @@ export function DescriptionEditorView({
       },
       getContent: () => editorRef.current?.getJSON() ?? null,
       appendParagraph: (text) => appendParagraphRef.current(text),
+      replaceContent: (content) => replaceContentRef.current(content),
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),
     }),

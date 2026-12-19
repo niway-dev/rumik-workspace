@@ -116,6 +116,13 @@ export const commands = {
 	 */
 	adeRun: (prompt: string) => __TAURI_INVOKE<string>("ade_run", { prompt }),
 	/**
+	 *  Like [`ade_run`] for a note: the task only picks the time limit (30 s for a merge, 60 s for a
+	 *  note). The renderer still sends a prompt and nothing else.
+	 */
+	adeRunTask: (prompt: string, task: AdeTask) => __TAURI_INVOKE<string>("ade_run_task", { prompt, task }),
+	/**  Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes. */
+	adeCancel: () => __TAURI_INVOKE<void>("ade_cancel"),
+	/**
 	 *  The key combinations, their status per action, and whether the session needs the
 	 *  `xdg-open rumik://notes/*` fallback.
 	 */
@@ -159,6 +166,7 @@ export const commands = {
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
+	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
 	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
@@ -218,6 +226,18 @@ export type AdeConfig = {
  *  verified flag (`docs/features/docs-bank.md`, Decisions).
  */
 export type AdePreset = "claude";
+
+/**
+ *  What a run is for. It picks the time limit and nothing else: the argv, the sandbox and the
+ *  output cap are the same for every task, so no task can loosen the tool-disabled contract.
+ */
+export type AdeTask = 
+/**  One conflicting block of a document (the offline merge): 30 s. */
+"merge" | 
+/**  Summarize or structure a whole note or selected blocks into a doc or a ticket: 60 s. */
+"noteFormalize" | 
+/**  Answer a question about a note: 60 s. */
+"askAi";
 
 export type AppSettings = {
 	locale: Locale,

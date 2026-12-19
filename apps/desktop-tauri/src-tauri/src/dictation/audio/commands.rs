@@ -112,6 +112,31 @@ pub fn read_peaks(
     Ok(bytes.into_iter().map(|b| i32::from(b as i8)).collect())
 }
 
+/// The absolute path of a live part's Ogg file, for the one place a member asks to see it: the
+/// "include the audio path" box of an agent handoff. It resolves through the same jail as the
+/// player (a row of this profile, a plain file under `note-audio/<profileKey>/`, no symlink), so
+/// no other path can be named. `None` when the file is gone. The audio itself never crosses IPC.
+pub fn audio_file_path(
+    replicas: &Replicas,
+    paths: &AudioPaths,
+    profile_key: &str,
+    audio_id: &str,
+) -> Result<Option<String>, String> {
+    let key = store_key(profile_key)?;
+    let Some(row) = replicas
+        .with(&key, |s| s.get_note_audio(audio_id))
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    if row.deleted_at.is_some() {
+        return Ok(None);
+    }
+    Ok(resolve_existing(paths, profile_key, &row.rel_path)
+        .map_err(|e| e.to_string())?
+        .map(|path| path.to_string_lossy().into_owned()))
+}
+
 /// Deletes the files of every live part of the note and then marks each row deleted, so a part
 /// whose files could not be removed stays listed and the next attempt (or sweep) retries it.
 /// Returns how many parts went. `live_note` is the note a dictation session is running on.
@@ -180,6 +205,17 @@ pub async fn note_audio_peaks(
     audio_id: String,
 ) -> Result<Vec<i32>, String> {
     read_peaks(&replicas, &paths, &profile_key, &audio_id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn note_audio_path(
+    replicas: State<'_, Replicas>,
+    paths: State<'_, AudioPaths>,
+    profile_key: String,
+    audio_id: String,
+) -> Result<Option<String>, String> {
+    audio_file_path(&replicas, &paths, &profile_key, &audio_id)
 }
 
 #[tauri::command]
@@ -301,6 +337,57 @@ mod tests {
         assert!(read(&without.audio_id).unwrap().is_empty());
         assert!(read(&huge.audio_id).is_err());
         assert!(read("nope").is_err());
+    }
+
+    #[test]
+    fn the_audio_path_names_only_a_live_plain_file_of_the_profile() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        let path = audio_file_path(&rig.replicas, &rig.paths, PROFILE, &row.audio_id)
+            .unwrap()
+            .unwrap();
+        assert!(path.contains("note-audio"), "{path}");
+        assert!(path.ends_with("part-0.ogg"), "{path}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"ogg");
+
+        // An unknown id, another profile and a removed file answer nothing or an error, never a path.
+        assert_eq!(
+            audio_file_path(&rig.replicas, &rig.paths, PROFILE, "nope").unwrap(),
+            None
+        );
+        assert!(audio_file_path(&rig.replicas, &rig.paths, "../x", &row.audio_id).is_err());
+        std::fs::remove_file(rig.file("n1/part-0.ogg")).unwrap();
+        assert_eq!(
+            audio_file_path(&rig.replicas, &rig.paths, PROFILE, &row.audio_id).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_deleted_part_has_no_audio_path() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        rig.replicas
+            .with(&format!("{PROFILE}.db"), |s| {
+                s.mark_note_audio_deleted(&row.audio_id, 5)
+            })
+            .unwrap();
+        assert_eq!(
+            audio_file_path(&rig.replicas, &rig.paths, PROFILE, &row.audio_id).unwrap(),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_audio_file_has_no_path() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        let secret = rig.root.join("secret.ogg");
+        std::fs::write(&secret, b"secret").unwrap();
+        std::fs::remove_file(rig.file("n1/part-0.ogg")).unwrap();
+        std::os::unix::fs::symlink(&secret, rig.file("n1/part-0.ogg")).unwrap();
+        assert!(audio_file_path(&rig.replicas, &rig.paths, PROFILE, &row.audio_id).is_err());
     }
 
     #[cfg(unix)]

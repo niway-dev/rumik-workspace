@@ -26,10 +26,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
-/// Hard limit on a run (spec Decision 10).
+/// Hard limit on a conflict merge (spec Decision 10): one block, a short answer.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
-/// Hard limit on what a run may print: 128 KiB.
-pub const MAX_STDOUT_BYTES: usize = 128 * 1024;
+/// Hard limit on a note run (formalize, Ask-AI): a long meeting transcript takes longer to read.
+pub const NOTE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Hard limit on what a run may print: 256 KiB (a formalized long note is longer than a merge).
+pub const MAX_STDOUT_BYTES: usize = 256 * 1024;
 /// Largest prompt accepted from the renderer: three versions of one block fit far below this.
 pub const MAX_PROMPT_BYTES: usize = 512 * 1024;
 const MAX_STDERR_BYTES: usize = 8 * 1024;
@@ -42,10 +44,12 @@ pub enum AdeError {
     InvalidBinary(String),
     #[error("The prompt is too large.")]
     PromptTooLarge,
-    #[error("The AI CLI took longer than {} seconds.", TIMEOUT.as_secs())]
-    Timeout,
+    #[error("The AI CLI took longer than {0} seconds.")]
+    Timeout(u64),
     #[error("The AI CLI printed more than {} KiB.", MAX_STDOUT_BYTES / 1024)]
     OutputTooLarge,
+    #[error("The AI run was cancelled.")]
+    Cancelled,
     #[error("The AI CLI failed: {0}")]
     Failed(String),
     #[error("The AI CLI answered nothing.")]
@@ -97,6 +101,28 @@ impl AdePreset {
     }
 }
 
+/// What a run is for. It picks the time limit and nothing else: the argv, the sandbox and the
+/// output cap are the same for every task, so no task can loosen the tool-disabled contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AdeTask {
+    /// One conflicting block of a document (the offline merge): 30 s.
+    Merge,
+    /// Summarize or structure a whole note or selected blocks into a doc or a ticket: 60 s.
+    NoteFormalize,
+    /// Answer a question about a note: 60 s.
+    AskAi,
+}
+
+impl AdeTask {
+    pub fn timeout(self) -> Duration {
+        match self {
+            AdeTask::Merge => TIMEOUT,
+            AdeTask::NoteFormalize | AdeTask::AskAi => NOTE_TIMEOUT,
+        }
+    }
+}
+
 /// What the member configured: which CLI, and where its binary is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -109,12 +135,48 @@ pub struct AdeConfig {
 pub struct AdeStore {
     path: PathBuf,
     cache: Mutex<AdeConfig>,
+    /// The cancel flag of the run in flight, if any. One run at a time: starting another cancels
+    /// the one before it, so a Cancel followed by a new request never leaves two CLIs alive.
+    running: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl AdeStore {
     pub fn load(path: PathBuf) -> Self {
         let cache = Mutex::new(read_config(&path));
-        Self { path, cache }
+        Self {
+            path,
+            cache,
+            running: Mutex::new(None),
+        }
+    }
+
+    /// Registers a new run and cancels the previous one. The returned flag is the new run's.
+    fn begin_run(&self) -> Arc<AtomicBool> {
+        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(previous) = slot.take() {
+            previous.store(true, Ordering::Release);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        *slot = Some(Arc::clone(&flag));
+        flag
+    }
+
+    /// Asks the run in flight to stop; its process group is killed within a few milliseconds.
+    pub fn cancel_run(&self) {
+        let slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(flag) = slot.as_ref() {
+            flag.store(true, Ordering::Release);
+        }
+    }
+
+    fn end_run(&self, flag: &Arc<AtomicBool>) {
+        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if slot
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, flag))
+        {
+            *slot = None;
+        }
     }
 
     pub fn get(&self) -> AdeConfig {
@@ -300,12 +362,33 @@ fn exited_unreaped(child: &std::process::Child) -> bool {
 
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
 /// returns its stdout. The caller picks the binary and the argv; neither depends on the prompt.
+/// The app always runs [`run_cli_until`]; this uncancellable form is what most tests need.
+#[cfg(test)]
 pub fn run_cli(
     binary: &Path,
     args: &[&str],
     prompt: &str,
     timeout: Duration,
     max_stdout: usize,
+) -> Result<String, AdeError> {
+    run_cli_until(
+        binary,
+        args,
+        prompt,
+        timeout,
+        max_stdout,
+        &AtomicBool::new(false),
+    )
+}
+
+/// [`run_cli`] that also stops, killing the process group, once `cancel` is set.
+pub fn run_cli_until(
+    binary: &Path,
+    args: &[&str],
+    prompt: &str,
+    timeout: Duration,
+    max_stdout: usize,
+    cancel: &AtomicBool,
 ) -> Result<String, AdeError> {
     if prompt.len() > MAX_PROMPT_BYTES {
         return Err(AdeError::PromptTooLarge);
@@ -347,6 +430,11 @@ pub fn run_cli(
     let started = Instant::now();
     let mut outcome = None;
     let status = loop {
+        if cancel.load(Ordering::Acquire) {
+            outcome = Some(AdeError::Cancelled);
+            kill_tree(&mut child);
+            break None;
+        }
         if overflow.load(Ordering::Acquire) {
             outcome = Some(AdeError::OutputTooLarge);
             kill_tree(&mut child);
@@ -369,7 +457,7 @@ pub fn run_cli(
             }
         }
         if started.elapsed() >= timeout {
-            outcome = Some(AdeError::Timeout);
+            outcome = Some(AdeError::Timeout(timeout.as_secs()));
             kill_tree(&mut child);
             break None;
         }
@@ -456,17 +544,51 @@ pub fn ade_set_config(
 #[tauri::command]
 #[specta::specta]
 pub async fn ade_run(store: State<'_, AdeStore>, prompt: String) -> Result<String, String> {
+    run_task(&store, prompt, AdeTask::Merge).await
+}
+
+/// Like [`ade_run`] for a note: the task only picks the time limit (30 s for a merge, 60 s for a
+/// note). The renderer still sends a prompt and nothing else.
+#[tauri::command]
+#[specta::specta]
+pub async fn ade_run_task(
+    store: State<'_, AdeStore>,
+    prompt: String,
+    task: AdeTask,
+) -> Result<String, String> {
+    run_task(&store, prompt, task).await
+}
+
+/// Stops the AI run in flight, if any. The renderer calls it on Cancel and when the note closes.
+#[tauri::command]
+#[specta::specta]
+pub fn ade_cancel(store: State<'_, AdeStore>) {
+    store.cancel_run();
+}
+
+async fn run_task(store: &AdeStore, prompt: String, task: AdeTask) -> Result<String, String> {
     let config = store.get();
     let (Some(preset), Some(path)) = (config.preset, config.binary_path) else {
         return Err(AdeError::NotConfigured.to_string());
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let cancel = store.begin_run();
+    let flag = Arc::clone(&cancel);
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let binary = validate_binary(preset, &path)?;
-        run_cli(&binary, preset.args(), &prompt, TIMEOUT, MAX_STDOUT_BYTES)
+        run_cli_until(
+            &binary,
+            preset.args(),
+            &prompt,
+            task.timeout(),
+            MAX_STDOUT_BYTES,
+            &flag,
+        )
     })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
+    .await;
+    store.end_run(&cancel);
+    result
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(all(test, unix))]

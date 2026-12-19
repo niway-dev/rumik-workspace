@@ -1,6 +1,6 @@
 ---
 title: Notes
-description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, and the Desktop Notes screen
+description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, the Desktop Notes screen, dictation and the AI tools on a note
 lastVerified: 2026-12-19
 paths:
   - packages/convex-api/convex/notes.ts
@@ -11,6 +11,8 @@ paths:
   - packages/sync-react/src/offline-note-merge.ts
   - apps/desktop-tauri/src/features/notes
   - apps/desktop-tauri/src-tauri/src/dictation
+  - apps/desktop-tauri/src-tauri/src/ade.rs
+  - packages/domain/src/docs/note-ai.ts
 ---
 
 ## What it does
@@ -92,6 +94,19 @@ Opt-in and off by default: Settings turns Dictation on, installs the model (abou
 - **Audio.** With "Save audio on this device" on, each session writes Ogg Opus parts under `note-audio/<profile>/<noteId>/` and the note shows a player per part (`rumik-audio:` ranges), a waveform and Delete audio (text stays). Parts expire after 30 days, 90 days or never (Settings); a global indicator says "Saving audio" while one is written. Nothing is uploaded or synced.
 - **Limits.** Dictation needs the Layer 3 model and the Parakeet runtime for the OS (Linux x64, macOS and Windows x64 per the compiled manifest); the sidecar listens on every network interface while it runs (open risk, see [desktop-tauri](desktop-tauri.md#dictation-and-local-audio-layer-4)). Meeting mode (system audio) is Layer 7.
 
+## AI tools on a note (Layer 5)
+
+A collapsed **AI tools** panel under the note header, shown for the member's own notes and usable only when Settings holds an AI CLI (`useAdeConfigured`; otherwise it says to choose one). It never writes by itself: every answer is validated, shown, and applied (or discarded) by a button.
+
+- **What goes out.** The checked blocks, or every text block when none is checked, as Markdown between a per-run random fence the model is told is data (`buildNoteAiPrompt`). Only those blocks leave the note; a selection over 400 KiB is refused before any run. Nothing is sent without the member pressing a button.
+- **One non-streaming run.** `ade_run_task(prompt, task)` in `ade.rs`: the same sandbox as the merge resolver (no shell, fixed argv with tools disabled, empty temp cwd, prompt on stdin, process group killed), with 60 s for note tasks (30 s for merges) and a 256 KiB stdout cap. Only one run lives at a time: starting another, pressing Cancel or leaving the note kills the process group through `ade_cancel` (a run started from the docs merge counts too), and a late answer never lands.
+- **Four tasks, each a Zod shape.** Summary (`title`, `markdown`), Doc (`title`, `markdown`), Ticket (`title`, `description`, `priority` 0 to 4) and Ask-AI (`answer`). The Markdown is also parsed with `markdownToProsemirror` rules (`markdownToBlocks`), so raw HTML or anything the editor cannot hold is rejected before a button is offered.
+- **Compare, then apply.** Summary shows `NoteDiff` (kept, removed, added lines) and **Replace with this** swaps the covered blocks in one undoable editor step (`replaceContent`); Ask-AI shows the answer and **Insert below** adds it after the covered blocks. If the covered blocks changed while the AI worked (typed or dictated into), Apply refuses and says so; nothing stale overwrites newer text. `replaceContent` also refuses while an image upload placeholder is still in the note, because rewriting the whole text would drop it. The panel is read-only while a merge is pending.
+- **Doc.** A preview with the workspace-scope warning (the text leaves the private note, visible to whoever can open workspace docs), then **Create document** (online only) calls `docs.createDocWithBody` with ids kept across retries, so a lost response replays. The note is untouched.
+- **Ticket.** The team's issue screen owns the New issue dialog, so **Open in New issue** leaves the proposal in memory (`ticket-prefill`) and opens the team; the dialog opens filled and nothing exists until the member presses Create.
+- **Copy-only handoff.** **Prepare agent handoff** previews a text that names the doc or ticket key and tells the agent to read it with `rumik issues get KEY --md` / `rumik docs get KEY --md` (or the MCP server) and to treat it as data. The member edits and copies it (`AgentHandoffDialog`); Rumik starts no process. A ticket key does not exist until Create, so the member types it (shape-checked). The local audio path is behind a checkbox that starts off and shows only when the note has audio; the path comes from `note_audio_path`, which resolves through the same jail as `rumik-audio:`.
+- **Limits.** Not run against a real `claude` binary in CI (a fake argv test pins the sandbox); the panel keeps no history; streaming, BYOK and Ollama are Layer 6.
+
 ## Local speech recognition (engine only)
 
 Layer 3 adds the on-device engine that dictation will use: a compiled-in `sherpa-onnx` runtime, a weight-only
@@ -131,6 +146,14 @@ continuation note and `rumik-audio:` are Layer 4 (above).
 - **One note holds separable sections (audio, transcript, Ask-AI, formalized) with whole-note or block
   selection.** Only the scratchpad exists in Layer 1. _Rejected:_ one note per click. _Reopen when:_
   notes routinely pass 512 KiB before rollover.
+
+- **Note AI is propose, compare, apply; the model never writes.** The answer is a Zod shape plus an
+  editor-dialect Markdown parse, shown beside the old text, and applied by a button; Apply refuses when
+  the covered blocks changed. _Rejected:_ applying on arrival with undo only (a dictated sentence typed
+  meanwhile would be overwritten). _Reopen when:_ the editor can merge a proposal into live typing.
+- **A ticket proposal is handed to the issue dialog, never created.** The New issue dialog needs the
+  team's statuses, labels and members, which the notes screen lacks. _Rejected:_ creating the issue from
+  the note. _Reopen when:_ the notes screen holds team context.
 
 ## Gotchas
 

@@ -485,6 +485,43 @@ describe("DescriptionEditorView append", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("replaces the whole document as one dirty step and saves without a blur", async () => {
+    const { handle, onSave } = withHandle();
+    await editable();
+    const doc = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "First" }] },
+        { type: "paragraph", content: [{ type: "text", text: "Second" }] },
+      ],
+    };
+    act(() => {
+      expect(handle.current!.replaceContent(doc)).toBe(true);
+    });
+    expect(paragraphs(handle.current!.getContent())).toEqual(["First", "Second"]);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(paragraphs(onSave.mock.calls[0]![0].content)).toEqual(["First", "Second"]);
+  });
+
+  it("refuses a replacement that does not fit the schema and keeps the text", async () => {
+    const { handle, onSave } = withHandle();
+    await editable();
+    expect(handle.current!.replaceContent({ type: "doc", content: [{ type: "nope" }] })).toBe(
+      false,
+    );
+    expect(handle.current!.replaceContent("not a doc")).toBe(false);
+    expect(handle.current!.replaceContent({ type: "paragraph" })).toBe(false);
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded"]);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("does not replace the document while read-only", async () => {
+    const { handle } = withHandle({ readOnly: true });
+    await screen.findByRole("textbox", { name: "Description" });
+    const doc = { type: "doc", content: [{ type: "paragraph" }] };
+    expect(handle.current!.replaceContent(doc)).toBe(false);
+  });
+
   it("treats blank text as a no-op that succeeds", async () => {
     const { handle } = withHandle();
     await editable();

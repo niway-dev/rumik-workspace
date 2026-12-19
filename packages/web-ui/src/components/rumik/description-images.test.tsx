@@ -5,7 +5,7 @@ import {
   ComposerDescriptionEditor,
   type ComposerDescriptionHandle,
 } from "./composer-description-editor";
-import { DescriptionEditorView } from "./description-editor-view";
+import { DescriptionEditorView, type DescriptionEditorHandle } from "./description-editor-view";
 import {
   ImageUploadError,
   checkAttachmentFile,
@@ -396,6 +396,31 @@ describe("the image node view", () => {
       "https://third-party.test/a.png",
     );
     expect(pictureIn(editor)).toBeNull();
+  });
+
+  it("refuses to replace the whole text while an upload is still in flight", async () => {
+    const pending = deferred();
+    const handle = createRef<DescriptionEditorHandle>();
+    render(
+      <DescriptionEditorView
+        body={{ rev: 1, content: { type: "doc", content: [{ type: "paragraph" }] } }}
+        onSave={async () => ({ status: "saved", rev: 2 })}
+        onReload={async () => undefined}
+        onNotify={() => {}}
+        images={makeImages({ upload: vi.fn(() => pending.promise) })}
+        editorHandleRef={handle}
+      />,
+    );
+    const editor = await screen.findByRole("textbox", { name: "Description" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    pasteFiles(editor, [png("Slow.png")]);
+    await screen.findByText("Uploading Slow.png…");
+    const next = { type: "doc", content: [{ type: "paragraph" }] };
+    expect(handle.current!.replaceContent(next)).toBe(false);
+    expect(screen.getByText("Uploading Slow.png…")).toBeInTheDocument();
+    await act(async () => pending.resolve("att-2"));
+    await waitFor(() => expect(screen.queryByText(/^Uploading/)).not.toBeInTheDocument());
+    expect(handle.current!.replaceContent(next)).toBe(true);
   });
 
   it("a peek image upload saves the body once the image is in", async () => {
