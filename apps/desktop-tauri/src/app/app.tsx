@@ -6,7 +6,7 @@ import {
 } from "@/features/account/account-gate";
 import { useGoogleEnabled } from "@/features/account/use-google-enabled";
 import { InviteAcceptor } from "@/features/servers/invite-acceptor";
-import { ServerSwitcherButton } from "@/features/servers/server-switcher";
+import { ServerSwitcherButton, shortHost } from "@/features/servers/server-switcher";
 import { useServers } from "@/features/servers/servers-context";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
@@ -83,6 +83,7 @@ function AppBody({
           sessionStore={sessionStore}
           onClearSession={onClearSession}
           webUrl={serverProfile.webUrl ?? ""}
+          serverName={shortHost(serverProfile)}
           onGoogleSignIn={googleEnabled ? servers?.startGoogleSignIn : undefined}
           externalSignInSignal={servers?.signInSignal}
           serverLabel={servers === null ? undefined : <ServerSwitcherButton />}

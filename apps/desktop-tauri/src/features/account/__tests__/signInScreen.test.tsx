@@ -2,7 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
+import { openExternalUrl } from "@/lib/open-external-url";
 import { SignInScreen } from "../sign-in-screen";
+
+vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: vi.fn() }));
 
 function setup(result: {
   data: unknown;
@@ -84,13 +87,25 @@ describe("sign-in screen", () => {
     expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
   });
 
-  it("shows the sign-up URL as text with a Copy button", async () => {
+  it("offers a Create an account link, not the raw address", () => {
+    setup({ data: {}, error: null });
+    expect(screen.getByRole("button", { name: "Create an account" })).toBeInTheDocument();
+    expect(screen.queryByText("https://web.example/auth/signup")).not.toBeInTheDocument();
+  });
+
+  it("opens the sign-up page in the browser", async () => {
+    const user = userEvent.setup();
+    setup({ data: {}, error: null });
+    await user.click(screen.getByRole("button", { name: "Create an account" }));
+    expect(openExternalUrl).toHaveBeenCalledWith("https://web.example/auth/signup");
+  });
+
+  it("copies the sign-up link from the small icon button", async () => {
     // `userEvent.setup()` installs its own clipboard, so spy after it.
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     setup({ data: {}, error: null });
-    expect(screen.getByText("https://web.example/auth/signup")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByRole("button", { name: "Copy sign-up link" }));
     expect(writeText).toHaveBeenCalledWith("https://web.example/auth/signup");
   });
 });

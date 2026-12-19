@@ -4,6 +4,7 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";
 import { signInErrorMessage } from "@/lib/oauth-errors";
+import { openExternalUrl } from "@/lib/open-external-url";
 import { useServers } from "@/features/servers/servers-context";
 import { CopyLink } from "./copy-link";
 import styles from "./account.module.css";
@@ -115,7 +116,7 @@ export function SignInScreen({
   return (
     <div className={`${styles.center} ${styles.screen}`}>
       <span className={styles.brand}>
-        <RumikMark size={22} />
+        <RumikMark size={40} variant="full" />
       </span>
       {serverLabel}
       <Card title="Sign in" description="Use the account you created on the web.">
@@ -206,13 +207,62 @@ export function SignInScreen({
             Sign in
           </Button>
         </form>
-        {webUrl === "" ? null : (
-          <>
-            <p className={styles.hint}>New here? Create an account on the web:</p>
-            <CopyLink url={`${webUrl}/auth/signup`} />
-          </>
-        )}
+        {webUrl === "" ? null : <SignUpLink url={`${webUrl}/auth/signup`} />}
       </Card>
     </div>
+  );
+}
+
+/**
+ * "New here? Create an account": opens the sign-up page in the system browser (the address is
+ * copied if the browser cannot open). The small icon copies it for another browser profile, so the
+ * raw URL never takes a row of its own.
+ */
+function SignUpLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <p className={styles.signUp}>
+      <span>New here?</span>
+      <button type="button" className={styles.linkButton} onClick={() => openExternalUrl(url)}>
+        Create an account
+      </button>
+      <button
+        type="button"
+        className={styles.iconButton}
+        aria-label={copied ? "Copied" : "Copy sign-up link"}
+        title="Copy sign-up link"
+        onClick={() => void copy()}
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          {copied ? (
+            <path d="M3 8.5l3.2 3.2L13 4.8" />
+          ) : (
+            <>
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+            </>
+          )}
+        </svg>
+      </button>
+    </p>
   );
 }

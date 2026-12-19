@@ -435,10 +435,19 @@ describe("browser sign-in failure", () => {
 });
 
 describe("server and account switcher", () => {
+  it("shows the active server as a quiet pill: short host, Change, the full URL as its title", async () => {
+    setup();
+    const pill = await screen.findByRole("button", { name: "Server personal. Change server" });
+    expect(pill).toHaveTextContent("Server · personal");
+    expect(pill).toHaveTextContent("Change");
+    expect(pill).toHaveAttribute("title", "https://personal.convex.site");
+    expect(screen.queryByText("Server: Personal")).not.toBeInTheDocument();
+  });
+
   it("lists every server with its host, hosting badge and last account", async () => {
     const user = userEvent.setup();
     setup();
-    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(await screen.findByRole("button", { name: /Change server/ }));
 
     const dialog = screen.getByRole("dialog", { name: "Servers and accounts" });
     expect(within(dialog).getByText("Personal")).toBeInTheDocument();
@@ -453,7 +462,7 @@ describe("server and account switcher", () => {
   it("switches with one click and closes the previous server's Convex client", async () => {
     const user = userEvent.setup();
     const { registry, closed } = setup();
-    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(await screen.findByRole("button", { name: /Change server/ }));
     await user.click(screen.getByRole("button", { name: /^Company 1/ }));
 
     expect(registry.getSnapshot().activeServerId).toBe("company1");
@@ -468,7 +477,7 @@ describe("server and account switcher", () => {
     persistence.entries.set("personal", '{"keep":"me"}');
     persistence.entries.set("company1", '{"wipe":"me"}');
 
-    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(await screen.findByRole("button", { name: /Change server/ }));
     await user.click(screen.getByRole("button", { name: "Remove Company 1" }));
     await user.click(screen.getByRole("button", { name: "Remove and sign out" }));
 
@@ -481,7 +490,7 @@ describe("server and account switcher", () => {
   it("adds a BYOC server from the switcher and switches to it", async () => {
     const user = userEvent.setup();
     const { registry } = setup([personal]);
-    await user.click(await screen.findByRole("button", { name: "Server: Personal" }));
+    await user.click(await screen.findByRole("button", { name: /Change server/ }));
     await user.click(screen.getByRole("button", { name: "+ Add server / Join by invite" }));
     await user.click(screen.getByRole("button", { name: "Add BYOC / Self-hosted server" }));
     await user.type(screen.getByLabelText("Label"), "Acme eng");
@@ -560,7 +569,7 @@ describe("a server that cannot be opened", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Personal did not open: .*keychain exploded/,
     );
-    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Switch server" })).toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));

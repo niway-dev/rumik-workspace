@@ -25,6 +25,7 @@ import type { ServerRuntime, ServerRuntimeManager } from "@/lib/server-runtime";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import styles from "./servers.module.css";
+import { BootSplash } from "@/features/boot/boot-splash";
 import { AddServerPanel } from "./add-server-panel";
 import { HostTrustCard, type JoinRequest, type TrustedServer } from "./host-trust-card";
 import { ServerSwitcherDialog } from "./server-switcher";
@@ -108,7 +109,7 @@ export function ServerSessionProvider({
   const [googleFailure, setGoogleFailure] = useState<GoogleFailure | null>(null);
   const failureCount = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
-  // The active server could not be opened: say so with a way out, instead of "Loading…" for good.
+  // The active server could not be opened: say so with a way out, instead of a splash for good.
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
 
@@ -331,7 +332,7 @@ export function ServerSessionProvider({
       </div>
     );
   } else if (current === null) {
-    body = <p style={{ padding: "2rem 1rem", textAlign: "center" }}>Loading…</p>;
+    body = <BootSplash />;
   } else {
     body = (
       <Fragment key={current.profile.id}>
