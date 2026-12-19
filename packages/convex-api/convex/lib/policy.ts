@@ -568,6 +568,7 @@ export const policy: Policy = {
   rateLimits: { mode: "serverOnly" },
   workspaceQuotas: { mode: "serverOnly" },
   workspaceStorage: { mode: "serverOnly" },
+  signupAllowlist: { mode: "serverOnly" },
 };
 
 type ChildRow = { workspaceId: string; rootKind: "issue" | "doc"; rootId: string };

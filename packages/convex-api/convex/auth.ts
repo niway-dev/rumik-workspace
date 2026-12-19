@@ -5,7 +5,8 @@ declare const process: { env: Record<string, string | undefined> };
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { betterAuth } from "better-auth";
-import { components } from "./_generated/api";
+import { APIError } from "better-auth/api";
+import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import authConfig from "./auth.config";
@@ -19,8 +20,53 @@ import {
   readEmailConfig,
 } from "./lib/email";
 import { jwtPayloadFromUser } from "./lib/identity";
+import {
+  SIGNUP_WAITLIST_MESSAGE,
+  SIGNUP_WAITLIST_ONLY,
+  isSignupInviteOnly,
+} from "./lib/signupGate";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
+
+type MutationRunner = {
+  runMutation: (
+    fn: typeof internal.signupAllowlist.checkAndConsumeForSignup,
+    args: { email: string },
+  ) => Promise<{ allowed: boolean }>;
+};
+
+/** Better Auth's HTTP routes run in an action context; a query or mutation context cannot create users. */
+function canRunMutations(
+  ctx: GenericCtx<DataModel>,
+): ctx is GenericCtx<DataModel> & MutationRunner {
+  return typeof (ctx as Partial<MutationRunner>).runMutation === "function";
+}
+
+/**
+ * The sign-up gate, behind `SIGNUP_INVITE_ONLY="true"` (unset or any other value: open sign-up and
+ * no database read). Better Auth runs `user.create.before` for every new account (email and
+ * password, Google, the desktop's sign-in), before a user row or a verification email exists, so
+ * one check covers a direct `*.convex.site/api/auth/*` call as well. It fails closed: a context
+ * that cannot run the check refuses the sign-up.
+ */
+export async function assertSignupAllowed(
+  ctx: GenericCtx<DataModel>,
+  email: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  if (!isSignupInviteOnly(env)) return;
+  const decision = canRunMutations(ctx)
+    ? await ctx.runMutation(internal.signupAllowlist.checkAndConsumeForSignup, { email })
+    : { allowed: false };
+  if (decision.allowed) return;
+  // Not "FORBIDDEN": Better Auth answers a 403 from the email sign-up route with a synthetic success
+  // (its duplicate-email response, so an existing account cannot be probed), and the caller would
+  // never see the code. 422 reaches the client; Google's callback redirects with the code either way.
+  throw new APIError("UNPROCESSABLE_ENTITY", {
+    code: SIGNUP_WAITLIST_ONLY,
+    message: SIGNUP_WAITLIST_MESSAGE,
+  });
+}
 
 /**
  * `registerRoutes` calls `createAuth({})` while `http.ts` loads, before any deployment variable can
@@ -54,6 +100,16 @@ export const createAuth = (
       ? [siteUrl, ...DESKTOP_ORIGINS, ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            await assertSignupAllowed(ctx, user.email);
+            return { data: user };
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,

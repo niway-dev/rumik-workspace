@@ -1,6 +1,6 @@
 # Invite-Only Sign-Up Gate, Scoped Ops API, and Trial Readiness
 
-- **Status:** proposed (2026-12-19). Tracker: pending (to be created and linked in implementation).
+- **Status:** building (2026-12-19). Tracker: [NIW2-1006](https://linear.app/niway/issue/NIW2-1006/rumik-invite-only-sign-up-gate-scoped-ops-api-trial-quota-meter-and).
 
 ## Summary (one minute)
 
