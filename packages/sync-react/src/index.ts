@@ -213,3 +213,35 @@ export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience
 export type { MemberRole, TeamRole } from "./roster";
 export { toSprintItems, useTeamSprints } from "./sprints";
 export type { SprintItem, TeamSprints } from "./sprints";
+
+export {
+  NOTE_BODY_LIMIT_BYTES,
+  NOTE_BODY_WARN_RATIO,
+  NoteActionError,
+  noteBodySize,
+  noteDraftExport,
+  noteRowOf,
+  useNoteActions,
+  useNoteBody,
+  useNoteSearch,
+  useNotes,
+} from "./notes";
+export type {
+  CreateNoteInput,
+  NoteActions,
+  NoteBodySize,
+  NoteBodyState,
+  NoteMode,
+  NoteRow,
+  NoteServer,
+  SaveNoteBodyInput,
+  SaveNoteBodyResult,
+} from "./notes";
+export {
+  useOfflineNoteDraft,
+  useOfflineNoteDraftActions,
+  useOfflineNoteDrafts,
+  useOfflineNoteMerge,
+  useOrphanedNoteDrafts,
+} from "./offline-note-merge";
+export type { OfflineNoteDraftActions, OfflineNoteMergeOptions } from "./offline-note-merge";

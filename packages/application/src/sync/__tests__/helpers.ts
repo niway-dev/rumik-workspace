@@ -10,6 +10,7 @@ import {
   type ISyncTransport,
   type LocalRow,
   type OfflineDocDraft,
+  type OfflineNoteDraft,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { createColdRuntime } from "../cold-body-runtime";
@@ -129,6 +130,7 @@ export function setup(
     prefetchBodies?: boolean;
     store?: ILocalStore;
     exportDraft?: (draft: OfflineDocDraft) => Promise<void>;
+    exportNoteDraft?: (draft: OfflineNoteDraft) => Promise<void>;
   } = {},
 ) {
   const { store = new MemoryLocalStore(), ...engineOptions } = options;

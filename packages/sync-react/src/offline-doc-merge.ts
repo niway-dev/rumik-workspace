@@ -9,6 +9,8 @@ import {
   reconcileOfflineDraft,
   type OfflineConflict,
   type OfflineMergeDeps,
+  type OfflineNoteReconcile,
+  type PublishResolved,
 } from "@rumik/application/docs";
 import {
   ProposalRejectedError,
@@ -108,11 +110,60 @@ function blocksOf(
   return resolution.text.trim() === "" ? [] : codec.toBlocks(resolution.text);
 }
 
+/**
+ * What the shared merge session needs from the kind of body it merges (a doc or a note): whether a
+ * draft exists and the four operations on it. The session itself (conflict, resolutions, resolver
+ * proposals, publishing) is the same for both, so a note conflict opens in the doc's resolution view.
+ */
+export type MergeBackend = {
+  hasDraft: boolean;
+  reconcile(): Promise<OfflineNoteReconcile>;
+  publish(
+    conflict: OfflineConflict,
+    resolutions: Record<number, Block[]>,
+    options: { keepOfflineDraft: boolean },
+  ): Promise<PublishResolved>;
+  discard(id: string): Promise<void>;
+  /** Tells the readers a draft was removed by the merge itself. */
+  refresh(): void;
+  /** Changes when a reconcile that had to wait (a queued create) may now go ahead. */
+  retryKey?: unknown;
+};
+
+export type OfflineMergeSessionOptions = Omit<OfflineDocMergeOptions, "deps"> & {
+  /** Only the proposal review reads it (it loads the server's body); notes have no proposals. */
+  deps?: Omit<OfflineMergeDeps, "store">;
+};
+
 export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocMerge {
-  const { docId, online, codec, resolver } = options;
+  const { docId } = options;
   const { store } = useSyncEngine();
   const draft = useOfflineDraft(docId);
   const actions = useOfflineDraftActions();
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const mergeDeps = useCallback(
+    (): OfflineMergeDeps => ({ store, ...optionsRef.current.deps }),
+    [store],
+  );
+  const backend: MergeBackend = {
+    hasDraft: draft !== null && draft !== undefined,
+    reconcile: () => reconcileOfflineDraft(mergeDeps(), docId),
+    publish: (conflict, resolutions, publishOptions) =>
+      publishResolvedMerge(mergeDeps(), conflict, resolutions, publishOptions),
+    discard: (id) => actions.discard(id),
+    refresh: () => actions.refresh(),
+  };
+  return useOfflineMergeSession(options, backend);
+}
+
+export function useOfflineMergeSession(
+  options: OfflineMergeSessionOptions,
+  backend: MergeBackend,
+): OfflineDocMerge {
+  const { docId, online, codec, resolver } = options;
+  const backendRef = useRef(backend);
+  backendRef.current = backend;
   const [session, setSession] = useState<OfflineConflict | null>(null);
   // The changeset the open `session` was built from; `null` for an offline draft's conflict.
   const [proposalId, setProposalId] = useState<string | null>(null);
@@ -147,11 +198,6 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     setPublishError(undefined);
   }, [abortProposals]);
 
-  const mergeDeps = useCallback(
-    (): OfflineMergeDeps => ({ store, ...optionsRef.current.deps }),
-    [store],
-  );
-
   const reconcile = useCallback(async () => {
     if (running.current) return;
     running.current = true;
@@ -159,8 +205,10 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     setReconcileError(undefined);
     setProposalError(undefined);
     try {
-      const outcome = await reconcileOfflineDraft(mergeDeps(), docId);
+      const outcome = await backendRef.current.reconcile();
       if (generation.current !== started) return;
+      // A queued `notes:createNote` has not committed yet: the draft waits for the retry key.
+      if (outcome.status === "waiting") return;
       if (outcome.status === "conflict") {
         // Proposals of an earlier conflict must not attach to the hunks of this one.
         abortProposals();
@@ -172,7 +220,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
       } else {
         clearSession();
         // The draft is gone (published or empty): tell the readers.
-        actions.refresh();
+        backendRef.current.refresh();
         if (outcome.status === "published") optionsRef.current.onPublished?.(outcome.rev);
       }
     } catch (error) {
@@ -185,7 +233,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     } finally {
       if (generation.current === started) running.current = false;
     }
-  }, [mergeDeps, docId, clearSession, abortProposals, actions]);
+  }, [docId, clearSession, abortProposals]);
 
   // Another doc (or none): drop the session of the previous one and let the new one reconcile.
   useEffect(() => {
@@ -199,7 +247,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     };
   }, [docId, clearSession, abortProposals]);
 
-  const hasDraft = draft !== null && draft !== undefined;
+  const { hasDraft, retryKey } = backend;
   // A new connection is a new chance for a reconcile that failed.
   useEffect(() => {
     setReconcileError(undefined);
@@ -207,7 +255,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
   }, [online]);
   useEffect(() => {
     if (online && hasDraft && conflict === null && reconcileError === undefined) void reconcile();
-  }, [online, hasDraft, conflict, reconcile, reconcileError]);
+  }, [online, hasDraft, conflict, reconcile, reconcileError, retryKey]);
 
   // An agent's proposal opens for review once the member's own offline draft is out of the way.
   const proposal = options.proposal ?? null;
@@ -221,8 +269,13 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     if (proposalError !== undefined || opening.current) return;
     opening.current = true;
     const started = generation.current;
+    const loadBody = optionsRef.current.deps?.loadBody;
+    if (loadBody === undefined) {
+      opening.current = false;
+      return;
+    }
     void openProposal(
-      { loadBody: (id) => optionsRef.current.deps.loadBody(id) },
+      { loadBody: (id) => loadBody(id) },
       {
         docId,
         scopeKey: proposal.scopeKey,
@@ -345,7 +398,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     setPublishError(undefined);
     const started = generation.current;
     try {
-      const outcome = await publishResolvedMerge(mergeDeps(), conflict, blocks, {
+      const outcome = await backendRef.current.publish(conflict, blocks, {
         keepOfflineDraft: proposalId !== null,
       });
       if (generation.current !== started) return;
@@ -358,7 +411,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
         const published = proposalId;
         if (published !== null) spent.current.add(published);
         clearSession();
-        actions.refresh();
+        backendRef.current.refresh();
         optionsRef.current.onPublished?.(outcome.rev);
         // The proposal is spent: its changeset goes, so it does not open again on the next visit.
         if (published !== null) {
@@ -380,7 +433,7 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
     } finally {
       if (generation.current === started) setPublishing(false);
     }
-  }, [conflict, publishing, resolutions, codec, mergeDeps, clearSession, actions, proposalId]);
+  }, [conflict, publishing, resolutions, codec, clearSession, proposalId]);
 
   const discardDraft = useCallback(async () => {
     const rejected = proposalId;
@@ -395,8 +448,8 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
       }
       return;
     }
-    await actions.discard(docId);
-  }, [clearSession, actions, docId, proposalId]);
+    await backendRef.current.discard(docId);
+  }, [clearSession, docId, proposalId]);
 
   return {
     hasDraft,

@@ -7,6 +7,12 @@ export type {
   PublishResolved,
   RemoteBody,
 } from "./offline-merge";
+export {
+  CREATE_NOTE_FN,
+  publishResolvedNoteMerge,
+  reconcileOfflineNoteDraft,
+} from "./offline-note-merge";
+export type { OfflineNoteMergeDeps, OfflineNoteReconcile } from "./offline-note-merge";
 export { syncMirror } from "./mirror";
 export type {
   FileEditInput,
