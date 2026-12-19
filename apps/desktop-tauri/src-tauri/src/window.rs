@@ -34,7 +34,9 @@ pub fn hide_main_window(app: AppHandle) -> std::result::Result<(), String> {
     let window = app
         .get_webview_window(MAIN_WINDOW)
         .ok_or_else(|| format!("window `{MAIN_WINDOW}` does not exist"))?;
-    window.hide().map_err(|error| error.to_string())
+    let hidden = window.hide().map_err(|error| error.to_string());
+    crate::shortcuts::end_pause(&app);
+    hidden
 }
 
 /// Tell the renderer the member asked to close the active tab, if they can see

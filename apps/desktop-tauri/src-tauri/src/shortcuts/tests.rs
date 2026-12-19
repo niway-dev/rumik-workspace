@@ -476,7 +476,6 @@ fn asking_for_the_report_ends_a_pause_nobody_resumed() {
     service.pause();
     calls.lock().unwrap().clear();
 
-    // The window hid, or the page reloaded, mid-recording: the next `shortcuts_get` recovers.
     let report = service.report();
     assert_eq!(
         calls.lock().unwrap().first().map(String::as_str),
@@ -494,4 +493,23 @@ fn asking_for_the_report_ends_a_pause_nobody_resumed() {
         calls.lock().unwrap().is_empty(),
         "a plain report must not re-register"
     );
+}
+
+#[test]
+fn end_pause_registers_again_only_when_a_pause_is_open() {
+    let backend = FakeBackend::default();
+    let calls = backend.calls.clone();
+    let service = service(temp_file(), backend);
+    calls.lock().unwrap().clear();
+    service.end_pause();
+    assert!(calls.lock().unwrap().is_empty());
+
+    service.pause();
+    calls.lock().unwrap().clear();
+    service.end_pause();
+    assert_eq!(
+        calls.lock().unwrap().first().map(String::as_str),
+        Some("clear")
+    );
+    assert!(calls.lock().unwrap().len() > 1);
 }

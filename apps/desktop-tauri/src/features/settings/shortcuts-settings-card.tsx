@@ -78,8 +78,7 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
       setRecording(null);
       void run(() => api.set(action, accelerator));
     };
-    // Hiding the window to the tray or switching away ends the recording, so the shortcuts are
-    // registered again while the app keeps running without a visible window.
+    // `docs/features/notes.md`: the Rust core also ends the pause when the window loses focus or hides.
     const cancel = () => setRecording(null);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", cancel);
