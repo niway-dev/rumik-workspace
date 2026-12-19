@@ -1,0 +1,418 @@
+import type {
+  DictationNotice,
+  DictationPhase,
+  DictationStateChanged,
+  SttTranscriptSegment,
+} from "@/bindings";
+import {
+  continuationTitle,
+  continuedFromParagraph,
+  continuedInParagraph,
+  partOf,
+} from "./continuation";
+import { fitsHardLimit, planDictationAppend, splitDictationText } from "./rollover";
+
+/** How long text may sit unflushed after dictation ended before its note is opened to take it. */
+export const DEFAULT_STOP_GRACE_MS = 3000;
+/** How long `stop()` waits for the Rust core to reach Idle before it reports done anyway. */
+export const STOP_IDLE_TIMEOUT_MS = 25_000;
+
+/** What a note on screen offers the controller (the note editor behind the screen). */
+export type DictationSink = {
+  /** Appends one plain-text paragraph; false when the editor cannot take it right now. */
+  appendParagraph(text: string): boolean;
+  /** The JSON body size of the note as the editor holds it now. */
+  bodyBytes(): number;
+};
+
+/** The generated commands and events, as the controller uses them. */
+export type DictationApi = {
+  start(noteId: string, profileKey: string): Promise<unknown>;
+  stop(): Promise<unknown>;
+  retarget(noteId: string): Promise<unknown>;
+  status(): Promise<DictationStateChanged>;
+  onStateChanged(listener: (state: DictationStateChanged) => void): () => void;
+  onSegment(listener: (segment: SttTranscriptSegment) => void): () => void;
+  onNotice(listener: (notice: DictationNotice) => void): () => void;
+};
+
+export type DictationTimers = {
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+};
+
+export type DictationControllerPorts = {
+  api: DictationApi;
+  /**
+   * Creates the continuation note and returns its id. `paragraphs` are the plain-text paragraphs it
+   * starts with (the `Continued from:` link); the dictated text follows through its own sink.
+   */
+  createContinuationNote(title: string, paragraphs: string[]): Promise<string>;
+  openNote(noteId: string): void;
+  profileKey(): string;
+  /** The stored title of a note, used for the continuation title and the link paragraphs. */
+  noteTitle(noteId: string): string;
+  /** Whether the member is looking at the note now; the continuation opens only from there. */
+  isViewing?(noteId: string): boolean;
+  timers?: DictationTimers;
+  stopGraceMs?: number;
+  stopTimeoutMs?: number;
+};
+
+export type DictationNoticeEntry = {
+  id: number;
+  /** The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`) plus `nearLimit` and `rollover`. */
+  kind: string;
+  message: string;
+};
+
+export type DictationSnapshot = {
+  phase: DictationPhase;
+  /** The note the Rust core is dictating into. */
+  noteId: string | null;
+  savingAudio: boolean;
+  error: string | null;
+  notices: DictationNoticeEntry[];
+  /** The note the text goes to now: it moves to a continuation note on rollover. */
+  targetNoteId: string | null;
+};
+
+type Continuation = { noteId: string; title: string };
+
+const defaultTimers: DictationTimers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error && error.message !== "" ? error.message : String(error);
+
+/**
+ * Carries dictated text from the Rust core to the notes. It holds no React: a screen registers a
+ * sink per note on screen and reads `getSnapshot()` through `useSyncExternalStore`.
+ *
+ * Text is never discarded. A segment goes to the target note's sink in arrival order; with no sink
+ * it waits in memory (and opens the note once dictation has ended and the grace time passed); a
+ * sink that refuses keeps it queued. When the note nears the body cap, the rest continues in a new
+ * note and the Rust core is retargeted, with later segments queued behind that switch.
+ */
+export class DictationController {
+  private snapshot: DictationSnapshot = {
+    phase: "idle",
+    noteId: null,
+    savingAudio: false,
+    error: null,
+    notices: [],
+    targetNoteId: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private readonly sinks = new Map<string, DictationSink>();
+  /** Text per note that no sink has taken yet, in arrival order. */
+  private readonly buffers = new Map<string, string[]>();
+  /** A `Continued in:` line a closed note could not take yet. */
+  private readonly pendingLinks = new Map<string, string>();
+  /** A continuation note created whose retarget failed: reused, never created twice. */
+  private readonly continuations = new Map<string, Continuation>();
+  private readonly queued = new Set<string>();
+  private readonly warned = new Set<string>();
+  private readonly idleWaiters = new Set<() => void>();
+  private readonly unsubscribes: Array<() => void>;
+  private readonly timers: DictationTimers;
+  private readonly stopGraceMs: number;
+  private readonly stopTimeoutMs: number;
+  private session: string | null = null;
+  private target: string | null = null;
+  private chain: Promise<void> = Promise.resolve();
+  private graceTimer: unknown = null;
+  private nextNoticeId = 1;
+  private disposed = false;
+
+  constructor(private readonly ports: DictationControllerPorts) {
+    this.timers = ports.timers ?? defaultTimers;
+    this.stopGraceMs = ports.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+    this.stopTimeoutMs = ports.stopTimeoutMs ?? STOP_IDLE_TIMEOUT_MS;
+    this.unsubscribes = [
+      ports.api.onStateChanged((state) => this.onState(state)),
+      ports.api.onSegment((segment) => this.onSegment(segment)),
+      ports.api.onNotice((notice) => this.onNotice(notice)),
+    ];
+  }
+
+  // --- observable snapshot (useSyncExternalStore) ---
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): DictationSnapshot => this.snapshot;
+
+  private update(patch: Partial<DictationSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  dismissNotice(id: number): void {
+    this.update({ notices: this.snapshot.notices.filter((entry) => entry.id !== id) });
+  }
+
+  private addNotice(kind: string, message: string): void {
+    const last = this.snapshot.notices.at(-1);
+    if (last !== undefined && last.kind === kind && last.message === message) return;
+    this.update({
+      notices: [...this.snapshot.notices, { id: this.nextNoticeId++, kind, message }].slice(-20),
+    });
+  }
+
+  // --- commands ---
+
+  /** Reads the Rust core's state once, for a screen that mounts while a session already runs. */
+  async sync(): Promise<void> {
+    try {
+      this.onState(await this.ports.api.status());
+    } catch (error) {
+      this.update({ error: messageOf(error) });
+    }
+  }
+
+  async start(noteId: string): Promise<void> {
+    if (this.disposed || !this.isStartable()) return;
+    this.target = noteId;
+    // The next state event names the new session; until then no old id may reject its segments.
+    this.session = null;
+    this.update({ error: null, noteId, targetNoteId: noteId });
+    try {
+      await this.ports.api.start(noteId, this.ports.profileKey());
+    } catch (error) {
+      this.update({ error: messageOf(error), phase: "idle", noteId: null });
+    }
+  }
+
+  /** Ends capture and resolves once the last phrases are delivered (or after the timeout). */
+  async stop(): Promise<void> {
+    if (this.disposed || this.isIdle()) return;
+    try {
+      await this.ports.api.stop();
+    } catch (error) {
+      this.update({ error: messageOf(error) });
+      return;
+    }
+    await this.waitForIdle();
+    await this.chain;
+  }
+
+  /** Idle (or a failed session) starts on `noteId`, listening stops, anything else is ignored. */
+  async toggle(noteId?: string): Promise<void> {
+    const { phase } = this.snapshot;
+    if (phase === "listening") return this.stop();
+    if (this.isStartable() && noteId !== undefined) return this.start(noteId);
+  }
+
+  private isIdle = (): boolean => this.snapshot.phase === "idle";
+  private isStartable = (): boolean =>
+    this.snapshot.phase === "idle" || this.snapshot.phase === "error";
+
+  private waitForIdle(): Promise<void> {
+    if (this.isStartable()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let timer: unknown = null;
+      const done = () => {
+        this.idleWaiters.delete(done);
+        if (timer !== null) this.timers.clearTimeout(timer);
+        resolve();
+      };
+      this.idleWaiters.add(done);
+      timer = this.timers.setTimeout(done, this.stopTimeoutMs);
+    });
+  }
+
+  // --- sinks ---
+
+  registerSink(noteId: string, sink: DictationSink): () => void {
+    this.sinks.set(noteId, sink);
+    const link = this.pendingLinks.get(noteId);
+    if (link !== undefined && sink.appendParagraph(link)) this.pendingLinks.delete(noteId);
+    this.schedule(noteId);
+    return () => {
+      if (this.sinks.get(noteId) === sink) this.sinks.delete(noteId);
+    };
+  }
+
+  // --- events from the Rust core ---
+
+  private onState(state: DictationStateChanged): void {
+    if (this.disposed) return;
+    if (state.sessionId !== "" && state.sessionId !== this.session) {
+      this.session = state.sessionId;
+      this.target = state.noteId ?? this.target;
+    }
+    this.update({
+      phase: state.phase,
+      noteId: state.noteId,
+      savingAudio: state.savingAudio,
+      error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
+      targetNoteId: this.target,
+    });
+    if (state.phase === "idle" || state.phase === "error") {
+      for (const wake of this.idleWaiters) wake();
+      this.armGrace();
+    }
+  }
+
+  private onNotice(notice: DictationNotice): void {
+    if (this.disposed || this.isStale(notice.sessionId)) return;
+    this.addNotice(notice.kind, notice.message);
+  }
+
+  private onSegment(segment: SttTranscriptSegment): void {
+    if (this.disposed || this.isStale(segment.sessionId)) return;
+    if (this.session === null) this.session = segment.sessionId;
+    const noteId = this.target ?? segment.noteId;
+    this.target = noteId;
+    const pieces = splitDictationText(segment.text);
+    if (pieces.length === 0) return;
+    const queue = this.buffers.get(noteId) ?? [];
+    queue.push(...pieces);
+    this.buffers.set(noteId, queue);
+    this.schedule(noteId);
+  }
+
+  /** A session id that is not the current one belongs to a session that was replaced. */
+  private isStale(sessionId: string): boolean {
+    return this.session !== null && sessionId !== this.session;
+  }
+
+  // --- delivery ---
+
+  private schedule(noteId: string): void {
+    // One waiting pump per note is enough: it reads the buffer when it runs.
+    if (this.disposed || this.queued.has(noteId)) return;
+    this.queued.add(noteId);
+    this.chain = this.chain
+      .then(() => {
+        this.queued.delete(noteId);
+        return this.pump(noteId);
+      })
+      .catch((error: unknown) => this.addNotice("rollover", messageOf(error)))
+      .then(() => {
+        // Text parked after the session ended (a rollover from a closed note) still needs its note.
+        if (this.isStartable()) this.armGrace();
+      });
+  }
+
+  /** Delivers the buffered text of `noteId` in order, rolling over to a continuation when it fills. */
+  private async pump(start: string): Promise<void> {
+    let noteId = start;
+    let rolledOver = false;
+    for (;;) {
+      const queue = this.buffers.get(noteId);
+      const sink = this.sinks.get(noteId);
+      if (this.disposed || queue === undefined || queue.length === 0 || sink === undefined) return;
+      const text = queue[0]!;
+      const plan = planDictationAppend({ bodyBytes: sink.bodyBytes(), text });
+      if (plan.warn && !this.warned.has(noteId)) {
+        this.warned.add(noteId);
+        this.addNotice(
+          "nearLimit",
+          "This note is nearly full; dictation will continue in a new note.",
+        );
+      }
+      let append = plan.action === "append";
+      if (!append) {
+        if (rolledOver) {
+          this.addNotice(
+            "rollover",
+            "The continuation note is already full; the text stays queued.",
+          );
+          return;
+        }
+        const next = await this.rollover(noteId, sink);
+        if (next !== null) {
+          noteId = next;
+          rolledOver = true;
+          continue;
+        }
+        // The switch failed: the old note takes the text while it still fits under the hard cap.
+        append = fitsHardLimit(sink.bodyBytes(), text);
+      }
+      if (!append || !sink.appendParagraph(text)) return;
+      rolledOver = false;
+      queue.shift();
+      if (queue.length === 0) this.buffers.delete(noteId);
+    }
+  }
+
+  /** Moves the dictation to a continuation note; returns its id, or null with the text kept. */
+  private async rollover(noteId: string, sink: DictationSink): Promise<string | null> {
+    let next = this.continuations.get(noteId);
+    if (next === undefined) {
+      const oldTitle = this.ports.noteTitle(noteId);
+      const title = continuationTitle(oldTitle, partOf(oldTitle) + 1);
+      try {
+        const created = await this.ports.createContinuationNote(title, [
+          continuedFromParagraph(oldTitle),
+        ]);
+        next = { noteId: created, title };
+        this.continuations.set(noteId, next);
+      } catch (error) {
+        this.addNotice("rollover", `Could not start the next note: ${messageOf(error)}`);
+        return null;
+      }
+    }
+    const live = noteId === this.target && !this.isStartable();
+    if (live) {
+      try {
+        await this.ports.api.retarget(next.noteId);
+      } catch (error) {
+        this.addNotice(
+          "rollover",
+          `Could not move dictation to the next note: ${messageOf(error)}`,
+        );
+        return null;
+      }
+      this.target = next.noteId;
+      this.update({ targetNoteId: next.noteId });
+    }
+    this.continuations.delete(noteId);
+    const moved = this.buffers.get(noteId) ?? [];
+    this.buffers.delete(noteId);
+    this.buffers.set(next.noteId, [...moved, ...(this.buffers.get(next.noteId) ?? [])]);
+    const link = continuedInParagraph(next.title);
+    if (!sink.appendParagraph(link)) this.pendingLinks.set(noteId, link);
+    if ((this.ports.isViewing ?? (() => true))(noteId)) this.ports.openNote(next.noteId);
+    return next.noteId;
+  }
+
+  // --- grace: text that no screen took ---
+
+  private armGrace(): void {
+    if (this.graceTimer !== null || ![...this.buffers.values()].some((q) => q.length > 0)) return;
+    this.graceTimer = this.timers.setTimeout(() => {
+      this.graceTimer = null;
+      if (this.disposed) return;
+      for (const [noteId, queue] of this.buffers) {
+        if (queue.length === 0) continue;
+        if (this.sinks.has(noteId)) this.schedule(noteId);
+        else this.ports.openNote(noteId);
+      }
+    }, this.stopGraceMs);
+  }
+
+  /** Resolves when everything queued so far has been delivered or parked (for hosts and tests). */
+  settled(): Promise<void> {
+    return this.chain;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const unsubscribe of this.unsubscribes) unsubscribe();
+    this.unsubscribes.length = 0;
+    if (this.graceTimer !== null) this.timers.clearTimeout(this.graceTimer);
+    this.graceTimer = null;
+    for (const wake of this.idleWaiters) wake();
+    this.listeners.clear();
+  }
+}

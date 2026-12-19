@@ -263,6 +263,16 @@ export type DescriptionEditorHandle = {
   /** Puts the caret at the end of the text, so a note opened to capture an idea takes typing at once. */
   /** Puts the caret at the end; false while the editor does not exist yet (it mounts after first paint). */
   focus(): boolean;
+  /** The ProseMirror JSON of the document as typed now (`null` while the editor does not exist yet). */
+  getContent(): unknown;
+  /**
+   * Appends one plain-text paragraph at the END of the document (a trailing empty paragraph is
+   * filled instead of leaving a blank line), without taking the focus or moving a caret placed
+   * elsewhere. The edit is dirty like typed text; when the editor is not focused no blur will come,
+   * so the save runs right away. `false`, doing nothing, while the editor does not exist yet or is
+   * read-only. Text that is empty after trimming is a no-op that reports `true`.
+   */
+  appendParagraph(text: string): boolean;
   flush(): Promise<DescriptionFlushResult>;
 };
 
@@ -824,6 +834,28 @@ export function DescriptionEditorView({
   };
   const revealRef = useRef(revealHeading);
   revealRef.current = revealHeading;
+  const appendParagraphRef = useRef<(text: string) => boolean>(() => false);
+  appendParagraphRef.current = (text) => {
+    const target = editorRef.current;
+    if (!target || target.isDestroyed || !target.isEditable || readOnlyRef.current) return false;
+    const body = text.replace(/\s*\n\s*/g, " ").trim();
+    if (body === "") return true;
+    const { state } = target;
+    const last = state.doc.lastChild;
+    const tr = state.tr;
+    if (last !== null && last.type.name === "paragraph" && last.content.size === 0) {
+      // The empty paragraph at the end is reused: its start is the document end minus its two tokens.
+      tr.insertText(body, state.doc.content.size - 1);
+    } else {
+      const paragraph = state.schema.nodes.paragraph;
+      if (paragraph === undefined) return false;
+      tr.insert(state.doc.content.size, paragraph.create(null, state.schema.text(body)));
+    }
+    target.view.dispatch(tr);
+    // Typed text is saved on blur; a dictated line may land while nothing is focused.
+    if (!target.isFocused) saveSoon.current();
+    return true;
+  };
   useImperativeHandle(
     editorHandleRef,
     () => ({
@@ -835,6 +867,8 @@ export function DescriptionEditorView({
         editor.commands.focus("end");
         return true;
       },
+      getContent: () => editorRef.current?.getJSON() ?? null,
+      appendParagraph: (text) => appendParagraphRef.current(text),
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),
     }),
