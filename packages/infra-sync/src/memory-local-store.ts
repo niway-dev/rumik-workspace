@@ -143,8 +143,7 @@ export class MemoryLocalStore implements ILocalStore {
     const query = titleWords(text);
     if (query.length === 0) return [];
     const matches = [...(this.tables.get(table)?.values() ?? [])].filter((row) => {
-      const { title, archivedAt } = row.data;
-      if (typeof title !== "string") return false;
+      const { archivedAt } = row.data;
       if (archivedAt !== undefined && archivedAt !== null) return false;
       const words = fields.flatMap((field) => {
         const value = row.data[field];

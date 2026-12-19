@@ -356,6 +356,38 @@ describe("useNoteBody", () => {
   });
 });
 
+describe("useNoteBody when the replica misbehaves", () => {
+  it("still shows the body the server confirmed when the cache write fails", async () => {
+    const { store, wrapper } = await harness({ online: true });
+    await store.applyBatch({ upserts: [noteRow("n1")], deletes: [] });
+    const fake = fakeServer({ rev: 3, content: doc("fresh") });
+    const apply = store.applyBatch.bind(store);
+    store.applyBatch = async (batch) => {
+      if (batch.upserts.some((row) => row.table === "bodies")) throw new Error("disk full");
+      return await apply(batch);
+    };
+    const { result } = renderHook(() => useNoteBody("n1", fake.server, true), { wrapper });
+    await waitFor(() =>
+      expect(result.current).toMatchObject({
+        status: "ready",
+        source: "server",
+        content: doc("fresh"),
+        baseRev: 3,
+      }),
+    );
+  });
+
+  it("does not stay loading when the replica cannot be read", async () => {
+    const { store, wrapper } = await harness();
+    store.getRow = async () => {
+      throw new Error("replica gone");
+    };
+    const fake = fakeServer({ rev: 1, content: doc("a") });
+    const { result } = renderHook(() => useNoteBody("n1", fake.server, false), { wrapper });
+    await waitFor(() => expect(result.current.status).not.toBe("loading"));
+  });
+});
+
 describe("useNoteBody after a merge", () => {
   it("shows the merged body, not the one loaded before the draft was published", async () => {
     const { store, wrapper } = await harness({ online: true });
