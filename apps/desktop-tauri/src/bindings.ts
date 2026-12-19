@@ -45,6 +45,7 @@ export const commands = {
 } | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
 	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
 	replicaSearchDocs: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_docs", { profileKey, text }),
+	replicaSearchNotes: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_notes", { profileKey, text }),
 	replicaEnqueue: (profileKey: string, item: OutboxItemDto, optimistic: {
 	table: string,
 	id: string,
@@ -73,6 +74,19 @@ export const commands = {
 	scopeKey: string | null,
 } | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
 	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
+	replicaPutOfflineNoteDraft: (profileKey: string, draft: OfflineNoteDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_note_draft", { profileKey, draft }),
+	replicaGetOfflineNoteDraft: (profileKey: string, noteId: string) => __TAURI_INVOKE<{
+	noteId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+} | null>("replica_get_offline_note_draft", { profileKey, noteId }),
+	replicaListOfflineNoteDrafts: (profileKey: string, filter: {
+	scopeKey: string | null,
+} | null) => __TAURI_INVOKE<OfflineNoteDraftDto[]>("replica_list_offline_note_drafts", { profileKey, filter }),
+	replicaDeleteOfflineNoteDraft: (profileKey: string, noteId: string) => __TAURI_INVOKE<null>("replica_delete_offline_note_draft", { profileKey, noteId }),
 	mirrorGetConfig: (profile: MirrorProfileDto) => __TAURI_INVOKE<MirrorConfigDto>("mirror_get_config", { profile }),
 	/**
 	 *  Sets or clears the folder. A changed folder starts the manifest over (the files of the old
@@ -272,6 +286,19 @@ export type MirrorProfileDto = {
  */
 export type OfflineDraftDto = {
 	docId: string,
+	scopeKey: string,
+	baseBodyRev: number | null,
+	baseContentJson: string,
+	draftContentJson: string,
+	updatedAt: number | null,
+};
+
+/**
+ *  A note edited offline, the twin of [`OfflineDraftDto`]: the body it started from (`0` and an
+ *  empty document for a note created offline) and the one the user is writing, as JSON text.
+ */
+export type OfflineNoteDraftDto = {
+	noteId: string,
 	scopeKey: string,
 	baseBodyRev: number | null,
 	baseContentJson: string,

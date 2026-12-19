@@ -1,13 +1,19 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { runLocalStoreContract } from "@rumik/infra-sync/testing";
-import type { LocalRow, OfflineDocDraft, OutboxItem } from "@rumik/domain/repositories";
+import type {
+  LocalRow,
+  OfflineDocDraft,
+  OfflineNoteDraft,
+  OutboxItem,
+} from "@rumik/domain/repositories";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   AccessStateDto,
   LocalBatchDto,
   LocalRowDto,
   OfflineDraftDto,
+  OfflineNoteDraftDto,
   OutboxItemDto,
   RejectedItemDto,
 } from "../bindings";
@@ -60,6 +66,24 @@ const draftFromDto = (dto: OfflineDraftDto): OfflineDocDraft => ({
 
 const draftToDto = (draft: OfflineDocDraft): OfflineDraftDto => ({
   docId: draft.docId,
+  scopeKey: draft.scopeKey,
+  baseBodyRev: draft.baseBodyRev,
+  baseContentJson: JSON.stringify(draft.baseContent),
+  draftContentJson: JSON.stringify(draft.draftContent),
+  updatedAt: draft.updatedAt,
+});
+
+const noteDraftFromDto = (dto: OfflineNoteDraftDto): OfflineNoteDraft => ({
+  noteId: dto.noteId,
+  scopeKey: dto.scopeKey,
+  baseBodyRev: dto.baseBodyRev as number,
+  baseContent: JSON.parse(dto.baseContentJson) as unknown,
+  draftContent: JSON.parse(dto.draftContentJson) as unknown,
+  updatedAt: dto.updatedAt as number,
+});
+
+const noteDraftToDto = (draft: OfflineNoteDraft): OfflineNoteDraftDto => ({
+  noteId: draft.noteId,
   scopeKey: draft.scopeKey,
   baseBodyRev: draft.baseBodyRev,
   baseContentJson: JSON.stringify(draft.baseContent),
@@ -158,6 +182,25 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
       case "replica_delete_offline_draft":
         await store.deleteOfflineDraft(args.docId as string);
         return null;
+      case "replica_put_offline_note_draft":
+        await store.putOfflineNoteDraft(noteDraftFromDto(args.draft as OfflineNoteDraftDto));
+        return null;
+      case "replica_get_offline_note_draft": {
+        const draft = await store.getOfflineNoteDraft(args.noteId as string);
+        return draft === null ? null : noteDraftToDto(draft);
+      }
+      case "replica_list_offline_note_drafts": {
+        const filter = args.filter as { scopeKey: string | null } | null;
+        const drafts = await store.listOfflineNoteDrafts(
+          filter?.scopeKey != null ? { scopeKey: filter.scopeKey } : undefined,
+        );
+        return drafts.map(noteDraftToDto);
+      }
+      case "replica_delete_offline_note_draft":
+        await store.deleteOfflineNoteDraft(args.noteId as string);
+        return null;
+      case "replica_search_notes":
+        return (await store.searchNotes(args.text as string)).map(rowToDto);
       case "replica_search_issues":
         return (await store.searchIssues(args.text as string)).map(rowToDto);
       case "replica_search_docs":

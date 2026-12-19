@@ -4,6 +4,7 @@ import type {
   LocalBatch,
   LocalRow,
   OfflineDocDraft,
+  OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
 } from "@rumik/domain/repositories";
@@ -47,6 +48,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   searchDocs(text: string): Promise<LocalRow[]> {
     return this.call("searchDocs", [text]);
   }
+  searchNotes(text: string): Promise<LocalRow[]> {
+    return this.call("searchNotes", [text]);
+  }
   enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
     return this.call("enqueue", optimistic === undefined ? [item] : [item, optimistic]);
   }
@@ -79,6 +83,18 @@ export abstract class RpcLocalStore implements ILocalStore {
   }
   deleteOfflineDraft(docId: string): Promise<void> {
     return this.call("deleteOfflineDraft", [docId]);
+  }
+  putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    return this.call("putOfflineNoteDraft", [draft]);
+  }
+  getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
+    return this.call("getOfflineNoteDraft", [noteId]);
+  }
+  listOfflineNoteDrafts(filter?: { scopeKey?: string }): Promise<OfflineNoteDraft[]> {
+    return this.call("listOfflineNoteDrafts", filter === undefined ? [] : [filter]);
+  }
+  deleteOfflineNoteDraft(noteId: string): Promise<void> {
+    return this.call("deleteOfflineNoteDraft", [noteId]);
   }
   listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {
     return this.call("listPendingHydration", []);
