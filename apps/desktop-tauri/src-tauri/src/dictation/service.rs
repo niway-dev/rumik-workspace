@@ -576,40 +576,82 @@ impl DictationService {
         // worker sees the channel close.
         drop(tx);
 
+        // The words of a session that was ended while a device was opening.
+        let cancelled_message = |inner: &Inner| {
+            inner
+                .status
+                .error
+                .clone()
+                .unwrap_or_else(|| "Dictation was cancelled.".to_string())
+        };
+        // Ends the session (when it is still this one) and closes whatever it already opened,
+        // outside the state lock: dropping a handle joins its capture thread.
         let fail_start = |message: String| {
-            let mut inner = lock(&shared.inner);
-            if inner.generation == generation {
-                let _ = Shared::end_session_locked(&mut inner);
-                let status = Shared::error_status(
-                    mode,
-                    session_id.clone(),
-                    Some(note_id.to_string()),
-                    message.clone(),
-                );
-                shared.publish_locked(&mut inner, status);
+            let teardown = {
+                let mut inner = lock(&shared.inner);
+                if inner.generation == generation {
+                    let teardown = Shared::end_session_locked(&mut inner);
+                    let status = Shared::error_status(
+                        mode,
+                        session_id.clone(),
+                        Some(note_id.to_string()),
+                        message.clone(),
+                    );
+                    shared.publish_locked(&mut inner, status);
+                    teardown
+                } else {
+                    None
+                }
+            };
+            if let Some(teardown) = teardown {
+                teardown.run(shared);
             }
             message
         };
+        // Hands an opened capture to the session so a cancel closes it even while the other
+        // capture is still opening. A session that ended meanwhile owns nothing: the capture is
+        // closed here instead.
+        let register = |handle: Box<dyn CaptureHandle>, system: bool| -> Result<String, String> {
+            let name = handle.device_name();
+            let mut inner = lock(&shared.inner);
+            if inner.generation != generation {
+                let message = cancelled_message(&inner);
+                drop(inner);
+                drop(handle);
+                return Err(message);
+            }
+            if let Some(session) = inner.session.as_mut() {
+                if system {
+                    session.system_handle = Some(handle);
+                } else {
+                    session.handle = Some(handle);
+                }
+            }
+            Ok(name)
+        };
 
-        let handle = match shared.backend.start(mic_sink, error_sink()) {
-            Ok(handle) => handle,
+        let mic_name = match shared.backend.start(mic_sink, error_sink()) {
+            Ok(handle) => register(handle, false)?,
             Err(error) => return Err(fail_start(device_message(&error))),
         };
         // The system audio opens second: when it cannot, the microphone is closed again and
-        // nothing is left running.
-        let system_handle = match (system_sink, shared.meeting.as_ref()) {
-            (Some(sink), Some(meeting)) => match meeting.system.start(sink, error_sink()) {
-                Ok(system_handle) => Some(system_handle),
-                Err(error) => {
-                    drop(handle);
-                    return Err(fail_start(device_message(&error)));
+        // nothing is left running. The check inside `register` also refuses to open the second
+        // capture for a session that was cancelled while the first one was opening.
+        let device = match (system_sink, shared.meeting.as_ref()) {
+            (Some(sink), Some(meeting)) => {
+                if lock(&shared.inner).generation != generation {
+                    return Err(cancelled_message(&lock(&shared.inner)));
                 }
-            },
-            (Some(_), None) => {
-                drop(handle);
-                return Err(fail_start(MSG_NO_MEETING.to_string()));
+                match meeting.system.start(sink, error_sink()) {
+                    Ok(system_handle) => {
+                        let system_name = register(system_handle, true)?;
+                        format!("{mic_name} + {system_name}")
+                    }
+                    Err(error) => return Err(fail_start(device_message(&error))),
+                }
             }
-            (None, _) => None,
+            (Some(_), None) => return Err(fail_start(MSG_NO_MEETING.to_string())),
+            (None, _) => mic_name,
         };
 
         // The microphone is open and its audio waits in the channel, so the part's file and row
@@ -638,15 +680,10 @@ impl DictationService {
 
         let mut inner = lock(&shared.inner);
         if inner.generation != generation {
-            // Cancelled (or the device died) while it was opening.
-            let message = inner
-                .status
-                .error
-                .clone()
-                .unwrap_or_else(|| "Dictation was cancelled.".to_string());
+            // Cancelled (or the device died) while it was opening; whoever ended the session
+            // already took both captures.
+            let message = cancelled_message(&inner);
             drop(inner);
-            drop(handle);
-            drop(system_handle);
             finish_unused(started);
             return Err(message);
         }
@@ -658,10 +695,6 @@ impl DictationService {
             started.take()
         } else {
             None
-        };
-        let device = match &system_handle {
-            Some(system) => format!("{} + {}", handle.device_name(), system.device_name()),
-            None => handle.device_name(),
         };
         let audio = Arc::new(Mutex::new(started.as_ref().map(|s| WorkerAudio {
             pusher: s.pusher.clone(),
@@ -687,7 +720,7 @@ impl DictationService {
         let join = match spawned {
             Ok(join) => join,
             Err(error) => {
-                let _ = Shared::end_session_locked(&mut inner);
+                let teardown = Shared::end_session_locked(&mut inner);
                 let message = format!("Dictation could not start: {error}");
                 let status = Shared::error_status(
                     mode,
@@ -697,15 +730,14 @@ impl DictationService {
                 );
                 shared.publish_locked(&mut inner, status);
                 drop(inner);
-                drop(handle);
-                drop(system_handle);
+                if let Some(teardown) = teardown {
+                    teardown.run(shared);
+                }
                 finish_unused(started);
                 return Err(message);
             }
         };
         if let Some(session) = inner.session.as_mut() {
-            session.handle = Some(handle);
-            session.system_handle = system_handle;
             session.worker = Some(join);
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
             session.audio = audio;

@@ -305,6 +305,66 @@ fn a_consent_revoked_while_the_devices_open_is_refused_under_the_state_lock() {
 }
 
 #[test]
+fn a_consent_withdrawn_while_the_microphone_opens_never_opens_the_system_audio() {
+    let r = meeting_rig(FakeTranscriber::says(&[]));
+    allow_meetings(&r);
+    let service = Arc::clone(&r.service);
+    r.capture.after_next_start(move || {
+        service
+            .update_settings(DictationSettingsPatch {
+                meeting_consent_accepted: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+    });
+    assert!(r.service.start_meeting(NOTE, PROFILE).is_err());
+    assert_eq!(r.system.starts(), 0, "the system audio was never opened");
+    assert_eq!(r.capture.stops(), 1, "the microphone was closed");
+    assert!(!r.capture.is_live());
+    assert_eq!(r.phase(), DictationPhase::Idle);
+}
+
+#[test]
+fn a_consent_withdrawn_while_the_system_audio_opens_closes_both_captures() {
+    let r = meeting_rig(FakeTranscriber::says(&[]));
+    allow_meetings(&r);
+    let service = Arc::clone(&r.service);
+    r.system.after_next_start(move || {
+        service
+            .update_settings(DictationSettingsPatch {
+                meeting_consent_accepted: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+    });
+    assert!(r.service.start_meeting(NOTE, PROFILE).is_err());
+    assert_eq!(r.capture.stops(), 1, "the microphone was closed");
+    assert_eq!(r.system.stops(), 1, "the system audio was closed");
+    assert!(!r.capture.is_live() && !r.system.is_live());
+    assert_eq!(r.phase(), DictationPhase::Idle);
+}
+
+#[test]
+fn a_phrase_of_a_side_that_then_goes_quiet_still_ends() {
+    // The system side says something and then delivers nothing at all (a loopback with nothing
+    // playing); only the microphone keeps the stream alive. The silence the shared clock owes the
+    // system side must reach its segmenter, or its phrase would wait for Stop.
+    let r = meeting_rig(FakeTranscriber::says(&["are you there"]));
+    allow_meetings(&r);
+    r.meet();
+    r.system.push(&speech(600));
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while r.events.segments().is_empty() {
+        assert!(Instant::now() < deadline, "the phrase never ended");
+        r.capture.push(&silence(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let segments = r.events.segments();
+    assert_eq!(segments[0].speaker, Some(Speaker::Them));
+    assert_eq!(segments[0].text, "are you there");
+}
+
+#[test]
 fn a_meeting_and_a_dictation_never_share_a_note() {
     let r = meeting_rig(FakeTranscriber::says(&[]));
     allow_meetings(&r);

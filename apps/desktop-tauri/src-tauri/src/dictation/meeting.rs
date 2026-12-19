@@ -16,7 +16,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -30,6 +30,11 @@ const SAMPLE_RATE: u64 = 16_000;
 /// 500 ms. It bounds both the memory held and how late recorded audio is written.
 pub const MAX_SKEW_FRAMES: usize = (SAMPLE_RATE / 2) as usize;
 
+/// How far a side may fall behind the clock before the missing time is filled with silence:
+/// 200 ms. Capture callbacks arrive in bursts, so a smaller bound would turn ordinary jitter into
+/// inserted silence; a source that omits packets while nothing plays is silent for far longer.
+const GAP_TOLERANCE_FRAMES: u64 = SAMPLE_RATE / 5;
+
 /// Who is speaking. `Me` is the microphone, `Them` is whatever the system plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +44,14 @@ pub enum Speaker {
 }
 
 impl Speaker {
+    /// The other side of the meeting.
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Me => Self::Them,
+            Self::Them => Self::Me,
+        }
+    }
+
     pub(super) fn index(self) -> usize {
         match self {
             Self::Me => 0,
@@ -105,14 +118,19 @@ pub struct Chunk {
 ///
 /// - Frames come out in pairs and never out of step: the n-th left frame always shares a pair
 ///   with the n-th right frame.
-/// - A side that starts later than the other is given leading silence for the time it missed,
-///   measured between the two first arrivals, so both sides begin at the same moment.
+/// - One clock rules both sides: it starts when the first chunk began, and a chunk's arrival time
+///   says how much audio is due by then. A side that holds less than that by more than
+///   [`GAP_TOLERANCE_FRAMES`] is given silence for the difference, wherever the gap is: at the
+///   start, or in the middle when a source omits packets while nothing plays. A side that is quiet
+///   while the other speaks is filled up the same way, so neither side waits for the other.
 /// - A side that runs more than [`MAX_SKEW_FRAMES`] ahead makes the quiet side pad silence up to
 ///   it, so a stream that stalls neither blocks the other nor drifts later.
 /// - [`Self::finish`] pads the shorter side so no frame of either is lost.
 pub struct StereoAligner {
     sides: [Side; 2],
     max_skew: usize,
+    /// When the first chunk of either side began.
+    origin: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -120,7 +138,9 @@ struct Side {
     queue: VecDeque<f32>,
     /// Frames ever put in this side, padding included.
     written: u64,
-    first_at: Option<Instant>,
+    /// Padding added since [`StereoAligner::take_silence`] last asked: silence the transcription
+    /// side has to be told about, because no chunk carried it.
+    silence: usize,
 }
 
 impl Side {
@@ -132,6 +152,19 @@ impl Side {
     fn pad(&mut self, frames: usize) {
         self.queue.extend(std::iter::repeat_n(0.0, frames));
         self.written += frames as u64;
+        self.silence += frames;
+    }
+
+    /// Silence this side owes the clock at `at` when it holds `have` frames, or 0 within the
+    /// tolerance.
+    fn missing(origin: Instant, at: Instant, have: u64) -> usize {
+        let due = (at.saturating_duration_since(origin).as_secs_f64() * SAMPLE_RATE as f64) as u64;
+        let gap = due.saturating_sub(have);
+        if gap > GAP_TOLERANCE_FRAMES {
+            gap as usize
+        } else {
+            0
+        }
     }
 }
 
@@ -150,25 +183,29 @@ impl StereoAligner {
         Self {
             sides: [Side::default(), Side::default()],
             max_skew,
+            origin: None,
         }
     }
 
     /// Queues `frames` from one side. Call [`Self::drain`] afterwards to collect what is ready.
     pub fn push(&mut self, speaker: Speaker, frames: &[f32], at: Instant) {
+        let length = frames.len();
+        let origin = *self.origin.get_or_insert_with(|| {
+            let covered = Duration::from_secs_f64(length as f64 / SAMPLE_RATE as f64);
+            at.checked_sub(covered).unwrap_or(at)
+        });
         let (this, other) = split(&mut self.sides, speaker.index());
-        if this.first_at.is_none() {
-            this.first_at = Some(at);
-            if let Some(origin) = other.first_at {
-                // This side missed the time since the other one started: begin it in step.
-                let late = at.saturating_duration_since(origin);
-                let offset = (late.as_secs_f64() * SAMPLE_RATE as f64).round() as u64;
-                let missing = offset.saturating_sub(this.written);
-                // Never more than the skew bound: a first arrival that far apart is a start-up
-                // stall, and padding the whole of it would delay the recording for nothing.
-                this.pad((missing as usize).min(self.max_skew));
-            }
-        }
+        // The chunk ends at `at`: whatever it does not cover of the time since the origin is a gap.
+        this.pad(Side::missing(origin, at, this.written + length as u64));
         this.put(frames);
+        other.pad(Side::missing(origin, at, other.written));
+    }
+
+    /// The silence added to `speaker` since the last call, in frames. It has no chunk of its
+    /// own, so the speech segmenter of that side must be fed it to see time pass: without it a
+    /// phrase that ends in a source that then goes quiet would never end.
+    pub fn take_silence(&mut self, speaker: Speaker) -> usize {
+        std::mem::take(&mut self.sides[speaker.index()].silence)
     }
 
     /// Appends every complete pair, interleaved `L, R, L, R, ...`, to `out`.
@@ -255,15 +292,54 @@ mod tests {
     fn a_side_that_starts_later_gets_leading_silence_for_the_time_it_missed() {
         let base = Instant::now();
         let mut aligner = StereoAligner::new();
-        // The microphone starts at 0 ms and delivers 400 ms; the system stream starts at 300 ms.
-        aligner.push(Speaker::Me, &frames(0.5, 6400), base);
-        aligner.push(Speaker::Them, &frames(0.25, 160), ms(base, 300));
+        // The microphone delivers 20 ms at 0 ms; the system stream's first 20 ms arrive at 1 s.
+        aligner.push(Speaker::Me, &frames(0.5, 320), base);
+        aligner.push(Speaker::Them, &frames(0.25, 320), ms(base, 1000));
         let out = drained(&mut aligner);
-        // 300 ms of silence (4800 frames) then 160 frames of signal on the right channel.
-        assert_eq!(out.len(), (4800 + 160) * 2);
-        assert!(out.chunks(2).take(4800).all(|pair| pair[1] == 0.0));
-        assert!(out.chunks(2).skip(4800).all(|pair| pair[1] == 0.25));
-        assert!(out.chunks(2).all(|pair| pair[0] == 0.5));
+        let right: Vec<f32> = out.chunks(2).map(|pair| pair[1]).collect();
+        // The system stream began 1 s after the microphone: 16000 frames of silence, then its own.
+        assert_eq!(right.len(), 16_320);
+        assert!(right[..16_000].iter().all(|&v| v == 0.0));
+        assert!(right[16_000..].iter().all(|&v| v == 0.25));
+        // The microphone is silent for that second too, so the pair stays in step at the end.
+        let left: Vec<f32> = out.chunks(2).map(|pair| pair[0]).collect();
+        assert!(left[..320].iter().all(|&v| v == 0.5));
+        assert!(left[320..].iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn a_gap_in_the_middle_of_a_side_is_filled_where_it_happened() {
+        let base = Instant::now();
+        let mut aligner = StereoAligner::new();
+        // The system side delivers 100 ms, goes quiet for 300 ms (a loopback that omits packets
+        // while nothing plays) and then delivers again at 420 ms.
+        aligner.push(Speaker::Them, &frames(0.25, 1600), ms(base, 100));
+        aligner.push(Speaker::Them, &frames(0.75, 320), ms(base, 420));
+        let out = drained(&mut aligner);
+        let right: Vec<f32> = out.chunks(2).map(|pair| pair[1]).collect();
+        assert_eq!(right.len(), 6720);
+        assert!(right[..1600].iter().all(|&v| v == 0.25));
+        // 300 ms of silence in the middle, not at the end: the late audio stays at its own time.
+        assert!(right[1600..6400].iter().all(|&v| v == 0.0));
+        assert!(right[6400..].iter().all(|&v| v == 0.75));
+    }
+
+    #[test]
+    fn a_quiet_side_is_filled_while_the_other_speaks_and_the_silence_is_reported_once() {
+        let base = Instant::now();
+        let mut aligner = StereoAligner::new();
+        let mut out = Vec::new();
+        for step in 1..=50 {
+            aligner.push(Speaker::Me, &frames(1.0, 320), ms(base, step * 20));
+            aligner.drain(&mut out);
+        }
+        // One second of microphone and nothing from the system side: nearly all of it is out
+        // already, paired with silence, instead of waiting for the quiet side.
+        assert!(out.len() / 2 >= 16_000 - 3200 - 320, "{}", out.len() / 2);
+        let owed = aligner.take_silence(Speaker::Them);
+        assert!(owed >= 16_000 - 3200 - 320, "{owed}");
+        assert_eq!(aligner.take_silence(Speaker::Them), 0, "reported once");
+        assert_eq!(aligner.take_silence(Speaker::Me), 0);
     }
 
     #[test]
@@ -312,18 +388,6 @@ mod tests {
         let mut again = Vec::new();
         aligner.finish(&mut again);
         assert!(again.is_empty());
-    }
-
-    #[test]
-    fn a_first_arrival_far_after_the_other_is_padded_only_up_to_the_skew_bound() {
-        let base = Instant::now();
-        let mut aligner = StereoAligner::with_max_skew(800);
-        aligner.push(Speaker::Me, &frames(1.0, 100), base);
-        aligner.push(Speaker::Them, &frames(0.5, 100), ms(base, 5_000));
-        let out = drained(&mut aligner);
-        // 800 frames of padding on the right, then the microphone's 100 are all that is paired.
-        assert_eq!(out.len(), 200);
-        assert!(out.chunks(2).all(|pair| pair == [1.0, 0.0]));
     }
 
     #[test]

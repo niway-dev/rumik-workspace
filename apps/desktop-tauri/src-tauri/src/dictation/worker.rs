@@ -208,16 +208,48 @@ impl Worker {
     }
 
     fn feed(&mut self, chunk: Chunk) {
-        match self.aligner.as_mut() {
+        let speaker = chunk.speaker;
+        // The silence each side owes the shared clock: the aligner pads it into the recording and
+        // it must reach the speech segmenters too, or a source that goes quiet (a loopback that
+        // omits packets while nothing plays) would never end the phrase it was in.
+        let (before, after) = match self.aligner.as_mut() {
             Some(aligner) => {
-                aligner.push(chunk.speaker, &chunk.frames, chunk.at);
+                aligner.push(speaker, &chunk.frames, chunk.at);
                 aligner.drain(&mut self.stereo);
+                let owed = (
+                    aligner.take_silence(speaker),
+                    aligner.take_silence(speaker.other()),
+                );
                 self.push_stereo();
+                owed
             }
-            None => self.push_audio(&chunk.frames),
+            None => {
+                self.push_audio(&chunk.frames);
+                (0, 0)
+            }
+        };
+        self.segment_silence(speaker, before);
+        for segment in self.segmenters[speaker.index()].push(&chunk.frames) {
+            self.enqueue(speaker, segment);
         }
-        for segment in self.segmenters[chunk.speaker.index()].push(&chunk.frames) {
-            self.enqueue(chunk.speaker, segment);
+        self.segment_silence(speaker.other(), after);
+    }
+
+    /// Lets `frames` of silence pass in the speech segmenter of `speaker`.
+    fn segment_silence(&mut self, speaker: Speaker, frames: usize) {
+        if frames == 0 {
+            return;
+        }
+        // In slices of at most a second, so a long gap never allocates the whole of it.
+        const SLICE: usize = 16_000;
+        let silence = [0.0_f32; SLICE];
+        let mut left = frames;
+        while left > 0 {
+            let take = left.min(SLICE);
+            for segment in self.segmenters[speaker.index()].push(&silence[..take]) {
+                self.enqueue(speaker, segment);
+            }
+            left -= take;
         }
     }
 
