@@ -1,0 +1,195 @@
+import * as stylex from "@stylexjs/stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import {
+  BookText,
+  CalendarDays,
+  CircleDot,
+  Home,
+  NotebookPen,
+  Plus,
+  Search,
+  Settings,
+} from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
+import { areasForApp, AREAS, type AppId, type AreaId } from "../../lib/navigation/areas";
+
+/** The rail's width. It never changes: the panel is what resizes. */
+export const RAIL_WIDTH = 48;
+
+const styles = stylex.create({
+  rail: {
+    alignItems: "center",
+    backgroundColor: v5.side,
+    borderInlineEndColor: v5.line,
+    borderInlineEndStyle: "solid",
+    borderInlineEndWidth: "1px",
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "0 0 auto",
+    flexDirection: "column",
+    gap: "4px",
+    minHeight: 0,
+    paddingBlock: "8px",
+    width: `${RAIL_WIDTH}px`,
+  },
+  group: { alignItems: "center", display: "flex", flexDirection: "column", gap: "4px" },
+  spacer: { flex: "1 1 auto" },
+  item: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "8px",
+    borderStyle: "none",
+    boxSizing: "border-box",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    height: "36px",
+    justifyContent: "center",
+    padding: 0,
+    position: "relative",
+    textDecoration: "none",
+    width: "36px",
+  },
+  selected: { backgroundColor: v5.hov, color: v5.ink },
+  // The selected area's mark: a thin bar on the rail's leading edge, the accent of the app.
+  mark: {
+    backgroundColor: v5Accent.acc,
+    borderRadius: "2px",
+    height: "16px",
+    insetInlineStart: "-6px",
+    position: "absolute",
+    width: "3px",
+  },
+  markPrivate: { backgroundColor: v5.dbadge },
+});
+
+const AREA_ICONS: Record<AreaId, ReactNode> = {
+  home: <Home size={18} />,
+  issues: <CircleDot size={18} />,
+  docs: <BookText size={18} />,
+  notes: <NotebookPen size={18} />,
+  calendar: <CalendarDays size={18} />,
+  settings: <Settings size={18} />,
+};
+
+/** How an area's button reaches its place in one app: a route link, a tab, or a plain click. */
+export type AreaResolver = (area: AreaId) => {
+  href?: string;
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
+  onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
+};
+
+export type RailProps = {
+  app: AppId;
+  /** The area on screen: the area of the route (web) or of the active tab (desktop). */
+  area: AreaId;
+  resolve: AreaResolver;
+  /** The rail's accessible name. */
+  label?: string;
+  /** Per-area words, for the tooltip and the accessible name; a missing one stays English. */
+  areaLabels?: Partial<Record<AreaId, string>>;
+  newLabel?: string;
+  searchLabel?: string;
+  onNew?: () => void;
+  onSearch?: () => void;
+  /** The account control, last in the foot (an avatar menu). */
+  account?: ReactNode;
+};
+
+function RailItem({
+  label,
+  selected,
+  private: isPrivate = false,
+  icon,
+  href,
+  onClick,
+  onAuxClick,
+  testId,
+}: {
+  label: string;
+  selected?: boolean;
+  private?: boolean;
+  icon: ReactNode;
+  href?: string;
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
+  onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
+  testId: string;
+}) {
+  const inner = (
+    <>
+      {selected === true ? (
+        <span {...stylex.props(styles.mark, isPrivate && styles.markPrivate)} />
+      ) : null}
+      {icon}
+    </>
+  );
+  const common = {
+    "aria-label": label,
+    "aria-current": selected === true ? ("page" as const) : undefined,
+    "data-testid": testId,
+    title: label,
+    ...stylex.props(styles.item, selected === true && styles.selected),
+  };
+  return href === undefined ? (
+    <button type="button" onClick={onClick} onAuxClick={onAuxClick} {...common}>
+      {inner}
+    </button>
+  ) : (
+    <a href={href} onClick={onClick} onAuxClick={onAuxClick} {...common}>
+      {inner}
+    </a>
+  );
+}
+
+/**
+ * The fixed 48 px rail: one button per area (Home, Issues, Docs, Notes on the desktop, Calendar),
+ * then New and Search, then Settings and the account. The area on screen is marked, never
+ * guessed here: the app passes it, from `areaOfWebPath` or `areaOfDesktopKind`.
+ */
+export function Rail({
+  app,
+  area,
+  resolve,
+  label = "Areas",
+  areaLabels,
+  newLabel = "New",
+  searchLabel = "Search",
+  onNew,
+  onSearch,
+  account,
+}: RailProps) {
+  const labelOf = (id: AreaId) =>
+    areaLabels?.[id] ?? AREAS.find((candidate) => candidate.id === id)?.label ?? id;
+  const item = (id: AreaId) => (
+    <RailItem
+      key={id}
+      label={labelOf(id)}
+      icon={AREA_ICONS[id]}
+      selected={area === id}
+      private={id === "notes"}
+      testId={`rail-${id}`}
+      {...resolve(id)}
+    />
+  );
+  return (
+    <nav aria-label={label} {...stylex.props(styles.rail)}>
+      <div {...stylex.props(styles.group)}>{areasForApp(app).map((entry) => item(entry.id))}</div>
+      <div {...stylex.props(styles.spacer)} />
+      <div {...stylex.props(styles.group)}>
+        {onNew === undefined ? null : (
+          <RailItem label={newLabel} icon={<Plus size={18} />} onClick={onNew} testId="rail-new" />
+        )}
+        {onSearch === undefined ? null : (
+          <RailItem
+            label={searchLabel}
+            icon={<Search size={18} />}
+            onClick={onSearch}
+            testId="rail-search"
+          />
+        )}
+        {item("settings")}
+        {account}
+      </div>
+    </nav>
+  );
+}

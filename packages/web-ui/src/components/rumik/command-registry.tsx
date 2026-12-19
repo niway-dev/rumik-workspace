@@ -1,3 +1,4 @@
+import { isShortcutSuppressed } from "../../lib/shortcuts/guard";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
 /** Commands a mounted screen can perform for the command menu and the global shortcuts. */
@@ -88,13 +89,7 @@ export function isNewIssueKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.repeat) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   if (event.key.toLowerCase() !== "c") return false;
-  const target = event.target;
-  if (target instanceof Element) {
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return false;
-    if (target.closest('[contenteditable]:not([contenteditable="false"])') !== null) return false;
-    if (target.closest('[role="menu"], [role="listbox"]') !== null) return false;
-  }
-  return (
-    document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]') === null
-  );
+  // The stand-down rules (a field, an editor, a menu, a dialog, the shortcut-capture field and
+  // the dirty-editor bar) live in the shortcut registry's guard, shared by every shortcut.
+  return !isShortcutSuppressed(event, document, true);
 }

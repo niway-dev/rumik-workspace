@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Button } from "@rumik/web-ui";
+import { Button, SHORTCUT_BLOCK_ATTRIBUTE } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useDesktopTabs } from "./desktop-tabs-provider";
 
@@ -28,7 +28,13 @@ export function LeaveBar() {
   const { pendingLeave } = useDesktopTabs();
   if (pendingLeave === null) return null;
   return (
-    <div role="group" aria-label="Unsaved description changes" {...stylex.props(styles.bar)}>
+    <div
+      role="group"
+      aria-label="Unsaved description changes"
+      // Shortcuts stand down while the bar waits for Stay or Discard (the shortcut registry's guard).
+      {...{ [SHORTCUT_BLOCK_ATTRIBUTE]: "" }}
+      {...stylex.props(styles.bar)}
+    >
       <p {...stylex.props(styles.message)}>
         Unsaved description changes could not be saved. Leaving now discards them.
       </p>

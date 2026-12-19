@@ -1,0 +1,191 @@
+import { assertNoConflicts } from "./conflicts";
+import type { Binding, BindingRow, ShortcutDefinition } from "./types";
+
+const key = (
+  keyName: string,
+  modifiers: { mod?: true; ctrl?: true; alt?: true; shift?: true } = {},
+): Binding => ({ type: "key", key: keyName, ...modifiers });
+
+const MOD = { mod: true } as const;
+const MOD_SHIFT = { mod: true, shift: true } as const;
+
+const DESKTOP = ["desktop"] as const;
+const WEB = ["web"] as const;
+
+const everywhere = (binding: Binding): BindingRow => ({ binding });
+const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRow => ({
+  apps: DESKTOP,
+  binding,
+  ...extra,
+});
+
+/**
+ * Every keyboard shortcut the apps handle, with its defaults per app (web, desktop) and per
+ * operating system (macOS, other). The command menu's list, the onboarding keyboard lesson and
+ * the tests read this one table; the screens still own what a key does.
+ *
+ * The order is the order of the command menu's list. Changing a key is a change here, never in a
+ * screen. Layers 2 to 4 of the navigation work add the `G` area chords and replace the New issue
+ * keys (see `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
+ *
+ * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
+ * are owned by notes and registered with the operating system, not with a page.
+ */
+export const SHORTCUTS = defineShortcuts([
+  {
+    id: "command-menu",
+    label: "Command menu",
+    menu: ["web", "desktop"],
+    lesson: "Open the command menu",
+    rows: [everywhere(key("k", MOD))],
+  },
+  {
+    id: "new-issue-chord",
+    label: "New issue",
+    menu: DESKTOP,
+    rows: [onDesktop(key("n", MOD))],
+  },
+  {
+    id: "create",
+    label: "New issue",
+    labels: {
+      web: "New issue (on docs: New doc)",
+      desktop: "New issue (outside fields; on docs: New doc)",
+    },
+    menu: ["web", "desktop"],
+    lesson: "Create an issue",
+    rows: [everywhere(key("c"))],
+  },
+  {
+    id: "search-issues",
+    label: "Search issues (on a team's issues)",
+    menu: WEB,
+    lesson: "Search everything, locally",
+    rows: [{ apps: WEB, binding: key("/") }],
+  },
+  {
+    id: "tab-new",
+    label: "New tab",
+    menu: DESKTOP,
+    rows: [onDesktop(key("t", MOD))],
+  },
+  {
+    id: "tab-reopen",
+    label: "Reopen the closed tab",
+    menu: DESKTOP,
+    rows: [onDesktop(key("t", MOD_SHIFT))],
+  },
+  {
+    id: "tab-close",
+    label: "Close the tab",
+    menu: DESKTOP,
+    // The macOS menu owns Cmd+W, so the page never matches it there (it must not close two tabs).
+    rows: [
+      onDesktop(key("w", MOD), { os: "mac", native: true }),
+      onDesktop(key("w", MOD), { os: "other" }),
+    ],
+  },
+  {
+    id: "tab-switch",
+    label: "Switch to tab 1 to 8",
+    menu: DESKTOP,
+    rows: [onDesktop(key("1-8", MOD))],
+  },
+  {
+    id: "tab-last",
+    label: "Switch to the last tab",
+    menu: DESKTOP,
+    rows: [onDesktop(key("9", MOD))],
+  },
+  {
+    id: "tab-next",
+    label: "Next tab",
+    menu: DESKTOP,
+    rows: [
+      onDesktop(key("Tab", { ctrl: true })),
+      onDesktop(key("ArrowRight", { mod: true, alt: true }), { os: "mac" }),
+    ],
+  },
+  {
+    id: "tab-previous",
+    label: "Previous tab",
+    menu: DESKTOP,
+    rows: [
+      onDesktop(key("Tab", { ctrl: true, shift: true })),
+      onDesktop(key("ArrowLeft", { mod: true, alt: true }), { os: "mac" }),
+    ],
+  },
+  {
+    id: "history-back",
+    label: "Back",
+    menu: DESKTOP,
+    rows: [onDesktop(key("[", MOD)), onDesktop(key("ArrowLeft", { alt: true }), { os: "other" })],
+  },
+  {
+    id: "history-forward",
+    label: "Forward",
+    menu: DESKTOP,
+    rows: [onDesktop(key("]", MOD)), onDesktop(key("ArrowRight", { alt: true }), { os: "other" })],
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    menu: DESKTOP,
+    rows: [onDesktop(key(",", MOD))],
+  },
+  {
+    id: "layout-board",
+    label: "Board layout (on a team's issues)",
+    menu: DESKTOP,
+    rows: [onDesktop(key("b"))],
+  },
+  {
+    id: "layout-list",
+    label: "List layout (on a team's issues)",
+    menu: DESKTOP,
+    rows: [onDesktop(key("l"))],
+  },
+  {
+    id: "peek-next",
+    label: "Next issue in the peek",
+    rows: [everywhere(key("j"))],
+  },
+  {
+    id: "peek-previous",
+    label: "Previous issue in the peek",
+    rows: [everywhere(key("k"))],
+  },
+  {
+    id: "submit",
+    label: "Submit the new issue",
+    menu: ["web", "desktop"],
+    rows: [everywhere(key("Enter", MOD))],
+  },
+  {
+    id: "copy-branch",
+    label: "Copy the branch name (in an issue peek)",
+    menu: WEB,
+    // The handler also takes the physical period key and `>` (`isCopyBranchShortcut`).
+    rows: [everywhere(key(".", MOD_SHIFT))],
+  },
+  {
+    id: "docs-sidebar-toggle",
+    label: "Hide the docs sidebar (on docs)",
+    menu: WEB,
+    rows: [{ apps: WEB, binding: key("\\", MOD) }],
+  },
+  {
+    id: "close",
+    label: "Close",
+    menu: ["web", "desktop"],
+    rows: [everywhere(key("Escape"))],
+  },
+]);
+
+/** What `defineShortcuts` hands back: the table, checked, with its ids as a type. */
+function defineShortcuts<const T extends readonly ShortcutDefinition[]>(table: T): T {
+  assertNoConflicts(table);
+  return table;
+}
+
+export type ShortcutId = (typeof SHORTCUTS)[number]["id"];

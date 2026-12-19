@@ -1,0 +1,219 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildAreaPanel, type PanelTarget } from "../../lib/navigation/area-panel";
+import { AREA_IDS, type AppId, type AreaId } from "../../lib/navigation/areas";
+import {
+  PANEL_LIMITS,
+  PANEL_WIDTH_STORAGE_KEY,
+  getPanelWidth,
+  resetPanelWidthCache,
+} from "../../lib/navigation/panel-width";
+import { NavShell } from "./nav-shell";
+import { Rail } from "./rail";
+
+const teams = [
+  { id: "t1", key: "ENG", name: "Engineering" },
+  { id: "t2", key: "DES", name: "Design" },
+];
+
+function shell(app: AppId, area: AreaId, extra: { current?: PanelTarget | null } = {}) {
+  const onSelect = vi.fn();
+  const onNew = vi.fn();
+  const onSearch = vi.fn();
+  const view = render(
+    <NavShell
+      rail={{
+        app,
+        area,
+        resolve: (id) => ({ onClick: () => onSelect(id) }),
+        onNew,
+        onSearch,
+        account: <button type="button">Account</button>,
+      }}
+      panel={{
+        model: buildAreaPanel({ area, app, teams, current: extra.current ?? null }),
+        resolve: () => ({}),
+        slots: { "docs-explorer": <div>Explorer</div>, "notes-list": <div>Notes list</div> },
+      }}
+    >
+      <p>Content</p>
+    </NavShell>,
+  );
+  return { ...view, onSelect, onNew, onSearch };
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  resetPanelWidthCache();
+});
+afterEach(() => resetPanelWidthCache());
+
+describe("Rail", () => {
+  it("lists the web areas without Notes, and Settings in the foot", () => {
+    shell("web", "home");
+    const rail = screen.getByRole("navigation", { name: "Areas" });
+    const names = within(rail)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(names).toEqual([
+      "Home",
+      "Issues",
+      "Docs",
+      "Calendar",
+      "New",
+      "Search",
+      "Settings",
+      "Account",
+    ]);
+  });
+
+  it("adds Notes on the desktop", () => {
+    shell("desktop", "home");
+    expect(screen.getByRole("button", { name: "Notes" })).toBeInTheDocument();
+  });
+
+  it("marks only the area on screen", () => {
+    for (const area of AREA_IDS) {
+      const { unmount } = shell("desktop", area);
+      const current = screen
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "page");
+      expect(current.map((b) => b.getAttribute("aria-label"))).toEqual([
+        {
+          home: "Home",
+          issues: "Issues",
+          docs: "Docs",
+          notes: "Notes",
+          calendar: "Calendar",
+          settings: "Settings",
+        }[area],
+      ]);
+      unmount();
+    }
+  });
+
+  it("selects an area, and runs New and Search", async () => {
+    const user = userEvent.setup();
+    const { onSelect, onNew, onSearch } = shell("web", "home");
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    expect(onSelect).toHaveBeenCalledWith("issues");
+    await user.click(screen.getByRole("button", { name: "New" }));
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a link when the resolver gives an href", () => {
+    render(<Rail app="web" area="home" resolve={(id) => ({ href: `/w/x/${id}` })} />);
+    expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/w/x/issues");
+  });
+
+  it("takes translated labels", () => {
+    render(
+      <Rail
+        app="web"
+        area="home"
+        resolve={() => ({})}
+        areaLabels={{ home: "Inicio" }}
+        label="Áreas"
+      />,
+    );
+    expect(screen.getByRole("navigation", { name: "Áreas" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inicio" })).toBeInTheDocument();
+  });
+});
+
+describe("AreaPanel", () => {
+  it("shows the rows of the area and a Sprint (never Cycle) row per team", async () => {
+    const user = userEvent.setup();
+    shell("web", "issues", { current: { kind: "team-issues", teamId: "t1" } });
+    const panel = screen.getByRole("complementary", { name: "Issues" });
+    expect(within(panel).getByText("Agents")).toBeInTheDocument();
+    // The team on screen is open; the other opens on click.
+    expect(within(panel).getByRole("button", { name: /Engineering/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(panel).getByText("Sprints")).toBeInTheDocument();
+    expect(within(panel).queryByText(/cycle/i)).toBeNull();
+    const design = within(panel).getByRole("button", { name: /Design/ });
+    expect(design).toHaveAttribute("aria-expanded", "false");
+    await user.click(design);
+    expect(design).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("renders the app's screen for Docs and Notes", () => {
+    shell("desktop", "docs");
+    expect(screen.getByText("Explorer")).toBeInTheDocument();
+    shell("desktop", "notes");
+    expect(screen.getByText("Notes list")).toBeInTheDocument();
+  });
+
+  it("resolves a row to its place", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({ area: "home", app: "web", teams, current: null }),
+          resolve: (target) => ({ onClick: () => onClick(target) }),
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    await user.click(screen.getByText("Assigned to me"));
+    expect(onClick).toHaveBeenCalledWith({ kind: "filter", filter: "assigned" });
+  });
+
+  it("is as wide as the one stored preference", () => {
+    window.localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "300");
+    resetPanelWidthCache();
+    shell("web", "home");
+    expect(screen.getByRole("complementary", { name: "Home" })).toHaveStyle({ width: "300px" });
+  });
+
+  it("defaults to 272 px and ignores the old per-sidebar widths", () => {
+    window.localStorage.setItem("rumik.sidebarWidth.workspace", "240");
+    window.localStorage.setItem("rumik.sidebarWidth.docs", "256");
+    resetPanelWidthCache();
+    shell("web", "docs");
+    expect(screen.getByRole("complementary", { name: "Docs" })).toHaveStyle({ width: "272px" });
+  });
+
+  it("resizes from the keyboard within the limits, and resets on a double click", () => {
+    shell("web", "home");
+    const handle = screen.getByRole("separator", { name: "Resize the panel" });
+    expect(handle).toHaveAttribute("aria-valuenow", "272");
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(getPanelWidth()).toBe(288);
+    fireEvent.keyDown(handle, { key: "End" });
+    expect(getPanelWidth()).toBe(PANEL_LIMITS.max);
+    fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
+    expect(getPanelWidth()).toBe(PANEL_LIMITS.max);
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(getPanelWidth()).toBe(PANEL_LIMITS.min);
+    fireEvent.doubleClick(handle);
+    expect(getPanelWidth()).toBe(PANEL_LIMITS.default);
+  });
+
+  it("resizes by dragging the edge", () => {
+    shell("web", "home");
+    const handle = screen.getByRole("separator", { name: "Resize the panel" });
+    fireEvent.pointerDown(handle, { button: 0, clientX: 300 });
+    fireEvent(window, new MouseEvent("pointermove", { clientX: 340 }));
+    expect(getPanelWidth()).toBe(312);
+    fireEvent(window, new MouseEvent("pointerup"));
+    fireEvent(window, new MouseEvent("pointermove", { clientX: 500 }));
+    expect(getPanelWidth()).toBe(312);
+  });
+});
+
+describe("NavShell", () => {
+  it("puts the content beside the rail and the panel", () => {
+    shell("web", "home");
+    expect(screen.getByRole("main")).toHaveTextContent("Content");
+  });
+});

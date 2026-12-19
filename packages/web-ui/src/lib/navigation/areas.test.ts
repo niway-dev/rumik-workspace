@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  AREA_IDS,
+  DESKTOP_AREA_BY_KIND,
+  WEB_AREA_ROUTES,
+  areaOfDesktopKind,
+  areaOfWebPath,
+  areasForApp,
+  type AreaId,
+} from "./areas";
+
+describe("area model", () => {
+  it("names the six areas", () => {
+    expect([...AREA_IDS]).toEqual(["home", "issues", "docs", "notes", "calendar", "settings"]);
+  });
+
+  it("puts Notes in the desktop rail only, and Settings in the rail's foot", () => {
+    expect(areasForApp("desktop").map((area) => area.id)).toEqual([
+      "home",
+      "issues",
+      "docs",
+      "notes",
+      "calendar",
+    ]);
+    expect(areasForApp("web").map((area) => area.id)).toEqual([
+      "home",
+      "issues",
+      "docs",
+      "calendar",
+    ]);
+  });
+});
+
+describe("web route to area matrix", () => {
+  const cases: [string, AreaId][] = [
+    ["/w/acme", "home"],
+    ["/w/acme/", "home"],
+    ["/w/acme/today", "home"],
+    ["/w/acme/this-week", "home"],
+    ["/w/acme/team/ENG", "issues"],
+    ["/w/acme/team/ENG/", "issues"],
+    ["/w/acme/team/ENG/issues", "issues"],
+    ["/w/acme/team/ENG/sprints", "issues"],
+    ["/w/acme/settings/agents", "issues"],
+    ["/w/acme/docs", "docs"],
+    ["/w/acme/docs/some-doc", "docs"],
+    ["/w/acme/team/ENG/docs", "docs"],
+    ["/w/acme/team/ENG/settings", "settings"],
+    ["/w/acme/settings/general", "settings"],
+    ["/w/acme/settings/members", "settings"],
+    ["/w/acme/settings/integrations", "settings"],
+    ["/w/acme/settings/usage", "settings"],
+    ["/w/acme/preferences", "settings"],
+    ["/w/acme/workspace", "settings"],
+    ["/w/acme/teams", "settings"],
+  ];
+
+  it.each(cases)("%s is in %s", (path, area) => {
+    expect(areaOfWebPath(path)).toBe(area);
+  });
+
+  it("ignores the search string and the hash", () => {
+    expect(areaOfWebPath("/w/acme/team/ENG/issues?view=mine&peek=abc")).toBe("issues");
+    expect(areaOfWebPath("/w/acme/docs#heading")).toBe("docs");
+  });
+
+  it("does not match a longer segment that only starts like a route", () => {
+    expect(areaOfWebPath("/w/acme/todayish")).toBeNull();
+    expect(areaOfWebPath("/w/acme/team/ENG/issuesx")).toBeNull();
+  });
+
+  it("is null outside a workspace and for a route the matrix does not know", () => {
+    expect(areaOfWebPath("/")).toBeNull();
+    expect(areaOfWebPath("/auth/login")).toBeNull();
+    expect(areaOfWebPath("/w/acme/nowhere")).toBeNull();
+  });
+
+  it("answers the first matching row, so settings/agents is Issues and not Settings", () => {
+    expect(areaOfWebPath("/w/acme/settings/agents")).toBe("issues");
+    expect(areaOfWebPath("/w/acme/settings/agents/new")).toBe("issues");
+    const agents = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/settings/agents");
+    const rest = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/settings/*");
+    expect(agents).toBeGreaterThanOrEqual(0);
+    expect(agents).toBeLessThan(rest);
+  });
+
+  it("lists every row once", () => {
+    const patterns = WEB_AREA_ROUTES.map((row) => row.pattern);
+    expect(new Set(patterns).size).toBe(patterns.length);
+  });
+});
+
+describe("desktop location kind to area matrix", () => {
+  const cases: [string, AreaId][] = [
+    ["home", "home"],
+    ["my-day", "home"],
+    ["team-issues", "issues"],
+    ["team", "issues"],
+    ["sprints", "issues"],
+    ["docs", "docs"],
+    ["notes", "notes"],
+    ["calendar", "calendar"],
+    ["settings", "settings"],
+    ["workspace", "settings"],
+  ];
+
+  it.each(cases)("%s is in %s", (kind, area) => {
+    expect(areaOfDesktopKind(kind)).toBe(area);
+  });
+
+  it("is null for a kind it does not know", () => {
+    expect(areaOfDesktopKind("inbox")).toBeNull();
+  });
+
+  it("lists exactly the kinds the cases cover", () => {
+    expect(Object.keys(DESKTOP_AREA_BY_KIND).sort()).toEqual(cases.map(([kind]) => kind).sort());
+  });
+});

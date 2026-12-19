@@ -1,5 +1,10 @@
 import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
-import type { StoneState } from "@rumik/web-ui";
+import {
+  lessonLabel,
+  shortcutKeys,
+  type ShortcutId as RegistryShortcutId,
+  type StoneState,
+} from "@rumik/web-ui";
 
 /*
  * The first-run flow as data: its eleven steps, their copy, and the rules that turn a member's
@@ -217,13 +222,22 @@ export function roleLabel(role: MemberRole | null): string {
   return ROLE_OPTIONS.find((option) => option.id === role)?.label ?? "Member";
 }
 
-/** The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. */
+/**
+ * The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. The
+ * wording and the keys of the first three come from the shortcut registry (the lesson shows the
+ * macOS keys, since either Cmd or Ctrl counts); `G I` is taught before the area chords exist and
+ * is not in the registry yet.
+ */
 export const SHORTCUTS = [
-  { id: "create", keys: ["C"], label: "Create an issue" },
-  { id: "command", keys: ["⌘", "K"], label: "Open the command menu" },
-  { id: "search", keys: ["/"], label: "Search everything, locally" },
+  { id: "create", keys: lessonKeys("create"), label: lessonLabel("create") },
+  { id: "command", keys: lessonKeys("command-menu"), label: lessonLabel("command-menu") },
+  { id: "search", keys: lessonKeys("search-issues"), label: lessonLabel("search-issues") },
   { id: "inbox", keys: ["G", "I"], label: "Go to Inbox" },
 ] as const;
+
+function lessonKeys(id: RegistryShortcutId): string[] {
+  return shortcutKeys(id, "web", "mac") ?? [];
+}
 
 export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
 

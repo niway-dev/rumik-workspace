@@ -1,0 +1,94 @@
+import * as stylex from "@stylexjs/stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  PANEL_LIMITS,
+  resetPanelWidth,
+  setPanelWidth,
+  usePanelWidth,
+} from "../../lib/navigation/panel-width";
+import { RESIZE_STEP, RESIZE_STEP_LARGE } from "./sidebar-resize-handle";
+
+const styles = stylex.create({
+  handle: {
+    backgroundColor: { ":hover": v5.line, ":focus-visible": v5.line, default: "transparent" },
+    bottom: 0,
+    cursor: "col-resize",
+    insetInlineEnd: 0,
+    outlineStyle: "none",
+    position: "absolute",
+    top: 0,
+    touchAction: "none",
+    width: "4px",
+    zIndex: 2,
+  },
+});
+
+/**
+ * The drag handle on the panel's trailing edge. It resizes the one panel width every area shares:
+ * by pointer drag, by arrow keys (Shift for a larger step, Home and End for the limits) and back
+ * to the default on a double click. The parent must be `position: relative`.
+ */
+export function PanelResizeHandle({ label }: { label: string }) {
+  const width = usePanelWidth();
+  const { min, max } = PANEL_LIMITS;
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+
+  // A drag still running when the panel unmounts must not leave listeners behind.
+  useEffect(() => () => stop.current?.(), []);
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag.current = { startX: event.clientX, startWidth: width };
+    // The panel sits on the leading edge, so a right-to-left page grows it leftwards.
+    const direction = getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1;
+    const move = (e: globalThis.PointerEvent | MouseEvent) => {
+      if (drag.current === null) return;
+      setPanelWidth(drag.current.startWidth + direction * (e.clientX - drag.current.startX));
+    };
+    const end = () => {
+      drag.current = null;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      stop.current = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    stop.current = end;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? RESIZE_STEP_LARGE : RESIZE_STEP;
+    if (event.key === "ArrowRight") setPanelWidth(width + step);
+    else if (event.key === "ArrowLeft") setPanelWidth(width - step);
+    else if (event.key === "Home") setPanelWidth(min);
+    else if (event.key === "End") setPanelWidth(max);
+    else return;
+    event.preventDefault();
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      title="Drag to resize. Double-click to reset."
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => resetPanelWidth()}
+      {...stylex.props(styles.handle)}
+    />
+  );
+}

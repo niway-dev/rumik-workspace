@@ -67,6 +67,12 @@ export type {
   WorkspaceNavInput,
 } from "./components/rumik/workspace-nav";
 export { SidebarResizeHandle } from "./components/rumik/sidebar-resize-handle";
+export { PanelResizeHandle } from "./components/rumik/panel-resize-handle";
+export { Rail, RAIL_WIDTH, type AreaResolver, type RailProps } from "./components/rumik/rail";
+export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components/rumik/area-panel";
+export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
+export * from "./lib/shortcuts";
+export * from "./lib/navigation";
 export {
   SIDEBAR_LIMITS,
   clampSidebarWidth,
