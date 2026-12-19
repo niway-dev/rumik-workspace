@@ -42,6 +42,8 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The sidecar speaks websocket on 127.0.0.1 only: no TLS, no `url`/`http` client stack beyond the handshake, so default features (TLS, `use_native_tls`) stay off.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Native microphone capture for dictation: it avoids WebKitGTK `getUserMedia`, and audio never reaches the webview.
+cpal = "0.18"
 # Per-profile auth sessions live in the OS keychain (macOS Keychain, Windows Credential Manager,
 # Linux Secret Service over D-Bus with pure-Rust crypto so CI needs no extra native libs).
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }

@@ -6,10 +6,14 @@
 //!   into the 16 kHz mono `f32` stream the engine expects.
 //! - [`segmenter`] cuts that stream into speech segments at pauses, with a hard cap so one
 //!   decode never grows without bound.
+//! - [`capture`] is the microphone seam (a trait plus a fake for tests); [`cpal_backend`] is the
+//!   real backend on top of `cpal`.
 //!
-//! Both are pure signal processing: no device, no thread, no Tauri. Audio never leaves the
-//! Rust core; only the text that comes back from the engine is sent to the webview.
+//! `resample` and `segmenter` are pure signal processing: no device, no thread, no Tauri. Audio
+//! never leaves the Rust core; only the text that comes back from the engine is sent to the webview.
 
+pub mod capture;
+pub mod cpal_backend;
 pub mod resample;
 pub mod segmenter;
 
